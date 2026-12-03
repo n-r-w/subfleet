@@ -92,11 +92,10 @@ tasks:
         coverage_dir="$work_dir/coverage"
         mkdir "$coverage_dir"
 
-        packages="$(go list ./...)"
-        cover_packages="$(printf '%s\n' "$packages" | paste -sd, -)"
+        cover_packages="$(go list ./... | paste -sd, -)"
 
-        go test -race -count=1 -coverpkg="$cover_packages" $packages -args -test.gocoverdir="$coverage_dir"
-        go test -race -count=1 -tags=integration -coverpkg="$cover_packages" $packages -args -test.gocoverdir="$coverage_dir"
+        go test -race -count=1 -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
+        go test -race -count=1 -tags=integration -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
 
         # Report the total coverage without generated mock and OpenAPI files.
         go tool covdata textfmt -i="$coverage_dir" -o="$work_dir/coverage.out"
