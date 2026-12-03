@@ -16,6 +16,6 @@ A published candidate remains active even when obsolete managed files cannot be 
 
 If another process holds a SQLite write lock, shutdown can cancel the MCP response before the write returns. The client can observe a disconnect, not a JSON result. The daemon still drains admitted work before closing the database and never returns a token before commit. No additional response-delivery protocol or database-lock override is required for shutdown.
 
-The MCP SDK handles incomplete HTTP bodies before JSON-RPC parsing. The v1.8.0 baseline returned a generic HTTP 400 for a stalled partial body. Do not duplicate its HTTP parser to enrich that diagnostic; check the supported SDK release separately. This does not relax the requirement to preserve original tool and storage errors.
+The MCP SDK handles incomplete HTTP bodies before JSON-RPC parsing. An isolated run on the supported SDK v1.9.0 returned HTTP 400 `failed to read body` for a stalled partial body, without the underlying timeout cause. Do not duplicate its HTTP parser to enrich that diagnostic. This does not relax the requirement to preserve original tool and storage errors.
 
 No retention cap or automatic expiry for orchestrator identities is introduced without a demonstrated capacity problem; expiry would invalidate saved tokens.
