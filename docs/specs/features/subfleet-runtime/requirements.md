@@ -49,7 +49,7 @@ Sufficiency: Both affected scenarios have a usable local entry point and an obse
   - Requirements: FRQ.01 (HTTP and stdio, Pi, Codex and Antigravity), FRQ.02 (owner-local IDs, status, wait and follow-up).
   - Level: external.
   - Area: Host agents, daemon, backend CLIs.
-  - Flow: Two orchestrators start work under the same caller in the selected directory. Each can wait for and continue only its own conversation, even with identical local session numbers or after reconnecting. Discovery lists available permitted roles; disallowed roles and excess nesting cannot start work. A follow-up receives a response in the original conversation.
+  - Flow: Two orchestrators start work under the same caller in the selected directory. Each can wait for and continue only its own conversation, even with identical local session numbers or after reconnecting. Over either transport, missing and invalid tokens fail on every non-init tool, including discovery. Authorized discovery lists available permitted roles; disallowed roles and excess nesting cannot start work. Pi and Codex launch over their respective stdio protocols without tmux; Antigravity launches in a dedicated tmux session. A follow-up receives a response in the original conversation.
 - SCN.02: Distinguish waiting, stopping and failure.
   - Requirements: FRQ.02 (timeout, stop, failures and ambiguous input), NRQ.01 (session content).
   - Level: external.
@@ -59,12 +59,12 @@ Sufficiency: Both affected scenarios have a usable local entry point and an obse
   - Requirements: FRQ.04 (health, listing, snapshot, live events and project watch), FRQ.05 (publication, reader visibility, invalid reload and saved settings).
   - Level: external.
   - Area: Developer terminal, Operator API, daemon, MCP client.
-  - Flow: The developer checks health and agent availability, opens the monitor in a project and follows recorded and new events for its worktrees without seeing unrelated projects. An invalid reload reports why it failed without changing the catalog. A valid policy change updates discovery and a previously open history reader loses visibility when appropriate. New launches use the changed settings; an existing conversation retains its original ones.
+  - Flow: The developer checks health and agent availability, opens the monitor in a project and follows recorded and new events for its worktrees without seeing unrelated projects. An invalid reload reports why it failed without changing the catalog. A valid policy change updates discovery and a previously open history reader loses visibility when appropriate. Removing a bound caller denies discovery and launch on existing HTTP and stdio connections, even when the default caller is permissive. Two configured instances of the same backend type retain distinct launch options. New launches use the changed settings; an existing conversation retains its original ones even if a backend instance is renamed. If obsolete managed files cannot be pruned after publication, the response confirms the new configuration is active and includes the original cleanup error.
 - SCN.04: Recover after daemon interruption.
   - Requirements: FRQ.02 (reconnection), FRQ.03 (surviving, unrecoverable and already settled work), FRQ.04 (recorded history).
   - Level: external.
   - Area: Restarted daemon, backend processes, host and operator clients.
-  - Flow: After abrupt daemon exit, the original token still identifies committed answers and ordered events. A surviving, identifiable tmux conversation completes without a second prompt. If adoption is impossible, the previously active turn reports a failure. A later explicit follow-up uses the saved conversation if it can be resumed.
+  - Flow: After abrupt daemon exit, the original token still identifies committed answers and ordered events. A surviving tmux conversation with a committed acknowledgment for its active turn completes without a second prompt. If the pane survives but input remained pending when the daemon exited, the operator sees an explicit submission failure and no input is typed again. A previously active turn that cannot otherwise be recovered also reports failure. A later explicit follow-up uses the saved conversation if it can be resumed.
 - SCN.05: Run the Go edition independently.
   - Requirements: NRQ.01 (Linux and macOS, one binary, loopback only, no user sign-in, coexistence).
   - Level: external.
