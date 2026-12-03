@@ -43,6 +43,8 @@ Do not duplicate information. Instead, provide links to existing documents.
 7. `github.com/samber/mo` and `mo.Option` for optional fields instead of pointers or empty values.
 8. `encoding/json/v2`
 9. `typespec.io` and `github.com/oapi-codegen/oapi-codegen/v2` for type specifications and code generation
+10. `github.com/modelcontextprotocol/go-sdk` for MCP server implementation
+11. `github.com/n-r-w/itestkit` for end-to-end tests
 
 ## Architecture
 
@@ -58,6 +60,22 @@ Do not duplicate information. Instead, provide links to existing documents.
 1. Clean Architecture
 2. Interfaces and their contract types belong to the consuming package.
 3. Low coupling, high cohesion.
+
+### Modules
+```text
+├── cmd/                                      # process entry points; minimal code
+├── api/                                      # external contracts: proto, Swagger
+└── internal/
+│   ├── app/                                  # application assembly
+│   ├── config/                               # application configuration
+│   ├── controller/                           # external input handling and validation
+│   ├── usecase/                              # business scenarios
+│   ├── domain/                               # domain model without external dependencies
+│   ├── repository/                           # storage access
+│   ├── driver/                               # agent wrappers
+│   └── utils/                                # shared utilities and helpers
+└── tests/                                    # end-to-end tests
+```
 
 ## Coding rules
 1. Run before completing changes in code:
@@ -75,7 +93,7 @@ Do not duplicate information. Instead, provide links to existing documents.
     2) Function implements a shared interface whose parameter is used by another implementation
 
 ## Code structure
-- Avoid large files. More than 500 lines of code is a reason to consider splitting.
+1. Avoid large files. More than 500 lines of code is a reason to consider splitting.
 2. Separate logically related functionality into separate files of reasonable size.
 
 ## Testing rules
