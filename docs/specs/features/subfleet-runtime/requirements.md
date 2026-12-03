@@ -1,0 +1,48 @@
+# Requirements: local Subfleet runtime
+
+## Definitions and context
+
+See the [glossary](../../../terms.md) and [problem statement](problem.md). The [target picture](target-picture.md) sets the scope, exclusions and verification boundary. The goal is to delegate work and inspect its progress using the Go edition, without involving the existing daemon.
+
+## Functional requirements
+
+- [x] FRQ.01: A host agent can connect through local MCP HTTP or stdio, initialize its own orchestrator, discover available subagents allowed by its caller policy, and start work on Pi, Codex or Antigravity through tmux in the selected working directory. Both transports enforce the same policy and nesting limit.
+  - Origin: PRM.01; target scenario 1 and the architecture's MCP contract.
+  - Goal: Start the intended subagent with its configured role and get a session ID without waiting for the answer.
+  - Feasibility: Confirmed. The reference clients and backend protocols support these operations.
+- [x] FRQ.02: With its original token, an orchestrator can send follow-ups, query status, wait for results or stop a session by its own local ID, including after reconnecting. Identical local IDs under other orchestrators never redirect a command. Waiting can time out without stopping work. A result distinguishes completion, failure and stop, and preserves the response or original cause. Uncertain submission must not cause automatic prompt replay.
+  - Origin: PRM.01; target scenarios 1 and 3.
+  - Goal: Collect the correct result and continue or stop the intended conversation.
+  - Feasibility: Confirmed. All three protocols identify conversations and expose turn outcomes.
+- [x] FRQ.03: After daemon restart, committed results and history remain readable. A recoverable running backend is observed without resubmission; a turn that cannot be recovered reports failure instead of waiting indefinitely. Explicit continuation of a resumable session uses its saved conversation and launch settings.
+  - Origin: PRM.01, PRM.02; target scenario 3.
+  - Goal: Keep completed work and give a definite account of interrupted work.
+  - Feasibility: Confirmed. The reference distinguishes observation of an existing tmux session from continuation by backend conversation ID.
+- [x] FRQ.04: The local operator can check daemon and agent health, list sessions and read their recorded and live events. The terminal monitor shows work for the current project and its Git worktrees. It distinguishes orchestrators, shows new events for the selected session in order, and respects caller visibility when a caller is selected.
+  - Origin: PRM.02; target scenario 2 and the Operator contract.
+  - Goal: Inspect the relevant work without opening the database or backend terminal.
+  - Feasibility: Confirmed. The recorded session identity, project path and ordered events supply the displayed information.
+- [x] FRQ.05: A valid reload updates discovery, caller policy and settings for new launches without restarting the daemon. Open history readers respond to visibility changes; existing sessions retain their launch settings. A rejected candidate returns the original error and leaves the active configuration in effect.
+  - Origin: PRM.01, PRM.02; target scenario 2.
+  - Goal: Change which work can be launched or inspected without interrupting unrelated work.
+  - Feasibility: Confirmed. Each reload can be validated independently of the active configuration.
+
+## Non-functional requirements
+
+- [x] NRQ.01: One Go binary supplies all three local modes on Linux and macOS. The daemon listens only on loopback, without a human sign-in. Session text and errors are not subject to general-purpose redaction. Working on or checking this edition must not stop or change the running TypeScript daemon or its resources.
+  - Origin: PRM.01, PRM.02; target boundaries.
+  - Goal: Operate a personal tool alongside the existing installation.
+  - Feasibility: Confirmed for separate daemon resources. A native CLI run whose own resources cannot be isolated is reported as unverified, as specified in the target picture.
+
+## Justification of requirements
+
+| What does not work now | Requirements that fix it |
+|---|---|
+| PRM.01: No Go daemon accepts a delegation or returns its outcome. | FRQ.01 (both transports and all three backends), FRQ.02 (owner-scoped commands and results), FRQ.03 (restart), FRQ.05 (launch policy), NRQ.01 (local operation on both platforms). |
+| PRM.02: No Go monitor can inspect work in the project. | FRQ.03 (committed history), FRQ.04 (snapshot, live inspection and watch), FRQ.05 (visibility on reload), NRQ.01 (local operation on both platforms). |
+
+Sufficiency: Both affected scenarios have a usable local entry point and an observable result. Necessity: Each requirement and its variants serve at least one of the two scenarios.
+
+## Open questions
+
+None about required behavior. Native CLI and platform verification are acceptance results, not assumed passes.
