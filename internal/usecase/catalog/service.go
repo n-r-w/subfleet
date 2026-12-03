@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 	"github.com/n-r-w/subfleet-go/internal/domain/config"
 	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
 
 // Service owns the active validated snapshot and checks availability by driver.
@@ -21,6 +22,7 @@ type Service struct {
 var (
 	_ mcp.CatalogUsecase      = (*Service)(nil)
 	_ operator.CatalogUsecase = (*Service)(nil)
+	_ session.CatalogPolicy   = (*Service)(nil)
 )
 
 // New takes ownership of the validated configuration snapshot.

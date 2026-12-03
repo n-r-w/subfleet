@@ -30,7 +30,7 @@ func (suite) TeardownSuite(*testing.T, struct{}) error { return nil }
 // NewCaseHarness prepares isolated paths and fallback cleanup for a case.
 func (suite) NewCaseHarness(t *testing.T, _ struct{}) *harness {
 	h := &harness{
-		dir: t.TempDir(), baseURL: "", cancel: nil, served: nil, clients: nil, pending: nil,
+		dir: t.TempDir(), baseURL: "", cancel: nil, force: nil, served: nil, clients: nil, progress: nil, pending: nil,
 		t: t, probe: nil, shutdownAt: time.Time{},
 	}
 	t.Cleanup(func() {
@@ -70,6 +70,9 @@ func TestRuntimeCases(t *testing.T) {
 	t.Parallel()
 
 	// Arrange the embedded cases and the reusable operations they can call.
+	if *builtDaemon == "" {
+		require.NoError(t, registerPiIntentCheck())
+	}
 	registry := itestkit.NewMapRegistry(map[string]itestkit.Handler[*harness]{
 		"Prepare":           bind(prepare),
 		"Start":             bind(start),
@@ -86,6 +89,14 @@ func TestRuntimeCases(t *testing.T) {
 		"ReadSQLite":        bind(readSQLite),
 		"ObserveCredential": bind(observeCredential),
 		"Verify":            bind(verify),
+
+		"PreparePi":        bind(preparePi),
+		"PreparePiIntent":  bind(preparePiIntent),
+		"AwaitMCPProgress": bind(awaitMCPProgress),
+		"FinishMCP":        bind(finishMCP),
+		"PiGate":           bind(makePiGate),
+		"ReleasePi":        bind(releasePi),
+		"ObservePi":        bind(observePi),
 	})
 	codec := status{}
 	loaded, err := itestkit.LoadCases(cases, "cases", registry, codec)

@@ -1,0 +1,32 @@
+package app
+
+import (
+	"fmt"
+	"io"
+	"log/slog"
+
+	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/infra/logging"
+)
+
+// ConfigureLogging installs process diagnostics for one foreground daemon run.
+func ConfigureLogging(cfg config.Config, foreground io.Writer) (func() error, error) {
+	var level slog.LevelVar
+	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
+		return nil, fmt.Errorf("configure daemon log level: %w", err)
+	}
+	writer, err := logging.New(cfg.StateDir, cfg.LogMaxSizeMiB, cfg.LogMaxArchives)
+	if err != nil {
+		return nil, err
+	}
+	//nolint:exhaustruct_v5 // The standard handlers otherwise keep their default formatting.
+	options := &slog.HandlerOptions{Level: &level}
+	previous := slog.Default()
+	slog.SetDefault(
+		slog.New(slog.NewMultiHandler(slog.NewJSONHandler(writer, options), slog.NewTextHandler(foreground, options))),
+	)
+	return func() error {
+		slog.SetDefault(previous)
+		return writer.Close()
+	}, nil
+}

@@ -1,0 +1,23 @@
+// Keep the genuine exit cause durable even when stderr contains an invalid byte.
+{
+  "name": "Pi invalid stderr commits its backend exit",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "invalid-stderr"}},
+    {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "invalid-stderr", "prompt": "fixture prompt"}}},
+    {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"code": "backend_exited", "error": "backend Pi RPC process exited: exit status 24\nbackend detail: \\xff and valid café �\nsecond line.\n", "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}, "content": [{"type": "text", "text": "backend Pi RPC process exited: exit status 24\nbackend detail: \\xff and valid café �\nsecond line.\n"}]}}},
+    {"id": "wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "check-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed", "code": "backend_exited", "error": "backend Pi RPC process exited: exit status 24\nbackend detail: \\xff and valid café �\nsecond line.\n", "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}]}}}},
+    {"id": "committed", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome || ':' || coalesce(response, '<null>') || ':' || json_extract(failure_json, '$.code') || ':' || json_extract(failure_json, '$.message') FROM turn_results WHERE session_id='sf-1'"}},
+    {"id": "check-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.committed.response}}", "expected": {"values": ["failed:<null>:backend_exited:backend Pi RPC process exited: exit status 24\nbackend detail: \\xff and valid café �\nsecond line.\n"]}}},
+    {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind FROM session_events WHERE session_id='sf-1' ORDER BY seq"}},
+    {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["session_created", "backend_session_bound", "input_sent", "turn_finished"]}}},
+    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
+    {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "process", "response": {"gone": true, "submissions": 1}}
+}

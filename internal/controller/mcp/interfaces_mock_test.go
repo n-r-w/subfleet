@@ -15,6 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	session "github.com/n-r-w/subfleet-go/internal/domain/session"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -111,6 +112,36 @@ func (mr *MockDelegationUsecaseMockRecorder) Initialize(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockDelegationUsecase)(nil).Initialize), ctx)
 }
 
+// Start mocks base method.
+func (m *MockDelegationUsecase) Start(ctx context.Context, request StartRequest) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Start", ctx, request)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Start indicates an expected call of Start.
+func (mr *MockDelegationUsecaseMockRecorder) Start(ctx, request any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Start", reflect.TypeOf((*MockDelegationUsecase)(nil).Start), ctx, request)
+}
+
+// Status mocks base method.
+func (m *MockDelegationUsecase) Status(ctx context.Context, token, localID string) ([]session.View, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Status", ctx, token, localID)
+	ret0, _ := ret[0].([]session.View)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Status indicates an expected call of Status.
+func (mr *MockDelegationUsecaseMockRecorder) Status(ctx, token, localID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Status", reflect.TypeOf((*MockDelegationUsecase)(nil).Status), ctx, token, localID)
+}
+
 // VerifyOrchestrator mocks base method.
 func (m *MockDelegationUsecase) VerifyOrchestrator(ctx context.Context, token string) error {
 	m.ctrl.T.Helper()
@@ -123,4 +154,19 @@ func (m *MockDelegationUsecase) VerifyOrchestrator(ctx context.Context, token st
 func (mr *MockDelegationUsecaseMockRecorder) VerifyOrchestrator(ctx, token any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyOrchestrator", reflect.TypeOf((*MockDelegationUsecase)(nil).VerifyOrchestrator), ctx, token)
+}
+
+// Wait mocks base method.
+func (m *MockDelegationUsecase) Wait(ctx context.Context, request WaitRequest, onProgress func(context.Context, WaitProgress)) (WaitResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Wait", ctx, request, onProgress)
+	ret0, _ := ret[0].(WaitResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Wait indicates an expected call of Wait.
+func (mr *MockDelegationUsecaseMockRecorder) Wait(ctx, request, onProgress any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Wait", reflect.TypeOf((*MockDelegationUsecase)(nil).Wait), ctx, request, onProgress)
 }

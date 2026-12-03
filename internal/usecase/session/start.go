@@ -1,0 +1,104 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
+)
+
+// errClosing reports that no new work can be admitted.
+var errClosing = errors.New("session service is shutting down")
+
+// Start reserves durable identity and returns when the actor commits the Pi acknowledgment.
+func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, error) {
+	owner, err := s.owner(ctx, req.Token)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(req.Description) == "" || strings.TrimSpace(req.Prompt) == "" {
+		return "", errors.New("description and prompt must not be blank")
+	}
+	settings, err := s.catalog.SelectLaunch(req.Caller, req.Agent, req.Depth)
+	if err != nil {
+		return "", err
+	}
+	adapter, ok := s.drivers[settings.Backend.Driver]
+	if !ok {
+		return "", fmt.Errorf("start is not implemented for driver %q", settings.Backend.Driver)
+	}
+	physical, err := s.dirs.ResolveWorkingDirectory(req.CWD)
+	if err != nil {
+		return "", err
+	}
+	prepared, err := adapter.PrepareLaunch(ctx, settings, req.CWD)
+	if err != nil {
+		return "", fmt.Errorf("prepare backend %q: %w", settings.Role.Backend, err)
+	}
+	if !s.admitActor() {
+		return "", errClosing
+	}
+	view, err := s.repo.CreateSession(
+		ctx,
+		NewSession{
+			Owner:       owner,
+			CWD:         req.CWD,
+			PhysicalCWD: physical,
+			Description: req.Description,
+			Settings:    settings,
+			Prepared:    prepared,
+			CreatedAt:   time.Now(),
+		},
+	)
+	if err != nil {
+		s.actors.Done()
+		return "", fmt.Errorf("reserve session: %w", err)
+	}
+	const initialEpoch = 1
+	launch := LaunchRequest{ID: view.ID, CWD: req.CWD, Agent: req.Agent, Depth: settings.Depth, Epoch: initialEpoch}
+	started := make(chan error, 1)
+	go func() {
+		defer s.actors.Done()
+		s.runActor(context.WithoutCancel(ctx), view, adapter, prepared, launch, req.Prompt, started)
+	}()
+	select {
+	case startErr := <-started:
+		if startErr != nil {
+			return "", startErr
+		}
+		return view.LocalID, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// admitActor reserves work before shutdown can begin draining actors.
+func (s *Service) admitActor() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return false
+	}
+	s.actors.Add(1)
+	return true
+}
+
+// BeginShutdown prevents new actors and asks resident actors to release their handles.
+func (s *Service) BeginShutdown() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closing {
+		s.closing = true
+		close(s.shutdown)
+	}
+}
+
+// Close drains all actor and worker work before storage closes.
+func (s *Service) Close() error {
+	s.BeginShutdown()
+	s.actors.Wait()
+	return s.cleanupErr
+}

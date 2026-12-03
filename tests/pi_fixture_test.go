@@ -1,0 +1,177 @@
+//go:build integration
+
+package tests
+
+import (
+	"bufio"
+	"context"
+	_ "embed" // Embed the RPC fixture without consulting an installed Pi binary.
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+// piFixture is a test-owned Pi RPC peer, not a native CLI or model.
+//
+//go:embed fixtures/pi.sh
+var piFixture []byte
+
+// piGate is the path, relative to a fixture working directory, that controls settlement.
+const piGate = "gate"
+
+// preparePi writes the test-owned RPC executable used by the configured backend.
+func preparePi(_ context.Context, h *harness, _ struct{}) (any, error) {
+	return nil, os.WriteFile(filepath.Join(h.dir, "pi-fixture"), piFixture, 0o700)
+}
+
+// makePiGate creates an independent fixture working directory and keeps its FIFO open.
+func makePiGate(_ context.Context, h *harness, in struct {
+	BeforeAck string `json:"before_ack"`
+},
+) (any, error) {
+	cwd := h.t.TempDir()
+	if in.BeforeAck != "" {
+		if err := os.WriteFile(filepath.Join(cwd, "before-ack"), []byte(in.BeforeAck+"\n"), 0o600); err != nil {
+			return nil, err
+		}
+	}
+	path := filepath.Join(cwd, piGate)
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		return nil, err
+	}
+	keep, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return nil, err
+	}
+	h.t.Cleanup(func() { _ = keep.Close() })
+	return map[string]any{"cwd": cwd}, nil
+}
+
+// releasePi sends the requested command to a fixture waiting on its private FIFO.
+func releasePi(_ context.Context, _ *harness, in struct {
+	CWD     string `json:"cwd"`
+	Command string `json:"command"`
+},
+) (any, error) {
+	f, err := os.OpenFile(filepath.Join(in.CWD, piGate), os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	_, err = io.WriteString(f, in.Command+"\n")
+	return nil, errors.Join(err, f.Close())
+}
+
+// observePi reports process release and how many prompts reached the fixture.
+func observePi(_ context.Context, h *harness, in struct {
+	CWD             string `json:"cwd"`
+	AwaitRelease    bool   `json:"await_release"`
+	ExpectNoLaunch  bool   `json:"expect_no_launch"`
+	CheckNoSteering bool   `json:"check_no_steering"`
+	InspectLaunch   bool   `json:"inspect_launch"`
+	RequireInputEOF bool   `json:"require_input_eof"`
+},
+) (any, error) {
+	data, err := os.ReadFile(filepath.Join(in.CWD, "pid"))
+	if in.ExpectNoLaunch {
+		if errors.Is(err, os.ErrNotExist) {
+			return map[string]any{"spawned": false}, nil
+		}
+		if err == nil {
+			return map[string]any{"spawned": true}, nil
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	gone, err := allPiProcessesGone(string(data))
+	if err != nil {
+		return nil, err
+	}
+	if !gone && in.AwaitRelease {
+		return nil, errors.New("Pi fixture process is still alive before daemon shutdown")
+	}
+	if in.RequireInputEOF {
+		if _, statErr := os.Stat(filepath.Join(in.CWD, "intent-eof")); statErr != nil {
+			return nil, fmt.Errorf("observe Pi fixture stdin EOF: %w", statErr)
+		}
+	}
+	file, err := os.Open(filepath.Join(in.CWD, "submitted"))
+	if err != nil {
+		return nil, err
+	}
+	count := 0
+	hasSteering := false
+	lines := bufio.NewScanner(file)
+	for lines.Scan() {
+		count++
+		hasSteering = hasSteering || strings.Contains(lines.Text(), `"streamingBehavior":`)
+	}
+	result := map[string]any{
+		"gone":        gone,
+		"submissions": json.Number(strconv.Itoa(count)),
+	}
+	if in.CheckNoSteering {
+		result["has_steering"] = hasSteering
+	}
+	if err := errors.Join(lines.Err(), file.Close()); err != nil {
+		return nil, err
+	}
+	if in.InspectLaunch {
+		facts, err := readPiLaunch(in.CWD, filepath.Join(h.dir, "native"))
+		if err != nil {
+			return nil, err
+		}
+		result["launch"] = facts
+	}
+	return result, nil
+}
+
+// readPiLaunch returns only the native invocation facts captured in the test-owned working directory.
+func readPiLaunch(cwd, nativeDir string) (map[string]any, error) {
+	raw, err := os.ReadFile(filepath.Join(cwd, "launch"))
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	if len(fields) != 5 {
+		return nil, errors.New("malformed Pi fixture launch facts")
+	}
+	return map[string]any{
+		"mode":                fields[0],
+		"session_id":          fields[1],
+		"private_session_dir": fields[2] == nativeDir,
+		"caller":              fields[3],
+		"depth":               fields[4],
+	}, nil
+}
+
+// allPiProcessesGone checks every launch recorded in the working directory.
+func allPiProcessesGone(record string) (bool, error) {
+	pids := strings.Fields(record)
+	if len(pids) == 0 {
+		return false, errors.New("no fixture PID recorded")
+	}
+	gone := true
+	for _, value := range pids {
+		pid, err := strconv.Atoi(value)
+		if err != nil {
+			return false, err
+		}
+		if pid <= 0 {
+			return false, errors.New("fixture PID is not positive")
+		}
+		switch probe := syscall.Kill(pid, 0); {
+		case probe == nil:
+			gone = false
+		case !errors.Is(probe, syscall.ESRCH):
+			return false, probe
+		}
+	}
+	return gone, nil
+}

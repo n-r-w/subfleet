@@ -1,0 +1,36 @@
+// Distinguish a public failure from a committed result, and verify fixture cleanup without retrying the prompt.
+{
+  "name": "Pi acceptance rollback preserves the cause",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {}},
+    {"id": "reject-event", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_event BEFORE INSERT ON session_events WHEN NEW.kind = 'turn_accepted' BEGIN SELECT RAISE(ABORT, 'fixture write fault!'); END"}},
+    {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "failure", "prompt": "failure"}}},
+    {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"code": "storage_write_failed", "error": {"$matches": "fixture write fault!"}, "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}, "content": [{"type": "text", "text": {"$matches": "fixture write fault!"}}]}}},
+    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "check-failed-turn", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-turn.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed", "code": "storage_write_failed", "error": {"$matches": "fixture write fault!"}, "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}]}}}},
+    {"id": "failed-session", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
+    {"id": "check-failed-session", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-session.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "failure", "status": "error", "outcome": "failed", "code": "storage_write_failed", "error": {"$matches": "fixture write fault!"}, "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}]}}}},
+    {"id": "committed-results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome FROM turn_results"}},
+    {"id": "check-committed-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.committed-results.response}}", "expected": {"values": []}}},
+    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
+    {"id": "check-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.process.response}}", "expected": {"gone": true, "submissions": 1}}},
+    // Aborting native identity publication must prevent even the RPC process from starting.
+    {"id": "bind-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
+    {"id": "reject-bind", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_bind BEFORE INSERT ON session_events WHEN NEW.kind = 'backend_session_bound' BEGIN SELECT RAISE(ABORT, 'fixture bind fault!'); END"}},
+    {"id": "bind-submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.bind-gate.response.cwd}}", "description": "bind fault", "prompt": "bind fault"}}},
+    {"id": "check-bind-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.bind-submit.response}}", "expected": {"is_error": true, "structured": {"code": "storage_write_failed", "error": {"$matches": "fixture bind fault!"}}, "content": [{"type": "text", "text": {"$matches": "fixture bind fault!"}}]}}},
+    {"id": "bind-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-2"], "timeout_seconds": 2}}},
+    {"id": "check-bind-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.bind-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-2", "outcome": "failed", "code": "storage_write_failed", "error": {"$matches": "fixture bind fault!"}}]}}}},
+    {"id": "bind-persistence", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT status || ':' || coalesce(backend_session_id, '') || ':' || last_event_seq FROM sessions WHERE id='sf-2'"}},
+    {"id": "check-bind-persistence", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.bind-persistence.response}}", "expected": {"values": ["starting::1"]}}},
+    {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
+    {"id": "bind-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.bind-gate.response.cwd}}", "expect_no_launch": true}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "bind-process", "response": {"spawned": false}}
+}

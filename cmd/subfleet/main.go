@@ -73,10 +73,14 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	daemon, err := app.New(ctx, cfg)
+	closeLogging, err := app.ConfigureLogging(cfg, output)
 	if err != nil {
 		return err
 	}
+	daemon, err := app.New(ctx, cfg)
+	if err != nil {
+		return errors.Join(err, closeLogging())
+	}
 	slog.InfoContext(ctx, listening, "address", daemon.Addr())
-	return daemon.Serve(ctx)
+	return errors.Join(daemon.Serve(ctx), closeLogging())
 }

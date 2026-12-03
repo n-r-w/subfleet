@@ -1,26 +1,57 @@
-// Package session owns durable orchestrator initialization.
+// Package session owns durable orchestrator identity and delegated turns.
 package session
 
 import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"sync"
 	"time"
+
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 
 	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 )
 
-// Service creates orchestrator credentials.
+// Service owns active actors, write-fault snapshots and committed-state notifications.
 type Service struct {
-	repo SessionRepository
+	repo       SessionRepository
+	dirs       ProjectDirResolver
+	catalog    CatalogPolicy
+	drivers    map[driver.Kind]Driver
+	mu         sync.Mutex
+	wake       chan struct{}
+	faults     map[string]state.View
+	shutdown   chan struct{}
+	closing    bool
+	actors     sync.WaitGroup
+	cleanupErr error
 }
 
 // Service provides durable initialization to the MCP controller.
 var _ mcp.DelegationUsecase = (*Service)(nil)
 
-// New constructs the service that issues orchestrator credentials.
-func New(repo SessionRepository) *Service {
-	return &Service{repo: repo}
+// New constructs the service for owner-scoped delegation.
+func New(
+	repo SessionRepository,
+	dirs ProjectDirResolver,
+	catalog CatalogPolicy,
+	drivers map[driver.Kind]Driver,
+) *Service {
+	return &Service{
+		repo:       repo,
+		dirs:       dirs,
+		catalog:    catalog,
+		drivers:    drivers,
+		mu:         sync.Mutex{},
+		wake:       make(chan struct{}),
+		faults:     make(map[string]state.View),
+		shutdown:   make(chan struct{}),
+		closing:    false,
+		actors:     sync.WaitGroup{},
+		cleanupErr: nil,
+	}
 }
 
 // Initialize issues a credential only after its verifier has been committed.

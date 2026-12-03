@@ -28,11 +28,16 @@ const (
 	// writerOptions apply on each connection, in SQLite PRAGMA order.
 	writerOptions = "_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
 		"&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)"
+	// readerOptions apply to separate query-only connections.
+	readerOptions = "_pragma=busy_timeout(5000)&_pragma=query_only(1)&_pragma=foreign_keys(1)"
+	// maxReaders bounds concurrent SQLite read connections on the local daemon.
+	maxReaders = 4
 )
 
-// Service owns the SQLite writer for state changes.
+// Service owns the serialized SQLite writer and concurrent read pool.
 type Service struct {
 	writer *sql.DB
+	reader *sql.DB
 }
 
 // Service provides durable orchestrator storage to the session use case.
@@ -54,17 +59,27 @@ func New(ctx context.Context, stateDir string) (*Service, error) {
 		return nil, fmt.Errorf("open SQLite writer: %w", err)
 	}
 	writer.SetMaxOpenConns(1)
-	s := &Service{writer: writer}
+	s := &Service{writer: writer, reader: nil}
 	if migrationErr := s.migrate(ctx); migrationErr != nil {
-		return nil, errors.Join(migrationErr, s.Close())
+		return nil, errors.Join(migrationErr, writer.Close())
 	}
+	dsn.RawQuery = readerOptions
+	reader, err := sql.Open(driverName, dsn.String())
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("open SQLite reader: %w", err), writer.Close())
+	}
+	reader.SetMaxOpenConns(maxReaders)
+	if pingErr := reader.PingContext(ctx); pingErr != nil {
+		return nil, errors.Join(fmt.Errorf("connect SQLite reader: %w", pingErr), reader.Close(), writer.Close())
+	}
+	s.reader = reader
 	return s, nil
 }
 
-// Close releases the daemon's SQLite writer.
+// Close releases both daemon SQLite pools.
 func (s *Service) Close() error {
-	if err := s.writer.Close(); err != nil {
-		return fmt.Errorf("close SQLite writer: %w", err)
+	if err := errors.Join(s.reader.Close(), s.writer.Close()); err != nil {
+		return fmt.Errorf("close SQLite state: %w", err)
 	}
 	return nil
 }

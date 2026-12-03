@@ -38,8 +38,13 @@ func TestStartupServerYAML(t *testing.T) {
 		{"zero", "server: {port: 0}", "", 0},
 		{"fixed", "server: {port: 41571}", "", 41571},
 		{"outside range", "server: {port: 65536}", "server.port", 0},
-		{"deferred settings", "server: {idle_ttl_seconds: 30, max_depth: 3, log_level: info, " +
-			"log_max_bytes: 4096, log_max_archives: 2}", "", 7337},
+		{"runtime settings", "server: {idle_ttl_seconds: 30, max_depth: 3, log_level: info, " +
+			"log_max_size_mib: 4, log_max_archives: 2}", "", 7337},
+		{"old log size key", "server: {log_max_bytes: 4096}", "unknown server key", 0},
+		{"zero log size", "server: {log_max_size_mib: 0}", "log_max_size_mib", 0},
+		{"zero archive limit", "server: {log_max_archives: 0}", "log_max_archives", 0},
+		{"fractional log size", "server: {log_max_size_mib: 1.5}", "log_max_size_mib", 0},
+		{"fractional archive limit", "server: {log_max_archives: 1.5}", "log_max_archives", 0},
 	}
 
 	for _, tc := range cases {
@@ -60,6 +65,50 @@ func TestStartupServerYAML(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tc.port, cfg.Port)
+			if tc.name == "runtime settings" {
+				require.Equal(t, 4, cfg.LogMaxSizeMiB)
+				require.Equal(t, 2, cfg.LogMaxArchives)
+			} else {
+				require.Equal(t, 10, cfg.LogMaxSizeMiB)
+				require.Equal(t, 3, cfg.LogMaxArchives)
+			}
+		})
+	}
+}
+
+// TestLaunchLimitsYAML checks effective integer values without scalar coercion.
+func TestLaunchLimitsYAML(t *testing.T) {
+	t.Parallel()
+	// Arrange omissions, boundary values and a merged configuration with an aliased depth.
+	for _, tc := range []struct {
+		name, yaml, wantError string
+		depth                 uint64
+		ttl                   int
+	}{
+		{"defaults", "server: {}", "", 3, 1800},
+		{"zero depth", "server: {max_depth: 0, idle_ttl_seconds: 1}", "", 0, 1},
+		{"merged settings", "depth: &d 4\nsettings: &s {max_depth: *d, idle_ttl_seconds: 90}\nserver: {<<: *s}", "", 4, 90},
+		{"fractional depth", "server: {max_depth: 0.9}", "server.max_depth", 0, 0},
+		{"negative depth", "server: {max_depth: -1}", "server.max_depth", 0, 0},
+		{"fractional TTL", "server: {idle_ttl_seconds: 1.5}", "server.idle_ttl_seconds", 0, 0},
+		{"zero TTL", "server: {idle_ttl_seconds: 0}", "server.idle_ttl_seconds", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Act through YAML decode and startup validation.
+			doc, err := decode(strings.NewReader(tc.yaml))
+			var cfg policy.Config
+			if err == nil {
+				cfg, err = doc.validate("/isolated-config", decoders{})
+			}
+			// Assert that the effective values or the original setting name are visible.
+			if tc.wantError != "" {
+				require.ErrorContains(t, err, tc.wantError)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.depth, cfg.MaxDepth)
+			require.Equal(t, tc.ttl, cfg.IdleTTLSeconds)
 		})
 	}
 }

@@ -1,0 +1,27 @@
+// Abort input intent after the spawned peer is ready to drain its stdin through EOF.
+{
+  "name": "Pi intent rollback releases peer without input",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {}},
+    {"id": "prepare-inspection", "kind": "prepare", "handler": "PreparePiIntent", "request": {"cwd": "{{steps.gate.response.cwd}}"}},
+    {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "reject-intent", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_intent BEFORE INSERT ON session_events WHEN NEW.kind = 'input_sent' BEGIN SELECT CASE WHEN fixture_arm_pi_input((SELECT cwd FROM sessions WHERE id = NEW.session_id)) = 1 THEN RAISE(ABORT, 'fixture input intent fault!') END; END"}},
+    {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "input intent fault", "prompt": "must not reach stdin"}}},
+    {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"code": "storage_write_failed", "error": {"$matches": "fixture input intent fault!"}}, "content": [{"type": "text", "text": {"$matches": "fixture input intent fault!"}}]}}},
+    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "check-failed-turn", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-turn.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed", "code": "storage_write_failed", "error": {"$matches": "fixture input intent fault!"}}]}}}},
+    {"id": "durable-session", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT status || ':' || last_event_seq || ':' || coalesce(outcome, '') || ':' || backend_session_id FROM sessions WHERE id='sf-1'"}},
+    {"id": "check-durable-session", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.durable-session.response}}", "expected": {"values": [{"$matches": "^starting:2::[0-9a-f-]{36}$"}]}}},
+    {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind FROM session_events WHERE session_id='sf-1' ORDER BY seq"}},
+    {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["session_created", "backend_session_bound"]}}},
+    {"id": "committed-results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome FROM turn_results"}},
+    {"id": "check-committed-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.committed-results.response}}", "expected": {"values": []}}},
+    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true, "require_input_eof": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
+    {"id": "stop", "kind": "action", "handler": "Stop", "request": {}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "process", "response": {"gone": true, "submissions": 0}}
+}

@@ -42,8 +42,9 @@ const (
 	serverVersion = "0.1.0"
 
 	// initDescription explains how to use the returned credential.
-	initDescription = "Create an orchestrator and return its bearer token. " +
-		"Keep the token for later calls and reconnections."
+	initDescription = "Call once per conversation to delegate coding tasks to subagents. " +
+		"Pass the returned orchestrator_token only to the other tools in this group. Reuse it after reconnecting. " +
+		"Use list_subagents to choose a subagent, start to assign a task, and wait to get its answer."
 
 	// shuttingDown is the admission rejection reason once closing starts.
 	shuttingDown = "daemon is shutting down"
@@ -105,6 +106,7 @@ func New(catalog CatalogUsecase, delegation DelegationUsecase) *Service {
 	//nolint:exhaustruct_v5 // The SDK derives input and output schemas and defaults optional tool metadata.
 	mcp.AddTool(server, &mcp.Tool{Name: toolInit, Description: initDescription}, s.initialize)
 	s.registerDiscovery()
+	s.registerTurns()
 	return s
 }
 

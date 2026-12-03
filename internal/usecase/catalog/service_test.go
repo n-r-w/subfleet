@@ -30,6 +30,7 @@ func TestResolveInitialCaller(t *testing.T) {
 			t.Parallel()
 			svc := New(config.Config{
 				Port: 0, StateDir: "", Backends: nil, Agents: nil, ServerDriverSettings: nil,
+				MaxDepth: 0, IdleTTLSeconds: 0, LogLevel: "", LogMaxSizeMiB: 0, LogMaxArchives: 0,
 				Callers: config.Callers{Default: "primary", Strict: tc.strict, Policies: names},
 			}, nil)
 
@@ -58,6 +59,7 @@ func TestBoundCallerDoesNotFallback(t *testing.T) {
 	svc := New(config.Config{
 		Port: 0, StateDir: "", Callers: defaultCallers, Backends: nil, Agents: nil,
 		ServerDriverSettings: nil,
+		MaxDepth:             0, IdleTTLSeconds: 0, LogLevel: "", LogMaxSizeMiB: 0, LogMaxArchives: 0,
 	}, nil)
 
 	// Act on the bound caller rather than resolving a new connection.

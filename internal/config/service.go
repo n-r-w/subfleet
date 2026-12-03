@@ -56,12 +56,17 @@ type document struct {
 
 // server holds the daemon startup fields at the YAML boundary.
 type server struct {
-	Host          string               `yaml:"host"`
-	Port          yaml.Node            `yaml:"port"`
-	StateDir      string               `yaml:"state_dir"`
-	DefaultCaller string               `yaml:"default_caller"`
-	StrictCallers bool                 `yaml:"strict_callers"`
-	Extra         map[string]yaml.Node `yaml:",inline"`
+	Host           string               `yaml:"host"`
+	Port           yaml.Node            `yaml:"port"`
+	StateDir       string               `yaml:"state_dir"`
+	DefaultCaller  string               `yaml:"default_caller"`
+	StrictCallers  bool                 `yaml:"strict_callers"`
+	MaxDepth       yaml.Node            `yaml:"max_depth"`
+	IdleTTLSeconds yaml.Node            `yaml:"idle_ttl_seconds"`
+	LogLevel       string               `yaml:"log_level"`
+	LogMaxSizeMiB  yaml.Node            `yaml:"log_max_size_mib"`
+	LogMaxArchives yaml.Node            `yaml:"log_max_archives"`
+	Extra          map[string]yaml.Node `yaml:",inline"`
 }
 
 // Load reads a YAML file and resolves its startup paths.
@@ -93,12 +98,17 @@ func Load(
 func decode(r io.Reader) (document, error) {
 	doc := document{
 		Server: server{
-			Host:          policy.Loopback,
-			Port:          yaml.Node{},
-			StateDir:      defaultStateDir,
-			DefaultCaller: defaultCaller,
-			StrictCallers: false,
-			Extra:         nil,
+			Host:           policy.Loopback,
+			Port:           yaml.Node{},
+			StateDir:       defaultStateDir,
+			DefaultCaller:  defaultCaller,
+			StrictCallers:  false,
+			MaxDepth:       yaml.Node{},
+			IdleTTLSeconds: yaml.Node{},
+			LogLevel:       defaultLogLevel,
+			LogMaxSizeMiB:  yaml.Node{},
+			LogMaxArchives: yaml.Node{},
+			Extra:          nil,
 		},
 		Callers: nil, Backends: nil, Agents: nil,
 	}
@@ -140,8 +150,24 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		}
 		driverSettings[kind] = settings
 	}
-	if keyErr := d.Server.validateKeys(); keyErr != nil {
-		return policy.Config{}, keyErr
+	if settingsErr := d.Server.validateRuntime(); settingsErr != nil {
+		return policy.Config{}, settingsErr
+	}
+	depth, err := serverInteger(d.Server.MaxDepth, "max_depth", uint64(defaultMaxDepth))
+	if err != nil {
+		return policy.Config{}, err
+	}
+	ttl, err := positiveServerInt(d.Server.IdleTTLSeconds, "idle_ttl_seconds", defaultIdleTTL)
+	if err != nil {
+		return policy.Config{}, err
+	}
+	size, err := positiveServerInt(d.Server.LogMaxSizeMiB, "log_max_size_mib", defaultLogMaxSizeMiB)
+	if err != nil {
+		return policy.Config{}, err
+	}
+	archives, err := positiveServerInt(d.Server.LogMaxArchives, "log_max_archives", defaultLogMaxArchives)
+	if err != nil {
+		return policy.Config{}, err
 	}
 	backends, err := d.resolveBackends(base, adapters)
 	if err != nil {
@@ -158,26 +184,17 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	return policy.Config{
 		Port: port, StateDir: stateDir, Callers: callers, Backends: backends,
 		Agents: agents, ServerDriverSettings: driverSettings,
+		MaxDepth: depth, IdleTTLSeconds: ttl,
+		LogLevel: d.Server.LogLevel, LogMaxSizeMiB: size, LogMaxArchives: archives,
 	}, nil
 }
 
-// validateKeys distinguishes documented but unused server fields from unrecognized keys.
-func (s server) validateKeys() error {
-	const (
-		idleTTL        = "idle_ttl_seconds"
-		maxDepth       = "max_depth"
-		logLevel       = "log_level"
-		logMaxBytes    = "log_max_bytes"
-		logMaxArchives = "log_max_archives"
-	)
+// validateRuntime rejects unknown server options and unusable runtime settings.
+func (s server) validateRuntime() error {
 	for key := range s.Extra {
-		switch key {
-		case idleTTL, maxDepth, logLevel, logMaxBytes, logMaxArchives:
-		default:
-			return fmt.Errorf("unknown server key %q", key)
-		}
+		return fmt.Errorf("unknown server key %q", key)
 	}
-	return nil
+	return validateLogLevel(s.LogLevel)
 }
 
 // listenPort accepts the effective YAML integer rather than YAML's numeric coercions.

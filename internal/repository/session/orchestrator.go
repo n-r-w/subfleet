@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
@@ -17,7 +18,7 @@ const (
 	insertOrchestrator = `INSERT INTO orchestrators (id, token_hash, initialized_at_ms) VALUES (?, ?, ?)`
 
 	// verifyOrchestrator checks the indexed verifier without exposing it.
-	verifyOrchestrator = `SELECT EXISTS (SELECT 1 FROM orchestrators WHERE token_hash = ?)`
+	verifyOrchestrator = `SELECT id FROM orchestrators WHERE token_hash = ?`
 
 	// orchestratorID formats the public owner identifier.
 	orchestratorID = "orch-%d"
@@ -44,11 +45,15 @@ func (s *Service) CreateOrchestrator(ctx context.Context, data session.NewOrches
 	})
 }
 
-// HasOrchestrator checks whether the committed verifier belongs to an orchestrator.
-func (s *Service) HasOrchestrator(ctx context.Context, tokenHash string) (bool, error) {
-	var exists bool
-	if err := s.writer.QueryRowContext(ctx, verifyOrchestrator, tokenHash).Scan(&exists); err != nil {
-		return false, fmt.Errorf("lookup orchestrator verifier: %w", err)
+// OrchestratorID resolves a verifier to its committed owner, or empty if absent.
+func (s *Service) OrchestratorID(ctx context.Context, tokenHash string) (string, error) {
+	var id string
+	err := s.reader.QueryRowContext(ctx, verifyOrchestrator, tokenHash).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	return exists, nil
+	if err != nil {
+		return "", fmt.Errorf("lookup orchestrator verifier: %w", err)
+	}
+	return id, nil
 }

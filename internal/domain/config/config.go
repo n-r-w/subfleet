@@ -8,6 +8,11 @@ const Loopback = "127.0.0.1"
 // Config contains validated startup settings and the active catalog.
 type Config struct {
 	Port                 int
+	MaxDepth             uint64
+	IdleTTLSeconds       int
+	LogLevel             string
+	LogMaxSizeMiB        int
+	LogMaxArchives       int
 	StateDir             string
 	Callers              Callers
 	Backends             map[string]Backend

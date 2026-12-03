@@ -1,0 +1,26 @@
+// Distinguish a public failure from a committed result, and verify fixture cleanup without retrying the prompt.
+{
+  "name": "Pi settlement rollback preserves the cause",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {}},
+    {"id": "reject-event", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_event BEFORE INSERT ON session_events WHEN NEW.kind = 'turn_finished' BEGIN SELECT RAISE(ABORT, 'fixture write fault!'); END"}},
+    {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "failure", "prompt": "failure"}}},
+    {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    {"id": "release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "command": "finish"}},
+    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["{{steps.submit.response.structured.session_id}}"], "timeout_seconds": 2}}},
+    {"id": "check-failed-turn", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-turn.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed", "code": "storage_write_failed", "error": {"$matches": "fixture write fault!"}}]}}}},
+    {"id": "failed-session", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "{{steps.submit.response.structured.session_id}}"}}},
+    {"id": "check-failed-session", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-session.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "failure", "status": "error", "outcome": "failed", "code": "storage_write_failed", "error": {"$matches": "fixture write fault!"}}]}}}},
+    {"id": "committed-results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome FROM turn_results"}},
+    {"id": "check-committed-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.committed-results.response}}", "expected": {"values": []}}},
+    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
+    {"id": "stop", "kind": "action", "handler": "Stop", "request": {}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "process", "response": {"gone": true, "submissions": 1}}
+}

@@ -1,0 +1,210 @@
+package session
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"fmt"
+
+	"github.com/samber/mo"
+
+	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+)
+
+const (
+	sessionID       = "sf-%d" // sessionID formats both global and owner-local session identifiers.
+	firstTurn       = 1       // firstTurn is the prompt number for initial submission.
+	createdSequence = 1       // createdSequence is the session's first history event.
+	allocateGlobal  = `INSERT INTO sequences(name,last_value) VALUES('session',1)
+ ON CONFLICT(name) DO UPDATE SET last_value=last_value+1 RETURNING last_value`
+	allocateLocal = `UPDATE orchestrators SET last_local_seq=last_local_seq+1 WHERE id=? RETURNING last_local_seq`
+	insertSession = `INSERT INTO sessions(
+ id,orchestrator_id,local_session_id,agent,backend,driver,caller_id,cwd,physical_cwd,description,
+ status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
+ launch_settings_json,driver_launch_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+	advanceSession = `UPDATE sessions SET status=?, outcome=?, last_failure_json=?, last_event_seq=?,
+ backend_session_id=COALESCE(NULLIF(?,''),backend_session_id),
+ turn_started_at_ms=COALESCE(?,turn_started_at_ms),last_turn_at_ms=COALESCE(?,last_turn_at_ms),
+ updated_at_ms=?,last_activity_at_ms=? WHERE id=? AND last_event_seq=?`
+	insertEvent = `INSERT INTO session_events(session_id,seq,prompt_number,kind,payload_json,created_at_ms)
+ VALUES(?,?,?,?,?,?)`
+	insertResult = `INSERT INTO turn_results(
+ session_id,prompt_number,outcome,response,failure_json,completed_at_ms,duration_ms)
+ VALUES(?,?,?,?,?,?,?)`
+)
+
+// launchRecord is the common immutable portion of a saved launch.
+type launchRecord struct {
+	Agent            string   `json:"agent"`
+	Backend          string   `json:"backend"`
+	Depth            uint64   `json:"depth"`
+	IdleTTLSeconds   int      `json:"idle_ttl_seconds"`
+	Model            string   `json:"model"`
+	Thinking         string   `json:"thinking"`
+	Instructions     string   `json:"instructions"`
+	InstructionsFile string   `json:"instructions_file"`
+	Tools            []string `json:"tools"`
+	ExcludeTools     []string `json:"exclude_tools"`
+}
+
+// CreateSession atomically reserves owner-local and global identities and the first history entry.
+func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (state.View, error) {
+	role := data.Settings.Role
+	settings, err := json.Marshal(
+		launchRecord{
+			Agent:            data.Settings.Agent,
+			Backend:          role.Backend,
+			Depth:            data.Settings.Depth,
+			IdleTTLSeconds:   data.Settings.IdleTTLSeconds,
+			Model:            role.Model,
+			Thinking:         role.Thinking,
+			Instructions:     role.Instructions,
+			InstructionsFile: role.InstructionsFile,
+			Tools:            role.Tools,
+			ExcludeTools:     role.ExcludeTools,
+		},
+	)
+	if err != nil {
+		return state.View{}, fmt.Errorf("encode immutable launch settings: %w", err)
+	}
+	var view state.View
+	err = s.transact(ctx, func(tx *sql.Tx) error {
+		var global, local int64
+		if allocationErr := tx.QueryRowContext(ctx, allocateGlobal).Scan(&global); allocationErr != nil {
+			return fmt.Errorf("allocate global session ID: %w", allocationErr)
+		}
+		if allocationErr := tx.QueryRowContext(ctx, allocateLocal, data.Owner).Scan(&local); allocationErr != nil {
+			return fmt.Errorf("allocate owner-local session ID: %w", allocationErr)
+		}
+		view = state.View{
+			ID:          fmt.Sprintf(sessionID, global),
+			LocalID:     fmt.Sprintf(sessionID, local),
+			Agent:       data.Settings.Agent,
+			Description: data.Description,
+			Status:      state.Starting,
+			LastSeq:     createdSequence,
+			Outcome:     mo.None[state.Outcome](),
+			Response:    mo.None[string](),
+			Failure:     mo.None[state.FailureError](),
+		}
+		ms := data.CreatedAt.UnixMilli()
+		_, insertErr := tx.ExecContext(
+			ctx,
+			insertSession,
+			view.ID,
+			data.Owner,
+			view.LocalID,
+			view.Agent,
+			role.Backend,
+			data.Prepared.Driver,
+			data.Settings.Caller,
+			data.CWD,
+			data.PhysicalCWD,
+			view.Description,
+			view.Status,
+			firstTurn,
+			view.LastSeq,
+			data.Prepared.HandlerID,
+			data.Prepared.InstalledVersion,
+			ms,
+			ms,
+			ms,
+			string(settings),
+			string(data.Prepared.Snapshot),
+		)
+		if insertErr != nil {
+			return fmt.Errorf("insert session %s: %w", view.ID, insertErr)
+		}
+		return appendEvent(ctx, tx, view.ID, view.LastSeq, state.SessionCreated, emptyPayload, ms)
+	})
+	if err != nil {
+		return state.View{}, err
+	}
+	return view, nil
+}
+
+// CommitTurn updates metadata, terminal result and history at the same commit boundary.
+func (s *Service) CommitTurn(ctx context.Context, update session.TurnUpdate) error {
+	view := update.View
+	failure, err := encodeFailure(view.Failure)
+	if err != nil {
+		return err
+	}
+	body, err := encodeEvent(update)
+	if err != nil {
+		return fmt.Errorf("encode session history: %w", err)
+	}
+	ms := update.At.UnixMilli()
+	var started, last sql.NullInt64
+	if update.Event == state.TurnAccepted {
+		started = sql.NullInt64{Int64: update.StartedAt.UnixMilli(), Valid: true}
+		last = started
+	}
+	if update.Event == state.TurnFinished {
+		last = sql.NullInt64{Int64: ms, Valid: true}
+	}
+	return s.transact(ctx, func(tx *sql.Tx) error {
+		result, updateErr := tx.ExecContext(
+			ctx,
+			advanceSession,
+			view.Status,
+			view.Outcome,
+			failure,
+			view.LastSeq,
+			update.BackendID,
+			started,
+			last,
+			ms,
+			ms,
+			view.ID,
+			view.LastSeq-1,
+		)
+		if updateErr != nil {
+			return fmt.Errorf("update session %s: %w", view.ID, updateErr)
+		}
+		count, countErr := result.RowsAffected()
+		if countErr != nil {
+			return fmt.Errorf("read updated session count: %w", countErr)
+		}
+		if count != 1 {
+			return fmt.Errorf("session %s is missing at committed history sequence %d", view.ID, view.LastSeq-1)
+		}
+		if update.Event == state.TurnFinished {
+			var duration int64
+			if !update.StartedAt.IsZero() {
+				duration = update.At.Sub(update.StartedAt).Milliseconds()
+			}
+			if _, resultErr := tx.ExecContext(
+				ctx,
+				insertResult,
+				view.ID,
+				firstTurn,
+				view.Outcome,
+				view.Response,
+				failure,
+				ms,
+				duration,
+			); resultErr != nil {
+				return fmt.Errorf("insert turn result for %s: %w", view.ID, resultErr)
+			}
+		}
+		return appendEvent(ctx, tx, view.ID, view.LastSeq, update.Event, body, ms)
+	})
+}
+
+// appendEvent extends the transaction's ordered session history.
+func appendEvent(
+	ctx context.Context,
+	tx *sql.Tx,
+	id string,
+	seq int64,
+	kind state.EventKind,
+	body string,
+	ms int64,
+) error {
+	if _, err := tx.ExecContext(ctx, insertEvent, id, seq, firstTurn, kind, body, ms); err != nil {
+		return fmt.Errorf("append %s event %d for %s: %w", kind, seq, id, err)
+	}
+	return nil
+}

@@ -1,0 +1,120 @@
+package session
+
+import (
+	"context"
+	"errors"
+
+	"github.com/samber/mo"
+
+	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+)
+
+// DriverEventKind discriminates messages on the actor's ordered driver stream.
+type DriverEventKind uint8
+
+// Driver event kinds for initial conversation acquisition and observation.
+const (
+	BackendSessionBound DriverEventKind = iota // BackendSessionBound reserves native conversation identity.
+	InputSent                                  // InputSent records intent to write input.
+	TurnAccepted                               // TurnAccepted records correlated native acknowledgment.
+	Output                                     // Output carries normalized progress after acknowledgment.
+	TurnSettled                                // TurnSettled carries the observed terminal result.
+	ProcessExit                                // ProcessExit reports the process no longer owns the conversation.
+)
+
+// ErrStaleHandle indicates that the actor detached this handle generation.
+var ErrStaleHandle = errors.New("stale session handle")
+
+// Settlement is the outcome produced by the backend's terminal observation.
+type Settlement struct {
+	Response string
+	Failure  error
+}
+
+// DriverEvent carries one variant and an optional durability barrier.
+type DriverEvent struct {
+	Kind        DriverEventKind
+	HandleEpoch uint64
+	Ack         chan error
+	BackendID   mo.Option[string]
+	Progress    mo.Option[state.Progress]
+	Result      mo.Option[Settlement]
+	Cause       error
+}
+
+// NewBarrierEvent constructs a durability barrier for a protocol side effect.
+func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
+	return DriverEvent{
+		Kind:        kind,
+		HandleEpoch: epoch,
+		Ack:         make(chan error, 1),
+		BackendID:   mo.None[string](),
+		Progress:    mo.None[state.Progress](),
+		Result:      mo.None[Settlement](),
+		Cause:       nil,
+	}
+}
+
+// NewBackendBoundEvent reserves the backend identity before spawn.
+func NewBackendBoundEvent(epoch uint64, id string) DriverEvent {
+	event := NewBarrierEvent(BackendSessionBound, epoch)
+	event.BackendID = mo.Some(id)
+	return event
+}
+
+// NewOutputEvent constructs normalized progress for the active turn.
+func NewOutputEvent(epoch uint64, progress state.Progress) DriverEvent {
+	return DriverEvent{
+		Kind:        Output,
+		HandleEpoch: epoch,
+		Ack:         nil,
+		BackendID:   mo.None[string](),
+		Progress:    mo.Some(progress),
+		Result:      mo.None[Settlement](),
+		Cause:       nil,
+	}
+}
+
+// NewSettlementEvent reports a terminal observation after all preceding outputs.
+func NewSettlementEvent(epoch uint64, result Settlement) DriverEvent {
+	return DriverEvent{
+		Kind:        TurnSettled,
+		HandleEpoch: epoch,
+		Ack:         nil,
+		BackendID:   mo.None[string](),
+		Progress:    mo.None[state.Progress](),
+		Result:      mo.Some(result),
+		Cause:       nil,
+	}
+}
+
+// NewExitEvent reports the process's actual exit cause.
+func NewExitEvent(epoch uint64, cause error) DriverEvent {
+	return DriverEvent{
+		Kind:        ProcessExit,
+		HandleEpoch: epoch,
+		Ack:         nil,
+		BackendID:   mo.None[string](),
+		Progress:    mo.None[state.Progress](),
+		Result:      mo.None[Settlement](),
+		Cause:       cause,
+	}
+}
+
+// Publish sends an event and waits for the commit when this is a durability barrier.
+func (ev DriverEvent) Publish(ctx context.Context, events chan<- DriverEvent) error {
+	select {
+	case events <- ev:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if ev.Ack == nil {
+		return nil
+	}
+	select {
+	case err := <-ev.Ack:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

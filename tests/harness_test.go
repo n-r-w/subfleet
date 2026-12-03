@@ -28,8 +28,10 @@ const configFile = "subfleet.yaml"
 type harness struct {
 	dir, baseURL string
 	cancel       context.CancelFunc
+	force        context.CancelFunc
 	served       chan error
 	clients      map[string]*mcp.ClientSession
+	progress     map[string]chan mcp.ProgressNotificationParams
 	pending      map[string]<-chan callResult
 	t            *testing.T
 	probe        *probePipe
@@ -50,6 +52,11 @@ func start(ctx context.Context, h *harness, _ struct{}) (any, error) {
 	if cfg.Port != 0 || cfg.StateDir != filepath.Join(h.dir, "state") {
 		return nil, errors.New("fixture must use an ephemeral port and its private state directory")
 	}
+	h.clients = make(map[string]*mcp.ClientSession)
+	h.progress = make(map[string]chan mcp.ProgressNotificationParams)
+	if *builtDaemon != "" {
+		return struct{}{}, h.startBinary(ctx, *builtDaemon)
+	}
 	daemon, err := app.New(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -58,7 +65,6 @@ func start(ctx context.Context, h *harness, _ struct{}) (any, error) {
 	done := make(chan error, 1)
 	go func() { done <- daemon.Serve(run); close(done) }()
 	h.baseURL, h.cancel, h.served = "http://"+daemon.Addr(), cancel, done
-	h.clients = make(map[string]*mcp.ClientSession)
 	return struct{}{}, nil
 }
 
@@ -81,7 +87,14 @@ func (h *harness) drain(ctx context.Context) error {
 		h.served = nil
 		return errors.Join(err, ctx.Err())
 	case <-ctx.Done():
-		return fmt.Errorf("daemon did not drain: %w", ctx.Err())
+		cause := fmt.Errorf("daemon did not drain: %w", ctx.Err())
+		if h.force != nil {
+			h.force()
+			exitErr := <-h.served
+			h.served = nil
+			return errors.Join(cause, exitErr)
+		}
+		return cause
 	}
 }
 
@@ -117,6 +130,7 @@ func prepare(_ context.Context, h *harness, in prepareRequest) (any, error) {
 		if err := setupBlockedProbe(h); err != nil {
 			return nil, err
 		}
+	case "pi": // PreparePi installs the executable separately.
 	default:
 		return nil, fmt.Errorf("unknown external fixture %q", in.Fixture)
 	}

@@ -14,9 +14,10 @@ import (
 
 // connectRequest describes the headers sent before and after the SDK handshake.
 type connectRequest struct {
-	Client         string            `json:"client"`
-	Headers        map[string]string `json:"headers"`
-	SessionHeaders map[string]string `json:"session_headers"`
+	Client          string            `json:"client"`
+	Headers         map[string]string `json:"headers"`
+	SessionHeaders  map[string]string `json:"session_headers"`
+	ObserveProgress bool              `json:"observe_progress"`
 }
 
 // mcpTransport supplies per-connection fixture headers at the appropriate protocol boundary.
@@ -47,7 +48,7 @@ func connectMCP(ctx context.Context, h *harness, in connectRequest) (any, error)
 		return nil, fmt.Errorf("cannot connect MCP client %q", in.Client)
 	}
 	//nolint:exhaustruct_v5 // The SDK defaults the remaining client identity metadata and transport settings.
-	client := mcp.NewClient(&mcp.Implementation{Name: "runtime-tests", Version: "1"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "runtime-tests", Version: "1"}, h.progressOptions(in))
 	//nolint:exhaustruct_v5 // Use the SDK defaults for stream negotiation and retries.
 	transport := &mcp.StreamableClientTransport{Endpoint: h.baseURL + "/mcp", HTTPClient: &http.Client{
 		Transport: mcpTransport{connectRequest: in}, CheckRedirect: nil, Jar: nil, Timeout: 0,
@@ -88,9 +89,10 @@ func listTools(ctx context.Context, h *harness, in struct {
 
 // toolRequest is a public MCP tool call on a named connection.
 type toolRequest struct {
-	Client    string         `json:"client"`
-	Tool      string         `json:"tool"`
-	Arguments map[string]any `json:"arguments"`
+	Client        string         `json:"client"`
+	Tool          string         `json:"tool"`
+	Arguments     map[string]any `json:"arguments"`
+	ProgressToken string         `json:"progress_token"`
 }
 
 // callMCP observes one tool reply without interpreting its application status.
@@ -106,8 +108,12 @@ func callMCP(ctx context.Context, h *harness, in toolRequest) (any, error) {
 
 // invokeTool preserves structured replies and textual error content; successful text mirrors structured data.
 func invokeTool(ctx context.Context, session *mcp.ClientSession, in toolRequest) (any, error) {
-	//nolint:exhaustruct_v5 // These tool calls do not use optional request metadata.
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: in.Tool, Arguments: in.Arguments})
+	//nolint:exhaustruct_v5 // Leave unrelated optional SDK request metadata at its defaults.
+	params := &mcp.CallToolParams{Name: in.Tool, Arguments: in.Arguments}
+	if in.ProgressToken != "" {
+		params.SetProgressToken(in.ProgressToken)
+	}
+	result, err := session.CallTool(ctx, params)
 	if err != nil {
 		return nil, err
 	}

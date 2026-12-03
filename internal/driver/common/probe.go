@@ -2,7 +2,6 @@
 package common
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -43,11 +42,21 @@ func ProbeVersion(ctx context.Context, backend config.Backend, rules Compatibili
 	if err != nil {
 		return catalog.Availability{Failure: err, Version: "", HandlerID: "", Warning: ""}
 	}
-	output, err := runVersion(ctx, path, backend.Env)
+	return ProbeExecutable(ctx, path, "", backend.Env, rules)
+}
+
+// ProbeExecutable checks the exact resolved executable in its intended working directory.
+func ProbeExecutable(
+	ctx context.Context,
+	path, cwd string,
+	env map[string]string,
+	rules Compatibility,
+) catalog.Availability {
+	output, err := runVersion(ctx, path, cwd, env)
 	if err != nil {
 		return catalog.Availability{Failure: err, Version: "", HandlerID: "", Warning: ""}
 	}
-	result := rules.Select(output.stdout)
+	result := rules.Select(output.versionText)
 	if result.Failure != nil && result.Version == "" {
 		result.Failure = fmt.Errorf(
 			"identify CLI version from %q %s: %w\n%s%s",
@@ -132,16 +141,18 @@ func LookPath(bin string, env map[string]string) (string, error) {
 
 // commandOutput keeps stderr diagnostics separate from the version string on stdout.
 type commandOutput struct {
-	stdout string
-	stderr string
+	stdout      string
+	stderr      string
+	versionText string
 }
 
 // runVersion runs the version command without launch arguments or interactive input.
-func runVersion(ctx context.Context, path string, env map[string]string) (commandOutput, error) {
+func runVersion(ctx context.Context, path, cwd string, env map[string]string) (commandOutput, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, versionArg)
-	cmd.Env = os.Environ()
+	cmd.Dir = cwd
+	cmd.Env = cmd.Environ()
 	for key, value := range env {
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
@@ -155,17 +166,25 @@ func runVersion(ctx context.Context, path string, env map[string]string) (comman
 		return err
 	}
 	cmd.WaitDelay = pipeCloseTimeout
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	var stdout versionPrefix
+	stderr, err := NewDiagnosticTail()
+	if err != nil {
+		return commandOutput{}, fmt.Errorf("prepare version probe stderr: %w", err)
+	}
+	cmd.Stdout, cmd.Stderr = &stdout, stderr
+	if runErr := cmd.Run(); runErr != nil {
 		return commandOutput{}, fmt.Errorf(
 			"version probe %q %s: %w\n%s%s",
 			path,
 			versionArg,
-			errors.Join(err, ctx.Err()),
-			stdout.String(),
-			stderr.String(),
+			errors.Join(runErr, ctx.Err()),
+			stdout.diagnosticText(),
+			StderrText(stderr),
 		)
 	}
-	return commandOutput{stdout: stdout.String(), stderr: stderr.String()}, nil
+	return commandOutput{
+		stdout:      stdout.diagnosticText(),
+		stderr:      StderrText(stderr),
+		versionText: stdout.versionText(),
+	}, nil
 }

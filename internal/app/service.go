@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/driver/codex"
 	"github.com/n-r-w/subfleet-go/internal/driver/pi"
 	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
+	"github.com/n-r-w/subfleet-go/internal/repository/projectdir"
 	repository "github.com/n-r-w/subfleet-go/internal/repository/session"
 	"github.com/n-r-w/subfleet-go/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
@@ -39,6 +40,7 @@ type Service struct {
 	http     *httpcontroller.Service
 	mcp      *mcpcontroller.Service
 	repo     *repository.Service
+	sessions *session.Service
 }
 
 // New initializes state and starts listening, ready for one call to Serve.
@@ -52,16 +54,19 @@ func New(ctx context.Context, cfg config.Config) (*Service, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("listen on %s: %w", addr, err), repo.Close())
 	}
+	piAdapter := pi.New()
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{
-		driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New(), driver.TmuxSession: tmux.New(),
+		driver.PiRPC: piAdapter, driver.CodexAppServer: codex.New(), driver.TmuxSession: tmux.New(),
 	})
-	controller := mcpcontroller.New(agents, session.New(repo))
+	sessions := session.New(repo, projectdir.New(), agents, map[driver.Kind]session.Driver{driver.PiRPC: piAdapter})
+	controller := mcpcontroller.New(agents, sessions)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
 		listener: listener,
 		http:     httpcontroller.New(port, mcpcontroller.Path, controller, agents),
 		mcp:      controller,
 		repo:     repo,
+		sessions: sessions,
 	}, nil
 }
 
@@ -98,6 +103,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	case serveErr = <-served:
 		served = nil
 	}
+	s.sessions.BeginShutdown()
 	s.mcp.BeginShutdown()
 	cancelAdmission()
 	closingSessions := make(chan error, 1)
@@ -118,5 +124,5 @@ func (s *Service) Serve(ctx context.Context) error {
 
 	sessionErr := errors.Join(<-closingSessions, s.mcp.CloseSessions())
 	s.mcp.Drain()
-	return errors.Join(serveErr, shutdownErr, sessionErr, s.repo.Close())
+	return errors.Join(serveErr, shutdownErr, sessionErr, s.sessions.Close(), s.repo.Close())
 }

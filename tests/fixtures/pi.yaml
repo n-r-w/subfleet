@@ -1,0 +1,8 @@
+server: {port: 0, state_dir: state, max_depth: 2, log_level: info}
+callers:
+  default: {allowed_agents: [worker]}
+  restricted: {allowed_agents: []}
+backends:
+  fixture: {type: pi, bin: ./pi-fixture, session_dir: native}
+agents:
+  worker: {backend: fixture, description: Test role}

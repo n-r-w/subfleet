@@ -10,12 +10,12 @@ const (
 	// toolListSubagents names the caller-scoped discovery tool.
 	toolListSubagents = "list_subagents"
 	// discoveryDescription describes the credential and role filtering.
-	discoveryDescription = "List available subagents permitted for this connection. Use the bearer token returned by init."
+	discoveryDescription = "List the subagents you can start and what each one does."
 )
 
 // discoveryInput carries the orchestrator's credential.
 type discoveryInput struct {
-	Token string `json:"orchestrator_token" jsonschema:"Bearer token returned by init"`
+	Token string `json:"orchestrator_token" jsonschema:"Bearer returned by init."`
 }
 
 // discoveryOutput contains only permitted and available roles.
