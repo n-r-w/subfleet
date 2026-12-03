@@ -6,7 +6,7 @@ For initial load and reload, a role selects a configured backend instance by nam
 
 ## Recovery before acknowledgment
 
-A durable marker written before terminal input records uncertainty, not acceptance. A saved marker after restart rules out adoption of that turn: the daemon reports the failure and releases the owned resource without typing or replay. Previously committed turns are unaffected. A committed acceptance clears the marker together with the observer checkpoint.
+A durable marker written before terminal input records uncertainty, not acceptance. A saved marker after restart rules out adoption of that turn: the daemon reports the failure and releases the owned resource without typing or replay. Previously committed turns are unaffected. When the backend acknowledges input, the actor records acceptance, saves the new observer checkpoint, and clears only the pending-input marker in the same transaction. After a restart, the observer continues from that checkpoint as described in the [technical solution](technical-solution.md#durable-state-and-recovery-frq02-frq03-frq04-scn02-scn04).
 
 ## Cleanup after configuration publication
 
