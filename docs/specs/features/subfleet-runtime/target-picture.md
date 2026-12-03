@@ -11,7 +11,8 @@ Deliver the local `subfleet` Go binary for Linux and macOS described in [the arc
 ## Boundaries
 
 - Preserve the public contracts and caller policies in the architecture. `orchestrator_token` identifies the orchestrator making an MCP call and resolves its local session IDs. It is not a human login. Do not add user accounts, passwords, API sign-in, or remote access. Preserve session content and error text; do not introduce general-purpose sanitization.
-- Choose implementation details, project dependencies, tests, build changes, and documentation within this repository. Use the sibling TypeScript implementation as a read-only reference for CLI behavior. Do not add a Web UI, migrate TypeScript data, install global programs, or push commits.
+- Choose implementation details, project dependencies, tests, build changes, and documentation within this repository. Do not add a Web UI, migrate TypeScript data, install global programs, or push commits.
+- For this delivery, consult the sibling TypeScript source only to understand observable behavior and backend CLI protocols. The [Go architecture](../../../arch.md) defines the Go contract. Choose the simplest idiomatic Go design that meets it. Reuse a TypeScript design choice only when the Go implementation has its own reason for it.
 - Keep the running TypeScript daemon and its resources untouched. Use a separate loopback port, configuration, state and managed agent directories, and tmux socket for runtime checks. Stop only processes started by the check. If a live CLI check cannot be isolated, report it as unverified rather than running it against the existing installation's resources.
 
 ## Verification

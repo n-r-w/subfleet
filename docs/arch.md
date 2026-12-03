@@ -7,7 +7,6 @@
 - Enforce strict consumer-owned interfaces and compile-time implementation assertions (`ifaceguard`) with zero import cycles. Go interfaces are strictly behavioral ports (Dependency Inversion); multi-variant data structures use concrete discriminated structs, never sealed interfaces.
 - Guarantee atomic durability and forward-compatible storage evolution in SQLite so adding new fields, drivers, or event kinds does not break existing local databases.
 - Support future expansion of the Operator HTTP API (for example, a Web UI and richer management endpoints) through a versioned (`/api/v1/...`) strict OpenAPI contract while keeping streaming endpoints clean and unbuffered.
-- Use the TypeScript implementation as a reference for observable behavior and backend CLI protocols, not as a blueprint for Go code. When the two differ, this document defines the Go contract. Choose the simplest idiomatic Go design that meets it; reuse a TypeScript design choice only if the Go implementation needs it independently.
 - Keep the design focused on a trusted local developer environment: loopback-only binding (`127.0.0.1`), no remote multi-tenant authentication, and no overengineering.
 - Preserve original error text and root causes across every layer and public contract; structured metadata supplements error text rather than replacing it.
 
