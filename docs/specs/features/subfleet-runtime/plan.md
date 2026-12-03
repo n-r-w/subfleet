@@ -1,0 +1,66 @@
+# Delivery plan: local Subfleet runtime
+
+Deliver the [target picture](target-picture.md) in runnable slices. Each row below is one local commit after its checks. Status at planning: all units pending. No backward compatibility or TypeScript data migration. See the [glossary](../../../terms.md) for the domain vocabulary.
+
+## Strategy, components and invariants
+
+Use the [technical solution](technical-solution.md) and [decisions](decisions.md) for data ownership, turn acceptance and failure semantics. The [architecture](../../../arch.md) defines package responsibilities, migrations, transport contracts and shutdown order. There is no separate infrastructure-first milestone. A production entry point must exercise every new component; do not introduce dummy drivers, always-successful handlers, or staging-only commands.
+
+## Unit tree
+
+```mermaid
+---
+config:
+  layout: elk
+  flowchart:
+    wrappingWidth: 700
+    htmlLabels: true
+---
+flowchart TD
+  A["`01 Initialize`"] --> B["`02 Discover agents`"]
+  B --> C["`03 Run Pi turns`"]
+  C --> D["`04 Continue and stop`"]
+  D --> E["`05 Codex turns`"]
+  E --> F["`06 Antigravity turns`"]
+  F --> G["`07 Recover sessions`"]
+  G --> H["`08 Inspect activity`"]
+  H --> I["`09 Reload policy`"]
+  I --> J["`10 Stdio bridge`"]
+  J --> K["`11 Terminal monitor`"]
+  K --> L["`12 Initial schema`"]
+```
+
+The order is sequential because successive units change shared assembly, configuration, contract generation, test fixtures or persisted state. The first unit tests SDK session binding and SQLite support through the real MCP endpoint. Every later slice has a caller-visible result; simulated external processes are test fixtures, not production components.
+
+## Plan units
+
+| Unit / status | Behavior and ownership | Verification and risk | Performer |
+|---|---|---|---|
+| UNT.01 / pending | Initialize an orchestrator over `serve` and direct MCP HTTP. Introduce startup configuration, loopback admission, bound caller/depth, SDK handler, session identity allocation, SQLite initialization and lifecycle wiring needed for this operation. | Run the built binary, initialize two orchestrators, restart on the same isolated state and verify distinct persisted owners and token verifiers. Reject an invalid connection before initialization. High: leaking credentials or issuing an identity before commit. | SubAgentDeveloperComplex |
+| UNT.02 / pending | Discover permitted available agents over MCP; expose the same catalog and actual service health to the operator. Config resolves named instances and their typed driver settings for all three backends; backend-specific availability and version selection live with their adapters. Start the generated Operator contract with its real health/catalog routes. | Run discovery and health with controlled executable probes. Check valid and invalid tokens, depth, caller policies, two instances of one type, failures and incompatible versions. Medium: inconsistent catalog views. | SubAgentDeveloperComplex |
+| UNT.03 / pending | Submit the first Pi prompt and observe its outcome through `start`, `status` and `wait`. Add session actor/worker, normalized driver events, detached stdio, durable turns and history, live write-fault state and wakeups in their architectural owners. Add session diagnostics through the rotating logger. | Run an MCP client against a Pi protocol fixture. Observe acceptance before completion, distinct owner-local IDs, progress, timeout without cancellation, backend exit and storage failure. High: misattributed turns or irreversible input after a failed commit. | SubAgentDeveloperComplex |
+| UNT.04 / pending | Control an existing Pi conversation with `send` or `stop`. Use the session actor's serialized commands, handle generations, idle release and persisted launch settings; drain owned work on graceful shutdown. | Exercise warm follow-up, steering, explicit stop, idle release and cold continuation through MCP. Assert the old handle cannot settle a new turn and shutdown releases only owned processes. High: duplicate submission or leaked native processes. | SubAgentDeveloperComplex |
+| UNT.05 / pending | Delegate through a configured Codex backend using the existing session operations. The driver owns app-server negotiation, acquisition or resume, turn IDs, progress, interruption and process close. | Run SCN.01/02 with a controlled app-server process, including early notifications, active steering, resume ID mismatch and full refusal text. High: attributing one turn's completion to another. | SubAgentDeveloperComplex |
+| UNT.06 / pending | Delegate through Antigravity in a test-owned tmux session. The tmux driver owns the socket, pane, runtime logs and managed definitions. The profile handles readiness, identity, acknowledgment and observation. Save submission intent before terminal input. | Exercise SCN.01/02 with controlled terminal and native-state fixtures. Include acceptance, ambiguous input, interrupt, process exit, targeted release and immutable managed definition on relaunch. High: unintended input or release of the wrong resource. | SubAgentDeveloperComplex |
+| UNT.07 / pending | Restore after abrupt exit, adopt only a safely identified accepted tmux turn, release uncertain input without typing, and expose explicit failure when observation is impossible. Restore owner identity, saved results, cold sessions and retained resources before accepting new work. | Interrupt and restart an isolated Go daemon with each recoverability class in SCN.04. Inspect externally visible outcomes, preserved history through the session repository until the Operator view is added, and recorded native input count. High: replay or loss of committed work. | SubAgentDeveloperComplex |
+| UNT.08 / pending | Inspect project-scoped or unscoped sessions and recorded/live history via Operator HTTP. Generate the list and streaming client contracts, with a dedicated stream handler. The operator owns policy/view composition; SQLite owns filtered, paginated reads. | Run real HTTP clients for JSON, bounded JSONL and live SSE. Verify filtering before the window and limit, overlay agreement, replay/live order and cancellation of slow readers. Medium: displaying stale or unrelated work. | SubAgentDeveloperComplex |
+| UNT.09 / pending | Reload a valid configuration and change discovery, visibility and log level without stopping running work. Validate and materialize before publication; retained and in-flight references protect managed files. Return applied-with-warning on postpublication cleanup error. Complete admission and drain ordering for reload during shutdown. | Run SCN.03 through the reload endpoint, MCP and an open stream. Force validation, materialization and cleanup failures independently and observe the actual active policy. High: incorrect policy or deletion of a referenced file. | SubAgentDeveloperComplex |
+| UNT.10 / pending | Delegate through `subfleet mcp` over stdio with the same daemon, caller rules and seven tools. The bridge translates framing, not tool semantics. | Drive the executable on stdio; verify initialized headers/version, HTTP JSON and SSE replies, cancellation while waiting, transport errors, and close. Repeat the ownership and bound-caller negative cases on this transport. Medium: a blocked wait can prevent cancellation. | SubAgentDeveloperComplex |
+| UNT.11 / pending | Inspect activity in `subfleet watch` for the working project's Git worktrees. Add user guidance and an isolated example configuration for the three modes and maintain the project roadmap. | Run the monitor against an isolated daemon; select a session, observe replay and new events, handle policy changes and exit cleanly. Exercise SCN.05 and distinguish actual platform/backend runs from simulations. Medium: exposing another project's history or hanging on exit. | SubAgentDeveloperComplex |
+| UNT.12 / pending | Consolidate the unreleased SQLite schema increments into the single initial migration for fresh installations. Keep the final schema and its future forward-only migration mechanism unchanged. | Create a fresh database and repeat initialization, normal turn persistence and restart; reject an unknown newer schema. Compare the resulting schema and behavior with the pre-consolidation fresh database. No migration for transient development databases. Medium: dropping a constraint, index or persisted field. | SubAgentDeveloperRegular |
+
+## Tests, assessments and exit criteria
+
+For each behavioral unit the developer writes the failing test before the implementation, then runs tests covering the changed behavior. Verification uses real internal components and the public entry point and, where indicated above, the built process. Unit-specific tests exercise deterministic logic; integration and itestkit cases exercise file, terminal, process, SQLite and transport boundaries. Full tests do not depend on paid model responses or an existing daemon. Application runs use unique resources as specified in the [target picture](target-picture.md). No shared daemon or default tmux socket is used for testing.
+
+Every row requires independent code-quality review by a SubAgentAnalyst. For rows with high consequences (01, 03-07, 09), a SubAgentAnalyst first reviews behavior against the approved documents. Apply the same behavior review to any other row if an unresolved implementation decision affects behavior or tests miss a defect. The delivery owner decides findings and verifies accepted corrections. The assessments are read-only and use the exact unit diff, [technical solution](technical-solution.md) and [decisions](decisions.md). After corrections, a SubAgentExtractor runs project checks: `task fmt`, `task fix_dry_run` with proposals reviewed, `task lint`, `task check`, and `task build`. Record total combined coverage and elapsed check time. Baseline `task check` failed in 0.05 s on the empty repository; compare growth against each passing predecessor as well, and justify material changes. No temporary production code remains at unit exit.
+
+After the final unit, a SubAgentAnalyst reviews all changed documentation. **Verify implementation** checks the complete result against the approved scenarios. **User accepts result** is one final review, not a series of user approvals. **Report completion** records observed results, limitations, and deviations. Only native runs count as native evidence; inability to isolate a backend or lack of a platform is reported rather than inferred from a fixture or cross-build.
+
+## Dependencies and scope limits
+
+Use the project stack and the local toolchain. Generated contracts, mocks and their sources are kept together. Project dependencies are within scope; global installs, remote refs and data migration from other installations are not. No additional service, compatibility layer, retries that resend prompts, or test-only production API. Batch sizes, local helper layout and terminal styling are left to the implementer.
+
+## Open questions
+
+None that block the plan. Actual CLI and platform outcomes remain acceptance evidence to collect under the isolation boundary.
