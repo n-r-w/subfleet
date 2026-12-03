@@ -6,7 +6,7 @@ See the [glossary](../../../terms.md) and [problem statement](problem.md). The [
 
 ## Functional requirements
 
-- [x] FRQ.01: A host agent can connect through local MCP HTTP or stdio, initialize its own orchestrator, discover available subagents allowed by its caller policy, and start work on Pi, Codex or Antigravity through tmux in the selected working directory. Both transports enforce the same policy and nesting limit.
+- [x] FRQ.01: A host agent can connect through local MCP HTTP or stdio, initialize its own orchestrator, discover available subagents allowed by its caller policy, and start work in the selected working directory using Pi RPC stdio, Codex app-server stdio, or Antigravity through tmux. Both transports require a valid orchestrator token for every tool except `init` and enforce the same caller policy and nesting limit.
   - Origin: PRM.01; target scenario 1 and the architecture's MCP contract.
   - Goal: Start the intended subagent with its configured role and get a session ID without waiting for the answer.
   - Feasibility: Confirmed. The reference clients and backend protocols support these operations.
@@ -14,7 +14,7 @@ See the [glossary](../../../terms.md) and [problem statement](problem.md). The [
   - Origin: PRM.01; target scenarios 1 and 3.
   - Goal: Collect the correct result and continue or stop the intended conversation.
   - Feasibility: Confirmed. All three protocols identify conversations and expose turn outcomes.
-- [x] FRQ.03: After daemon restart, committed results and history remain readable. A recoverable running backend is observed without resubmission; a turn that cannot be recovered reports failure instead of waiting indefinitely. Explicit continuation of a resumable session uses its saved conversation and launch settings.
+- [x] FRQ.03: After daemon restart, committed results and history remain readable. A surviving backend is observed without resubmission if the daemon can identify the accepted turn. If submission remained uncertain, the daemon neither replays the prompt nor claims the turn was accepted; it reports the uncertainty as a failure. Explicit continuation of a resumable session uses its saved conversation and launch settings.
   - Origin: PRM.01, PRM.02; target scenario 3.
   - Goal: Keep completed work and give a definite account of interrupted work.
   - Feasibility: Confirmed. The reference distinguishes observation of an existing tmux session from continuation by backend conversation ID.
@@ -22,7 +22,7 @@ See the [glossary](../../../terms.md) and [problem statement](problem.md). The [
   - Origin: PRM.02; target scenario 2 and the Operator contract.
   - Goal: Inspect the relevant work without opening the database or backend terminal.
   - Feasibility: Confirmed. The recorded session identity, project path and ordered events supply the displayed information.
-- [x] FRQ.05: A valid reload updates discovery, caller policy and settings for new launches without restarting the daemon. Open history readers respond to visibility changes; existing sessions retain their launch settings. A rejected candidate returns the original error and leaves the active configuration in effect.
+- [x] FRQ.05: A valid reload updates discovery, caller policy and settings for new launches without restarting the daemon. Open history readers respond to visibility changes; existing sessions retain their launch settings. A rejected candidate returns the original error and leaves the active configuration in effect. If cleanup fails after a valid candidate becomes active, the operator sees that the reload applied and receives the cleanup error. Removal of a bound caller never grants that connection the default caller's permissions.
   - Origin: PRM.01, PRM.02; target scenario 2.
   - Goal: Change which work can be launched or inspected without interrupting unrelated work.
   - Feasibility: Confirmed. Each reload can be validated independently of the active configuration.
