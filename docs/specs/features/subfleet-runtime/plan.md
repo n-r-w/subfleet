@@ -30,7 +30,7 @@ flowchart TD
   K --> L["`12 Initial schema`"]
 ```
 
-The order is sequential because successive units change shared assembly, configuration, contract generation, test fixtures or persisted state. The first unit tests SDK session binding and SQLite support through the real MCP endpoint. Every later slice has a caller-visible result; simulated external processes are test fixtures, not production components.
+The order is sequential because successive units change shared assembly, configuration, contract generation, test fixtures or persisted state. Development and review use the main project checkout so the owner can inspect uncommitted changes. Transfer the unchanged UNT.01 files there after the current behavior review; conduct remaining reviews and corrections there. Isolate test processes and data, not the source tree. The first unit tests SDK session binding and SQLite support through the real MCP endpoint. Every later slice has a caller-visible result; simulated external processes are test fixtures, not production components.
 
 ## Plan units
 
