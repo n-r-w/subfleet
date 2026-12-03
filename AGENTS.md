@@ -115,6 +115,8 @@ Prefer the Go standard library, existing project dependencies, or an established
 ### End-to-end tests
 Use `itestkit` to test Subfleet through its public API. External dependencies may be replaced with mocks or test processes, depending on what the scenario needs to verify. Neither `task itest` nor `task check` sends requests to real LLMs or requires provider API keys. Tests that call a real model run separately and only when explicitly requested.
 
+End-to-end tests and package tests may cover the same behavior. Keep the assertions that establish the outcome of an end-to-end scenario, including its persisted effects. Do not remove or weaken an end-to-end assertion because a package test already checks it.
+
 ### Mocking
 1. Use `go.uber.org/mock` and `//go:generate go tool mockgen ...` to generate.
 2. Do not create custom mocks, ONLY mockgen-generated.
