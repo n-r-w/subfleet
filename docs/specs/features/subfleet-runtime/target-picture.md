@@ -1,6 +1,6 @@
 # Subfleet runtime
 
-Deliver the local `subfleet` Go binary for Linux and macOS described in [the architecture](../../../arch.md). A host agent delegates work to Pi, Codex, or Antigravity through tmux. A developer can follow that work from a terminal.
+Deliver the local `subfleet` Go binary for Linux and macOS described in [the architecture](../../../arch.md). A host agent delegates work to Pi over RPC stdio, to Codex over app-server stdio, or to Antigravity through tmux. A developer can follow that work from a terminal.
 
 ## Acceptance scenarios
 
