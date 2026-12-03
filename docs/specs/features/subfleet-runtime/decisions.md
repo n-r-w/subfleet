@@ -4,6 +4,10 @@
 
 For initial load and reload, a role selects a configured backend instance by name. The loader maps the `type` field of that instance, not its name, to domain driver and profile values. The domain owns the typed values, not the YAML spelling. Saved runtime state does not pass through this mapping. This keeps changes in file vocabulary out of the domain without adding a package, interface or compatibility layer. The accepted configuration and public behavior are unchanged.
 
+## MCP tool descriptions
+
+Copy MCP tool and input-field descriptions verbatim from the TypeScript donor (`src/adapters/mcp/server.ts`), including for `send` and `stop` when implemented. This decision covers wording, not validation rules, output schemas or the Operator HTTP API.
+
 ## Discovery is not a launch
 
 Discovery checks a configured CLI's version and, for Antigravity, whether `tmux` resolves to an executable on that backend's PATH. It does not open a socket or pane. A broken executable wrapper can pass lookup and fail later during launch; health is not proof of terminal readiness. The nesting limit applies to starting work, not listing available roles. There is no measured need for a separate concurrency limit on version probes for this local catalog.
