@@ -17,7 +17,9 @@ config:
     htmlLabels: true
 ---
 flowchart TD
-  A["`01 Initialize`"] --> B["`02 Discover agents`"]
+  T["`00a Go patch`"] --> A["`01 Initialize`"]
+  V["`00b Integration discovery`"] --> A
+  A --> B["`02 Discover agents`"]
   B --> C["`03 Run Pi turns`"]
   C --> D["`04 Continue and stop`"]
   D --> E["`05 Codex turns`"]
@@ -36,6 +38,8 @@ The order is sequential because successive units change shared assembly, configu
 
 | Unit / status | Behavior and ownership | Verification and risk | Performer |
 |---|---|---|---|
+| UNT.00a / pending | Build and check with a Go 1.27 patch containing the standard-library fix for GO-2026-6859; retain the module-selected toolchain and avoid a global install. | Verify the actual toolchain and full lint on the first runnable slice. A VCS commit must contain only the toolchain patch, not the pending runtime dependencies. | Delivery owner |
+| UNT.00b / pending | Let each test mode discover the packages allowed by its build tags, including integration-only test packages. Keep production coverage instrumentation, generated-file exclusions, race detection and the 80% threshold. | Reproduce the omitted package, then run `task check` on the first runnable slice and verify `tests/runtime` ran and contributed coverage. No new tests merely for the percentage. | Delivery owner |
 | UNT.01 / pending | Initialize an orchestrator over `serve` and direct MCP HTTP. Introduce startup configuration, loopback admission, bound caller/depth, SDK handler, session identity allocation, SQLite initialization using embedded Goose migrations and lifecycle wiring needed for this operation. | Run the built binary, initialize two orchestrators, restart on the same isolated state and verify distinct persisted owners and token verifiers. Reject an invalid connection before initialization. High: leaking credentials or issuing an identity before commit. | SubAgentDeveloperComplex |
 | UNT.02 / pending | Discover permitted available agents over MCP; expose the same catalog and actual service health to the operator. Config resolves named instances and their typed driver settings for all three backends; backend-specific availability and version selection live with their adapters. Start the generated Operator contract with its real health/catalog routes. | Run discovery and health with controlled executable probes. Check valid and invalid tokens, depth, caller policies, two instances of one type, failures and incompatible versions. Medium: inconsistent catalog views. | SubAgentDeveloperComplex |
 | UNT.03 / pending | Submit the first Pi prompt and observe its outcome through `start`, `status` and `wait`. Add session actor/worker, normalized driver events, detached stdio, durable turns and history, live write-fault state and wakeups in their architectural owners. Add session diagnostics through the rotating logger. | Run an MCP client against a Pi protocol fixture. Observe acceptance before completion, distinct owner-local IDs, progress, timeout without cancellation, backend exit and storage failure. High: misattributed turns or irreversible input after a failed commit. | SubAgentDeveloperComplex |
