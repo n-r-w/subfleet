@@ -1,0 +1,183 @@
+// Check every installation and compare ordered role availability with the health response.
+{
+  "name": "Operator health and catalog agree",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "catalog"}},
+    {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "health", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/health"}},
+    {"id": "limited", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=limited"}},
+    {"id": "check-limited", "kind": "verify", "handler": "Verify", "request": {
+        "actual": "{{steps.limited.response}}",
+        "expected": {
+          "status": 200,
+          "body": {
+            "caller": "limited",
+            "agents": [
+              {
+                "name": "failed",
+                "backend": "broken",
+                "driver": "pi_rpc",
+                "description": "Failed version probe",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.broken.available}}",
+                "reason": "{{steps.health.response.body.backends.broken.reason}}"
+              },
+              {
+                "name": "reviewer",
+                "backend": "other",
+                "driver": "pi_rpc",
+                "description": "Review",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.other.available}}",
+                "handler_id": "{{steps.health.response.body.backends.other.handler_id}}",
+                "installed_version": "{{steps.health.response.body.backends.other.installed_version}}",
+                "warning": "{{steps.health.response.body.backends.other.warning}}"
+              },
+              {
+                "name": "term",
+                "backend": "terminal",
+                "driver": "tmux_session",
+                "description": "Terminal",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.terminal.available}}",
+                "handler_id": "{{steps.health.response.body.backends.terminal.handler_id}}",
+                "installed_version": "{{steps.health.response.body.backends.terminal.installed_version}}"
+              },
+              {
+                "name": "term-colon",
+                "backend": "terminal-colon",
+                "driver": "tmux_session",
+                "description": "Terminal with colon",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.terminal-colon.available}}",
+                "handler_id": "{{steps.health.response.body.backends.terminal-colon.handler_id}}",
+                "installed_version": "{{steps.health.response.body.backends.terminal-colon.installed_version}}"
+              },
+              {
+                "name": "too-old",
+                "backend": "old",
+                "driver": "codex_app_server",
+                "description": "Old Codex",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.old.available}}",
+                "reason": "{{steps.health.response.body.backends.old.reason}}",
+                "installed_version": "{{steps.health.response.body.backends.old.installed_version}}"
+              },
+              {
+                "name": "unavailable",
+                "backend": "absent",
+                "driver": "pi_rpc",
+                "description": "Missing executable",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.absent.available}}",
+                "reason": "{{steps.health.response.body.backends.absent.reason}}"
+              },
+              {
+                "name": "unknown-version",
+                "backend": "malformed",
+                "driver": "tmux_session",
+                "description": "Malformed version",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.malformed.available}}",
+                "reason": "{{steps.health.response.body.backends.malformed.reason}}"
+              }
+            ]
+          },
+          "media_type": "application/json",
+          "session_id": ""
+        }
+      }},
+    {"id": "all", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents"}},
+    {"id": "check-all", "kind": "verify", "handler": "Verify", "request": {
+        "actual": "{{steps.all.response}}",
+        "expected": {
+          "status": 200,
+          "body": {
+            "agents": [
+              {
+                "name": "failed",
+                "backend": "broken",
+                "driver": "pi_rpc",
+                "description": "Failed version probe",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.broken.available}}",
+                "reason": "{{steps.health.response.body.backends.broken.reason}}"
+              },
+              {
+                "name": "private",
+                "backend": "good",
+                "driver": "pi_rpc",
+                "description": "Private",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.good.available}}",
+                "handler_id": "{{steps.health.response.body.backends.good.handler_id}}",
+                "installed_version": "{{steps.health.response.body.backends.good.installed_version}}"
+              },
+              {
+                "name": "reviewer",
+                "backend": "other",
+                "driver": "pi_rpc",
+                "description": "Review",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.other.available}}",
+                "handler_id": "{{steps.health.response.body.backends.other.handler_id}}",
+                "installed_version": "{{steps.health.response.body.backends.other.installed_version}}",
+                "warning": "{{steps.health.response.body.backends.other.warning}}"
+              },
+              {
+                "name": "term",
+                "backend": "terminal",
+                "driver": "tmux_session",
+                "description": "Terminal",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.terminal.available}}",
+                "handler_id": "{{steps.health.response.body.backends.terminal.handler_id}}",
+                "installed_version": "{{steps.health.response.body.backends.terminal.installed_version}}"
+              },
+              {
+                "name": "term-colon",
+                "backend": "terminal-colon",
+                "driver": "tmux_session",
+                "description": "Terminal with colon",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.terminal-colon.available}}",
+                "handler_id": "{{steps.health.response.body.backends.terminal-colon.handler_id}}",
+                "installed_version": "{{steps.health.response.body.backends.terminal-colon.installed_version}}"
+              },
+              {
+                "name": "too-old",
+                "backend": "old",
+                "driver": "codex_app_server",
+                "description": "Old Codex",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.old.available}}",
+                "reason": "{{steps.health.response.body.backends.old.reason}}",
+                "installed_version": "{{steps.health.response.body.backends.old.installed_version}}"
+              },
+              {
+                "name": "unavailable",
+                "backend": "absent",
+                "driver": "pi_rpc",
+                "description": "Missing executable",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.absent.available}}",
+                "reason": "{{steps.health.response.body.backends.absent.reason}}"
+              },
+              {
+                "name": "unknown-version",
+                "backend": "malformed",
+                "driver": "tmux_session",
+                "description": "Malformed version",
+                "tags": [],
+                "available": "{{steps.health.response.body.backends.malformed.available}}",
+                "reason": "{{steps.health.response.body.backends.malformed.reason}}"
+              }
+            ]
+          },
+          "media_type": "application/json",
+          "session_id": ""
+        }
+      }}
+  ],
+  "assert": {"code": "OK", "response_from_step": "health", "response": {"status": 200, "body": {"ok": true, "backends": {"good": {"available": true, "handler_id": "agent-settled-rpc", "installed_version": "1.7.0"}, "other": {"available": true, "handler_id": "agent-settled-rpc", "installed_version": "1.8.0", "warning": {"$matches": "1\\.8\\.0.*unverified.*agent-settled-rpc"}}, "current": {"available": true, "handler_id": "app-server-rpc", "installed_version": "0.172.0"}, "terminal": {"available": true, "handler_id": "interactive-transcript-sqlite", "installed_version": "1.5.22"}, "terminal-colon": {"available": true, "handler_id": "interactive-transcript-sqlite", "installed_version": "1.5.22"}, "old": {"available": false, "reason": {"$matches": "minimum supported version 0\\.136\\.0"}, "installed_version": "0.135.0"}, "absent": {"available": false, "reason": {"$matches": "no such file or directory"}}, "no-tmux": {"available": false, "reason": {"$matches": "executable \"tmux\""}}, "broken": {"available": false, "reason": {"$matches": "original failure: \\(detail\\)!\\nsecond line\\n"}}, "malformed": {"available": false, "reason": {"$matches": "expected a semantic release version\\nno version here\\ndiagnostic!\\n"}}}}, "media_type": "application/json", "session_id": ""}}
+}

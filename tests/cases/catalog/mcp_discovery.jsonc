@@ -1,0 +1,28 @@
+// Probe only allowed roles; rejected credentials do not invoke external probes. Reuse the credential after restart.
+{
+  "name": "MCP discovery uses the bound caller and durable credential",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "catalog"}},
+    {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a", "headers": {"X-Subfleet-Caller": "limited", "X-Subfleet-Depth": "30"}, "session_headers": {"X-Subfleet-Caller": "default", "X-Subfleet-Depth": "invalid"}}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    {"id": "omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {}}},
+    {"id": "check-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.omitted.response}}", "expected": {"is_error": true, "structured": null, "content": [{"type": "text", "text": {"$matches": "orchestrator_token"}}]}}},
+    {"id": "empty", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {"orchestrator_token": ""}}},
+    {"id": "check-empty", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty.response}}", "expected": {"is_error": true, "structured": {"error": "invalid orchestrator token"}, "content": [{"type": "text", "text": "invalid orchestrator token"}]}}},
+    {"id": "unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {"orchestrator_token": "unissued-token"}}},
+    {"id": "check-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.unissued.response}}", "expected": {"is_error": true, "structured": {"error": "invalid orchestrator token"}, "content": [{"type": "text", "text": "invalid orchestrator token"}]}}},
+    {"id": "before-auth", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started", "1.7.0", "1.8.0"]}},
+    {"id": "check-before-auth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.before-auth.response}}", "expected": {"probe-started": false, "1.7.0": false, "1.8.0": false}}},
+    {"id": "authorized", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}},
+    {"id": "check-authorized", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.authorized.response}}", "expected": {"is_error": false, "structured": {"subagents": [{"name": "reviewer", "description": "Review"}, {"name": "term", "description": "Terminal"}, {"name": "term-colon", "description": "Terminal with colon"}]}}}},
+    {"id": "after-auth", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started", "1.7.0", "1.8.0"]}},
+    {"id": "check-after-auth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.after-auth.response}}", "expected": {"probe-started": true, "1.7.0": false, "1.8.0": true}}},
+    {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
+    {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect-b", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "b", "headers": {"X-Subfleet-Caller": "limited", "X-Subfleet-Depth": "30"}, "session_headers": {"X-Subfleet-Caller": "default", "X-Subfleet-Depth": "invalid"}}},
+    {"id": "after-restart", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "after-restart", "response": {"is_error": false, "structured": {"subagents": [{"name": "reviewer", "description": "Review"}, {"name": "term", "description": "Terminal"}, {"name": "term-colon", "description": "Terminal with colon"}]}}}
+}

@@ -1,0 +1,24 @@
+server: {port: 0, state_dir: state, strict_callers: true, max_depth: 1}
+backends:
+  good: {type: pi, bin: ./pi, extra_args: [not-for-probe], env: {RELEASE: '1.7.0', MARKERS: "${fixture_dir}"}}
+  other: {type: pi, bin: pi, env: {PATH: "${fixture_dir}", RELEASE: '1.8.0', MARKERS: "${fixture_dir}"}}
+  old: {type: codex, bin: ./codex, codex_home: cli, env: {CODEX_HOME: wrong, EXPECTED_HOME: "${fixture_dir}/cli", RELEASE: '0.135.0'}}
+  current: {type: codex, bin: ./codex, env: {CODEX_HOME: "${fixture_dir}/cli", EXPECTED_HOME: "${fixture_dir}/cli", RELEASE: '0.172.0'}}
+  terminal: {type: antigravity, bin: ./agy, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
+  terminal-colon: {type: antigravity, bin: ./agy-colon, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
+  no-tmux: {type: antigravity, bin: ./agy, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}/cli"}}
+  absent: {type: pi, bin: ./absent}
+  broken: {type: pi, bin: ./broken}
+  malformed: {type: antigravity, bin: ./malformed, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
+agents:
+  private: {backend: good, description: Private}
+  reviewer: {backend: other, description: Review}
+  too-old: {backend: old, description: Old Codex}
+  term: {backend: terminal, description: Terminal}
+  term-colon: {backend: terminal-colon, description: Terminal with colon}
+  unknown-version: {backend: malformed, description: Malformed version}
+  unavailable: {backend: absent, description: Missing executable}
+  failed: {backend: broken, description: Failed version probe}
+callers:
+  default: {allowed_agents: '*'}
+  limited: {allowed_agents: [reviewer, too-old, term, term-colon, unknown-version, unavailable, failed]}

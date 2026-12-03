@@ -1,0 +1,19 @@
+// Wait for the probe descendant to hold its signal writer, then cancel and drain the daemon.
+{
+  "name": "Shutdown cancels in-flight MCP discovery",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "blocking-probe"}},
+    {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    {"id": "discover", "kind": "action", "handler": "BeginMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}},
+    {"id": "child-started", "kind": "verify", "handler": "ProbeSignal", "request": {}},
+    {"id": "check-child-started", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.child-started.response}}", "expected": {"line": "started\n", "eof": false}}},
+    {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
+    {"id": "child-closed", "kind": "verify", "handler": "ProbeSignal", "request": {}},
+    {"id": "check-child-closed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.child-closed.response}}", "expected": {"line": "", "eof": true}}},
+    {"id": "interrupted", "kind": "verify", "handler": "JoinMCP", "request": {"client": "a"}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "interrupted", "response": {"failed": true}}
+}

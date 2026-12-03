@@ -1,0 +1,58 @@
+//go:build integration
+
+package tests
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/n-r-w/itestkit"
+)
+
+// step adapts a typed fixture operation to the itestkit handler contract.
+type step[R any] func(context.Context, *harness, R) (any, error)
+
+// bind registers a typed operation without restating the request type at the call site.
+func bind[R any](op func(context.Context, *harness, R) (any, error)) itestkit.Handler[*harness] {
+	return step[R](op)
+}
+
+// DecodeRequest decodes every operation's input strictly.
+func (step[R]) DecodeRequest(raw json.RawMessage) (any, error) {
+	var request R
+	if err := itestkit.DecodeStrictJSON(raw, &request); err != nil {
+		return nil, err
+	}
+	return request, nil
+}
+
+// DecodeExpectedResponse keeps JSONC matchers available for every result type.
+func (step[R]) DecodeExpectedResponse(raw json.RawMessage) (any, error) {
+	return itestkit.DecodeExpectedJSON(raw)
+}
+
+// Invoke calls the operation with its decoded input.
+func (s step[R]) Invoke(ctx context.Context, h *harness, request any) (any, error) {
+	return s(ctx, h, request.(R))
+}
+
+// NormalizeResponse receives the JSON-safe output of the operation.
+func (step[R]) NormalizeResponse(response any) (any, error) { return response, nil }
+
+// verify matches an intermediate response from another step using itestkit's exact comparison.
+func verify(_ context.Context, _ *harness, in struct {
+	Actual   json.RawMessage `json:"actual"`
+	Expected json.RawMessage `json:"expected"`
+},
+) (any, error) {
+	actual, err := itestkit.DecodeExpectedJSON(in.Actual)
+	if err != nil {
+		return nil, fmt.Errorf("decode actual: %w", err)
+	}
+	expected, err := itestkit.DecodeExpectedJSON(in.Expected)
+	if err != nil {
+		return nil, fmt.Errorf("decode expected: %w", err)
+	}
+	return nil, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModeExact)
+}

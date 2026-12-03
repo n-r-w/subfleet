@@ -1,0 +1,40 @@
+// Issue two credentials on different connections and use both after restarting the same state.
+{
+  "name": "Initialization survives restart",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, strict_callers: true}\ncallers: {default: {}, reviewer: {}}\n"}},
+    {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
+    {"id": "advertised", "kind": "action", "handler": "ListTools", "request": {"client": "a", "name": "init"}},
+    {"id": "check-advertised", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.advertised.response}}", "expected": {"advertised": true}}},
+    {"id": "connect-b", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "b"}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    {"id": "first-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.first.response.structured.orchestrator_token}}"}},
+    {"id": "check-first-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-committed.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}},
+    {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "init", "arguments": {}}},
+    {"id": "check-second", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    {"id": "second-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}},
+    {"id": "check-second-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-committed.response}}", "expected": {"owner": "orch-2", "raw_stored": false}}},
+    // Require both credentials to authorize another operation before shutting down.
+    {"id": "first-usable", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}"}}},
+    {"id": "check-first-usable", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-usable.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
+    {"id": "second-usable", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}"}}},
+    {"id": "check-second-usable", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-usable.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
+    {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
+    {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect-c", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "c"}},
+    {"id": "first-after-restart", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}"}}},
+    {"id": "check-first-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-after-restart.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
+    {"id": "first-preserved", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.first.response.structured.orchestrator_token}}"}},
+    {"id": "check-first-preserved", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-preserved.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}},
+    {"id": "second-after-restart", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}"}}},
+    {"id": "check-second-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-after-restart.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
+    {"id": "second-preserved", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}},
+    {"id": "check-second-preserved", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-preserved.response}}", "expected": {"owner": "orch-2", "raw_stored": false}}},
+    {"id": "third", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "init", "arguments": {}}},
+    {"id": "third-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.third.response.structured.orchestrator_token}}"}},
+    {"id": "check-third-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.third-committed.response}}", "expected": {"owner": "orch-3", "raw_stored": false}}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "third", "response": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}
+}

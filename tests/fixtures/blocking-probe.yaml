@@ -1,0 +1,4 @@
+server: {port: 0, state_dir: state}
+backends: {fixture: {type: pi, bin: ./probe}}
+agents: {reviewer: {backend: fixture, description: Review}}
+callers: {default: {allowed_agents: "*"}}

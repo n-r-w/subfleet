@@ -1,6 +1,6 @@
 //go:build integration
 
-package runtime
+package app
 
 import (
 	"encoding/json/v2"
@@ -10,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/app"
 	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 )
 
@@ -34,7 +33,7 @@ agents:
 	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
 
 	// Act through the startup loader without opening a listener or invoking a backend.
-	cfg, err := app.LoadConfig(path)
+	cfg, err := LoadConfig(path)
 	require.NoError(t, err)
 
 	// Assert decoded field values, including paths resolved relative to the YAML file.
@@ -135,7 +134,7 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 			require.NoError(t, os.WriteFile(path, []byte(tc.config), 0o600))
 
 			// Act by loading through the same decoders as the CLI.
-			_, err := app.LoadConfig(path)
+			_, err := LoadConfig(path)
 
 			// Assert the validation cause, not a fragment of the temporary path.
 			require.ErrorContains(t, err, tc.want)

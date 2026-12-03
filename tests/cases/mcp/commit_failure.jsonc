@@ -1,0 +1,17 @@
+// Abort the commit (not the INSERT) with a deferred foreign key; retry after removing the trigger.
+{
+  "name": "Failed commit issues no credential",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, strict_callers: true}\ncallers: {default: {}, reviewer: {}}\n"}},
+    {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "reject-commit", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TABLE test_commit_guard (owner_id TEXT REFERENCES orchestrators(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER reject_init AFTER INSERT ON orchestrators BEGIN INSERT INTO test_commit_guard VALUES ('missing-owner'); END;"}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
+    {"id": "failed", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "check-failed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed.response}}", "expected": {"is_error": true, "structured": null, "content": [{"type": "text", "text": {"$matches": "(?s)commit SQLite write.*FOREIGN KEY constraint failed"}}]}}},
+    {"id": "remove-fault", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "DROP TRIGGER reject_init"}},
+    {"id": "retry", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "retry-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.retry.response.structured.orchestrator_token}}"}},
+    {"id": "check-retry-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.retry-committed.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "retry", "response": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}
+}
