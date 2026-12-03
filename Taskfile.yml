@@ -25,6 +25,7 @@ tasks:
     desc: "Run code linters and vulnerability checks"
     cmds:
       - go tool nilness ./...
+      - go tool golangci-lint run --config ./.golangci.yml
       - go tool golangci-lint run --config ./.golangci.yml --build-tags=integration
       - go tool ifaceguard --config ifaceguard.cfg
       - go tool govulncheck ./...
