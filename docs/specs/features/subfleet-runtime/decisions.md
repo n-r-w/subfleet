@@ -8,6 +8,10 @@ For initial load and reload, a role selects a configured backend instance by nam
 
 Discovery checks a configured CLI's version and, for Antigravity, whether `tmux` resolves to an executable on that backend's PATH. It does not open a socket or pane. A broken executable wrapper can pass lookup and fail later during launch; health is not proof of terminal readiness. The nesting limit applies to starting work, not listing available roles. There is no measured need for a separate concurrency limit on version probes for this local catalog.
 
+## Log rotation
+
+Use `log/slog` for structured records and `gopkg.in/natefinch/lumberjack.v2` for file rotation and archive retention. The size setting uses whole MiB; both the size and archive count must be positive so that zero cannot enable unlimited archive retention. Use the library's archive naming rather than reproducing a separate naming scheme.
+
 ## SQLite migrations
 
 Use Goose as a Go library on the existing SQLite writer pool. The only schema history is Goose's own version table; the daemon compares its current version with the embedded migrations and never attempts a downgrade. Adding a numbered SQL file does not require adding a Go branch. There is no conversion path for unreleased development databases. Refusing a newer database preserves the schema, application data and Goose history. A database externally switched out of WAL mode can return to WAL when the connection opens, before the version check. Byte-for-byte preservation is not part of the refusal contract.

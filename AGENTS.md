@@ -80,6 +80,8 @@ Do not duplicate information. Instead, provide links to existing documents.
 ```
 
 ## Coding rules
+Prefer the Go standard library, existing project dependencies, or an established library over a custom implementation when they provide the required behavior. Keep project-specific code for what those solutions do not cover.
+
 1. Run before completing changes in code:
     1) `task fmt`
     2) `task fix_dry_run` -> analyze proposal -> `task fix` or manually fix issues
