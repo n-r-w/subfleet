@@ -24,6 +24,10 @@ A durable marker written before terminal input records uncertainty, not acceptan
 
 A published candidate remains active even when obsolete managed files cannot be pruned. The reload success response includes the original cleanup warning; validation or materialization failure before publication remains a rejection. This gives the operator the active policy and the cause without a rollback mechanism.
 
+## Wait queries in the local workload
+
+A wait currently selects the requested IDs from an owner-scoped snapshot. A wakeup can therefore reread other sessions belonging to that owner. No measured latency problem or large-history target justifies a new query or notification index for this delivery. The wait deadline limits observation, not the backend's work.
+
 ## Interrupted requests during shutdown
 
 If another process holds a SQLite write lock, shutdown can cancel the MCP response before the write returns. The client can observe a disconnect, not a JSON result. The daemon still drains admitted work before closing the database and never returns a token before commit. No additional response-delivery protocol or database-lock override is required for shutdown.
