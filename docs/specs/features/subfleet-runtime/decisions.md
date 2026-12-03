@@ -6,7 +6,7 @@ For initial load and reload, a role selects a configured backend instance by nam
 
 ## SQLite migrations
 
-Use Goose as a Go library on the existing SQLite writer pool. The only schema history is Goose's own version table; the daemon compares its current version with the embedded migrations and never attempts a downgrade. Adding a numbered SQL file does not require adding a Go branch. There is no conversion path for unreleased development databases.
+Use Goose as a Go library on the existing SQLite writer pool. The only schema history is Goose's own version table; the daemon compares its current version with the embedded migrations and never attempts a downgrade. Adding a numbered SQL file does not require adding a Go branch. There is no conversion path for unreleased development databases. Refusing a newer database preserves the schema, application data and Goose history. A database externally switched out of WAL mode can return to WAL when the connection opens, before the version check. Byte-for-byte preservation is not part of the refusal contract.
 
 ## Recovery before acknowledgment
 
