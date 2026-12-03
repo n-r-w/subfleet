@@ -237,7 +237,7 @@ flowchart TD
     - tmux/ - new; tmux_session driver, managed-agent manager, config decoder, and `Profile` contract
       - antigravity/ - new; antigravity profile (no `usecase/session` import), version table, managed agents, transcript reader
   - utils/ - new; stateless leaf helpers (only if needed; no I/O or usecase/controller imports)
-- tests/ - new; end-to-end integration tests built with itestkit
+- tests/ - itestkit suite for whole-service scenarios exercised through public MCP and Operator APIs; Go suite code lives at the root and JSONC cases under cases/ are grouped by behavior (for example mcp/, catalog/, drivers/pi/). Component tests live beside the code they exercise.
 ```
 
 ## Data Models
