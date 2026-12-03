@@ -18,4 +18,8 @@ If another process holds a SQLite write lock, shutdown can cancel the MCP respon
 
 The MCP SDK handles incomplete HTTP bodies before JSON-RPC parsing. An isolated run on the supported SDK v1.9.0 returned HTTP 400 `failed to read body` for a stalled partial body, without the underlying timeout cause. Do not duplicate its HTTP parser to enrich that diagnostic. This does not relax the requirement to preserve original tool and storage errors.
 
-No retention cap or automatic expiry for orchestrator identities is introduced without a demonstrated capacity problem; expiry would invalidate saved tokens.
+No retention cap or automatic expiry for orchestrator identities is introduced without a demonstrated capacity problem; expiry would invalidate saved tokens. There is also no measured need for an additional timeout for abandoned transport sessions.
+
+## YAML root sections
+
+Keep extra top-level keys available for YAML anchors and merge helpers. This means a misspelling of the entire `server` section, unlike a misspelled field inside `server`, does not produce a validation error: an absent effective `server` selects the documented defaults. Do not start a smoke test with unverified effective port and state settings. A separate root-key allowlist or custom alias parser is not part of this delivery.
