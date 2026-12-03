@@ -45,6 +45,7 @@ Do not duplicate information. Instead, provide links to existing documents.
 9. `typespec.io` and `github.com/oapi-codegen/oapi-codegen/v2` for type specifications and code generation
 10. `github.com/modelcontextprotocol/go-sdk` for MCP server implementation
 11. `github.com/n-r-w/itestkit` for end-to-end tests
+12. `bubbletea/v2` for building terminal user interfaces
 
 ## Architecture
 
