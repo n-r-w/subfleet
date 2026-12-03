@@ -110,6 +110,9 @@ Do not duplicate information. Instead, provide links to existing documents.
 9. Investigate causes of flaky tests.
 10. Integration tests must not slow down `task check`. Before completing changes, compare the wall time of `task check` with its time before the changes, and remove or justify any growth above 10%. Integration tests wait for events through signals, not fixed sleeps.
 
+### End-to-end tests
+Use `itestkit` to test Subfleet through its public API. External dependencies may be replaced with mocks or test processes, depending on what the scenario needs to verify. Neither `task itest` nor `task check` sends requests to real LLMs or requires provider API keys. Tests that call a real model run separately and only when explicitly requested.
+
 ### Mocking
 1. Use `go.uber.org/mock` and `//go:generate go tool mockgen ...` to generate.
 2. Do not create custom mocks, ONLY mockgen-generated.
