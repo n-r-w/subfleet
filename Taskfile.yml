@@ -98,9 +98,9 @@ tasks:
         go test -race -count=1 -coverpkg="$cover_packages" $packages -args -test.gocoverdir="$coverage_dir"
         go test -race -count=1 -tags=integration -coverpkg="$cover_packages" $packages -args -test.gocoverdir="$coverage_dir"
 
-        # Report the total coverage without generated mock files.
+        # Report the total coverage without generated mock and OpenAPI files.
         go tool covdata textfmt -i="$coverage_dir" -o="$work_dir/coverage.out"
-        awk 'NR == 1 || $0 !~ /(_mock|\/mock_[^/]*)\.go:/' "$work_dir/coverage.out" |
+        awk 'NR == 1 || $0 !~ /(_mock|\/mock_[^/]*|\.gen)\.go:/' "$work_dir/coverage.out" |
           go tool cover -func=/dev/stdin |
           awk -v minimum="{{.COVERAGE_MIN}}" '
             /^total:/ {

@@ -34,10 +34,10 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - **Core idea**: Host agents interact with one local MCP surface (`init`, `list_subagents`, `start`, `send`, `wait`, `stop`, `status`), while the daemon owns session continuity, backend process lifecycles, caller policy, and durable history.
 - **Primary data flow**:
   1. External requests enter through `controller/mcp` or `controller/http`, which validate transport inputs and call their consumer-owned use-case interfaces.
-  2. `usecase/session` routes session commands to a lazily created session actor goroutine.
-  3. The session actor queues long-running driver I/O (`Launch`, `Send`, `Interrupt`, `Recover`, `Close`) in a non-blocking in-actor queue fed to a single serialized command-worker goroutine per session, while the actor goroutine continuously pumps `DriverEvent` values from its session-scoped `events` channel.
+  2. `usecase/session` (`SessionManager`) routes session commands atomically to a lazily created session actor goroutine.
+  3. The session actor dispatches long-running driver I/O (`Launch`, `Send`, `Interrupt`, `Recover`, `Close`) to a single serialized command-worker goroutine per session via a non-blocking in-actor queue, while the actor goroutine continuously pumps `DriverEvent` values from its session-scoped `events` channel.
   4. When a driver requires a durability barrier before an irreversible side effect (for example, persisting a tmux target before spawning `tmux new-session`, or committing turn acceptance before prompt input), the `DriverEvent` carries an `Ack chan error`; the session actor commits the change atomically in SQLite via `repository/session` and replies on `Ack`.
-  5. After each committed state change or event batch, the session actor notifies active `wait` callers and signals operator SSE subscribers via a non-blocking coalescing wakeup channel so readers query committed rows from the SQLite reader pool independently of actor throughput.
+  5. After each committed state change or event batch, the actor notifies `SessionManager`, which broadcasts to active `wait` callers and signals operator SSE subscribers via a manager-owned non-blocking coalescing wakeup channel so readers query committed rows from the SQLite reader pool independently of actor throughput and lifetime.
 - **Failure modes**:
   - Backend process exit or crash: the driver emits `ProcessExit`; if its `HandleEpoch` matches the active handle, the session actor settles any pending turn as `failed` with preserved stderr, exit status, and failure facts.
   - Mid-turn SQLite write fault: the session actor replies with the storage error on `ev.Ack`, detaches the active handle (bumping `handleEpoch`, canceling the handle context, and dispatching `Close` to the command worker), settles the active turn as `failed` in memory, and exposes that state through the in-memory write-fault overlay so both MCP and Operator reads stay consistent.
@@ -50,45 +50,45 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: minimal CLI entry point dispatching `serve`, `mcp`, and `watch`, loading CLI/process env vars (`SUBFLEET_CONFIG`, `SUBFLEET_CALLER`, `SUBFLEET_DEPTH`) via `caarlos0/env/v11`.
   - Dependencies: `internal/app`, `internal/config`.
 - `internal/app`:
-  - Purpose: composition root wiring concrete implementations across all layers, configuring `internal/infra/logging` with a shared `*slog.LevelVar` (injected directly into `usecase/daemon`), registering drivers and driver config decoders, passing the MCP `http.Handler` into `controller/http`, and managing process startup and ordered graceful shutdown.
+  - Purpose: composition root wiring concrete implementations across all layers: first wires stateless driver config decoders (`NewConfigDecoder`) into `internal/config` to parse the initial YAML and learn `server.state_dir`, then constructs runtime drivers (`driver/tmux.New` with `<state_dir>/tmux-logs` and `map[driver.ProfileKind]Profile`, `driver/pi.New`, `driver/codex.New`), passes maps (`map[driver.Kind]Driver`, `map[driver.Kind]AvailabilityChecker`) directly into use-case constructors with no wrapper types in `internal/app`, configures `internal/infra/logging` with a shared `*slog.LevelVar` injected directly into `usecase/daemon`, mounts the concrete MCP handler into `controller/http`, runs `driver/tmux`'s startup log cleanup after restore, and orchestrates the 4-phase graceful shutdown sequence.
   - Interfaces: none (uses concrete types only).
 - `internal/config`:
-  - Purpose: loads and validates reloadable YAML daemon configuration and CLI/process env vars (`caarlos0/env/v11`), owns `DriverConfigDecoder` implemented by `driver/*` (for `server.tmux_socket`, `backends.<name>`, `agents.<name>` cross-field checks, and YAML-relative `instructions_file` resolution), and implements `usecase/daemon.ConfigLoader` returning `internal/domain/config` types with driver settings carried as canonical opaque JSON bytes.
+  - Purpose: loads and validates reloadable YAML daemon configuration and CLI/process env vars (`caarlos0/env/v11`), resolves authored YAML backend `type` (`pi`, `codex`, `antigravity`) to `(driver.Kind, driver.ProfileKind)` via `internal/domain/driver`, invokes every registered `DriverConfigDecoder` for server-level settings (`server.tmux_socket` into `domain/config.ServerConfig.DriverSettings`) as well as `backends.<name>` and `agents.<name>` cross-field checks and YAML-relative `instructions_file` resolution, and implements `usecase/daemon.ConfigLoader` returning `internal/domain/config` types with driver settings carried as opaque JSON bytes.
   - Contracts: YAML config file, process environment variables (`SUBFLEET_CONFIG`, `SUBFLEET_CALLER`, `SUBFLEET_DEPTH`).
 - `internal/domain`:
-  - Purpose: pure business models and rules with zero external dependencies and no serialization tags (`config`, `identity`, `session`, `catalog`, `driver`).
+  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`config`, `identity`, `session`, `catalog`, `driver`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/session`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
 - `internal/usecase/daemon`:
-  - Purpose: orchestrates startup restore, serialized configuration reload, atomic managed-agent materialization and pruning sweeps (tracking known managed directories across reloads), dynamic log-level updates via `*slog.LevelVar`, health aggregation, and ordered graceful shutdown.
+  - Purpose: orchestrates startup restore, serialized configuration reload, atomic managed-agent materialization and pruning sweeps (tracking known managed directories across reloads), dynamic log-level updates via `*slog.LevelVar`, health aggregation, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
   - Consumes: `SessionLifecycle`, `OperatorLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
   - Provides: `controller/http.DaemonUsecase`.
 - `internal/usecase/catalog`:
-  - Purpose: resolves caller policies, filters visible agents, and tracks asynchronous backend availability probes.
-  - Consumes: `AvailabilityChecker`.
+  - Purpose: single atomic owner of the active `domain/config.Config` snapshot (updated by `CatalogLifecycle.Reload`); exposes distinct initial caller resolution (applying `strict_callers` fallback), strict bound-caller launch configuration lookup (never falling back after `reload`), visible agent filtering, and asynchronous backend availability probes for discovery and health.
+  - Consumes: `AvailabilityChecker` (wired as `map[driver.Kind]AvailabilityChecker` from `internal/app`).
   - Provides: `controller/mcp.CatalogUsecase`, `controller/http.CatalogUsecase`, `usecase/daemon.CatalogLifecycle`, `usecase/session.CatalogPolicy`, `usecase/operator.CallerPolicy`.
 - `internal/usecase/session`:
-  - Purpose: owns orchestrator authentication, owner-local and global session ID resolution, lazy session actors and serialized command workers, handle-epoch isolation, turn ordering, `wait` batching with progress cadence, idle TTL release, atomic managed-agent sweep gating during reloads, write-fault overlay tracking, and startup recovery.
-  - Consumes: `SessionRepository`, `ProjectDirResolver`, `Driver` (per driver kind), `CatalogPolicy`.
+  - Purpose: owns orchestrator authentication, owner-local and global session ID resolution, lazy session actors and serialized command workers with race-free manager-to-actor handoff, handle-epoch isolation, turn ordering, manager-level `wait` broadcast notifications and SSE coalescing wakeup registry, idle TTL release, retained-resource cleanup for cold sessions, atomic managed-agent sweep gating during reloads, live in-memory overlay (`AttachHint` + write-fault states), and startup recovery.
+  - Consumes: `SessionRepository`, `ProjectDirResolver`, `Driver` (wired as `map[driver.Kind]Driver`), `CatalogPolicy`.
   - Provides: `controller/mcp.DelegationUsecase`, `usecase/daemon.SessionLifecycle`, `usecase/operator.SessionSource`.
 - `internal/usecase/operator`:
-  - Purpose: queries SQLite reader pool for unscoped session lists, project-scoped watch queries (applying nested-root deduplication and caller visibility in SQL before the 24-hour window and `LIMIT 20` on inactive sessions), merges any active in-memory write-fault overlay from `SessionSource`, and serves committed history streams with reload policy invalidation and non-blocking wakeup subscriptions.
+  - Purpose: queries SQLite reader pool for unscoped session lists, project-scoped watch queries (resolving requested project roots sequentially while checking `ctx.Err()`, applying nested-root deduplication and caller visibility in SQL before the 24-hour window and `LIMIT 20` on inactive sessions), merges the live in-memory overlay (`AttachHint` and any active write-fault states) from `SessionSource`, and serves committed history streams with reload policy invalidation and manager-owned non-blocking wakeup subscriptions.
   - Consumes: `SessionSource`, `SessionQueryRepository`, `ProjectDirResolver`, `CallerPolicy`.
   - Provides: `controller/http.OperatorUsecase`, `usecase/daemon.OperatorLifecycle`.
 - `internal/controller/http`:
-  - Purpose: enforces loopback-only `Host`/`Origin` checks, implements `api/operator.StrictServerInterface` for JSON REST routes (`/health`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/reload`, and future Web UI/management routes), mounts a dedicated `http.Handler` on the same `http.ServeMux` for streaming `GET /api/v1/sessions/{id}/events` (chunked JSONL snapshot or live SSE with keepalives, backpressure, pre-header auth errors, and disconnect handling), and mounts `/mcp` as a standard-library `http.Handler` supplied by `internal/app`.
+  - Purpose: enforces loopback-only `Host`/`Origin` checks, implements `api/operator.StrictServerInterface` for JSON REST routes (`/health`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/reload`, and future Web UI/management routes), uses `http.Server.BaseContext` wired to the daemon admission context (canceled in Phase 1) while running `POST /api/v1/reload` on `context.WithoutCancel(r.Context())` (never storing `context.Context` in a struct field), mounts a dedicated `http.Handler` on the same `http.ServeMux` for streaming `GET /api/v1/sessions/{id}/events` (chunked JSONL snapshot by default or live SSE with keepalives, backpressure, pre-header auth errors, and disconnect handling), and mounts `/mcp` as a standard-library `http.Handler` supplied by `internal/app`.
 - `internal/controller/mcp`:
-  - Purpose: exposes the 7 MCP tools over `github.com/modelcontextprotocol/go-sdk` Streamable HTTP wrapped in an HTTP middleware that validates `(caller, depth)` on `initialize` (returning HTTP 403 on unknown strict callers before reaching the SDK) and binds that immutable pair for the MCP session lifetime; formats model-facing responses, strips raw terminal screen snapshots from MCP replies, and adds retry guidance derived from structured `FailureFacts`.
+  - Purpose: exposes the 7 MCP tools over one shared `*mcp.Server` (`github.com/modelcontextprotocol/go-sdk` Streamable HTTP) wrapped in an HTTP middleware that (1) checks a short-lived `shutdownMu sync.Mutex` (never held across `ServeHTTP` or tool execution) to reject new `/mcp` requests with HTTP 503 once `BeginShutdown` sets `closing = true` and (2) validates `(caller, depth)` on session creation (`POST` without `Mcp-Session-Id`, returning HTTP 400 on invalid depth and HTTP 403 on unknown strict callers before reaching the SDK) and stores that immutable pair in the `initialize` request context; wraps tool handlers to acquire `shutdownMu` briefly at entry (rejecting if `closing`, otherwise incrementing `sync.WaitGroup` and registering a per-call `context.CancelFunc` derived via `context.WithCancel(ctx)`, then releasing `shutdownMu` before executing the tool) and briefly at exit (deleting the `CancelFunc` and calling `wg.Done()`), so `BeginShutdown` sets `closing = true` and invokes all registered `CancelFunc` entries without deadlocking or racing `Drain`, then closes active `mcp.ServerSession` instances asynchronously (with a final close sweep after `httpServer.Shutdown` completes); formats model-facing responses, strips raw terminal screen snapshots from MCP replies, and adds retry guidance derived from structured `FailureFacts`.
 - `internal/controller/bridge`:
-  - Purpose: implements `subfleet mcp` as a transport-level JSON-RPC proxy between `mcp.StdioTransport` and `mcp.StreamableClientTransport`, forwarding `X-Subfleet-Caller` and `X-Subfleet-Depth` headers transparently without re-registering tool schemas.
+  - Purpose: implements `subfleet mcp` using `mcp.IOTransport` (wrapping `os.Stdin`/`os.Stdout` in production and injectable streams in tests) on the stdio side and a thin dedicated Streamable HTTP JSON-RPC proxy client on the HTTP side that completes `initialize` synchronously first (capturing `Mcp-Session-Id` and negotiated `protocolVersion` to send `Mcp-Protocol-Version` on subsequent requests), then dispatches outbound `POST /mcp` calls concurrently (with serialized writes back to stdio to avoid head-of-line blocking `notifications/cancelled` behind `wait`), injects `X-Subfleet-Caller` and `X-Subfleet-Depth`, handles SSE-framed `POST /mcp` responses (`text/event-stream`), `application/json`, `202 Accepted`, and standalone `GET` SSE streams, translates upstream HTTP/transport failures into JSON-RPC `-32000` replies on stdio, and sends HTTP `DELETE` on close.
 - `internal/controller/watch`:
   - Purpose: implements `subfleet watch` terminal UI on `bubbletea/v2`, performs startup Git worktree root discovery to populate repeatable `project` query parameters, uses `api/operator` `ClientWithResponses` for JSON endpoints, and uses raw `Client` (`*http.Response`) with an SSE reader for `GET /api/v1/sessions/{id}/events`.
 - `internal/repository/session`:
   - Purpose: SQLite persistence (`modernc.org/sqlite`) with dual WAL pools (dedicated writer pool initialized and migrated first, then concurrent `query_only` reader pool), per-connection DSN PRAGMAs, embedded forward-only SQL migrations in `internal/repository/session/migrations/` (`PRAGMA user_version`), monotonic sequence allocation, and atomic transactions for orchestrators, sessions, turn results, and event history.
 - `internal/repository/projectdir`:
   - Purpose: validates working directories and resolves physical filesystem paths (symlinks) for project scoping.
-- `internal/driver`:
-  - Purpose: backend-specific adapters (`pi`, `codex`, `tmux` + `tmux/antigravity`) and shared OS/stream primitives (`common`: detached POSIX process groups, bounded stderr capture, LF/CRLF scanning, executable lookup). Each driver owns its CLI version compatibility table, stable `handler_id` bindings, authored config decoder, and `ValidateSaved` restore validator. `driver/tmux` owns `HandleEpoch` stamping and `DriverEvent` emission while `driver/tmux/antigravity` emits pure profile observations without importing `internal/usecase/session`. Only `driver/tmux` implements `usecase/daemon.ManagedAgentManager`.
 - `internal/infra/logging`:
-  - Purpose: stateful I/O observability adapter implementing the rotating JSONL `log/slog` handler in `state_dir` (stripping raw terminal screen snapshots from JSONL logs) plus optional foreground stderr output, controlled via a shared `*slog.LevelVar` wired by `internal/app`.
+  - Purpose: stateful I/O observability adapter implementing the rotating JSONL `slog.Handler` in `state_dir` (stripping raw terminal screen snapshots from JSONL logs) plus optional foreground stderr output, controlled via a shared `*slog.LevelVar` wired by `internal/app`.
+- `internal/driver`:
+  - Purpose: backend-specific adapters (`pi`, `codex`, `tmux` + `tmux/antigravity`) and shared OS/stream primitives (`common`: detached POSIX process groups, bounded stderr capture, LF/CRLF scanning, executable lookup). Each driver exposes a stateless `NewConfigDecoder()` (wired before YAML parsing) alongside its runtime `New(...)` constructor, and owns its CLI version compatibility table, stable `handler_id` bindings, and `ValidateSaved` restore validator (tolerating unknown JSON fields for forward compatibility). `driver/tmux` owns `HandleEpoch` stamping, `DriverEvent` emission, and per-launch runtime log files in its injected `<state_dir>/tmux-logs` directory (passed to `driver/tmux/antigravity` via `Profile` launch context for `--log-file` readiness and cleaned up on handle close, `ReleaseResource`, and via a concrete startup cleanup call from `internal/app`), while `driver/tmux/antigravity` emits pure profile observations without importing `internal/usecase/session`. Only `driver/tmux` implements `usecase/daemon.ManagedAgentManager`.
 - `internal/utils`:
   - Purpose: stateless leaf helpers (importing only standard library or `internal/domain/*`, never `usecase/*` or `controller/*`); created only when a genuine shared helper is needed.
 
@@ -111,11 +111,13 @@ flowchart TD
     pi, codex, tmux/antigravity`"]
     DB[("`**SQLite WAL**
     state_dir/subfleet.db`")]
+    Logs[("`**Log Files / stderr**
+    state_dir/logs`")]
 
     subgraph controllers["Controllers"]
         direction LR
         Bridge["`**controller/bridge**
-        JSON-RPC stdio proxy`"]
+        Streamable HTTP stdio proxy`"]
         MCP["`**controller/mcp**
         Streamable HTTP handler`"]
         HTTP["`**controller/http**
@@ -131,17 +133,19 @@ flowchart TD
         CatalogUC["`**usecase/catalog**
         policy + probes`"]
         SessionUC["`**usecase/session**
-        actors + workers + wait`"]
+        manager + lazy actors + wait`"]
         OperatorUC["`**usecase/operator**
         views + history`"]
     end
 
-    subgraph infra["Repositories, Config, and Drivers"]
+    subgraph infra["Repositories, Infra, Config, and Drivers"]
         direction LR
         Config["`**internal/config**
         YAML + env loader`"]
         Repo["`**repository/session**
         SQLite dual-pool WAL`"]
+        Logging["`**infra/logging**
+        rotating slog JSONL`"]
         Drivers["`**driver/**
         pi, codex, tmux`"]
     end
@@ -165,6 +169,7 @@ flowchart TD
     DaemonUC -->|OperatorLifecycle| OperatorUC
     DaemonUC -->|CatalogLifecycle| CatalogUC
     DaemonUC -->|ManagedAgentManager| Drivers
+    DaemonUC -->|*slog.LevelVar| Logging
     OperatorUC -->|SessionSource| SessionUC
     OperatorUC -->|CallerPolicy| CatalogUC
     SessionUC -->|CatalogPolicy| CatalogUC
@@ -174,6 +179,7 @@ flowchart TD
     CatalogUC -->|AvailabilityChecker| Drivers
 
     Repo -->|Writer + Reader WAL| DB
+    Logging -->|rotating JSONL / stderr| Logs
     Drivers -->|stdio / tmux| CLIs
 ```
 
@@ -181,9 +187,9 @@ flowchart TD
 
 - **Overengineering check**:
   - Two-level per-session concurrency (lazy actor goroutine + serialized command-worker goroutine with non-blocking in-actor queue) + single session-scoped `DriverEvent` channel with `Ack chan error`: justified as the minimal deadlock-free mechanism keeping SQLite commits and state transitions single-threaded per session while drivers execute synchronous durability barriers mid-call (`Launch`, `Send`, `Interrupt`).
-  - Dual-pool SQLite WAL (`writer` `SetMaxOpenConns(1)` + `reader` `query_only=1`) with embedded `PRAGMA user_version` migrations and hybrid JSON columns: justified to eliminate `SQLITE_BUSY` write-upgrade failures, enforce per-connection `foreign_keys`, allow concurrent SSE/operator reads, and guarantee forward-compatible schema evolution without external migration frameworks.
+  - Dual-pool SQLite WAL (`writer` `SetMaxOpenConns(1)` + `reader` `query_only=1`) with embedded `PRAGMA user_version` migrations and split launch/driver JSON columns: justified to eliminate `SQLITE_BUSY` write-upgrade failures, enforce per-connection `foreign_keys`, allow concurrent SSE/operator reads, keep cold managed-agent references queryable without violating driver opacity, and guarantee forward-compatible schema evolution.
   - Split `oapi-codegen` passes (full spec for `types`/`client`; `exclude-tags: [streaming]` for `strict-server`): justified by future Operator API growth (Web UI, management endpoints) paired with unbuffered SSE/JSONL streaming on the same `http.ServeMux`.
-  - Direct injection of stdlib `*slog.LevelVar` into `usecase/daemon` instead of a custom `LogLevelSetter` interface: avoids unnecessary wrapper interfaces and reverse dependencies on `internal/infra/logging`.
+  - Direct injection of stdlib `*slog.LevelVar` into `usecase/daemon`, direct `map[driver.Kind]...` wiring in `internal/app`, and direct `map[driver.ProfileKind]Profile` injection into `driver/tmux`: eliminates wrapper interfaces and registry boilerplate.
   - `ManagedAgentManager` implemented only by `driver/tmux`: avoids no-op boilerplate on `driver/pi` and `driver/codex`.
   - No distributed locks, message brokers, write-behind event caches, multi-tier write-fault fallback journals, or remote auth are included because `subfleet` is a local single-daemon developer tool.
 - **Overspecification boundaries left to implementers**:
@@ -200,23 +206,23 @@ flowchart TD
 - api/ - new; external API specifications and generated wire code (`*.gen.go`)
   - operator/ - new; TypeSpec definitions, OpenAPI spec, `types.gen.go`, `client.gen.go`, and `server.gen.go` (`exclude-tags: [streaming]`)
 - internal/ - new; private application packages
-  - app/ - new; dependency wiring, driver and config-decoder registry, `internal/infra/logging` setup, startup and ordered graceful shutdown
+  - app/ - new; dependency wiring, `internal/infra/logging` setup, startup and 4-phase graceful shutdown
   - config/ - new; YAML and process env loader, common validation, and `DriverConfigDecoder` contract
   - domain/ - new; pure domain models, value objects, and domain errors (zero serialization tags)
-    - config/ - new; immutable runtime configuration model with opaque JSON bytes for driver settings
+    - config/ - new; immutable runtime configuration model (`ServerConfig.DriverSettings`, backend/agent settings as opaque `[]byte`)
     - identity/ - new; sf-N, orch-N, and token hash value objects
     - session/ - new; session status, turns, settlements, failure facts, and persisted `SessionEvent` discriminated struct
     - catalog/ - new; caller policy, agent descriptors, availability states
-    - driver/ - new; driver kind, version binding, managed agent snapshot, process exit, opaque driver state value objects
+    - driver/ - new; driver kind, profile kind, YAML backend `type` -> `(driver.Kind, driver.ProfileKind)` mapping, version binding, managed agent snapshot, process exit, opaque driver state value objects
   - usecase/ - new; business scenarios and consumer-owned dependency interfaces
-    - daemon/ - new; startup restore, serialized reload, managed-agent sweep, log-level reload, shutdown
-    - catalog/ - new; caller resolution, agent discovery, availability probing
-    - session/ - new; orchestrator auth, lazy session actors + command workers, `DriverEvent`, turn execution, wait, idle TTL, write-fault overlay, recovery
+    - daemon/ - new; startup restore, serialized reload, managed-agent sweep, log-level reload, shutdown phases
+    - catalog/ - new; initial and bound caller policy resolution, agent discovery, availability probing
+    - session/ - new; orchestrator auth, `SessionManager` (wait/SSE registries, write-fault overlay), lazy actors + command workers, `DriverEvent`, turn execution, idle TTL, recovery
     - operator/ - new; operator session projections, SQLite project watch queries + write-fault overlay merge, history streaming
   - controller/ - new; external input/output adapters and transport validation
     - http/ - new; loopback HTTP server, strict `/api/v1/...` + `/health` handlers, dedicated streaming handler for `/api/v1/sessions/{id}/events`, `/mcp` handler mount
-    - mcp/ - new; MCP Streamable HTTP handler with caller/depth session-binding middleware and 7 tool handlers
-    - bridge/ - new; transport-level MCP stdio-to-HTTP JSON-RPC bridge
+    - mcp/ - new; shared `*mcp.Server` Streamable HTTP handler with `initialize`-context caller/depth binding, handler drain tracking, and 7 tool handlers
+    - bridge/ - new; `mcp.IOTransport` + dedicated Streamable HTTP JSON-RPC proxy client
     - watch/ - new; bubbletea/v2 interactive terminal monitor and Git worktree root discovery
   - repository/ - new; persistence and filesystem adapters
     - session/ - new; dual-pool SQLite WAL storage and transactional migration runner
@@ -228,7 +234,7 @@ flowchart TD
     - common/ - new; POSIX process groups, bounded stderr, line scanning, executable lookup
     - pi/ - new; pi_rpc driver and config decoder
     - codex/ - new; codex_app_server driver and config decoder
-    - tmux/ - new; tmux_session driver, managed-agent manager, config decoder, and profile contract
+    - tmux/ - new; tmux_session driver, managed-agent manager, config decoder, and `Profile` contract
       - antigravity/ - new; antigravity profile (no `usecase/session` import), version table, managed agents, transcript reader
   - utils/ - new; stateless leaf helpers (only if needed; no I/O or usecase/controller imports)
 - tests/ - new; end-to-end integration tests built with itestkit
@@ -243,9 +249,10 @@ All durable data is stored in a single SQLite database (`state_dir/subfleet.db`)
 - `orchestrators` (owned by `repository/session`):
   - `id` (TEXT PK, `orch-N`), `token_hash` (TEXT UNIQUE, SHA-256 verifier), `initialized_at_ms` (INTEGER), `last_local_seq` (INTEGER).
 - `sessions` (owned by `repository/session`):
-  - `id` (TEXT PK, global `sf-N`), `orchestrator_id` (TEXT FK -> `orchestrators.id`), `local_session_id` (TEXT, owner-local `sf-N`), `session_uuid` (TEXT UNIQUE), `agent` (TEXT), `backend` (TEXT), `driver` (TEXT), `caller_id` (TEXT), `cwd` (TEXT), `physical_cwd` (TEXT), `description` (TEXT NOT NULL DEFAULT `''`), `status` (TEXT: `starting|running|idle|suspended|error`), `outcome` (TEXT NULL: `completed|failed|stopped`), `prompt_number` (INTEGER), `last_event_seq` (INTEGER NOT NULL DEFAULT 0), `backend_session_id` (TEXT NULL), `created_at_ms` (INTEGER), `updated_at_ms` (INTEGER), `last_activity_at_ms` (INTEGER), `turn_started_at_ms` (INTEGER), `last_turn_at_ms` (INTEGER, completion time of last settled turn or `turn_started_at_ms`, used for the 24-hour watch window).
+  - `id` (TEXT PK, global `sf-N`), `orchestrator_id` (TEXT FK -> `orchestrators.id`), `local_session_id` (TEXT, owner-local `sf-N`), `agent` (TEXT), `backend` (TEXT), `driver` (TEXT), `caller_id` (TEXT), `cwd` (TEXT), `physical_cwd` (TEXT), `description` (TEXT NOT NULL DEFAULT `''`), `status` (TEXT: `starting|running|idle|suspended|error`), `outcome` (TEXT NULL: `completed|failed|stopped`), `prompt_number` (INTEGER), `last_event_seq` (INTEGER NOT NULL DEFAULT 0), `backend_session_id` (TEXT NULL), `handler_id` (TEXT NULL, mutable active-launch CLI handler binding), `installed_version` (TEXT NULL, mutable active-launch CLI version), `created_at_ms` (INTEGER), `updated_at_ms` (INTEGER), `last_activity_at_ms` (INTEGER), `turn_started_at_ms` (INTEGER), `last_turn_at_ms` (INTEGER, completion time of last settled turn or `turn_started_at_ms`, used for the 24-hour watch window).
   - Constraints: `UNIQUE (orchestrator_id, local_session_id)`.
-  - Extensible opaque JSON columns: `launch_json` (write-once immutable resolved launch settings, version binding, managed agent snapshot, driver snapshot), `runtime_json` (retained backend resource state), `observation_json` (driver observation checkpoint), `last_failure_json` (structured `FailureFacts`).
+  - Session-owned JSON columns: `launch_settings_json` (write-once immutable common launch settings: backend, agent, `idle_ttl_seconds`, `depth`, saved role options), `managed_agent_json` (nullable `ManagedAgentSnapshot` queryable directly by `SessionRepository` during `SweepManagedAgents` for cold resumable sessions), `last_failure_json` (structured `FailureFacts`).
+  - Driver-owned opaque JSON columns (decoded solely by the owning driver): `driver_launch_json` (write-once immutable driver-specific launch snapshot), `runtime_json` (retained backend resource state), `observation_json` (driver observation checkpoint).
   - Relationships: belongs to one `orchestrators` row; owns many `turn_results` and `session_events`.
 - `turn_results` (owned by `repository/session`):
   - `session_id` (TEXT FK -> `sessions.id`), `prompt_number` (INTEGER), `outcome` (TEXT), `response` (TEXT NULL), `failure_json` (TEXT NULL), `completed_at_ms` (INTEGER), `duration_ms` (INTEGER).
@@ -256,45 +263,45 @@ All durable data is stored in a single SQLite database (`state_dir/subfleet.db`)
 
 ## Programming Interfaces
 
-Interfaces and their command/response types are owned by the consuming package and verified with compile-time assertions in implementing packages. When one provider satisfies multiple consumer interfaces (`usecase/catalog`, `repository/projectdir`), consumers either use distinct method names for distinct views or share `internal/domain/*` / standard-library types to avoid Go method-name collisions:
+Interfaces and their command/response types are owned by the consuming package and verified with compile-time assertions in implementing packages. All exported constructors (`controller/mcp.New`, `controller/http.New`, `infra/logging.New`, `driver/*.New`, etc.) return concrete pointer types while their packages declare compile-time assertions for every implemented interface (including standard-library `http.Handler` and `slog.Handler`). When one provider satisfies multiple consumer interfaces (`usecase/catalog`, `repository/projectdir`), consumers either use distinct method names for distinct views or share `internal/domain/*` / standard-library types to avoid Go method-name collisions:
 
-- `controller/mcp.DelegationUsecase` (with `onProgress` callback on `Wait`), `controller/mcp.CatalogUsecase`:
+- `controller/mcp.DelegationUsecase` (with `onProgress` callback on `Wait`), `controller/mcp.CatalogUsecase` (initial caller resolution + bound-caller agent discovery):
   - Location: `internal/controller/mcp/interfaces.go`
   - Consumer: `controller/mcp`; Providers: `usecase/session`, `usecase/catalog`.
 - `controller/http.DaemonUsecase`, `controller/http.CatalogUsecase`, `controller/http.OperatorUsecase`:
   - Location: `internal/controller/http/interfaces.go`
   - Consumer: `controller/http`; Providers: `usecase/daemon`, `usecase/catalog`, `usecase/operator`.
-- `usecase/daemon.SessionLifecycle` (`Restore`, atomic `SweepManagedAgents(ctx, prune func(ctx, retained) error) error`, `BeginShutdown`, `Close`), `OperatorLifecycle` (`PolicyChanged`, `DrainProjectReads`), `CatalogLifecycle` (`Reload`, `CheckHealth`, `DrainProbes`), `ManagedAgentManager`, `ConfigLoader`:
+- `usecase/daemon.SessionLifecycle` (`Restore`, atomic `SweepManagedAgents(ctx, prune func(ctx, retained) error) error`, `BeginShutdown`, `Close`), `OperatorLifecycle` (`PolicyChanged`), `CatalogLifecycle` (`Reload`, `CheckHealth`, `DrainProbes`), `ManagedAgentManager`, `ConfigLoader`:
   - Location: `internal/usecase/daemon/interfaces.go`
   - Consumer: `usecase/daemon`; Providers: `usecase/session`, `usecase/operator`, `usecase/catalog`, `driver/tmux`, `internal/config`.
   - Note: `usecase/daemon` receives concrete `*slog.LevelVar` directly in its constructor (no custom logging interface).
-- `usecase/operator.SessionSource` (non-blocking coalescing wakeup subscriptions + in-memory write-fault overlay lookup), `SessionQueryRepository` (unscoped listings, SQL project watch queries, committed event history reads), `ProjectDirResolver`, `CallerPolicy`:
+- `usecase/operator.SessionSource` (manager-owned non-blocking coalescing wakeup subscriptions + in-memory live overlay carrying `AttachHint` and active write-fault states), `SessionQueryRepository` (unscoped listings, SQL project watch queries, keyset-paginated event history reads), `ProjectDirResolver`, `CallerPolicy` (initial caller resolution plus non-fallback bound-caller visibility recheck for open SSE streams on `PolicyChanged`):
   - Location: `internal/usecase/operator/interfaces.go`
   - Consumer: `usecase/operator`; Providers: `usecase/session`, `repository/session`, `repository/projectdir`, `usecase/catalog`.
-- `usecase/session.Driver` (`PrepareLaunch`, `CaptureLaunch`, `ValidateSaved`, `DescribeResource`, `Recover`), `AgentHandle`, `SessionRepository`, `ProjectDirResolver`, `CatalogPolicy` (includes caller visibility and backend availability check on `start`):
+- `usecase/session.Driver` (`PrepareLaunch` returning a concrete `PreparedLaunch` value struct, `Launch(ctx, prepared, req, events) (AgentHandle, error)`, `ValidatePrompt`, `CaptureLaunch`, `ValidateSaved`, `DescribeResource`, `Recover`, `ReleaseResource(ctx, saved) error`), `AgentHandle` (`Send`, `Interrupt(ctx, observation) ([]domain/session.SessionEvent, error)`, `Close(ctx) error`, `AttachHint() mo.Option[string]`), `SessionRepository` (includes cold managed-agent retention query for `SweepManagedAgents` and cold `runtime_json IS NOT NULL` query for retained-resource cleanup), `ProjectDirResolver`, `CatalogPolicy` (atomic bound-caller authorization and immutable launch configuration lookup for `(caller, agent)`):
   - Location: `internal/usecase/session/interfaces.go`
   - Consumer: `usecase/session`; Providers: `driver/*`, `repository/session`, `repository/projectdir`, `usecase/catalog`.
 - `usecase/catalog.AvailabilityChecker`:
   - Location: `internal/usecase/catalog/interfaces.go`
-  - Consumer: `usecase/catalog`; Provider: `driver/*` (via registry wired in `internal/app`).
+  - Consumer: `usecase/catalog`; Providers: `driver/*` (wired directly as `map[driver.Kind]AvailabilityChecker` in `internal/app`).
 - `internal/config.DriverConfigDecoder`:
   - Location: `internal/config/interfaces.go`
   - Consumer: `internal/config`; Providers: `driver/pi`, `driver/codex`, `driver/tmux`.
-- `driver/tmux.Profile`, `driver/tmux.ProfileResolver`:
+- `driver/tmux.Profile`:
   - Location: `internal/driver/tmux/interfaces.go`
-  - Consumer: `driver/tmux`; Provider: `driver/tmux/antigravity`.
+  - Consumer: `driver/tmux`; Provider: `driver/tmux/antigravity` (wired directly as `map[driver.ProfileKind]Profile` in `internal/app`).
 
 ## Contracts
 
 - **MCP Tool Contract**:
-  - Type: MCP over Streamable HTTP (`/mcp`) and transport-level stdio bridge (`subfleet mcp`).
+  - Type: MCP over Streamable HTTP (`/mcp`) and dedicated Streamable HTTP stdio proxy (`subfleet mcp`).
   - Operations: `init`, `list_subagents`, `start`, `send`, `wait`, `stop`, `status`.
   - Vocabulary: uses `subagent` in public MCP schema; bearer `orchestrator_token` required on all tools except `init`; structured JSON tool replies with full error text, failure-based retry guidance, and raw terminal screen snapshots omitted.
   - Location: `internal/controller/mcp/`.
 - **Operator HTTP API**:
   - Type: REST (strict `oapi-codegen`) + dedicated streaming SSE/JSONL over loopback HTTP (`127.0.0.1`).
   - JSON REST endpoints (`server.gen.go` `StrictServerInterface` with `exclude-tags: [streaming]`; `client.gen.go` `ClientWithResponses`): `GET /health`, `GET /api/v1/agents`, `GET /api/v1/sessions` (optional `caller` and repeatable `project` query parameters), `POST /api/v1/reload`, plus future Web UI/management routes.
-  - Streaming endpoint (dedicated `http.Handler` in `controller/http`; raw `Client` from `client.gen.go` in `controller/watch`): `GET /api/v1/sessions/{id}/events` (`Accept: application/x-ndjson` bounded chunked JSONL snapshot, or `Accept: text/event-stream` live SSE stream).
+  - Streaming endpoint (dedicated `http.Handler` in `controller/http`; raw `Client` from `client.gen.go` in `controller/watch`): `GET /api/v1/sessions/{id}/events` (`Accept: application/x-ndjson` or omitted/`*/*` bounded chunked JSONL snapshot, or `Accept: text/event-stream` live SSE stream).
   - Location: `api/operator/` (TypeSpec -> OpenAPI -> `oapi-codegen` `types.gen.go`, `client.gen.go`, `server.gen.go`).
 - **Driver Event Stream**:
   - Type: in-process unidirectional session-scoped channel (`chan<- DriverEvent`) carrying concrete discriminated `usecase/session.DriverEvent` structs (`Kind DriverEventKind` checked by `exhaustive`, `HandleEpoch uint64`, `mo.Option[...]` payloads, constructed via variant constructors such as `NewTurnAcceptedEvent` for `exhaustruct_v5` ergonomics).
@@ -304,34 +311,35 @@ Interfaces and their command/response types are owned by the consuming package a
 
 ## Key Behavior
 
-- **Deadlock-free lazy session actor and serialized command worker**:
-  - Actors are spawned lazily on `start`, `send`, or startup adoption/recovery of an active or retained-resource session; cold `suspended`/`error` sessions are read directly from SQLite for `status`/`wait`.
-  - Each active session runs one actor goroutine (sole owner of mutable state, SQLite commits, and `events chan DriverEvent` pumping) and one serialized command-worker goroutine executing long-running driver I/O (`Launch`, `Send`, `Interrupt`, `Recover`, `Close`) with a cancellable `context.Context`.
-  - Commands flow from the actor to the command worker through a non-blocking in-actor pending queue plus a worker-idle signal in the actor's `select` loop, eliminating actor <-> worker channel deadlocks. If `stop` or shutdown cancels an in-flight `Launch` or `Send` after `RuntimeStateChanged` committed, the worker cleans up or releases the retained resource before settling.
-  - Every launched `AgentHandle` is tagged with a monotonic `handleEpoch`; stale-epoch events are discarded immediately, replying `ErrStaleHandle` on non-nil `ev.Ack` so closing driver goroutines never block.
-  - On a mid-turn SQLite write fault, the actor returns the error on `ev.Ack`, detaches the active handle (bumping `handleEpoch`, canceling its context, and dispatching `Close` to the command worker), settles the turn as `failed` in memory, and pins the actor in memory (exposing the failed state via the write-fault overlay) until a subsequent durable write succeeds or daemon shutdown.
-  - An actor is evicted under the manager mutex only when it has no live handle, no pending commands, no active waiters, and no uncommitted write-fault state.
+- **Deadlock-free lazy session actor, manager-owned registries, and race-free handoff**:
+  - Actors are spawned lazily on `start`, `send`, explicit `stop` of a cold session with `runtime_json IS NOT NULL`, or startup adoption/recovery of an active or retained-resource session; startup restore also transitions any persisted `status = 'idle'` sessions (`runtime_json IS NULL`) to `suspended` after an ungraceful daemon exit; cold `suspended`/`error` sessions with no retained resource are read directly from SQLite for `status`/`wait`.
+  - Both `wait` broadcast notifications (a manager-level swap-and-close broadcast channel subscribed *before* inspecting batch state in SQLite/overlay) and per-session SSE coalescing wakeup subscriptions (keyed by global `session_id`) live in `SessionManager`, independent of lazy actor lifetime. Reload policy invalidation for open SSE streams lives exclusively in `usecase/operator` (`OperatorLifecycle.PolicyChanged` swaps and closes an operator-owned broadcast channel, and SSE readers `select` on both the session wakeup channel and the operator policy-invalidation channel).
+  - Manager-to-actor command handoff is atomic under `manager.mu` (storing each actor's pending command slice and `closed` flag under `manager.mu` with a cap-1 wakeup channel, checking `len(pending) == 0` before setting `closed = true` and deleting from `manager.actors` under the same lock), preventing lookup-vs-eviction deadlocks.
+  - Each active session runs one actor goroutine (the sole reader of `events chan DriverEvent` and sole owner of mutable state and SQLite commits) and one serialized command-worker goroutine executing long-running driver I/O (`Launch`, `Send`, `Interrupt`, `Recover`, `Close`, `ReleaseResource`). Handle-lifetime context (`handleCtx`, passed to `Launch`/`Recover` and canceled on detach/close) is separate from per-command context (`sendCtx`, passed to `Send` and canceled on `stop`/shutdown). Drivers serialize `TurnAccepted` emission ahead of any `Output`/`TurnSettled` events from background protocol readers on `events`.
+  - Commands flow from the actor to the stateless command worker through a non-blocking in-actor queue plus a worker-idle signal in the actor's `select` loop. `Launch` and `Recover` jobs (and their `workerDone` results) carry `HandleEpoch`: if a fast `ProcessExit` or mid-`Launch` write fault already bumped `actor.handleEpoch` before `workerDone` arrives, the actor discards the handle and dispatches its `Close` to the command worker (never closing inline on the actor goroutine). When `Launch` fails (canceled or non-canceled) with retained `runtime_json`, or when `Send` is canceled, the worker returns to the actor, which dispatches an explicit `Release` job carrying the actor's latest `runtime_json` and `observation_json` on a bounded detached context. The release job invokes `AgentHandle.Interrupt` (the sole producer of `drainedEvents`) only on explicit `stop` of an active turn without prior failure, then runs `AgentHandle.Close` (or `Driver.ReleaseResource`) and returns `(drainedEvents, released, cleanupErr)` to the actor, which owns clearing or retaining `runtime_json` in SQLite.
+  - Every launched `AgentHandle` is tagged with a monotonic `handleEpoch`; stale-epoch events are discarded immediately, replying `ErrStaleHandle` on non-nil `ev.Ack` so closing driver goroutines never block. When an `AgentHandle` attaches, the actor records its `AttachHint()` in `SessionManager`'s live overlay and clears it on detach.
+  - On a mid-turn SQLite write fault, the actor returns the error on `ev.Ack`, detaches the active handle (bumping `handleEpoch`, canceling its context, and dispatching `Close` to the command worker), settles the turn as `failed` in memory, and pins the actor in memory (exposing the failed state via the live overlay) until a subsequent durable write succeeds or daemon shutdown.
+  - An actor is evicted under `manager.mu` only when it has no live handle, `workerBusy == false`, no pending commands, and no uncommitted write-fault state.
 - **Transactional dual-pool SQLite WAL**:
-  - `repository/session` initializes and migrates the writer `*sql.DB` first (`SetMaxOpenConns(1)`, `_txlock=immediate`, per-connection DSN `_pragma` for `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=1`, `busy_timeout=5000`), and then opens the concurrent reader `*sql.DB` (`SetMaxOpenConns(N)`, per-connection DSN `_pragma` for `query_only=1`, `foreign_keys=1`, `busy_timeout=5000`, without write PRAGMAs).
+  - `repository/session` initializes and migrates the writer `*sql.DB` first (`SetMaxOpenConns(1)`, `_txlock=immediate`, per-connection DSN `_pragma` ordered with `busy_timeout=5000` first, then `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=1`), and then opens the concurrent reader `*sql.DB` (`SetMaxOpenConns(N)`, per-connection DSN `_pragma` for `busy_timeout=5000`, `query_only=1`, `foreign_keys=1`, without write PRAGMAs).
   - Session metadata updates, `last_event_seq` increments, turn results, and event inserts commit in one atomic transaction.
 - **Forward-compatible SQLite evolution**:
   - Schema changes use numbered forward-only SQL migrations in `internal/repository/session/migrations/` executed atomically alongside `PRAGMA user_version = N`. Startup fails fast if the database `user_version` exceeds the binary's known version.
-  - Driver-owned snapshots (`launch_json`, `runtime_json`, `observation_json`) are stored as opaque JSON bytes owned exclusively by each driver; `launch_json` is write-once immutable after session creation so unknown fields written by newer versions are preserved.
-- **Unified operator read model and non-blocking SSE streaming**:
-  - Unscoped and project-scoped session listings execute against the SQLite reader pool, performing nested-root deduplication (`BINARY` range predicates `physical_cwd = ? OR (physical_cwd > root||'/' AND physical_cwd < root||'0')` with `/` root handling) and caller visibility filtering in SQL *before* applying the 24-hour watch window (`last_turn_at_ms`) and `LIMIT 20` on inactive sessions, then merging any active write-fault overlay from `SessionSource`.
-  - JSONL history snapshots (`Accept: application/x-ndjson`) stream directly from one SQLite read-transaction cursor bounded by `max_seq` using HTTP/1.1 chunked transfer encoding.
-  - SSE readers subscribe to a non-blocking coalescing wakeup channel (`chan struct{}` capacity 1) on `usecase/operator.SessionSource` and read committed rows from the SQLite reader pool (`WHERE session_id = ? AND seq > ?`), so a slow `watch` terminal never stalls a session actor.
+  - `launch_settings_json` and `driver_launch_json` are write-once immutable after session creation so unknown fields written by newer versions are preserved; driver-owned JSON blobs (`driver_launch_json`, `runtime_json`, `observation_json`) are opaque bytes decoded solely by the owning driver.
+- **Unified operator read model and non-blocking SSE/JSONL streaming**:
+  - Unscoped and project-scoped session listings execute against the SQLite reader pool, performing nested-root deduplication (for `root == "/"`, matching `substr(physical_cwd, 1, 1) = '/'`; for all other normalized `root` values with trailing slashes stripped, `BINARY` range predicates `physical_cwd = ? OR (physical_cwd > root||'/' AND physical_cwd < root||'0')`) and caller visibility filtering in SQL *before* applying the 24-hour watch window (`last_turn_at_ms`) and `LIMIT 20` on inactive sessions, then merging the live overlay (`AttachHint` and any active write-fault states) from `SessionSource`.
+  - JSONL history snapshots (`Accept: application/x-ndjson` or omitted/`*/*`) stream using HTTP/1.1 chunked transfer encoding over short keyset-paginated SQLite read transactions (`seq > ? AND seq <= max_seq LIMIT N`) so paused clients never pin WAL checkpoints.
+  - SSE readers subscribe to a manager-owned non-blocking coalescing wakeup channel (`chan struct{}` capacity 1) on `usecase/operator.SessionSource` and to `usecase/operator`'s reload policy-invalidation broadcast channel, reading committed rows from the SQLite reader pool (`WHERE session_id = ? AND seq > ?`) so a slow `watch` terminal never stalls a session actor.
 - **Config reload and atomic managed-agent sweep**:
-  - Reloads are serialized in `usecase/daemon`. Candidate config is validated and managed agent files are materialized before publication.
-  - `SweepManagedAgents(ctx, prune)` holds the selection gate (blocking only new role selections, never backend launches) across both snapshotting durable+in-flight references and executing `prune` across all known managed directories.
+  - Reloads are serialized in `usecase/daemon`. Candidate config is validated, managed agent files are materialized, and `CatalogLifecycle.Reload` atomically publishes the new `domain/config.Config` snapshot before sweeping.
+  - On `start`, `SessionManager` acquires its selection gate *before* reading the active launch configuration from `CatalogPolicy` and holds the gate only through `Driver.PrepareLaunch` and in-flight managed-agent registration (releasing before slow `Driver.Launch`). `SweepManagedAgents(ctx, prune)` holds the same selection gate across both snapshotting durable (`sessions.managed_agent_json` via `SessionRepository`) plus in-flight references and executing `prune` across all known managed directories.
 - **CLI version compatibility**:
-  - Each driver selects a `handler_id` from its compatibility table based on the probed executable version and stores that binding in `launch_json`. Adoption preserves the saved binding; relaunch probes the executable again.
-- **Ordered graceful shutdown**:
-  1. Cancel the admission/stream context to stop admitting new work and immediately cancel open SSE streams and MCP `wait` calls.
-  2. Call `http.Server.Shutdown` so the listener stops accepting new connections and already-admitted `POST /api/v1/reload` handlers (running on a detached context) finish and flush their replies.
-  3. Release or detach active backend sessions through `SessionLifecycle.Close`.
-  4. Drain in-flight catalog availability probes (`CatalogLifecycle.DrainProbes`) and admitted operator project reads (`OperatorLifecycle.DrainProjectReads`).
-  5. Close SQLite reader and writer pools and flush `internal/infra/logging`.
+  - Each driver selects `(handler_id, installed_version)` from its compatibility table based on the probed executable version and persists that mutable binding in `sessions.handler_id` and `sessions.installed_version` on initial launch and on every relaunch before spawning the process. Adoption preserves the saved binding untouched.
+- **Ordered 4-phase graceful shutdown (orchestrated by `internal/app`)**:
+  1. Phase 1: call `daemon.BeginShutdown()` (closes reload admission, calls `SessionLifecycle.BeginShutdown()`, cancels admission/stream context to cancel open SSE streams, non-reload HTTP handlers, and MCP `wait` calls) and `mcpController.BeginShutdown()` (acquires short-lived `shutdownMu` to set `closing = true`, rejects new `/mcp` requests with HTTP 503, copies and invokes all tracked per-call `context.CancelFunc` entries to cancel in-flight MCP tool-handler contexts immediately, and closes active `mcp.ServerSession` instances asynchronously so standalone GET SSE streams exit without blocking Phase 2).
+  2. Phase 2: call `httpServer.Shutdown(ctx)` so the listener stops accepting new connections, non-reload handlers exit promptly on canceled admission context, and already-admitted `POST /api/v1/reload` handlers (running on detached contexts) finish and flush their replies.
+  3. Phase 3: run a final close sweep of any `mcp.ServerSession` initialized just before Phase 2 and call `mcpController.Drain(ctx)` (waits on `sync.WaitGroup` tracking in-flight MCP tool handlers), then `daemon.Close(ctx)` (waits for admitted reloads, calls `SessionLifecycle.Close()` which closes resident actors and cleans up any cold SQLite sessions retaining `runtime_json IS NOT NULL`, and calls `CatalogLifecycle.DrainProbes()`).
+  4. Phase 4: close SQLite reader and writer pools and flush `internal/infra/logging`.
 
 ## Configuration
 
@@ -339,10 +347,10 @@ Interfaces and their command/response types are owned by the consuming package a
 - **Daemon configuration** (loaded from reloadable YAML file via `internal/config` into `internal/domain/config`):
   - `server`: `host` (`127.0.0.1`), `port` (default `7337`), `state_dir`, `idle_ttl_seconds`, `max_depth`, `default_caller`, `strict_callers`, `log_level`, `log_max_bytes`, `log_max_archives`, plus driver-owned server fields (`server.tmux_socket` validated by `driver/tmux` even when no tmux backend is configured).
   - `callers`: per-caller `allowed_agents` (`*` or list) and `can_view_all_sessions`.
-  - `backends`: driver kind, executable `bin`, `extra_args`, `env`, and driver-specific backend settings validated by `DriverConfigDecoder` and carried as canonical opaque JSON bytes.
-  - `agents`: role definitions binding a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, and driver-specific per-agent options validated against the selected backend and carried as canonical opaque JSON bytes.
-- **Restore validation**: persisted `launch_json` and `runtime_json` are validated on startup via `Driver.ValidateSaved` without applying YAML-only defaults or path normalization.
-- **Reload behavior**: listener address, `state_dir`, and log rotation limits remain fixed after startup; `POST /api/v1/reload` updates discovery, caller policies, new-session settings, managed agents, and the shared `*slog.LevelVar`.
+  - `backends`: driver kind, executable `bin`, `extra_args`, `env`, and driver-specific backend settings validated by `DriverConfigDecoder` and carried as opaque JSON bytes.
+  - `agents`: role definitions binding a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, and driver-specific per-agent options validated against the selected backend and carried as opaque JSON bytes.
+- **Restore validation**: persisted `launch_settings_json`, `driver_launch_json`, and `runtime_json` are validated on startup via `Driver.ValidateSaved` without applying YAML-only defaults or path normalization, tolerating unknown JSON fields to preserve forward compatibility.
+- **Reload behavior**: listener address, `state_dir`, and log rotation limits remain fixed after startup; `POST /api/v1/reload` updates discovery, caller policies, new-session settings, managed agents, and the shared `*slog.LevelVar`. Already-bound MCP sessions re-check their bound caller without falling back to `default_caller` if that caller is removed.
 
 ## Non-Functional Considerations
 
@@ -353,18 +361,18 @@ Interfaces and their command/response types are owned by the consuming package a
 
 ## Architectural Decisions
 
-- `DEC.01`: **Lazy two-level per-session actor + command worker with session-scoped discriminated `DriverEvent` channel**:
-  - What: drivers emit concrete discriminated `usecase/session.DriverEvent` structs (`Kind` checked by `exhaustive`, `HandleEpoch`, optional `Ack chan error`) into a session-scoped channel consumed by a lazily spawned session actor, while long-running driver I/O runs in a serialized command worker fed from a non-blocking in-actor queue.
-  - Why: preserves strict FIFO causal ordering and deadlock-free durability barriers, enforces Dependency Inversion (Go interfaces remain behavioral ports, not data unions), avoids goroutine leaks on cold historical sessions, and eliminates complex multi-method mocks.
-  - Alternatives: porting TS's 7-method `DriverEventSink` (rejected due to lock re-entrancy and coupling), running driver I/O directly inside the actor goroutine (rejected due to deterministic `Ack` self-deadlock), or using a `gochecksumtype` sealed interface (rejected because it conflates DIP ports with data unions and violates `ifaceguard`).
-- `DEC.02`: **Dual-pool SQLite WAL with embedded `internal/repository/session/migrations/` and opaque JSON driver payloads**:
-  - What: persist sequences, orchestrators, sessions, turn results, and events in `state_dir/subfleet.db` using `modernc.org/sqlite` with separate writer (`SetMaxOpenConns(1)`, `_txlock=immediate`, `journal_mode=WAL`, `synchronous=NORMAL`) and reader (`query_only=1`) pools, per-connection DSN `_pragma` settings, transactional `PRAGMA user_version` migrations, and write-once opaque `launch_json`.
-  - Why: eliminates manual byte-offset journal boundaries and crash reconciliation across three files, prevents `SQLITE_BUSY` write-upgrade errors, keeps `//go:embed` private to `repository/session`, and supports non-breaking schema evolution.
-  - Alternatives: porting the TS multi-file JSON/JSONL store (rejected due to recovery complexity) or a single shared SQLite pool (rejected due to `DEFERRED` write-upgrade contention and blocked reads).
-- `DEC.03`: **Versioned `/api/v1/...` Operator HTTP API with split `oapi-codegen` passes (`StrictServerInterface` + dedicated streaming handler) and `*.gen.go` excluded in `ifaceguard.cfg`**:
-  - What: generate `types.gen.go` and `client.gen.go` from the full TypeSpec-emitted OpenAPI spec (including `streaming`-tagged `GET /api/v1/sessions/{id}/events`), generate `server.gen.go` (`StrictServerInterface`) with `exclude-tags: [streaming]`, mount a dedicated streaming `http.Handler` in `controller/http`, and serve MCP at `/mcp` via `github.com/modelcontextprotocol/go-sdk`.
-  - Why: provides compile-time safety on request bodies, statuses, and DTOs as the Operator API expands (for example, for a future Web UI), avoids duplicate `http.ServeMux` routes or dead strict-server methods, and preserves unbuffered SSE/JSONL streaming.
-  - Alternatives: non-strict `ServerInterface` everywhere (simpler for 5 routes, loses compile-time request/response checks as API grows) or one combined `oapi-codegen` pass (causes dead strict-server methods and duplicate-route panics).
+- `DEC.01`: **Lazy two-level per-session actor + command worker with manager-owned registries and session-scoped discriminated `DriverEvent` channel**:
+  - What: drivers emit concrete discriminated `usecase/session.DriverEvent` structs (`Kind` checked by `exhaustive`, `HandleEpoch`, optional `Ack chan error`) into a session-scoped channel consumed by a lazily spawned session actor; long-running driver I/O runs in a serialized command worker; `wait` and SSE wakeup registries live on `SessionManager` with atomic `manager.mu` command handoff.
+  - Why: preserves strict FIFO causal ordering and deadlock-free durability barriers, enforces Dependency Inversion (Go interfaces remain behavioral ports, not data unions), eliminates lookup-vs-eviction races and goroutine leaks on cold historical sessions, and avoids complex multi-method mocks.
+  - Alternatives: porting TS's 7-method `DriverEventSink` (rejected due to lock re-entrancy and coupling), per-actor wait/SSE registries (rejected because cold sessions break SSE follow and multi-session waits), or using a `gochecksumtype` sealed interface (rejected because it conflates DIP ports with data unions and violates `ifaceguard`).
+- `DEC.02`: **Dual-pool SQLite WAL with embedded `internal/repository/session/migrations/` and split session/driver JSON columns**:
+  - What: persist sequences, orchestrators, sessions, turn results, and events in `state_dir/subfleet.db` using `modernc.org/sqlite` with writer-first initialization (`SetMaxOpenConns(1)`, `_txlock=immediate`, `journal_mode=WAL`, `synchronous=NORMAL`) and concurrent reader pool (`query_only=1`), transactional `PRAGMA user_version` migrations, session-owned `launch_settings_json` + `managed_agent_json`, and driver-owned opaque `driver_launch_json`.
+  - Why: eliminates manual byte-offset journal boundaries and crash reconciliation across three files, prevents `SQLITE_BUSY` write-upgrade errors, keeps cold managed-agent references queryable without violating driver opacity, keeps `//go:embed` private to `repository/session`, and supports non-breaking schema evolution.
+  - Alternatives: porting the TS multi-file JSON/JSONL store (rejected due to recovery complexity) or one opaque `launch_json` blob (rejected because cold resumable sessions cannot be queried during `SweepManagedAgents`).
+- `DEC.03`: **Versioned `/api/v1/...` Operator HTTP API with split `oapi-codegen` passes (`StrictServerInterface` + dedicated streaming handler) and dedicated Streamable HTTP proxy in `controller/bridge`**:
+  - What: generate `types.gen.go` and `client.gen.go` from the full TypeSpec-emitted OpenAPI spec (including `streaming`-tagged `GET /api/v1/sessions/{id}/events`), generate `server.gen.go` (`StrictServerInterface`) with `exclude-tags: [streaming]`, mount a dedicated streaming `http.Handler` in `controller/http`, serve `/mcp` via one shared `*mcp.Server` (`go-sdk` `v1.9.0+`), and implement `controller/bridge` with `mcp.IOTransport` + a thin Streamable HTTP JSON-RPC proxy client.
+  - Why: provides compile-time safety on request bodies, statuses, and DTOs as the Operator API expands (for example, for a future Web UI), avoids duplicate `http.ServeMux` routes or dead strict-server methods, preserves unbuffered SSE/chunked JSONL streaming, and avoids relying on unexported `go-sdk` client hooks in the stdio bridge.
+  - Alternatives: non-strict `ServerInterface` everywhere (loses compile-time checks as API grows) or raw `mcp.StreamableClientTransport` pass-through in `controller/bridge` (breaks `Mcp-Protocol-Version` and standalone GET SSE because `sessionUpdated` is unexported).
 - `DEC.04`: **Pure runtime configuration model in `internal/domain/config` and direct `*slog.LevelVar` injection with `internal/infra/logging`**:
   - What: place immutable runtime config structs (with opaque JSON bytes for driver settings) in `internal/domain/config`, keep `internal/config` strictly as the loader/validator, place the rotating `slog.Handler` in `internal/infra/logging`, and pass `*slog.LevelVar` directly into `usecase/daemon`.
   - Why: eliminates `internal/config <-> usecase/daemon` and `internal/utils <-> usecase/daemon` import cycles while avoiding unnecessary wrapper interfaces over `log/slog`.
@@ -384,8 +392,8 @@ Interfaces and their command/response types are owned by the consuming package a
 
 ## Assumptions
 
-- `modernc.org/sqlite` provides sufficient throughput for local single-developer concurrency (tens of concurrent sessions); exact DSN `_pragma`/`_txlock` syntax and `go-sdk` `StreamableClientTransport` APIs will be verified when dependencies are added and exercised under `task check`.
-- Target platforms are POSIX-compatible (Linux/macOS) for detached process groups (`Setpgid`) and `tmux` support; verified by integration tests.
+- `modernc.org/sqlite` and `github.com/modelcontextprotocol/go-sdk` `v1.9.0+` will be added to `go.mod`; exact DSN `_pragma`/`_txlock` syntax and `go-sdk` `StreamableHTTPHandler` session-context detachment and `Server.Sessions()` behavior will be verified when dependencies are added and exercised under `task check`.
+- Target platforms are POSIX-compatible (Linux/macOS) for detached process groups (`Setpgid`) and `tmux` 3.x support; verified by integration tests.
 
 ## Open Questions
 
