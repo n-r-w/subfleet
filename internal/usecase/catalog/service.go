@@ -1,38 +1,45 @@
-// Package catalog applies the configured caller policy.
+// Package catalog applies caller policy and checks backend availability.
 package catalog
 
 import (
 	"fmt"
 	"maps"
 
+	operator "github.com/n-r-w/subfleet-go/internal/controller/http"
 	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 )
 
-// Service resolves caller labels using the active startup policy.
+// Service owns the active validated snapshot and checks availability by driver.
 type Service struct {
-	callers config.Callers
+	config   config.Config
+	checkers map[driver.Kind]AvailabilityChecker
 }
 
-// Service provides initial caller resolution to the MCP controller.
-var _ mcp.CatalogUsecase = (*Service)(nil)
+// Service supplies the host and Operator views of the catalog.
+var (
+	_ mcp.CatalogUsecase      = (*Service)(nil)
+	_ operator.CatalogUsecase = (*Service)(nil)
+)
 
-// New takes an independent copy of the caller policy.
-func New(callers config.Callers) *Service {
-	callers.Names = maps.Clone(callers.Names)
-	return &Service{callers: callers}
+// New takes ownership of the validated configuration snapshot.
+func New(cfg config.Config, checkers map[driver.Kind]AvailabilityChecker) *Service {
+	cfg.Callers.Policies = maps.Clone(cfg.Callers.Policies)
+	return &Service{config: cfg, checkers: checkers}
 }
 
 // ResolveInitialCaller selects a known caller or applies the configured fallback.
 func (s *Service) ResolveInitialCaller(requested string) (string, error) {
+	callers := s.config.Callers
 	if requested == "" {
-		return s.callers.Default, nil
+		return callers.Default, nil
 	}
-	if _, ok := s.callers.Names[requested]; ok {
+	if _, ok := callers.Policies[requested]; ok {
 		return requested, nil
 	}
-	if s.callers.Strict {
+	if callers.Strict {
 		return "", fmt.Errorf("unknown caller %q", requested)
 	}
-	return s.callers.Default, nil
+	return callers.Default, nil
 }

@@ -1,0 +1,26 @@
+package app
+
+import (
+	"fmt"
+
+	"github.com/n-r-w/subfleet-go/internal/config"
+	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	"github.com/n-r-w/subfleet-go/internal/driver/codex"
+	"github.com/n-r-w/subfleet-go/internal/driver/pi"
+	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
+)
+
+// LoadConfig loads startup YAML with the daemon's registered driver decoders.
+func LoadConfig(path string) (policy.Config, error) {
+	terminal := tmux.NewConfigDecoder()
+	cfg, err := config.Load(path, map[driver.Kind]config.DriverConfigDecoder{
+		driver.PiRPC:          pi.NewConfigDecoder(),
+		driver.CodexAppServer: codex.NewConfigDecoder(),
+		driver.TmuxSession:    terminal,
+	}, map[driver.Kind]config.ServerConfigDecoder{driver.TmuxSession: terminal})
+	if err != nil {
+		return policy.Config{}, fmt.Errorf("load daemon configuration: %w", err)
+	}
+	return cfg, nil
+}

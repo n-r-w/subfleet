@@ -13,6 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 )
 
 const (
@@ -45,10 +46,12 @@ func ReadEnvironment() (Environment, error) {
 	return env.ParseAs[Environment]()
 }
 
-// document contains the startup fields consumed by serve and the configured caller names.
+// document holds the server, caller, backend, and role sections of the YAML configuration.
 type document struct {
-	Server  server               `yaml:"server"`
-	Callers map[string]yaml.Node `yaml:"callers"`
+	Server   server                          `yaml:"server"`
+	Callers  map[string]map[string]yaml.Node `yaml:"callers"`
+	Backends map[string]map[string]yaml.Node `yaml:"backends"`
+	Agents   map[string]map[string]yaml.Node `yaml:"agents"`
 }
 
 // server holds the daemon startup fields at the YAML boundary.
@@ -62,7 +65,11 @@ type server struct {
 }
 
 // Load reads a YAML file and resolves its startup paths.
-func Load(path string) (policy.Config, error) {
+func Load(
+	path string,
+	backends map[driver.Kind]DriverConfigDecoder,
+	server map[driver.Kind]ServerConfigDecoder,
+) (policy.Config, error) {
 	path, err := resolvePath(path, "")
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("resolve configuration path: %w", err)
@@ -75,7 +82,7 @@ func Load(path string) (policy.Config, error) {
 	if err = errors.Join(decodeErr, file.Close()); err != nil {
 		return policy.Config{}, fmt.Errorf("read configuration %q: %w", path, err)
 	}
-	result, err := doc.validate(filepath.Dir(path))
+	result, err := doc.validate(filepath.Dir(path), decoders{backends: backends, server: server})
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("validate configuration %q: %w", path, err)
 	}
@@ -93,7 +100,7 @@ func decode(r io.Reader) (document, error) {
 			StrictCallers: false,
 			Extra:         nil,
 		},
-		Callers: nil,
+		Callers: nil, Backends: nil, Agents: nil,
 	}
 	dec := yaml.NewDecoder(r)
 	if err := dec.Decode(&doc); err != nil {
@@ -109,13 +116,10 @@ func decode(r io.Reader) (document, error) {
 	return doc, nil
 }
 
-// validate checks listener and caller settings before the daemon opens storage or listens.
-func (d document) validate(base string) (policy.Config, error) {
+// validate resolves startup settings, installations, roles, and caller policies before startup.
+func (d document) validate(base string, adapters decoders) (policy.Config, error) {
 	if d.Server.Host != policy.Loopback {
 		return policy.Config{}, fmt.Errorf("server.host must be %s", policy.Loopback)
-	}
-	if err := d.Server.validateKeys(); err != nil {
-		return policy.Config{}, err
 	}
 	port, err := d.Server.listenPort()
 	if err != nil {
@@ -128,24 +132,33 @@ func (d document) validate(base string) (policy.Config, error) {
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("resolve server.state_dir: %w", err)
 	}
-	names := make(map[string]struct{}, len(d.Callers))
-	if d.Callers == nil {
-		names[defaultCaller] = struct{}{}
-	}
-	for name := range d.Callers {
-		if strings.TrimSpace(name) != name || name == "" {
-			return policy.Config{}, fmt.Errorf("invalid caller name %q", name)
+	driverSettings := make(map[driver.Kind][]byte, len(adapters.server))
+	for kind, decoder := range adapters.server {
+		settings, decodeErr := decoder.DecodeServer(Fields{base: base, nodes: d.Server.Extra})
+		if decodeErr != nil {
+			return policy.Config{}, fmt.Errorf("server: %w", decodeErr)
 		}
-		names[name] = struct{}{}
+		driverSettings[kind] = settings
 	}
-	if _, ok := names[d.Server.DefaultCaller]; !ok {
-		return policy.Config{}, fmt.Errorf(
-			"server.default_caller %q is not configured in callers", d.Server.DefaultCaller,
-		)
+	if keyErr := d.Server.validateKeys(); keyErr != nil {
+		return policy.Config{}, keyErr
 	}
-	return policy.Config{Port: port, StateDir: stateDir, Callers: policy.Callers{
-		Default: d.Server.DefaultCaller, Strict: d.Server.StrictCallers, Names: names,
-	}}, nil
+	backends, err := d.resolveBackends(base, adapters)
+	if err != nil {
+		return policy.Config{}, err
+	}
+	agents, err := d.resolveAgents(base, backends, adapters)
+	if err != nil {
+		return policy.Config{}, err
+	}
+	callers, err := d.resolveCallers(agents)
+	if err != nil {
+		return policy.Config{}, err
+	}
+	return policy.Config{
+		Port: port, StateDir: stateDir, Callers: callers, Backends: backends,
+		Agents: agents, ServerDriverSettings: driverSettings,
+	}, nil
 }
 
 // validateKeys distinguishes documented but unused server fields from unrecognized keys.
@@ -156,11 +169,10 @@ func (s server) validateKeys() error {
 		logLevel       = "log_level"
 		logMaxBytes    = "log_max_bytes"
 		logMaxArchives = "log_max_archives"
-		tmuxSocket     = "tmux_socket"
 	)
 	for key := range s.Extra {
 		switch key {
-		case idleTTL, maxDepth, logLevel, logMaxBytes, logMaxArchives, tmuxSocket:
+		case idleTTL, maxDepth, logLevel, logMaxBytes, logMaxArchives:
 		default:
 			return fmt.Errorf("unknown server key %q", key)
 		}
@@ -178,7 +190,6 @@ func (s server) listenPort() (int, error) {
 	if value.Kind == yaml.AliasNode {
 		value = value.Alias
 	}
-	const intTag = "!!int"
 	if value.Kind != yaml.ScalarNode || value.ShortTag() != intTag {
 		return 0, errors.New("server.port must be a YAML integer")
 	}

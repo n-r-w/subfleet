@@ -34,3 +34,4 @@ go.work.sum
 
 .DS_Store
 tmp/
+/api/operator/node_modules/

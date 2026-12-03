@@ -104,6 +104,7 @@ func New(catalog CatalogUsecase, delegation DelegationUsecase) *Service {
 	}
 	//nolint:exhaustruct_v5 // The SDK derives input and output schemas and defaults optional tool metadata.
 	mcp.AddTool(server, &mcp.Tool{Name: toolInit, Description: initDescription}, s.initialize)
+	s.registerDiscovery()
 	return s
 }
 
@@ -163,31 +164,38 @@ func (s *Service) initialize(
 	req *mcp.CallToolRequest,
 	_ struct{},
 ) (*mcp.CallToolResult, initOutput, error) {
-	if _, ok := ctx.Value(connectionKey{}).(connection); !ok || req.Session.InitializeParams() == nil {
-		return nil, initOutput{}, errors.New("MCP connection is not initialized")
+	ctx, release, err := s.admitTool(ctx, req)
+	if err != nil {
+		return nil, initOutput{}, err
 	}
-	s.mu.Lock()
-	if s.closing {
-		s.mu.Unlock()
-		return nil, initOutput{}, errors.New(shuttingDown)
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	s.calls[&cancel] = struct{}{}
-	s.drain.Add(1)
-	s.mu.Unlock()
-	defer func() {
-		cancel()
-		s.mu.Lock()
-		delete(s.calls, &cancel)
-		s.drain.Done()
-		s.mu.Unlock()
-	}()
-
+	defer release()
 	result, err := s.delegation.Initialize(ctx)
 	if err != nil {
 		return nil, initOutput{}, err
 	}
 	return nil, initOutput(result), nil
+}
+
+// admitTool tracks one initialized tool call until its handler releases it.
+func (s *Service) admitTool(ctx context.Context, req *mcp.CallToolRequest) (context.Context, func(), error) {
+	if _, ok := ctx.Value(connectionKey{}).(connection); !ok || req.Session.InitializeParams() == nil {
+		return nil, nil, errors.New("MCP connection is not initialized")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return nil, nil, errors.New(shuttingDown)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	s.calls[&cancel] = struct{}{}
+	s.drain.Add(1)
+	return ctx, func() {
+		cancel()
+		s.mu.Lock()
+		delete(s.calls, &cancel)
+		s.drain.Done()
+		s.mu.Unlock()
+	}, nil
 }
 
 // BeginShutdown stops admitting requests and cancels all active tool calls.

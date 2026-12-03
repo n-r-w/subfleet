@@ -62,7 +62,7 @@ tasks:
       - go vet ./...
 
   generate:
-    desc: "Generate code"
+    desc: "Generate code (Operator contract requires npm and Node 24.11+ on the Node 24 line)"
     cmds:
       - go generate ./...
 

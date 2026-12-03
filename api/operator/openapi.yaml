@@ -1,0 +1,135 @@
+openapi: 3.0.0
+info:
+  title: Subfleet Operator API
+  version: 0.0.0
+tags: []
+paths:
+  /api/v1/agents:
+    get:
+      operationId: GetAgents
+      parameters:
+        - name: caller
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Agents'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+  /health:
+    get:
+      operationId: GetHealth
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+components:
+  schemas:
+    Agent:
+      type: object
+      required:
+        - name
+        - description
+        - backend
+        - driver
+        - tags
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        backend:
+          type: string
+        driver:
+          type: string
+        model:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+      allOf:
+        - $ref: '#/components/schemas/Availability'
+      description: One configured agent and its backend's current availability.
+    Agents:
+      type: object
+      required:
+        - agents
+      properties:
+        caller:
+          type: string
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/Agent'
+      description: The catalog, optionally filtered by an operator-selected caller.
+    Availability:
+      type: object
+      required:
+        - available
+      properties:
+        available:
+          type: boolean
+        installed_version:
+          type: string
+        handler_id:
+          type: string
+        reason:
+          type: string
+        warning:
+          type: string
+      description: Executable and version prerequisites for a configured backend.
+    ErrorDetail:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+      description: An error with its original diagnostic.
+    Health:
+      type: object
+      required:
+        - ok
+        - backends
+      properties:
+        ok:
+          type: boolean
+        backends:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Availability'
+      description: A reachable daemon and the availability of each configured backend.

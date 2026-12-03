@@ -4,8 +4,6 @@ package session
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -28,9 +26,8 @@ func New(repo SessionRepository) *Service {
 // Initialize issues a credential only after its verifier has been committed.
 func (s *Service) Initialize(ctx context.Context) (mcp.Initialization, error) {
 	token := rand.Text()
-	hash := sha256.Sum256([]byte(token))
 	if err := s.repo.CreateOrchestrator(ctx, NewOrchestrator{
-		TokenHash: hex.EncodeToString(hash[:]), InitializedAt: time.Now(),
+		TokenHash: tokenVerifier(token), InitializedAt: time.Now(),
 	}); err != nil {
 		return mcp.Initialization{}, fmt.Errorf("initialize orchestrator: %w", err)
 	}

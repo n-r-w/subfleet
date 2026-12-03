@@ -42,6 +42,21 @@ func (m *MockCatalogUsecase) EXPECT() *MockCatalogUsecaseMockRecorder {
 	return m.recorder
 }
 
+// ListSubagents mocks base method.
+func (m *MockCatalogUsecase) ListSubagents(ctx context.Context, boundCaller string) ([]Subagent, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListSubagents", ctx, boundCaller)
+	ret0, _ := ret[0].([]Subagent)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListSubagents indicates an expected call of ListSubagents.
+func (mr *MockCatalogUsecaseMockRecorder) ListSubagents(ctx, boundCaller any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSubagents", reflect.TypeOf((*MockCatalogUsecase)(nil).ListSubagents), ctx, boundCaller)
+}
+
 // ResolveInitialCaller mocks base method.
 func (m *MockCatalogUsecase) ResolveInitialCaller(requested string) (string, error) {
 	m.ctrl.T.Helper()
@@ -94,4 +109,18 @@ func (m *MockDelegationUsecase) Initialize(ctx context.Context) (Initialization,
 func (mr *MockDelegationUsecaseMockRecorder) Initialize(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockDelegationUsecase)(nil).Initialize), ctx)
+}
+
+// VerifyOrchestrator mocks base method.
+func (m *MockDelegationUsecase) VerifyOrchestrator(ctx context.Context, token string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyOrchestrator", ctx, token)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// VerifyOrchestrator indicates an expected call of VerifyOrchestrator.
+func (mr *MockDelegationUsecaseMockRecorder) VerifyOrchestrator(ctx, token any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyOrchestrator", reflect.TypeOf((*MockDelegationUsecase)(nil).VerifyOrchestrator), ctx, token)
 }

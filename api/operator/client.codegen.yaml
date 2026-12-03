@@ -1,0 +1,4 @@
+package: operator
+output: client.gen.go
+generate:
+  client: true

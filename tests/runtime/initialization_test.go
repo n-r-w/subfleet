@@ -20,7 +20,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet-go/internal/app"
-	"github.com/n-r-w/subfleet-go/internal/config"
 	domainconfig "github.com/n-r-w/subfleet-go/internal/domain/config"
 )
 
@@ -168,7 +167,7 @@ func configure(t *testing.T) (string, domainconfig.Config) {
 	const text = "server:\n  port: 0\n  state_dir: state\n  strict_callers: true\n" +
 		"callers:\n  default: {}\n  reviewer: {}\n"
 	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
-	cfg, err := config.Load(path)
+	cfg, err := app.LoadConfig(path)
 	require.NoError(t, err)
 	return filepath.Join(dir, "state"), cfg
 }

@@ -13,6 +13,10 @@ import (
 	httpcontroller "github.com/n-r-w/subfleet-go/internal/controller/http"
 	mcpcontroller "github.com/n-r-w/subfleet-go/internal/controller/mcp"
 	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	"github.com/n-r-w/subfleet-go/internal/driver/codex"
+	"github.com/n-r-w/subfleet-go/internal/driver/pi"
+	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
 	repository "github.com/n-r-w/subfleet-go/internal/repository/session"
 	"github.com/n-r-w/subfleet-go/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
@@ -48,11 +52,14 @@ func New(ctx context.Context, cfg config.Config) (*Service, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("listen on %s: %w", addr, err), repo.Close())
 	}
-	controller := mcpcontroller.New(catalog.New(cfg.Callers), session.New(repo))
+	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{
+		driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New(), driver.TmuxSession: tmux.New(),
+	})
+	controller := mcpcontroller.New(agents, session.New(repo))
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
 		listener: listener,
-		http:     httpcontroller.New(port, mcpcontroller.Path, controller),
+		http:     httpcontroller.New(port, mcpcontroller.Path, controller, agents),
 		mcp:      controller,
 		repo:     repo,
 	}, nil

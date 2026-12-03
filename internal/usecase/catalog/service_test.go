@@ -15,7 +15,7 @@ func TestResolveInitialCaller(t *testing.T) {
 	t.Parallel()
 
 	// Arrange two callers and the requests across both policies.
-	names := map[string]struct{}{"primary": {}, "reviewer": {}}
+	names := map[string]config.Caller{"primary": {}, "reviewer": {}}
 	cases := []struct {
 		name, requested, resolved string
 		strict                    bool
@@ -28,7 +28,10 @@ func TestResolveInitialCaller(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			svc := New(config.Callers{Default: "primary", Strict: tc.strict, Names: names})
+			svc := New(config.Config{
+				Port: 0, StateDir: "", Backends: nil, Agents: nil, ServerDriverSettings: nil,
+				Callers: config.Callers{Default: "primary", Strict: tc.strict, Policies: names},
+			}, nil)
 
 			// Act on the requested caller.
 			caller, err := svc.ResolveInitialCaller(tc.requested)
@@ -42,4 +45,25 @@ func TestResolveInitialCaller(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestBoundCallerDoesNotFallback checks that discovery never borrows the default caller's policy.
+func TestBoundCallerDoesNotFallback(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a permissive default caller and an absent bound caller.
+	defaultCallers := config.Callers{Default: "primary", Strict: false, Policies: map[string]config.Caller{
+		"primary": {AllAgents: true, AllowedAgents: nil, CanViewAllSessions: false},
+	}}
+	svc := New(config.Config{
+		Port: 0, StateDir: "", Callers: defaultCallers, Backends: nil, Agents: nil,
+		ServerDriverSettings: nil,
+	}, nil)
+
+	// Act on the bound caller rather than resolving a new connection.
+	agents, err := svc.ListSubagents(t.Context(), "not-configured")
+
+	// Assert discovery returns no catalog and identifies the unavailable caller.
+	require.ErrorContains(t, err, "not-configured")
+	require.Nil(t, agents)
 }

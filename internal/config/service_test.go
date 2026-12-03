@@ -39,7 +39,7 @@ func TestStartupServerYAML(t *testing.T) {
 		{"fixed", "server: {port: 41571}", "", 41571},
 		{"outside range", "server: {port: 65536}", "server.port", 0},
 		{"deferred settings", "server: {idle_ttl_seconds: 30, max_depth: 3, log_level: info, " +
-			"log_max_bytes: 4096, log_max_archives: 2, tmux_socket: test}", "", 7337},
+			"log_max_bytes: 4096, log_max_archives: 2}", "", 7337},
 	}
 
 	for _, tc := range cases {
@@ -50,7 +50,7 @@ func TestStartupServerYAML(t *testing.T) {
 			doc, err := decode(strings.NewReader(tc.yaml))
 			var cfg policy.Config
 			if err == nil {
-				cfg, err = doc.validate("/isolated-config")
+				cfg, err = doc.validate("/isolated-config", decoders{})
 			}
 
 			// Assert the resolved port or a diagnostic identifying the invalid server setting.

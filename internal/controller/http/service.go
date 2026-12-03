@@ -2,10 +2,13 @@
 package http
 
 import (
+	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
+	"github.com/n-r-w/subfleet-go/api/operator"
 	"github.com/n-r-w/subfleet-go/internal/domain/config"
 )
 
@@ -21,25 +24,45 @@ const (
 
 	// defaultHTTPPort is the implicit port of an HTTP authority.
 	defaultHTTPPort = "80"
+
+	// agentsPattern identifies the generated route that accepts a caller query.
+	agentsPattern = "GET /api/v1/agents"
 )
 
 // Service serves only requests addressed to the local listener.
 type Service struct {
-	port string
-	mux  *http.ServeMux
+	port    string
+	mux     *http.ServeMux
+	catalog CatalogUsecase
 }
 
 // Service provides the daemon's HTTP handler.
-var _ http.Handler = (*Service)(nil)
+var (
+	_ http.Handler                   = (*Service)(nil)
+	_ operator.StrictServerInterface = (*Service)(nil)
+)
 
-// New mounts the MCP handler behind the loopback authority checks.
-func New(port, mcpPath string, mcp http.Handler) *Service {
+// New mounts Operator and MCP routes behind the loopback authority checks.
+func New(port, mcpPath string, mcp http.Handler, catalog CatalogUsecase) *Service {
 	mux := http.NewServeMux()
 	mux.Handle(mcpPath, mcp)
-	return &Service{port: port, mux: mux}
+	s := &Service{port: port, mux: mux, catalog: catalog}
+	operator.HandlerWithOptions(operator.NewStrictHandler(s, nil), operator.StdHTTPServerOptions{
+		BaseURL: "", BaseRouter: mux, Middlewares: nil, ErrorHandlerFunc: writeBindingError,
+	})
+	return s
 }
 
-// ServeHTTP rejects nonlocal Host or Origin values before routing.
+// writeBindingError returns the original query diagnostic in the Operator error contract.
+func writeBindingError(w http.ResponseWriter, r *http.Request, err error) {
+	const writeError = "write Operator query binding error"
+	response := operator.GetAgents400JSONResponse{Error: err.Error()}
+	if writeErr := response.VisitGetAgentsResponse(w); writeErr != nil {
+		slog.ErrorContext(r.Context(), writeError, "error", writeErr)
+	}
+}
+
+// ServeHTTP admits local requests and rejects malformed catalog queries before binding.
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !s.isLocalAuthority(r.Host) {
 		http.Error(w, "request Host does not address the local listener", http.StatusForbidden)
@@ -49,6 +72,13 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		origin, ok := strings.CutPrefix(origins[0], httpScheme)
 		if len(origins) != 1 || !ok || !s.isLocalAuthority(origin) {
 			http.Error(w, "request Origin does not match the local listener", http.StatusForbidden)
+			return
+		}
+	}
+	if _, pattern := s.mux.Handler(r); pattern == agentsPattern {
+		// The generated binder uses URL.Query, which discards syntax errors.
+		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+			writeBindingError(w, r, err)
 			return
 		}
 	}

@@ -1,0 +1,4 @@
+package: operator
+output: types.gen.go
+generate:
+  models: true

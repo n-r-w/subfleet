@@ -69,7 +69,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected serve arguments %q; %s", flags.Args(), usage)
 	}
-	cfg, err := config.Load(cmp.Or(*path, config.DefaultPath))
+	cfg, err := app.LoadConfig(cmp.Or(*path, config.DefaultPath))
 	if err != nil {
 		return err
 	}

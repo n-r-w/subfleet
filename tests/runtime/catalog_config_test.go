@@ -1,0 +1,144 @@
+//go:build integration
+
+package runtime
+
+import (
+	"encoding/json/v2"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet-go/internal/app"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+)
+
+// TestLoadCatalogSettings checks that valid nondefault driver options survive startup loading.
+func TestLoadCatalogSettings(t *testing.T) {
+	t.Parallel()
+
+	// Arrange named installations and roles with settings owned by each driver.
+	const yaml = `server: {tmux_socket: catalog-fixture}
+backends:
+  pi-review: {type: pi, session_dir: sessions/review}
+  pi-build: {type: pi, session_dir: sessions/build}
+  codex-review: {type: codex}
+  terminal: {type: antigravity, tmux_rows: 37, data_dir: terminal/data, agents_dir: terminal/agents}
+agents:
+  review: {backend: codex-review, description: Review, mode: read-only}
+  terminal-review: {backend: terminal, description: Terminal review, use_agent: fixture-reviewer}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "catalog.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
+
+	// Act through the startup loader without opening a listener or invoking a backend.
+	cfg, err := app.LoadConfig(path)
+	require.NoError(t, err)
+
+	// Assert decoded field values, including paths resolved relative to the YAML file.
+	var server struct {
+		Socket string `json:"tmux_socket"`
+	}
+	require.NoError(t, json.Unmarshal(cfg.ServerDriverSettings[driver.TmuxSession], &server))
+	require.Equal(t, "catalog-fixture", server.Socket)
+	for name, sessionDir := range map[string]string{"pi-review": "review", "pi-build": "build"} {
+		var pi struct {
+			SessionDir string `json:"session_dir"`
+		}
+		require.NoError(t, json.Unmarshal(cfg.Backends[name].Settings, &pi), name)
+		require.Equal(t, filepath.Join(dir, "sessions", sessionDir), pi.SessionDir, name)
+	}
+	var codex struct {
+		Mode string `json:"mode"`
+	}
+	require.NoError(t, json.Unmarshal(cfg.Agents["review"].Settings, &codex))
+	require.Equal(t, "read-only", codex.Mode)
+	var terminal struct {
+		Rows    int    `json:"tmux_rows"`
+		DataDir string `json:"data_dir"`
+	}
+	require.NoError(t, json.Unmarshal(cfg.Backends["terminal"].Settings, &terminal))
+	require.Equal(t, 37, terminal.Rows)
+	require.Equal(t, filepath.Join(dir, "terminal", "data"), terminal.DataDir)
+	var terminalRole struct {
+		UseAgent string `json:"use_agent"`
+	}
+	require.NoError(t, json.Unmarshal(cfg.Agents["terminal-review"].Settings, &terminalRole))
+	require.Equal(t, "fixture-reviewer", terminalRole.UseAgent)
+}
+
+// TestRejectInvalidCatalogConfig checks field-specific diagnostics from the production loader.
+func TestRejectInvalidCatalogConfig(t *testing.T) {
+	t.Parallel()
+
+	// Arrange invalid instance, caller, role, and driver-specific fields.
+	cases := []struct{ name, config, want string }{
+		{"unknown backend type", "backends: {pi: {type: unknown}}", "unsupported backend type"},
+		{"explicit empty binary", "backends: {example: {type: pi, bin: ''}}", "bin must not be blank"},
+		{
+			"process home override",
+			"backends: {example: {type: pi, env: {HOME: /other}}}",
+			`invalid backend environment setting "HOME"`,
+		},
+		{"nonstring environment", "backends: {example: {type: pi, env: {VALUE: 123}}}", "decode env:"},
+		{"nonstring argument", "backends: {example: {type: pi, extra_args: [123]}}", "decode extra_args:"},
+		{"wrong driver option", "backends: {example: {type: pi, codex_home: cli}}", `unsupported setting "codex_home"`},
+		{
+			"invalid terminal dimension",
+			"backends: {example: {type: antigravity, tmux_rows: 0}}",
+			"tmux_cols and tmux_rows must be positive",
+		},
+		{
+			"nonfinite terminal timeout",
+			"backends: {example: {type: antigravity, acknowledgment_timeout_seconds: .inf}}",
+			"acknowledgment_timeout_seconds must be finite and positive",
+		},
+		{
+			"invalid server socket with no backends",
+			"server: {tmux_socket: ''}",
+			"tmux_socket must be a nonempty socket name",
+		},
+		{
+			"unconfigured backend",
+			"agents: {reviewer: {backend: missing, description: Review}}",
+			`refers to unknown backend "missing"`,
+		},
+		{
+			"invalid allowed role",
+			"callers: {default: {allowed_agents: [not-configured]}}",
+			`allowed_agents refers to unknown agent "not-configured"`,
+		},
+		{"invalid allowlist", "callers: {default: {allowed_agents: reviewer}}", "decode allowed_agents:"},
+		{
+			"invalid role mode",
+			"backends: {named: {type: codex}}\nagents: {reviewer: {backend: named, description: Review, mode: invalid}}",
+			`unsupported Codex mode "invalid"`,
+		},
+		{
+			"missing instructions file",
+			"backends: {named: {type: pi}}\n" +
+				"agents: {reviewer: {backend: named, description: Review, instructions_file: missing.md}}",
+			`missing.md": stat`,
+		},
+		{
+			"invalid role TTL",
+			"backends: {named: {type: pi}}\nagents: {reviewer: {backend: named, description: Review, idle_ttl_seconds: 0}}",
+			"idle_ttl_seconds must be positive",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(tc.config), 0o600))
+
+			// Act by loading through the same decoders as the CLI.
+			_, err := app.LoadConfig(path)
+
+			// Assert the validation cause, not a fragment of the temporary path.
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
