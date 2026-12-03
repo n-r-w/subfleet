@@ -43,6 +43,34 @@ See the [glossary](../../../terms.md) and [problem statement](problem.md). The [
 
 Sufficiency: Both affected scenarios have a usable local entry point and an observable result. Necessity: Each requirement and its variants serve at least one of the two scenarios.
 
+## Critical scenarios
+
+- SCN.01: Delegate and continue an identified conversation.
+  - Requirements: FRQ.01 (HTTP and stdio, Pi, Codex and Antigravity), FRQ.02 (owner-local IDs, status, wait and follow-up).
+  - Level: external.
+  - Area: Host agents, daemon, backend CLIs.
+  - Flow: Two orchestrators start work under the same caller in the selected directory. Each can wait for and continue only its own conversation, even with identical local session numbers or after reconnecting. Discovery lists available permitted roles; disallowed roles and excess nesting cannot start work. A follow-up receives a response in the original conversation.
+- SCN.02: Distinguish waiting, stopping and failure.
+  - Requirements: FRQ.02 (timeout, stop, failures and ambiguous input), NRQ.01 (session content).
+  - Level: external.
+  - Area: Host agent, daemon, each backend CLI.
+  - Flow: A wait times out while the backend is busy; the host can still inspect or stop the work. A stopped turn has a different result from one that fails. On backend failure the host sees the original cause, including punctuation and multiline details. If submission may already have succeeded, the daemon does not send the prompt again.
+- SCN.03: Follow project activity and change caller policy.
+  - Requirements: FRQ.04 (health, listing, snapshot, live events and project watch), FRQ.05 (publication, reader visibility, invalid reload and saved settings).
+  - Level: external.
+  - Area: Developer terminal, Operator API, daemon, MCP client.
+  - Flow: The developer checks health and agent availability, opens the monitor in a project and follows recorded and new events for its worktrees without seeing unrelated projects. An invalid reload reports why it failed without changing the catalog. A valid policy change updates discovery and a previously open history reader loses visibility when appropriate. New launches use the changed settings; an existing conversation retains its original ones.
+- SCN.04: Recover after daemon interruption.
+  - Requirements: FRQ.02 (reconnection), FRQ.03 (surviving, unrecoverable and already settled work), FRQ.04 (recorded history).
+  - Level: external.
+  - Area: Restarted daemon, backend processes, host and operator clients.
+  - Flow: After abrupt daemon exit, the original token still identifies committed answers and ordered events. A surviving, identifiable tmux conversation completes without a second prompt. If adoption is impossible, the previously active turn reports a failure. A later explicit follow-up uses the saved conversation if it can be resumed.
+- SCN.05: Run the Go edition independently.
+  - Requirements: NRQ.01 (Linux and macOS, one binary, loopback only, no user sign-in, coexistence).
+  - Level: external.
+  - Area: CLI processes, local network and test-owned directories and processes.
+  - Flow: A developer starts an isolated Go daemon and uses the same binary for MCP and watch without a user login. The service is not bound to an external interface. Starting and stopping this installation leaves the existing TypeScript listener, processes, tmux sessions and files alone. Results identify the platforms and real backends actually exercised.
+
 ## Open questions
 
 None about required behavior. Native CLI and platform verification are acceptance results, not assumed passes.
