@@ -21,7 +21,8 @@ const (
 
 // LaunchAudit reads what the real client's private forwarding wrapper observed before execution.
 func (h *Fixture) LaunchAudit(_ context.Context, in struct {
-	CWD string `json:"cwd"`
+	CWD           string `json:"cwd"`
+	AuditCommands bool   `json:"audit_commands"`
 },
 ) (any, error) {
 	data, err := os.ReadFile(filepath.Join(h.dir, agyLaunchAttempts))
@@ -32,7 +33,15 @@ func (h *Fixture) LaunchAudit(_ context.Context, in struct {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	return map[string]any{"attempts": len(strings.Fields(string(data))), "peer_started": err == nil}, nil
+	facts := map[string]any{"attempts": len(strings.Fields(string(data))), "peer_started": err == nil}
+	if in.AuditCommands {
+		commands, readErr := os.ReadFile(filepath.Join(h.dir, "tmux-recovery-commands"))
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			return nil, readErr
+		}
+		facts["commands"] = append([]string{}, strings.Fields(string(commands))...)
+	}
+	return facts, nil
 }
 
 // Artifacts observes owned and unrelated native cleanup effects before teardown.

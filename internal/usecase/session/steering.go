@@ -47,6 +47,16 @@ func (a *actor) deliverSteering(ctx context.Context) error {
 
 // finishQueued settles both turns together so wait cannot mistake the old answer for the candidate's result.
 func (a *actor) finishQueued(ctx context.Context, prior TurnUpdate, cause error) error {
+	err := a.commit(ctx, prior, prior.queuedFailure(cause))
+	a.queued = false
+	if a.release == nil {
+		a.detach()
+	}
+	return err
+}
+
+// queuedFailure records the separate queued candidate without claiming it was accepted by the turn.
+func (prior TurnUpdate) queuedFailure(cause error) TurnUpdate {
 	next := prior.followedBy(state.SteeringFailed)
 	next.View.Status = state.Suspended
 	next.View.Outcome = mo.Some(state.Failed)
@@ -64,10 +74,5 @@ func (a *actor) finishQueued(ctx context.Context, prior TurnUpdate, cause error)
 		next.View.Outcome = mo.Some(state.Stopped)
 		next.View.Failure = mo.None[state.FailureError]()
 	}
-	err := a.commit(ctx, prior, next)
-	a.queued = false
-	if a.release == nil {
-		a.detach()
-	}
-	return err
+	return next
 }

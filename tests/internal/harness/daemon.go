@@ -28,6 +28,7 @@ type Daemon struct {
 	t          *testing.T
 	binary     string
 	baseURL    string
+	tmuxDir    string
 	cancel     context.CancelFunc
 	force      context.CancelFunc
 	served     chan error
@@ -38,7 +39,7 @@ type Daemon struct {
 // New creates a daemon fixture without starting the server.
 func New(t *testing.T, dir, binary string) *Daemon {
 	return &Daemon{
-		dir: dir, t: t, binary: binary, baseURL: "", cancel: nil, force: nil,
+		dir: dir, t: t, binary: binary, baseURL: "", tmuxDir: "", cancel: nil, force: nil,
 		served: nil, unowned: nil, shutdownAt: time.Time{},
 	}
 }

@@ -61,6 +61,7 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 		Description: "test",
 		Status:      state.Suspended,
 		LastSeq:     8,
+		HasRuntime:  false,
 		Outcome:     mo.Some(state.Completed),
 		Response:    mo.Some("first"),
 		Failure:     mo.None[state.FailureError](),
@@ -85,6 +86,7 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		Description: "test",
 		Status:      state.Running,
 		LastSeq:     5,
+		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
 		Response:    mo.None[string](),
 		Failure:     mo.None[state.FailureError](),
@@ -135,6 +137,7 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 		Description: "test",
 		Status:      state.Running,
 		LastSeq:     5,
+		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
 		Response:    mo.None[string](),
 		Failure:     mo.None[state.FailureError](),
@@ -176,7 +179,8 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 	// Arrange a retiring handle whose terminal covers its interrupt refusal, but whose close fails.
 	a, repo, _ := newFaultActor(t, state.View{
 		ID: "sf-7", LocalID: "sf-1", Agent: "worker", Description: "test", Status: state.Running, LastSeq: 5,
-		Outcome: mo.None[state.Outcome](), Response: mo.None[string](), Failure: mo.None[state.FailureError](),
+		HasRuntime: false,
+		Outcome:    mo.None[state.Outcome](), Response: mo.None[string](), Failure: mo.None[state.FailureError](),
 	})
 	a.saved.Request.Epoch, a.saved.Request.BackendID = a.epoch, "native"
 	a.accepted, a.stopCanceled = true, true
@@ -228,6 +232,7 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 		Description: "test",
 		Status:      state.Running,
 		LastSeq:     5,
+		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
 		Response:    mo.None[string](),
 		Failure:     mo.None[state.FailureError](),
@@ -283,6 +288,7 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 		Description: "test",
 		Status:      state.Suspended,
 		LastSeq:     8,
+		HasRuntime:  false,
 		Outcome:     mo.Some(state.Completed),
 		Response:    mo.Some("first"),
 		Failure:     mo.None[state.FailureError](),

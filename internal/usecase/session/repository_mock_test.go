@@ -107,18 +107,34 @@ func (mr *MockSessionRepositoryMockRecorder) OrchestratorID(ctx, tokenHash any) 
 }
 
 // ReadLaunch mocks base method.
-func (m *MockSessionRepository) ReadLaunch(ctx context.Context, id string) (SavedLaunch, error) {
+func (m *MockSessionRepository) ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReadLaunch", ctx, id)
 	ret0, _ := ret[0].(SavedLaunch)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].(string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
 // ReadLaunch indicates an expected call of ReadLaunch.
 func (mr *MockSessionRepositoryMockRecorder) ReadLaunch(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadLaunch", reflect.TypeOf((*MockSessionRepository)(nil).ReadLaunch), ctx, id)
+}
+
+// ReadRecovery mocks base method.
+func (m *MockSessionRepository) ReadRecovery(ctx context.Context) ([]RecoveryRecord, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadRecovery", ctx)
+	ret0, _ := ret[0].([]RecoveryRecord)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadRecovery indicates an expected call of ReadRecovery.
+func (mr *MockSessionRepositoryMockRecorder) ReadRecovery(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadRecovery", reflect.TypeOf((*MockSessionRepository)(nil).ReadRecovery), ctx)
 }
 
 // ReadSessions mocks base method.

@@ -27,7 +27,8 @@ type SessionRepository interface {
 	CreateSession(ctx context.Context, data NewSession) (state.View, error)
 	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error
 	ReadSessions(ctx context.Context, owner, localID string) ([]state.View, error)
-	ReadLaunch(ctx context.Context, id string) (SavedLaunch, error)
+	ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error)
+	ReadRecovery(ctx context.Context) ([]RecoveryRecord, error)
 }
 
 // CatalogPolicy selects an authorized launch or returns a rejection from the active configuration.
@@ -65,12 +66,69 @@ func (e launchRejectionError) Unwrap() error { return e.cause }
 type Driver interface {
 	PrepareLaunch(ctx context.Context, settings LaunchSettings, directory ProjectDirectory) (PreparedLaunch, error)
 	PrepareResume(ctx context.Context, saved PreparedLaunch, cwd string) (PreparedLaunch, error)
+	ValidateSaved(saved PreparedLaunch) error
 	Launch(
 		ctx context.Context,
 		prepared PreparedLaunch,
 		req LaunchRequest,
 		events chan<- DriverEvent,
 	) (AgentHandle, error)
+}
+
+// RetainedDriver recovers only a persisted resource, without launching or sending input.
+type RetainedDriver interface {
+	Recover(ctx context.Context, request RecoveryRequest, events chan<- DriverEvent) (RecoveredHandle, error)
+	ReleaseResource(ctx context.Context, resource RetainedResource) error
+}
+
+// RecoveryOperation is the observation the session manager authorizes for a retained resource.
+type RecoveryOperation uint8
+
+// Recovery operations distinguish ownership checks from observation of a conversation.
+const (
+	InspectRetained  RecoveryOperation = iota // InspectRetained checks resource ownership for cleanup only.
+	ReattachSettled                           // ReattachSettled attaches without observing a finished turn.
+	ObserveAccepted                           // ObserveAccepted resumes observation of an accepted turn.
+	DrainInterrupted                          // DrainInterrupted reads terminal evidence without repeating input.
+)
+
+// RetainedResource carries the saved driver data needed to identify the original resource.
+type RetainedResource struct {
+	Launch  PreparedLaunch
+	Runtime string
+}
+
+// RecoveryRequest carries the authorized operation and the native evidence needed to perform it.
+type RecoveryRequest struct {
+	Resource   RetainedResource
+	Operation  RecoveryOperation
+	Epoch      uint64
+	BackendID  string
+	Checkpoint string
+}
+
+// RecoveryRecord combines the last committed turn with the facts needed for startup disposition.
+type RecoveryRecord struct {
+	View        state.View
+	Saved       SavedLaunch
+	Runtime     string
+	Pending     state.EventKind
+	Interrupted bool
+	StartedAt   time.Time
+	IdleSince   time.Time
+	LaunchError error
+}
+
+// RecoveredHandle identifies a verified resource even when startup can only release it.
+type RecoveredHandle struct {
+	Handle           AgentHandle
+	Activate         func(context.Context) // Activate starts local observations only after successful startup.
+	Observations     []DriverEvent         // Observations are the read-only drain of an interrupted turn.
+	LossProgress     []state.Progress      // LossProgress precedes the disposition without advancing the cursor.
+	InspectionFailed bool                  // InspectionFailed distinguishes an I/O failure from missing identity.
+	Gone             bool
+	PaneScreen       string
+	Exited           bool
 }
 
 // AgentHandle submits input, drains explicit interruption and releases its owned process.
@@ -123,6 +181,7 @@ type SavedLaunch struct {
 	Prepared       PreparedLaunch
 	IdleTTLSeconds int
 	PromptNumber   int64
+	CleanupBlocked bool
 }
 
 // NewSession is the immutable information reserved before launching a backend.

@@ -80,6 +80,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		Prepared:       prepared,
 		IdleTTLSeconds: settings.IdleTTLSeconds,
 		PromptNumber:   1,
+		CleanupBlocked: false,
 	}
 	a := newActor(s, view)
 	a.saved, a.adapter = launch, adapter
@@ -130,9 +131,9 @@ func (s *Service) BeginShutdown() {
 	}
 }
 
-// Close drains all actor and worker work before storage closes.
-func (s *Service) Close() error {
+// Close drains actors and retries verified cold releases before storage closes.
+func (s *Service) Close(ctx context.Context) error {
 	s.BeginShutdown()
 	s.actors.Wait()
-	return s.cleanupErr
+	return errors.Join(s.cleanupErr, s.releaseColdResources(context.WithoutCancel(ctx)))
 }

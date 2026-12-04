@@ -37,6 +37,7 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 		Description: "test",
 		Status:      session.Error,
 		LastSeq:     7,
+		HasRuntime:  false,
 		Outcome:     mo.Some(session.Completed),
 		Response:    mo.Some(""),
 		Failure: mo.Some(

@@ -1,0 +1,29 @@
+// Terminate an active stdio conversation after the fixture acknowledges only queue insertion, not delivery.
+{
+  "name": "Recovery distinguishes Pi queue insertion from delivered input",
+  "steps": [
+    {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"fixture","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"unrelated","kind":"prepare","handler":"StartUnowned","request":{}},
+    {"id":"active-owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"active-peer","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"active-start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.active-owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.active-peer.response.cwd}}","description":"active","prompt":"hold"}}},
+    {"id":"check-active-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"queued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.active-owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"queue-hold"}}},
+    {"id":"check-queued","kind":"verify","handler":"Verify","request":{"actual":"{{steps.queued.response}}","expected":{"is_error":false,"structured":{}}}},
+    {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.active-owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"process","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.active-peer.response.cwd}}","await_release":true,"inspect_commands":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"check-process","kind":"verify","handler":"Verify","request":{"actual":"{{steps.process.response}}","expected":{"gone":true,"aborts":0,"submissions":2,"launches":1}}},
+    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','input_queued','turn_accepted','turn_steered','turn_finished','steering_failed') ORDER BY seq"}},
+    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:input_sent","1:turn_accepted","2:input_sent","2:input_queued","1:turn_finished","2:steering_failed"]}}},
+    {"id":"causes","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain') FROM turn_results ORDER BY prompt_number"}},
+    {"id":"check-causes","kind":"verify","handler":"Verify","request":{"actual":"{{steps.causes.response}}","expected":{"values":["1:turn_failed:0","2:steering_delivery_unconfirmed:1"]}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"failed","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
+}

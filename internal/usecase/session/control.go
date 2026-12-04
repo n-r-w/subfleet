@@ -129,7 +129,7 @@ func (s *Service) enqueue(
 			// The reservation can become readable just before Start installs its actor.
 			return mo.Some[<-chan struct{}](s.wake), nil
 		}
-		if cmd.kind == stopCommand {
+		if cmd.kind == stopCommand && !view.HasRuntime {
 			return mo.None[<-chan struct{}](), cmd.finishColdStop(view)
 		}
 		a = newActor(s, view)
@@ -157,9 +157,9 @@ func (c command) finishColdStop(view state.View) error {
 
 // loadCold restores the saved launch after the actor owns its command mailbox.
 func (a *actor) loadCold(ctx context.Context) {
-	saved, err := a.manager.repo.ReadLaunch(ctx, a.view.ID)
+	saved, runtime, err := a.manager.repo.ReadLaunch(ctx, a.view.ID)
 	if err == nil {
-		a.saved = saved
+		a.saved, a.runtime = saved, runtime
 		a.adapter = a.manager.drivers[saved.Prepared.Driver]
 		a.run(ctx)
 		return

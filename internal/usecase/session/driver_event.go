@@ -16,9 +16,10 @@ type DriverEventKind uint8
 const (
 	BackendSessionBound DriverEventKind = iota // BackendSessionBound reserves native conversation identity.
 	LaunchBound                                // LaunchBound saves the selected continuation handler before spawn.
-	RuntimeBound                               // RuntimeBound saves an exact resource target before spawn.
+	RuntimeBound                               // RuntimeBound records the reserved target or its creation identity.
 	CheckpointSaved                            // CheckpointSaved advances observation without new output.
 	InputSent                                  // InputSent records intent to write input.
+	InterruptIntent                            // InterruptIntent records the current turn before a dependent interrupt.
 	TurnAccepted                               // TurnAccepted records correlated native acknowledgment.
 	SteeringQueued                             // SteeringQueued acknowledges insertion without transferring ownership.
 	SteeringDelivered                          // SteeringDelivered confirms the queued prompt entered the active run.
@@ -48,33 +49,35 @@ type DriverState struct {
 
 // DriverEvent carries one variant and an optional durability barrier.
 type DriverEvent struct {
-	Kind        DriverEventKind
-	HandleEpoch uint64
-	Ack         chan error
-	BackendID   mo.Option[string]
-	Binding     PreparedLaunch
-	Progress    mo.Option[state.Progress]
-	PriorTurns  int64 // PriorTurns attributes delayed output to an earlier prompt on the same handle.
-	Result      mo.Option[Settlement]
-	Cause       error
-	DriverState DriverState
-	PaneScreen  string
+	Kind          DriverEventKind
+	HandleEpoch   uint64
+	Ack           chan error
+	BackendID     mo.Option[string]
+	Binding       PreparedLaunch
+	Progress      mo.Option[state.Progress]
+	ProgressBatch []state.Progress // ProgressBatch shares the checkpoint or outcome of one observation.
+	PriorTurns    int64            // PriorTurns attributes delayed output to an earlier prompt on the same handle.
+	Result        mo.Option[Settlement]
+	Cause         error
+	DriverState   DriverState
+	PaneScreen    string
 }
 
 // NewBarrierEvent constructs a durability barrier for a protocol side effect.
 func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 	return DriverEvent{
-		Kind:        kind,
-		HandleEpoch: epoch,
-		Ack:         make(chan error, 1),
-		BackendID:   mo.None[string](),
-		Binding:     PreparedLaunch{},
-		Progress:    mo.None[state.Progress](),
-		PriorTurns:  0,
-		Result:      mo.None[Settlement](),
-		Cause:       nil,
-		DriverState: DriverState{},
-		PaneScreen:  "",
+		Kind:          kind,
+		HandleEpoch:   epoch,
+		Ack:           make(chan error, 1),
+		BackendID:     mo.None[string](),
+		Binding:       PreparedLaunch{},
+		Progress:      mo.None[state.Progress](),
+		ProgressBatch: nil,
+		PriorTurns:    0,
+		Result:        mo.None[Settlement](),
+		Cause:         nil,
+		DriverState:   DriverState{},
+		PaneScreen:    "",
 	}
 }
 
@@ -95,34 +98,36 @@ func NewLaunchBoundEvent(epoch uint64, binding PreparedLaunch) DriverEvent {
 // NewOutputEvent constructs normalized progress for the active turn.
 func NewOutputEvent(epoch uint64, progress state.Progress) DriverEvent {
 	return DriverEvent{
-		Kind:        Output,
-		HandleEpoch: epoch,
-		Ack:         nil,
-		BackendID:   mo.None[string](),
-		Binding:     PreparedLaunch{},
-		Progress:    mo.Some(progress),
-		PriorTurns:  0,
-		Result:      mo.None[Settlement](),
-		Cause:       nil,
-		DriverState: DriverState{},
-		PaneScreen:  "",
+		Kind:          Output,
+		HandleEpoch:   epoch,
+		Ack:           nil,
+		BackendID:     mo.None[string](),
+		Binding:       PreparedLaunch{},
+		Progress:      mo.Some(progress),
+		ProgressBatch: nil,
+		PriorTurns:    0,
+		Result:        mo.None[Settlement](),
+		Cause:         nil,
+		DriverState:   DriverState{},
+		PaneScreen:    "",
 	}
 }
 
 // NewSettlementEvent reports a terminal observation after all preceding outputs.
 func NewSettlementEvent(epoch uint64, result Settlement) DriverEvent {
 	return DriverEvent{
-		Kind:        TurnSettled,
-		HandleEpoch: epoch,
-		Ack:         nil,
-		BackendID:   mo.None[string](),
-		Binding:     PreparedLaunch{},
-		Progress:    mo.None[state.Progress](),
-		PriorTurns:  0,
-		Result:      mo.Some(result),
-		Cause:       nil,
-		DriverState: DriverState{},
-		PaneScreen:  "",
+		Kind:          TurnSettled,
+		HandleEpoch:   epoch,
+		Ack:           nil,
+		BackendID:     mo.None[string](),
+		Binding:       PreparedLaunch{},
+		Progress:      mo.None[state.Progress](),
+		ProgressBatch: nil,
+		PriorTurns:    0,
+		Result:        mo.Some(result),
+		Cause:         nil,
+		DriverState:   DriverState{},
+		PaneScreen:    "",
 	}
 }
 
@@ -139,17 +144,18 @@ func NewObservationLostEvent(epoch uint64, cause error) DriverEvent {
 // newDriverFailure carries a driver-classified terminal observation.
 func newDriverFailure(kind DriverEventKind, epoch uint64, cause error) DriverEvent {
 	return DriverEvent{
-		Kind:        kind,
-		HandleEpoch: epoch,
-		Ack:         nil,
-		BackendID:   mo.None[string](),
-		Binding:     PreparedLaunch{},
-		Progress:    mo.None[state.Progress](),
-		PriorTurns:  0,
-		Result:      mo.None[Settlement](),
-		Cause:       cause,
-		DriverState: DriverState{},
-		PaneScreen:  "",
+		Kind:          kind,
+		HandleEpoch:   epoch,
+		Ack:           nil,
+		BackendID:     mo.None[string](),
+		Binding:       PreparedLaunch{},
+		Progress:      mo.None[state.Progress](),
+		ProgressBatch: nil,
+		PriorTurns:    0,
+		Result:        mo.None[Settlement](),
+		Cause:         cause,
+		DriverState:   DriverState{},
+		PaneScreen:    "",
 	}
 }
 

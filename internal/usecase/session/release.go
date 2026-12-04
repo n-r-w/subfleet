@@ -32,6 +32,7 @@ type releaseRequest struct {
 // releaseHandle schedules interruption and cleanup of the exact owned handle.
 func (a *actor) releaseHandle(ctx context.Context, jobs chan<- func() workerResult) {
 	handle, cancel, epoch := a.handle, a.cancelHandle, a.saved.Request.Epoch
+	adapter, prepared, runtime := a.adapter, a.saved.Prepared, a.runtime
 	interrupt := a.release.reason == releaseStop && a.view.Outcome.IsNone()
 	a.busy = true
 	jobs <- func() workerResult {
@@ -46,9 +47,22 @@ func (a *actor) releaseHandle(ctx context.Context, jobs chan<- func() workerResu
 		}
 		if handle != nil {
 			result.closeErr = handle.Close()
+		} else if runtime != "" {
+			result.closeErr = releaseSavedResource(ctx, adapter, prepared, runtime)
 		}
 		return result
 	}
+}
+
+// releaseSavedResource closes only a resource whose persisted identity still matches.
+func releaseSavedResource(ctx context.Context, adapter Driver, prepared PreparedLaunch, runtime string) error {
+	driver, ok := adapter.(RetainedDriver)
+	if !ok {
+		return errors.New("saved driver cannot release its retained resource")
+	}
+	limit, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	defer cancel()
+	return driver.ReleaseResource(limit, RetainedResource{Launch: prepared, Runtime: runtime})
 }
 
 // finishRelease applies the drain before suspending and never replaces an existing outcome.
@@ -166,25 +180,68 @@ func (a *actor) commitRelease(ctx context.Context, reason releaseReason, cause e
 	if a.view.Outcome.IsNone() && reason == releaseStop {
 		return a.commitStop(ctx, status, cause, result)
 	}
-	persistStatus := a.view.Status != state.Error && a.view.Status != status
-	update := a.update(state.RuntimeReleased)
-	a.clearReleasedRuntime(&update, result)
-	if persistStatus {
-		update.Event, update.View.Status = state.SessionSuspended, status
-	} else if update.DriverState.Runtime.IsNone() {
+	if a.runtime != "" {
+		update := a.retainedReleaseUpdate(status, result.closeErr)
+		update.Detail = releaseDetail(reason, joinDistinct(result.closeErr, cause))
+		return a.commit(ctx, update)
+	}
+	if a.view.Status == state.Error || a.view.Status == status {
 		return nil
 	}
-	update.Detail = string(reason)
-	if cause != nil {
-		update.Detail += ": " + cause.Error()
-	}
+	update := a.update(state.SessionSuspended)
+	update.View.Status = status
+	update.Detail = releaseDetail(reason, cause)
 	return a.commit(ctx, update)
+}
+
+// retainedReleaseUpdate resolves runtime retention and continuation eligibility after verified cleanup.
+func (a *actor) retainedReleaseUpdate(status state.Status, closeErr error) TurnUpdate {
+	update := a.update(state.RuntimeReleased)
+	if closeErr != nil {
+		update.Event = state.RuntimeReleaseFailed
+		if (a.view.Status == state.Idle || a.view.Status == state.Suspended) &&
+			a.view.Outcome.IsSome() && a.hasResumableBinding() {
+			update.Event = state.RuntimeCleanupBlocked
+		}
+		update.View.Status = state.Error
+		update.Detail = closeErr.Error()
+		return update
+	}
+	a.clearReleasedRuntime(&update, closeErr)
+	switch {
+	case a.canResumeAfterCleanup():
+		update.View.Status = state.Suspended
+	case a.view.Status != state.Error:
+		update.View.Status = status
+	}
+	if update.View.Status != a.view.Status {
+		update.Event = state.SessionSuspended
+	}
+	return update
+}
+
+// canResumeAfterCleanup allows only a session whose cleanup failure was its sole blocker.
+func (a *actor) canResumeAfterCleanup() bool {
+	return a.saved.CleanupBlocked && a.hasResumableBinding()
+}
+
+// hasResumableBinding checks the saved conversation before granting cleanup-only eligibility.
+func (a *actor) hasResumableBinding() bool {
+	return a.saved.Request.BackendID != "" && a.validateSaved(a.saved.Prepared) == nil
+}
+
+// releaseDetail preserves why a release was requested and the original cleanup or drain error.
+func releaseDetail(reason releaseReason, cause error) string {
+	if cause == nil {
+		return string(reason)
+	}
+	return string(reason) + ": " + cause.Error()
 }
 
 // commitStop records the outcome of an unfinished turn after explicit interruption and cleanup.
 func (a *actor) commitStop(ctx context.Context, status state.Status, cause error, result workerResult) error {
 	update := a.update(state.TurnFinished)
-	a.clearReleasedRuntime(&update, result)
+	a.clearReleasedRuntime(&update, result.closeErr)
 	if result.err != nil {
 		failure := a.turnFailure(codeTurn, cause)
 		return a.commitFailure(ctx, update.failed(status, failure), failure)
@@ -200,8 +257,8 @@ func (a *actor) commitStop(ctx context.Context, status state.Status, cause error
 }
 
 // clearReleasedRuntime removes a retained resource only after its handle closes successfully.
-func (a *actor) clearReleasedRuntime(update *TurnUpdate, result workerResult) {
-	if a.retained && result.closeErr == nil {
+func (a *actor) clearReleasedRuntime(update *TurnUpdate, closeErr error) {
+	if a.runtime != "" && closeErr == nil {
 		update.DriverState.Runtime = mo.Some("")
 	}
 }

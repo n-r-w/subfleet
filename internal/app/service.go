@@ -69,6 +69,10 @@ func New(ctx context.Context, cfg config.Config) (*Service, error) {
 	sessions := session.New(repo, projectdir.New(), agents, map[driver.Kind]session.Driver{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: terminal,
 	})
+	if restoreErr := sessions.Restore(ctx); restoreErr != nil {
+		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr),
+			listener.Close(), repo.Close())
+	}
 	controller := mcpcontroller.New(agents, sessions)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
@@ -134,5 +138,5 @@ func (s *Service) Serve(ctx context.Context) error {
 
 	sessionErr := errors.Join(<-closingSessions, s.mcp.CloseSessions())
 	s.mcp.Drain()
-	return errors.Join(serveErr, shutdownErr, sessionErr, s.sessions.Close(), s.repo.Close())
+	return errors.Join(serveErr, shutdownErr, sessionErr, s.sessions.Close(ctx), s.repo.Close())
 }

@@ -26,6 +26,7 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 		Description: "queued stop",
 		Status:      state.Running,
 		LastSeq:     5,
+		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
 		Response:    mo.None[string](),
 		Failure:     mo.None[state.FailureError](),

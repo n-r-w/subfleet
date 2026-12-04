@@ -45,17 +45,23 @@ func (h *handle) pollHandle(ctx context.Context) bool {
 	if ctx.Err() != nil || h.draining || h.uncertain {
 		return false
 	}
-	_, err := h.sample(ctx, h.interruptSent, h.publishObservation)
-	_, paneErr := h.terminal.livePane(ctx)
-	if ctx.Err() != nil {
-		return false
+	p, paneErr := h.terminal.readPane(ctx)
+	if paneErr == nil {
+		if _, err := h.sample(ctx, h.interruptSent, h.publishObservation); err != nil {
+			return false
+		}
+		if p.dead {
+			paneErr = h.terminal.exitCause(ctx, p)
+		}
 	}
-	if err != nil || paneErr != nil {
-		event := h.lossEvent(ctx, err, paneErr)
+	if paneErr == nil {
+		return ctx.Err() == nil
+	}
+	if ctx.Err() == nil {
+		event := h.lossEvent(ctx, nil, paneErr)
 		_ = event.Publish(ctx, h.events)
-		return false
 	}
-	return true
+	return false
 }
 
 // lossEvent preserves both native and process evidence with a distinct classification for a confirmed exit.
@@ -73,33 +79,40 @@ func (h *handle) lossEvent(ctx context.Context, nativeErr, paneErr error) sessio
 // observationSink publishes observations in order or collects them for the actor's explicit stop drain.
 type observationSink func(context.Context, []session.DriverEvent) error
 
-// sample converts one native observation to ordered events before clearing the active turn.
+// reportedLossError carries an observation failure already included in the observation stream.
+type reportedLossError struct{ cause error }
+
+// Error returns the native and process diagnosis.
+func (e reportedLossError) Error() string { return e.cause.Error() }
+
+// Unwrap preserves the observation and process errors.
+func (e reportedLossError) Unwrap() error { return e.cause }
+
+// sample publishes one complete observation before advancing its checkpoint or clearing the active turn.
 func (h *handle) sample(ctx context.Context, interrupted bool, sink observationSink) (bool, error) {
 	if h.active == nil {
 		return false, nil
 	}
 	sample, observeErr := h.active.Observe(ctx, interrupted)
 	result, settled := sample.Result.Get()
-	events := make([]session.DriverEvent, 0, len(sample.Progress)+1)
-	for _, progress := range sample.Progress {
-		events = append(events, session.NewOutputEvent(h.epoch, progress))
-	}
 	if observeErr != nil {
-		// Confirmed transcript progress remains evidence even when status can no longer be sampled.
-		return false, errors.Join(observeErr, sink(ctx, events))
+		// Keep confirmed progress and observation loss together if a cursor cannot be saved.
+		_, paneErr := h.terminal.livePane(ctx)
+		event := h.lossEvent(ctx, observeErr, paneErr)
+		event.ProgressBatch = sample.Progress
+		return false, reportedLossError{cause: errors.Join(event.Cause, sink(ctx, []session.DriverEvent{event}))}
 	}
-	if settled {
-		terminal := session.Settlement{Response: result.Response, Failure: result.Failure, Stopped: result.Stopped}
-		events = append(events, session.NewSettlementEvent(h.epoch, terminal))
-	}
-	if sample.Checkpoint != h.checkpoint {
-		if len(events) == 0 {
-			events = append(events, session.NewBarrierEvent(session.CheckpointSaved, h.epoch))
+	if settled || sample.Checkpoint != h.checkpoint || len(sample.Progress) != 0 {
+		event := session.NewBarrierEvent(session.CheckpointSaved, h.epoch)
+		if settled {
+			terminal := session.Settlement{Response: result.Response, Failure: result.Failure, Stopped: result.Stopped}
+			event = session.NewSettlementEvent(h.epoch, terminal)
 		}
-		events[len(events)-1].DriverState.Observation = sample.Checkpoint
-	}
-	if publishErr := sink(ctx, events); publishErr != nil {
-		return false, publishErr
+		event.ProgressBatch = sample.Progress
+		event.DriverState.Observation = sample.Checkpoint
+		if publishErr := sink(ctx, []session.DriverEvent{event}); publishErr != nil {
+			return false, publishErr
+		}
 	}
 	h.checkpoint = sample.Checkpoint
 	if settled {

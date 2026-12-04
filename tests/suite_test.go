@@ -34,7 +34,7 @@ func (suite) TeardownSuite(*testing.T, struct{}) error { return nil }
 
 // NewCaseHarness prepares isolated paths and fallback cleanup for a case.
 func (suite) NewCaseHarness(t *testing.T, _ struct{}) *runtimeCase {
-	return newRuntimeCase(t, *builtDaemon)
+	return newRuntimeCase(t, *harness.BuiltDaemon)
 }
 
 // caseOK identifies successful harness execution, including a verified public error response.
@@ -65,7 +65,7 @@ func TestRuntimeCases(t *testing.T) {
 	t.Parallel()
 
 	// Arrange the embedded cases and the reusable operations they can call.
-	if *builtDaemon == "" {
+	if *harness.BuiltDaemon == "" {
 		require.NoError(t, pi.RegisterIntentCheck())
 	}
 	daemon := func(h *runtimeCase) *harness.Daemon { return h.daemon }
@@ -75,23 +75,28 @@ func TestRuntimeCases(t *testing.T) {
 	codexFixture := func(h *runtimeCase) *codex.Fixture { return h.codex }
 	agyFixture := func(h *runtimeCase) *antigravity.Fixture { return h.antigravity }
 	registry := itestkit.NewMapRegistry(map[string]itestkit.Handler[*runtimeCase]{
-		"Prepare":           bind(prepare),
-		"Start":             bind(start),
-		"Stop":              bind(stop),
-		"ConnectMCP":        bind(connectMCP),
-		"ListTools":         bindTo(clients, (*mcp.Clients).List),
-		"CallMCP":           bindTo(clients, (*mcp.Clients).Call),
-		"CheckMCP":          bindTo(clients, (*mcp.Clients).Check),
-		"BeginMCP":          bindTo(clients, (*mcp.Clients).Begin),
-		"JoinMCP":           bind(joinMCP),
-		"HTTP":              bind(callHTTP),
-		"ProbeMarkers":      bindTo(catalogFixture, (*catalog.Fixture).Markers),
-		"ProbeSignal":       bind(probeSignal),
-		"ExecSQLite":        bindTo(daemon, (*harness.Daemon).ExecSQLite),
-		"ReadSQLite":        bindTo(daemon, (*harness.Daemon).ReadSQLite),
-		"CheckSQLite":       bindTo(daemon, (*harness.Daemon).CheckSQLite),
-		"ObserveCredential": bindTo(daemon, (*harness.Daemon).ObserveCredential),
-		"Verify":            bind(verify),
+		"Prepare":            bind(prepare),
+		"Start":              bind(start),
+		"Stop":               bind(stop),
+		"RequireBuiltDaemon": bindTo(daemon, (*harness.Daemon).RequireBuilt),
+		"CrashDaemon":        bindTo(daemon, (*harness.Daemon).Crash),
+		"ExpectStartFailure": bindTo(daemon, (*harness.Daemon).ExpectStartFailure),
+		"TerminalDirectory":  bind(terminalDirectory),
+		"CheckSocketDecoy":   bindTo(agyFixture, (*antigravity.Fixture).CheckSocketDecoy),
+		"ConnectMCP":         bind(connectMCP),
+		"ListTools":          bindTo(clients, (*mcp.Clients).List),
+		"CallMCP":            bindTo(clients, (*mcp.Clients).Call),
+		"CheckMCP":           bindTo(clients, (*mcp.Clients).Check),
+		"BeginMCP":           bindTo(clients, (*mcp.Clients).Begin),
+		"JoinMCP":            bind(joinMCP),
+		"HTTP":               bind(callHTTP),
+		"ProbeMarkers":       bindTo(catalogFixture, (*catalog.Fixture).Markers),
+		"ProbeSignal":        bind(probeSignal),
+		"ExecSQLite":         bindTo(daemon, (*harness.Daemon).ExecSQLite),
+		"ReadSQLite":         bindTo(daemon, (*harness.Daemon).ReadSQLite),
+		"CheckSQLite":        bindTo(daemon, (*harness.Daemon).CheckSQLite),
+		"ObserveCredential":  bindTo(daemon, (*harness.Daemon).ObserveCredential),
+		"Verify":             bind(verify),
 
 		"PrepareAntigravity":         bind(prepareAntigravity),
 		"AntigravityProject":         bindTo(agyFixture, (*antigravity.Fixture).Project),

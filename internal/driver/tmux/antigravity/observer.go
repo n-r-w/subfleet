@@ -17,6 +17,7 @@ import (
 // checkpoint is the durable native evidence belonging to the accepted turn.
 type checkpoint struct {
 	ID                      string             `json:"conversation_id"`
+	Transcript              string             `json:"transcript_identity"`
 	Offset                  int64              `json:"offset"`
 	Size                    int64              `json:"size"`
 	Summary                 mo.Option[summary] `json:"summary"`
@@ -207,6 +208,7 @@ func (c *checkpoint) settle(idle bool) mo.Option[tmux.Result] {
 // encodeCheckpoint serializes the latest verified native offset and status.
 func (o *observer) encodeCheckpoint() (string, error) {
 	o.checkpoint.Offset, o.checkpoint.Size = o.log.offset, o.log.size
+	o.checkpoint.Transcript = o.log.identity()
 	data, err := json.Marshal(o.checkpoint)
 	if err != nil {
 		return "", fmt.Errorf("encode Antigravity observation: %w", err)

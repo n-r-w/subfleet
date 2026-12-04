@@ -49,6 +49,8 @@ var _ session.AgentHandle = (*handle)(nil)
 type retainedRuntime struct {
 	Target       string `json:"target"`
 	LogPath      string `json:"log_path"`
+	PaneIdentity string `json:"pane_identity,omitempty"`
+	SocketPath   string `json:"socket_path,omitempty"`
 	InputPending bool   `json:"input_pending"`
 }
 
@@ -61,12 +63,13 @@ func newHandle(
 		mu:     sync.Mutex{},
 		cancel: nil,
 		terminal: terminal{
-			bin:    saved.Terminal,
-			socket: saved.Socket,
-			name:   target,
-			path:   saved.Env[pathEnv],
-			owned:  paneIdentity{},
-			group:  0,
+			bin:      saved.Terminal,
+			socket:   saved.Socket,
+			name:     target,
+			path:     saved.Env[pathEnv],
+			endpoint: "",
+			owned:    paneIdentity{},
+			group:    0,
 		},
 		profile:       profile,
 		settings:      saved.Backend,
@@ -87,7 +90,10 @@ func newHandle(
 
 // runtimeEvent attaches the exact target and current input phase to a commit barrier.
 func (h *handle) runtimeEvent(kind session.DriverEventKind, pending bool) (session.DriverEvent, error) {
-	data, err := json.Marshal(retainedRuntime{Target: h.terminal.name, LogPath: h.log, InputPending: pending})
+	data, err := json.Marshal(retainedRuntime{
+		Target: h.terminal.name, LogPath: h.log, PaneIdentity: h.terminal.owned.match,
+		SocketPath: h.terminal.endpoint, InputPending: pending,
+	})
 	if err != nil {
 		return session.DriverEvent{}, err
 	}

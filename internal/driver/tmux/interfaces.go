@@ -17,6 +17,7 @@ type Profile interface {
 	Identity(ctx context.Context, dataDir string, pid int) (string, error)
 	Idle(ctx context.Context, dataDir, id string) (bool, error)
 	Begin(ctx context.Context, dataDir, id, previous string) (Observer, error)
+	Restore(ctx context.Context, dataDir, id, saved string, active bool) (Observer, error)
 	ValidatePrompt(prompt string) error
 }
 

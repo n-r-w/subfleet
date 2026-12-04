@@ -32,7 +32,7 @@ func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
 		return ctx.Err()
 	}
 	if err := h.interruptActive(ctx, collect); err != nil {
-		if ctx.Err() == nil {
+		if _, reported := errors.AsType[reportedLossError](err); !reported && ctx.Err() == nil {
 			_, paneErr := h.terminal.livePane(ctx)
 			event := h.lossEvent(ctx, err, paneErr)
 			events = append(events, event)
@@ -49,15 +49,8 @@ func (h *handle) interruptActive(ctx context.Context, sink observationSink) erro
 		if _, err := h.sample(ctx, false, sink); err != nil || h.active == nil {
 			return err
 		}
-		_, paneErr := h.terminal.livePane(ctx)
-		if paneErr != nil {
-			return paneErr
-		}
-		const escape = "Escape"
-		// Once attempted, a canceled command cannot prove that Escape did not reach the pane.
-		h.interruptSent = true
-		if keyErr := h.terminal.key(ctx, escape); keyErr != nil {
-			return keyErr
+		if err := h.sendInterrupt(ctx); err != nil {
+			return err
 		}
 	}
 	if h.active == nil {
@@ -89,6 +82,21 @@ func (h *handle) interruptActive(ctx context.Context, sink observationSink) erro
 			return fmt.Errorf("terminal interruption did not reach native idle: %w", err)
 		}
 	}
+}
+
+// sendInterrupt persists turn ownership before sending an Escape whose delivery could be uncertain.
+func (h *handle) sendInterrupt(ctx context.Context) error {
+	if _, err := h.terminal.livePane(ctx); err != nil {
+		return err
+	}
+	intent := session.NewBarrierEvent(session.InterruptIntent, h.epoch)
+	if err := intent.Publish(ctx, h.events); err != nil {
+		return err
+	}
+	// Once attempted, a canceled command cannot prove that Escape did not reach the pane.
+	h.interruptSent = true
+	const escape = "Escape"
+	return h.terminal.key(ctx, escape)
 }
 
 // waitIdle confirms the identified conversation is not busy before adding a follow-up.

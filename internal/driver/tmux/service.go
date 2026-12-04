@@ -23,6 +23,7 @@ type Service struct {
 var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
 	_ session.Driver                = (*Service)(nil)
+	_ session.RetainedDriver        = (*Service)(nil)
 )
 
 const (

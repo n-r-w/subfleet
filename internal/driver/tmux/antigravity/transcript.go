@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 )
@@ -93,6 +94,18 @@ func (t *transcript) baseline(previous int64) (err error) {
 	}
 	t.offset = t.size
 	return nil
+}
+
+// identity records the filesystem identity used to compare an open transcript across daemon processes.
+func (t *transcript) identity() string {
+	if t.file == nil {
+		return ""
+	}
+	if stat, ok := t.file.Sys().(*syscall.Stat_t); ok {
+		const format = "%d:%d"
+		return fmt.Sprintf(format, stat.Dev, stat.Ino)
+	}
+	return ""
 }
 
 // shrank describes the first byte that current native evidence no longer contains.

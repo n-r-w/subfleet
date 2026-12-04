@@ -32,16 +32,22 @@ const (
 
 // Fixture owns a private terminal server and its synthetic CLI.
 type Fixture struct {
-	dir string
-	t   *testing.T
+	dir       string
+	t         *testing.T
+	original  string
+	relocated string
+	decoy     string
 }
 
 // New prepares Antigravity paths under the physical case directory.
-func New(t *testing.T, dir string) *Fixture { return &Fixture{dir: dir, t: t} }
+func New(t *testing.T, dir string) *Fixture {
+	return &Fixture{dir: dir, t: t, original: "", relocated: "", decoy: ""}
+}
 
 // PrepareRequest controls which private tmux commands can be faulted.
 type PrepareRequest struct {
-	TerminalFaults bool `json:"terminal_faults"`
+	TerminalFaults   bool `json:"terminal_faults"`
+	PrivateSocketDir bool `json:"private_socket_dir"`
 }
 
 // Prepare provisions one private tmux server and its synthetic CLI.
@@ -61,7 +67,14 @@ func (h *Fixture) Prepare(
 	if err := h.prepareAgySQLite(ctx); err != nil {
 		return nil, err
 	}
-	socket := "subfleet-itest-" + strings.ToLower(rand.Text())
+	label := "subfleet-itest-" + strings.ToLower(rand.Text())
+	socket := label
+	if in.PrivateSocketDir {
+		socket, err = h.prepareSocketDirs(ctx, bin, label)
+		if err != nil {
+			return nil, err
+		}
+	}
 	h.t.Cleanup(func() {
 		limit, cancel := context.WithTimeout(context.WithoutCancel(h.t.Context()), harness.Timeout)
 		defer cancel()
@@ -86,10 +99,14 @@ func (h *Fixture) Prepare(
 	if err := os.WriteFile(filepath.Join(h.dir, agySocketFile), []byte(socket), 0o600); err != nil {
 		return nil, err
 	}
-	config := strings.NewReplacer("${fixture_dir}", h.dir, "${fixture_socket}", socket).Replace(string(yaml))
+	config := strings.NewReplacer("${fixture_dir}", h.dir, "${fixture_socket}", label).Replace(string(yaml))
 	if in.TerminalFaults {
-		if err := prepareAgyTmuxFault(h.dir, socket, bin); err != nil {
+		endpoint, err := fixtureTmux(ctx, bin, socket, "display-message", "-p", "#{socket_path}")
+		if err != nil {
 			return nil, err
+		}
+		if faultErr := prepareAgyTmuxFault(h.dir, label, strings.TrimSpace(endpoint), bin); faultErr != nil {
+			return nil, faultErr
 		}
 		config = strings.Replace(config, "env: {", fmt.Sprintf("env: {PATH: %q, ", h.dir+":"+os.Getenv("PATH")), 1)
 	}
@@ -122,39 +139,80 @@ exec %s -test.run='^TestAntigravityFixturePeer$' -- "$@"
 func quoteAgyArg(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 
 // prepareAgyTmuxFault forwards only the private socket and can fail a single terminal phase.
-func prepareAgyTmuxFault(dir, socket, bin string) error {
+func prepareAgyTmuxFault(dir, socket, endpoint, bin string) error {
 	const wrapper = `#!/bin/sh
 set -eu
 socket=%s
+endpoint=%s
 client=%s
 fixture=%s
-if [ "$1" != -L ] || [ "$2" != "$socket" ] || [ "$3" != -f ] || [ "$4" != /dev/null ]; then exit 90; fi
+case "$1:$2" in "-L:$socket"|"-S:$endpoint") ;; *) exit 90 ;; esac
+if [ "$3" != -f ] || [ "$4" != /dev/null ]; then exit 90; fi
 if [ "$5" = new-session ]; then printf 'new-session\n' >> "$fixture/tmux-spawn-attempts"; fi
 if [ -f "$fixture/tmux-fault" ]; then
   mode=$(/bin/cat "$fixture/tmux-fault")
   case "$mode:$*" in
+    audit:*) printf '%%s\n' "$5" >> "$fixture/tmux-recovery-commands" ;;
+    release-inspect:*display-message*) printf 'Private repeated release inspection refused!\n' >&2; exit 42 ;;
+    close-watch:*pane_dead_status*)
+      # Stop cancels the blocked watcher client before the close inspection runs.
+      [ "$1" = -S ] || exit 91
+      if [ ! -f "$fixture/close-watch-entered" ]; then
+        : > "$fixture/close-watch-entered"
+        exec /bin/cat "$fixture/close-watch-gate"
+      fi
+      printf 'Private attached close inspection refused!\n' >&2; exit 42 ;;
+    close-retry:*) [ "$1" = -S ] || exit 91 ;;
     load:*load-buffer*) printf 'Private load failure: retained cause!\n' >&2; exit 42 ;;
     paste:*paste-buffer*)
-      "$client" -L "$socket" -f /dev/null list-buffers -F '#{buffer_name}' > "$fixture/tmux-paste-buffers"
+      "$client" "$1" "$2" -f /dev/null list-buffers -F '#{buffer_name}' > "$fixture/tmux-paste-buffers"
       printf 'Private paste failure: retained cause!\n' >&2
       exit 42 ;;
     enter:*send-keys*Enter*) printf 'Private enter failure: retained cause!\n' >&2; exit 42 ;;
+    inspect:*display-message*) printf 'Private pane inspection refused!\n' >&2; exit 42 ;;
+    not-ready:*capture-pane*) printf 'Fixture terminal is waiting\n'; exit 0 ;;
+    summary-after-verify:*pane_dead_status*)
+      # The first inspection precedes checkpoint validation; the next precedes the interrupted sample.
+      summary="$fixture/native/conversation_summaries.db"
+      if [ ! -f "$fixture/summary-verification-started" ]; then
+        : > "$fixture/summary-verification-started"
+      elif [ ! -f "$summary.recovery-backup" ]; then
+        /bin/mv "$summary" "$summary.recovery-backup"
+        /bin/mkdir "$summary"
+      fi ;;
+    exit-evidence:*pane_dead_status*)
+      if [ ! -f "$fixture/withheld-exit-evidence" ]; then
+        evidence=$("$client" "$@")
+        case "$evidence" in *'|1|'*)
+          : > "$fixture/withheld-exit-evidence"
+          printf '%%s|1||\n' "${evidence%%|1|*}"
+          exit 0 ;;
+        esac
+      fi ;;
   esac
 fi
 exec "$client" "$@"
 `
-	return os.WriteFile(filepath.Join(dir, "tmux"), fmt.Appendf(nil, wrapper, quoteAgyArg(socket), quoteAgyArg(bin),
-		quoteAgyArg(dir)), 0o700)
+	return os.WriteFile(
+		filepath.Join(dir, "tmux"),
+		fmt.Appendf(nil, wrapper, quoteAgyArg(socket), quoteAgyArg(endpoint),
+			quoteAgyArg(bin), quoteAgyArg(dir)),
+		0o700,
+	)
 }
 
 // fixtureTmux invokes only a socket reserved by the current fixture.
 func fixtureTmux(ctx context.Context, bin, socket string, args ...string) (string, error) {
-	if !strings.HasPrefix(socket, "subfleet-itest-") {
+	if !strings.HasPrefix(filepath.Base(socket), "subfleet-itest-") {
 		return "", fmt.Errorf("invalid fixture socket %q", socket)
 	}
 	ctx, cancel := context.WithTimeout(ctx, harness.Timeout)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, bin, append([]string{"-L", socket, "-f", "/dev/null"}, args...)...).
+	flag := "-L"
+	if filepath.IsAbs(socket) {
+		flag = "-S"
+	}
+	output, err := exec.CommandContext(ctx, bin, append([]string{flag, socket, "-f", "/dev/null"}, args...)...).
 		CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("private tmux %q: %w: %s", args, err, output)
@@ -223,6 +281,15 @@ func (h *Fixture) TerminalFault(_ context.Context, in struct {
 	Phase string `json:"phase"`
 },
 ) (any, error) {
+	switch in.Phase {
+	case "close-watch":
+		if err := syscall.Mkfifo(filepath.Join(h.dir, "close-watch-gate"), 0o600); err != nil {
+			return nil, err
+		}
+	case "await-close-watch":
+		_, err := os.Stat(filepath.Join(h.dir, "close-watch-entered"))
+		return struct{}{}, err
+	}
 	return nil, os.WriteFile(filepath.Join(h.dir, "tmux-fault"), []byte(in.Phase), 0o600)
 }
 
@@ -292,6 +359,10 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 		return nil, appendAgyRecord(path, "\n")
 	case "answer":
 		return nil, appendAgyRecord(path, agyAnswer("controlled answer"))
+	case "combined":
+		const record = `{"type":"PLANNER_RESPONSE","source":"MODEL",` +
+			`"thinking":"fixture reasoning","content":"fixture answer"}`
+		return nil, appendAgyRecord(path, record+"\n")
 	case "invalid-planner":
 		return nil, appendAgyRecord(path, `{"type":"PLANNER_RESPONSE","source":"MODEL","content":{"not":"text"}}`+"\n")
 	case "idle":
@@ -302,6 +373,10 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 		return nil, updateAgySummary(ctx, h.dir, in.ID, agyRunning, 0)
 	case "drop-summary":
 		return nil, updateAgySummary(ctx, h.dir, in.ID, "", 0)
+	case "restore-summary-file":
+		summary := filepath.Join(h.dir, agyNativeDir, "conversation_summaries.db")
+		return nil, errors.Join(os.Remove(summary), os.Rename(summary+".recovery-backup", summary),
+			os.Remove(filepath.Join(h.dir, "summary-verification-started")))
 	case "wrong-resume":
 		return nil, os.WriteFile(filepath.Join(h.dir, agyNativeDir, in.ID+agyWrongResume), nil, 0o600)
 	case "shrink":

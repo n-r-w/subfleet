@@ -257,7 +257,12 @@ func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply stat
 // commit publishes a transition only after SQLite succeeds, or installs a live failure overlay.
 func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error {
 	if err := a.manager.repo.CommitTurn(ctx, update, following...); err != nil {
-		failure, reply, cause := a.writeFaults(update, err)
+		diagnostic := update
+		if update.Event == state.Output && len(following) != 0 {
+			// A native batch can carry its failure or terminal details after its progress.
+			diagnostic = following[len(following)-1]
+		}
+		failure, reply, cause := a.writeFaults(diagnostic, err)
 		if a.release != nil && a.release.reason == releaseStop {
 			a.release.writeFault = cause
 		}
@@ -290,10 +295,16 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 
 // rememberDriverState tracks persisted resource and observation state for explicit continuation.
 func (a *actor) rememberDriverState(update TurnUpdate) {
+	if update.Event == state.RuntimeCleanupBlocked {
+		a.saved.CleanupBlocked = true
+	}
 	if update.DriverState.Observation != "" {
 		a.saved.Request.Observation = update.DriverState.Observation
 	}
 	if runtime, changed := update.DriverState.Runtime.Get(); changed {
-		a.retained = runtime != ""
+		a.runtime = runtime
+		if runtime == "" {
+			a.saved.CleanupBlocked = false
+		}
 	}
 }

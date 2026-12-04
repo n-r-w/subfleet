@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -24,6 +25,7 @@ const (
 // terminal addresses one owned pane on a specifically selected tmux server.
 type terminal struct {
 	bin, socket, name, path string
+	endpoint                string
 	owned                   paneIdentity
 	group                   int
 }
@@ -33,8 +35,12 @@ func (t *terminal) run(ctx context.Context, input string, args ...string) (strin
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	const configPath = "/dev/null"
+	address, target := "-L", t.socket
+	if t.endpoint != "" {
+		address, target = "-S", t.endpoint
+	}
 	//nolint:gosec // The binary is the resolved tmux executable, and arguments are passed directly without a shell.
-	cmd := exec.CommandContext(ctx, t.bin, append([]string{"-L", t.socket, "-f", configPath}, args...)...)
+	cmd := exec.CommandContext(ctx, t.bin, append([]string{address, target, "-f", configPath}, args...)...)
 	cmd.Env = append(cmd.Environ(), pathEnv+"="+t.path)
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
@@ -65,8 +71,21 @@ func (t *terminal) create(
 ) error {
 	const launchWindow, spawn, options, retain = "subfleet-launch", "new-session", "set-option", "remain-on-exit"
 	prefix := []string{
-		spawn, "-d", "-P", "-F", paneIdentityFormat, "-s", t.name, "-n", launchWindow, "-c", snapshot.CWD,
-		"-x", strconv.Itoa(snapshot.Backend.Columns), "-y", strconv.Itoa(snapshot.Backend.Rows),
+		spawn,
+		"-d",
+		"-P",
+		"-F",
+		paneIdentityFormat + "|#{socket_path}",
+		"-s",
+		t.name,
+		"-n",
+		launchWindow,
+		"-c",
+		snapshot.CWD,
+		"-x",
+		strconv.Itoa(snapshot.Backend.Columns),
+		"-y",
+		strconv.Itoa(snapshot.Backend.Rows),
 	}
 	metadata := common.AgentEnv(req.Agent, req.ID, req.Depth)
 	end := []string{";", options, "-w", "-t", "=" + t.name + ":=" + launchWindow, retain, "on"}
@@ -92,14 +111,28 @@ func (t *terminal) create(
 	args = append(args, end...)
 	raw, err := t.run(ctx, "", args...)
 	first, _, _ := strings.Cut(raw, "\n")
-	identity, parseErr := parsePaneIdentity(first, t.name)
+	fields := strings.SplitN(first, "|", paneIdentityFields+1)
+	var endpoint string
+	if len(fields) > paneIdentityFields {
+		endpoint, fields = fields[paneIdentityFields], fields[:paneIdentityFields]
+	}
+	identity, parseErr := parsePaneIdentity(strings.Join(fields, "|"), t.name)
+	parseErr = errors.Join(parseErr, validateEndpoint(endpoint, t.socket))
 	if parseErr == nil {
-		t.owned = identity
+		t.owned, t.endpoint = identity, endpoint
 	}
 	if err != nil {
 		return err
 	}
 	return parseErr
+}
+
+// validateEndpoint accepts only an absolute socket path for the configured label.
+func validateEndpoint(endpoint, label string) error {
+	if !filepath.IsAbs(endpoint) || filepath.Base(endpoint) != label {
+		return fmt.Errorf("invalid tmux socket endpoint for label %q: %q", label, endpoint)
+	}
+	return nil
 }
 
 // capture reads visible evidence from the original pane rather than scrollback.
@@ -138,6 +171,12 @@ func (t *terminal) submit(ctx context.Context, prompt string) error {
 func (t *terminal) close(ctx context.Context) error {
 	if t.owned.id == "" {
 		return fmt.Errorf("cannot release terminal launch %q: %w", t.name, errOwnedPaneChanged)
+	}
+	if _, err := t.readPane(ctx); err != nil {
+		if missingTarget(err) || errors.Is(err, errOwnedPaneChanged) {
+			return nil
+		}
+		return err
 	}
 	const deleteBuffer, killPane = "delete-buffer", "kill-pane"
 	groupErr := t.releaseGroup(ctx)

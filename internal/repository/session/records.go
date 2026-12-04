@@ -15,10 +15,11 @@ import (
 
 const (
 	// selectOwned reads only the authenticated orchestrator's current turn and summary.
-	selectOwned = `SELECT s.id,s.local_session_id,s.agent,s.description,s.status,s.last_event_seq,
- s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json)
- FROM sessions s LEFT JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number
- WHERE s.orchestrator_id=? AND (?='' OR s.local_session_id=?) ORDER BY s.created_at_ms,s.rowid`
+	viewColumns = `s.id,s.local_session_id,s.agent,s.description,s.status,s.last_event_seq,s.runtime_json IS NOT NULL,
+ s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json)`
+	currentResult = ` FROM sessions s LEFT JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number `
+	selectOwned   = `SELECT ` + viewColumns + currentResult +
+		`WHERE s.orchestrator_id=? AND (?='' OR s.local_session_id=?) ORDER BY s.created_at_ms,s.rowid`
 	emptyPayload = `{}` // emptyPayload represents an event with no additional facts.
 )
 
@@ -75,14 +76,19 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 	case state.LaunchBound:
 		row.HandlerID = update.Binding.HandlerID
 		row.InstalledVersion = update.Binding.InstalledVersion
-	case state.ObservationLost, state.ProcessExited, state.SessionSuspended, state.RuntimeReleased:
+	case state.ObservationLost,
+		state.ProcessExited,
+		state.SessionSuspended,
+		state.RuntimeReleased,
+		state.RuntimeReleaseFailed,
+		state.RuntimeCleanupBlocked:
 		row.Detail = update.Detail
 	case state.SubmissionFailed:
 		if failure, ok := update.SubmissionFailure.Get(); ok {
 			record := failureRecord(failure)
 			row.Failure = &record
 		}
-	case state.SessionCreated, state.InputSent, state.RuntimeBound, state.CheckpointSaved:
+	case state.SessionCreated, state.InputSent, state.InterruptIntent, state.RuntimeBound, state.CheckpointSaved:
 		return emptyPayload, nil
 	}
 	body, err := json.Marshal(row)
@@ -115,29 +121,9 @@ func (s *Service) ReadSessions(ctx context.Context, owner, localID string) (_ []
 	}()
 	views := make([]state.View, 0)
 	for rows.Next() {
-		var view state.View
-		var outcome, response, failure sql.NullString
-		if scanErr := rows.Scan(
-			&view.ID,
-			&view.LocalID,
-			&view.Agent,
-			&view.Description,
-			&view.Status,
-			&view.LastSeq,
-			&outcome,
-			&response,
-			&failure,
-		); scanErr != nil {
+		view, scanErr := scanView(rows)
+		if scanErr != nil {
 			return nil, fmt.Errorf("read owned session: %w", scanErr)
-		}
-		view.Outcome = mo.TupleToOption(state.Outcome(outcome.String), outcome.Valid)
-		view.Response = mo.TupleToOption(response.String, response.Valid)
-		if failure.Valid {
-			var record failureRecord
-			if decodeErr := json.Unmarshal([]byte(failure.String), &record); decodeErr != nil {
-				return nil, fmt.Errorf("decode session %s failure: %w", view.ID, decodeErr)
-			}
-			view.Failure = mo.Some(state.FailureError(record))
 		}
 		views = append(views, view)
 	}
@@ -145,4 +131,29 @@ func (s *Service) ReadSessions(ctx context.Context, owner, localID string) (_ []
 		return nil, fmt.Errorf("read owned sessions: %w", readErr)
 	}
 	return views, nil
+}
+
+// scanView decodes the common session view and any fields that the same query includes.
+func scanView(rows *sql.Rows, extra ...any) (state.View, error) {
+	var view state.View
+	var outcome, response, failure sql.NullString
+	const viewColumnCount = 10
+	columns := make([]any, 0, viewColumnCount+len(extra))
+	columns = append(columns,
+		&view.ID, &view.LocalID, &view.Agent, &view.Description, &view.Status, &view.LastSeq, &view.HasRuntime,
+		&outcome, &response, &failure,
+	)
+	if err := rows.Scan(append(columns, extra...)...); err != nil {
+		return state.View{}, err
+	}
+	view.Outcome = mo.TupleToOption(state.Outcome(outcome.String), outcome.Valid)
+	view.Response = mo.TupleToOption(response.String, response.Valid)
+	if failure.Valid {
+		var record failureRecord
+		if err := json.Unmarshal([]byte(failure.String), &record); err != nil {
+			return state.View{}, fmt.Errorf("decode session %s failure: %w", view.ID, err)
+		}
+		view.Failure = mo.Some(state.FailureError(record))
+	}
+	return view, nil
 }

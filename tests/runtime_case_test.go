@@ -6,7 +6,6 @@ import (
 	"context"
 	"embed"
 	"errors"
-	"flag"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -22,9 +21,6 @@ import (
 	"github.com/n-r-w/subfleet-go/tests/internal/mcp"
 	"github.com/n-r-w/subfleet-go/tests/internal/operator"
 )
-
-// builtDaemon opts the same JSONC suite into running a prebuilt executable.
-var builtDaemon = flag.String("subfleet-binary", "", "absolute path to a built subfleet executable")
 
 // fixtureConfigs contains configurations for test-owned executables.
 //
@@ -148,4 +144,17 @@ func prepareAntigravity(ctx context.Context, h *runtimeCase, in antigravity.Prep
 		return nil, err
 	}
 	return h.antigravity.Prepare(ctx, in, config, h.daemon.Drain)
+}
+
+// terminalDirectory changes only the next daemon process's inherited private socket directory.
+func terminalDirectory(_ context.Context, h *runtimeCase, in struct {
+	Relocated bool `json:"relocated"`
+},
+) (any, error) {
+	dir := h.antigravity.TerminalDirectory(in.Relocated)
+	if dir == "" {
+		return nil, errors.New("no private terminal directory for this case")
+	}
+	h.daemon.SetTerminalDirectory(dir)
+	return struct{}{}, nil
 }

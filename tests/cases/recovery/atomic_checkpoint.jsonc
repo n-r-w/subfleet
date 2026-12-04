@@ -1,0 +1,26 @@
+// Reject the second progress entry in one native record on the live daemon; the whole committed checkpoint must remain unchanged.
+{
+  "name": "Recovery checkpoint rolls back the entire native observation",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"hold","description":"fixture"}}},
+    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"complete-checkpoint","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT (json_extract(observation_json,'$.offset') > 0)||':'||(json_extract(observation_json,'$.size') >= json_extract(observation_json,'$.offset'))||':'||(json_extract(observation_json,'$.transcript_identity') <> '')||':'||json_extract(observation_json,'$.summary.status') FROM sessions","expected":{"values":["1:1:1:CASCADE_RUN_STATUS_RUNNING"]}},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"checkpoint-before","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
+    {"id":"check-checkpoint-before","kind":"verify","handler":"Verify","request":{"actual":"{{steps.checkpoint-before.response}}","expected":{"values":[{"$not_empty":true}]}}},
+    {"id":"trigger","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER fail_sample BEFORE INSERT ON session_events WHEN NEW.kind='output' AND json_extract(NEW.payload_json,'$.kind')='text' BEGIN SELECT RAISE(ABORT,'fixture refused second output in sample'); END"}},
+    {"id":"sample","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"combined"}},
+    {"id":"fault","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"closed","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT kind FROM session_events WHERE kind='output'"}},
+    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":[]}}},
+    {"id":"checkpoint-after","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
+    {"id":"check-checkpoint-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.checkpoint-after.response}}","expected":"{{steps.checkpoint-before.response}}"}}
+  ],
+  "assert": {"code":"OK","response_from_step":"fault","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
+}

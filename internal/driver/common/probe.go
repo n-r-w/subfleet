@@ -110,6 +110,18 @@ func (c Compatibility) Select(output string) catalog.Availability {
 	return result
 }
 
+// ValidateBinding checks persisted version evidence without invoking the executable.
+func (c Compatibility) ValidateBinding(handler, version string) error {
+	selected := c.Select(version)
+	if selected.Failure != nil {
+		return fmt.Errorf("invalid saved CLI version %q: %w", version, selected.Failure)
+	}
+	if selected.HandlerID != handler {
+		return fmt.Errorf("unsupported saved handler %q for CLI version %q", handler, version)
+	}
+	return nil
+}
+
 // LookPath resolves an explicit path or a command using the backend's effective PATH.
 func LookPath(bin string, env map[string]string) (string, error) {
 	path, overridden := env["PATH"]

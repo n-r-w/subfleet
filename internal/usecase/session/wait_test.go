@@ -38,6 +38,7 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 					Description: "test",
 					Status:      state.Starting,
 					LastSeq:     3,
+					HasRuntime:  false,
 					Outcome:     mo.None[state.Outcome](),
 					Response:    mo.None[string](),
 					Failure:     mo.None[state.FailureError](),
@@ -161,6 +162,7 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 		Description: "test",
 		Status:      state.Idle,
 		LastSeq:     7,
+		HasRuntime:  false,
 		Outcome:     mo.Some(state.Failed),
 		Response:    mo.None[string](),
 		Failure:     mo.Some(turnFailure),
@@ -201,7 +203,8 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	svc := New(repo, nil, nil, nil)
 	running := state.View{
 		ID: "sf-7", LocalID: "sf-1", Agent: "worker", Description: "test", Status: state.Running, LastSeq: 6,
-		Outcome: mo.None[state.Outcome](), Response: mo.None[string](), Failure: mo.None[state.FailureError](),
+		HasRuntime: false,
+		Outcome:    mo.None[state.Outcome](), Response: mo.None[string](), Failure: mo.None[state.FailureError](),
 	}
 	settled := running
 	settled.Status = state.Idle

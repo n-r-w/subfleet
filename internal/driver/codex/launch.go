@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -96,6 +97,12 @@ func (s launchSnapshot) bind(
 	}
 	saved.HandlerID, saved.InstalledVersion = binding.HandlerID, binding.Version
 	return saved, nil
+}
+
+// ValidateSaved checks the persisted Codex launch without probing or starting the executable.
+func (*Service) ValidateSaved(saved session.PreparedLaunch) error {
+	_, err := decodeLaunch(saved)
+	return errors.Join(err, compatibility().ValidateBinding(saved.HandlerID, saved.InstalledVersion))
 }
 
 // decodeLaunch validates saved runtime data without interpreting it as authored YAML.

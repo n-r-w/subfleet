@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -126,6 +127,12 @@ func (*Service) PrepareResume(
 	}
 	saved.HandlerID, saved.InstalledVersion = binding.HandlerID, binding.Version
 	return saved, nil
+}
+
+// ValidateSaved checks the persisted Pi launch without probing or starting the executable.
+func (*Service) ValidateSaved(saved session.PreparedLaunch) error {
+	_, err := decodeLaunch(saved)
+	return errors.Join(err, compatibility().ValidateBinding(saved.HandlerID, saved.InstalledVersion))
 }
 
 // decodeLaunch checks saved runtime data independently of the current YAML configuration.

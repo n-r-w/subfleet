@@ -88,6 +88,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			Description: data.Description,
 			Status:      state.Starting,
 			LastSeq:     createdSequence,
+			HasRuntime:  false,
 			Outcome:     mo.None[state.Outcome](),
 			Response:    mo.None[string](),
 			Failure:     mo.None[state.FailureError](),

@@ -96,9 +96,29 @@ func (t *terminal) readPane(ctx context.Context) (pane, error) {
 func (t *terminal) livePane(ctx context.Context) (pane, error) {
 	p, err := t.readPane(ctx)
 	if err == nil && p.dead {
-		err = paneExitError{pane: p}
+		err = t.exitCause(ctx, p)
 	}
 	return p, err
+}
+
+// exitCause waits for tmux to collect the native wait status after the PTY closes.
+func (t *terminal) exitCause(ctx context.Context, dead pane) error {
+	limit, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	for dead.status == "" && dead.signal == "" {
+		if err := pause(limit, pollInterval); err != nil {
+			return errors.Join(paneExitError{pane: dead}, fmt.Errorf("wait for tmux pane exit status: %w", err))
+		}
+		p, err := t.readPane(limit)
+		if err != nil {
+			return errors.Join(paneExitError{pane: dead}, err)
+		}
+		if !p.dead {
+			return errors.Join(paneExitError{pane: dead}, errOwnedPaneChanged)
+		}
+		dead = p
+	}
+	return paneExitError{pane: dead}
 }
 
 // guardPane checks identity in the server command queue immediately before using the explicit pane ID.

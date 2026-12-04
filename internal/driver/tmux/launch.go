@@ -234,6 +234,9 @@ func (s *Service) Launch(
 	if spawnErr := h.terminal.create(ctx, snapshot, req, args); spawnErr != nil {
 		return h, spawnErr
 	}
+	if identifyErr := h.publishRuntime(ctx, session.RuntimeBound, false); identifyErr != nil {
+		return h, identifyErr
+	}
 	h.startWatcher(ctx)
 	return h, nil
 }

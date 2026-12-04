@@ -1,0 +1,21 @@
+// Roll back the interrupt intent and verify the terminal did not receive Escape.
+{
+  "name": "Recovery interrupt durability prevents an Escape after a refused commit",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"hold interrupt","description":"fixture"}}},
+    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"fault","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_escape BEFORE INSERT ON session_events WHEN NEW.kind='interrupt_intent' BEGIN SELECT RAISE(ABORT,'fixture interrupt intent refused'); END"}},
+    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"peer-after","kind":"verify","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1}},
+    {"id":"check-peer-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer-after.response}}","expected":{"inputs":["hold interrupt"],"id":"{{steps.peer.response.id}}"}}},
+    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(count(*) AS TEXT) FROM session_events WHERE kind='interrupt_intent'"}},
+    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["0"]}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"stop","response":{"is_error":true,"structured":{"error":"Could not stop the session."}}}
+}

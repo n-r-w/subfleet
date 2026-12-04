@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/netip"
@@ -14,7 +15,11 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
+
+// BuiltDaemon selects the optional executable used by the integration test harness.
+var BuiltDaemon = flag.String("subfleet-binary", "", "absolute path to a built subfleet executable")
 
 // startBinary starts and observes the real executable using the validated private fixture configuration.
 func (h *Daemon) startBinary(ctx context.Context, binary string) error {
@@ -24,6 +29,9 @@ func (h *Daemon) startBinary(ctx context.Context, binary string) error {
 	run, force := context.WithCancel(context.WithoutCancel(ctx))
 	cmd := exec.CommandContext(run, binary, "serve", "--config", filepath.Join(h.dir, configFile))
 	cmd.Dir = h.dir
+	if h.tmuxDir != "" {
+		cmd.Env = append(cmd.Environ(), "TMUX_TMPDIR="+h.tmuxDir)
+	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		force()
@@ -56,10 +64,24 @@ func (h *Daemon) startBinary(ctx context.Context, binary string) error {
 		h.served = done
 		return nil
 	case exitErr := <-done:
-		return errors.Join(errors.New("built daemon exited before readiness"), exitErr)
+		return startupExit(ready, exitErr)
 	case <-limit.Done():
 		force()
 		return errors.Join(fmt.Errorf("wait for built daemon readiness: %w", limit.Err()), <-done)
+	}
+}
+
+// errExitedBeforeReadiness identifies an exit without a readiness report.
+var errExitedBeforeReadiness = errors.New("built daemon exited before readiness")
+
+// startupExit classifies the observer's terminal result.
+func startupExit(ready <-chan string, exitErr error) error {
+	// The observer sends readiness before exit, so an earlier report is already queued.
+	select {
+	case addr := <-ready:
+		return errors.Join(fmt.Errorf("built daemon exited after reporting readiness at %s", addr), exitErr)
+	default:
+		return errors.Join(errExitedBeforeReadiness, exitErr)
 	}
 }
 
@@ -92,4 +114,56 @@ func observeBinary(cmd *exec.Cmd, stderr io.Reader, ready chan<- string, done ch
 		return
 	}
 	done <- nil
+}
+
+// RequireBuilt reserves abrupt-exit cases for an externally built daemon.
+func (h *Daemon) RequireBuilt(_ context.Context, _ struct{}) (any, error) {
+	if h.binary == "" {
+		h.t.Skip("abrupt restart requires -subfleet-binary")
+	}
+	return struct{}{}, nil
+}
+
+// SetTerminalDirectory selects the next private daemon process's inherited tmux directory.
+func (h *Daemon) SetTerminalDirectory(dir string) { h.tmuxDir = dir }
+
+// ExpectStartFailure verifies the built process exits before reporting readiness.
+func (h *Daemon) ExpectStartFailure(ctx context.Context, in struct {
+	Cause string `json:"cause"`
+},
+) (any, error) {
+	if h.Active() || h.binary == "" {
+		return nil, errors.New("expected an inactive built daemon")
+	}
+	_, err := h.Start(ctx)
+	if err == nil {
+		return nil, errors.New("built daemon reported readiness despite the expected startup failure")
+	}
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.Exited() &&
+		errors.Is(err, errExitedBeforeReadiness) && strings.Contains(err.Error(), in.Cause) {
+		return struct{}{}, nil
+	}
+	return nil, fmt.Errorf("unexpected startup failure: %w", err)
+}
+
+// Crash kills only the built daemon and waits for SIGKILL before the fixture can restart it.
+func (h *Daemon) Crash(ctx context.Context, _ struct{}) (any, error) {
+	if !h.Active() || h.force == nil {
+		return nil, errors.New("no built daemon to interrupt")
+	}
+	h.shutdownAt = time.Now()
+	h.force()
+	limit, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	select {
+	case err := <-h.served:
+		h.served, h.force = nil, nil
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		if !ok || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+			return nil, fmt.Errorf("expected built daemon SIGKILL: %w", err)
+		}
+		return struct{}{}, nil
+	case <-limit.Done():
+		return nil, fmt.Errorf("wait for built daemon SIGKILL: %w", limit.Err())
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/n-r-w/subfleet-go/tests/internal/harness"
@@ -57,6 +58,26 @@ func (h *Fixture) Layout(ctx context.Context, in struct {
 	}
 	if len(owned) == 0 {
 		return nil, fmt.Errorf("fixture launch pane not found for PID %s", leader)
+	}
+	if in.Action == "identity" {
+		return map[string]any{"pane": owned}, nil
+	}
+	if in.Action == "terminate" {
+		pid, err := strconv.Atoi(owned[4])
+		if err != nil || pid <= 1 {
+			return nil, fmt.Errorf("invalid fixture pane leader %q", owned[4])
+		}
+		return nil, syscall.Kill(pid, syscall.SIGTERM)
+	}
+	if in.Action == "dead" {
+		dead, err := invoke("display-message", "-p", "-t", owned[3], "#{pane_dead}")
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(dead) != "1" {
+			return nil, errors.New("fixture pane has not exited")
+		}
+		return struct{}{}, nil
 	}
 	if in.Action == "remove" {
 		_, err := invoke("kill-pane", "-t", owned[3])

@@ -47,6 +47,7 @@ type View struct {
 	Description string
 	Status      Status
 	LastSeq     int64
+	HasRuntime  bool
 	Outcome     mo.Option[Outcome]
 	Response    mo.Option[string]
 	Failure     mo.Option[FailureError]
@@ -75,6 +76,15 @@ const (
 	RuntimeReleased  EventKind = "runtime_released"      // RuntimeReleased records removal of a retained resource.
 	CheckpointSaved  EventKind = "checkpoint_saved"      // CheckpointSaved advances observation without new output.
 )
+
+// InterruptIntent records a dependent interrupt attempt on the accepted turn.
+const InterruptIntent EventKind = "interrupt_intent"
+
+// RuntimeCleanupBlocked records that verifying release is the only blocker to continuation.
+const RuntimeCleanupBlocked EventKind = "runtime_cleanup_blocked"
+
+// RuntimeReleaseFailed records why a retained resource remains.
+const RuntimeReleaseFailed EventKind = "runtime_release_failed"
 
 // OutputKind describes the content of a progress record.
 type OutputKind string

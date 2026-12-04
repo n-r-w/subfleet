@@ -58,6 +58,12 @@ If the pinned pane changes after the buffer is loaded and the tmux identity guar
 
 A durable marker written before terminal input records uncertainty, not acceptance. A saved marker after restart rules out adoption of that turn: the daemon reports the failure and releases the owned resource without typing or replay. Previously committed turns are unaffected. When the backend acknowledges input, the actor records acceptance, saves the new observer checkpoint, and clears only the pending-input marker in the same transaction. After a restart, the observer continues from that checkpoint as described in the [technical solution](technical-solution.md#durable-state-and-recovery-frq02-frq03-frq04-scn02-scn04).
 
+If the daemon dies after creating a tmux pane but before committing its creation identity, the saved reservation proves only the intended target name. Recovery records the missing evidence and leaves the pane untouched rather than adopting it or killing it by name. When observation can resume, progress records and their transcript checkpoint commit together so a second restart cannot repeat an already recorded output.
+
+An unsuccessful restore is not a request to stop surviving work. On startup failure, discard local observers without terminating recoverable panes, and leave unprocessed resources for a later restart. A resource must not be released as a consequence of a recovery decision that failed to commit. Terminal recovery must use the recorded socket endpoint, not reinterpret a socket label under the new launcher's temporary directory.
+
+When the daemon is interrupted while stopping a turn, restart must not send another Escape or turn an idle screen into proof of success. Keep the actual terminal outcome if it can be established; otherwise expose failed observation rather than waiting indefinitely. A successful verified release can unblock a later explicit continuation when cleanup was the only obstacle and the saved binding is still eligible. It does not retry prior input or make every failed session resumable.
+
 ## Cleanup after configuration publication
 
 A published candidate remains active even when obsolete managed files cannot be pruned. The reload success response includes the original cleanup warning; validation or materialization failure before publication remains a rejection. This gives the operator the active policy and the cause without a rollback mechanism.

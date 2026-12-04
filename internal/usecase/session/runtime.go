@@ -32,8 +32,8 @@ type actor struct {
 	accepted     bool
 	stopCanceled bool
 	queued       bool
-	retained     bool
 	startedAt    time.Time
+	runtime      string
 	startReply   chan commandResult
 }
 
@@ -59,8 +59,8 @@ func newActor(manager *Service, view state.View) *actor {
 		accepted:     false,
 		stopCanceled: false,
 		queued:       false,
-		retained:     false,
 		startedAt:    time.Time{},
+		runtime:      "",
 		startReply:   nil,
 	}
 }
@@ -138,6 +138,10 @@ func (a *actor) waitForActivity(
 func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, cmd command) {
 	switch cmd.kind {
 	case stopCommand:
+		if a.handle == nil && a.runtime != "" {
+			a.release = &releaseRequest{reason: releaseStop, reply: cmd.reply, loss: nil, writeFault: nil}
+			return
+		}
 		if a.handle == nil && !a.stopCanceled {
 			if a.view.Outcome.IsNone() {
 				cmd.reply <- commandResult{outcome: "", err: fmt.Errorf("session %q has no owned handle", a.view.LocalID)}
@@ -164,6 +168,11 @@ func (a *actor) canSubmit(kind commandKind) error {
 	if a.queued {
 		return mcp.PreviousMessagePending.WithCause(
 			errors.New("backend Pi has not delivered the preceding steering input"),
+		)
+	}
+	if a.runtime != "" && a.handle == nil {
+		return mcp.SessionNotResumable.WithCause(
+			fmt.Errorf("session %q retains an unreleased resource", a.view.LocalID),
 		)
 	}
 	if a.adapter == nil {
