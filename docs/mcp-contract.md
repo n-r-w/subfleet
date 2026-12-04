@@ -2,6 +2,8 @@
 
 Subfleet exposes seven tools to an orchestrator. Each tool description and each input description below is the text advertised by `tools/list`. All input fields are required unless marked optional. Examples show the JSON payload, without the MCP transport envelope.
 
+A stdio host can run `subfleet mcp [--url daemon-url]` to connect to the running daemon. The default origin is `http://127.0.0.1:7337`; a bare origin selects `/mcp`. Supply `--url` for a daemon on a different loopback listener. The bridge inherits `SUBFLEET_CALLER` and `SUBFLEET_DEPTH` and lets the daemon bind them to the MCP connection. It does not start a daemon or change tool inputs or results. See the [transport architecture](arch.md#components) for the bridge lifecycle.
+
 ## `init`
 
 > Call once per conversation to delegate coding tasks to subagents. Pass the returned orchestrator_token only to the other tools in this group. Use list_subagents to choose a subagent, start to assign a task, and wait to get its answer.

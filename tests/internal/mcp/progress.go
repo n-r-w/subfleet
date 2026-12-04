@@ -65,7 +65,7 @@ func (h *Clients) Finish(ctx context.Context, in struct {
 	Client string `json:"client"`
 },
 ) (any, error) {
-	done := h.pending[in.Client]
+	done := h.pending[in.Client].done
 	if done == nil {
 		return nil, fmt.Errorf("no pending call on %q", in.Client)
 	}

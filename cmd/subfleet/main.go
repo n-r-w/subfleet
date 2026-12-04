@@ -1,4 +1,4 @@
-// Command subfleet runs the local Subfleet daemon.
+// Command subfleet runs the local Subfleet daemon and its stdio bridge.
 package main
 
 import (
@@ -29,7 +29,7 @@ const (
 	configFlagDescription = "path to the daemon YAML configuration"
 
 	// usage describes the implemented command line.
-	usage = "usage: subfleet serve [--config path]"
+	usage = "usage: subfleet serve [--config path] | subfleet mcp [--url daemon-url]"
 
 	// listening is the startup event emitted once the daemon is ready to accept connections.
 	listening = "subfleet listening"
@@ -38,7 +38,7 @@ const (
 	failed = "subfleet failed"
 )
 
-// main ties daemon lifetime to process signals and reports startup or runtime errors.
+// main ties the selected mode to process signals and reports startup or runtime errors.
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := run(ctx, os.Args[1:], os.Stderr)
@@ -49,11 +49,23 @@ func main() {
 	}
 }
 
-// run dispatches the serve command with configuration precedence CLI, environment, then default.
+// run dispatches the selected mode without starting a daemon for client commands.
 func run(ctx context.Context, args []string, output io.Writer) error {
-	if len(args) == 0 || args[0] != serveCommand {
+	if len(args) == 0 {
 		return errors.New(usage)
 	}
+	switch args[0] {
+	case serveCommand:
+		return runServe(ctx, args[1:], output)
+	case mcpCommand:
+		return runMCP(ctx, args[1:], output)
+	default:
+		return errors.New(usage)
+	}
+}
+
+// runServe selects the daemon configuration in CLI, environment, then default order.
+func runServe(ctx context.Context, args []string, output io.Writer) error {
 	env, err := config.ReadEnvironment()
 	if err != nil {
 		return fmt.Errorf("load process configuration: %w", err)
@@ -61,7 +73,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	flags := flag.NewFlagSet(serveCommand, flag.ContinueOnError)
 	flags.SetOutput(output)
 	path := flags.String(configFlag, env.ConfigPath, configFlagDescription)
-	if parseErr := flags.Parse(args[1:]); parseErr != nil {
+	if parseErr := flags.Parse(args); parseErr != nil {
 		if errors.Is(parseErr, flag.ErrHelp) {
 			return nil
 		}

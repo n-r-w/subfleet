@@ -21,15 +21,16 @@ import (
 
 // Clients owns one case's SDK sessions, progress queues, and asynchronous calls.
 type Clients struct {
-	t        *testing.T
-	clients  map[string]*mcp.ClientSession
-	progress map[string]chan mcp.ProgressNotificationParams
-	pending  map[string]<-chan callResult
+	t          *testing.T
+	clients    map[string]*mcp.ClientSession
+	progress   map[string]chan mcp.ProgressNotificationParams
+	pending    map[string]pendingCall
+	stdioProbe map[string]*stdioProbe
 }
 
 // New creates the client state for a case.
 func New(t *testing.T) *Clients {
-	return &Clients{t: t, clients: nil, progress: nil, pending: nil}
+	return &Clients{t: t, clients: nil, progress: nil, pending: nil, stdioProbe: nil}
 }
 
 // HasPending reports whether a client call still needs to be observed.
@@ -41,6 +42,7 @@ func (h *Clients) Close() {
 		_ = client.Close()
 	}
 	h.clients = nil
+	h.stdioProbe = nil
 }
 
 // Reset closes the previous sessions and prepares clients for a new daemon run.
@@ -197,17 +199,18 @@ type callResult struct {
 // Begin starts a call that can overlap fixture synchronization and daemon shutdown.
 func (h *Clients) Begin(_ context.Context, in toolRequest) (any, error) {
 	session := h.clients[in.Client]
-	if session == nil || h.pending[in.Client] != nil {
+	if session == nil || h.pending[in.Client].done != nil {
 		return nil, fmt.Errorf("cannot start pending call on %q", in.Client)
 	}
 	if h.pending == nil {
-		h.pending = make(map[string]<-chan callResult)
+		h.pending = make(map[string]pendingCall)
 	}
+	callCtx, cancel := context.WithCancel(h.t.Context())
 	done := make(chan callResult, 1)
-	h.pending[in.Client] = done
+	h.pending[in.Client] = pendingCall{done: done, cancel: cancel}
 	go func() {
-		// Only case cleanup cancels this client context; Join supplies the observation deadline.
-		reply, err := invokeTool(h.t.Context(), session, in)
+		defer cancel()
+		reply, err := invokeTool(callCtx, session, in)
 		done <- callResult{reply: reply, err: err, finishedAt: time.Now()}
 	}()
 	return struct{}{}, nil
@@ -220,7 +223,7 @@ type JoinRequest struct {
 
 // Join observes a pending call, allowing cancellation to surface as a transport or tool error.
 func (h *Clients) Join(ctx context.Context, shutdownAt time.Time, in JoinRequest) (any, error) {
-	done := h.pending[in.Client]
+	done := h.pending[in.Client].done
 	if done == nil {
 		return nil, fmt.Errorf("no pending call on %q", in.Client)
 	}

@@ -1,0 +1,132 @@
+// A real stdio host delegates to the same daemon as a direct HTTP client.
+{
+  "name": "MCP stdio uses the daemon tools and preserves owner-local sessions",
+  "steps": [
+    // Arrange a private daemon and two workspaces served by a controlled Pi peer.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"alpha","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"beta","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"http","kind":"prepare","handler":"ConnectMCP","request":{"client":"http"}},
+    // Act by negotiating MCP with the bridge executable.
+    {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"stdio","observe_progress":true}},
+    // Assert the protocol version and implementation reported by the daemon.
+    {"id":"check-init","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio.response}}","expected":{"protocol":"2025-11-25","server":"subfleet"}}},
+    // Act by requesting tools/list through both transports.
+    {"id":"http-tools","kind":"action","handler":"ListTools","request":{"client":"http"}},
+    {"id":"stdio-tools","kind":"action","handler":"ListTools","request":{"client":"stdio"}},
+    // Assert that stdio advertises exactly the seven public tools.
+    {"id":"check-inventory","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-tools.response}}","expected":{"init":{"$present":true},"list_subagents":{"$present":true},"start":{"$present":true},"send":{"$present":true},"status":{"$present":true},"wait":{"$present":true},"stop":{"$present":true}}}},
+    // Assert that the advertised descriptions and schemas equal those from HTTP.
+    {"id":"check-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-tools.response}}","expected":"{{steps.http-tools.response}}"}},
+    // Act by trying discovery with an unissued credential on both connections.
+    {"id":"http-denied","kind":"action","handler":"CallMCP","request":{"client":"http","tool":"list_subagents","arguments":{"orchestrator_token":"unissued"}}},
+    {"id":"stdio-denied","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"list_subagents","arguments":{"orchestrator_token":"unissued"}}},
+    // Assert that stdio returns the same tool error as HTTP.
+    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-denied.response}}","expected":"{{steps.http-denied.response}}"}},
+    // Act by creating two orchestrators over stdio and discovering the worker as the first owner.
+    {"id":"owner-a","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
+    {"id":"owner-b","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
+    {"id":"roles","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}"}}},
+    // Assert that the first owner's credential admits discovery of the configured worker.
+    {"id":"check-roles","kind":"verify","handler":"Verify","request":{"actual":"{{steps.roles.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
+    // Act by starting a held turn in each owner's workspace.
+    {"id":"start-a","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"start","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","cwd":"{{steps.alpha.response.cwd}}","subagent":"worker","prompt":"hold","description":"alpha"}}},
+    {"id":"start-b","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"start","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","cwd":"{{steps.beta.response.cwd}}","subagent":"worker","prompt":"hold","description":"beta"}}},
+    // Assert that each start returns the same owner-local ID, sf-1.
+    {"id":"check-a","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-a.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"check-b","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-b.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    // Act by reading the persisted global, owner and local IDs.
+    {"id":"stored-ids","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT id || ':' || orchestrator_id || ':' || local_session_id FROM sessions ORDER BY id"}},
+    // Assert that the stored sessions have distinct global and owner IDs.
+    {"id":"check-ids","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stored-ids.response}}","expected":{"values":["sf-1:orch-1:sf-1","sf-2:orch-2:sf-1"]}}},
+    // Act by calling list_subagents without an orchestrator token.
+    {"id":"omit-list-subagents","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"list_subagents","arguments":{}}},
+    // Assert that list_subagents rejects the missing required argument.
+    {"id":"check-omit-list-subagents","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-list-subagents.response}}","expected":{"is_error":true,"structured":{"error":"For list_subagents, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    // Act by calling start without an orchestrator token.
+    {"id":"omit-start","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"start","arguments":{"cwd":"{{steps.alpha.response.cwd}}","subagent":"worker","prompt":"not submitted","description":"credential check"}}},
+    // Assert that start rejects the missing required argument.
+    {"id":"check-omit-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-start.response}}","expected":{"is_error":true,"structured":{"error":"For start, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    // Act by calling start with an unissued token.
+    {"id":"invalid-start","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"start","arguments":{"cwd":"{{steps.alpha.response.cwd}}","subagent":"worker","prompt":"not submitted","description":"credential check","orchestrator_token":"unissued"}}},
+    // Assert that start rejects the unissued token.
+    {"id":"check-invalid-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-start.response}}","expected":{"is_error":true,"structured":{"error":"Invalid orchestrator_token. Use the token returned by init."}}}},
+    // Act by calling send without an orchestrator token.
+    {"id":"omit-send","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"send","arguments":{"session_id":"sf-1","message":"not submitted"}}},
+    // Assert that send rejects the missing required argument.
+    {"id":"check-omit-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-send.response}}","expected":{"is_error":true,"structured":{"error":"For send, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    // Act by calling send with an unissued token.
+    {"id":"invalid-send","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"send","arguments":{"session_id":"sf-1","message":"not submitted","orchestrator_token":"unissued"}}},
+    // Assert that send rejects the unissued token.
+    {"id":"check-invalid-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-send.response}}","expected":{"is_error":true,"structured":{"error":"Invalid orchestrator_token. Use the token returned by init."}}}},
+    // Act by calling status without an orchestrator token.
+    {"id":"omit-status","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"status","arguments":{"session_id":"sf-1"}}},
+    // Assert that status rejects the missing required argument.
+    {"id":"check-omit-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-status.response}}","expected":{"is_error":true,"structured":{"error":"For status, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    // Act by calling status with an unissued token.
+    {"id":"invalid-status","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"status","arguments":{"session_id":"sf-1","orchestrator_token":"unissued"}}},
+    // Assert that status rejects the unissued token.
+    {"id":"check-invalid-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-status.response}}","expected":{"is_error":true,"structured":{"error":"Invalid orchestrator_token. Use the token returned by init."}}}},
+    // Act by calling wait without an orchestrator token.
+    {"id":"omit-wait","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"wait","arguments":{"session_ids":["sf-1"],"timeout_seconds":1}}},
+    // Assert that wait rejects the missing required argument.
+    {"id":"check-omit-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-wait.response}}","expected":{"is_error":true,"structured":{"error":"For wait, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    // Act by calling wait with an unissued token.
+    {"id":"invalid-wait","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"wait","arguments":{"session_ids":["sf-1"],"timeout_seconds":1,"orchestrator_token":"unissued"}}},
+    // Assert that wait rejects the unissued token.
+    {"id":"check-invalid-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-wait.response}}","expected":{"is_error":true,"structured":{"error":"Invalid orchestrator_token. Use the token returned by init."}}}},
+    // Act by calling stop without an orchestrator token.
+    {"id":"omit-stop","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"stop","arguments":{"session_id":"sf-1"}}},
+    // Assert that stop rejects the missing required argument.
+    {"id":"check-omit-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-stop.response}}","expected":{"is_error":true,"structured":{"error":"For stop, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    // Act by calling stop with an unissued token.
+    {"id":"invalid-stop","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"stop","arguments":{"session_id":"sf-1","orchestrator_token":"unissued"}}},
+    // Assert that stop rejects the unissued token.
+    {"id":"check-invalid-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-stop.response}}","expected":{"is_error":true,"structured":{"error":"Invalid orchestrator_token. Use the token returned by init."}}}},
+    // Act by addressing the second owner's global ID with the first owner's credential.
+    {"id":"foreign","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"],"timeout_seconds":1}}},
+    // Assert that the foreign ID rejects the entire wait.
+    {"id":"check-foreign","kind":"verify","handler":"Verify","request":{"actual":"{{steps.foreign.response}}","expected":{"is_error":true,"structured":{"error":"Unknown session. Use a session ID returned by start for this orchestrator."}}}},
+    // Act by trying a follow-up to the foreign global ID with the first owner's credential.
+    {"id":"foreign-send","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"send","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_id":"sf-2","message":"not submitted"}}},
+    // Assert that the first owner's credential cannot continue the second owner's conversation.
+    {"id":"check-foreign-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.foreign-send.response}}","expected":"{{steps.foreign.response}}"}},
+    // Act by starting a progress-enabled wait for alpha while its turn is held.
+    {"id":"begin","kind":"action","handler":"BeginMCP","request":{"client":"stdio","tool":"wait","progress_token":"held-alpha","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":30}}},
+    // Assert that the first progress update reports no settled turn on the outstanding wait.
+    {"id":"progress","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"stdio","token":"held-alpha","message":"0 of 1 sessions settled"}},
+    {"id":"check-progress","kind":"verify","handler":"Verify","request":{"actual":"{{steps.progress.response}}","mode":"partial","expected":{"progress":1}}},
+    // Act by querying status while the earlier wait remains pending.
+    {"id":"running","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"status","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that status reports alpha as running under the requested owner's local ID.
+    {"id":"check-running","kind":"verify","handler":"Verify","request":{"actual":"{{steps.running.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"alpha","status":"running"}]}}}},
+    // Act by canceling the pending RPC through the SDK.
+    {"id":"cancel","kind":"action","handler":"CancelMCP","request":{"client":"stdio"}},
+    // Assert that the SDK returns cancellation for the waiting caller.
+    {"id":"check-cancel","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cancel.response}}","expected":{"canceled":true}}},
+    // Act by making a new wait with a short timeout while the peer remains held.
+    {"id":"wait-timeout","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.01}}},
+    // Assert that the new wait times out without a settled result.
+    {"id":"check-timeout","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-timeout.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
+    // Act by sending a follow-up to alpha while its turn is still held.
+    {"id":"send","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"send","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_id":"sf-1","message":"alpha follow-up"}}},
+    // Assert that the follow-up is accepted in the existing session.
+    {"id":"check-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send.response}}","expected":{"is_error":false,"structured":{}}}},
+    // Act by waiting again for alpha's own answer.
+    {"id":"alpha-done","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the new wait returns the follow-up answer under the original local ID.
+    {"id":"check-alpha","kind":"verify","handler":"Verify","request":{"actual":"{{steps.alpha-done.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"alpha follow-up"}]}}}},
+    // Act by stopping beta using the other owner's credential and the same local ID.
+    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"stop","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that the other owner's held turn stops.
+    {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    // Act by closing the bridge, reconnecting, and reading beta with its original credential.
+    {"id":"close","kind":"action","handler":"CloseMCP","request":{"client":"stdio"}},
+    {"id":"reconnect","kind":"action","handler":"ConnectStdioMCP","request":{"client":"new"}},
+    {"id":"beta-done","kind":"action","handler":"CallMCP","request":{"client":"new","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+  ],
+  // Assert that disconnect leaves the stopped outcome readable from the same daemon.
+  "assert":{"code":"OK","response_from_step":"beta-done","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}
+}

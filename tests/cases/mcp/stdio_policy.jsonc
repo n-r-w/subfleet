@@ -1,0 +1,54 @@
+// The subprocess identity participates in normal session admission and stays bound after policy reload.
+{
+  "name":"MCP stdio binds caller and depth without falling back after removal",
+  "steps":[
+    // Arrange a strict-admission daemon whose default allows the worker and whose restricted caller allows no roles.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"strict","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"max_depth: 2","to":"max_depth: 2, strict_callers: true"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"workspace","kind":"prepare","handler":"PiGate","request":{}},
+    // Act by connecting under the restricted caller and at the configured depth limit.
+    {"id":"limited","kind":"action","handler":"ConnectStdioMCP","request":{"client":"limited","caller":" restricted ","depth":"  "}},
+    {"id":"deep","kind":"action","handler":"ConnectStdioMCP","request":{"client":"deep","caller":" ","depth":" 2 "}},
+    // Act by attempting a separate connection with a negative depth.
+    {"id":"bad-depth","kind":"action","handler":"ConnectStdioMCP","request":{"client":"bad","depth":"-1"}},
+    // Assert that invalid depth is an HTTP admission error surfaced as a JSON-RPC transport error.
+    {"id":"check-bad-depth","kind":"verify","handler":"Verify","request":{"actual":"{{steps.bad-depth.response}}","expected":{"code":-32000,"message":{"$matches":"HTTP 400.*X-Subfleet-Depth must be a nonnegative integer"}}}},
+    // Act by connecting under an unknown caller while strict caller admission is enabled.
+    {"id":"unknown","kind":"action","handler":"ConnectStdioMCP","request":{"client":"unknown","caller":"ghost"}},
+    // Assert that the transport error preserves the daemon's HTTP 403 explanation.
+    {"id":"check-unknown","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown.response}}","expected":{"code":-32000,"message":{"$matches":"HTTP 403.*unknown caller \"ghost\""}}}},
+    // Act by obtaining a credential and requesting discovery using the restricted connection.
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"init","arguments":{}}},
+    {"id":"restricted-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    // Assert that discovery honors the restricted caller rather than the credential's origin.
+    {"id":"check-restricted-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
+    // Act by trying to launch on both bound connections.
+    {"id":"restricted-start","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"role denied"}}},
+    {"id":"deep-start","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"depth denied"}}},
+    // Assert that the restricted caller receives the agent-selection error.
+    {"id":"check-restricted-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-start.response}}","expected":{"is_error":true,"structured":{"error":"Choose a subagent from list_subagents."}}}},
+    // Assert that a caller at the depth limit receives the nesting error.
+    {"id":"check-deep-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.deep-start.response}}","expected":{"is_error":true,"structured":{"error":"Maximum delegation depth reached."}}}},
+    // Arrange a candidate configuration that removes the original caller and permits unknown callers to fall back at admission.
+    {"id":"candidate","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  restricted: {allowed_agents: []}\n","to":""}},
+    {"id":"permissive","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"strict_callers: true","to":"strict_callers: false"}},
+    // Act by publishing that reload through the existing daemon.
+    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that the daemon accepts the configuration change.
+    {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    // Act by trying discovery and launch on the already-bound connection.
+    {"id":"removed-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"removed-start","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"removed caller"}}},
+    // Assert that discovery fails for the connection still bound to the removed caller.
+    {"id":"check-removed-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed-list.response}}","expected":{"is_error":true,"structured":{"error":"Could not list subagents."}}}},
+    // Assert that launch also fails for that connection.
+    {"id":"check-removed-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed-start.response}}","expected":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}},
+    // Act by reconnecting with the removed label and asking the new connection to discover roles.
+    {"id":"reconnect","kind":"action","handler":"ConnectStdioMCP","request":{"client":"fallback","caller":"restricted"}},
+    {"id":"default-list","kind":"action","handler":"CallMCP","request":{"client":"fallback","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}}
+  ],
+  // Assert that a new connection can fall back to the default and discover the worker.
+  "assert":{"code":"OK","response_from_step":"default-list","response":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}
+}

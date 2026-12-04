@@ -1,0 +1,32 @@
+// An MCP host can abandon its wait without stopping the delegated turn or leaving an open transport session.
+{
+  "name": "MCP stdio EOF releases an admitted wait without stopping its turn",
+  "steps": [
+    // Arrange a private daemon and a controlled Pi peer with a turn that can remain held.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"workspace","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"http","kind":"prepare","handler":"ConnectMCP","request":{"client":"http"}},
+    // Act by creating an orchestrator and starting held work over direct HTTP.
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"http","tool":"init","arguments":{}}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"http","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"held across stdio EOF"}}},
+    // Assert that the daemon accepts the turn and issues the owner's local session ID.
+    {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    // Act by connecting a real bridge process and using wait as its first tool call.
+    {"id":"connect","kind":"action","handler":"ConnectStdioMCP","request":{"client":"old","observe_progress":true,"observe_disconnect":true}},
+    {"id":"begin","kind":"action","handler":"BeginMCP","request":{"client":"old","tool":"wait","progress_token":"held-wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":30}}},
+    // Assert that the first progress update reports no settled turn on the admitted wait.
+    {"id":"progress","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"old","token":"held-wait","message":"0 of 1 sessions settled"}},
+    {"id":"check-progress","kind":"verify","handler":"Verify","request":{"actual":"{{steps.progress.response}}","mode":"partial","expected":{"progress":1}}},
+    // Act by closing the bridge's stdin during the wait without explicitly canceling the tool call.
+    {"id":"disconnect","kind":"action","handler":"DisconnectStdioMCP","request":{"client":"old"}},
+    // Assert that the bridge exits normally and the daemon no longer accepts its original transport ID.
+    {"id":"check-disconnect","kind":"verify","handler":"Verify","request":{"actual":"{{steps.disconnect.response}}","expected":{"exit_code":0,"session_status":404}}},
+    // Act by starting a new bridge and using the original token to query the same local ID.
+    {"id":"reconnect","kind":"action","handler":"ConnectStdioMCP","request":{"client":"new"}},
+    {"id":"status","kind":"action","handler":"CallMCP","request":{"client":"new","tool":"status","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}}
+  ],
+  // Assert that the same owned turn is still running after transport cleanup and reconnect.
+  "assert":{"code":"OK","response_from_step":"status","response":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"held across stdio EOF","status":"running"}]}}}
+}
