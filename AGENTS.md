@@ -8,6 +8,10 @@
 1. All documentation and code comments must be written in English.
 
 ## Documentation
+Write for one audience:
+- **Users** (README, user guides, examples): explain what to choose, what to do, and what to expect. Do not include implementation details or link to development documents.
+- **Developers**: document architecture, implementation decisions, tests, and planned work.
+
 1. `docs/terms.md`: domain glossary
 2. `docs/arch.md`: architecture overview (keep it high-level)
 3. `docs/artefacts/`: various artefacts (external research, etc.)
