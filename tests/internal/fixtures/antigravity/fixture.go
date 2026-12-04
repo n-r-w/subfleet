@@ -138,7 +138,7 @@ exec %s -test.run='^TestAntigravityFixturePeer$' -- "$@"
 // quoteAgyArg quotes a literal argument for the test-owned POSIX wrapper.
 func quoteAgyArg(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 
-// prepareAgyTmuxFault forwards only the private socket and can fail a single terminal phase.
+// prepareAgyTmuxFault forwards only the private socket and can audit operations or fail a terminal phase.
 func prepareAgyTmuxFault(dir, socket, endpoint, bin string) error {
 	const wrapper = `#!/bin/sh
 set -eu
@@ -153,6 +153,17 @@ if [ -f "$fixture/tmux-fault" ]; then
   mode=$(/bin/cat "$fixture/tmux-fault")
   case "$mode:$*" in
     audit:*) printf '%%s\n' "$5" >> "$fixture/tmux-recovery-commands" ;;
+    audit-work:*)
+      operation=$5
+      if [ "$operation" = if-shell ] && [ "${6-}:${7-}" = -F:-t ]; then
+        # guardPane passes the operative tmux command as one true-branch argument.
+        operation=${10-}
+        operation=${operation%%%% *}
+      fi
+      case "$operation" in
+        new-session|load-buffer|paste-buffer|send-keys)
+          printf '%%s\n' "$operation" >> "$fixture/tmux-recovery-commands" ;;
+      esac ;;
     release-inspect:*display-message*) printf 'Private repeated release inspection refused!\n' >&2; exit 42 ;;
     close-watch:*pane_dead_status*)
       # Stop cancels the blocked watcher client before the close inspection runs.
@@ -276,7 +287,7 @@ func (*Fixture) Workspaces(_ context.Context, in struct {
 	return map[string]any{"paths": strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")}, err
 }
 
-// TerminalFault selects the fixture client's next failure phase.
+// TerminalFault selects the fixture client's fault or audit phase.
 func (h *Fixture) TerminalFault(_ context.Context, in struct {
 	Phase string `json:"phase"`
 },

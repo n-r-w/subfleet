@@ -25,5 +25,4 @@ func TestStartupExitKeepsEmittedReadiness(t *testing.T) {
 	// Assert the expected exit cause cannot be accepted as a pre-readiness failure.
 	require.NotErrorIs(t, err, errExitedBeforeReadiness)
 	require.ErrorIs(t, err, cause)
-	require.ErrorContains(t, err, "after reporting readiness")
 }

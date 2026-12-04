@@ -1,0 +1,47 @@
+// Reject a mismatched saved handler for an otherwise recoverable settled conversation.
+{
+  "name": "Recovery refuses a mismatched saved handler for a settled tmux pane",
+  "steps": [
+    {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
+    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+
+    // Keep the native files, live pane, catalog and saved launch evidence intact across the crash.
+    {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
+    {"id":"survives","kind":"verify","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false}},
+    {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(last_event_seq AS TEXT) FROM sessions"}},
+    {"id":"valid-binding","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT handler_id||':'||installed_version||':'||status||':'||(json_extract(runtime_json,'$.pane_identity') IS NOT NULL)||':'||json_extract(runtime_json,'$.input_pending')||':'||(json_extract(observation_json,'$.offset')>0 AND json_extract(observation_json,'$.transcript_identity')<>'') FROM sessions UNION ALL SELECT backend_session_id FROM sessions UNION ALL SELECT json_extract(observation_json,'$.conversation_id') FROM sessions"}},
+    {"id":"check-valid-binding","kind":"verify","handler":"Verify","request":{"actual":"{{steps.valid-binding.response}}","expected":{"values":["interactive-transcript-sqlite:1.5.22:idle:1:0:1","{{steps.peer.response.id}}","{{steps.peer.response.id}}"]}}},
+    {"id":"saved","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_array(installed_version,driver_launch_json,runtime_json,backend_session_id,observation_json) FROM sessions"}},
+    {"id":"change-handler","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE sessions SET handler_id='different-handler' WHERE id='sf-1'"}},
+    {"id":"changed","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT handler_id FROM sessions UNION ALL SELECT json_array(installed_version,driver_launch_json,runtime_json,backend_session_id,observation_json) FROM sessions"}},
+    {"id":"check-only-handler","kind":"verify","handler":"Verify","request":{"actual":"{{steps.changed.response}}","expected":{"values":["different-handler","{{steps.saved.response.values.0}}"]}}},
+    {"id":"audit","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"audit-work"}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+
+    // Observe the diagnosis and verified release at readiness, before any follow-up request.
+    {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.cursor.response.values.0}}"],"project":["{{steps.cwd.response.cwd}}"]}}},
+    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","mode":"partial","expected":{"status":200,"body":[{"kind":"observation_lost","payload":{"detail":{"$matches":"unsupported saved handler \"different-handler\" for CLI version \"1\\.5\\.22\""}}},{"kind":"runtime_released"}]}}},
+    {"id":"released","kind":"verify","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true}},
+
+    // A verified release is not permission to submit more work.
+    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"must not enter"}}},
+    {"id":"check-refused","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send.response}}","expected":{"is_error":true,"structured":{"error":"This session cannot continue."}}}},
+    {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"inputs","kind":"verify","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1}},
+    {"id":"check-inputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.inputs.response}}","expected":{"inputs":["original"],"id":"{{steps.peer.response.id}}"}}},
+    // The audit counts attempted work since the crash, including guarded input that delivered nothing.
+    {"id":"terminal-audit","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}","audit_commands":true}},
+    {"id":"check-terminal-audit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.terminal-audit.response}}","expected":{"attempts":1,"peer_started":true,"commands":[]}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}
+}

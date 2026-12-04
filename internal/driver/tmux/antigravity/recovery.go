@@ -9,7 +9,7 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
 )
 
-// Restore verifies the durable evidence and resumes only an already accepted active turn.
+// Restore validates saved evidence, returning an observer for an accepted active turn or nil for a settled turn.
 func (Profile) Restore(ctx context.Context, dataDir, id, saved string, active bool) (tmux.Observer, error) {
 	var accepted checkpoint
 	if err := json.Unmarshal([]byte(saved), &accepted); err != nil {

@@ -14,11 +14,13 @@ import (
 )
 
 const (
-	// selectOwned reads only the authenticated orchestrator's current turn and summary.
+	// viewColumns projects the session summary and current turn result.
 	viewColumns = `s.id,s.local_session_id,s.agent,s.description,s.status,s.last_event_seq,s.runtime_json IS NOT NULL,
  s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json)`
+	// currentResult joins the result for the current prompt, if any.
 	currentResult = ` FROM sessions s LEFT JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number `
-	selectOwned   = `SELECT ` + viewColumns + currentResult +
+	// selectOwned reads only sessions owned by the authenticated orchestrator.
+	selectOwned = `SELECT ` + viewColumns + currentResult +
 		`WHERE s.orchestrator_id=? AND (?='' OR s.local_session_id=?) ORDER BY s.created_at_ms,s.rowid`
 	emptyPayload = `{}` // emptyPayload represents an event with no additional facts.
 )
