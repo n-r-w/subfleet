@@ -1,0 +1,31 @@
+server:
+  strict_callers: true
+
+backends:
+  pi:
+    type: pi
+    bin: pi
+  antigravity:
+    type: antigravity
+    bin: agy
+  codex:
+    type: codex
+    bin: codex
+
+agents:
+  analyst:
+    backend: pi
+    description: Reviews code and explains findings.
+    instructions: Review the requested code without editing it. Report concrete findings with file references.
+  coder:
+    backend: antigravity
+    description: Implements changes and runs tests.
+  reviewer:
+    backend: codex
+    description: Audits changes in a read-only Codex sandbox.
+    mode: read-only
+    instructions: Inspect the requested code without modifying files and report concrete findings.
+
+callers:
+  default:
+    allowed_agents: [analyst, coder, reviewer]

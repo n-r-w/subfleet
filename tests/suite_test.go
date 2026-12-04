@@ -76,6 +76,7 @@ func TestRuntimeCases(t *testing.T) {
 	piFixture := func(h *runtimeCase) *pi.Fixture { return h.pi }
 	codexFixture := func(h *runtimeCase) *codex.Fixture { return h.codex }
 	agyFixture := func(h *runtimeCase) *antigravity.Fixture { return h.antigravity }
+	binary := fixtureBinary(t)
 	registry := itestkit.NewMapRegistry(map[string]itestkit.Handler[*runtimeCase]{
 		"Prepare":                 bind(prepare),
 		"RewriteReloadConfig":     bind(rewriteReloadConfig),
@@ -92,7 +93,10 @@ func TestRuntimeCases(t *testing.T) {
 		"TerminalDirectory":       bind(terminalDirectory),
 		"CheckSocketDecoy":        bindTo(agyFixture, (*antigravity.Fixture).CheckSocketDecoy),
 		"ConnectMCP":              bind(connectMCP),
-		"ConnectStdioMCP":         bind(stdioConnector(t)),
+		"ConnectStdioMCP":         bind(stdioConnector(binary)),
+		"OpenWatch":               bind(watchLauncher(binary)),
+		"ReadWatch":               bind(readWatch),
+		"CloseWatch":              bind(closeWatch),
 		"CloseMCP":                bindTo(clients, (*mcp.Clients).CloseClient),
 		"DisconnectStdioMCP":      bindTo(clients, (*mcp.Clients).DisconnectStdio),
 		"CancelMCP":               bindTo(clients, (*mcp.Clients).CancelCall),

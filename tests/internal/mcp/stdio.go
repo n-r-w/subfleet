@@ -29,7 +29,12 @@ type StdioRequest struct {
 }
 
 // ConnectStdio negotiates with the real executable over its stdin and stdout.
-func (h *Clients) ConnectStdio(ctx context.Context, dir, binary, endpoint string, in StdioRequest) (any, error) {
+func (h *Clients) ConnectStdio(
+	ctx context.Context,
+	dir, binary, endpoint string,
+	in StdioRequest,
+	env ...string,
+) (any, error) {
 	if in.Client == "" || h.clients[in.Client] != nil || (endpoint == "" && !in.EmptyListener) {
 		return nil, fmt.Errorf("cannot connect stdio MCP client %q without a fixture listener", in.Client)
 	}
@@ -59,6 +64,7 @@ func (h *Clients) ConnectStdio(ctx context.Context, dir, binary, endpoint string
 	cmd.Env = append(cmd.Environ(), caller+in.Caller, depth+in.Depth, config+filepath.Join(dir, "unused.yaml"))
 	// Keep inherited race options and override only the exit delay for this child.
 	cmd.Env = append(cmd.Env, raceEnv+"="+os.Getenv(raceEnv)+noRaceExitSleep)
+	cmd.Env = append(cmd.Env, env...)
 	commandTransport := &mcp.CommandTransport{Command: cmd, TerminateDuration: harness.Timeout, MaxLineLength: 0}
 	var transport mcp.Transport = commandTransport
 	if probe != nil {

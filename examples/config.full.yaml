@@ -1,0 +1,144 @@
+# Full Subfleet configuration reference. For a smaller starting point, use examples/config.yaml.
+# Path settings such as state_dir and instructions_file resolve from this file's directory.
+# Use ~/ for your home directory. Strings in env and extra_args are passed literally.
+# Keep any referenced instruction files with the configuration when you copy it.
+
+# Optional. Omit server to use its defaults.
+server:
+  # Listen on IPv4 loopback. The only supported address is 127.0.0.1 (default).
+  host: 127.0.0.1
+  # TCP port (0-65535); 7337 by default. With 0, read the assigned address in the info startup message.
+  # Keep log_level at info or lower to see that message. Restart to change the port.
+  port: 7337
+  # Database and operator log directory. Default: ~/.local/state/subfleet. Restart to change it.
+  state_dir: ~/.local/state/subfleet
+  # Named tmux server for terminal agents. Default: subfleet. Use a name, not a path.
+  tmux_socket: subfleet
+  # Seconds an idle backend may remain open. Positive integer; default: 1800.
+  idle_ttl_seconds: 1800
+  # Refuse new starts at or above this nesting depth. Default: 3; 0 refuses top-level starts too.
+  max_depth: 3
+  # Policy used when the client supplies no caller label. Must exist in callers. Default: default.
+  default_caller: default
+  # Reject unknown labels instead of using default_caller. Default: false.
+  strict_callers: true
+  # Minimum diagnostic severity: debug, info (default), warn, or error.
+  # An offset such as debug+2 selects a threshold between named levels.
+  log_level: info
+  # Rotate the operator log at this size in MiB. Positive integer; default: 10. Restart to change.
+  log_max_size_mib: 10
+  # Number of rotated logs to retain besides the active log. Positive integer; default: 3. Restart to change.
+  log_max_archives: 3
+
+# Name each CLI installation here. Several roles may use the same installation.
+backends:
+  pi:
+    # Required for every backend: pi, antigravity, or codex.
+    type: pi
+    # Bare executable names use env.PATH if set, otherwise the daemon's PATH. A bin containing /
+    # is a path. Default executable names: pi, agy, codex respectively.
+    bin: pi
+    # Pi only: directory for conversation files. Omit to use Pi's own setting.
+    session_dir: ~/.local/state/subfleet/pi-sessions
+    # Optional on every backend. One argument per item, not a shell command. Default: [].
+    # Pi: do not override --mode or --session-id. Antigravity: do not request headless, print or
+    # resume mode, or override settings or the log file. Codex: do not override the transport,
+    # sandbox, approval policy or profile, including with -c policy overrides.
+    extra_args: []
+    # Optional on every backend. String overrides for the CLI environment; default: {} (inherit).
+    # Quote numeric-looking values. HOME cannot be overridden here. Subfleet supplies SUBFLEET_CALLER,
+    # SUBFLEET_DEPTH and SUBFLEET_SESSION_ID for delegated work.
+    env:
+      NO_COLOR: '1'
+  antigravity:
+    type: antigravity
+    bin: agy
+    # Directory that Antigravity already uses for conversations. This does not move its data.
+    # Default: ~/.gemini/antigravity-cli.
+    data_dir: ~/.gemini/antigravity-cli
+    # Where Subfleet writes managed agent definitions. Use the directory your Antigravity CLI reads.
+    # Default: ~/.gemini/config/agents.
+    agents_dir: ~/.gemini/config/agents
+    # Starting terminal width and height in cells. Positive integers; defaults: 200 and 50.
+    tmux_cols: 200
+    tmux_rows: 50
+    # Seconds to wait for acknowledgment of submitted input. Positive finite number; default: 15.
+    acknowledgment_timeout_seconds: 15
+    # Maximum random delay before the first prompt after readiness, in seconds. Use a finite,
+    # nonnegative number. Default: 5; 0 disables it.
+    prompt_jitter_seconds: 5
+    extra_args: []
+    env: {}
+  codex:
+    type: codex
+    bin: codex
+    # Optional. Selects Codex's configuration and credentials directory for probes and launches.
+    # Takes precedence over env.CODEX_HOME, then inherited CODEX_HOME, then Codex's own default.
+    # codex_home: ~/.codex
+    extra_args: []
+    env: {}
+
+# Each entry defines a Subfleet role. Only backend and description are required.
+agents:
+  analyst:
+    # Name of a configured backend and a description telling callers when to choose this role.
+    backend: pi
+    description: Reviews code and explains findings.
+    # Optional on all roles. Use a model ID and thinking level available to your backend and account.
+    # Omit either to leave that choice to the CLI.
+    # model: anthropic/claude-sonnet-4-5
+    # thinking: high
+    # Optional on all roles. Inline instructions and/or a readable text file.
+    # Pi passes the file path instead of inline text. Codex saves the combined text at session start.
+    # Antigravity builds its managed definition at startup or reload; existing sessions keep their copy.
+    instructions: Review the requested code without editing it.
+    instructions_file: prompts/code-review.md
+    # Pi and Antigravity only. Include or exclude tools by their CLI names. Omit for CLI defaults.
+    tools: [read, grep, find, ls]
+    exclude_tools: [write, edit, bash]
+    # Pi only. This role's directory overrides the backend's session_dir.
+    session_dir: ~/.local/state/subfleet/review-sessions
+    # Pi only. Replace rather than append to the system prompt. Default: false.
+    replace_system_prompt: false
+    # Pi only: select an installed pi-agent-suite agent, if using its run-subagent extension.
+    # use_agent: team-review
+    # Optional on all roles. Positive seconds; if omitted, inherit server.idle_ttl_seconds.
+    idle_ttl_seconds: 600
+    # Optional on all roles. Catalog labels only, not permissions. Default: [].
+    tags: [review]
+  coder:
+    backend: antigravity
+    description: Implements changes and runs tests.
+    # Optional operating mode supported by your installed Antigravity CLI. If omitted, the CLI chooses.
+    mode: auto
+    # These settings create a managed definition with the inline text followed by the file content.
+    instructions: Make the requested change and run the relevant tests.
+    instructions_file: prompts/completion-report.md
+    # With exclusions alone, Subfleet filters the default Antigravity tools. With both lists,
+    # it removes the exclusions from tools. With neither, Antigravity supplies its default tools.
+    # When a role uses a managed definition or use_agent, omit --agent from backend extra_args.
+    # tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, schedule]
+    # exclude_tools: [write_file, edit_file]
+    # Alternative: select an existing Antigravity agent. Remove instructions, instructions_file,
+    # tools and exclude_tools before enabling use_agent.
+    # use_agent: team-coder
+  reviewer:
+    backend: codex
+    description: Audits changes in a read-only Codex sandbox.
+    # Codex sandbox mode: read-only, workspace-write (default), or danger-full-access.
+    # Codex roles do not accept tools, exclude_tools, session_dir, use_agent or replace_system_prompt.
+    mode: read-only
+    instructions: Report findings without modifying files.
+
+# If callers is omitted, Subfleet supplies a default policy named default that grants no roles.
+# If you define callers, include a policy for default_caller.
+callers:
+  default:
+    # Roles this caller may discover and start. Omit or use [] for none; use the quoted '*' for every role.
+    allowed_agents: [analyst, coder, reviewer]
+    # Read sessions started under other caller labels through the operator interface. Default: false.
+    # This does not give the MCP host control of another orchestrator's sessions.
+    can_view_all_sessions: false
+  maintainer:
+    allowed_agents: '*'
+    can_view_all_sessions: true

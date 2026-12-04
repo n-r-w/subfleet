@@ -1,4 +1,4 @@
-// Command subfleet runs the local Subfleet daemon and its stdio bridge.
+// Command subfleet runs the local daemon, its MCP stdio bridge, and the watch monitor.
 package main
 
 import (
@@ -29,7 +29,8 @@ const (
 	configFlagDescription = "path to the daemon YAML configuration"
 
 	// usage describes the implemented command line.
-	usage = "usage: subfleet serve [--config path] | subfleet mcp [--url daemon-url]"
+	usage = "usage: subfleet serve [--config path] | subfleet mcp [--url daemon-url] | " +
+		"subfleet watch [--url daemon-url] [--caller label]"
 
 	// listening is the startup event emitted once the daemon is ready to accept connections.
 	listening = "subfleet listening"
@@ -59,6 +60,8 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		return runServe(ctx, args[1:], output)
 	case mcpCommand:
 		return runMCP(ctx, args[1:], output)
+	case watchCommand:
+		return runWatch(ctx, args[1:], output)
 	default:
 		return errors.New(usage)
 	}

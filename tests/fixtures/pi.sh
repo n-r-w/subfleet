@@ -168,7 +168,11 @@ if [ -n "$action" ]; then
                   while read_prompt; do :; done
                   exit 0 ;;
                 *)
-                  printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$message"
+                  answer=$message
+                  if [ "$action" = control-distinct-answer ]; then
+                    answer="ANSWER-$message"
+                  fi
+                  printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$answer"
                   printf '%s\n' '{"type":"agent_settled","aborted":false}'
                   busy=false ;;
               esac

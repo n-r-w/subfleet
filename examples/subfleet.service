@@ -1,0 +1,12 @@
+[Unit]
+Description=Subfleet local MCP daemon
+
+[Service]
+Type=simple
+Environment="PATH=@SERVICE_PATH@"
+ExecStart="@SUBFLEET_BIN@" serve --config "@USER_HOME@/.config/subfleet/config.yaml"
+KillMode=mixed
+UMask=0077
+
+[Install]
+WantedBy=default.target

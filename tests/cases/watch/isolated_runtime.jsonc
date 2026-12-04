@@ -1,0 +1,47 @@
+// Watch follows commitments from a real private daemon while the same binary delegates through MCP stdio.
+{
+  "name": "Watch follows a private project and reports denial after policy reload",
+  "steps": [
+    // Arrange a private Pi protocol peer, a strict observer policy, and two unrelated directories.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"strict","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"port: 0","to":"port: 0, strict_callers: true"}},
+    {"id":"observer","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  restricted: {allowed_agents: []}","to":"  observer: {allowed_agents: [], can_view_all_sessions: true}"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
+    {"id":"outside","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"alias","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.project.response.cwd}}"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    // Act by connecting over MCP stdio and recording one completed turn in each directory.
+    {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"owner","caller":"default"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"recorded","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"REPLAY_MARKER","description":"project session"}}},
+    {"id":"foreign","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.outside.response.cwd}}","prompt":"FOREIGN_MARKER","description":"foreign session"}}},
+    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.recorded.response.structured.session_id}}","{{steps.foreign.response.structured.session_id}}"],"timeout_seconds":2}}},
+    // Assert that both fixtures produced committed answers before the monitor opens.
+    {"id":"both-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"ANSWER-REPLAY_MARKER"},{"outcome":"completed","response":"FOREIGN_MARKER"}]}}}},
+    // Act by opening watch from the project alias as the observer.
+    {"id":"watch","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","caller":"observer"}},
+    {"id":"replay","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-REPLAY_MARKER","observe":["ANSWER-REPLAY_MARKER","Sessions (1)","foreign session","FOREIGN_MARKER"]}},
+    // Assert that the monitor replays the answer from only the physically matching project session.
+    {"id":"replay-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"seen":["ANSWER-REPLAY_MARKER","Sessions (1)"]}}},
+    // Act by sending another turn while watch is already following the open stream.
+    {"id":"follow-up","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.recorded.response.structured.session_id}}","message":"LIVE_MARKER"}}},
+    {"id":"live","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-LIVE_MARKER","observe":["ANSWER-LIVE_MARKER","FOREIGN_MARKER"]}},
+    // Assert that the live answer, not just its submitted prompt, arrives without unrelated history.
+    {"id":"live-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","expected":{"seen":["ANSWER-LIVE_MARKER"]}}},
+    // Act by removing the observer and reloading the same daemon while its read is open.
+    {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  observer: {allowed_agents: [], can_view_all_sessions: true}\n","to":""}},
+    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"denied","kind":"action","handler":"ReadWatch","request":{"until":"HTTP 403","observe":["HTTP 403","FOREIGN_MARKER"]}},
+    // Assert that the reload succeeded and the open terminal now reports the revoked policy.
+    {"id":"reload-applied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"no-access","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"seen":["HTTP 403"]}}},
+    // Act by quitting the monitor, leaving daemon shutdown to the test harness.
+    {"id":"quit","kind":"action","handler":"CloseWatch","request":{}},
+    {"id":"health","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/health"}},
+    // Assert that watch exited successfully without stopping the private daemon.
+    {"id":"clean-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.quit.response}}","expected":{"clean_exit":true}}}
+  ],
+  // Assert that the daemon still serves health after its watch client exits.
+  "assert":{"code":"OK","response_from_step":"health","response_mode":"partial","response":{"status":200,"body":{"ok":true}}}
+}

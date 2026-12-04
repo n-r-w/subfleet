@@ -1,0 +1,273 @@
+package watch
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/n-r-w/subfleet-go/api/operator"
+)
+
+const (
+	// appTitle identifies the project summary bar.
+	appTitle = " subfleet watch · "
+	// dateLayout distinguishes same-numbered sessions by start time.
+	dateLayout = "02.01.2006 15:04"
+	// mouseHelp lists navigation controls.
+	mouseHelp = " q quit · p fold/expand · m select text · Tab/click focus · ↑/↓ move · wheel scroll"
+	// selectHelp identifies native text-selection mode.
+	selectHelp = " Drag to select · m mouse navigation · p fold/expand · Tab focus · ↑/↓ move · q quit"
+	// compactMouseHelp keeps the navigation keys visible in a narrow footer.
+	compactMouseHelp = " q quit · p fold · m text · Tab · ↑/↓"
+	// compactSelectHelp keeps the selection toggle visible in a narrow footer.
+	compactSelectHelp = " Drag to select · m mouse · q quit"
+	// pendingList describes the initial refresh.
+	pendingList = " Loading sessions…"
+	// emptyList identifies a successful empty refresh.
+	emptyList = " No sessions"
+	// listUnavailable identifies a failed refresh without a retained list.
+	listUnavailable = " Session list unavailable"
+	// emptyHistory explains the inactive history pane.
+	emptyHistory = " Select a session to read its history"
+	// pendingHistory describes an empty selected stream.
+	pendingHistory = " Waiting for events…"
+)
+
+// View gives Bubble Tea the complete screen and its terminal-mode requirements.
+func (m *model) View() tea.View {
+	view := tea.NewView(m.screen())
+	view.AltScreen = true
+	if m.mouse {
+		view.MouseMode = tea.MouseModeCellMotion
+	}
+	return view
+}
+
+// screen combines the summary, viewport frames and controls for the current terminal size.
+func (m *model) screen() string {
+	layout, ok := m.layout()
+	if !ok {
+		const enlarge = "Enlarge the terminal"
+		return fit(enlarge, m.width)
+	}
+	listed := m.listRange(layout)
+	list := layout.list.frame(m.listLines(layout, listed), m.focus == listPane, listed)
+	historyLines, visible := m.historyLines(layout.history)
+	transcript := layout.history.frame(historyLines, m.focus == historyPane, visible)
+	lines := make([]string, 0, m.height)
+	lines = append(lines, m.summary())
+	if layout.history.x > 0 {
+		for i, line := range list {
+			lines = append(lines, line+" "+transcript[i])
+		}
+	} else {
+		lines = append(lines, list...)
+		lines = append(lines, transcript...)
+	}
+	return strings.Join(append(lines, m.footer()), "\n")
+}
+
+// summary gives project context and visible counts, keeping the useful end of long paths.
+func (m *model) summary() string {
+	var running int
+	for i := range m.sessions {
+		if m.sessions[i].Status == operator.Running {
+			running++
+		}
+	}
+	const countsFormat = " · %d running · %d total"
+	counts := fmt.Sprintf(countsFormat, running, len(m.sessions))
+	label := singleLine(m.project)
+	prefix := appTitle
+	if ansi.StringWidth(prefix+label+counts) > m.width {
+		prefix = " "
+	}
+	available := m.width - ansi.StringWidth(prefix+counts)
+	if extra := ansi.StringWidth(label) - available; extra > 0 {
+		label = ansi.TruncateLeft(label, extra+1, "…")
+	}
+	const summaryBackground tone = 24
+	return fill(bold(prefix+label+counts), m.width, summaryBackground)
+}
+
+// footer displays either the refresh diagnostic or the controls for the current mouse mode.
+func (m *model) footer() string {
+	const footerBackground tone = 236
+	help := mouseHelp
+	if !m.mouse {
+		help = selectHelp
+	}
+	const compactFooterWidth = 64
+	if m.width < compactFooterWidth {
+		help = compactMouseHelp
+		if !m.mouse {
+			help = compactSelectHelp
+		}
+	}
+	if m.listError != nil {
+		const failedRefresh = " Session list: "
+		return fill(tint(failedRefresh+diagnosticText(m.listError), red), m.width, footerBackground)
+	}
+	return fill(tint(help, muted), m.width, footerBackground)
+}
+
+// listRange keeps the selected item in view while ordering remains server-defined.
+func (m *model) listRange(l layout) viewRange {
+	capacity := l.list.bodyHeight() / l.itemRows
+	return viewRange{top: max(0, m.selectedIndex()-capacity+1), capacity: capacity, total: len(m.sessions)}
+}
+
+// listLines lays out the visible rows using stable columns measured across the collection.
+func (m *model) listLines(l layout, v viewRange) []string {
+	var rows []string
+	if l.list.headers > 0 {
+		const countLabel = " Sessions (%d)"
+		rows = append(rows, tint(fmt.Sprintf(countLabel, len(m.sessions)), focusTone(m.focus == listPane)))
+	}
+	if len(m.sessions) == 0 {
+		switch {
+		case m.listError != nil:
+			return append(rows, tint(listUnavailable, muted))
+		case !m.loaded:
+			return append(rows, tint(pendingList, muted))
+		default:
+			return append(rows, tint(emptyList, muted))
+		}
+	}
+	width := l.list.innerWidth()
+	columns := measureColumns(m.sessions, width, l.itemRows)
+	selected := m.selectedIndex()
+	for i := v.top; i < min(v.top+v.capacity, len(m.sessions)); i++ {
+		rows = append(rows, listItem(&m.sessions[i], selected == i, width, l.itemRows, columns)...)
+	}
+	return rows
+}
+
+// listColumns aligns public identifiers, role names, status and descriptions across visible rows.
+type listColumns struct {
+	pair        int
+	agent       int
+	status      int
+	description int
+}
+
+// measureColumns budgets room for the complete state label before allocating detail space.
+func measureColumns(sessions []operator.Session, width, rows int) listColumns {
+	c := listColumns{pair: maxPairWidth(sessions), agent: 0, status: 0, description: 0}
+	for i := range sessions {
+		s := &sessions[i]
+		c.agent = max(c.agent, ansi.StringWidth(singleLine(s.Agent)))
+		c.status = max(c.status, ansi.StringWidth(singleLine(string(s.Status))))
+		c.description = max(c.description, ansi.StringWidth(singleLine(s.Description)))
+	}
+	const markerWidth, pairPrefix, columnGap, maxPreview, previewSpaceDivisor = 3, 22, 2, 14, 2
+	prefix := markerWidth
+	if rows == oneLineItem {
+		prefix = pairPrefix + c.pair
+	}
+	space := max(0, width-prefix-columnGap-c.status)
+	descriptionSpace := min(c.description+columnGap, maxPreview, space/previewSpaceDivisor)
+	if c.description == 0 {
+		descriptionSpace = 0
+	}
+	c.agent = min(c.agent, space-descriptionSpace)
+	c.description = max(0, space-c.agent-columnGap)
+	return c
+}
+
+// listItem formats one session, marking its selection across all of its rows.
+func listItem(s *operator.Session, selected bool, width, count int, c listColumns) []string {
+	marker := "   "
+	if selected {
+		marker = " ▸ "
+	}
+	date := marker + s.CreatedAt.Local().Format(dateLayout)
+	pair := publicPair(s, " / ")
+	status := pad(singleLine(string(s.Status)), c.status)
+	details := pad(singleLine(s.Agent), c.agent) + "  " + tint(status, stateTone(s.Status))
+	if description := singleLine(s.Description); description != "" && c.description > 0 {
+		details += "  " + tint(fit(description, c.description), muted)
+	}
+	var lines []string
+	switch count {
+	case oneLineItem:
+		lines = []string{date + " " + pad(pair, c.pair) + "  " + details}
+	case twoLineItem:
+		lines = []string{date + " " + pair, "   " + details}
+	default:
+		pair = "   " + pair
+		if ansi.StringWidth(pair) > width {
+			pair = publicPair(s, "/")
+		}
+		lines = []string{date, pair, "   " + details}
+	}
+	last := len(lines) - 1
+	if label := backendLabel(s); ansi.StringWidth(lines[last]+label) <= width {
+		lines[last] += tint(label, muted)
+	}
+	if selected {
+		const selectedBackground tone = 237
+		for i, line := range lines {
+			lines[i] = fill(line, width, selectedBackground)
+		}
+	}
+	return lines
+}
+
+// maxPairWidth measures public identity labels without using the global history key as display text.
+func maxPairWidth(sessions []operator.Session) int {
+	width := 13
+	for i := range sessions {
+		width = max(width, ansi.StringWidth(publicPair(&sessions[i], " / ")))
+	}
+	return width
+}
+
+// publicPair identifies the orchestrator and its owner-local session number.
+func publicPair(s *operator.Session, sep string) string {
+	return singleLine(s.OrchestratorId) + sep + singleLine(s.LocalSessionId)
+}
+
+// backendLabel differentiates the role from its backend when they have different labels.
+func backendLabel(s *operator.Session) string {
+	if label := singleLine(s.Backend); label != "" && label != singleLine(s.Agent) {
+		const labelFormat = " [%s]"
+		return fmt.Sprintf(labelFormat, label)
+	}
+	return ""
+}
+
+// stateTone colors the current session status independently of historical turn outcomes.
+func stateTone(status operator.SessionStatus) tone {
+	switch status {
+	case operator.Starting, operator.Running:
+		return amber
+	case operator.Idle:
+		return green
+	case operator.Error:
+		return red
+	case operator.Suspended:
+		return muted
+	}
+	return muted
+}
+
+// diagnosticText puts the transport cause first so a long request URL cannot hide it.
+func diagnosticText(err error) string {
+	if transport, ok := errors.AsType[*url.Error](err); ok {
+		return singleLine(transport.Err.Error()) + " · " + singleLine(err.Error())
+	}
+	return singleLine(err.Error())
+}
+
+// focusTone distinguishes the active heading from the other pane.
+func focusTone(focused bool) tone {
+	if focused {
+		return blue
+	}
+	return muted
+}

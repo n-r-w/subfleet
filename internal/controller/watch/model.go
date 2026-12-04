@@ -1,0 +1,192 @@
+package watch
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/n-r-w/subfleet-go/api/operator"
+)
+
+// refreshInterval gives live session summaries time to change between serial requests.
+const refreshInterval = 500 * time.Millisecond
+
+// model owns the terminal's selection, viewport and only active history subscription.
+type model struct {
+	project   string
+	width     int
+	height    int
+	focus     pane
+	mouse     bool
+	expanded  bool
+	loaded    bool
+	sessions  []operator.Session
+	listError error
+	selection *selection
+	refresh   tea.Cmd
+	subscribe func(string, int64) *subscription
+}
+
+var _ tea.Model = (*model)(nil)
+
+// selection keeps a global session ID and its stream generation, cursor and projected history.
+type selection struct {
+	id      string
+	stream  *subscription
+	cursor  int64
+	history history
+	err     error
+}
+
+// collection is the result of one Operator refresh.
+type collection struct {
+	sessions []operator.Session
+	err      error
+}
+
+// refreshDue triggers the next list request without delaying the terminal event loop.
+type refreshDue struct{}
+
+// Init starts the first refresh asynchronously.
+func (m *model) Init() tea.Cmd { return m.refresh }
+
+// Update routes terminal input and network results on the Bubble Tea event loop.
+func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var next tea.Cmd
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+	case tea.KeyPressMsg:
+		next = m.key(msg.String())
+	case tea.MouseClickMsg:
+		next = m.click(msg.Mouse())
+	case tea.MouseWheelMsg:
+		next = m.wheel(msg.Mouse())
+	case refreshDue:
+		return m, m.refresh
+	case collection:
+		next = tea.Batch(
+			m.useCollection(msg),
+			tea.Tick(refreshInterval, func(time.Time) tea.Msg { return refreshDue{} }),
+		)
+	case received:
+		next = m.useEvents(msg)
+	}
+	if l, ok := m.layout(); ok && m.selection != nil {
+		m.selection.history.format(l.history.innerWidth(), l.history.bodyHeight(), m.expanded)
+	}
+	return m, next
+}
+
+// useCollection retains selection by global ID and drops data that no longer belongs to the scope.
+func (m *model) useCollection(msg collection) tea.Cmd {
+	m.loaded, m.listError = true, msg.err
+	if msg.err != nil {
+		if denied(msg.err) {
+			m.sessions = nil
+			return m.selectSession("")
+		}
+		return nil
+	}
+	m.sessions = msg.sessions
+	i := m.selectedIndex()
+	if len(m.sessions) == 0 {
+		return m.selectSession("")
+	}
+	if i < 0 {
+		return m.selectSession(m.sessions[0].Id)
+	}
+	if m.selection.stream == nil {
+		return m.openSelected()
+	}
+	return nil
+}
+
+// useEvents ignores messages from an abandoned reader and accepts committed records in order.
+func (m *model) useEvents(msg received) tea.Cmd {
+	s := m.selection
+	if s == nil || s.stream != msg.stream {
+		return nil
+	}
+	if len(msg.events) != 0 {
+		s.err = nil
+	}
+	for _, ev := range msg.events {
+		if ev.Seq <= s.cursor {
+			continue
+		}
+		if err := s.history.apply(ev); err != nil {
+			s.err = err
+		}
+		s.cursor = ev.Seq
+	}
+	if msg.err == nil {
+		return s.stream.receive
+	}
+	s.stream.cancel()
+	s.stream = nil
+	if errors.Is(msg.err, io.EOF) || denied(msg.err) {
+		// A clean EOF can be a policy revocation. Never retain the old transcript across it.
+		s.history, s.cursor = history{}, 0
+	}
+	s.err = msg.err
+	return nil
+}
+
+// denied identifies an Operator rejection that invalidates previously visible data.
+func denied(err error) bool {
+	r, ok := errors.AsType[*rejection](err)
+	return ok && (r.status == http.StatusForbidden || r.status == http.StatusNotFound)
+}
+
+// selectSession cancels the previous reader before moving to another global journal key.
+func (m *model) selectSession(id string) tea.Cmd {
+	if m.selection != nil && m.selection.id == id {
+		return nil
+	}
+	if m.selection != nil && m.selection.stream != nil {
+		m.selection.stream.cancel()
+	}
+	m.selection = nil
+	if id == "" {
+		return nil
+	}
+	m.selection = &selection{id: id, stream: nil, cursor: 0, history: history{}, err: nil}
+	return m.openSelected()
+}
+
+// openSelected starts one reader and resumes an interrupted, still visible stream at its cursor.
+func (m *model) openSelected() tea.Cmd {
+	s := m.selection
+	s.stream = m.subscribe(s.id, s.cursor)
+	return s.stream.receive
+}
+
+// selectedIndex finds the selected global journal key in the latest sorted collection.
+func (m *model) selectedIndex() int {
+	if m.selection == nil {
+		return -1
+	}
+	return slices.IndexFunc(m.sessions, func(s operator.Session) bool { return s.Id == m.selection.id })
+}
+
+// layout gives input and view one set of pane rectangles.
+func (m *model) layout() (layout, bool) { return measure(m.width, m.height, maxPairWidth(m.sessions)) }
+
+// newModel connects terminal actions to the two context-bound Operator operations.
+func newModel(ctx context.Context, client client, project string) *model {
+	return &model{
+		project: project, width: 0, height: 0, focus: listPane, mouse: true, expanded: false,
+		loaded: false, sessions: nil, listError: nil, selection: nil,
+		refresh: func() tea.Msg {
+			sessions, err := client.list(ctx)
+			return collection{sessions: sessions, err: err}
+		},
+		subscribe: func(id string, after int64) *subscription { return client.subscribe(ctx, id, after) },
+	}
+}

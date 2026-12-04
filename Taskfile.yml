@@ -90,15 +90,17 @@ tasks:
         work_dir="$(mktemp -d)"
         trap 'rm -rf "$work_dir"' EXIT
         coverage_dir="$work_dir/coverage"
-        mkdir "$coverage_dir"
+        client_coverage_dir="$work_dir/client-coverage"
+        mkdir "$coverage_dir" "$client_coverage_dir"
 
         cover_packages="$(go list ./... | paste -sd, -)"
 
         go test -race -count=1 -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
-        go test -race -count=1 -tags=integration -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
+        SUBFLEET_TEST_CLIENT_COVERDIR="$client_coverage_dir" SUBFLEET_TEST_CLIENT_COVERPKG="$cover_packages" \
+          go test -race -count=1 -tags=integration -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
 
-        # Report the total coverage without generated mock and OpenAPI files.
-        go tool covdata textfmt -i="$coverage_dir" -o="$work_dir/coverage.out"
+        # Report combined test and client coverage without generated mock and OpenAPI files.
+        go tool covdata textfmt -i="$coverage_dir,$client_coverage_dir" -o="$work_dir/coverage.out"
         awk 'NR == 1 || $0 !~ /(_mock|\/mock_[^/]*|\.gen)\.go:/' "$work_dir/coverage.out" |
           go tool cover -func=/dev/stdin |
           awk -v minimum="{{.COVERAGE_MIN}}" '
