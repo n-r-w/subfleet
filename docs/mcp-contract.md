@@ -89,16 +89,16 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 
 ## `wait`
 
-> Wait for results from one or more subagents.
+> Wait for results from one or more subagents. When wait returns timed_out: true, subagents are still running: call wait again and do not poll status or other tools.
 
 **Input fields:**
 
 - `orchestrator_token` (string): Bearer returned by init.
 - `session_ids` (nonempty array of strings): Session IDs returned by start.
 - `mode` (optional string, `all` or `any`, default `all`): Return when any or all of the requested subagents finish.
-- `timeout_seconds` (optional positive number in seconds, default `1800`): Wait limit in seconds. Timing out does not stop work.
+- `timeout_seconds` (optional positive number in seconds, default `1800`): Wait limit in seconds (default 1800). Omit unless a specific limit is needed. Timing out does not stop work.
 
-**Input:** `{"orchestrator_token":"<token>","session_ids":["sf-1","sf-2","sf-3"],"mode":"all","timeout_seconds":60}`
+**Input:** `{"orchestrator_token":"<token>","session_ids":["sf-1","sf-2","sf-3"],"mode":"all"}`
 
 **Output:** A `results` array. Each entry has one of these three shapes:
 
@@ -112,7 +112,7 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 }
 ```
 
-Only completed tasks include `response`, even when the answer is an empty string. A failed task is a result, not a tool error. On timeout, add `"timed_out":true` and return any results already available. If none are available, return `{"timed_out":true,"results":[]}`. The orchestrator can call `wait` again.
+Only completed tasks include `response`, even when the answer is an empty string. A failed task is a result, not a tool error. On timeout, add `"timed_out":true` and return any results already available. If none are available, return `{"timed_out":true,"results":[]}`. Call `wait` again for the outstanding sessions.
 
 ## `stop`
 

@@ -15,12 +15,13 @@ import (
 )
 
 const (
-	toolStart          = "start"  // toolStart submits the first turn.
-	toolStatus         = "status" // toolStatus reads owner-scoped session state.
-	toolWait           = "wait"   // toolWait observes owner-scoped results.
-	startDescription   = "Start a subagent on a task in the background and return its session_id."
-	statusDescription  = "Show the status of one subagent session or list all your sessions."
-	waitDescription    = "Wait for results from one or more subagents."
+	toolStart         = "start"  // toolStart submits the first turn.
+	toolStatus        = "status" // toolStatus reads owner-scoped session state.
+	toolWait          = "wait"   // toolWait observes owner-scoped results.
+	startDescription  = "Start a subagent on a task in the background and return its session_id."
+	statusDescription = "Show the status of one subagent session or list all your sessions."
+	waitDescription   = "Wait for results from one or more subagents. When wait returns timed_out: true, " +
+		"subagents are still running: call wait again and do not poll status or other tools."
 	defaultWaitSeconds = 1800
 	waitAll            = "all"
 	waitAny            = "any"
@@ -68,7 +69,8 @@ type waitInput struct {
 
 	Mode string `json:"mode,omitempty" jsonschema:"Return when any or all of the requested subagents finish."`
 
-	Seconds *float64 `json:"timeout_seconds,omitempty" jsonschema:"Wait limit in seconds. Timing out does not stop work."`
+	//nolint:lll // The SDK reads the exact MCP parameter description from a single struct tag.
+	Seconds *float64 `json:"timeout_seconds,omitempty" jsonschema:"Wait limit in seconds (default 1800). Omit unless a specific limit is needed. Timing out does not stop work."`
 }
 
 // waitOutput contains the results observable before the wait ended.
