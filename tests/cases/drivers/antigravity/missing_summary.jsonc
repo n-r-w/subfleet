@@ -1,0 +1,25 @@
+// Observe saved busy native state, then remove its SQLite row while providing a planner response.
+{
+  "name": "Antigravity missing summary with final-looking text fails without an answer",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"hold","description":"fixture"}}},
+    {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"busy","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT coalesce(json_extract(observation_json,'$.summary.status'),'') FROM sessions","expected":{"values":["CASCADE_RUN_STATUS_RUNNING"]}},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"answer","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
+    {"id":"drop-summary","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"drop-summary"}},
+    {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-failed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
+    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"progress","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE kind='output'"}},
+    {"id":"check-progress","kind":"verify","handler":"Verify","request":{"actual":"{{steps.progress.response}}","expected":{"values":["controlled answer"]}}},
+    {"id":"no-answer","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT (response IS NULL)||':'||json_extract(failure_json,'$.message') FROM turn_results"}},
+    {"id":"check-no-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-answer.response}}","expected":{"values":[{"$matches":"^1:.*summary disappeared"}]}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"failed","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
+}

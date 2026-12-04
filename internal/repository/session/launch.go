@@ -10,7 +10,8 @@ import (
 
 // selectLaunch reads immutable settings and the latest binding for an authorized global identity.
 const selectLaunch = `SELECT cwd,agent,coalesce(backend_session_id,''),driver,coalesce(handler_id,''),
- coalesce(installed_version,''),driver_launch_json,launch_settings_json,prompt_number FROM sessions WHERE id=?`
+ coalesce(installed_version,''),driver_launch_json,launch_settings_json,prompt_number,
+ coalesce(managed_agent_json,''),coalesce(observation_json,'') FROM sessions WHERE id=?`
 
 // ReadLaunch loads settings without consulting the active catalog.
 func (s *Service) ReadLaunch(ctx context.Context, id string) (session.SavedLaunch, error) {
@@ -21,6 +22,7 @@ func (s *Service) ReadLaunch(ctx context.Context, id string) (session.SavedLaunc
 		&saved.Request.CWD, &saved.Request.Agent, &saved.Request.BackendID,
 		&saved.Prepared.Driver, &saved.Prepared.HandlerID, &saved.Prepared.InstalledVersion,
 		&saved.Prepared.Snapshot, &settingsJSON, &saved.PromptNumber,
+		&saved.Prepared.ManagedAgent, &saved.Request.Observation,
 	)
 	if err != nil {
 		return session.SavedLaunch{}, fmt.Errorf("read launch for %s: %w", id, err)

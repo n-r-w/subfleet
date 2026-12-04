@@ -7,9 +7,12 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"path/filepath"
+
+	"github.com/n-r-w/itestkit"
 )
 
 // openCaseDB opens an independent connection to the case's committed state.
@@ -60,6 +63,25 @@ func readSQLite(ctx context.Context, h *harness, in struct {
 		values = append(values, value)
 	}
 	return map[string]any{"values": values}, rows.Err()
+}
+
+// checkSQLite lets a case wait for an ordered committed result rather than sleep for a write.
+func checkSQLite(ctx context.Context, h *harness, in struct {
+	SQL      string          `json:"sql"`
+	Expected json.RawMessage `json:"expected"`
+},
+) (any, error) {
+	actual, err := readSQLite(ctx, h, struct {
+		SQL string `json:"sql"`
+	}{SQL: in.SQL})
+	if err != nil {
+		return nil, err
+	}
+	expected, err := itestkit.DecodeExpectedJSON(in.Expected)
+	if err != nil {
+		return nil, err
+	}
+	return actual, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModeExact)
 }
 
 // observeCredential ties an API bearer to its committed verifier without including the bearer in the result.

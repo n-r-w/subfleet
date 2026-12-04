@@ -256,11 +256,11 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(writeErr)
 			// Act on a failed commit while a different attempted prompt still awaits a reply.
 			if tc.candidateErr == nil {
-				require.ErrorIs(t, a.recordOutput(t.Context(), state.Progress{}, 0), writeErr)
+				require.ErrorIs(t, a.recordOutput(t.Context(), NewOutputEvent(a.epoch, state.Progress{})), writeErr)
 			} else {
 				require.ErrorIs(
 					t,
-					a.recordSubmissionFailure(t.Context(), a.submissionFailure(tc.candidateErr)),
+					a.recordSubmissionFailure(t.Context(), a.submissionFailure(tc.candidateErr), ""),
 					writeErr,
 				)
 			}

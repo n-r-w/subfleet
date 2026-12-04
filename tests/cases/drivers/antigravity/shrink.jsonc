@@ -1,0 +1,21 @@
+// Remove accepted native evidence before settlement and inspect the durable cause.
+{
+  "name": "Antigravity fails observation after transcript shrink without inventing an answer",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"hold"}}},
+    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"break","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"shrink"}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
+    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"diagnosis","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(failure_json,'$.message') FROM turn_results"}},
+    {"id":"check-diagnosis","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnosis.response}}","expected":{"values":[{"$matches":"shrank"}]}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
+}

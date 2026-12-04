@@ -13,7 +13,7 @@ import (
 // errClosing reports that no new work can be admitted.
 var errClosing = errors.New("session service is shutting down")
 
-// Start reserves durable identity and returns when the actor commits the Pi acknowledgment.
+// Start reserves durable identity and returns when the actor commits native acknowledgment.
 func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, error) {
 	owner, err := s.owner(ctx, req.Token)
 	if err != nil {
@@ -39,7 +39,8 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	if err != nil {
 		return "", mcp.InvalidWorkingDirectory.WithCause(err)
 	}
-	prepared, err := adapter.PrepareLaunch(ctx, settings, req.CWD)
+	directory := ProjectDirectory{Authored: req.CWD, Physical: physical}
+	prepared, err := adapter.PrepareLaunch(ctx, settings, directory)
 	if err != nil {
 		return "", fmt.Errorf("prepare backend %q: %w", settings.Role.Backend, err)
 	}
@@ -50,8 +51,8 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		ctx,
 		NewSession{
 			Owner:       owner,
-			CWD:         req.CWD,
-			PhysicalCWD: physical,
+			CWD:         directory.Authored,
+			PhysicalCWD: directory.Physical,
 			Description: req.Description,
 			Settings:    settings,
 			Prepared:    prepared,
@@ -68,12 +69,13 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	}
 	launch := SavedLaunch{
 		Request: LaunchRequest{
-			ID:        view.ID,
-			CWD:       req.CWD,
-			Agent:     req.Agent,
-			Depth:     settings.Depth,
-			Epoch:     0,
-			BackendID: "",
+			ID:          view.ID,
+			CWD:         directory.Authored,
+			Agent:       req.Agent,
+			Depth:       settings.Depth,
+			Epoch:       0,
+			BackendID:   "",
+			Observation: "",
 		},
 		Prepared:       prepared,
 		IdleTTLSeconds: settings.IdleTTLSeconds,

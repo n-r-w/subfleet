@@ -1,0 +1,22 @@
+// A failed resource binding must prevent even the private tmux client from attempting pane creation.
+{
+  "name": "Antigravity rolls back runtime binding before any tmux spawn attempt",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"fault","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER refuse_runtime_binding BEFORE INSERT ON session_events WHEN NEW.kind='runtime_bound' BEGIN SELECT RAISE(ABORT,'fixture runtime binding rejected'); END"}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"never input"}}},
+    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}},
+    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"sessions":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE session_id='sf-1' ORDER BY seq"}},
+    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:session_created"]}}},
+    {"id":"runtime","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||(runtime_json IS NULL)||':'||(SELECT count(*) FROM turn_results) FROM sessions"}},
+    {"id":"check-runtime","kind":"verify","handler":"Verify","request":{"actual":"{{steps.runtime.response}}","expected":{"values":["starting:1:0"]}}},
+    {"id":"peer","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.project.response.cwd}}" }},
+    {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"attempts":0,"peer_started":false}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"first","response":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}
+}

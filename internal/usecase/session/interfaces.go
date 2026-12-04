@@ -63,7 +63,7 @@ func (e launchRejectionError) Unwrap() error { return e.cause }
 
 // Driver prepares and launches an initial or saved conversation.
 type Driver interface {
-	PrepareLaunch(ctx context.Context, settings LaunchSettings, cwd string) (PreparedLaunch, error)
+	PrepareLaunch(ctx context.Context, settings LaunchSettings, directory ProjectDirectory) (PreparedLaunch, error)
 	PrepareResume(ctx context.Context, saved PreparedLaunch, cwd string) (PreparedLaunch, error)
 	Launch(
 		ctx context.Context,
@@ -91,22 +91,30 @@ type LaunchSettings struct {
 	Backend        config.Backend
 }
 
+// ProjectDirectory carries the authored path and the physical path verified at initial admission.
+type ProjectDirectory struct {
+	Authored string
+	Physical string
+}
+
 // PreparedLaunch identifies the selected executable and its immutable driver configuration.
 type PreparedLaunch struct {
 	Driver           driver.Kind
 	HandlerID        string
 	InstalledVersion string
 	Snapshot         []byte
+	ManagedAgent     string
 }
 
 // LaunchRequest identifies durable session identity and event generation.
 type LaunchRequest struct {
-	ID        string
-	CWD       string
-	Agent     string
-	Depth     uint64
-	Epoch     uint64
-	BackendID string
+	ID          string
+	CWD         string
+	Agent       string
+	Depth       uint64
+	Epoch       uint64
+	BackendID   string
+	Observation string
 }
 
 // SavedLaunch restores immutable launch data and the latest committed turn number.
@@ -138,6 +146,8 @@ type TurnUpdate struct {
 	Detail            string
 	SubmissionFailure mo.Option[state.FailureError]
 	Binding           PreparedLaunch
+	DriverState       DriverState
+	PaneScreen        string
 	PromptNumber      int64
 	EventPromptNumber int64
 	At                time.Time

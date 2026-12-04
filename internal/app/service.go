@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/driver/codex"
 	"github.com/n-r-w/subfleet-go/internal/driver/pi"
 	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
+	"github.com/n-r-w/subfleet-go/internal/driver/tmux/antigravity"
 	"github.com/n-r-w/subfleet-go/internal/repository/projectdir"
 	repository "github.com/n-r-w/subfleet-go/internal/repository/session"
 	"github.com/n-r-w/subfleet-go/internal/usecase/catalog"
@@ -45,6 +47,12 @@ type Service struct {
 
 // New initializes state and starts listening, ready for one call to Serve.
 func New(ctx context.Context, cfg config.Config) (*Service, error) {
+	const terminalLogDir = "tmux-logs"
+	terminal, err := tmux.New(filepath.Join(cfg.StateDir, terminalLogDir), cfg.ServerDriverSettings[driver.TmuxSession],
+		map[driver.ProfileKind]tmux.Profile{driver.Antigravity: antigravity.Profile{}})
+	if err != nil {
+		return nil, fmt.Errorf("configure terminal driver: %w", err)
+	}
 	repo, err := repository.New(ctx, cfg.StateDir)
 	if err != nil {
 		return nil, fmt.Errorf("initialize daemon state: %w", err)
@@ -56,10 +64,10 @@ func New(ctx context.Context, cfg config.Config) (*Service, error) {
 	}
 	piAdapter, codexAdapter := pi.New(), codex.New()
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{
-		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: tmux.New(),
+		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: terminal,
 	})
 	sessions := session.New(repo, projectdir.New(), agents, map[driver.Kind]session.Driver{
-		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
+		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: terminal,
 	})
 	controller := mcpcontroller.New(agents, sessions)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)

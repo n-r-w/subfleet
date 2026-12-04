@@ -1,0 +1,20 @@
+// Removing the launch pane must not redirect to the selected neighbor.
+{
+  "name": "Antigravity does not fall back when the original pane is missing",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","description":"fixture","prompt":"hold"}}},
+    {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"split","kind":"prepare","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"split"}},
+    {"id":"remove","kind":"prepare","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"remove"}},
+    {"id":"verify-missing","kind":"await","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"verify-missing"},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":1}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["hold"],"id":{"$not_empty":true}}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
+}

@@ -16,6 +16,8 @@ type DriverEventKind uint8
 const (
 	BackendSessionBound DriverEventKind = iota // BackendSessionBound reserves native conversation identity.
 	LaunchBound                                // LaunchBound saves the selected continuation handler before spawn.
+	RuntimeBound                               // RuntimeBound saves an exact resource target before spawn.
+	CheckpointSaved                            // CheckpointSaved advances observation without new output.
 	InputSent                                  // InputSent records intent to write input.
 	TurnAccepted                               // TurnAccepted records correlated native acknowledgment.
 	SteeringQueued                             // SteeringQueued acknowledges insertion without transferring ownership.
@@ -38,6 +40,12 @@ type Settlement struct {
 	Stopped  bool
 }
 
+// DriverState carries opaque JSON updates; an explicitly empty runtime removes the retained resource.
+type DriverState struct {
+	Runtime     mo.Option[string]
+	Observation string
+}
+
 // DriverEvent carries one variant and an optional durability barrier.
 type DriverEvent struct {
 	Kind        DriverEventKind
@@ -49,6 +57,8 @@ type DriverEvent struct {
 	PriorTurns  int64 // PriorTurns attributes delayed output to an earlier prompt on the same handle.
 	Result      mo.Option[Settlement]
 	Cause       error
+	DriverState DriverState
+	PaneScreen  string
 }
 
 // NewBarrierEvent constructs a durability barrier for a protocol side effect.
@@ -63,6 +73,8 @@ func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 		PriorTurns:  0,
 		Result:      mo.None[Settlement](),
 		Cause:       nil,
+		DriverState: DriverState{},
+		PaneScreen:  "",
 	}
 }
 
@@ -92,6 +104,8 @@ func NewOutputEvent(epoch uint64, progress state.Progress) DriverEvent {
 		PriorTurns:  0,
 		Result:      mo.None[Settlement](),
 		Cause:       nil,
+		DriverState: DriverState{},
+		PaneScreen:  "",
 	}
 }
 
@@ -107,6 +121,8 @@ func NewSettlementEvent(epoch uint64, result Settlement) DriverEvent {
 		PriorTurns:  0,
 		Result:      mo.Some(result),
 		Cause:       nil,
+		DriverState: DriverState{},
+		PaneScreen:  "",
 	}
 }
 
@@ -132,6 +148,8 @@ func newDriverFailure(kind DriverEventKind, epoch uint64, cause error) DriverEve
 		PriorTurns:  0,
 		Result:      mo.None[Settlement](),
 		Cause:       cause,
+		DriverState: DriverState{},
+		PaneScreen:  "",
 	}
 }
 

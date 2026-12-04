@@ -42,6 +42,14 @@ A Codex native turn can span several local prompts. Its turn ID confirms the tar
 
 The `rust-v0.136.0` and `rust-v0.172.0` release sources confirm `app-server --stdio`, `thread/resume` with `excludeTurns`, and the steering client ID. This is source verification, not a native runtime test. For operator diagnostics the driver preserves `message`, `additionalDetails` and `codexErrorInfo`. It does not import the optional 0.172 misalignment review payload into history or act on its suggested continuation. Upstream's `codex-rs/app-server/tests/suite/v2/misalignment_policy.rs` explicitly checks that the extra explanation, steer text and review target are absent from its rollout file. The primary error and the public MCP outcome remain available.
 
+## Terminal pane ownership and turn results
+
+During live Antigravity delegation, terminal input, screen capture and cleanup target the pane and process identified at creation, not the current selection in tmux. If that identity is unavailable or no longer matches, the driver does not choose another pane or signal a group solely from a dead pane's historical PID. Only an available screen of the verified pane can be retained as operator history; it is not error text for logs or MCP.
+
+Only a complete explicit user-input record in the identified conversation after the pre-input transcript boundary establishes acceptance. After that, an attributable terminal answer or error and a fresh full-idle sample after draining the transcript can establish settlement even if the native step counter did not advance. Idle without a result is not an answer. Failure to load the paste buffer proves non-delivery; a failed paste or Enter does not. None of these failures causes automatic replay.
+
+If the pinned pane changes after the buffer is loaded and the tmux identity guard declines the paste, the driver may still report uncertain delivery even though no paste took place. It neither redirects input nor retries. If graceful shutdown fences a worker after it captures a pre-acceptance exit screen but before the actor receives the result, history may record shutdown without that screen. Exit-screen capture is best effort; the overlap does not replace an earlier committed answer.
+
 ## Recovery before acknowledgment
 
 A durable marker written before terminal input records uncertainty, not acceptance. A saved marker after restart rules out adoption of that turn: the daemon reports the failure and releases the owned resource without typing or replay. Previously committed turns are unaffected. When the backend acknowledges input, the actor records acceptance, saves the new observer checkpoint, and clears only the pending-input marker in the same transaction. After a restart, the observer continues from that checkpoint as described in the [technical solution](technical-solution.md#durable-state-and-recovery-frq02-frq03-frq04-scn02-scn04).

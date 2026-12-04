@@ -1,0 +1,28 @@
+// Only the launch pane sees follow-up Escape and input; unrelated panes in the same session survive release.
+{
+  "name": "Antigravity pins the launch pane despite selected pane and window changes",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","description":"fixture","prompt":"hold child"}}},
+    {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"split","kind":"prepare","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"split"}},
+    {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"warm"}}},
+    {"id":"check-warm","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm.response}}","expected":{"is_error":false,"structured":{}}}},
+    {"id":"warm-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-warm-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm-answer.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm"}]}}}},
+    {"id":"hold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"hold"}}},
+    {"id":"check-hold","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hold.response}}","expected":{"is_error":false,"structured":{}}}},
+    {"id":"window","kind":"prepare","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"window"}},
+    {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    {"id":"verify","kind":"await","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"verify"},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":5},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["hold child","<Escape>","warm","hold","<Escape>"],"id":{"$not_empty":true}}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}
+}

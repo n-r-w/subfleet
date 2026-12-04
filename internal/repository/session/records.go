@@ -43,6 +43,7 @@ type eventRecord struct {
 	Response         *string          `json:"response,omitempty"`
 	Failure          *failureRecord   `json:"failure,omitempty"`
 	Detail           string           `json:"detail,omitempty"`
+	PaneScreen       string           `json:"pane_screen,omitempty"`
 	HandlerID        string           `json:"handler_id,omitempty"`
 	InstalledVersion string           `json:"installed_version,omitempty"`
 }
@@ -50,11 +51,13 @@ type eventRecord struct {
 // encodeEvent stores only the facts of the event, not the whole session view.
 func encodeEvent(update session.TurnUpdate) (string, error) {
 	var row eventRecord
+	row.PaneScreen = update.PaneScreen
 	switch update.Event {
 	case state.BackendBound:
 		row.BackendID = update.BackendID
 	case state.TurnAccepted, state.TurnSteered, state.InputQueued:
 		row.Prompt = update.Prompt
+		row.BackendID = update.BackendID
 	case state.Output:
 		row.Kind = update.Progress.Kind
 		row.Text = update.Progress.Text
@@ -72,14 +75,14 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 	case state.LaunchBound:
 		row.HandlerID = update.Binding.HandlerID
 		row.InstalledVersion = update.Binding.InstalledVersion
-	case state.ObservationLost, state.ProcessExited, state.SessionSuspended:
+	case state.ObservationLost, state.ProcessExited, state.SessionSuspended, state.RuntimeReleased:
 		row.Detail = update.Detail
 	case state.SubmissionFailed:
 		if failure, ok := update.SubmissionFailure.Get(); ok {
 			record := failureRecord(failure)
 			row.Failure = &record
 		}
-	case state.SessionCreated, state.InputSent:
+	case state.SessionCreated, state.InputSent, state.RuntimeBound, state.CheckpointSaved:
 		return emptyPayload, nil
 	}
 	body, err := json.Marshal(row)

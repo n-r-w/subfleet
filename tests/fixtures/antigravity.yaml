@@ -1,0 +1,23 @@
+server: {port: 0, state_dir: state, tmux_socket: '${fixture_socket}'}
+callers:
+  default: {allowed_agents: [worker]}
+backends:
+  fixture:
+    type: antigravity
+    bin: ./agy-fixture
+    data_dir: native
+    agents_dir: definitions
+    acknowledgment_timeout_seconds: 0.9
+    prompt_jitter_seconds: 0
+    extra_args: ['--fixture-option', 'literal; value;']
+    env: {AGY_FIXTURE_DIR: '${fixture_dir}'}
+agents:
+  worker:
+    backend: fixture
+    description: Test role
+    model: fixture-model
+    thinking: high
+    mode: plan
+    instructions_file: role.md
+    tools: [read_file, write_file]
+    exclude_tools: [write_file]

@@ -22,10 +22,13 @@ const (
 	insertSession = `INSERT INTO sessions(
  id,orchestrator_id,local_session_id,agent,backend,driver,caller_id,cwd,physical_cwd,description,
  status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
- launch_settings_json,driver_launch_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+ launch_settings_json,driver_launch_json,managed_agent_json)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
 	advanceSession = `UPDATE sessions SET status=?, outcome=?, last_failure_json=?, last_event_seq=?, prompt_number=?,
  backend_session_id=COALESCE(NULLIF(?,''),backend_session_id),
  handler_id=COALESCE(NULLIF(?,''),handler_id),installed_version=COALESCE(NULLIF(?,''),installed_version),
+ runtime_json=CASE WHEN ? IS NULL THEN runtime_json ELSE NULLIF(?,'') END,
+ observation_json=COALESCE(NULLIF(?,''),observation_json),
  turn_started_at_ms=COALESCE(?,turn_started_at_ms),last_turn_at_ms=COALESCE(?,last_turn_at_ms),
  updated_at_ms=?,last_activity_at_ms=? WHERE id=? AND last_event_seq=?`
 	insertEvent = `INSERT INTO session_events(session_id,seq,prompt_number,kind,payload_json,created_at_ms)
@@ -113,6 +116,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			ms,
 			string(settings),
 			string(data.Prepared.Snapshot),
+			data.Prepared.ManagedAgent,
 		)
 		if insertErr != nil {
 			return fmt.Errorf("insert session %s: %w", view.ID, insertErr)
@@ -172,6 +176,9 @@ func commitUpdate(ctx context.Context, tx *sql.Tx, update session.TurnUpdate) er
 		update.BackendID,
 		update.Binding.HandlerID,
 		update.Binding.InstalledVersion,
+		update.DriverState.Runtime,
+		update.DriverState.Runtime,
+		update.DriverState.Observation,
 		started,
 		last,
 		ms,

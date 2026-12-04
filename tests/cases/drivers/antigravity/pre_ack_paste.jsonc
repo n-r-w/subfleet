@@ -1,0 +1,37 @@
+// Force only the designated private tmux client phase to fail after durable intent.
+{
+  "name": "Antigravity classifies a private paste-buffer failure without replay",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","description":"fixture","prompt":"original"}}},
+    {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+    {"id":"spawn-audit","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}"}},
+    {"id":"check-spawn-audit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.spawn-audit.response}}","expected":{"attempts":1,"peer_started":true}}},
+    {"id":"before","kind":"prepare","handler":"AntigravityArtifacts","request":{"seed_unrelated":true}},
+    {"id":"check-before","kind":"verify","handler":"Verify","request":{"actual":"{{steps.before.response}}","expected":{"target":{"$matches":"^sf-[a-z2-7]+$"},"buffers":["fixture-unrelated"],"logs":["fixture-unrelated.log",{"$matches":"^sf-[a-z2-7]+[.]log$"}],"at_paste":[]}}},
+    {"id":"target","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(runtime_json,'$.target') FROM sessions"}},
+    {"id":"check-target","kind":"verify","handler":"Verify","request":{"actual":"{{steps.target.response}}","expected":{"values":["{{steps.before.response.target}}"]}}},
+    {"id":"fault","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"paste"}},
+    {"id":"candidate","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"never replay"}}},
+    {"id":"check-candidate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.candidate.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}}}},
+    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    // A vanished pane alone does not establish that release has finished removing the startup log.
+    {"id":"release-committed","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT runtime_json IS NULL FROM sessions WHERE id='sf-1'","expected":{"values":["1"]}},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"after","kind":"verify","handler":"AntigravityArtifacts","request":{}},
+    {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"target":"","buffers":["fixture-unrelated"],"logs":["fixture-unrelated.log"],"at_paste":["fixture-unrelated","{{steps.before.response.target}}"]}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["original"],"id":{"$not_empty":true}}}},
+    {"id":"failure","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
+    {"id":"check-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failure.response}}","expected":{"values":[{"$matches":"^1:.*Private paste failure: retained cause!"}]}}},
+    {"id":"events","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','submission_failed') ORDER BY seq"}},
+    {"id":"check-events","kind":"verify","handler":"Verify","request":{"actual":"{{steps.events.response}}","expected":{"values":["1:input_sent","1:turn_accepted","2:input_sent","2:submission_failed"]}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}
+}

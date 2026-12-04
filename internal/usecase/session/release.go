@@ -164,24 +164,16 @@ func (a *actor) commitRelease(ctx context.Context, reason releaseReason, cause e
 		}
 	}
 	if a.view.Outcome.IsNone() && reason == releaseStop {
-		if result.err != nil {
-			return a.finishFailure(ctx, status, a.turnFailure(codeTurn, cause))
-		}
-		update := a.update(state.TurnFinished)
-		update.View.Status, update.View.Outcome = status, mo.Some(state.Stopped)
-		if cause != nil {
-			update.Detail = cause.Error()
-		}
-		if a.queued {
-			return a.finishQueued(ctx, update, cause)
-		}
-		return a.commit(ctx, update)
+		return a.commitStop(ctx, status, cause, result)
 	}
-	if a.view.Status == state.Error || a.view.Status == status {
+	persistStatus := a.view.Status != state.Error && a.view.Status != status
+	update := a.update(state.RuntimeReleased)
+	a.clearReleasedRuntime(&update, result)
+	if persistStatus {
+		update.Event, update.View.Status = state.SessionSuspended, status
+	} else if update.DriverState.Runtime.IsNone() {
 		return nil
 	}
-	update := a.update(state.SessionSuspended)
-	update.View.Status = status
 	update.Detail = string(reason)
 	if cause != nil {
 		update.Detail += ": " + cause.Error()
@@ -189,12 +181,37 @@ func (a *actor) commitRelease(ctx context.Context, reason releaseReason, cause e
 	return a.commit(ctx, update)
 }
 
+// commitStop records the outcome of an unfinished turn after explicit interruption and cleanup.
+func (a *actor) commitStop(ctx context.Context, status state.Status, cause error, result workerResult) error {
+	update := a.update(state.TurnFinished)
+	a.clearReleasedRuntime(&update, result)
+	if result.err != nil {
+		failure := a.turnFailure(codeTurn, cause)
+		return a.commitFailure(ctx, update.failed(status, failure), failure)
+	}
+	update.View.Status, update.View.Outcome = status, mo.Some(state.Stopped)
+	if cause != nil {
+		update.Detail = cause.Error()
+	}
+	if a.queued {
+		return a.finishQueued(ctx, update, cause)
+	}
+	return a.commit(ctx, update)
+}
+
+// clearReleasedRuntime removes a retained resource only after its handle closes successfully.
+func (a *actor) clearReleasedRuntime(update *TurnUpdate, result workerResult) {
+	if a.retained && result.closeErr == nil {
+		update.DriverState.Runtime = mo.Some("")
+	}
+}
+
 // finishShutdown records a canceled candidate independently of an already accepted or settled turn.
 func (a *actor) finishShutdown(ctx context.Context, status state.Status, cause error) error {
 	shutdownCause := errors.Join(errClosing, cause)
 	candidate := a.candidateFailure(codeShutdown, shutdownCause)
 	if a.view.Status != state.Starting && candidate.Uncertain {
-		if err := a.recordSubmissionFailure(ctx, candidate); err != nil {
+		if err := a.recordSubmissionFailure(ctx, candidate, ""); err != nil {
 			return err
 		}
 	}

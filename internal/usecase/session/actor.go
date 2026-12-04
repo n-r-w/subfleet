@@ -54,6 +54,27 @@ func (r QueuedInputError) Error() string { return r.Cause.Error() }
 // Unwrap exposes the original queue diagnostic.
 func (r QueuedInputError) Unwrap() error { return r.Cause }
 
+// InputNotSentError proves no prompt reached the backend without retaining the affected handle.
+type InputNotSentError struct{ Cause error }
+
+// Error returns the original pre-input failure text.
+func (e InputNotSentError) Error() string { return e.Cause.Error() }
+
+// Unwrap preserves the cause of the pre-input failure.
+func (e InputNotSentError) Unwrap() error { return e.Cause }
+
+// SubmissionExitError carries a confirmed submission-time exit and operator-only pane evidence.
+type SubmissionExitError struct {
+	Cause      error
+	PaneScreen string
+}
+
+// Error returns the original diagnostic without the pane snapshot.
+func (e SubmissionExitError) Error() string { return e.Cause.Error() }
+
+// Unwrap preserves the original exit diagnostic.
+func (e SubmissionExitError) Unwrap() error { return e.Cause }
+
 // failJob distinguishes a refusal from ambiguous prompt delivery and pre-input launch failure.
 func (a *actor) failJob(ctx context.Context, err error) {
 	// A submission deadline can race with the driver's receipt of our committed acknowledgment.
@@ -61,16 +82,22 @@ func (a *actor) failJob(ctx context.Context, err error) {
 		return
 	}
 	failure := a.submissionFailure(err)
+	exit, _ := errors.AsType[SubmissionExitError](err)
 	if a.view.Status != state.Starting {
-		if a.recordSubmissionFailure(ctx, failure) != nil {
+		if a.recordSubmissionFailure(ctx, failure, exit.PaneScreen) != nil {
 			return
 		}
 		if failure.Code == codeRefused && a.view.Status != state.Suspended {
 			return
 		}
 		failure = a.turnFailure(codeTurn, err)
+		exit.PaneScreen = ""
 	}
-	_ = a.finishFailure(ctx, state.Error, failure)
+	if a.view.Outcome.IsNone() {
+		update := a.failedTurn(state.Error, failure)
+		update.PaneScreen = exit.PaneScreen
+		_ = a.commitFailure(ctx, update, failure)
+	}
 	a.detach()
 }
 
@@ -79,6 +106,7 @@ func (a *actor) submissionFailure(err error) state.FailureError {
 	var refusal RefusalError
 	var handled HandledInputError
 	var queued QueuedInputError
+	var notSent InputNotSentError
 	code := codeLaunch
 	switch {
 	case errors.As(err, &handled):
@@ -87,7 +115,7 @@ func (a *actor) submissionFailure(err error) state.FailureError {
 		code = codeQueued
 	case errors.As(err, &refusal):
 		code = codeRefused
-	case a.attempted:
+	case a.attempted && !errors.As(err, &notSent):
 		code = codeSubmission
 	}
 	return state.FailureError{
@@ -113,10 +141,11 @@ func (a *actor) candidateFailure(code string, cause error) state.FailureError {
 }
 
 // recordSubmissionFailure journals a rejected candidate without replacing the committed turn.
-func (a *actor) recordSubmissionFailure(ctx context.Context, failure state.FailureError) error {
+func (a *actor) recordSubmissionFailure(ctx context.Context, failure state.FailureError, paneScreen string) error {
 	update := a.update(state.SubmissionFailed)
 	update.EventPromptNumber = update.nextPromptNumber()
 	update.SubmissionFailure = mo.Some(failure)
+	update.PaneScreen = paneScreen
 	if err := a.commit(ctx, update); err != nil {
 		return err
 	}
@@ -137,10 +166,15 @@ func (a *actor) finishFailure(ctx context.Context, status state.Status, failure 
 	if a.view.Outcome.IsSome() {
 		return nil
 	}
+	return a.commitFailure(ctx, a.failedTurn(status, failure), failure)
+}
+
+// commitFailure journals the already constructed failure and preserves its operator evidence.
+func (a *actor) commitFailure(ctx context.Context, update TurnUpdate, failure state.FailureError) error {
 	if a.queued {
-		return a.finishQueued(ctx, a.failedTurn(status, failure), failure)
+		return a.finishQueued(ctx, update, failure)
 	}
-	if err := a.commit(ctx, a.failedTurn(status, failure)); err != nil {
+	if err := a.commit(ctx, update); err != nil {
 		return err
 	}
 	a.reportFailure(ctx, failure)
@@ -188,6 +222,8 @@ func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind stat
 		Detail:            "",
 		SubmissionFailure: mo.None[state.FailureError](),
 		Binding:           PreparedLaunch{},
+		DriverState:       DriverState{},
+		PaneScreen:        "",
 		PromptNumber:      number,
 		EventPromptNumber: number,
 		At:                time.Now(),
@@ -238,6 +274,10 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 		)
 		return err
 	}
+	a.rememberDriverState(update)
+	for i := range following {
+		a.rememberDriverState(following[i])
+	}
 	if len(following) != 0 {
 		update = following[len(following)-1]
 	}
@@ -246,4 +286,14 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 	a.startedAt = update.StartedAt
 	a.manager.notify()
 	return nil
+}
+
+// rememberDriverState tracks persisted resource and observation state for explicit continuation.
+func (a *actor) rememberDriverState(update TurnUpdate) {
+	if update.DriverState.Observation != "" {
+		a.saved.Request.Observation = update.DriverState.Observation
+	}
+	if runtime, changed := update.DriverState.Runtime.Get(); changed {
+		a.retained = runtime != ""
+	}
 }

@@ -32,6 +32,7 @@ type actor struct {
 	accepted     bool
 	stopCanceled bool
 	queued       bool
+	retained     bool
 	startedAt    time.Time
 	startReply   chan commandResult
 }
@@ -58,6 +59,7 @@ func newActor(manager *Service, view state.View) *actor {
 		accepted:     false,
 		stopCanceled: false,
 		queued:       false,
+		retained:     false,
 		startedAt:    time.Time{},
 		startReply:   nil,
 	}
@@ -215,12 +217,14 @@ func (a *actor) finishSubmit(ctx context.Context, result workerResult) {
 		return
 	}
 	if result.err != nil {
-		if a.stopCanceled && (errors.Is(result.err, context.Canceled) || errors.Is(result.err, ErrStaleHandle)) {
+		_, exited := errors.AsType[SubmissionExitError](result.err)
+		if !exited && a.stopCanceled &&
+			(errors.Is(result.err, context.Canceled) || errors.Is(result.err, ErrStaleHandle)) {
 			failure := a.submissionFailure(result.err)
 			if a.view.Status == state.Starting {
 				a.replyStart(failure)
 			} else {
-				_ = a.recordSubmissionFailure(ctx, failure)
+				_ = a.recordSubmissionFailure(ctx, failure, "")
 			}
 			return
 		}

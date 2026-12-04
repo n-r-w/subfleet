@@ -1,0 +1,22 @@
+// A failed durable intent cannot reach the peer's terminal.
+{
+  "name": "Antigravity rolls back intent and never writes terminal input",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"fault","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER refuse_terminal_intent BEFORE INSERT ON session_events WHEN NEW.kind='input_sent' BEGIN SELECT RAISE(ABORT,'fixture intent rejected'); END"}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"never input"}}},
+    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}},
+    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE session_id='sf-1' AND kind IN ('input_sent','turn_accepted','output','turn_finished','submission_failed') ORDER BY seq"}},
+    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":[]}}},
+    {"id":"runtime","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(runtime_json,'$.input_pending') FROM sessions"}},
+    {"id":"check-runtime","kind":"verify","handler":"Verify","request":{"actual":"{{steps.runtime.response}}","expected":{"values":["0"]}}},
+    {"id":"peer","kind":"verify","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":0}},
+    {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":[],"id":{"$not_empty":true}}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"first","response":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}
+}

@@ -1,0 +1,108 @@
+package tmux
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+)
+
+// prepareFollowUp settles or interrupts the previous turn before accepting a new prompt.
+func (h *handle) prepareFollowUp(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, followUpTimeout)
+	defer cancel()
+	if err := h.interruptActive(ctx, h.publishObservation); err != nil {
+		return err
+	}
+	return h.waitIdle(ctx)
+}
+
+// Interrupt drains attributable observations while the actor fences new input.
+func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.draining = true
+	if h.uncertain {
+		return nil, errors.New("cannot interrupt a pane with unconfirmed terminal input")
+	}
+	var events []session.DriverEvent
+	collect := func(ctx context.Context, sample []session.DriverEvent) error {
+		events = append(events, sample...)
+		return ctx.Err()
+	}
+	if err := h.interruptActive(ctx, collect); err != nil {
+		if ctx.Err() == nil {
+			_, paneErr := h.terminal.livePane(ctx)
+			event := h.lossEvent(ctx, err, paneErr)
+			events = append(events, event)
+			return events, event.Cause
+		}
+		return events, err
+	}
+	return events, nil
+}
+
+// interruptActive drains a natural result first, then waits for idle evidence after sending Escape.
+func (h *handle) interruptActive(ctx context.Context, sink observationSink) error {
+	if !h.interruptSent {
+		if _, err := h.sample(ctx, false, sink); err != nil || h.active == nil {
+			return err
+		}
+		_, paneErr := h.terminal.livePane(ctx)
+		if paneErr != nil {
+			return paneErr
+		}
+		const escape = "Escape"
+		// Once attempted, a canceled command cannot prove that Escape did not reach the pane.
+		h.interruptSent = true
+		if keyErr := h.terminal.key(ctx, escape); keyErr != nil {
+			return keyErr
+		}
+	}
+	if h.active == nil {
+		return nil
+	}
+	for {
+		idle, sampleErr := h.sample(ctx, true, sink)
+		if sampleErr != nil {
+			return sampleErr
+		}
+		if h.active == nil {
+			return nil
+		}
+		if _, err := h.terminal.livePane(ctx); err != nil {
+			return err
+		}
+		if idle {
+			if _, err := h.waitReady(ctx); err != nil {
+				return err
+			}
+			event := session.NewSettlementEvent(h.epoch, session.Settlement{Response: "", Failure: nil, Stopped: true})
+			if err := sink(ctx, []session.DriverEvent{event}); err != nil {
+				return err
+			}
+			h.active, h.interruptSent = nil, false
+			return nil
+		}
+		if err := pause(ctx, pollInterval); err != nil {
+			return fmt.Errorf("terminal interruption did not reach native idle: %w", err)
+		}
+	}
+}
+
+// waitIdle confirms the identified conversation is not busy before adding a follow-up.
+func (h *handle) waitIdle(ctx context.Context) error {
+	for {
+		if _, err := h.terminal.livePane(ctx); err != nil {
+			return err
+		}
+		idle, err := h.profile.Idle(ctx, h.settings.DataDir, h.id)
+		if err != nil || idle {
+			return err
+		}
+		if waitErr := pause(ctx, pollInterval); waitErr != nil {
+			return fmt.Errorf("conversation %q did not become idle before terminal input: %w", h.id, waitErr)
+		}
+	}
+}

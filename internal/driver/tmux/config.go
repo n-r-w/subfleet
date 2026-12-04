@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/n-r-w/subfleet-go/internal/config"
 	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
@@ -21,6 +22,9 @@ var (
 
 // NewConfigDecoder constructs the stateless tmux configuration decoder.
 func NewConfigDecoder() *ConfigDecoder { return &ConfigDecoder{} }
+
+// defaultSocket names the daemon's dedicated tmux server.
+const defaultSocket = "subfleet"
 
 // serverSettings stores the daemon-wide named tmux socket.
 type serverSettings struct {
@@ -45,18 +49,32 @@ type agentSettings struct {
 
 // DecodeServer validates the tmux socket name without accessing any socket.
 func (*ConfigDecoder) DecodeServer(fields config.Fields) ([]byte, error) {
-	const (
-		defaultSocket = "subfleet"
-		socketKey     = "tmux_socket"
-	)
+	const socketKey = "tmux_socket"
 	options := serverSettings{Socket: defaultSocket}
 	if err := fields.Read(socketKey, &options.Socket); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(options.Socket) == "" || strings.ContainsRune(options.Socket, '/') {
-		return nil, errors.New("tmux_socket must be a nonempty socket name without a path separator")
+	if err := options.validate(); err != nil {
+		return nil, err
 	}
 	return json.Marshal(options)
+}
+
+// decodeServer reads the validated daemon settings without substituting a socket on failure.
+func decodeServer(data []byte) (serverSettings, error) {
+	var options serverSettings
+	if err := json.Unmarshal(data, &options); err != nil {
+		return serverSettings{}, err
+	}
+	return options, options.validate()
+}
+
+// validate rejects invalid socket names before any terminal operation.
+func (s serverSettings) validate() error {
+	if strings.TrimSpace(s.Socket) == "" || strings.ContainsAny(s.Socket, "/\x00") {
+		return errors.New("tmux_socket must be a nonempty socket name without a path separator")
+	}
+	return nil
 }
 
 // DecodeBackend validates one Antigravity installation and its terminal settings.
@@ -94,25 +112,36 @@ func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend
 	); err != nil {
 		return policy.Backend{}, err
 	}
-	if options.Columns <= 0 || options.Rows <= 0 {
-		return policy.Backend{}, errors.New("tmux_cols and tmux_rows must be positive")
-	}
-	if options.AcknowledgmentTimeout <= 0 || !finite(options.AcknowledgmentTimeout) {
-		return policy.Backend{}, errors.New("acknowledgment_timeout_seconds must be finite and positive")
-	}
-	if options.PromptJitter < 0 || !finite(options.PromptJitter) {
-		return policy.Backend{}, errors.New("prompt_jitter_seconds must be finite and nonnegative")
-	}
-	if options.DataDir == "" || options.AgentsDir == "" {
-		return policy.Backend{}, errors.New("data_dir and agents_dir must not be empty")
+	if err := options.validate(); err != nil {
+		return policy.Backend{}, err
 	}
 	data, err := json.Marshal(options)
 	backend.Settings = data
 	return backend, err
 }
 
-// finite reports whether a configuration duration is neither infinite nor NaN.
-func finite(value float64) bool { return !math.IsNaN(value) && !math.IsInf(value, 0) }
+// validate checks authored and saved terminal settings before they can reach a process.
+func (options backendSettings) validate() error {
+	if options.Columns <= 0 || options.Rows <= 0 {
+		return errors.New("tmux_cols and tmux_rows must be positive")
+	}
+	if seconds(options.AcknowledgmentTimeout) <= 0 || !validDuration(options.AcknowledgmentTimeout) {
+		return errors.New("acknowledgment_timeout_seconds must be finite and positive")
+	}
+	if options.PromptJitter < 0 || !validDuration(options.PromptJitter) {
+		return errors.New("prompt_jitter_seconds must be finite and nonnegative")
+	}
+	if options.DataDir == "" || options.AgentsDir == "" {
+		return errors.New("data_dir and agents_dir must not be empty")
+	}
+	return nil
+}
+
+// validDuration reports whether the configured seconds fit the daemon's monotonic clock.
+func validDuration(value float64) bool {
+	const maxDuration = float64(math.MaxInt64) / float64(time.Second)
+	return value >= 0 && value < maxDuration
+}
 
 // DecodeAgent validates Antigravity's role options and mutually exclusive input sources.
 func (*ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent) ([]byte, error) {

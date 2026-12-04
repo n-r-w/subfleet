@@ -4,11 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"os"
 	"path/filepath"
-	"strings"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
 	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 	"github.com/n-r-w/subfleet-go/internal/driver/common"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
@@ -29,7 +26,7 @@ type launchSnapshot struct {
 func (*Service) PrepareLaunch(
 	ctx context.Context,
 	settings session.LaunchSettings,
-	cwd string,
+	directory session.ProjectDirectory,
 ) (session.PreparedLaunch, error) {
 	snapshot, err := captureLaunch(settings)
 	if err != nil {
@@ -39,8 +36,10 @@ func (*Service) PrepareLaunch(
 	if err != nil {
 		return session.PreparedLaunch{}, fmt.Errorf("encode Codex launch: %w", err)
 	}
-	saved := session.PreparedLaunch{Driver: driver.CodexAppServer, HandlerID: "", InstalledVersion: "", Snapshot: data}
-	return snapshot.bind(ctx, saved, cwd)
+	saved := session.PreparedLaunch{
+		Driver: driver.CodexAppServer, HandlerID: "", InstalledVersion: "", Snapshot: data, ManagedAgent: "",
+	}
+	return snapshot.bind(ctx, saved, directory.Authored)
 }
 
 // captureLaunch resolves the selected role and installation without speaking to the native thread.
@@ -62,32 +61,14 @@ func captureLaunch(settings session.LaunchSettings) (launchSnapshot, error) {
 	if decodeErr := json.Unmarshal(role.Settings, &options); decodeErr != nil {
 		return launchSnapshot{}, fmt.Errorf("read Codex role settings: %w", decodeErr)
 	}
-	instructions, err := developerInstructions(role)
+	instructions, err := common.ReadInstructions(role.Instructions, role.InstructionsFile)
 	if err != nil {
-		return launchSnapshot{}, err
+		return launchSnapshot{}, fmt.Errorf("read Codex instructions: %w", err)
 	}
 	return launchSnapshot{
 		Executable: executable, ExtraArgs: settings.Backend.ExtraArgs, Env: env, Mode: options.Mode,
 		Model: role.Model, Effort: role.Thinking, Instructions: instructions,
 	}, nil
-}
-
-// developerInstructions combines the configured inline text and file contents in that order.
-func developerInstructions(role config.Agent) (string, error) {
-	var parts []string
-	if role.Instructions != "" {
-		parts = append(parts, role.Instructions)
-	}
-	if role.InstructionsFile != "" {
-		data, err := os.ReadFile(role.InstructionsFile)
-		if err != nil {
-			return "", fmt.Errorf("read Codex instructions: %w", err)
-		}
-		if len(data) > 0 {
-			parts = append(parts, string(data))
-		}
-	}
-	return strings.Join(parts, "\n\n"), nil
 }
 
 // PrepareResume reprobes the saved executable without selecting current role options.

@@ -71,6 +71,9 @@ const (
 	SessionSuspended EventKind = "session_suspended"     // SessionSuspended records release of the conversation handle.
 	SubmissionFailed EventKind = "submission_failed"     // SubmissionFailed records a rejected or uncertain follow-up.
 	LaunchBound      EventKind = "launch_bound"          // LaunchBound records the selected handler for continuation.
+	RuntimeBound     EventKind = "runtime_bound"         // RuntimeBound records the retained resource before spawn.
+	RuntimeReleased  EventKind = "runtime_released"      // RuntimeReleased records removal of a retained resource.
+	CheckpointSaved  EventKind = "checkpoint_saved"      // CheckpointSaved advances observation without new output.
 )
 
 // OutputKind describes the content of a progress record.
