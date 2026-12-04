@@ -117,6 +117,8 @@ Formatting, fix dry-run (no proposals), lint, vet, race tests and build passed. 
 
 ### Crash recovery gate
 
+Pending follow-up after the Operator inspection unit: add an isolated restart regression for a saved handler that does not match the saved CLI version. Keep the pane and native evidence valid. Verify the original answer, binding diagnostic, refusal to continue and absence of new launch or input. This checks an existing recovery rule, not a new compatibility policy. Commit the follow-up separately from the Operator changes.
+
 Formatting, fix dry-run (no proposals), lint, vet, unit and integration race tests and the build passed. The first combined check took 17.93 seconds at 80.9% coverage; the warm run took 16.19 seconds at 81.0% (80% required), compared with 16.65 seconds for UNT.06a. These in-process checks do not exercise daemon death.
 
 Of 115 public scenarios, the uncached in-process suite passed 97 and skipped the 18 requiring an external daemon. The separate complete run against an isolated race-built Linux daemon passed 114, including all 20 recovery cases, and skipped only the in-process Pi SQLite-hook case. The four guarded peer entry points are not public cases. The restart tests used real process signals, private tmux and SQLite with controlled peers. The reservation-only case used a seeded equivalent after SIGKILL, not a crash at the exact creation instruction. Native backend and macOS execution were not verified.
