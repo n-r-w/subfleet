@@ -6,7 +6,7 @@ Configure your subagents once, then ask your coding agent to delegate tasks to t
 
 ## Install
 
-On Linux or macOS, install at least one backend CLI: `pi`, `agy` with `tmux`, or `codex`. Configure model access for the CLI you choose. The `watch` command requires Git on `PATH`, even outside a Git repository. The service checks below use `curl`.
+On Linux or macOS, install at least one backend CLI: `pi`, `agy` with `tmux`, or `codex`. Configure model access for the CLI you choose. The `watch` command requires Git 2.36 or later on `PATH` for worktree discovery, even when run outside a Git repository. The service checks below use `curl`.
 
 To build Subfleet from source, install [Go](https://go.dev/dl/) 1.27.4 or newer and run this command from the repository root:
 
@@ -25,6 +25,8 @@ mkdir -p "$HOME/.config/subfleet" &&
   (set -C; umask 077; cat examples/config.yaml > "$HOME/.config/subfleet/config.yaml")
 ```
 
+If you already have TypeScript config or state, use a fresh Go config and state directory; do not point Go at TypeScript data. If the copy reports an existing config, stop before running the default `serve` command.
+
 For every setting, its default, and which backends support it, see the [full annotated configuration](examples/config.full.yaml).
 
 The configuration has four top-level sections:
@@ -40,11 +42,11 @@ Subagent names belong to Subfleet, not the underlying CLI. You do not need to in
 
 | Role in the example | Backend and prerequisites | Role configuration |
 | --- | --- | --- |
-| `analyst` | Pi (`type: pi`): `pi` with model access. Subfleet recognizes Pi 1.7.0. | Subfleet passes the role's review instructions to Pi. The `use_agent` option can select an existing `pi-agent-suite` subagent. |
-| `coder` | Antigravity (`type: antigravity`): authenticated `agy`, `tmux` 3.x on the backend's `PATH`, and `/usr/sbin/lsof` on macOS. Subfleet recognizes Antigravity CLI 1.5.20 through 1.5.22. | The example runs the default Antigravity agent. Custom instructions or tool filters can generate a managed definition; `use_agent` selects an existing definition instead. |
-| `reviewer` | Codex (`type: codex`): `codex` 0.136.0 or newer; sign in using `codex login` or configure credentials for the CLI. Set `codex_home` on the backend to use a separate Codex directory. | The example sets `mode: read-only`. Codex does not accept Subfleet's `tools` or `exclude_tools` fields. |
+| `analyst` | Pi (`type: pi`): `pi` with model access. Pi 1.7.0 runs without a version warning. | Subfleet passes the role's review instructions to Pi. The `use_agent` option can select an existing `pi-agent-suite` subagent. |
+| `coder` | Antigravity (`type: antigravity`): authenticated `agy`, `tmux` 3.x on the backend's `PATH`, and `/usr/sbin/lsof` on macOS. Antigravity CLI 1.5.20 through 1.5.22 run without a version warning. | The example runs the default Antigravity agent. Custom instructions or tool filters can generate a managed definition; `use_agent` selects an existing definition instead. |
+| `reviewer` | Codex (`type: codex`): `codex` 0.136.0 or newer; sign in using `codex login` or configure credentials for the CLI. Codex 0.172.0 runs without a version warning. Set `codex_home` on the backend to use a separate Codex directory. | The example sets `mode: read-only`. Codex does not accept Subfleet's `tools` or `exclude_tools` fields. |
 
-If Subfleet doesn't recognize the installed CLI version, it shows a warning. A successful availability check does not verify your model credentials. The sample can be used as-is with one installed backend: MCP discovery shows only available roles permitted for that caller. To keep only Pi, for example, keep `backends.pi` and `agents.analyst`, remove the other backend and role entries, and set `callers.default.allowed_agents: [analyst]`. Make the equivalent edits for Codex or Antigravity. Remove references to roles you delete from every caller list.
+An unparseable CLI version or one below the Codex minimum makes the role unavailable. Other parseable releases not listed as warning-free are used on a best-effort basis with a warning. Availability does not verify sign-in or model access. The sample can be used as-is with one installed backend: MCP discovery shows only available roles permitted for that caller. To keep only Pi, for example, keep `backends.pi` and `agents.analyst`, remove the other backend and role entries, and set `callers.default.allowed_agents: [analyst]`. Make the equivalent edits for Codex or Antigravity. Remove references to roles you delete from every caller list.
 
 Claude Code can be the MCP host, but Subfleet does not provide a Claude Code subagent backend.
 
@@ -56,7 +58,7 @@ Start the daemon in the foreground:
 ./bin/subfleet serve
 ```
 
-To choose a different YAML file, pass `serve --config /absolute/path/to/config.yaml` or set `SUBFLEET_CONFIG`. The flag overrides the variable. In another terminal, check the loopback listener and the catalog:
+To choose a different YAML file, pass `serve --config /absolute/path/to/config.yaml` or set `SUBFLEET_CONFIG`. The flag overrides the variable. In another terminal, set `daemon_url` to the address of your daemon (port 7337 by default) and check the catalog:
 
 ```sh
 daemon_url=http://127.0.0.1:7337
@@ -64,15 +66,15 @@ curl -sS "$daemon_url/health"
 curl -sS "$daemon_url/api/v1/agents?caller=default"
 ```
 
-Look for `"ok":true` in health and `"available":true` for the backend or role you plan to use. The Operator catalog includes unavailable roles and their reasons. The MCP catalog omits them. Keep the listener on loopback and connect only local clients you trust.
+Look for `"ok":true` in health and `"available":true` for the role you plan to use. The Operator catalog includes unavailable roles and their reasons. The MCP catalog omits them. Keep the listener on loopback and connect only local clients you trust.
 
-After editing the same YAML file, apply the new configuration without restarting the daemon:
+After editing the YAML file, use the same terminal and address to reload it:
 
 ```sh
 curl -sS -X POST "$daemon_url/api/v1/reload"
 ```
 
-`{"applied":true}` means the new settings are active. If the configuration is invalid, Subfleet explains the error and keeps the previous settings. Existing conversations keep their saved launch settings. Changing the listener address or state directory requires a restart. Use Ctrl+C in the daemon terminal to stop it. To start Subfleet at login, follow the [systemd or launchd setup](docs/operation.md#run-as-a-per-user-service).
+`{"applied":true}` means the new settings are active. If the configuration is invalid, Subfleet explains the error and keeps the previous settings. Existing conversations keep their saved launch settings. Changing the listener port, state directory, or log rotation settings requires a restart. Use Ctrl+C in the daemon terminal to stop it. To start Subfleet at login, follow the [systemd or launchd setup](docs/operation.md#run-as-a-per-user-service).
 
 ## Connect to an MCP client
 
@@ -170,7 +172,7 @@ Open this repository in your coding agent and ask:
 
 > Ask `analyst` to review `internal/controller/watch/project.go` for cases where a symlink or a nested checkout could select the wrong project. Use this checkout as the working directory. Report findings with file and line references; do not edit files.
 
-If only Codex is installed, ask `reviewer` instead; if only Antigravity is installed, ask `coder` and keep the no-edit instruction. Open `subfleet watch` in the same project to follow the task live or read the result later.
+If only Codex is installed, ask `reviewer` instead; if only Antigravity is installed, ask `coder` and keep the no-edit instruction. That instruction is a request, not a permission restriction. The starter's Codex `reviewer` uses a read-only sandbox; Pi and Antigravity run without interactive approvals, so delegate only in trusted workspaces. Open `subfleet watch` in the same project to follow the task live or read the result later.
 
 ## Monitor sessions
 
@@ -180,7 +182,7 @@ With the daemon running, open a terminal in the project directory (or any subdir
 ./bin/subfleet watch
 ```
 
-This path assumes you are at the root of this source checkout. Elsewhere, use the absolute path to the binary or run `subfleet watch` if it is on `PATH`. If the daemon uses a different port, pass its address, for example `--url http://127.0.0.1:7440`. To limit the list to sessions a particular caller can see, pass its label, for example `--caller default`.
+This path assumes you are at the root of this source checkout. Elsewhere, use the absolute path to the binary or run `subfleet watch` if it is on `PATH`. If the daemon uses a different port, pass its address with `--url`. To limit the list to sessions a particular caller can see, pass its label, for example `--caller default`.
 
 Select a session to read its history and follow new events. The list includes sessions from this project's Git worktrees. Outside a Git repository, it shows sessions for the directory where you opened the monitor.
 

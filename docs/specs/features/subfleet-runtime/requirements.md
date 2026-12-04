@@ -4,6 +4,8 @@
 
 See the [glossary](../../../terms.md) and [problem statement](problem.md). The [target picture](target-picture.md) sets the scope, exclusions and verification boundary. The goal is to delegate work and inspect its progress using the Go edition, without involving the existing daemon.
 
+A checked box records agreement on a requirement, not implementation status or a test pass. See the [delivery units](plan.md#plan-units) for implementation and the [final runtime evidence](plan.md#final-runtime-evidence) for verification.
+
 ## Functional requirements
 
 - [x] FRQ.01: A host agent can connect through local MCP HTTP or stdio, initialize its own orchestrator, discover available subagents allowed by its caller policy, and start work in the selected working directory using Pi RPC stdio, Codex app-server stdio, or Antigravity through tmux. Both transports require a valid orchestrator token for every tool except `init` and enforce the same caller policy and nesting limit.
@@ -73,4 +75,4 @@ Sufficiency: Both affected scenarios have a usable local entry point and an obse
 
 ## Open questions
 
-None about required behavior. Native CLI and platform verification are acceptance results, not assumed passes.
+None about required behavior.

@@ -2,13 +2,15 @@
 
 ## Run the same terminal scenario on both clients
 
-This opt-in check uses Python 3.12+, tmux, Git, and the donor's preinstalled Node tooling and compiled artifacts. It opens real PTYs behind private tmux sockets with `/dev/null` configuration. It does not attach to an operator's terminal, reuse a tmux server, start the donor daemon, or access its listener. The fixture binds an ephemeral port on `127.0.0.1` for each run.
+Run this opt-in comparison on Linux with Python 3.12+, tmux 3.x, and Git 2.36+ on `PATH`. The Go side needs a Subfleet binary (build with Go 1.27.4+ below). Only the donor side needs Node 26.13.1+ on `PATH` and a donor checkout with object `544c5d4eef99a3cdfa4c1c1787f855adf4a2b070`, matching `dist` artifacts, and the pinned `typescript`, `zod`, and `@earendil-works/pi-tui` packages already installed.
 
-From the Go checkout:
+The check opens real PTYs behind private tmux sockets with `/dev/null` configuration. It does not attach to an operator's terminal, reuse a tmux server, start the donor daemon, or access its listener. The fixture binds an ephemeral port on `127.0.0.1` for each run.
+
+From the Go checkout, with the donor at `../subfleet` (or pass its path to `--donor`):
 
 ```sh
-scratch=$(mktemp -d)
-go build -mod=readonly -o "$scratch/subfleet" ./cmd/subfleet
+scratch=$(mktemp -d) &&
+go build -mod=readonly -o "$scratch/subfleet" ./cmd/subfleet &&
 python3 tests/watch/pty_compare.py --donor ../subfleet --go "$scratch/subfleet" \
   --output "$scratch/frames"
 ```
@@ -23,13 +25,16 @@ This path exercises the pinned client's actual rendering and input code. It does
 
 ## Run against a real Go daemon
 
+Run this independently from the Go checkout on Linux with Git 2.36+ on `PATH` and PTY support. The race build needs Go 1.27.4+ with cgo enabled and a C compiler. No donor checkout, Node, Python, or tmux is needed for this case.
+
 ```sh
-go build -mod=readonly -race -o "$scratch/subfleet" ./cmd/subfleet
-go test -race -tags=integration ./tests \
+scratch=$(mktemp -d) &&
+go build -mod=readonly -race -o "$scratch/subfleet" ./cmd/subfleet &&
+go test -mod=readonly -race -count=1 -tags=integration ./tests \
   -run 'TestRuntimeCases/Watch_follows_a_private' \
   -args -subfleet-binary "$scratch/subfleet"
 ```
 
 The [itestkit case](../cases/watch/isolated_runtime.jsonc) starts the built daemon with a private configuration and state, uses the same binary as an MCP stdio bridge, and starts watch in a private PTY. It delegates to a controlled Pi protocol peer, not the native Pi CLI or a model. It checks recorded and live assistant answers distinct from their prompts, replay from a physical project opened through an alias, exclusion of a second project, denial after the caller is removed through real reload, and daemon health after quitting watch. Its accumulated PTY output proves denial, not current-frame clearance; the controlled comparison above checks clearance separately. Without `-subfleet-binary`, only the daemon runs inside the test process, on a private loopback listener. The `mcp` and `watch` commands run as separate processes in both modes.
 
-Remove the scratch directory after inspecting the captures. The source and test results do not establish native backend, graphical terminal, or macOS runtime coverage.
+Remove the scratch directory when done. The source and test results do not establish native backend, graphical terminal, or macOS runtime coverage.

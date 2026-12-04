@@ -149,7 +149,18 @@ The Go and pinned donor monitors passed the paired Linux PTY comparison at 138, 
 
 The single initial migration preserves the seven ordered SQL statements and the fresh application schema. Goose records the sentinel and application version 1 once. On reopen, credentials and version history stayed intact; a forced history-write error rolled back all application DDL and a retry succeeded. A newer database was refused without changing its logical schema or data. No conversion of previous development databases was implemented.
 
-All project checks passed. The two Linux runs each included the same 135 public scenarios: 115 passed using the in-process daemon and 133 passed with the separate race-built daemon. Expected skips were unchanged. All seven repository integration tests and the paired terminal comparison passed. The first combined check took 21.84 seconds; the warm run took 19.39 seconds (root integration package: 16.697 seconds), versus 19.33 and 16.708 seconds before consolidation. Coverage remained 82.2%.
+### Final runtime evidence
+
+All project checks passed. The two Linux runs each included the same 135 public scenarios:
+
+| Daemon mode | Passed | Skipped | Skip reasons |
+| --- | ---: | ---: | --- |
+| In-process | 115 | 20 | 19 abrupt-restart cases require a separate daemon; the test filesystem does not resolve alternate case spellings. |
+| Supplied Linux race binary | 133 | 2 | The same alternate-case filesystem case; the Pi input-intent rollback case needs the in-process SQLite hook. |
+
+All seven repository integration tests and the paired terminal comparison passed. The first combined check took 21.84 seconds; the warm run took 19.39 seconds (root integration package: 16.697 seconds), versus 19.33 and 16.708 seconds before consolidation. Coverage remained 82.2%.
+
+The completed units describe the implementation. The gate exercised real Go processes on Linux, SQLite, controlled CLI protocol peers, and private tmux and PTYs. The donor comparison ran only the pinned watch client against controlled HTTP. No native Pi, Codex or Antigravity CLI turn, provider or model execution, donor daemon, linked Git worktree, physical-loss recovery, graphical clipboard, or user service-manager run was verified. macOS arm64 evidence is a cross-build only, not a runtime test.
 
 ## Dependencies and scope limits
 
@@ -157,4 +168,4 @@ Use the project stack and the local toolchain. Generated contracts, mocks and th
 
 ## Open questions
 
-None that block the plan. Actual CLI and platform outcomes remain acceptance evidence to collect under the isolation boundary.
+None that block the plan. The verification limits are recorded in [Final runtime evidence](#final-runtime-evidence).

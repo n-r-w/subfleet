@@ -4,7 +4,7 @@ For installation and first use, see the [quickstart](../README.md). To manage an
 
 ## Configuration
 
-Copy the [starter configuration](../examples/config.yaml) for a working catalog. Use the [full configuration reference](../examples/config.full.yaml) to look up a setting, its default, and which backends support it.
+Follow the [quickstart configuration steps](../README.md#configure-the-service) to copy the starter without overwriting an existing config. Use the [full configuration reference](../examples/config.full.yaml) to look up a setting, its default, and which backends support it.
 
 `subfleet serve` selects `--config <path>` first, then `SUBFLEET_CONFIG`, then `~/.config/subfleet/config.yaml`. A relative config filename is relative to the directory from which you start `serve`. Supported path fields inside the YAML, such as `state_dir`, `instructions_file`, or `bin` when it contains `/`, resolve relative to the YAML file's directory. A leading `~/` uses your home directory. YAML does not expand shell variables. A bare `bin` such as `pi` is looked up on the backend's effective `PATH`.
 
@@ -19,7 +19,7 @@ review:
   allowed_agents: [analyst]
 ```
 
-Keep the configured default caller when adding labels. If you remove a role, remove it from every caller list that names it.
+Keep the configured default caller when adding labels. Operator reads under `review` show sessions started under `review`, not the quickstart's `default` sessions, unless you set `can_view_all_sessions: true`. If you remove a role, remove it from every caller list that names it.
 
 ### Backends and roles
 
@@ -43,16 +43,16 @@ For direct HTTP, send `X-Subfleet-Caller` when the host initializes `/mcp`; `?ca
 
 ## Caller policy and diagnostics
 
-Set `daemon_url` to the origin of the running daemon for the examples below:
+The examples use the starter's `default` policy. In the terminal where you will run the commands, set `daemon_url` to your daemon's address. Replace port 7337 below if you configured another port:
 
 ```sh
 daemon_url=http://127.0.0.1:7337
 curl -sS "$daemon_url/health"
-curl -sS "$daemon_url/api/v1/agents?caller=review"
+curl -sS "$daemon_url/api/v1/agents?caller=default"
 ```
 
-- **Cannot connect:** Check the listener address and the daemon's stderr or service logs. If the port is taken, stop the process using it or select another port in your configuration and update your clients. Reconnect MCP clients after a daemon restart.
-- **Missing role:** MCP `list_subagents` returns only available roles permitted for that connection. `GET /api/v1/agents?caller=review` lists the configured roles permitted for `review`, including unavailable ones and their `reason`. Omit `caller` to compare against the full catalog. Check the service's `PATH` and version information. `/health` reports whether the daemon responded; inspect each backend's `available`, `reason`, or `warning` separately. Availability probes can run the configured binary with `--version`; they do not prove sign-in, model access, or successful turns.
+- **Cannot connect:** Check the listener address and the daemon's stderr or service logs. Reconnect MCP clients after a daemon restart.
+- **Missing role:** MCP `list_subagents` shows only available roles permitted for the connection. The Operator catalog includes unavailable roles; omit `caller` to see the full catalog. Check `available`, `reason`, and `warning` for the role, and check the service's `PATH` if the binary is missing. Unparseable versions and Codex versions below 0.136.0 make a role unavailable. Other parseable releases outside the [warning-free versions](../README.md#configure-subagent-backends-and-agents) run best effort with a warning. A successful probe does not verify CLI sign-in, model access, or successful turns.
 - **Policy changed:** Caller identity is fixed when an MCP connection opens. Reload applies changes to the bound caller's permissions. If that caller ceases to exist, reconnect with a valid label; an existing connection does not inherit the default caller.
 - **Turn failed:** Find the session in watch or the operator API and read its history; look in the log for startup or backend faults. A generic MCP error can correspond to a detailed operator diagnostic.
 
@@ -60,28 +60,30 @@ curl -sS "$daemon_url/api/v1/agents?caller=review"
 
 The list route uses the global `id` for history, alongside the public `orchestrator_id` and `local_session_id`. Use the **local** ID and its token for MCP. For operator reads, an omitted `caller` gives unfiltered local visibility; add `caller` to apply the selected policy. Add repeatable `project` parameters with absolute roots to the list or history, for example `--data-urlencode "project=$(pwd -P)"` in a `curl --get` call.
 
+Use the `daemon_url` from the [health check](#caller-policy-and-diagnostics) in the same terminal:
+
 ```sh
-curl -sS "$daemon_url/api/v1/sessions?caller=review"
+curl -sS "$daemon_url/api/v1/sessions?caller=default"
 session_id=sf-1  # Replace with the global id from the list.
-curl -sS "$daemon_url/api/v1/sessions/$session_id/events?caller=review"
+curl -sS "$daemon_url/api/v1/sessions/$session_id/events?caller=default"
 curl -NsS -H 'Accept: text/event-stream' \
-  "$daemon_url/api/v1/sessions/$session_id/events?caller=review"
+  "$daemon_url/api/v1/sessions/$session_id/events?caller=default"
 ```
 
-The first history request returns a finite JSON Lines snapshot; the second replays committed events and then follows live events until you close it or access is revoked. `after_seq` skips events through the specified sequence. For a live request, a nonempty `Last-Event-ID` header takes precedence over `after_seq`. A caller without visibility gets a not-found response for that session. Operator reads do not need an orchestrator token.
+The first history request returns a finite JSON Lines snapshot; the second replays committed events and then follows live events until you close it or access is revoked. `after_seq` skips events through the specified sequence. For a live request, a nonempty `Last-Event-ID` header takes precedence over `after_seq`. With strict callers, an unknown label gets HTTP 403. An admitted caller gets HTTP 404 if the session is hidden or absent. Operator reads do not need an orchestrator token.
 
 ## Watch sessions in a terminal
 
-Watch requires Git on `PATH`, even outside a Git repository. Open a terminal in the project you want to watch. With the daemon on the default listener, run:
+Watch requires Git 2.36 or later on `PATH` for worktree discovery, even outside a Git repository. Open a terminal in the project you want to watch. With the daemon on the default listener, run:
 
 ```sh
 subfleet watch
 ```
 
-If `subfleet` is not on `PATH`, use its absolute path. Pass `--url` only to select a different listener, and `--caller` to apply a caller policy to both the list and history. For example, if the daemon listens on port 7440 and you configured the `review` policy:
+If `subfleet` is not on `PATH`, use its absolute path. Pass `--url` only to select a different listener, and `--caller` to apply a caller policy to both the list and history. To watch sessions started under the starter's `default` policy:
 
 ```sh
-subfleet watch --url http://127.0.0.1:7440 --caller review
+subfleet watch --caller default
 ```
 
 Without a caller label, watch shows all sessions within the project. If a reload revokes access, watch clears the old transcript. For a temporary list connection failure, it displays a diagnostic and retries.
@@ -102,13 +104,13 @@ The list shows each session's start time in the terminal's local time zone, publ
 
 ## Reload and logs
 
-Edit the same YAML file the daemon loaded at startup, then run:
+Edit the YAML file the daemon loaded at startup. In the terminal where you [set `daemon_url`](#caller-policy-and-diagnostics), run:
 
 ```sh
 curl -siS -X POST "$daemon_url/api/v1/reload"
 ```
 
-HTTP 200 with `{"applied":true}` confirms publication. Check `warning` if present: the new configuration is active even if cleanup failed. HTTP 400 reports why a candidate was rejected; the old configuration remains active. Reload updates the catalog, caller policies, managed definitions, log severity and settings for new launches. Existing conversations keep their saved launch settings. Restart to change the listener, `state_dir` or log rotation settings. Press Ctrl+C in the daemon's terminal to stop it.
+HTTP 200 with `{"applied":true}` confirms publication. Check `warning` if present: the new configuration is active even if cleanup failed. HTTP 400 reports why a candidate was rejected; the old configuration remains active. Reload updates the catalog, caller policies, managed definitions, log severity and settings for new launches. Existing conversations keep their saved launch settings. Restart to use a different config file or change the listener port, `state_dir`, `log_max_size_mib`, or `log_max_archives`. Press Ctrl+C in the daemon's terminal to stop it.
 
 The rotating operator log is `subfleet.log` directly under `state_dir`, with one JSON record per line. Rotated files have timestamped names. The foreground daemon writes readable diagnostics to stderr, including startup errors and the listener announcement at `info`. Use `log_level: debug` and reload when you need more detail, then return to your normal level. If a daemon does not start, check stderr first: invalid YAML or an unwritable state directory can prevent it from opening the file log. Log rotation does not remove session history. Protect the state directory, logs, and transcripts; they can contain project or session details.
 
@@ -116,11 +118,11 @@ The rotating operator log is `subfleet.log` directly under `state_dir`, with one
 
 A host disconnect does not stop work. After reconnecting, use the same `orchestrator_token` and local `session_id` with `status` or `wait`. A new `init` creates a different owner. A caller label or `orch-N` cannot replace a lost token.
 
-After a daemon restart, use the same `state_dir`. Completed work remains available. When a released session still has its native backend data, send a follow-up to resume the conversation with its saved launch settings. Subfleet can observe an identifiable surviving Antigravity conversation after interruption without resending the prompt. Preserve both the native conversation files and the Subfleet state directory.
+After a daemon restart, use the same `state_dir`. Completed work remains available. When a released session still has its native backend data, send a follow-up to resume with its saved launch settings. Pi reuses the saved instruction file path, Codex reuses the captured instruction text, and a managed Antigravity session keeps its saved definition. See the [full configuration reference](../examples/config.full.yaml) for instruction file behavior. Subfleet can observe an identifiable surviving Antigravity conversation after interruption without resending the prompt. Preserve both the native conversation files and the Subfleet state directory.
 
 ## Run as a per-user service
 
-First run `subfleet serve` in the foreground with your configuration, then stop it to free the port. Copy the template for your OS and edit the copy before loading it. Replace `@SUBFLEET_BIN@` with the absolute path to the built Go binary, `@USER_HOME@` with your home directory, and `@SERVICE_PATH@` with the colon-separated directories containing your backend CLIs, their interpreters, and tmux if used. The service manager does not load your interactive shell profile. The templates use `~/.config/subfleet/config.yaml`; if your YAML is elsewhere, change the argument after `--config`.
+Check your configuration with `subfleet serve` in the foreground first. Before switching to a service, wait for active work when practical, then stop that foreground daemon. Keep the same `state_dir` to retain saved work. Copy the template for your OS and edit the copy before loading it. Replace `@SUBFLEET_BIN@` with the absolute path to the built Go binary, `@USER_HOME@` with your home directory, and `@SERVICE_PATH@` with the colon-separated directories containing your backend CLIs, their interpreters, and tmux if used. The service manager does not load your interactive shell profile. The templates use `~/.config/subfleet/config.yaml`; if your YAML is elsewhere, change the argument after `--config`.
 
 ### Linux: systemd user unit
 
@@ -134,13 +136,13 @@ cp -i examples/subfleet.service "$HOME/.config/systemd/user/subfleet.service"
 After filling in the paths, verify and start it:
 
 ```sh
-systemd-analyze --user verify "$HOME/.config/systemd/user/subfleet.service"
-systemctl --user daemon-reload
-systemctl --user enable --now subfleet.service
-systemctl --user status subfleet.service
+systemd-analyze --user verify "$HOME/.config/systemd/user/subfleet.service" &&
+  systemctl --user daemon-reload &&
+  systemctl --user enable --now subfleet.service &&
+  systemctl --user status subfleet.service
 ```
 
-Read startup errors with `journalctl --user -u subfleet.service`. After editing the unit, run `systemctl --user daemon-reload` before restarting it. To stop it and disable automatic startup, run `systemctl --user disable --now subfleet.service`.
+Read startup errors with `journalctl --user -u subfleet.service`. To restart, run `systemctl --user restart subfleet.service`; if you edited the unit, run `systemctl --user daemon-reload` first. To stop it and disable automatic startup, run `systemctl --user disable --now subfleet.service`.
 
 ### macOS: launchd LaunchAgent
 
@@ -155,9 +157,21 @@ After filling in the paths, check the plist and load it from your logged-in macO
 
 ```sh
 plist="$HOME/Library/LaunchAgents/local.subfleet.plist"
-plutil -lint "$plist"
-launchctl bootstrap "gui/$(id -u)" "$plist"
-launchctl print "gui/$(id -u)/local.subfleet"
+plutil -lint "$plist" &&
+  launchctl bootstrap "gui/$(id -u)" "$plist" &&
+  launchctl print "gui/$(id -u)/local.subfleet"
 ```
 
-Look in `~/.config/subfleet/launchd.stderr.log` for startup errors. To unload the service, run `launchctl bootout "gui/$(id -u)/local.subfleet"`. To prevent startup at the next login, also remove the installed plist.
+Look in `~/.config/subfleet/launchd.stderr.log` for startup errors. To restart a loaded LaunchAgent, boot it out, then load the plist again:
+
+```sh
+plist="$HOME/Library/LaunchAgents/local.subfleet.plist"
+launchctl bootout "gui/$(id -u)/local.subfleet" &&
+  launchctl bootstrap "gui/$(id -u)" "$plist"
+```
+
+To stop without restarting, run only `bootout`. To prevent startup at the next login, also remove the installed plist.
+
+### Check the listener
+
+After starting or restarting either service, repeat the [health and catalog checks](#caller-policy-and-diagnostics) at the configured port. Check that the daemon responds and the intended role is available. The templates start Subfleet at login; they do not restart it automatically after a crash.

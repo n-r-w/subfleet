@@ -131,6 +131,6 @@ Only completed tasks include `response`, even when the answer is an empty string
 
 ## Tool errors and operator diagnostics
 
-A tool call that fails returns `isError: true` and a payload with one string field, `error`. Tell the orchestrator what it can correct or do next. For example, an empty wait list returns `{"error":"session_ids must not be empty"}`. If there is no corrective action, report the failure without speculating about its cause or recommending a retry. The text and structured MCP representations communicate the same information.
+A tool-level failure returns `isError: true` and a payload with one string field, `error`. JSON-RPC protocol errors (for example, an unknown tool) and transport failures are reported separately, outside this tool result. Tell the orchestrator what it can correct or do next. For example, an empty wait list returns `{"error":"session_ids must not be empty"}`. If there is no corrective action, report the failure without speculating about its cause or recommending a retry. The text and structured MCP representations communicate the same information.
 
 Do not add `code`, `uncertain`, `retry_guidance`, backend or process names, exit status, stderr, or storage diagnostics to the tool reply. Preserve the underlying facts for operators in logs, history and monitoring. This separation applies to daemon-generated messages; it does not rewrite a subagent's answer.

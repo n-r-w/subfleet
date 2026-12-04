@@ -89,8 +89,12 @@ agents:
     # model: anthropic/claude-sonnet-4-5
     # thinking: high
     # Optional on all roles. Inline instructions and/or a readable text file.
-    # Pi passes the file path instead of inline text. Codex saves the combined text at session start.
-    # Antigravity builds its managed definition at startup or reload; existing sessions keep their copy.
+    # Pi saves and passes the file path instead of inline text. On resume it reuses the path,
+    # not a snapshot of the file contents.
+    # Codex captures inline text followed by file contents on session creation and reuses that
+    # text on resume, without rereading the file.
+    # Antigravity builds its managed definition at startup or reload; on resume a managed
+    # session uses its saved definition.
     instructions: Review the requested code without editing it.
     instructions_file: prompts/code-review.md
     # Pi and Antigravity only. Include or exclude tools by their CLI names. Omit for CLI defaults.
