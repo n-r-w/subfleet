@@ -8,9 +8,9 @@
 1. All documentation and code comments must be written in English.
 
 ## Documentation
-Write for one audience:
-- **Users** (README, user guides, examples): explain what to choose, what to do, and what to expect. Do not include implementation details or link to development documents.
-- **Developers**: document architecture, implementation decisions, tests, and planned work.
+Write for the reader's task:
+- **User documentation** helps the reader use Subfleet. Keep implementation details and links to development documents out of user-facing material, including the README.
+- **Development documentation** helps the reader work on Subfleet itself.
 
 1. `docs/terms.md`: domain glossary
 2. `docs/arch.md`: architecture overview (keep it high-level)
