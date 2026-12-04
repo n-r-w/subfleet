@@ -2,12 +2,12 @@ package session
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 )
 
@@ -44,6 +44,10 @@ func (c command) wait(ctx context.Context) (state.Outcome, error) {
 	case result := <-c.reply:
 		return result.outcome, result.err
 	case <-ctx.Done():
+		if c.kind == sendCommand {
+			// The command was already admitted and can finish after the caller stops waiting.
+			return "", mcp.SendDeliveryUnknown.WithCause(ctx.Err())
+		}
 		return "", ctx.Err()
 	}
 }
@@ -66,10 +70,12 @@ func (s *Service) control(ctx context.Context, token, localID string, cmd comman
 		return "", err
 	}
 	if strings.TrimSpace(localID) == "" {
-		return "", errors.New("session_id must not be blank")
+		const blankID = "session_id must not be blank"
+		return "", mcp.BlankSessionID.WithDiagnostic(blankID)
 	}
 	if cmd.kind == sendCommand && strings.TrimSpace(cmd.prompt) == "" {
-		return "", errors.New("message must not be blank")
+		const blankMessage = "message must not be blank"
+		return "", mcp.BlankMessage.WithDiagnostic(blankMessage)
 	}
 	for {
 		observed := s.subscribe()

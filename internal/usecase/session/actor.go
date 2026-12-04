@@ -233,7 +233,9 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 		a.view.Failure = mo.Some(failure)
 		a.manager.publishFault(a.view)
 		a.replyStart(reply)
-		slog.ErrorContext(ctx, sessionWriteFault, "session_id", a.view.ID, "event", update.Event, "code", codeStorage)
+		slog.ErrorContext(ctx, sessionWriteFault,
+			"session_id", a.view.ID, "event", update.Event, "code", codeStorage, "error", cause,
+		)
 		return err
 	}
 	if len(following) != 0 {

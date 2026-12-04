@@ -4,12 +4,27 @@ package mcp
 
 import (
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet-go/internal/domain/session"
 )
+
+// TestWaitDefaultsToAllForThirtyMinutes checks the observation options when neither is supplied.
+func TestWaitDefaultsToAllForThirtyMinutes(t *testing.T) {
+	t.Parallel()
+	// Arrange a wait for two sessions without timing or mode options.
+	in := waitInput{Token: "credential", IDs: []string{"sf-1", "sf-2"}, Mode: nil, Seconds: nil}
+
+	// Act by building the wait request.
+	request, err := in.validate()
+
+	// Assert the wait uses the documented defaults and keeps both session IDs.
+	require.NoError(t, err)
+	require.Equal(t, WaitRequest{Token: in.Token, LocalIDs: in.IDs, Any: false, Timeout: 30 * time.Minute}, request)
+}
 
 // TestWaitPreservesCompletedTurnAfterExitDiagnosticFault separates a settled result from the session fault.
 func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
@@ -35,9 +50,6 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 	// Act by formatting the wait result for that session.
 	output := formatWaitTurn(&view)
 	// Assert the committed result includes its empty answer but not the unrelated failure.
-	require.Equal(t, session.Completed, output.Outcome)
-	require.NotNil(t, output.Response)
-	require.Empty(t, *output.Response)
-	require.Empty(t, output.Error)
-	require.Empty(t, output.Code)
+	empty := ""
+	require.Equal(t, turnOutput{ID: "sf-1", Outcome: session.Completed, Response: &empty}, output)
 }

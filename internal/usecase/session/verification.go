@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+
+	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 )
 
 // VerifyOrchestrator checks a bearer token against the persisted verifier.
@@ -18,14 +20,14 @@ func (s *Service) VerifyOrchestrator(ctx context.Context, token string) error {
 func (s *Service) owner(ctx context.Context, token string) (string, error) {
 	const invalidToken = "invalid orchestrator token"
 	if token == "" {
-		return "", errors.New(invalidToken)
+		return "", mcp.InvalidOrchestratorToken.WithCause(errors.New(invalidToken))
 	}
 	id, err := s.repo.OrchestratorID(ctx, tokenVerifier(token))
 	if err != nil {
 		return "", fmt.Errorf("verify orchestrator: %w", err)
 	}
 	if id == "" {
-		return "", errors.New(invalidToken)
+		return "", mcp.InvalidOrchestratorToken.WithCause(errors.New(invalidToken))
 	}
 	return id, nil
 }

@@ -70,12 +70,15 @@ func (h *harness) startBinary(ctx context.Context, binary string) error {
 // observeBinary reads the CLI readiness diagnostic and reaps the process after its diagnostic stream closes.
 func observeBinary(cmd *exec.Cmd, stderr io.Reader, ready chan<- string, done chan<- error, force context.CancelFunc) {
 	defer force()
-	scanner := bufio.NewScanner(stderr)
-	var lines []string
+	// A foreground diagnostic can exceed Scanner's token limit when it includes captured backend stderr.
+	reader := bufio.NewReader(stderr)
+	var diagnostics strings.Builder
 	reported := false
-	for scanner.Scan() {
-		line := scanner.Text()
-		lines = append(lines, line)
+	var readErr error
+	for readErr == nil {
+		var line string
+		line, readErr = reader.ReadString('\n')
+		diagnostics.WriteString(line)
 		if !reported {
 			if _, addr, ok := strings.Cut(line, "msg=\"subfleet listening\" address="); ok {
 				ready <- strings.TrimSpace(addr)
@@ -83,11 +86,13 @@ func observeBinary(cmd *exec.Cmd, stderr io.Reader, ready chan<- string, done ch
 			}
 		}
 	}
-	if scanner.Err() != nil {
+	if errors.Is(readErr, io.EOF) {
+		readErr = nil
+	} else {
 		force()
 	}
-	if err := errors.Join(scanner.Err(), cmd.Wait()); err != nil {
-		done <- fmt.Errorf("built daemon: %w\n%s", err, strings.Join(lines, "\n"))
+	if err := errors.Join(readErr, cmd.Wait()); err != nil {
+		done <- fmt.Errorf("built daemon: %w\n%s", err, diagnostics.String())
 		return
 	}
 	done <- nil

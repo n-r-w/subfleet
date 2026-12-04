@@ -17,6 +17,8 @@
     {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"is_error": false, "structured": {"outcome": "failed"}}}},
     {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||coalesce(response,'-') FROM turn_results ORDER BY prompt_number"}},
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["1:completed:previous answer", "2:failed:-"]}}},
+    {"id": "delivery-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE prompt_number=2"}},
+    {"id": "check-delivery-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.delivery-diagnostic.response}}", "expected": {"values": ["steering_delivery_unconfirmed:1:backend Pi queued the steering input but did not confirm delivery"]}}},
     {"id": "peer-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
     {"id": "check-peer-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer-released.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}},
     {"id": "explicit-next", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "next"}}},
@@ -26,5 +28,5 @@
     {"id": "not-replayed", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "inspect_commands": true}},
     {"id": "check-not-replayed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.not-replayed.response}}", "expected": {"gone": false, "submissions": 3, "aborts": 0, "launches": 2}}}
   ],
-  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed", "error": "backend Pi queued the steering input but did not confirm delivery", "code": "steering_delivery_unconfirmed", "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}]}}}
+  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}
 }

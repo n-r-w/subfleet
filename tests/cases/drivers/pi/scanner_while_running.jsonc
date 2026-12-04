@@ -13,8 +13,10 @@
     {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain') FROM turn_results ORDER BY prompt_number"}},
     {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:failed:turn_failed:0"]}}},
+    {"id": "scanner-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-1'"}},
+    {"id": "check-scanner-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.scanner-diagnostic.response}}", "expected": {"values": ["turn_failed:0:read Pi RPC output: bufio.Scanner: token too long"]}}},
     {"id": "release", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}, "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}},
     {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1}}}
   ],
-  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed", "error": "read Pi RPC output: bufio.Scanner: token too long", "code": "turn_failed"}]}}}
+  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}
 }

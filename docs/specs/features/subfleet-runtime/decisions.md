@@ -8,6 +8,12 @@ For initial load and reload, a role selects a configured backend instance by nam
 
 The [MCP tool contract](../../../mcp-contract.md) defines the wording shown to the agent and the public inputs and outputs. Preserve the donor descriptions except where that contract explicitly differs. Detailed diagnostic facts belong to the operator; a failed task and a failed tool call have different public results.
 
+For `wait`, field types and required fields are in the advertised schema. The controller checks the documented list, mode and duration limits so the caller can receive a specific correction such as `session_ids must not be empty`. Clients should not assume that every limit or default is also present as a JSON Schema keyword.
+
+The SDK returns a formatted validation error rather than structured field details to the tool middleware. The public correction refers to the advertised arguments instead of parsing that diagnostic or repeating submitted values, which may contain a bearer token. Unknown tools remain protocol errors.
+
+The SQLite rollback diagnostic test in `tests/session_diagnostics_test.go` calls the session service directly. It stays beside the public suite to reuse the private peer fixture while checking a live error that the orchestrator must not see. It does not stand in for a test of the Operator HTTP API.
+
 ## Discovery is not a launch
 
 Discovery checks a configured CLI's version and, for Antigravity, whether `tmux` resolves to an executable on that backend's PATH. It does not open a socket or pane. A broken executable wrapper can pass lookup and fail later during launch; health is not proof of terminal readiness. The nesting limit applies to starting work, not listing available roles. There is no measured need for a separate concurrency limit on version probes for this local catalog.

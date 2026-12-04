@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 )
 
@@ -159,7 +160,9 @@ func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, c
 // canSubmit rejects unsafe continuation before any external input.
 func (a *actor) canSubmit(kind commandKind) error {
 	if a.queued {
-		return errors.New("backend Pi has not delivered the preceding steering input")
+		return mcp.PreviousMessagePending.WithCause(
+			errors.New("backend Pi has not delivered the preceding steering input"),
+		)
 	}
 	if a.adapter == nil {
 		return fmt.Errorf("no driver for saved launch %q", a.saved.Prepared.Driver)
@@ -171,9 +174,11 @@ func (a *actor) canSubmit(kind commandKind) error {
 		return nil
 	}
 	if cause, ok := a.view.Failure.Get(); ok {
-		return fmt.Errorf("session %q cannot be resumed: %w", a.view.LocalID, cause)
+		return mcp.SessionNotResumable.WithCause(
+			fmt.Errorf("session %q cannot be resumed: %w", a.view.LocalID, cause),
+		)
 	}
-	return fmt.Errorf("session %q has no resumable handle", a.view.LocalID)
+	return mcp.SessionNotResumable.WithCause(fmt.Errorf("session %q has no resumable handle", a.view.LocalID))
 }
 
 // submit snapshots the next worker operation without giving it ownership of actor state.

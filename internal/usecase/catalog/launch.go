@@ -14,17 +14,19 @@ func (s *Service) SelectLaunch(caller, agent string, depth uint64) (session.Laun
 		return session.LaunchSettings{}, fmt.Errorf("bound caller %q is no longer configured", caller)
 	}
 	if !policy.Allows(agent) {
-		return session.LaunchSettings{}, fmt.Errorf("caller %q is not permitted to start subagent %q", caller, agent)
+		return session.LaunchSettings{}, session.LaunchRoleUnavailable.WithCause(
+			fmt.Errorf("caller %q is not permitted to start subagent %q", caller, agent),
+		)
 	}
 	role, ok := cfg.Agents[agent]
 	if !ok {
-		return session.LaunchSettings{}, fmt.Errorf("subagent %q is not configured", agent)
+		return session.LaunchSettings{}, session.LaunchRoleUnavailable.WithCause(
+			fmt.Errorf("subagent %q is not configured", agent),
+		)
 	}
 	if depth >= cfg.MaxDepth {
-		return session.LaunchSettings{}, fmt.Errorf(
-			"maximum delegation depth %d reached (caller depth %d)",
-			cfg.MaxDepth,
-			depth,
+		return session.LaunchSettings{}, session.LaunchDepthExceeded.WithCause(
+			fmt.Errorf("maximum delegation depth %d reached (caller depth %d)", cfg.MaxDepth, depth),
 		)
 	}
 	ttl := role.IdleTTLSeconds

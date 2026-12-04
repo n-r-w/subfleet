@@ -142,7 +142,9 @@ func selectBatch(views []state.View, ids []string) ([]state.View, error) {
 }
 
 // unknownSession does not distinguish an absent ID from an ID owned by someone else.
-func unknownSession(id string) error { return fmt.Errorf("unknown owned session %q", id) }
+func unknownSession(id string) error {
+	return mcp.UnknownSession.WithCause(fmt.Errorf("unknown owned session %q", id))
+}
 
 // read applies owner-scoped live faults, leaving settled turns authoritative for wait.
 func (s *Service) read(ctx context.Context, owner, localID string, includeSettledFaults bool) ([]state.View, error) {

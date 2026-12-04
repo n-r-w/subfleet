@@ -19,12 +19,17 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(req.Description) == "" || strings.TrimSpace(req.Prompt) == "" {
-		return "", errors.New("description and prompt must not be blank")
+	if strings.TrimSpace(req.Description) == "" {
+		const blankDescription = "description must not be blank"
+		return "", mcp.BlankDescription.WithDiagnostic(blankDescription)
+	}
+	if strings.TrimSpace(req.Prompt) == "" {
+		const blankPrompt = "prompt must not be blank"
+		return "", mcp.BlankPrompt.WithDiagnostic(blankPrompt)
 	}
 	settings, err := s.catalog.SelectLaunch(req.Caller, req.Agent, req.Depth)
 	if err != nil {
-		return "", err
+		return "", classifyLaunchRejection(err)
 	}
 	adapter, ok := s.drivers[settings.Backend.Driver]
 	if !ok {
@@ -32,7 +37,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	}
 	physical, err := s.dirs.ResolveWorkingDirectory(req.CWD)
 	if err != nil {
-		return "", err
+		return "", mcp.InvalidWorkingDirectory.WithCause(err)
 	}
 	prepared, err := adapter.PrepareLaunch(ctx, settings, req.CWD)
 	if err != nil {
@@ -86,6 +91,19 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		return "", startErr
 	}
 	return view.LocalID, nil
+}
+
+// classifyLaunchRejection carries a catalog decision across the delegation port without replacing its diagnosis.
+func classifyLaunchRejection(err error) error {
+	if rejection, ok := errors.AsType[launchRejectionError](err); ok {
+		switch rejection.reason {
+		case LaunchRoleUnavailable:
+			return mcp.UnavailableRole.WithCause(err)
+		case LaunchDepthExceeded:
+			return mcp.DelegationDepthExceeded.WithCause(err)
+		}
+	}
+	return err
 }
 
 // admitActor reserves work before shutdown can begin draining actors.

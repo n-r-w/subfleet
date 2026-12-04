@@ -5,6 +5,7 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -65,10 +66,9 @@ func connectMCP(ctx context.Context, h *harness, in connectRequest) (any, error)
 	return struct{}{}, nil
 }
 
-// listTools reports whether the requested tool is advertised by the given client.
+// listTools returns each advertised tool's description and input schema.
 func listTools(ctx context.Context, h *harness, in struct {
 	Client string `json:"client"`
-	Name   string `json:"name"`
 },
 ) (any, error) {
 	session := h.clients[in.Client]
@@ -81,12 +81,11 @@ func listTools(ctx context.Context, h *harness, in struct {
 	if err != nil {
 		return nil, err
 	}
+	advertised := make(map[string]any, len(tools.Tools))
 	for _, tool := range tools.Tools {
-		if tool.Name == in.Name {
-			return map[string]any{"advertised": true}, nil
-		}
+		advertised[tool.Name] = map[string]any{"description": tool.Description, "input_schema": tool.InputSchema}
 	}
-	return map[string]any{"advertised": false}, nil
+	return advertised, nil
 }
 
 // toolRequest is a public MCP tool call on a named connection.
@@ -125,7 +124,7 @@ func checkMCP(ctx context.Context, h *harness, in struct {
 	return actual, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModeExact)
 }
 
-// invokeTool preserves structured replies and textual error content; successful text mirrors structured data.
+// invokeTool checks that text-only clients observe the same payload as structured clients.
 func invokeTool(ctx context.Context, session *mcp.ClientSession, in toolRequest) (any, error) {
 	//nolint:exhaustruct_v5 // Leave unrelated optional SDK request metadata at its defaults.
 	params := &mcp.CallToolParams{Name: in.Tool, Arguments: in.Arguments}
@@ -136,19 +135,21 @@ func invokeTool(ctx context.Context, session *mcp.ClientSession, in toolRequest)
 	if err != nil {
 		return nil, err
 	}
-	reply := map[string]any{"is_error": result.IsError, "structured": result.StructuredContent}
-	if result.IsError {
-		content := make([]any, 0, len(result.Content))
-		for _, item := range result.Content {
-			if message, ok := item.(*mcp.TextContent); ok {
-				content = append(content, map[string]any{"type": "text", "text": message.Text})
-			} else {
-				return nil, fmt.Errorf("unexpected MCP error content type %T", item)
-			}
-		}
-		reply["content"] = content
+	if len(result.Content) != 1 {
+		return nil, fmt.Errorf("%s: expected one text content block, got %d blocks", in.Tool, len(result.Content))
 	}
-	return reply, nil
+	message, ok := result.Content[0].(*mcp.TextContent)
+	if !ok {
+		return nil, fmt.Errorf("%s: unexpected MCP content type %T", in.Tool, result.Content[0])
+	}
+	var payload map[string]any
+	if err := jsonv2.Unmarshal([]byte(message.Text), &payload); err != nil {
+		return nil, fmt.Errorf("%s: text content was not a JSON object: %w", in.Tool, err)
+	}
+	if err := itestkit.MatchExpectedJSON(result.StructuredContent, payload, itestkit.MatchModeExact); err != nil {
+		return nil, fmt.Errorf("%s: MCP text and structured payload differ: %w", in.Tool, err)
+	}
+	return map[string]any{"is_error": result.IsError, "structured": result.StructuredContent}, nil
 }
 
 // callResult holds the two ways an asynchronous MCP call can finish.

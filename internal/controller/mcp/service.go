@@ -43,7 +43,7 @@ const (
 
 	// initDescription explains how to use the returned credential.
 	initDescription = "Call once per conversation to delegate coding tasks to subagents. " +
-		"Pass the returned orchestrator_token only to the other tools in this group. Reuse it after reconnecting. " +
+		"Pass the returned orchestrator_token only to the other tools in this group. " +
 		"Use list_subagents to choose a subagent, start to assign a task, and wait to get its answer."
 
 	// shuttingDown is the admission rejection reason once closing starts.
@@ -103,8 +103,9 @@ func New(catalog CatalogUsecase, delegation DelegationUsecase) *Service {
 		catalog: catalog, delegation: delegation, server: server, transport: transport,
 		mu: sync.Mutex{}, closing: false, calls: make(map[*context.CancelFunc]struct{}), drain: sync.WaitGroup{},
 	}
+	server.AddReceivingMiddleware(presentSDKToolErrors)
 	//nolint:exhaustruct_v5 // The SDK derives input and output schemas and defaults optional tool metadata.
-	mcp.AddTool(server, &mcp.Tool{Name: toolInit, Description: initDescription}, s.initialize)
+	addTool(s, &mcp.Tool{Name: toolInit, Description: initDescription}, s.initialize)
 	s.registerDiscovery()
 	s.registerTurns()
 	return s
@@ -165,17 +166,14 @@ func (s *Service) initialize(
 	ctx context.Context,
 	req *mcp.CallToolRequest,
 	_ struct{},
-) (*mcp.CallToolResult, initOutput, error) {
+) (initOutput, error) {
 	ctx, release, err := s.admitTool(ctx, req)
 	if err != nil {
-		return nil, initOutput{}, err
+		return initOutput{}, err
 	}
 	defer release()
 	result, err := s.delegation.Initialize(ctx)
-	if err != nil {
-		return nil, initOutput{}, err
-	}
-	return nil, initOutput(result), nil
+	return initOutput(result), err
 }
 
 // admitTool tracks one initialized tool call until its handler releases it.

@@ -173,6 +173,43 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 	}
 }
 
+// TestOverlapWriteFaultPreservesOriginalDiagnostics checks the live cause after an overlap rollback.
+func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
+	t.Parallel()
+	// Arrange a pending follow-up, an attribution failure and a failing history commit.
+	a, repo, reply := newFaultActor(t, state.View{
+		ID:          "sf-7",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "overlap",
+		Status:      state.Running,
+		LastSeq:     5,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	})
+	writeErr := errors.New("original write error")
+	attributionErr := errors.New("could not attribute the two runs")
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(writeErr)
+
+	// Act on a native acknowledgment that cannot be attributed to an independent run.
+	err := a.failOverlappingTurns(t.Context(), attributionErr)
+
+	// Assert the operator-facing fault and command error keep both causes and their own delivery facts.
+	require.ErrorIs(t, err, writeErr)
+	view := a.manager.faults["sf-7"]
+	require.Equal(t, int64(5), view.LastSeq)
+	expected := state.FailureError{
+		Code:           codeStorage,
+		Message:        errors.Join(writeErr, attributionErr).Error(),
+		Uncertain:      false,
+		MayHaveEffects: false,
+	}
+	require.Equal(t, expected, view.Failure.OrEmpty())
+	expected.Uncertain = true
+	require.Equal(t, expected, (<-reply).err)
+}
+
 // TestWriteFaultSeparatesCurrentTurnAndCandidate verifies each reply and view keeps its own delivery facts.
 func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 	t.Parallel()

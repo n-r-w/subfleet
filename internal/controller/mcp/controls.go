@@ -35,9 +35,9 @@ type stopOutput struct {
 // registerControls exposes commands for existing conversations.
 func (s *Service) registerControls() {
 	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
-	mcp.AddTool(s.server, &mcp.Tool{Name: toolSend, Description: sendDescription}, s.sendTurn)
+	addTool(s, &mcp.Tool{Name: toolSend, Description: sendDescription}, s.sendTurn)
 	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
-	mcp.AddTool(s.server, &mcp.Tool{Name: toolStop, Description: stopDescription}, s.stopTurn)
+	addTool(s, &mcp.Tool{Name: toolStop, Description: stopDescription}, s.stopTurn)
 }
 
 // sendTurn acknowledges durable follow-up acceptance.
@@ -45,16 +45,13 @@ func (s *Service) sendTurn(
 	ctx context.Context,
 	req *mcp.CallToolRequest,
 	in sendInput,
-) (*mcp.CallToolResult, struct{}, error) {
+) (struct{}, error) {
 	ctx, release, err := s.admitTool(ctx, req)
 	if err != nil {
-		return turnFailure(err), struct{}{}, nil
+		return struct{}{}, err
 	}
 	defer release()
-	if sendErr := s.delegation.Send(ctx, in.Token, in.ID, in.Message); sendErr != nil {
-		return turnFailure(sendErr), struct{}{}, nil
-	}
-	return nil, struct{}{}, nil
+	return struct{}{}, s.delegation.Send(ctx, in.Token, in.ID, in.Message)
 }
 
 // stopTurn reports the outcome preserved or settled by release.
@@ -62,15 +59,12 @@ func (s *Service) stopTurn(
 	ctx context.Context,
 	req *mcp.CallToolRequest,
 	in controlInput,
-) (*mcp.CallToolResult, stopOutput, error) {
+) (stopOutput, error) {
 	ctx, release, err := s.admitTool(ctx, req)
 	if err != nil {
-		return turnFailure(err), stopOutput{}, nil
+		return stopOutput{}, err
 	}
 	defer release()
 	outcome, err := s.delegation.Stop(ctx, in.Token, in.ID)
-	if err != nil {
-		return turnFailure(err), stopOutput{}, nil
-	}
-	return nil, stopOutput{Outcome: outcome}, nil
+	return stopOutput{Outcome: outcome}, err
 }

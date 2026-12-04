@@ -3,6 +3,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -10,8 +11,42 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 )
+
+// TestCanceledAdmittedSendHasUnknownDelivery verifies that losing the reply does not imply the message was refused.
+func TestCanceledAdmittedSendHasUnknownDelivery(t *testing.T) {
+	t.Parallel()
+	// Arrange an admitted command with no reply and a canceled caller.
+	cmd := newCommand(sendCommand, "follow-up")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	// Act by waiting for the admitted command's acknowledgment.
+	outcome, err := cmd.wait(ctx)
+
+	// Assert the caller has no outcome and receives the delivery issue with its original cause.
+	require.Empty(t, outcome)
+	require.Equal(t, mcp.SendDeliveryUnknown.WithCause(context.Canceled), err)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+// TestBlankSendKeepsItsOwnDiagnostic checks that input denial does not invent an underlying error.
+func TestBlankSendKeepsItsOwnDiagnostic(t *testing.T) {
+	t.Parallel()
+	// Arrange an authenticated owner with no session lookup expected.
+	repo := NewMockSessionRepository(gomock.NewController(t))
+	service := New(repo, nil, nil, nil)
+	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token")).Return("orch-1", nil)
+
+	// Act by sending a whitespace-only follow-up.
+	err := service.Send(t.Context(), "token", "sf-1", " \t")
+
+	// Assert the internal diagnostic is intact and there is no underlying error.
+	require.EqualError(t, err, "message must not be blank")
+	require.NoError(t, errors.Unwrap(err))
+}
 
 // TestStopColdPreservesOutcome verifies that release needs no valid launch data when no process remains.
 func TestStopColdPreservesOutcome(t *testing.T) {
