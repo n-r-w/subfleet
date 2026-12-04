@@ -1,5 +1,17 @@
 -- +goose Up
 
+CREATE TABLE sequences (
+    name TEXT PRIMARY KEY NOT NULL,
+    last_value INTEGER NOT NULL
+);
+
+CREATE TABLE orchestrators (
+    id TEXT PRIMARY KEY NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL,
+    initialized_at_ms INTEGER NOT NULL,
+    last_local_seq INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
     orchestrator_id TEXT NOT NULL REFERENCES orchestrators(id),
@@ -52,3 +64,6 @@ CREATE TABLE session_events (
     created_at_ms INTEGER NOT NULL,
     PRIMARY KEY (session_id, seq)
 );
+
+CREATE INDEX sessions_physical_cwd ON sessions (physical_cwd COLLATE BINARY);
+CREATE INDEX sessions_last_turn ON sessions (last_turn_at_ms);

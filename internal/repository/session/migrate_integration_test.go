@@ -63,44 +63,51 @@ func openMigrationDB(t *testing.T, dir string) *sql.DB {
 	return db
 }
 
-// TestOpenAppliesMigrationsOnce observes a usable schema and durable data without pinning a schema inventory.
+// TestOpenAppliesMigrationsOnce verifies one application version and durable state across reopen.
 func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	t.Parallel()
 
-	// Arrange an empty state directory and a reader independent of the migrated repository.
+	// Arrange an empty state directory.
 	dir := t.TempDir()
+
+	// Act by starting the repository in the empty directory.
 	repo, err := New(t.Context(), dir)
+
+	// Assert successful startup and observe the exact fresh Goose history through an independent connection.
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, repo.Close()) })
 	db := openMigrationDB(t, dir)
-
-	// Act by issuing two credentials and verifying their committed rows before closing the repository.
-	first := issueCredential(t, repo)
-	requireCredential(t, db, first, "orch-1")
-	second := issueCredential(t, repo)
-	requireCredential(t, db, second, "orch-2")
 	history := readHistory(t, db)
+	require.Equal(t, []schemaVersion{{id: 0, applied: true}, {id: 1, applied: true}}, history)
+
+	// Act by issuing two credentials through the fresh repository.
+	first := issueCredential(t, repo)
+	second := issueCredential(t, repo)
+
+	// Assert that the tokens differ and both credentials are committed for their allocated owners.
+	require.NotEqual(t, first, second)
+	requireCredential(t, db, first, "orch-1")
+	requireCredential(t, db, second, "orch-2")
+
+	// Act by reopening the same database.
 	require.NoError(t, repo.Close())
 	reopened, err := New(t.Context(), dir)
+
+	// Assert that startup succeeds and the existing credentials are still intact.
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	requireCredential(t, db, first, "orch-1")
+	requireCredential(t, db, second, "orch-2")
+
+	// Act by issuing a third credential through the reopened repository.
 	third := issueCredential(t, reopened)
 
-	// Assert that Goose recorded increasing applied versions once and the original data and sequence remained usable.
-	require.GreaterOrEqual(t, len(history), 2)
-	require.Equal(t, schemaVersion{id: 0, applied: true}, history[0])
-	for index, version := range history[1:] {
-		require.True(t, version.applied)
-		require.Greater(t, version.id, history[index].id)
-	}
+	// Assert that allocation continues from the committed sequence and version bookkeeping is unchanged.
+	requireCredential(t, db, third, "orch-3")
 	require.Equal(t, history, readHistory(t, db))
 	var unusedVersion int
 	require.NoError(t, db.QueryRowContext(t.Context(), `PRAGMA user_version`).Scan(&unusedVersion))
 	require.Zero(t, unusedVersion, "do not maintain a second schema version store")
-	require.NotEqual(t, first, second)
-	requireCredential(t, db, first, "orch-1")
-	requireCredential(t, db, second, "orch-2")
-	requireCredential(t, db, third, "orch-3")
 }
 
 // issueCredential invokes the initialization use case with the migrated repository.
@@ -128,7 +135,7 @@ func requireCredential(t *testing.T, db *sql.DB, token, owner string) {
 func TestOpenRefusesNewerSchema(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a closed WAL database written by a future binary.
+	// Arrange a closed WAL database with its own data and only an unfamiliar application version.
 	dir := t.TempDir()
 	db := openMigrationDB(t, dir)
 	const future = 999
@@ -136,52 +143,62 @@ func TestOpenRefusesNewerSchema(t *testing.T) {
   INSERT INTO future_state VALUES ('preserve me');
   INSERT INTO goose_db_version(version_id,is_applied) VALUES (?,1);`, future)
 	require.NoError(t, err)
+	schema := readSchema(t, db)
 	require.NoError(t, db.Close())
 
 	// Act by opening the newer database through the repository startup boundary.
 	openErr := refusedOpen(t, dir)
 
-	// Assert its original version, data and schema behavior, without comparing DDL representations.
+	// Assert refusal and verify that the version, complete schema and existing data are unchanged.
 	require.ErrorContains(t, openErr, "unsupported SQLite schema version 999")
 	observed := openMigrationDB(t, dir)
+	require.Equal(t, schema, readSchema(t, observed))
 	require.Equal(t, []schemaVersion{{id: 0, applied: true}, {id: future, applied: true}}, readHistory(t, observed))
+	var count int
 	var value string
-	require.NoError(t, observed.QueryRowContext(t.Context(), `SELECT value FROM future_state`).Scan(&value))
+	require.NoError(t, observed.QueryRowContext(t.Context(), `SELECT COUNT(*), MIN(value) FROM future_state`).
+		Scan(&count, &value))
+	require.Equal(t, 1, count)
 	require.Equal(t, "preserve me", value)
 	_, err = observed.ExecContext(t.Context(), `INSERT INTO future_state VALUES (NULL)`)
 	require.ErrorContains(t, err, "NOT NULL constraint failed: future_state.value")
-	assertOwnerTables(t, observed, 0)
 }
 
 // TestOpenRollsBackMigration verifies that a history write error also rolls back the migration's changes.
 func TestOpenRollsBackMigration(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a trigger that rejects history only after the owner schema exists inside the transaction.
+	// Arrange a trigger that rejects history only once the final application index exists.
 	dir := t.TempDir()
 	db := openMigrationDB(t, dir)
 	_, err := db.ExecContext(t.Context(), seedHistory+`CREATE TRIGGER reject_version BEFORE INSERT ON goose_db_version
- WHEN (SELECT count(*) FROM sqlite_schema WHERE name IN ('orchestrators','sequences')) = 2
+ WHEN EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'sessions_last_turn')
  BEGIN SELECT RAISE(ABORT, 'test migration history write failed'); END;`)
 	require.NoError(t, err)
+	schema := readSchema(t, db)
+	history := readHistory(t, db)
 
 	// Act by trying to apply the initial migration.
 	openErr := refusedOpen(t, dir)
 
-	// Assert the original SQLite cause and the pre-migration schema and version.
+	// Assert the SQLite cause and verify that none of the application DDL or history committed.
 	var sqliteErr *sqlite.Error
 	require.ErrorAs(t, openErr, &sqliteErr)
 	require.ErrorContains(t, sqliteErr, "test migration history write failed")
-	require.Equal(t, []schemaVersion{{id: 0, applied: true}}, readHistory(t, db))
-	assertOwnerTables(t, db, 0)
+	require.Equal(t, history, readHistory(t, db))
+	require.Equal(t, schema, readSchema(t, db))
 
-	// Remove the fault and prove that the migration can apply from the rolled-back state.
+	// Act by removing the fault and retrying startup and initialization on the same database.
 	_, err = db.ExecContext(t.Context(), `DROP TRIGGER reject_version`)
 	require.NoError(t, err)
 	recovered, err := New(t.Context(), dir)
 	require.NoError(t, err)
-	defer func() { require.NoError(t, recovered.Close()) }()
-	assertOwnerTables(t, db, 2)
+	t.Cleanup(func() { require.NoError(t, recovered.Close()) })
+	token := issueCredential(t, recovered)
+
+	// Assert that Goose applied the version once and that allocation starts at the first owner.
+	require.Equal(t, []schemaVersion{{id: 0, applied: true}, {id: 1, applied: true}}, readHistory(t, db))
+	requireCredential(t, db, token, "orch-1")
 }
 
 // refusedOpen reports startup errors and closes an unexpected successful repository.
@@ -195,13 +212,14 @@ func refusedOpen(t *testing.T, dir string) error {
 	return err
 }
 
-// assertOwnerTables checks only the tables affected by the first migration.
-func assertOwnerTables(t *testing.T, db *sql.DB, want int) {
+// readSchema snapshots every schema object so failed startup can be checked for changes.
+func readSchema(t *testing.T, db *sql.DB) string {
 	t.Helper()
-	var count int
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_schema
- WHERE type = 'table' AND name IN ('orchestrators','sequences')`).Scan(&count))
-	require.Equal(t, want, count)
+	var schema string
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
+ json_group_array(json_array(type, name, tbl_name, sql) ORDER BY type, name)
+ FROM sqlite_schema`).Scan(&schema))
+	return schema
 }
 
 // requireOwner observes a committed verifier and its allocated owner ID.
