@@ -10,15 +10,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"testing"
 
 	"github.com/n-r-w/subfleet-go/tests/internal/harness"
 )
 
 // Fixture owns the Codex executable and project paths for a case.
-type Fixture struct{ dir string }
+type Fixture struct {
+	t   *testing.T
+	dir string
+}
 
 // New prepares the paths without installing the peer.
-func New(dir string) *Fixture { return &Fixture{dir: dir} }
+func New(t *testing.T, dir string) *Fixture { return &Fixture{t: t, dir: dir} }
 
 // Install installs an executable that can only run the test-owned app-server peer.
 func (h *Fixture) Install(_ context.Context, _ struct{}) (any, error) {
@@ -41,6 +45,9 @@ func (h *Fixture) Install(_ context.Context, _ struct{}) (any, error) {
 set -eu
 [ "$CODEX_HOME" = %s ]
 if [ "$#" = 1 ] && [ "$1" = --version ]; then
+  if [ -f scenario ] && [ "$(/bin/cat scenario)" = workspace ]; then
+    /bin/pwd -P >> codex-version-workspaces
+  fi
   exec /bin/cat "$CODEX_HOME/version"
 fi
 [ "$#" = 4 ] && [ "$1" = -c ] && [ "$2" = fixture=true ] && [ "$3" = app-server ] && [ "$4" = --stdio ]

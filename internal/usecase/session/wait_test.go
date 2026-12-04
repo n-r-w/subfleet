@@ -72,7 +72,7 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 						ReadSessions(gomock.Any(), "owner", "").
 						Return([]state.View{complete(first), complete(late)}, nil),
 				)
-				go func() { time.Sleep(time.Millisecond); svc.notify() }()
+				go func() { time.Sleep(time.Millisecond); svc.notify("sf-1") }()
 				request := mcp.WaitRequest{
 					Token:    "token",
 					LocalIDs: []string{"sf-1", "sf-2"},
@@ -229,7 +229,7 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 			ReadSessions(gomock.Any(), "owner", "").
 			DoAndReturn(func(_ context.Context, _, _ string) ([]state.View, error) {
 				// Publish both changes while the earlier running snapshot is already selected.
-				svc.notify()
+				svc.notify(running.ID)
 				svc.publishFault(fault)
 				return []state.View{running}, nil
 			}),

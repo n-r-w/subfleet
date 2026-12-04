@@ -32,6 +32,7 @@ type releaseRequest struct {
 // releaseHandle schedules interruption and cleanup of the exact owned handle.
 func (a *actor) releaseHandle(ctx context.Context, jobs chan<- func() workerResult) {
 	handle, cancel, epoch := a.handle, a.cancelHandle, a.saved.Request.Epoch
+	a.manager.setAttachHint(a.view.ID, state.AttachHint{})
 	adapter, prepared, runtime := a.adapter, a.saved.Prepared, a.runtime
 	interrupt := a.release.reason == releaseStop && a.view.Outcome.IsNone()
 	a.busy = true

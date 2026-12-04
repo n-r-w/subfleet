@@ -29,7 +29,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	started := time.Unix(100, 0)
 	saved := SavedLaunch{
 		Request: LaunchRequest{
-			ID: view.ID, CWD: "/project", Agent: view.Agent, Depth: 1, Epoch: 0,
+			ID: view.ID, PhysicalCWD: "/project", Agent: view.Agent, Depth: 1, Epoch: 0,
 			BackendID: "native", Observation: "",
 		},
 		Prepared: PreparedLaunch{}, IdleTTLSeconds: 30, PromptNumber: 2, CleanupBlocked: false,

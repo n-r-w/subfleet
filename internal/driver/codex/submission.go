@@ -104,7 +104,7 @@ func (s *protocol) turnRequest(prompt, prior, clientID string) (method string, p
 		params["expectedTurnId"], params["clientUserMessageId"] = prior, clientID
 		return turnSteer, params
 	}
-	params["cwd"], params["approvalPolicy"] = s.handle.request.CWD, denyApproval
+	params["cwd"], params["approvalPolicy"] = s.handle.request.PhysicalCWD, denyApproval
 	params["sandboxPolicy"] = s.plan.sandboxPolicy()
 	if s.plan.Model != "" {
 		params["model"] = s.plan.Model

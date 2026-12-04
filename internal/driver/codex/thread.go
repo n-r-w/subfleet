@@ -34,7 +34,7 @@ func (s *protocol) acquire(ctx context.Context, saved string) error {
 	}
 	method := threadStart
 	params = map[string]any{
-		"cwd": s.handle.request.CWD, "approvalPolicy": denyApproval, "sandbox": s.plan.Mode,
+		"cwd": s.handle.request.PhysicalCWD, "approvalPolicy": denyApproval, "sandbox": s.plan.Mode,
 	}
 	if s.plan.Model != "" {
 		params["model"] = s.plan.Model

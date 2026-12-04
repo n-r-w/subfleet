@@ -23,6 +23,9 @@
     {"id":"check-state","kind":"verify","handler":"Verify","request":{"actual":"{{steps.state.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"fixture","status":"idle","outcome":"completed"}]}}}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+    // Inspect the reattached pane through Operator HTTP without exposing its opaque runtime record.
+    {"id":"operator","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.cwd.response.cwd}}"]}}},
+    {"id":"check-operator","kind":"verify","handler":"Verify","request":{"actual":"{{steps.operator.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","orchestrator_id":"orch-1","status":"idle","response":"original","has_runtime":true,"attach_hint":{"socket_path":{"$not_empty":true},"pane_id":{"$matches":"^%[0-9]+$"}},"runtime_json":{"$absent":true},"driver_launch_json":{"$absent":true}}]}}}},
     {"id":"checkpoint","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
     {"id":"check-checkpoint","kind":"verify","handler":"Verify","request":{"actual":"{{steps.checkpoint.response}}","expected":"{{steps.saved.response}}"}},
     {"id":"outsider","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},

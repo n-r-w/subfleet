@@ -11,6 +11,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/n-r-w/subfleet-go/tests/internal/harness"
@@ -22,6 +23,7 @@ type Request struct {
 	Method   string            `json:"method"`
 	Path     string            `json:"path"`
 	RawQuery string            `json:"raw_query"`
+	Query    url.Values        `json:"query"`
 	Host     string            `json:"host"`
 	Headers  map[string]string `json:"headers"`
 	Body     json.RawMessage   `json:"body"`
@@ -34,16 +36,7 @@ func Call(ctx context.Context, endpoint string, in Request) (any, error) {
 	}
 	limit, cancel := context.WithTimeout(ctx, harness.Timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(limit, in.Method, endpoint+in.Path, bytes.NewReader(in.Body))
-	if err != nil {
-		return nil, err
-	}
-	req.Host = in.Host
-	req.URL.RawQuery = in.RawQuery
-	for name, value := range in.Headers {
-		req.Header.Set(name, value)
-	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := in.open(limit, endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -61,10 +54,46 @@ func Call(ctx context.Context, endpoint string, in Request) (any, error) {
 			return nil, err
 		}
 	}
-	return map[string]any{
+	result := map[string]any{
 		"status":     json.Number(strconv.Itoa(resp.StatusCode)),
 		"media_type": mediaType,
 		"body":       payload,
 		"session_id": resp.Header.Get(mcp.SessionHeader),
-	}, nil
+	}
+	if mediaType == "application/x-ndjson" {
+		records := make([]any, 0)
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder.UseNumber()
+		for decoder.More() {
+			var record any
+			if err := decoder.Decode(&record); err != nil {
+				return nil, err
+			}
+			records = append(records, record)
+		}
+		result["body"] = records
+		transfer := make([]any, 0, len(resp.TransferEncoding))
+		for _, encoding := range resp.TransferEncoding {
+			transfer = append(transfer, encoding)
+		}
+		result["transfer_encoding"] = transfer
+	}
+	return result, nil
+}
+
+// open sends a real request and leaves body ownership with its caller.
+func (in Request) open(ctx context.Context, endpoint string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, in.Method, endpoint+in.Path, bytes.NewReader(in.Body))
+	if err != nil {
+		return nil, err
+	}
+	req.Host = in.Host
+	req.URL.RawQuery = in.RawQuery
+	if in.Query != nil {
+		req.URL.RawQuery = in.Query.Encode()
+	}
+	for name, value := range in.Headers {
+		req.Header.Set(name, value)
+	}
+	return http.DefaultClient.Do(req)
 }

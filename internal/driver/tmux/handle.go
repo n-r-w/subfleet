@@ -11,6 +11,7 @@ import (
 
 	"github.com/samber/mo"
 
+	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
 
@@ -44,6 +45,11 @@ type handle struct {
 }
 
 var _ session.AgentHandle = (*handle)(nil)
+
+// AttachHint identifies the pane verified at launch or recovery.
+func (h *handle) AttachHint() state.AttachHint {
+	return state.AttachHint{SocketPath: h.terminal.endpoint, PaneID: h.terminal.owned.id}
+}
 
 // retainedRuntime names a resource from before spawn through prompt acknowledgment and release.
 type retainedRuntime struct {

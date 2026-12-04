@@ -47,11 +47,11 @@ func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) e
 	if decodeErr := json.Unmarshal(call.body, &reply); decodeErr != nil {
 		return fmt.Errorf("decode reopened Pi conversation: %w", decodeErr)
 	}
-	return reply.Data.validate(req.BackendID, req.CWD, h.process.LaunchedAt)
+	return reply.Data.validate(req.BackendID, req.PhysicalCWD, h.process.LaunchedAt)
 }
 
 // validate checks native evidence of loaded, persistent context for this conversation and project.
-func (s nativeState) validate(id, cwd string, launchedAt time.Time) error {
+func (s nativeState) validate(id, physicalCWD string, launchedAt time.Time) error {
 	switch {
 	case s.ID != id:
 		return fmt.Errorf("backend Pi reopened conversation %q instead of saved conversation %q", s.ID, id)
@@ -64,11 +64,11 @@ func (s nativeState) validate(id, cwd string, launchedAt time.Time) error {
 	case !filepath.IsAbs(s.File):
 		return fmt.Errorf("backend Pi reported a non-absolute session file %q", s.File)
 	}
-	return verifyNativeHeader(s.File, id, cwd, launchedAt)
+	return verifyNativeHeader(s.File, id, physicalCWD, launchedAt)
 }
 
 // verifyNativeHeader reads only the transcript header to confirm project and durable identity.
-func verifyNativeHeader(path, id, cwd string, launchedAt time.Time) (err error) {
+func verifyNativeHeader(path, id, physicalCWD string, launchedAt time.Time) (err error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return fmt.Errorf("stat saved Pi session file: %w", err)
@@ -94,13 +94,16 @@ func verifyNativeHeader(path, id, cwd string, launchedAt time.Time) (err error) 
 	if header.Type != sessionHeader || header.ID != id || !filepath.IsAbs(header.CWD) {
 		return fmt.Errorf("the Pi session file does not identify the saved conversation %q", id)
 	}
-	savedProject, savedErr := filepath.EvalSymlinks(cwd)
-	nativeProject, nativeErr := filepath.EvalSymlinks(header.CWD)
-	if pathErr := errors.Join(savedErr, nativeErr); pathErr != nil {
-		return fmt.Errorf("resolve Pi session project: %w", pathErr)
-	}
-	if savedProject != nativeProject {
-		return fmt.Errorf("the Pi session project %q does not match the saved project %q", nativeProject, savedProject)
+	if header.CWD != physicalCWD {
+		// Native evidence may use an equivalent spelling. Compare it to the bound directory, not the authored alias.
+		savedProject, savedErr := os.Stat(physicalCWD)
+		nativeProject, nativeErr := os.Stat(header.CWD)
+		if pathErr := errors.Join(savedErr, nativeErr); pathErr != nil {
+			return fmt.Errorf("inspect Pi session project: %w", pathErr)
+		}
+		if !os.SameFile(savedProject, nativeProject) {
+			return fmt.Errorf("the Pi session project %q does not match the saved project %q", header.CWD, physicalCWD)
+		}
 	}
 	// Pi creates the header using an ISO timestamp with millisecond precision.
 	if header.Created.IsZero() || !header.Created.Before(launchedAt.Truncate(time.Millisecond)) {

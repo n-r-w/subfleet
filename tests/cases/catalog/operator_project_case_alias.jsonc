@@ -1,0 +1,23 @@
+// Exercise alternate spelling only when the private volume resolves both spellings to the same directory.
+{
+  "name": "Operator case-insensitive alias resolves to its stored project",
+  "steps": [
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
+    {"id":"projects","kind":"prepare","handler":"CodexCaseWorkdirs","request":{"insensitive":true}},
+    {"id":"install","kind":"prepare","handler":"PrepareCodex","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connection","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.projects.response.lower}}","description":"first","prompt":"first workspace"}}},
+    {"id":"first-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","mode":"partial","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"first-done","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"first-done-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first-done.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first workspace"}]}}}},
+    {"id":"upper-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.projects.response.upper}}"]}}},
+    {"id":"upper-list-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.upper-list.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","cwd":"{{steps.projects.response.lower}}","physical_cwd":"{{steps.projects.response.upper}}","response":"first workspace"}]}}}},
+    {"id":"lower-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.projects.response.lower}}"]}}},
+    {"id":"lower-list-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lower-list.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","cwd":"{{steps.projects.response.lower}}","physical_cwd":"{{steps.projects.response.upper}}","response":"first workspace"}]}}}},
+    {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='turn_finished'"}},
+    {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.projects.response.lower}}"],"after_seq":["{{steps.cursor.response.values.0}}"]}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"history","response_mode":"partial","response":{"status":200,"body":[{"session_id":"sf-1","kind":"turn_finished","payload":{"response":"first workspace"}}]}}
+}

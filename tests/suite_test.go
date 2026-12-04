@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/pi"
 	"github.com/n-r-w/subfleet-go/tests/internal/harness"
 	"github.com/n-r-w/subfleet-go/tests/internal/mcp"
+	"github.com/n-r-w/subfleet-go/tests/internal/operator"
 )
 
 // cases contains the public API scenarios for the runtime suite.
@@ -70,6 +71,7 @@ func TestRuntimeCases(t *testing.T) {
 	}
 	daemon := func(h *runtimeCase) *harness.Daemon { return h.daemon }
 	clients := func(h *runtimeCase) *mcp.Clients { return h.clients }
+	history := func(h *runtimeCase) *operator.Streams { return h.streams }
 	catalogFixture := func(h *runtimeCase) *catalog.Fixture { return h.catalog }
 	piFixture := func(h *runtimeCase) *pi.Fixture { return h.pi }
 	codexFixture := func(h *runtimeCase) *codex.Fixture { return h.codex }
@@ -90,6 +92,10 @@ func TestRuntimeCases(t *testing.T) {
 		"BeginMCP":           bindTo(clients, (*mcp.Clients).Begin),
 		"JoinMCP":            bind(joinMCP),
 		"HTTP":               bind(callHTTP),
+		"LinkWorkspace":      bindTo(daemon, (*harness.Daemon).LinkWorkspace),
+		"OpenHistory":        bind(openHistory),
+		"ReadHistory":        bindTo(history, (*operator.Streams).Read),
+		"DisconnectHistory":  bindTo(history, (*operator.Streams).Disconnect),
 		"ProbeMarkers":       bindTo(catalogFixture, (*catalog.Fixture).Markers),
 		"ProbeSignal":        bind(probeSignal),
 		"ExecSQLite":         bindTo(daemon, (*harness.Daemon).ExecSQLite),
@@ -112,10 +118,12 @@ func TestRuntimeCases(t *testing.T) {
 		"AntigravityWorkspaces":      bindTo(agyFixture, (*antigravity.Fixture).Workspaces),
 		"PrepareCodex":               bindTo(codexFixture, (*codex.Fixture).Install),
 		"CodexWorkdir":               bindTo(codexFixture, (*codex.Fixture).Workdir),
+		"CodexCaseWorkdirs":          bindTo(codexFixture, (*codex.Fixture).CaseWorkdirs),
 		"CodexVersion":               bindTo(codexFixture, (*codex.Fixture).Version),
 		"SetCodexInstructions":       bindTo(codexFixture, (*codex.Fixture).SetInstructions),
 		"ReadCodexInstructions":      bindTo(codexFixture, (*codex.Fixture).ReadInstructions),
 		"ObserveCodex":               bindTo(codexFixture, (*codex.Fixture).Observe),
+		"ObserveCodexProbes":         bindTo(codexFixture, (*codex.Fixture).ObserveProbes),
 		"PreparePi":                  bind(preparePi),
 		"PreparePiIntent":            bindTo(piFixture, (*pi.Fixture).PrepareIntent),
 		"AwaitMCPProgress":           bindTo(clients, (*mcp.Clients).AwaitProgress),

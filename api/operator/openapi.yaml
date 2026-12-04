@@ -2,7 +2,8 @@ openapi: 3.0.0
 info:
   title: Subfleet Operator API
   version: 0.0.0
-tags: []
+tags:
+  - name: streaming
 paths:
   /api/v1/agents:
     get:
@@ -39,6 +40,134 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
+  /api/v1/sessions:
+    get:
+      operationId: GetSessions
+      description: With project roots, use committed status to select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without project roots, return all visible sessions.
+      parameters:
+        - name: caller
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sessions'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+  /api/v1/sessions/{id}/events:
+    get:
+      operationId: GetSessionEvents
+      description: |-
+        Omit Accept or request application/x-ndjson for a finite snapshot bounded at admission. Its raw body contains zero or more newline-delimited HistoryEvent JSON records.
+
+        Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
+
+        Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. Use the raw streaming client rather than reading a live response to EOF.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: caller
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: after_seq
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+          explode: false
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/x-ndjson:
+              schema:
+                type: string
+                format: binary
+            text/event-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '406':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - streaming
   /health:
     get:
       operationId: GetHealth
@@ -96,6 +225,17 @@ components:
           items:
             $ref: '#/components/schemas/Agent'
       description: The catalog, optionally filtered by an operator-selected caller.
+    AttachHint:
+      type: object
+      required:
+        - socket_path
+        - pane_id
+      properties:
+        socket_path:
+          type: string
+        pane_id:
+          type: string
+      description: A verified target for attaching to a currently held tmux pane.
     Availability:
       type: object
       required:
@@ -120,6 +260,22 @@ components:
         error:
           type: string
       description: An error with its original diagnostic.
+    Failure:
+      type: object
+      required:
+        - code
+        - message
+        - uncertain
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        uncertain:
+          type: boolean
+        may_have_effects:
+          type: boolean
+      description: The original failure and its delivery classification.
     Health:
       type: object
       required:
@@ -133,3 +289,135 @@ components:
           additionalProperties:
             $ref: '#/components/schemas/Availability'
       description: A reachable daemon and the availability of each configured backend.
+    HistoryEvent:
+      type: object
+      required:
+        - session_id
+        - seq
+        - prompt_number
+        - kind
+        - created_at
+        - payload
+      properties:
+        session_id:
+          type: string
+        seq:
+          type: integer
+          format: int64
+        prompt_number:
+          type: integer
+          format: int64
+        kind:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: {}
+          x-go-type-import:
+            path: encoding/json/jsontext
+          x-go-type: jsontext.Value
+      description: A committed event, encoded as one JSONL record or the data of one SSE message.
+    Session:
+      type: object
+      required:
+        - id
+        - orchestrator_id
+        - local_session_id
+        - caller
+        - agent
+        - backend
+        - driver
+        - description
+        - cwd
+        - physical_cwd
+        - status
+        - has_runtime
+        - prompt_number
+        - last_event_seq
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          description: Global identifier used by Operator routes.
+        orchestrator_id:
+          type: string
+        local_session_id:
+          type: string
+          description: The session ID visible to its MCP orchestrator.
+        caller:
+          type: string
+        agent:
+          type: string
+        backend:
+          type: string
+        driver:
+          type: string
+        description:
+          type: string
+        cwd:
+          type: string
+        physical_cwd:
+          type: string
+        status:
+          type: string
+          enum:
+            - starting
+            - running
+            - idle
+            - suspended
+            - error
+        outcome:
+          type: string
+          enum:
+            - completed
+            - failed
+            - stopped
+        response:
+          type: string
+        failure:
+          $ref: '#/components/schemas/Failure'
+        write_fault:
+          allOf:
+            - $ref: '#/components/schemas/Failure'
+          description: The live storage diagnostic when a failed write changed state without adding an event.
+        has_runtime:
+          type: boolean
+        attach_hint:
+          $ref: '#/components/schemas/AttachHint'
+        backend_session_id:
+          type: string
+        handler_id:
+          type: string
+        installed_version:
+          type: string
+        prompt_number:
+          type: integer
+          format: int64
+        last_event_seq:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_turn_at:
+          type: string
+          format: date-time
+      description: The latest session state and result, including unsaved write faults while the daemon is running.
+    Sessions:
+      type: object
+      required:
+        - sessions
+      properties:
+        caller:
+          type: string
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Session'
+      description: Sessions visible under the requested project and caller filters.

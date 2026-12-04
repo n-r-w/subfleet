@@ -64,8 +64,8 @@ func (e launchRejectionError) Unwrap() error { return e.cause }
 
 // Driver prepares and launches an initial or saved conversation.
 type Driver interface {
-	PrepareLaunch(ctx context.Context, settings LaunchSettings, directory ProjectDirectory) (PreparedLaunch, error)
-	PrepareResume(ctx context.Context, saved PreparedLaunch, cwd string) (PreparedLaunch, error)
+	PrepareLaunch(ctx context.Context, settings LaunchSettings, physicalCWD string) (PreparedLaunch, error)
+	PrepareResume(ctx context.Context, saved PreparedLaunch, physicalCWD string) (PreparedLaunch, error)
 	ValidateSaved(saved PreparedLaunch) error
 	Launch(
 		ctx context.Context,
@@ -133,6 +133,7 @@ type RecoveredHandle struct {
 
 // AgentHandle submits input, drains explicit interruption and releases its owned process.
 type AgentHandle interface {
+	AttachHint() state.AttachHint
 	ConfirmResume(ctx context.Context, req LaunchRequest) error
 	Submit(ctx context.Context, prompt string, followUp bool) error
 	Interrupt(ctx context.Context) ([]DriverEvent, error)
@@ -149,12 +150,6 @@ type LaunchSettings struct {
 	Backend        config.Backend
 }
 
-// ProjectDirectory carries the authored path and the physical path verified at initial admission.
-type ProjectDirectory struct {
-	Authored string
-	Physical string
-}
-
 // PreparedLaunch identifies the selected executable and its immutable driver configuration.
 type PreparedLaunch struct {
 	Driver           driver.Kind
@@ -164,10 +159,10 @@ type PreparedLaunch struct {
 	ManagedAgent     string
 }
 
-// LaunchRequest identifies durable session identity and event generation.
+// LaunchRequest carries the bound physical workspace, durable session identity and event generation.
 type LaunchRequest struct {
 	ID          string
-	CWD         string
+	PhysicalCWD string
 	Agent       string
 	Depth       uint64
 	Epoch       uint64

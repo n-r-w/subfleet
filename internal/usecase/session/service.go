@@ -11,6 +11,7 @@ import (
 
 	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
 
 	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 )
@@ -24,6 +25,8 @@ type Service struct {
 	mu         sync.Mutex
 	wake       chan struct{}
 	faults     map[string]state.View
+	hints      map[string]state.AttachHint
+	history    map[string]map[chan struct{}]struct{}
 	shutdown   chan struct{}
 	closing    bool
 	actors     sync.WaitGroup
@@ -34,7 +37,10 @@ type Service struct {
 }
 
 // Service provides durable initialization to the MCP controller.
-var _ mcp.DelegationUsecase = (*Service)(nil)
+var (
+	_ mcp.DelegationUsecase  = (*Service)(nil)
+	_ operator.SessionSource = (*Service)(nil)
+)
 
 // New constructs the service for owner-scoped delegation.
 func New(
@@ -51,6 +57,8 @@ func New(
 		mu:         sync.Mutex{},
 		wake:       make(chan struct{}),
 		faults:     make(map[string]state.View),
+		hints:      make(map[string]state.AttachHint),
+		history:    make(map[string]map[chan struct{}]struct{}),
 		shutdown:   make(chan struct{}),
 		closing:    false,
 		actors:     sync.WaitGroup{},

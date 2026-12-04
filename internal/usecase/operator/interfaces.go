@@ -1,0 +1,67 @@
+package operator
+
+import (
+	"context"
+	"time"
+
+	"github.com/samber/mo"
+
+	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+)
+
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=operator -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/operator SessionSource,SessionQueryRepository,ProjectDirResolver,CallerPolicy
+
+// SessionSource exposes live state independently of the lifetime of a particular actor.
+type SessionSource interface {
+	InspectLiveSessions() (map[string]state.View, map[string]state.AttachHint)
+	SubscribeHistory(id string) (<-chan struct{}, func())
+}
+
+// SessionQueryRepository serves filtered committed data without retaining readers between calls.
+type SessionQueryRepository interface {
+	ListOperatorSessions(context.Context, ListQuery) ([]SessionRecord, error)
+	FindHistoryBoundary(context.Context, string, Scope) (mo.Option[int64], error)
+	ReadEventPage(context.Context, EventQuery) ([]state.HistoryEvent, error)
+}
+
+// ProjectDirResolver resolves operator input to a physical directory.
+type ProjectDirResolver interface {
+	ResolveWorkingDirectory(path string) (string, error)
+}
+
+// CallerPolicy resolves caller labels initially and applies session visibility without later fallback.
+type CallerPolicy interface {
+	ResolveInitialCaller(requested string) (string, error)
+	CanViewAllSessions(boundCaller string) (bool, error)
+}
+
+// Scope limits durable data by physical roots and the originating caller.
+type Scope struct {
+	Roots  []string
+	Caller mo.Option[string]
+}
+
+// ListQuery selects all matching sessions or limits the inactive subset for project inspection.
+type ListQuery struct {
+	Scope         Scope
+	InactiveSince time.Time
+	InactiveLimit int
+}
+
+// SessionRecord contains the committed fields selected for the Operator list.
+type SessionRecord struct {
+	View                                             state.View
+	Owner, Caller, Backend, Driver, CWD, PhysicalCWD string
+	BackendID, HandlerID, InstalledVersion           string
+	PromptNumber                                     int64
+	CreatedAt, UpdatedAt                             time.Time
+	LastTurnAt                                       mo.Option[time.Time]
+}
+
+// EventQuery selects a single bounded page after the last delivered event.
+type EventQuery struct {
+	ID    string
+	After int64
+	Upper int64
+	Limit int
+}

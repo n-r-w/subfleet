@@ -39,9 +39,9 @@ type launchSnapshot struct {
 func (s *Service) PrepareLaunch(
 	ctx context.Context,
 	settings session.LaunchSettings,
-	directory session.ProjectDirectory,
+	physicalCWD string,
 ) (session.PreparedLaunch, error) {
-	snapshot, managed, err := s.captureLaunch(settings, directory.Physical)
+	snapshot, managed, err := s.captureLaunch(settings, physicalCWD)
 	if err != nil {
 		return session.PreparedLaunch{}, err
 	}

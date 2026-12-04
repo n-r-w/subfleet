@@ -39,8 +39,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	if err != nil {
 		return "", mcp.InvalidWorkingDirectory.WithCause(err)
 	}
-	directory := ProjectDirectory{Authored: req.CWD, Physical: physical}
-	prepared, err := adapter.PrepareLaunch(ctx, settings, directory)
+	prepared, err := adapter.PrepareLaunch(ctx, settings, physical)
 	if err != nil {
 		return "", fmt.Errorf("prepare backend %q: %w", settings.Role.Backend, err)
 	}
@@ -51,8 +50,8 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		ctx,
 		NewSession{
 			Owner:       owner,
-			CWD:         directory.Authored,
-			PhysicalCWD: directory.Physical,
+			CWD:         req.CWD,
+			PhysicalCWD: physical,
 			Description: req.Description,
 			Settings:    settings,
 			Prepared:    prepared,
@@ -70,7 +69,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	launch := SavedLaunch{
 		Request: LaunchRequest{
 			ID:          view.ID,
-			CWD:         directory.Authored,
+			PhysicalCWD: physical,
 			Agent:       req.Agent,
 			Depth:       settings.Depth,
 			Epoch:       0,
@@ -88,6 +87,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	a.pending = append(a.pending, started)
 	s.resident[view.ID] = a
 	s.broadcastLocked()
+	s.signalHistoryLocked(view.ID)
 	s.mu.Unlock()
 	go a.run(context.WithoutCancel(ctx))
 	if _, startErr := started.wait(ctx); startErr != nil {

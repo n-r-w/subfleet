@@ -35,3 +35,23 @@ func TestResolveWorkingDirectory(t *testing.T) {
 	_, err = svc.ResolveWorkingDirectory("relative")
 	require.EqualError(t, err, "cwd must be an absolute directory")
 }
+
+// TestResolveSearchOnlyDirectory checks that obtaining the physical path requires no directory read access.
+func TestResolveSearchOnlyDirectory(t *testing.T) {
+	t.Parallel()
+	// Arrange a directory whose owner can search it but cannot enumerate its entries.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	dir := filepath.Join(root, "SearchOnly")
+	require.NoError(t, os.Mkdir(dir, 0o100))
+	t.Cleanup(func() { require.NoError(t, os.Chmod(dir, 0o700)) })
+
+	// Act by resolving the directory through a symlink.
+	alias := filepath.Join(root, "alias")
+	require.NoError(t, os.Symlink(dir, alias))
+	physical, err := New().ResolveWorkingDirectory(alias)
+
+	// Assert the physical spelling can be read without opening the directory for enumeration.
+	require.NoError(t, err)
+	require.Equal(t, dir, physical)
+}

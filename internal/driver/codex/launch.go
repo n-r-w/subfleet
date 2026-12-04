@@ -27,7 +27,7 @@ type launchSnapshot struct {
 func (*Service) PrepareLaunch(
 	ctx context.Context,
 	settings session.LaunchSettings,
-	directory session.ProjectDirectory,
+	physicalCWD string,
 ) (session.PreparedLaunch, error) {
 	snapshot, err := captureLaunch(settings)
 	if err != nil {
@@ -40,7 +40,7 @@ func (*Service) PrepareLaunch(
 	saved := session.PreparedLaunch{
 		Driver: driver.CodexAppServer, HandlerID: "", InstalledVersion: "", Snapshot: data, ManagedAgent: "",
 	}
-	return snapshot.bind(ctx, saved, directory.Authored)
+	return snapshot.bind(ctx, saved, physicalCWD)
 }
 
 // captureLaunch resolves the selected role and installation without speaking to the native thread.
@@ -76,13 +76,13 @@ func captureLaunch(settings session.LaunchSettings) (launchSnapshot, error) {
 func (*Service) PrepareResume(
 	ctx context.Context,
 	saved session.PreparedLaunch,
-	cwd string,
+	physicalCWD string,
 ) (session.PreparedLaunch, error) {
 	snapshot, err := decodeLaunch(saved)
 	if err != nil {
 		return session.PreparedLaunch{}, err
 	}
-	return snapshot.bind(ctx, saved, cwd)
+	return snapshot.bind(ctx, saved, physicalCWD)
 }
 
 // bind selects the protocol handler for the resolved executable.
@@ -138,8 +138,16 @@ func (*Service) Launch(
 		return nil, err
 	}
 	args := append(append([]string(nil), snapshot.ExtraArgs...), appServer, stdio)
-	process, spawnErr := common.StartProcess(ctx, name, appServer, snapshot.Executable, req.CWD, args, snapshot.Env,
-		common.AgentEnv(req.Agent, req.ID, req.Depth))
+	process, spawnErr := common.StartProcess(
+		ctx,
+		name,
+		appServer,
+		snapshot.Executable,
+		req.PhysicalCWD,
+		args,
+		snapshot.Env,
+		common.AgentEnv(req.Agent, req.ID, req.Depth),
+	)
 	if process == nil {
 		return nil, spawnErr
 	}

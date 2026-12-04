@@ -9,8 +9,8 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
 
-// launchColumns read immutable settings and the latest binding.
-const launchColumns = `s.cwd,s.agent,coalesce(s.backend_session_id,''),s.driver,coalesce(s.handler_id,''),
+// launchColumns read the bound physical workspace, immutable settings and the latest handler binding.
+const launchColumns = `s.physical_cwd,s.agent,coalesce(s.backend_session_id,''),s.driver,coalesce(s.handler_id,''),
  coalesce(s.installed_version,''),s.driver_launch_json,s.launch_settings_json,s.prompt_number,
  coalesce(s.managed_agent_json,''),coalesce(s.observation_json,''),
  s.runtime_json IS NOT NULL AND coalesce((SELECT b.kind FROM session_events b
@@ -40,7 +40,7 @@ func (s *Service) ReadLaunch(ctx context.Context, id string) (session.SavedLaunc
 // launchFields matches the common launch columns used for continuation and restoration.
 func launchFields(saved *session.SavedLaunch, settingsJSON *[]byte) []any {
 	return []any{
-		&saved.Request.CWD, &saved.Request.Agent, &saved.Request.BackendID,
+		&saved.Request.PhysicalCWD, &saved.Request.Agent, &saved.Request.BackendID,
 		&saved.Prepared.Driver, &saved.Prepared.HandlerID, &saved.Prepared.InstalledVersion,
 		&saved.Prepared.Snapshot, settingsJSON, &saved.PromptNumber,
 		&saved.Prepared.ManagedAgent, &saved.Request.Observation, &saved.CleanupBlocked,

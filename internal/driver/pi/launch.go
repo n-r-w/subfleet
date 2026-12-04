@@ -46,7 +46,7 @@ type launchSnapshot struct {
 func (*Service) PrepareLaunch(
 	ctx context.Context,
 	settings session.LaunchSettings,
-	directory session.ProjectDirectory,
+	physicalCWD string,
 ) (session.PreparedLaunch, error) {
 	arguments, err := launchArgs(settings)
 	if err != nil {
@@ -61,7 +61,7 @@ func (*Service) PrepareLaunch(
 	if err != nil {
 		return session.PreparedLaunch{}, fmt.Errorf("resolve Pi executable: %w", err)
 	}
-	binding := common.ProbeExecutable(ctx, path, directory.Authored, backend.Env, compatibility())
+	binding := common.ProbeExecutable(ctx, path, physicalCWD, backend.Env, compatibility())
 	if binding.Failure != nil {
 		return session.PreparedLaunch{}, binding.Failure
 	}
@@ -115,13 +115,13 @@ func launchArgs(settings session.LaunchSettings) ([]string, error) {
 func (*Service) PrepareResume(
 	ctx context.Context,
 	saved session.PreparedLaunch,
-	cwd string,
+	physicalCWD string,
 ) (session.PreparedLaunch, error) {
 	snapshot, err := decodeLaunch(saved)
 	if err != nil {
 		return session.PreparedLaunch{}, err
 	}
-	binding := common.ProbeExecutable(ctx, snapshot.Executable, cwd, snapshot.Env, compatibility())
+	binding := common.ProbeExecutable(ctx, snapshot.Executable, physicalCWD, snapshot.Env, compatibility())
 	if binding.Failure != nil {
 		return session.PreparedLaunch{}, binding.Failure
 	}

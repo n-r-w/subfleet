@@ -37,6 +37,7 @@ type runtimeCase struct {
 	dir         string
 	daemon      *harness.Daemon
 	clients     *mcp.Clients
+	streams     *operator.Streams
 	catalog     *catalog.Fixture
 	pi          *pi.Fixture
 	codex       *codex.Fixture
@@ -53,16 +54,17 @@ func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 		dir:         dir,
 		daemon:      harness.New(t, dir, binary),
 		clients:     mcp.New(t),
+		streams:     operator.NewStreams(),
 		catalog:     catalog.New(t, dir),
 		pi:          pi.New(t, dir, binary != ""),
-		codex:       codex.New(dir),
+		codex:       codex.New(t, dir),
 		antigravity: antigravity.New(t, dir),
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), harness.Timeout)
 		defer cancel()
 		defer h.clients.Close()
-		require.NoError(t, h.daemon.Drain(ctx))
+		require.NoError(t, errors.Join(h.streams.Close(), h.daemon.Drain(ctx)))
 	})
 	return h
 }
@@ -94,6 +96,11 @@ func joinMCP(ctx context.Context, h *runtimeCase, in mcp.JoinRequest) (any, erro
 // callHTTP sends a raw request to the current daemon endpoint.
 func callHTTP(ctx context.Context, h *runtimeCase, in operator.Request) (any, error) {
 	return operator.Call(ctx, h.daemon.Endpoint(), in)
+}
+
+// openHistory starts a real SSE response without consuming it.
+func openHistory(ctx context.Context, h *runtimeCase, in operator.OpenRequest) (any, error) {
+	return h.streams.Open(ctx, h.daemon.Endpoint(), in)
 }
 
 // probeSignal observes the private probe using the daemon's shutdown window.

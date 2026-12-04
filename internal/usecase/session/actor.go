@@ -289,7 +289,7 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 	a.view = update.View
 	a.saved.PromptNumber = update.PromptNumber
 	a.startedAt = update.StartedAt
-	a.manager.notify()
+	a.manager.notify(a.view.ID)
 	return nil
 }
 

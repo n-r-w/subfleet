@@ -102,6 +102,9 @@ func (a *actor) activateRecovered(ctx context.Context, recovered RecoveredHandle
 	s.resident[a.view.ID] = a
 	s.actors.Add(1)
 	s.mu.Unlock()
+	if a.handle != nil {
+		s.setAttachHint(a.view.ID, a.handle.AttachHint())
+	}
 	recovered.Activate(lifetime)
 	go a.run(ctx)
 }

@@ -50,10 +50,11 @@ func (s step[R]) Invoke(ctx context.Context, h *runtimeCase, request any) (any, 
 // NormalizeResponse receives the JSON-safe output of the operation.
 func (step[R]) NormalizeResponse(response any) (any, error) { return response, nil }
 
-// verify matches an intermediate response from another step using itestkit's exact comparison.
+// verify matches an intermediate response from another step using itestkit's JSON comparison.
 func verify(_ context.Context, _ *runtimeCase, in struct {
 	Actual   json.RawMessage `json:"actual"`
 	Expected json.RawMessage `json:"expected"`
+	Mode     string          `json:"mode"`
 },
 ) (any, error) {
 	actual, err := itestkit.DecodeExpectedJSON(in.Actual)
@@ -64,5 +65,11 @@ func verify(_ context.Context, _ *runtimeCase, in struct {
 	if err != nil {
 		return nil, fmt.Errorf("decode expected: %w", err)
 	}
-	return nil, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModeExact)
+	mode := itestkit.MatchModeExact
+	if in.Mode == "partial" {
+		mode = itestkit.MatchModePartial
+	} else if in.Mode != "" {
+		return nil, fmt.Errorf("unsupported comparison mode %q", in.Mode)
+	}
+	return nil, itestkit.MatchExpectedJSON(expected, actual, mode)
 }

@@ -21,6 +21,10 @@ func RunPeer(t *testing.T) {
 	require.NoError(t, err)
 	dir, err := os.Getwd()
 	require.NoError(t, err)
+	if string(scenario) == "workspace" {
+		dir, err = filepath.EvalSymlinks(dir)
+		require.NoError(t, err)
+	}
 	log, err := os.OpenFile("codex-requests", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, log.Close()) })
@@ -129,6 +133,7 @@ func RunPeer(t *testing.T) {
 				reply(map[string]any{"turn": map[string]any{"id": id}})
 			}
 		case "turn/steer":
+			require.NotContains(t, params, "cwd")
 			id := strconv.Itoa(turn)
 			require.Equal(t, thread, params["threadId"])
 			require.Equal(t, id, params["expectedTurnId"])

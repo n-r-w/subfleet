@@ -11,6 +11,9 @@
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-failed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
+    // The operator sees the original multiline failure, not the deliberately minimal MCP result.
+    {"id":"operator","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
+    {"id":"check-operator","kind":"verify","handler":"Verify","request":{"actual":"{{steps.operator.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","outcome":"failed","failure":{"message":"Native error: punctuation!\nsecond detail"}}]}}}},
     {"id":"exit","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"exit"}}},
     {"id":"check-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.exit.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"exited","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},

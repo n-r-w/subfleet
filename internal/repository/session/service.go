@@ -12,6 +12,7 @@ import (
 
 	_ "modernc.org/sqlite" // Register the SQLite database/sql driver.
 
+	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
 
@@ -41,7 +42,10 @@ type Service struct {
 }
 
 // Service provides durable orchestrator storage to the session use case.
-var _ session.SessionRepository = (*Service)(nil)
+var (
+	_ session.SessionRepository       = (*Service)(nil)
+	_ operator.SessionQueryRepository = (*Service)(nil)
+)
 
 // New opens and migrates daemon state before callers can use it.
 func New(ctx context.Context, stateDir string) (*Service, error) {

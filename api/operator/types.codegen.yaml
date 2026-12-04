@@ -2,3 +2,6 @@ package: operator
 output: types.gen.go
 generate:
   models: true
+output-options:
+  # HistoryEvent describes one framed record, not a whole OpenAPI response body.
+  skip-prune: true

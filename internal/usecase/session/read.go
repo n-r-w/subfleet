@@ -173,10 +173,12 @@ func (s *Service) subscribe() <-chan struct{} {
 }
 
 // notify broadcasts a committed-state change without blocking the actor.
-func (s *Service) notify() {
+func (s *Service) notify(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.faults, id)
 	s.broadcastLocked()
+	s.signalHistoryLocked(id)
 }
 
 // publishFault broadcasts an active write fault at its last committed history boundary.

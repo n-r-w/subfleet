@@ -22,6 +22,7 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/repository/projectdir"
 	repository "github.com/n-r-w/subfleet-go/internal/repository/session"
 	"github.com/n-r-w/subfleet-go/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
 
@@ -66,7 +67,8 @@ func New(ctx context.Context, cfg config.Config) (*Service, error) {
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: terminal,
 	})
-	sessions := session.New(repo, projectdir.New(), agents, map[driver.Kind]session.Driver{
+	dirs := projectdir.New()
+	sessions := session.New(repo, dirs, agents, map[driver.Kind]session.Driver{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: terminal,
 	})
 	if restoreErr := sessions.Restore(ctx); restoreErr != nil {
@@ -74,10 +76,11 @@ func New(ctx context.Context, cfg config.Config) (*Service, error) {
 			listener.Close(), repo.Close())
 	}
 	controller := mcpcontroller.New(agents, sessions)
+	inspection := operator.New(repo, sessions, dirs, agents)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
 		listener: listener,
-		http:     httpcontroller.New(port, mcpcontroller.Path, controller, agents),
+		http:     httpcontroller.New(port, mcpcontroller.Path, controller, agents, inspection),
 		mcp:      controller,
 		repo:     repo,
 		sessions: sessions,

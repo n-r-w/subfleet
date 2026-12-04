@@ -43,7 +43,7 @@ func submitWork(
 	prepared := saved.Prepared
 	if saved.Request.BackendID != "" {
 		var err error
-		prepared, err = adapter.PrepareResume(submitCtx, prepared, saved.Request.CWD)
+		prepared, err = adapter.PrepareResume(submitCtx, prepared, saved.Request.PhysicalCWD)
 		if err != nil {
 			result.err = fmt.Errorf("prepare continuation: %w", err)
 			return result
