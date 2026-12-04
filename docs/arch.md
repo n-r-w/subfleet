@@ -237,7 +237,7 @@ flowchart TD
     - tmux/ - new; tmux_session driver, managed-agent manager, config decoder, and `Profile` contract
       - antigravity/ - new; antigravity profile (no `usecase/session` import), version table, managed agents, transcript reader
   - utils/ - new; stateless leaf helpers (only if needed; no I/O or usecase/controller imports)
-- tests/ - itestkit suite for whole-service scenarios exercised through public MCP and Operator APIs; Go suite code lives at the root and JSONC cases under cases/ are grouped by behavior (for example mcp/, catalog/, drivers/pi/). Component tests live beside the code they exercise.
+- tests/ - itestkit suite for whole-service scenarios exercised through public MCP and Operator APIs; The root keeps the Go test entry points, embedded assets and suite registration. Test-only packages under `tests/internal/` own the harness, MCP client, Operator HTTP client and driver-specific fixture code. JSONC cases under `tests/cases/` remain grouped by behavior; test data and scripts stay under `tests/fixtures/`. Component tests live beside the code they exercise.
 ```
 
 ## Data Models
