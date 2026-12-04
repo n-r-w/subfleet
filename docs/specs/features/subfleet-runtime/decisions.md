@@ -14,6 +14,10 @@ The SDK returns a formatted validation error rather than structured field detail
 
 The SQLite rollback diagnostic test in `tests/session_diagnostics_test.go` calls the session service directly. It stays beside the public suite to reuse the private peer fixture while checking a live error that the orchestrator must not see. It does not stand in for a test of the Operator HTTP API.
 
+## Operator history payload
+
+The Operator API owns the public record carried by JSONL and SSE. Its TypeSpec contract must describe the event facts, not just an open JSON object. The repository reads the stored representation into serialization-neutral history facts, preserving the presence of values where absence differs from an empty string or `false`. The HTTP publisher maps those facts to the public payload, and watch uses that generated payload. This keeps stored and public names independent without a second journal, a migration or a separate event hierarchy. Preserve original operator diagnostics and separate pane data; the MCP result contract and session summary are unchanged.
+
 ## Watch screen and controls
 
 Use the TypeScript `subfleet watch` at commit `544c5d4` as the reference for the operator experience (`src/adapters/watch/{view,terminal,history,watch}.ts`). In a wide terminal the session list and selected history sit side by side; in a narrow terminal they stack. Keep the selection and focused pane visible, distinguish session states with labels and color, and keep the controls discoverable. Render Markdown and code blocks as formatted history and let the reader fold or expand tool-call details. Support keyboard navigation, mouse focus and scrolling, and switching to terminal text selection. When a reader scrolls back, new events must not move the passage being read; returning to the bottom resumes live following. Exact color values and drawing primitives are not acceptance criteria.
