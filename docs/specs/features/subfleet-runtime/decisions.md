@@ -6,7 +6,7 @@ For initial load and reload, a role selects a configured backend instance by nam
 
 ## MCP tool descriptions
 
-Copy MCP tool and input-field descriptions verbatim from the TypeScript donor (`src/adapters/mcp/server.ts`), including for `send` and `stop` when implemented. This decision covers wording, not validation rules, output schemas or the Operator HTTP API.
+The [MCP tool contract](../../../mcp-contract.md) defines the wording shown to the agent and the public inputs and outputs. Preserve the donor descriptions except where that contract explicitly differs. Detailed diagnostic facts belong to the operator; a failed task and a failed tool call have different public results.
 
 ## Discovery is not a launch
 
@@ -19,6 +19,16 @@ Use `log/slog` for structured records and `gopkg.in/natefinch/lumberjack.v2` for
 ## SQLite migrations
 
 Use Goose as a Go library on the existing SQLite writer pool. The only schema history is Goose's own version table; the daemon compares its current version with the embedded migrations and never attempts a downgrade. Adding a numbered SQL file does not require adding a Go branch. There is no conversion path for unreleased development databases. Refusing a newer database preserves the schema, application data and Goose history. A database externally switched out of WAL mode can return to WAL when the connection opens, before the version check. Byte-for-byte preservation is not part of the refusal contract.
+
+## Pi continuation and queued input
+
+A cold `send` continues an existing native conversation; the same UUID alone is not proof because Pi can create a new conversation with that UUID. Before writing the prompt, the driver checks the loaded state and the existing project transcript. If the conversation was nonpersistent or cannot be verified, the request fails without replay and the previous result remains readable. This is an identity check, not an integrity guarantee for manually replaced transcripts.
+
+Pi 1.7.0 reports queue changes and user-message delivery without an RPC command ID. Queue insertion acknowledges a busy `send`, but does not transfer ownership of assistant or tool output. The driver accepts one outstanding steering input on an otherwise empty queue and correlates its removal with the delivered native message. If these events cannot be attributed, it does not guess, clear unrelated input, or replay the prompt. An indistinguishable sequence injected outside Subfleet cannot be identified separately.
+
+If Pi exits just as a warm follow-up is written, the broken-pipe report can reach the session actor before the exit event. In that ordering the active turn may report `turn_failed` rather than `backend_exited`. Both orders preserve the original exit diagnostic, mark only the unconfirmed follow-up as uncertain, and do not replay it. No ordering guarantee between those two reports is required for this delivery.
+
+If two faults coincide during explicit stop and cleanup leaves the session in the same final state, the caller's internal error retains both causes, but the history may lack a separate entry for the secondary cleanup diagnostic. No extra lifecycle transition is required solely for that duplicate state.
 
 ## Recovery before acknowledgment
 

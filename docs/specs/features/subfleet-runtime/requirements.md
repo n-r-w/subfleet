@@ -10,7 +10,7 @@ See the [glossary](../../../terms.md) and [problem statement](problem.md). The [
   - Origin: PRM.01; target scenario 1 and the architecture's MCP contract.
   - Goal: Start the intended subagent with its configured role and get a session ID without waiting for the answer.
   - Feasibility: Confirmed. The reference clients and backend protocols support these operations.
-- [x] FRQ.02: With its original token, an orchestrator can send follow-ups, query status, wait for results or stop a session by its own local ID, including after reconnecting. Identical local IDs under other orchestrators never redirect a command. Waiting can time out without stopping work. A result distinguishes completion, failure and stop, and preserves the response or original cause. Uncertain submission must not cause automatic prompt replay.
+- [x] FRQ.02: With its original token, an orchestrator can send follow-ups, query status, wait for results or stop a session by its own local ID, including after reconnecting. Identical local IDs under other orchestrators never redirect a command. Waiting can time out without stopping work. The [MCP result](../../../mcp-contract.md) distinguishes completion, failure and stop and preserves the subagent's answer. The operator can inspect the original failure cause. Uncertain submission must not cause automatic prompt replay.
   - Origin: PRM.01; target scenarios 1 and 3.
   - Goal: Collect the correct result and continue or stop the intended conversation.
   - Feasibility: Confirmed. All three protocols identify conversations and expose turn outcomes.
@@ -54,7 +54,7 @@ Sufficiency: Both affected scenarios have a usable local entry point and an obse
   - Requirements: FRQ.02 (timeout, stop, failures and ambiguous input), NRQ.01 (session content).
   - Level: external.
   - Area: Host agent, daemon, each backend CLI.
-  - Flow: A wait times out while the backend is busy; the host can still inspect or stop the work. A stopped turn has a different result from one that fails. On backend failure the host sees the original cause, including punctuation and multiline details. If submission may already have succeeded, the daemon does not send the prompt again.
+  - Flow: A wait times out while the backend is busy; the host can still inspect or stop the work. A stopped turn has a different result from one that fails. On backend failure the host sees that the task failed; the operator can inspect the original cause, including punctuation and multiline details. If submission may already have succeeded, the daemon does not send the prompt again.
 - SCN.03: Follow project activity and change caller policy.
   - Requirements: FRQ.04 (health, listing, snapshot, live events and project watch), FRQ.05 (publication, reader visibility, invalid reload and saved settings).
   - Level: external.

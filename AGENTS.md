@@ -53,7 +53,7 @@ Do not duplicate information. Instead, provide links to existing documents.
 1. NO BACKWARDS COMPATIBILITY AT ALL (code, api, etc.). This is new project
 2. NO OVERENGINEERING: REMEMBER, we're not building a "spaceship", just a local developer tool. ALWAYS CRITICALLY EVALUATE need to address edge cases based on their REALISM.
 3. NO PARANOID SAFETY: don't hide errors from user, etc. User is ONLY owner of this tool.
-4. Errors must preserve and expose complete error text, including original cause, across every layer and public contract. Machine-readable codes must supplement, never replace, that text.
+4. Preserve the complete original error and its causes for operators across internal layers, diagnostics and the Operator API. Machine-readable codes supplement that text. MCP tool replies follow [the agent-facing contract](docs/mcp-contract.md) instead of exposing internal diagnostics.
 5. All operations that may take a noticeable amount of time must be asynchronous. Always prefer async over sync APIs.
 6. If an import cycle appears, stop and inspect the full dependency chain and responsibility boundaries. Resolve the architectural cause; do not bypass the cycle, for example by moving interfaces away from consumers.
 
