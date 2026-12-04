@@ -54,11 +54,13 @@ func New(ctx context.Context, cfg config.Config) (*Service, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("listen on %s: %w", addr, err), repo.Close())
 	}
-	piAdapter := pi.New()
+	piAdapter, codexAdapter := pi.New(), codex.New()
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{
-		driver.PiRPC: piAdapter, driver.CodexAppServer: codex.New(), driver.TmuxSession: tmux.New(),
+		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: tmux.New(),
 	})
-	sessions := session.New(repo, projectdir.New(), agents, map[driver.Kind]session.Driver{driver.PiRPC: piAdapter})
+	sessions := session.New(repo, projectdir.New(), agents, map[driver.Kind]session.Driver{
+		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
+	})
 	controller := mcpcontroller.New(agents, sessions)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{

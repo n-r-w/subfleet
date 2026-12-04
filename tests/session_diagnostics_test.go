@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet-go/internal/driver/codex"
 	"github.com/n-r-w/subfleet-go/internal/driver/pi"
 	"github.com/n-r-w/subfleet-go/internal/repository/projectdir"
 	repository "github.com/n-r-w/subfleet-go/internal/repository/session"
@@ -23,58 +24,89 @@ import (
 // TestLiveSessionViewKeepsSQLiteRollbackCause checks the operator-facing view before daemon shutdown.
 func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 	t.Parallel()
-	// Arrange a real SQLite repository and a controlled peer whose acknowledgment cannot commit.
-	ctx, cancel := context.WithTimeout(t.Context(), fixtureTimeout)
-	defer cancel()
-	h := (suite{}).NewCaseHarness(t, struct{}{})
-	_, err := prepare(ctx, h, prepareRequest{Fixture: "pi", YAML: ""})
+	// Arrange the distinct commit barriers and their original injected SQLite errors.
+	const piTrigger = `CREATE TRIGGER reject_acceptance BEFORE INSERT ON session_events
+		WHEN NEW.kind = 'turn_accepted' BEGIN SELECT RAISE(ABORT, 'fixture rejected acceptance'); END`
+	const codexTrigger = `CREATE TRIGGER reject_binding BEFORE INSERT ON session_events
+		WHEN NEW.kind = 'backend_session_bound' BEGIN SELECT RAISE(ABORT, 'fixture rejected Codex binding!'); END`
+	for _, tc := range []struct {
+		fixture string
+		trigger string
+		cause   string
+		lastSeq int64
+	}{
+		{fixture: "pi", trigger: piTrigger, cause: "fixture rejected acceptance", lastSeq: 3},
+		{fixture: "codex", trigger: codexTrigger, cause: "fixture rejected Codex binding!", lastSeq: 1},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			t.Parallel()
+			// Arrange the controlled peer, real SQLite repository and a trigger at the selected barrier.
+			ctx, cancel := context.WithTimeout(t.Context(), fixtureTimeout)
+			defer cancel()
+			h := (suite{}).NewCaseHarness(t, struct{}{})
+			cwd := prepareDiagnosticPeer(t, ctx, h, tc.fixture)
+			cfg, err := app.LoadConfig(filepath.Join(h.dir, configFile))
+			require.NoError(t, err)
+			repo, err := repository.New(ctx, cfg.StateDir)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, repo.Close()) })
+			delegation := session.New(repo, projectdir.New(), catalog.New(cfg, nil), map[driver.Kind]session.Driver{
+				driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New(),
+			})
+			t.Cleanup(func() { require.NoError(t, delegation.Close()) })
+			owner, err := delegation.Initialize(ctx)
+			require.NoError(t, err)
+			_, err = execSQLite(ctx, h, struct {
+				SQL string `json:"sql"`
+			}{SQL: tc.trigger})
+			require.NoError(t, err)
+
+			// Act through the session use case and read both live and committed state after the failed start.
+			id, startErr := delegation.Start(ctx, mcp.StartRequest{
+				Token: owner.Token, Caller: cfg.Callers.Default, Depth: 0, Agent: "worker",
+				CWD: cwd, Description: "rollback", Prompt: "test prompt",
+			})
+			live, err := delegation.Status(ctx, owner.Token, "sf-1")
+			require.NoError(t, err)
+			committed, err := repo.ReadSessions(ctx, "orch-1", "sf-1")
+			require.NoError(t, err)
+
+			// Assert the rejected event did not advance SQLite and the live view retains the original error.
+			require.Error(t, startErr)
+			require.Empty(t, id)
+			require.Len(t, committed, 1)
+			require.Equal(t, state.Starting, committed[0].Status)
+			require.Equal(t, tc.lastSeq, committed[0].LastSeq)
+			require.Len(t, live, 1)
+			require.Equal(t, state.Error, live[0].Status)
+			require.Equal(t, committed[0].LastSeq, live[0].LastSeq)
+			failure, ok := live[0].Failure.Get()
+			require.True(t, ok)
+			require.Contains(t, failure.Message, tc.cause)
+			require.Equal(t, startErr.Error(), failure.Message)
+		})
+	}
+}
+
+// prepareDiagnosticPeer installs the controlled executable and returns its test-owned working directory.
+func prepareDiagnosticPeer(t *testing.T, ctx context.Context, h *harness, fixture string) string {
+	t.Helper()
+	_, err := prepare(ctx, h, prepareRequest{Fixture: fixture, YAML: ""})
 	require.NoError(t, err)
+	if fixture == "codex" {
+		_, err = prepareCodex(ctx, h, struct{}{})
+		require.NoError(t, err)
+		workdir, workErr := codexWorkdir(ctx, h, struct {
+			Scenario string `json:"scenario"`
+		}{Scenario: ""})
+		require.NoError(t, workErr)
+		return workdir.(map[string]string)["cwd"]
+	}
 	_, err = preparePi(ctx, h, struct{}{})
 	require.NoError(t, err)
 	gate, err := makePiGate(ctx, h, struct {
 		BeforeAck string `json:"before_ack"`
 	}{BeforeAck: ""})
 	require.NoError(t, err)
-	cfg, err := app.LoadConfig(filepath.Join(h.dir, configFile))
-	require.NoError(t, err)
-	repo, err := repository.New(ctx, cfg.StateDir)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, repo.Close()) })
-	delegation := session.New(repo, projectdir.New(), catalog.New(cfg, nil), map[driver.Kind]session.Driver{
-		driver.PiRPC: pi.New(),
-	})
-	t.Cleanup(func() { require.NoError(t, delegation.Close()) })
-	owner, err := delegation.Initialize(ctx)
-	require.NoError(t, err)
-	db, err := openCaseDB(h)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	const trigger = `CREATE TRIGGER reject_acceptance BEFORE INSERT ON session_events
-		WHEN NEW.kind = 'turn_accepted' BEGIN SELECT RAISE(ABORT, 'fixture rejected acceptance'); END`
-	_, err = db.ExecContext(ctx, trigger)
-	require.NoError(t, err)
-
-	// Act through the session use case and read the view after Start reports the failed commit.
-	id, startErr := delegation.Start(ctx, mcp.StartRequest{
-		Token: owner.Token, Caller: cfg.Callers.Default, Depth: 0, Agent: "worker",
-		CWD: gate.(map[string]any)["cwd"].(string), Description: "rollback", Prompt: "test prompt",
-	})
-	live, err := delegation.Status(ctx, owner.Token, "sf-1")
-	require.NoError(t, err)
-	committed, err := repo.ReadSessions(ctx, "orch-1", "sf-1")
-	require.NoError(t, err)
-
-	// Assert the rejected event neither advances the committed sequence nor masks the storage cause in the live view.
-	require.Error(t, startErr)
-	require.Empty(t, id)
-	require.Len(t, committed, 1)
-	require.Equal(t, state.Starting, committed[0].Status)
-	require.EqualValues(t, 3, committed[0].LastSeq)
-	require.Len(t, live, 1)
-	require.Equal(t, state.Error, live[0].Status)
-	require.Equal(t, committed[0].LastSeq, live[0].LastSeq)
-	failure, ok := live[0].Failure.Get()
-	require.True(t, ok)
-	require.Contains(t, failure.Message, "fixture rejected acceptance")
-	require.Equal(t, startErr.Error(), failure.Message)
+	return gate.(map[string]any)["cwd"].(string)
 }

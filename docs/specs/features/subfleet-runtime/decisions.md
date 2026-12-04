@@ -36,6 +36,12 @@ If Pi exits just as a warm follow-up is written, the broken-pipe report can reac
 
 If two faults coincide during explicit stop and cleanup leaves the session in the same final state, the caller's internal error retains both causes, but the history may lack a separate entry for the secondary cleanup diagnostic. No extra lifecycle transition is required solely for that duplicate state.
 
+## Codex answers, steering and failure details
+
+A Codex native turn can span several local prompts. Its turn ID confirms the target, not delivery of a particular follow-up. For steering, require both the matching RPC reply and the live user item carrying the submitted `clientUserMessageId`. Do not replay a follow-up when delivery cannot be confirmed. A completed native turn with no attributable answer yields an empty response, not commentary or an earlier prompt's text. A loaded whole-turn summary alone cannot establish which follow-up produced it.
+
+The `rust-v0.136.0` and `rust-v0.172.0` release sources confirm `app-server --stdio`, `thread/resume` with `excludeTurns`, and the steering client ID. This is source verification, not a native runtime test. For operator diagnostics the driver preserves `message`, `additionalDetails` and `codexErrorInfo`. It does not import the optional 0.172 misalignment review payload into history or act on its suggested continuation. Upstream's `codex-rs/app-server/tests/suite/v2/misalignment_policy.rs` explicitly checks that the extra explanation, steer text and review target are absent from its rollout file. The primary error and the public MCP outcome remain available.
+
 ## Recovery before acknowledgment
 
 A durable marker written before terminal input records uncertainty, not acceptance. A saved marker after restart rules out adoption of that turn: the daemon reports the failure and releases the owned resource without typing or replay. Previously committed turns are unaffected. When the backend acknowledges input, the actor records acceptance, saves the new observer checkpoint, and clears only the pending-input marker in the same transaction. After a restart, the observer continues from that checkpoint as described in the [technical solution](technical-solution.md#durable-state-and-recovery-frq02-frq03-frq04-scn02-scn04).

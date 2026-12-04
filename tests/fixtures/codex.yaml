@@ -1,0 +1,20 @@
+server: {port: 0, state_dir: state, max_depth: 2}
+callers:
+  default: {allowed_agents: [worker]}
+  restricted: {allowed_agents: []}
+backends:
+  fixture:
+    type: codex
+    bin: ./codex-fixture
+    codex_home: native
+    env: {CODEX_HOME: '/invalid/fixture-override'}
+    extra_args: ['-c', 'fixture=true']
+agents:
+  worker:
+    backend: fixture
+    description: Test role
+    model: fixture-model
+    thinking: high
+    mode: read-only
+    instructions: 'Fixture inline A93.'
+    instructions_file: codex-role.txt

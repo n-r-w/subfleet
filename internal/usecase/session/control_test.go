@@ -109,7 +109,7 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 	a.finishRelease(t.Context(), workerResult{
 		epoch: a.saved.Request.Epoch, handle: nil, released: true, err: nil, closeErr: nil,
 		drained: []DriverEvent{
-			NewSettlementEvent(oldEpoch, Settlement{Response: "old answer", Failure: nil}),
+			NewSettlementEvent(oldEpoch, Settlement{Response: "old answer", Failure: nil, Stopped: false}),
 			NewOutputEvent(a.saved.Request.Epoch, progress),
 		},
 	})
@@ -153,7 +153,10 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 	)
 	// Act on both the pending natural result and a late submission barrier during the handoff.
 	a.dispatch(t.Context(), nil, stop)
-	a.applyEvent(t.Context(), NewSettlementEvent(retiring, Settlement{Response: "natural answer", Failure: nil}))
+	a.applyEvent(
+		t.Context(),
+		NewSettlementEvent(retiring, Settlement{Response: "natural answer", Failure: nil, Stopped: false}),
+	)
 	late := NewBarrierEvent(InputSent, retiring)
 	a.applyEvent(t.Context(), late)
 	a.finishRelease(t.Context(), workerResult{
@@ -165,6 +168,53 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 	require.Equal(t, state.Completed, outcome)
 	require.Equal(t, "natural answer", a.view.Response.OrEmpty())
 	require.ErrorIs(t, <-late.Ack, ErrStaleHandle)
+}
+
+// TestNaturalSettlementDoesNotCoverCleanupFault checks that close failures remain independent of a terminal.
+func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
+	t.Parallel()
+	// Arrange a retiring handle whose terminal covers its interrupt refusal, but whose close fails.
+	a, repo, _ := newFaultActor(t, state.View{
+		ID: "sf-7", LocalID: "sf-1", Agent: "worker", Description: "test", Status: state.Running, LastSeq: 5,
+		Outcome: mo.None[state.Outcome](), Response: mo.None[string](), Failure: mo.None[state.FailureError](),
+	})
+	a.saved.Request.Epoch, a.saved.Request.BackendID = a.epoch, "native"
+	a.accepted, a.stopCanceled = true, true
+	stop := newCommand(stopCommand, "")
+	a.dispatch(t.Context(), nil, stop)
+	refusal, closeErr := errors.New("covered interrupt refusal"), errors.New("independent process cleanup failure")
+	terminal := NewSettlementEvent(
+		a.saved.Request.Epoch,
+		Settlement{Response: "natural answer", Failure: nil, Stopped: false},
+	)
+	terminal.Cause = refusal
+	gomock.InOrder(
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
+			return u.Event == state.TurnFinished && u.Detail == refusal.Error() &&
+				u.View.Outcome.OrEmpty() == state.Completed
+		})),
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
+			return u.Event == state.SessionSuspended && u.Detail == "stop: "+closeErr.Error() &&
+				u.View.Status == state.Error
+		})),
+	)
+
+	// Act on the drain and separate cleanup error.
+	a.finishRelease(t.Context(), workerResult{
+		epoch:    a.saved.Request.Epoch,
+		handle:   nil,
+		released: true,
+		drained:  []DriverEvent{terminal},
+		err:      nil,
+		closeErr: closeErr,
+	})
+
+	// Assert the cleanup error and the actual turn result remain separate.
+	outcome, err := stop.wait(t.Context())
+	require.ErrorIs(t, err, closeErr)
+	require.NotErrorIs(t, err, refusal)
+	require.Equal(t, state.Completed, outcome)
+	require.Equal(t, "natural answer", a.view.Response.OrEmpty())
 }
 
 // TestStopHandoffKeepsReaderAndCleanupCauses verifies the live and worker routes preserve distinct failures.
@@ -252,8 +302,8 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 	a.applyEvent(t.Context(), accepted)
 	late := NewBarrierEvent(TurnAccepted, oldEpoch)
 	a.applyEvent(t.Context(), late)
-	a.applyEvent(t.Context(), NewSettlementEvent(oldEpoch, Settlement{Response: "stale", Failure: nil}))
-	a.applyEvent(t.Context(), NewSettlementEvent(a.epoch, Settlement{Response: "second", Failure: nil}))
+	a.applyEvent(t.Context(), NewSettlementEvent(oldEpoch, Settlement{Response: "stale", Failure: nil, Stopped: false}))
+	a.applyEvent(t.Context(), NewSettlementEvent(a.epoch, Settlement{Response: "second", Failure: nil, Stopped: false}))
 	// Assert only the new handle can acknowledge and settle the new prompt.
 	require.NoError(t, <-accepted.Ack)
 	require.NoError(t, (<-reply).err)

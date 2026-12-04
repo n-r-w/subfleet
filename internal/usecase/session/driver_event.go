@@ -35,6 +35,7 @@ var ErrStaleHandle = errors.New("stale session handle")
 type Settlement struct {
 	Response string
 	Failure  error
+	Stopped  bool
 }
 
 // DriverEvent carries one variant and an optional durability barrier.
@@ -45,6 +46,7 @@ type DriverEvent struct {
 	BackendID   mo.Option[string]
 	Binding     PreparedLaunch
 	Progress    mo.Option[state.Progress]
+	PriorTurns  int64 // PriorTurns attributes delayed output to an earlier prompt on the same handle.
 	Result      mo.Option[Settlement]
 	Cause       error
 }
@@ -58,6 +60,7 @@ func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 		BackendID:   mo.None[string](),
 		Binding:     PreparedLaunch{},
 		Progress:    mo.None[state.Progress](),
+		PriorTurns:  0,
 		Result:      mo.None[Settlement](),
 		Cause:       nil,
 	}
@@ -86,6 +89,7 @@ func NewOutputEvent(epoch uint64, progress state.Progress) DriverEvent {
 		BackendID:   mo.None[string](),
 		Binding:     PreparedLaunch{},
 		Progress:    mo.Some(progress),
+		PriorTurns:  0,
 		Result:      mo.None[Settlement](),
 		Cause:       nil,
 	}
@@ -100,6 +104,7 @@ func NewSettlementEvent(epoch uint64, result Settlement) DriverEvent {
 		BackendID:   mo.None[string](),
 		Binding:     PreparedLaunch{},
 		Progress:    mo.None[state.Progress](),
+		PriorTurns:  0,
 		Result:      mo.Some(result),
 		Cause:       nil,
 	}
@@ -124,6 +129,7 @@ func newDriverFailure(kind DriverEventKind, epoch uint64, cause error) DriverEve
 		BackendID:   mo.None[string](),
 		Binding:     PreparedLaunch{},
 		Progress:    mo.None[state.Progress](),
+		PriorTurns:  0,
 		Result:      mo.None[Settlement](),
 		Cause:       cause,
 	}

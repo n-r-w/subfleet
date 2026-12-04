@@ -1,0 +1,158 @@
+//go:build integration
+
+package tests
+
+import "testing"
+
+// codexMessage constructs a flat assistant item emitted by either release.
+func codexMessage(id, text, phase string) map[string]any {
+	item := map[string]any{"type": "agentMessage", "id": id, "text": text, "phase": nil}
+	if phase != "" {
+		item["phase"] = phase
+	}
+	return item
+}
+
+// codexItem writes an item event with the native thread and turn identities.
+func codexItem(t *testing.T, method, thread, turn string, item map[string]any) {
+	t.Helper()
+	codexFrame(t, map[string]any{"method": method, "params": map[string]any{
+		"threadId": thread, "turnId": turn, "item": item,
+	}})
+}
+
+// codexAssistant emits the native start and completion of an assistant item.
+func codexAssistant(t *testing.T, thread, turn string, item map[string]any) {
+	t.Helper()
+	codexItem(t, "item/started", thread, turn, item)
+	codexItem(t, "item/completed", thread, turn, item)
+}
+
+// codexUserItem marks the point at which the native turn records the steer input.
+func codexUserItem(t *testing.T, thread, turn, clientID, text string) {
+	t.Helper()
+	item := map[string]any{
+		"type": "userMessage", "id": "user-" + clientID, "clientId": clientID,
+		"content": []map[string]any{{"type": "text", "text": text, "text_elements": []any{}}},
+	}
+	codexItem(t, "item/started", thread, turn, item)
+	codexItem(t, "item/completed", thread, turn, item)
+}
+
+// codexSnapshot sends a terminal result separately from the live item stream.
+func codexSnapshot(t *testing.T, thread, id, view string, items ...map[string]any) {
+	t.Helper()
+	if items == nil {
+		items = []map[string]any{}
+	}
+	codexFrame(t, map[string]any{"method": "turn/completed", "params": map[string]any{
+		"threadId": thread, "turn": map[string]any{"id": id, "status": "completed", "itemsView": view, "items": items},
+	}})
+}
+
+// codexPhases exercises explicit phases alongside genuinely unphased text and two native terminal shapes.
+func codexPhases(t *testing.T, thread, id, scenario string) {
+	t.Helper()
+	const end = "item/completed"
+	switch scenario {
+	case "phases":
+		codexItem(t, end, thread, id, codexMessage("final", " explicit final ", "final_answer"))
+		legacy := codexMessage("legacy", "other unphased", "")
+		codexItem(t, end, thread, id, legacy)
+		codexItem(t, end, thread, id, codexMessage("partial", "partial answer", "partial_answer"))
+		codexItem(t, end, thread, id, codexMessage("comment", "last commentary", "commentary"))
+		codexSnapshot(t, thread, id, "summary", legacy)
+	case "commentary-only":
+		codexItem(t, end, thread, id, codexMessage("comment", "still working", "commentary"))
+		codexSnapshot(t, thread, id, "notLoaded")
+	case "unphased":
+		codexItem(t, end, thread, id, codexMessage("legacy", " legacy answer ", ""))
+		codexItem(t, end, thread, id, codexMessage("comment", "still working", "commentary"))
+		codexSnapshot(t, thread, id, "notLoaded")
+	}
+}
+
+// codexSteer varies RPC and delivery ordering without changing the native turn ID.
+func codexSteer(t *testing.T, thread, id, scenario, message, clientID string, ack func()) {
+	t.Helper()
+	const end = "item/completed"
+	previous := codexMessage("old", "same text", "final_answer")
+	switch scenario {
+	case "no-correlation":
+		ack()
+		codexUserItem(t, thread, id, "different-client", message)
+		codexItem(t, end, thread, id, previous)
+		codexSnapshot(t, thread, id, "notLoaded")
+	case "correlate-before", "correlate-after", "stale-summary":
+		codexUserItem(t, thread, id, "different-client", message)
+		codexItem(t, end, thread, id, previous)
+		if scenario == "correlate-after" {
+			ack()
+			codexText(t, thread, id, "after ACK but before delivery")
+		}
+		codexUserItem(t, thread, id, clientID, message)
+		codexItem(t, end, thread, id, previous)
+		switch scenario {
+		case "correlate-before":
+			codexItem(t, end, thread, id, codexMessage("open-old", "late prior item", "final_answer"))
+			codexAssistant(t, thread, id, codexMessage("new", "same text", ""))
+			codexSnapshot(t, thread, id, "notLoaded")
+		case "correlate-after":
+			answer := codexMessage("new", "new answer", "final_answer")
+			codexAssistant(t, thread, id, answer)
+			codexSnapshot(t, thread, id, "summary", answer)
+		case "stale-summary":
+			codexItem(
+				t,
+				end,
+				thread,
+				id,
+				codexMessage("unanchored", "completion without an observed start", "final_answer"),
+			)
+			codexSnapshot(t, thread, id, "summary", previous)
+		}
+		if scenario != "correlate-after" {
+			ack()
+		}
+	default:
+		codexUserItem(t, thread, id, clientID, message)
+		codexText(t, thread, id, "early "+message)
+		codexSnapshot(t, thread, id, "notLoaded")
+		ack()
+	}
+}
+
+// codexStructuredError sends original provider information in a retry notice and the failed terminal.
+func codexStructuredError(t *testing.T, thread, turn string) {
+	t.Helper()
+	provider := map[string]any{
+		"message": " provider failed!\nsecond line. ", "additionalDetails": " details. \n",
+		"codexErrorInfo": map[string]any{"httpConnectionFailed": map[string]any{"httpStatusCode": 503}},
+	}
+	codexFrame(t, map[string]any{"method": "error", "params": map[string]any{
+		"threadId": thread, "turnId": turn, "error": provider, "willRetry": true,
+	}})
+	codexFrame(t, map[string]any{"method": "turn/completed", "params": map[string]any{
+		"threadId": thread, "turn": map[string]any{
+			"id": turn, "status": "failed", "itemsView": "notLoaded", "items": []any{}, "error": provider,
+		},
+	}})
+}
+
+// codexStopCrossing varies the terminal and refusal order, including a refusal without a terminal.
+func codexStopCrossing(t *testing.T, thread, turn, scenario string, id any) {
+	t.Helper()
+	const natural = "natural answer"
+	code, message := -32600, "no active turn to interrupt"
+	if scenario == "independent-refusal" {
+		code, message = -32603, "independent interrupt fault!\nsecond line."
+	}
+	if scenario == "terminal-before-refusal" || scenario == "independent-refusal" {
+		codexTerminal(t, thread, turn, "completed", natural)
+	}
+	codexFrame(t, map[string]any{"id": id, "error": map[string]any{"code": code, "message": message}})
+	if scenario == "inactive-before-terminal" {
+		codexTerminal(t, "foreign-thread", turn, "completed", "wrong thread")
+		codexTerminal(t, thread, turn, "completed", natural)
+	}
+}

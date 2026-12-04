@@ -110,7 +110,10 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	a.applyEvent(t.Context(), acceptance)
 	require.NoError(t, (<-reply).err)
 	a.failJob(t.Context(), context.DeadlineExceeded)
-	a.applyEvent(t.Context(), NewSettlementEvent(epoch, Settlement{Response: "accepted answer", Failure: nil}))
+	a.applyEvent(
+		t.Context(),
+		NewSettlementEvent(epoch, Settlement{Response: "accepted answer", Failure: nil, Stopped: false}),
+	)
 	// Assert the accepted generation remains eligible to commit the result.
 	require.NoError(t, <-acceptance.Ack)
 	require.Equal(t, epoch, a.epoch)
@@ -253,7 +256,7 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(writeErr)
 			// Act on a failed commit while a different attempted prompt still awaits a reply.
 			if tc.candidateErr == nil {
-				require.ErrorIs(t, a.recordOutput(t.Context(), state.Progress{}), writeErr)
+				require.ErrorIs(t, a.recordOutput(t.Context(), state.Progress{}, 0), writeErr)
 			} else {
 				require.ErrorIs(
 					t,

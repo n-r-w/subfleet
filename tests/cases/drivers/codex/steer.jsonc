@@ -1,0 +1,32 @@
+// A wait timeout leaves work active; matching early output belongs to the acknowledged steering turn. Stop drains the next turn.
+{
+  "name": "Codex steers only the active turn and drains stop",
+  "steps": [
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"hold"}}},
+    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"timeout","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.01}}},
+    {"id":"check-timeout","kind":"verify","handler":"Verify","request":{"actual":"{{steps.timeout.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
+    {"id":"running","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"check-running","kind":"verify","handler":"Verify","request":{"actual":"{{steps.running.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"a","status":"running"}]}}}},
+    {"id":"steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"steered"}}},
+    {"id":"check-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.steer.response}}","expected":{"is_error":false,"structured":{}}}},
+    {"id":"steered","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-steered","kind":"verify","handler":"Verify","request":{"actual":"{{steps.steered.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"early steered"}]}}}},
+    {"id":"hold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"hold"}}},
+    {"id":"check-hold","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hold.response}}","expected":{"is_error":false,"structured":{}}}},
+    {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
+    {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/steer","turn/start","turn/interrupt"]}}},
+    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind||':'||COALESCE(json_extract(payload_json,'$.text'),'') FROM session_events WHERE kind IN ('turn_steered','output','turn_finished') ORDER BY seq"}},
+    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["2:turn_steered:","2:output:early steered","2:turn_finished:","3:output:drained text","3:turn_finished:"]}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}
+}

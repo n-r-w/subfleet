@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
 
@@ -139,7 +140,7 @@ func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
 	if loss, received := errors.AsType[*readerLossError](err); received {
 		return append(drained, loss.event), err
 	}
-	if _, reaped := errors.AsType[processExitError](err); reaped {
+	if _, reaped := errors.AsType[common.ProcessExitError](err); reaped {
 		drained = append(drained, h.classifyLoss(err))
 	} else if err != nil && call.unconfirmedAbort != nil {
 		drained = append(drained, *call.unconfirmedAbort)
@@ -169,7 +170,7 @@ func (h *handle) request(ctx context.Context, call *rpcCall) error {
 		return fmt.Errorf("encode Pi %s: %w", call.command.Type, err)
 	}
 	until, _ := ctx.Deadline()
-	if deadlineErr := h.stdin.SetWriteDeadline(until); deadlineErr != nil {
+	if deadlineErr := h.process.Input.SetWriteDeadline(until); deadlineErr != nil {
 		return fmt.Errorf("set Pi %s write deadline: %w", call.command.Type, deadlineErr)
 	}
 	h.pending.Store(call)
@@ -209,7 +210,7 @@ func (h *handle) abortWriteFailure(ctx context.Context, call *rpcCall, writeErr 
 func (h *handle) writeCommand(ctx context.Context, kind string, data []byte) error {
 	done := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
-		_ = h.stdin.SetWriteDeadline(time.Now())
+		_ = h.process.Input.SetWriteDeadline(time.Now())
 		close(done)
 	})
 	defer func() {
@@ -217,10 +218,10 @@ func (h *handle) writeCommand(ctx context.Context, kind string, data []byte) err
 			<-done
 		}
 	}()
-	if _, err := h.stdin.Write(data); err != nil {
+	if _, err := h.process.Input.Write(data); err != nil {
 		cause := fmt.Errorf("write Pi %s: %w", kind, err)
 		if errors.Is(err, syscall.EPIPE) {
-			return errors.Join(cause, h.waitForExit(ctx))
+			return errors.Join(cause, h.process.WaitForExit(ctx))
 		}
 		return errors.Join(cause, ctx.Err())
 	}

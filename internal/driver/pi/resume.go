@@ -47,7 +47,7 @@ func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) e
 	if decodeErr := json.Unmarshal(call.body, &reply); decodeErr != nil {
 		return fmt.Errorf("decode reopened Pi conversation: %w", decodeErr)
 	}
-	return reply.Data.validate(req.BackendID, req.CWD, h.launchedAt)
+	return reply.Data.validate(req.BackendID, req.CWD, h.process.LaunchedAt)
 }
 
 // validate checks native evidence of loaded, persistent context for this conversation and project.

@@ -131,7 +131,7 @@ func prepare(_ context.Context, h *harness, in prepareRequest) (any, error) {
 		if err := setupBlockedProbe(h); err != nil {
 			return nil, err
 		}
-	case "pi": // PreparePi installs the executable separately.
+	case "pi", "codex": // Driver-specific steps install the executable separately.
 	default:
 		return nil, fmt.Errorf("unknown external fixture %q", in.Fixture)
 	}

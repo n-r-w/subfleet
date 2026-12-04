@@ -100,7 +100,7 @@ func observePi(_ context.Context, h *harness, in struct {
 	if err != nil {
 		return nil, err
 	}
-	gone, err := allPiProcessesGone(string(data))
+	gone, err := allFixtureProcessesGone(string(data))
 	if err != nil {
 		return nil, err
 	}
@@ -205,8 +205,8 @@ func readPiLaunchSettings(cwd string) (map[string]any, error) {
 	}, nil
 }
 
-// allPiProcessesGone checks every launch recorded in the working directory.
-func allPiProcessesGone(record string) (bool, error) {
+// allFixtureProcessesGone checks every launch recorded in the working directory.
+func allFixtureProcessesGone(record string) (bool, error) {
 	pids := strings.Fields(record)
 	if len(pids) == 0 {
 		return false, errors.New("no fixture PID recorded")

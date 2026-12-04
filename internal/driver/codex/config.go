@@ -23,6 +23,12 @@ type backendSettings struct {
 	Home string `json:"codex_home"`
 }
 
+const (
+	workspaceWrite = "workspace-write"    // workspaceWrite allows writes in the project workspace.
+	readOnly       = "read-only"          // readOnly disables writes.
+	fullAccess     = "danger-full-access" // fullAccess selects the configured unrestricted native mode.
+)
+
 // agentSettings stores the Codex sandbox mode selected for a role.
 type agentSettings struct {
 	Mode string `json:"mode"`
@@ -41,6 +47,9 @@ func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend
 	if err := errors.Join(fields.ReadPath(homeKey, &options.Home), fields.CheckEmpty()); err != nil {
 		return policy.Backend{}, err
 	}
+	if err := validateExtraArgs(backend.ExtraArgs); err != nil {
+		return policy.Backend{}, err
+	}
 	data, err := json.Marshal(options)
 	backend.Settings = data
 	return backend, err
@@ -48,12 +57,7 @@ func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend
 
 // DecodeAgent validates the Codex sandbox and rejects unsupported tool filters.
 func (*ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent) ([]byte, error) {
-	const (
-		workspaceWrite = "workspace-write"
-		readOnly       = "read-only"
-		fullAccess     = "danger-full-access"
-		modeKey        = "mode"
-	)
+	const modeKey = "mode"
 	options := agentSettings{Mode: workspaceWrite}
 	if err := errors.Join(fields.Read(modeKey, &options.Mode), fields.CheckEmpty()); err != nil {
 		return nil, err

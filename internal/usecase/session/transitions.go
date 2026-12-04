@@ -60,10 +60,10 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 	case SubmissionRejected:
 		return a.rejectSubmission(ctx, ev.Cause)
 	case Output:
-		return a.recordOutput(ctx, ev.Progress.OrEmpty())
+		return a.recordOutput(ctx, ev.Progress.OrEmpty(), ev.PriorTurns)
 	case TurnSettled:
 		if a.view.Status == state.Running {
-			return a.settle(ctx, ev.Result.OrEmpty())
+			return a.settle(ctx, ev.Result.OrEmpty(), ev.Cause)
 		}
 	case ProcessExit:
 		return a.backendLoss(ctx, codeExit, state.ProcessExited, ev.Cause)
@@ -88,12 +88,13 @@ func (a *actor) recordInputAttempt(ctx context.Context) error {
 }
 
 // recordOutput journals progress only while the current turn owns observation.
-func (a *actor) recordOutput(ctx context.Context, progress state.Progress) error {
+func (a *actor) recordOutput(ctx context.Context, progress state.Progress, priorTurns int64) error {
 	if a.view.Status != state.Running {
 		return nil
 	}
 	update := a.update(state.Output)
 	update.Progress = progress
+	update.EventPromptNumber -= priorTurns
 	return a.commit(ctx, update)
 }
 
@@ -165,13 +166,19 @@ func (u TurnUpdate) nextPromptNumber() int64 {
 }
 
 // settle commits the response or observes the backend's terminal failure.
-func (a *actor) settle(ctx context.Context, result Settlement) error {
+func (a *actor) settle(ctx context.Context, result Settlement, note error) error {
 	update := a.update(state.TurnFinished)
+	if note != nil {
+		update.Detail = note.Error()
+	}
 	update.View.Status = state.Idle
-	if result.Failure == nil {
+	switch {
+	case result.Stopped:
+		update.View.Outcome = mo.Some(state.Stopped)
+	case result.Failure == nil:
 		update.View.Outcome = mo.Some(state.Completed)
 		update.View.Response = mo.Some(result.Response)
-	} else {
+	default:
 		update.View.Outcome = mo.Some(state.Failed)
 		update.View.Failure = mo.Some(
 			state.FailureError{

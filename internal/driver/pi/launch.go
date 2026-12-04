@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -33,9 +32,6 @@ const (
 	argAppendPrompt = "--append-system-prompt" // argAppendPrompt adds role instructions.
 	argSystemPrompt = "--system-prompt"        // argSystemPrompt replaces native system instructions.
 	listSeparator   = ","                      // listSeparator delimits CLI tool names.
-	envCaller       = "SUBFLEET_CALLER="       // envCaller binds nested callers to the launched role.
-	envSessionID    = "SUBFLEET_SESSION_ID="   // envSessionID identifies the global session to the backend.
-	envDepth        = "SUBFLEET_DEPTH="        // envDepth propagates incremented launch depth.
 )
 
 // launchSnapshot contains the exact executable, arguments and overrides of one Pi launch.
@@ -168,8 +164,7 @@ func (*Service) Launch(
 		return nil, fmt.Errorf("invalid saved Pi conversation ID %q: %w", native, validateErr)
 	}
 	args := snapshot.argv(native, req.BackendID != "")
-	env := []string{envCaller + req.Agent, envSessionID + req.ID, envDepth + strconv.FormatUint(req.Depth, 10)}
-	h, spawnErr := startProcess(ctx, snapshot, req, args, env, events)
+	h, spawnErr := startProcess(ctx, snapshot, req, args, events)
 	if h == nil {
 		return nil, spawnErr
 	}

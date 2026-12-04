@@ -6,9 +6,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
-	"time"
 
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
 
@@ -28,7 +27,7 @@ type rpcStream struct {
 // readProtocol keeps reading an idle handle for later commands or process exit.
 func (h *handle) readProtocol(ctx context.Context) {
 	defer close(h.readerDone)
-	scanner := bufio.NewScanner(h.stdout)
+	scanner := bufio.NewScanner(h.process.Output)
 	scanner.Buffer(nil, maxRPCFrame)
 	var stream rpcStream
 	for scanner.Scan() {
@@ -47,7 +46,7 @@ func (h *handle) readProtocol(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	loss := h.classifyLoss(h.exitCause(ctx, scanner.Err()))
+	loss := h.classifyLoss(h.process.ExitCause(ctx, scanner.Err()))
 	if call := h.pending.Load(); call != nil && call.command.Type == rpcAbort {
 		// This reader may already own the ordered interrupt drain.
 		select {
@@ -191,7 +190,10 @@ func (s *rpcStream) emitSettlement(ctx context.Context, h *handle, flag *bool) e
 			failure = errors.New("backend Pi reported an aborted turn")
 		}
 	}
-	ev := session.NewSettlementEvent(h.epoch, session.Settlement{Response: s.turn.text, Failure: failure})
+	ev := session.NewSettlementEvent(
+		h.epoch,
+		session.Settlement{Response: s.turn.text, Failure: failure, Stopped: false},
+	)
 	interrupted := aborted || (flag == nil && s.abortAcked)
 	if s.abort == nil || s.turn.failure != nil || !interrupted {
 		return s.emit(ctx, h, ev)
@@ -224,42 +226,8 @@ func decodeMessage(raw jsontext.Value) (message, bool) {
 
 // classifyLoss distinguishes a reaped leader from a stream fault on either observation path.
 func (h *handle) classifyLoss(cause error) session.DriverEvent {
-	if _, reaped := errors.AsType[processExitError](cause); reaped {
+	if _, reaped := errors.AsType[common.ProcessExitError](cause); reaped {
 		return session.NewExitEvent(h.epoch, cause)
 	}
 	return session.NewObservationLostEvent(h.epoch, cause)
-}
-
-// exitCause reports an invalid pipe or a reaped process, including its diagnostics.
-func (h *handle) exitCause(ctx context.Context, readErr error) error {
-	if readErr != nil {
-		cause := fmt.Errorf("read Pi RPC output: %w", readErr)
-		select {
-		case <-h.exited:
-			return errors.Join(h.waitForExit(ctx), cause)
-		default:
-			return cause
-		}
-	}
-	return h.waitForExit(ctx)
-}
-
-// waitForExit allows the process to report its original exit before treating a closed pipe as a fault.
-func (h *handle) waitForExit(ctx context.Context) error {
-	timer := time.NewTimer(exitDrain)
-	defer timer.Stop()
-	select {
-	case <-h.exited:
-		// The actual exit is known; collect the diagnostics reader's bounded drain.
-	case <-timer.C:
-		return errors.New("RPC pipe closed without a Pi exit status")
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	select {
-	case <-h.processDone:
-		return processExitError{cause: h.exitErr}
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
