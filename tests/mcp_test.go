@@ -4,12 +4,14 @@ package tests
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/n-r-w/itestkit"
 )
 
 // connectRequest describes the headers sent before and after the SDK handshake.
@@ -104,6 +106,23 @@ func callMCP(ctx context.Context, h *harness, in toolRequest) (any, error) {
 	limit, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
 	defer cancel()
 	return invokeTool(limit, session, in)
+}
+
+// checkMCP retries observable tool state using the case's exact expectation.
+func checkMCP(ctx context.Context, h *harness, in struct {
+	toolRequest
+	Expected json.RawMessage `json:"expected"`
+},
+) (any, error) {
+	actual, err := callMCP(ctx, h, in.toolRequest)
+	if err != nil {
+		return nil, err
+	}
+	expected, err := itestkit.DecodeExpectedJSON(in.Expected)
+	if err != nil {
+		return nil, err
+	}
+	return actual, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModeExact)
 }
 
 // invokeTool preserves structured replies and textual error content; successful text mirrors structured data.

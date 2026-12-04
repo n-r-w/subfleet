@@ -15,11 +15,17 @@ type DriverEventKind uint8
 // Driver event kinds for initial conversation acquisition and observation.
 const (
 	BackendSessionBound DriverEventKind = iota // BackendSessionBound reserves native conversation identity.
+	LaunchBound                                // LaunchBound saves the selected continuation handler before spawn.
 	InputSent                                  // InputSent records intent to write input.
 	TurnAccepted                               // TurnAccepted records correlated native acknowledgment.
+	SteeringQueued                             // SteeringQueued acknowledges insertion without transferring ownership.
+	SteeringDelivered                          // SteeringDelivered confirms the queued prompt entered the active run.
+	TurnConflict                               // TurnConflict reports an accepted input with unattributable results.
+	SubmissionRejected                         // SubmissionRejected orders an unsuccessful reply before subsequent output.
 	Output                                     // Output carries normalized progress after acknowledgment.
 	TurnSettled                                // TurnSettled carries the observed terminal result.
-	ProcessExit                                // ProcessExit reports the process no longer owns the conversation.
+	ProcessExit                                // ProcessExit reports a reaped leader and its exit diagnostic.
+	ObservationLost                            // ObservationLost reports a lost stream without proof of process exit.
 )
 
 // ErrStaleHandle indicates that the actor detached this handle generation.
@@ -37,6 +43,7 @@ type DriverEvent struct {
 	HandleEpoch uint64
 	Ack         chan error
 	BackendID   mo.Option[string]
+	Binding     PreparedLaunch
 	Progress    mo.Option[state.Progress]
 	Result      mo.Option[Settlement]
 	Cause       error
@@ -49,6 +56,7 @@ func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 		HandleEpoch: epoch,
 		Ack:         make(chan error, 1),
 		BackendID:   mo.None[string](),
+		Binding:     PreparedLaunch{},
 		Progress:    mo.None[state.Progress](),
 		Result:      mo.None[Settlement](),
 		Cause:       nil,
@@ -62,6 +70,13 @@ func NewBackendBoundEvent(epoch uint64, id string) DriverEvent {
 	return event
 }
 
+// NewLaunchBoundEvent saves the binding before launching the continuation.
+func NewLaunchBoundEvent(epoch uint64, binding PreparedLaunch) DriverEvent {
+	event := NewBarrierEvent(LaunchBound, epoch)
+	event.Binding = binding
+	return event
+}
+
 // NewOutputEvent constructs normalized progress for the active turn.
 func NewOutputEvent(epoch uint64, progress state.Progress) DriverEvent {
 	return DriverEvent{
@@ -69,6 +84,7 @@ func NewOutputEvent(epoch uint64, progress state.Progress) DriverEvent {
 		HandleEpoch: epoch,
 		Ack:         nil,
 		BackendID:   mo.None[string](),
+		Binding:     PreparedLaunch{},
 		Progress:    mo.Some(progress),
 		Result:      mo.None[Settlement](),
 		Cause:       nil,
@@ -82,6 +98,7 @@ func NewSettlementEvent(epoch uint64, result Settlement) DriverEvent {
 		HandleEpoch: epoch,
 		Ack:         nil,
 		BackendID:   mo.None[string](),
+		Binding:     PreparedLaunch{},
 		Progress:    mo.None[state.Progress](),
 		Result:      mo.Some(result),
 		Cause:       nil,
@@ -90,11 +107,22 @@ func NewSettlementEvent(epoch uint64, result Settlement) DriverEvent {
 
 // NewExitEvent reports the process's actual exit cause.
 func NewExitEvent(epoch uint64, cause error) DriverEvent {
+	return newDriverFailure(ProcessExit, epoch, cause)
+}
+
+// NewObservationLostEvent reports the original stream fault without assigning a process exit.
+func NewObservationLostEvent(epoch uint64, cause error) DriverEvent {
+	return newDriverFailure(ObservationLost, epoch, cause)
+}
+
+// newDriverFailure carries a driver-classified terminal observation.
+func newDriverFailure(kind DriverEventKind, epoch uint64, cause error) DriverEvent {
 	return DriverEvent{
-		Kind:        ProcessExit,
+		Kind:        kind,
 		HandleEpoch: epoch,
 		Ack:         nil,
 		BackendID:   mo.None[string](),
+		Binding:     PreparedLaunch{},
 		Progress:    mo.None[state.Progress](),
 		Result:      mo.None[Settlement](),
 		Cause:       cause,

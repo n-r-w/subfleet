@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -41,7 +40,7 @@ func TestRefusalWriteFaultKeepsCertainty(t *testing.T) {
 	require.Equal(t, int64(3), failure.LastSeq)
 	require.Equal(t, state.Failed, failure.Outcome.OrEmpty())
 	require.False(t, failure.Failure.OrEmpty().Uncertain)
-	require.EqualError(t, <-reply, "original write fault!\nbackend refused!\nsecond line.")
+	require.EqualError(t, (<-reply).err, "original write fault!\nbackend refused!\nsecond line.")
 }
 
 // TestExitWriteFaultKeepsCommittedOutcome verifies an exit fault does not replace a settled turn.
@@ -66,7 +65,7 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(errors.New("original write fault!"))
 	// Act on backend exit and then on a durability event from the detached epoch.
 	oldEpoch := a.epoch
-	err := a.processExit(t.Context(), errors.New("original backend exit!"))
+	err := a.applyCurrent(t.Context(), NewExitEvent(a.epoch, errors.New("original backend exit!")))
 	stale := NewBarrierEvent(TurnAccepted, oldEpoch)
 	a.applyEvent(t.Context(), stale)
 	// Assert exit diagnostics accompany, rather than replace, the committed answer.
@@ -109,7 +108,7 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	epoch := a.epoch
 	acceptance := NewBarrierEvent(TurnAccepted, epoch)
 	a.applyEvent(t.Context(), acceptance)
-	require.NoError(t, <-reply)
+	require.NoError(t, (<-reply).err)
 	a.failJob(t.Context(), context.DeadlineExceeded)
 	a.applyEvent(t.Context(), NewSettlementEvent(epoch, Settlement{Response: "accepted answer", Failure: nil}))
 	// Assert the accepted generation remains eligible to commit the result.
@@ -119,26 +118,181 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	require.Equal(t, "accepted answer", a.view.Response.OrEmpty())
 }
 
+// TestOverlapPublishesOnlyCommittedDecision verifies that the complete decision is one publication.
+func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
+	t.Parallel()
+	// Arrange an active turn and a candidate whose earlier input intent is already committed.
+	view := state.View{
+		ID:          "sf-7",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "overlap",
+		Status:      state.Running,
+		LastSeq:     5,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	}
+	a, repo, reply := newFaultActor(t, view)
+	a.prompt = "follow-up"
+	wake := a.manager.subscribe()
+	cause := errors.New("could not attribute the two runs")
+	repo.EXPECT().CommitTurn(
+		gomock.Any(),
+		gomock.Cond(func(u TurnUpdate) bool {
+			// Check the observable boundary while the repository is still committing the batch.
+			require.Equal(t, view, a.view)
+			select {
+			case <-wake:
+				t.Fatal("readers woke before the overlap decision committed")
+			default:
+			}
+			return u.Event == state.TurnFinished && u.View.LastSeq == 6 && u.PromptNumber == 1 &&
+				u.View.Failure.OrEmpty().Message == cause.Error()
+		}),
+		gomock.Cond(func(u TurnUpdate) bool {
+			return u.Event == state.TurnAccepted && u.View.LastSeq == 7 && u.PromptNumber == 2 &&
+				u.View.Outcome.IsNone() && u.Prompt == a.prompt
+		}),
+		gomock.Cond(func(u TurnUpdate) bool {
+			return u.Event == state.TurnFinished && u.View.LastSeq == 8 && u.PromptNumber == 2 &&
+				u.View.Status == state.Suspended && u.View.Failure.OrEmpty().Message == cause.Error()
+		}),
+	).Return(nil)
+	// Act on a native acknowledgment that cannot be attributed to an independent run.
+	err := a.failOverlappingTurns(t.Context(), cause)
+	// Assert the caller sees the failure and only the final view is published.
+	require.NoError(t, err)
+	require.EqualError(t, (<-reply).err, cause.Error())
+	require.Equal(t, int64(8), a.view.LastSeq)
+	require.Equal(t, int64(2), a.saved.PromptNumber)
+	select {
+	case <-wake:
+	default:
+		t.Fatal("readers did not wake after the overlap decision committed")
+	}
+}
+
+// TestWriteFaultSeparatesCurrentTurnAndCandidate verifies each reply and view keeps its own delivery facts.
+func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
+	t.Parallel()
+	// Arrange failures while writing progress or recording the conclusion of the pending candidate.
+	cases := []struct {
+		name           string
+		candidateErr   error
+		uncertain      bool
+		mayHaveEffects bool
+	}{
+		{name: "active output write", candidateErr: nil, uncertain: true, mayHaveEffects: false},
+		{name: "uncertain candidate", candidateErr: context.Canceled, uncertain: true, mayHaveEffects: false},
+		{
+			name:           "refused candidate",
+			candidateErr:   RefusalError{Cause: errors.New("known refusal")},
+			uncertain:      false,
+			mayHaveEffects: false,
+		},
+		{
+			name:           "handled candidate",
+			candidateErr:   HandledInputError{Cause: errors.New("extension handled input")},
+			uncertain:      false,
+			mayHaveEffects: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a, repo, reply := newFaultActor(t, state.View{
+				ID:          "sf-7",
+				LocalID:     "sf-1",
+				Agent:       "worker",
+				Description: "test",
+				Status:      state.Running,
+				LastSeq:     5,
+				Outcome:     mo.None[state.Outcome](),
+				Response:    mo.None[string](),
+				Failure:     mo.None[state.FailureError](),
+			})
+			writeErr := errors.New("original write error")
+			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(writeErr)
+			// Act on a failed commit while a different attempted prompt still awaits a reply.
+			if tc.candidateErr == nil {
+				require.ErrorIs(t, a.recordOutput(t.Context(), state.Progress{}), writeErr)
+			} else {
+				require.ErrorIs(
+					t,
+					a.recordSubmissionFailure(t.Context(), a.submissionFailure(tc.candidateErr)),
+					writeErr,
+				)
+			}
+			// Assert the submitted prompt's facts are not shown against the accepted turn.
+			var sendFault state.FailureError
+			require.ErrorAs(t, (<-reply).err, &sendFault)
+			require.Equal(t, tc.uncertain, sendFault.Uncertain)
+			require.Equal(t, tc.mayHaveEffects, sendFault.MayHaveEffects)
+			stored := a.manager.faults[a.view.ID]
+			require.Equal(t, int64(5), stored.LastSeq)
+			fault := stored.Failure.OrEmpty()
+			require.Equal(t, codeStorage, fault.Code)
+			require.False(t, fault.Uncertain)
+			require.False(t, fault.MayHaveEffects)
+			require.Contains(t, fault.Message, writeErr.Error())
+			if tc.candidateErr != nil {
+				require.Contains(t, sendFault.Message, tc.candidateErr.Error())
+				require.Contains(t, fault.Message, tc.candidateErr.Error())
+			}
+		})
+	}
+}
+
+// TestLossSeparatesActiveTurnAndPendingCandidate verifies the two delivery scopes when no stop has canceled the send.
+func TestLossSeparatesActiveTurnAndPendingCandidate(t *testing.T) {
+	t.Parallel()
+	// Arrange a still-running accepted turn and an attempted but unanswered follow-up.
+	a, repo, reply := newFaultActor(t, state.View{
+		ID:          "sf-7",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "loss",
+		Status:      state.Running,
+		LastSeq:     5,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	})
+	cause := errors.New("original native exit")
+	gomock.InOrder(
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
+			return u.Event == state.SubmissionFailed && u.EventPromptNumber == 2 && u.PromptNumber == 1 &&
+				u.SubmissionFailure.OrEmpty().Uncertain && u.SubmissionFailure.OrEmpty().Message == cause.Error()
+		})),
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
+			return u.Event == state.TurnFinished && u.EventPromptNumber == 1 && u.PromptNumber == 1 &&
+				!u.View.Failure.OrEmpty().Uncertain && u.View.Failure.OrEmpty().Message == cause.Error()
+		})),
+	)
+	// Act on a process exit reaching the actor before a submission result or abort.
+	a.applyEvent(t.Context(), NewExitEvent(a.epoch, cause))
+	// Assert the candidate receives the uncertainty; the original failure retains its actual cause.
+	var sendFault state.FailureError
+	require.ErrorAs(t, (<-reply).err, &sendFault)
+	require.True(t, sendFault.Uncertain)
+	require.False(t, a.view.Failure.OrEmpty().Uncertain)
+}
+
 // newFaultActor prepares a single-turn actor without a process, transport or real storage.
-func newFaultActor(t *testing.T, view state.View) (*actor, *MockSessionRepository, <-chan error) {
+func newFaultActor(t *testing.T, view state.View) (*actor, *MockSessionRepository, <-chan commandResult) {
 	t.Helper()
 	repo := NewMockSessionRepository(gomock.NewController(t))
 	_, cancelHandle := context.WithCancel(t.Context())
 	_, cancelSubmit := context.WithCancel(t.Context())
 	t.Cleanup(cancelHandle)
 	t.Cleanup(cancelSubmit)
-	reply := make(chan error, 1)
-	a := &actor{
-		manager:      New(repo, nil, nil, nil),
-		view:         view,
-		epoch:        1,
-		prompt:       "",
-		attempted:    true,
-		accepted:     false,
-		startedAt:    time.Time{},
-		startReply:   reply,
-		cancelHandle: cancelHandle,
-		cancelSubmit: cancelSubmit,
-	}
+	reply := make(chan commandResult, 1)
+	a := newActor(New(repo, nil, nil, nil), view)
+	a.epoch = a.manager.epochs.Add(1)
+	a.saved.PromptNumber = 1
+	a.attempted = true
+	a.startReply = reply
+	a.cancelHandle, a.cancelSubmit = cancelHandle, cancelSubmit
 	return a, repo, reply
 }

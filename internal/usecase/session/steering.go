@@ -1,0 +1,73 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/samber/mo"
+
+	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+)
+
+const (
+	// codeSteeringUnconfirmed identifies a queued input with unverified delivery.
+	codeSteeringUnconfirmed = "steering_delivery_unconfirmed"
+	// steeringUnconfirmed explains why the candidate did not receive a result.
+	steeringUnconfirmed = "backend Pi queued the steering input but did not confirm delivery"
+)
+
+// acknowledgeSteering commits queue insertion without changing the owner of subsequent progress.
+func (a *actor) acknowledgeSteering(ctx context.Context) error {
+	if a.startReply == nil || a.stopCanceled || a.view.Status != state.Running {
+		return ErrStaleHandle
+	}
+	update := a.update(state.InputQueued)
+	update.EventPromptNumber = update.nextPromptNumber()
+	update.Prompt = a.prompt
+	if err := a.commit(ctx, update); err != nil {
+		return err
+	}
+	a.queued = true
+	a.replyStart(nil)
+	return nil
+}
+
+// deliverSteering transfers observation ownership only when Pi reports delivery.
+func (a *actor) deliverSteering(ctx context.Context) error {
+	if !a.queued || a.view.Status != state.Running {
+		return ErrStaleHandle
+	}
+	if err := a.commit(ctx, a.update(state.TurnAccepted).accepted(a.prompt)); err != nil {
+		return err
+	}
+	a.queued, a.accepted = false, true
+	return nil
+}
+
+// finishQueued settles both turns together so wait cannot mistake the old answer for the candidate's result.
+func (a *actor) finishQueued(ctx context.Context, prior TurnUpdate, cause error) error {
+	next := prior.followedBy(state.SteeringFailed)
+	next.View.Status = state.Suspended
+	next.View.Outcome = mo.Some(state.Failed)
+	next.View.Response = mo.None[string]()
+	next.View.Failure = mo.Some(state.FailureError{
+		Code: codeSteeringUnconfirmed, Message: errors.Join(errors.New(steeringUnconfirmed), cause).Error(),
+		Uncertain: true, MayHaveEffects: false,
+	})
+	next.PromptNumber++
+	next.EventPromptNumber = next.PromptNumber
+	next.At = prior.At
+	next.StartedAt = time.Time{}
+	if prior.View.Outcome.OrEmpty() == state.Stopped && cause == nil {
+		next.Event = state.TurnFinished
+		next.View.Outcome = mo.Some(state.Stopped)
+		next.View.Failure = mo.None[state.FailureError]()
+	}
+	err := a.commit(ctx, prior, next)
+	a.queued = false
+	if a.release == nil {
+		a.detach()
+	}
+	return err
+}

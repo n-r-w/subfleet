@@ -24,8 +24,9 @@ const (
 
 // observation keeps response candidates until Pi emits its settlement marker.
 type observation struct {
-	text    string
-	failure error
+	text         string
+	failure      error
+	cancellation error
 }
 
 // message contains the final assistant or tool-result fields used by the adapter.
@@ -105,16 +106,21 @@ func (o *observation) observeAssistant(m message) []state.Progress {
 	}
 	switch {
 	case m.failed():
-		o.failure = errors.New(cmp.Or(m.ErrorMessage, "Pi did not complete the assistant message"))
+		cause := errors.New(cmp.Or(m.ErrorMessage, "Pi did not complete the assistant message"))
+		if m.StopReason == reasonAborted {
+			o.cancellation = cause
+		} else {
+			o.failure, o.cancellation = cause, nil
+		}
 		progress = append(
 			progress,
-			state.Progress{Kind: state.Diagnostic, Text: o.failure.Error(), Tool: "", ToolID: "", Failed: true},
+			state.Progress{Kind: state.Diagnostic, Text: cause.Error(), Tool: "", ToolID: "", Failed: true},
 		)
 	case m.recovers(valid, tools):
-		if o.failure != nil {
+		if o.failure != nil || o.cancellation != nil {
 			o.text = ""
 		}
-		o.failure = nil
+		o.failure, o.cancellation = nil, nil
 	}
 	if answer := strings.Join(text, "\n"); answer != "" {
 		o.text = answer

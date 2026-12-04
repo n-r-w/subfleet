@@ -1,25 +1,49 @@
 #!/bin/sh
 if [ "$1" = --version ]; then
+  version=1.7.0
   if [ -f before-ack ]; then
     IFS= read -r action < before-ack || exit 9
     # Remove only this case's private executable after its successful probe.
     if [ "$action" = missing-after-probe ]; then /bin/rm "$0" || exit 10; fi
+    if [ "$action" = control-reprobe ] && [ -s version-probes ]; then version=1.7.1; fi
+    case "$action" in control*) printf 'probe\n' >> version-probes ;; esac
   fi
-  printf '1.7.0\n'
+  printf '%s\n' "$version"
   exit
 fi
 printf '%s\n' "$$" >> pid
+action=
+if [ -f before-ack ]; then IFS= read -r action < before-ack || exit 9; fi
+if [ "$action" = control-fork ]; then printf '%s\n' "$@" > fork-argv; fi
 # Capture only the nonsecret launch facts checked by the public cases.
-mode= native_id= session_dir=
+mode= native_id= session_dir= model= fork= persistent=true
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --mode) mode=${2-}; [ "$#" -lt 2 ] || shift ;;
     --session-id) native_id=${2-}; [ "$#" -lt 2 ] || shift ;;
     --session-dir) session_dir=${2-}; [ "$#" -lt 2 ] || shift ;;
+    --model) model=${2-}; [ "$#" -lt 2 ] || shift ;;
+    --name) [ "$#" -lt 2 ] || shift ;;
+    --fork) fork=${2-}; [ "$#" -lt 2 ] || shift ;;
+    --) break ;;
+    --no-session) persistent=false ;;
   esac
   shift
 done
 printf '%s\n' "$mode" "$native_id" "$session_dir" "${SUBFLEET_CALLER-}" "${SUBFLEET_DEPTH-}" > launch
+if [ "$action" = control-fork ]; then
+  transcript="$session_dir/$native_id.jsonl"
+  if [ -n "$fork" ]; then
+    # Pi refuses to fork over an existing target before starting RPC.
+    if [ -f "$transcript" ]; then printf 'Session already exists with id %s\n' "$native_id" >&2; exit 1; fi
+    [ "$fork" = ./fork-source.jsonl ] && [ -f "$fork" ] || exit 15
+    /bin/mkdir -p "$session_dir" || exit 14
+    printf '{"type":"session","version":3,"id":"%s","cwd":"%s","timestamp":"2026-01-01T00:00:00.000Z","parentSession":"fixture-source"}\n' "$native_id" "$PWD" > "$transcript"
+    /usr/bin/tail -n +2 "$fork" >> "$transcript" || exit 15
+  else
+    /usr/bin/grep -Fq 'test-owned fork context' "$transcript" || exit 16
+  fi
+fi
 read_prompt() {
   IFS= read -r command || return 1
   case "$command" in
@@ -44,11 +68,115 @@ fi
 read_prompt || exit 5
 id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
 message=$(printf '%s\n' "$command" | /usr/bin/grep -o '"message":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
-[ -n "$id" ] && [ -n "$message" ] || exit 6
+[ -n "$id" ] || exit 6
 printf '{"type":"response","command":"prompt","id":"unrelated","success":true}\n'
-if [ -f before-ack ]; then
-  IFS= read -r action < before-ack || exit 9
+if [ -n "$action" ]; then
   case "$action" in
+    control*)
+      native_state=$action
+      # This peer processes the next RPC while a streaming turn is still active.
+      printf '%s\n' "$model" > launch-model
+      busy=false
+      while :; do
+        id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
+        case "$command" in
+          *'"type":"get_state"'*)
+            printf '%s\n' get_state >> native-probes
+            transcript="$session_dir/$native_id.jsonl"
+            if [ "$persistent" = false ]; then
+              printf '{"type":"response","command":"get_state","id":"%s","success":true,"data":{"sessionId":"%s","messageCount":0}}\n' "$id" "$native_id"
+            elif [ "$native_state" = control-missing ] || [ ! -f "$transcript" ]; then
+              printf '{"type":"response","command":"get_state","id":"%s","success":true,"data":{"sessionId":"%s","sessionFile":"%s","messageCount":0}}\n' "$id" "$native_id" "$transcript"
+            else
+              case "$native_state" in
+                control-wrong)
+                  transcript="$session_dir/unrelated.jsonl"
+                  printf '%s\n' '{"type":"session","version":3,"id":"unrelated","cwd":"/wrong"}' > "$transcript" ;;
+                control-fresh)
+                  transcript="$session_dir/fresh.jsonl"
+                  printf '{"type":"session","version":3,"id":"%s","cwd":"%s","timestamp":"2099-01-01T00:00:00.000Z"}\n' "$native_id" "$PWD" > "$transcript" ;;
+              esac
+              printf '{"type":"response","command":"get_state","id":"%s","success":true,"data":{"sessionId":"%s","sessionFile":"%s","messageCount":2}}\n' "$id" "$native_id" "$transcript"
+            fi ;;
+          *'"type":"abort"'*)
+            printf '%s\n' "$command" >> aborted
+            case "$message" in
+              exit-on-abort|no-ack-exit) printf 'independent exit!\nsecond line.\n' >&2; exit 24 ;;
+              eof-on-abort|complete-eof-on-abort)
+                if [ "$message" = complete-eof-on-abort ]; then
+                  printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"natural answer"}]}}' '{"type":"agent_settled","aborted":false}'
+                fi
+                # Close stdout without exiting; keep stdin open until the daemon releases the peer.
+                exec 1>&-
+                while read_prompt; do :; done
+                exit 0 ;;
+              scanner-on-abort)
+                /usr/bin/head -c 16777217 /dev/zero || exit 17
+                while read_prompt; do :; done
+                exit 0 ;;
+              fail-on-abort)
+                printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"provider failed!\nsecond line.","content":[]}}';;
+            esac
+            printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"drained"}]}}'
+            case "$message" in
+              race) printf '%s\n' '{"type":"agent_settled","aborted":false}' ;;
+              *) printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"aborted","errorMessage":"Request aborted by caller!\nprovider canceled.","content":[]}}' '{"type":"agent_settled","aborted":true}' ;;
+            esac
+            printf '{"type":"response","command":"abort","id":"%s","success":true}\n' "$id"
+            busy=false ;;
+          *'"type":"prompt"'*)
+            message=$(printf '%s\n' "$command" | /usr/bin/grep -o '"message":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
+            if [ "$message" = no-ack ] || [ "$message" = no-ack-exit ]; then
+              busy=true
+            elif [ "$message" = overlap ] && [ "$busy" = true ]; then
+              printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"started"}}\n' "$id"
+              printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"unattributable"}]}}' '{"type":"agent_settled"}'
+              busy=false
+            elif [ "$message" = refuse ]; then
+              printf '{"type":"response","command":"prompt","id":"%s","success":false,"error":"refused!\\noriginal condition."}\n' "$id"
+            else
+              if [ "$action" != control-missing ] && [ "$persistent" = true ] && [ ! -f "$session_dir/$native_id.jsonl" ]; then
+                /bin/mkdir -p "$session_dir" || exit 14
+                printf '{"type":"session","version":3,"id":"%s","cwd":"%s","timestamp":"2026-01-01T00:00:00.000Z"}\n' "$native_id" "$PWD" > "$session_dir/$native_id.jsonl"
+                printf '%s\n' '{"type":"message","message":{"role":"user","content":"test-owned context"}}' >> "$session_dir/$native_id.jsonl"
+              fi
+              if [ "$busy" = true ]; then
+                case "$command" in *'"streamingBehavior":"steer"'*) ;; *) exit 12 ;; esac
+                printf '%s\n' '{"type":"queue_update","steering":["expanded fixture input"],"followUp":[]}'
+                printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"queued"}}\n' "$id"
+                if [ "$message" = queue-hold ]; then
+                  read_prompt || exit 0
+                  continue
+                fi
+                printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"previous answer"}]}}'
+                if [ "$message" = undelivered ]; then
+                  printf '%s\n' '{"type":"agent_settled","aborted":false}'
+                  busy=false
+                  read_prompt || exit 0
+                  continue
+                fi
+                printf '%s\n' '{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"expanded fixture input"}]}}'
+                printf '%s\n' '{"type":"message_end","message":{"role":"toolResult","toolCallId":"prior-tool"}}'
+                printf '%s\n' '{"type":"queue_update","steering":[],"followUp":[]}' '{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"expanded fixture input"}]}}'
+              else
+                printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"started"}}\n' "$id"
+              fi
+              case "$message" in
+                hold|race|exit-on-abort|fail-on-abort|eof-on-abort|complete-eof-on-abort|scanner-on-abort) busy=true ;;
+                scanner-while-running)
+                  /usr/bin/head -c 16777217 /dev/zero || exit 17
+                  while read_prompt; do :; done
+                  exit 0 ;;
+                *)
+                  printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$message"
+                  printf '%s\n' '{"type":"agent_settled","aborted":false}'
+                  busy=false ;;
+              esac
+            fi ;;
+          *) exit 13 ;;
+        esac
+        read_prompt || exit 0
+      done ;;
     exit)
       # An owned descendant holds stderr after the RPC leader exits.
       /bin/sleep 60 </dev/null >/dev/null &
@@ -75,6 +203,7 @@ if [ -f before-ack ]; then
       exit ;;
   esac
 fi
+[ -n "$message" ] || exit 6
 printf '{"type":"response","command":"prompt","id":"%s","success":true}\n' "$id"
 printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"working"}]}}\n'
 IFS= read -r action < gate || exit 7

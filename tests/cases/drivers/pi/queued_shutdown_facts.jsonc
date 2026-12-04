@@ -1,0 +1,27 @@
+// Shutdown never attaches follow-up delivery uncertainty to the already accepted turn.
+{
+  "name": "Pi queued follow-up keeps separate shutdown facts",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    {"id": "followup", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "queue-hold"}}},
+    {"id": "check-followup", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.followup.response}}", "expected": {"is_error": false, "structured": {}}}},
+    {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}},
+    {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain') FROM turn_results ORDER BY prompt_number"}},
+    {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:failed:daemon_shutdown:0", "2:failed:steering_delivery_unconfirmed:1"]}}},
+    {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||kind||':'||coalesce(json_extract(payload_json,'$.failure.code'),'-')||':'||coalesce(json_extract(payload_json,'$.failure.uncertain'),'-') FROM session_events WHERE kind IN ('input_sent','submission_failed','input_queued','turn_finished','steering_failed') ORDER BY seq"}},
+    {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["1:input_sent:-:-", "2:input_sent:-:-", "2:input_queued:-:-", "1:turn_finished:daemon_shutdown:0", "2:steering_failed:steering_delivery_unconfirmed:1"]}}},
+    {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "new"}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "release", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
+    {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed", "error": "backend Pi queued the steering input but did not confirm delivery\nsession service is shutting down", "code": "steering_delivery_unconfirmed", "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}]}}}
+}

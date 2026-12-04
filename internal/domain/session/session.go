@@ -6,21 +6,23 @@ import "github.com/samber/mo"
 // Status describes the current session lifecycle.
 type Status string
 
-// Session lifecycle states exposed by the first-turn runtime.
+// Session lifecycle states exposed by the runtime.
 const (
-	Starting Status = "starting" // Starting has not committed an acknowledgment.
-	Running  Status = "running"  // Running has an accepted turn.
-	Idle     Status = "idle"     // Idle has settled its turn.
-	Error    Status = "error"    // Error cannot safely continue on its current handle.
+	Starting  Status = "starting"  // Starting has not committed an acknowledgment.
+	Running   Status = "running"   // Running has an accepted turn.
+	Idle      Status = "idle"      // Idle has settled its turn and still owns a handle.
+	Suspended Status = "suspended" // Suspended can continue with its saved conversation.
+	Error     Status = "error"     // Error cannot safely continue on its current handle.
 )
 
 // Outcome describes the result of a settled turn.
 type Outcome string
 
-// Terminal outcomes for an initial turn.
+// Terminal outcomes for a turn.
 const (
 	Completed Outcome = "completed" // Completed has a response, possibly empty.
 	Failed    Outcome = "failed"    // Failed has the original failure facts.
+	Stopped   Outcome = "stopped"   // Stopped was explicitly interrupted without a terminal answer.
 )
 
 // CodePromptHandled classifies input handled by the backend outside a managed turn.
@@ -55,13 +57,20 @@ type EventKind string
 
 // History event kinds stored at each publication boundary.
 const (
-	SessionCreated EventKind = "session_created"       // SessionCreated records reservation.
-	BackendBound   EventKind = "backend_session_bound" // BackendBound records the native identity.
-	InputSent      EventKind = "input_sent"            // InputSent records an attempted input.
-	TurnAccepted   EventKind = "turn_accepted"         // TurnAccepted records acknowledgment and prompt.
-	Output         EventKind = "output"                // Output records backend progress.
-	TurnFinished   EventKind = "turn_finished"         // TurnFinished records the terminal outcome.
-	ProcessExited  EventKind = "process_exit"          // ProcessExited records exit after settlement.
+	SessionCreated   EventKind = "session_created"       // SessionCreated records reservation.
+	BackendBound     EventKind = "backend_session_bound" // BackendBound records the native identity.
+	InputSent        EventKind = "input_sent"            // InputSent records an attempted input.
+	TurnAccepted     EventKind = "turn_accepted"         // TurnAccepted records acknowledgment and prompt.
+	Output           EventKind = "output"                // Output records backend progress.
+	TurnFinished     EventKind = "turn_finished"         // TurnFinished records the terminal outcome.
+	SteeringFailed   EventKind = "steering_failed"       // SteeringFailed settles queued input with unverified delivery.
+	InputQueued      EventKind = "input_queued"          // InputQueued records native queue insertion before delivery.
+	TurnSteered      EventKind = "turn_steered"          // TurnSteered records input accepted into an active run.
+	ObservationLost  EventKind = "observation_lost"      // ObservationLost records stream loss without proof of exit.
+	ProcessExited    EventKind = "process_exit"          // ProcessExited records exit after settlement.
+	SessionSuspended EventKind = "session_suspended"     // SessionSuspended records release of the conversation handle.
+	SubmissionFailed EventKind = "submission_failed"     // SubmissionFailed records a rejected or uncertain follow-up.
+	LaunchBound      EventKind = "launch_bound"          // LaunchBound records the selected handler for continuation.
 )
 
 // OutputKind describes the content of a progress record.

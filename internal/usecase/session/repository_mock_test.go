@@ -44,17 +44,22 @@ func (m *MockSessionRepository) EXPECT() *MockSessionRepositoryMockRecorder {
 }
 
 // CommitTurn mocks base method.
-func (m *MockSessionRepository) CommitTurn(ctx context.Context, update TurnUpdate) error {
+func (m *MockSessionRepository) CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CommitTurn", ctx, update)
+	varargs := []any{ctx, update}
+	for _, a := range following {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "CommitTurn", varargs...)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // CommitTurn indicates an expected call of CommitTurn.
-func (mr *MockSessionRepositoryMockRecorder) CommitTurn(ctx, update any) *gomock.Call {
+func (mr *MockSessionRepositoryMockRecorder) CommitTurn(ctx, update any, following ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommitTurn", reflect.TypeOf((*MockSessionRepository)(nil).CommitTurn), ctx, update)
+	varargs := append([]any{ctx, update}, following...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommitTurn", reflect.TypeOf((*MockSessionRepository)(nil).CommitTurn), varargs...)
 }
 
 // CreateOrchestrator mocks base method.
@@ -99,6 +104,21 @@ func (m *MockSessionRepository) OrchestratorID(ctx context.Context, tokenHash st
 func (mr *MockSessionRepositoryMockRecorder) OrchestratorID(ctx, tokenHash any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OrchestratorID", reflect.TypeOf((*MockSessionRepository)(nil).OrchestratorID), ctx, tokenHash)
+}
+
+// ReadLaunch mocks base method.
+func (m *MockSessionRepository) ReadLaunch(ctx context.Context, id string) (SavedLaunch, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadLaunch", ctx, id)
+	ret0, _ := ret[0].(SavedLaunch)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadLaunch indicates an expected call of ReadLaunch.
+func (mr *MockSessionRepositoryMockRecorder) ReadLaunch(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadLaunch", reflect.TypeOf((*MockSessionRepository)(nil).ReadLaunch), ctx, id)
 }
 
 // ReadSessions mocks base method.

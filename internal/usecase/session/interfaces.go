@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet-go/internal/domain/config"
 	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
@@ -23,8 +25,9 @@ type SessionRepository interface {
 	CreateOrchestrator(ctx context.Context, data NewOrchestrator) error
 	OrchestratorID(ctx context.Context, tokenHash string) (string, error)
 	CreateSession(ctx context.Context, data NewSession) (state.View, error)
-	CommitTurn(ctx context.Context, update TurnUpdate) error
+	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error
 	ReadSessions(ctx context.Context, owner, localID string) ([]state.View, error)
+	ReadLaunch(ctx context.Context, id string) (SavedLaunch, error)
 }
 
 // CatalogPolicy selects one immutable authorized launch from active configuration.
@@ -32,9 +35,10 @@ type CatalogPolicy interface {
 	SelectLaunch(caller, agent string, depth uint64) (LaunchSettings, error)
 }
 
-// Driver prepares and launches an initial conversation.
+// Driver prepares and launches an initial or saved conversation.
 type Driver interface {
 	PrepareLaunch(ctx context.Context, settings LaunchSettings, cwd string) (PreparedLaunch, error)
+	PrepareResume(ctx context.Context, saved PreparedLaunch, cwd string) (PreparedLaunch, error)
 	Launch(
 		ctx context.Context,
 		prepared PreparedLaunch,
@@ -43,9 +47,11 @@ type Driver interface {
 	) (AgentHandle, error)
 }
 
-// AgentHandle submits the initial prompt and releases its owned process.
+// AgentHandle submits input, drains explicit interruption and releases its owned process.
 type AgentHandle interface {
-	Submit(ctx context.Context, prompt string) error
+	ConfirmResume(ctx context.Context, req LaunchRequest) error
+	Submit(ctx context.Context, prompt string, followUp bool) error
+	Interrupt(ctx context.Context) ([]DriverEvent, error)
 	Close() error
 }
 
@@ -69,11 +75,20 @@ type PreparedLaunch struct {
 
 // LaunchRequest identifies durable session identity and event generation.
 type LaunchRequest struct {
-	ID    string
-	CWD   string
-	Agent string
-	Depth uint64
-	Epoch uint64
+	ID        string
+	CWD       string
+	Agent     string
+	Depth     uint64
+	Epoch     uint64
+	BackendID string
+}
+
+// SavedLaunch restores immutable launch data and the latest committed turn number.
+type SavedLaunch struct {
+	Request        LaunchRequest
+	Prepared       PreparedLaunch
+	IdleTTLSeconds int
+	PromptNumber   int64
 }
 
 // NewSession is the immutable information reserved before launching a backend.
@@ -89,14 +104,18 @@ type NewSession struct {
 
 // TurnUpdate commits one ordered event, the resulting view, and any terminal result together.
 type TurnUpdate struct {
-	View       state.View
-	Event      state.EventKind
-	BackendID  string
-	Prompt     string
-	Progress   state.Progress
-	ExitDetail string
-	At         time.Time
-	StartedAt  time.Time
+	View              state.View
+	Event             state.EventKind
+	BackendID         string
+	Prompt            string
+	Progress          state.Progress
+	Detail            string
+	SubmissionFailure mo.Option[state.FailureError]
+	Binding           PreparedLaunch
+	PromptNumber      int64
+	EventPromptNumber int64
+	At                time.Time
+	StartedAt         time.Time
 }
 
 // NewOrchestrator contains only the data that may be persisted for an initialization.

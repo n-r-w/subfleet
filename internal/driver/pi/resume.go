@@ -1,0 +1,110 @@
+package pi
+
+import (
+	"bufio"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+)
+
+// nativeState identifies the transcript Pi loaded, rather than the ID requested at startup.
+type nativeState struct {
+	ID        string `json:"sessionId"`
+	File      string `json:"sessionFile"`
+	Messages  int    `json:"messageCount"`
+	Streaming bool   `json:"isStreaming"`
+	Pending   int    `json:"pendingMessageCount"`
+}
+
+// nativeHeader is the first record of a persisted Pi conversation.
+type nativeHeader struct {
+	Type    string    `json:"type"`
+	ID      string    `json:"id"`
+	CWD     string    `json:"cwd"`
+	Created time.Time `json:"timestamp"`
+}
+
+// ConfirmResume checks that the process hydrated the saved conversation before accepting input.
+func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) error {
+	ctx, cancel := context.WithTimeout(ctx, ackTimeout)
+	defer cancel()
+	call, err := newRPCCall(rpcState, "", "", "")
+	if err != nil {
+		return err
+	}
+	if requestErr := h.request(ctx, call); requestErr != nil {
+		return fmt.Errorf("query reopened Pi conversation: %w", requestErr)
+	}
+	var reply struct {
+		Data nativeState `json:"data"`
+	}
+	if decodeErr := json.Unmarshal(call.body, &reply); decodeErr != nil {
+		return fmt.Errorf("decode reopened Pi conversation: %w", decodeErr)
+	}
+	return reply.Data.validate(req.BackendID, req.CWD, h.launchedAt)
+}
+
+// validate checks native evidence of loaded, persistent context for this conversation and project.
+func (s nativeState) validate(id, cwd string, launchedAt time.Time) error {
+	switch {
+	case s.ID != id:
+		return fmt.Errorf("backend Pi reopened conversation %q instead of saved conversation %q", s.ID, id)
+	case s.File == "":
+		return errors.New("saved Pi conversation is nonpersistent: get_state reported no sessionFile")
+	case s.Messages <= 0:
+		return errors.New("saved Pi conversation has no loaded messages")
+	case s.Streaming || s.Pending != 0:
+		return errors.New("reopened Pi conversation already has active or queued work")
+	case !filepath.IsAbs(s.File):
+		return fmt.Errorf("backend Pi reported a non-absolute session file %q", s.File)
+	}
+	return verifyNativeHeader(s.File, id, cwd, launchedAt)
+}
+
+// verifyNativeHeader reads only the transcript header to confirm project and durable identity.
+func verifyNativeHeader(path, id, cwd string, launchedAt time.Time) (err error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stat saved Pi session file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("saved Pi session file %q is not a regular file", path)
+	}
+	//nolint:gosec // The operator-selected backend reports its own transcript path for this local conversation.
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open saved Pi session file: %w", err)
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	scanner := bufio.NewScanner(file)
+	if !scanner.Scan() {
+		return errors.Join(errors.New("saved Pi session file has no header"), scanner.Err())
+	}
+	var header nativeHeader
+	if decodeErr := json.Unmarshal(scanner.Bytes(), &header); decodeErr != nil {
+		return fmt.Errorf("decode saved Pi session header: %w", decodeErr)
+	}
+	const sessionHeader = "session"
+	if header.Type != sessionHeader || header.ID != id || !filepath.IsAbs(header.CWD) {
+		return fmt.Errorf("the Pi session file does not identify the saved conversation %q", id)
+	}
+	savedProject, savedErr := filepath.EvalSymlinks(cwd)
+	nativeProject, nativeErr := filepath.EvalSymlinks(header.CWD)
+	if pathErr := errors.Join(savedErr, nativeErr); pathErr != nil {
+		return fmt.Errorf("resolve Pi session project: %w", pathErr)
+	}
+	if savedProject != nativeProject {
+		return fmt.Errorf("the Pi session project %q does not match the saved project %q", nativeProject, savedProject)
+	}
+	// Pi creates the header using an ISO timestamp with millisecond precision.
+	if header.Created.IsZero() || !header.Created.Before(launchedAt.Truncate(time.Millisecond)) {
+		return fmt.Errorf("the Pi session file %q does not predate the continuation process", path)
+	}
+	return nil
+}

@@ -35,6 +35,7 @@ type harness struct {
 	pending      map[string]<-chan callResult
 	t            *testing.T
 	probe        *probePipe
+	unowned      *os.Process
 	shutdownAt   time.Time
 }
 

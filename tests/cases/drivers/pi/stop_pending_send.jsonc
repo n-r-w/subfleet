@@ -1,0 +1,36 @@
+// Use an independent MCP connection to stop after the peer records receipt but before it acknowledges the candidate.
+{
+  "name": "Pi explicit stop releases a peer with unacknowledged send",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "shutdown", "prompt": "first", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
+    {"id": "pending", "kind": "action", "handler": "BeginMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "no-ack", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "written", "kind": "await", "handler": "ObservePi", "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}, "request": {"cwd": "{{steps.peer.response.cwd}}", "expect_submissions": 2}},
+    {"id": "connect-stopper", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "stopper"}},
+    {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "stopper", "tool": "stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
+    {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": false, "structured": {"outcome": "completed"}}}},
+    {"id": "canceled", "kind": "action", "handler": "FinishMCP", "request": {"client": "conn"}},
+    {"id": "check-canceled", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.canceled.response}}", "expected": {"is_error": true, "structured": {"error": {"$matches": "wait for Pi prompt acknowledgment or drain: context canceled"}, "code": "submission_uncertain", "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}, "content": [{"type": "text", "text": {"$matches": "wait for Pi prompt acknowledgment or drain: context canceled"}}]}}},
+    {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind||':'||coalesce(json_extract(payload_json,'$.failure.code'),'-')||':'||coalesce(json_extract(payload_json,'$.failure.uncertain'),'-') FROM session_events WHERE prompt_number=2 ORDER BY seq"}},
+    {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["input_sent:-:-", "submission_failed:submission_uncertain:1"]}}},
+    {"id": "previous", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||response FROM turn_results ORDER BY prompt_number"}},
+    {"id": "check-previous", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.previous.response}}", "expected": {"values": ["1:completed:first"]}}},
+    {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
+    {"id": "check-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.released.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}},
+    {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}},
+    {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "new"}},
+    {"id": "reopened", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "no-replay", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
+    {"id": "check-no-replay", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.no-replay.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "reopened", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}
+}

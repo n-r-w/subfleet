@@ -1,0 +1,24 @@
+// A natural settlement precedes the output fault; stop reports the fault but wait keeps the answer.
+{
+  "name": "Pi preserves natural settlement before an abort output fault",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "complete-eof-on-abort", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
+    {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": true, "structured": {"error": "RPC pipe closed without a Pi exit status"}, "content": [{"type": "text", "text": "RPC pipe closed without a Pi exit status"}]}}},
+    {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome||':'||response FROM turn_results"}},
+    {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["completed:natural answer"]}}},
+    {"id": "diagnostic-history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind||':'||json_extract(payload_json,'$.detail') FROM session_events WHERE kind IN ('process_exit','observation_lost','session_suspended') ORDER BY seq"}},
+    {"id": "check-diagnostic-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.diagnostic-history.response}}", "expected": {"values": ["observation_lost:RPC pipe closed without a Pi exit status", "session_suspended:stop"]}}},
+    {"id": "peer-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
+    {"id": "check-peer-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer-released.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 1, "launches": 1}}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "natural answer"}]}}}
+}

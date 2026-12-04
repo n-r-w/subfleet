@@ -22,22 +22,30 @@ const (
 
 // handle owns the native process and the ordered reader for one conversation.
 type handle struct {
-	process       *os.Process
-	stdin         *os.File
-	stdout        *os.File
-	exited        chan struct{}
-	processDone   chan struct{}
-	readerDone    chan struct{}
-	exitErr       error
-	reapedErr     error
-	ack           chan error
-	commandID     string
-	commandSource atomic.Pointer[string]
-	epoch         uint64
-	events        chan<- session.DriverEvent
+	process     *os.Process
+	launchedAt  time.Time
+	stdin       *os.File
+	stdout      *os.File
+	exited      chan struct{}
+	processDone chan struct{}
+	readerDone  chan struct{}
+	exitErr     error
+	reapedErr   error
+	pending     atomic.Pointer[rpcCall]
+	epoch       uint64
+	events      chan<- session.DriverEvent
 }
 
 var _ session.AgentHandle = (*handle)(nil)
+
+// processExitError identifies a reaped Pi process separately from timeout or RPC refusal.
+type processExitError struct{ cause error }
+
+// Error returns the native exit diagnostic.
+func (e processExitError) Error() string { return e.cause.Error() }
+
+// Unwrap exposes the original exit cause.
+func (e processExitError) Unwrap() error { return e.cause }
 
 // startProcess creates kernel pipes and launches the CLI in an independently owned process group.
 func startProcess(
@@ -45,7 +53,6 @@ func startProcess(
 	snapshot launchSnapshot,
 	req session.LaunchRequest,
 	args, env []string,
-	id string,
 	events chan<- session.DriverEvent,
 ) (*handle, error) {
 	if err := ctx.Err(); err != nil {
@@ -85,6 +92,7 @@ func startProcess(
 	//nolint:exhaustruct_v5 // The process inherits all OS attributes except its process group.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	launchedAt := time.Now()
 	startErr := cmd.Start()
 	pipeErr := errors.Join(stdin.Close(), stdout.Close(), stderr.Close())
 	if startErr != nil {
@@ -97,19 +105,18 @@ func startProcess(
 		)
 	}
 	h := &handle{
-		process:       cmd.Process,
-		stdin:         send,
-		stdout:        read,
-		exited:        make(chan struct{}),
-		processDone:   make(chan struct{}),
-		readerDone:    make(chan struct{}),
-		exitErr:       nil,
-		reapedErr:     nil,
-		ack:           make(chan error, 1),
-		commandID:     id,
-		commandSource: atomic.Pointer[string]{},
-		epoch:         req.Epoch,
-		events:        events,
+		process:     cmd.Process,
+		launchedAt:  launchedAt,
+		stdin:       send,
+		stdout:      read,
+		exited:      make(chan struct{}),
+		processDone: make(chan struct{}),
+		readerDone:  make(chan struct{}),
+		exitErr:     nil,
+		reapedErr:   nil,
+		pending:     atomic.Pointer[rpcCall]{},
+		epoch:       req.Epoch,
+		events:      events,
 	}
 	stderrDone := make(chan stderrResult, 1)
 	go func() {

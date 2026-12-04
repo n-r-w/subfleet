@@ -53,26 +53,39 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 			CreatedAt:   time.Now(),
 		},
 	)
+	s.mu.Lock()
+	s.reserving--
 	if err != nil {
+		s.broadcastLocked()
+		s.mu.Unlock()
 		s.actors.Done()
 		return "", fmt.Errorf("reserve session: %w", err)
 	}
-	const initialEpoch = 1
-	launch := LaunchRequest{ID: view.ID, CWD: req.CWD, Agent: req.Agent, Depth: settings.Depth, Epoch: initialEpoch}
-	started := make(chan error, 1)
-	go func() {
-		defer s.actors.Done()
-		s.runActor(context.WithoutCancel(ctx), view, adapter, prepared, launch, req.Prompt, started)
-	}()
-	select {
-	case startErr := <-started:
-		if startErr != nil {
-			return "", startErr
-		}
-		return view.LocalID, nil
-	case <-ctx.Done():
-		return "", ctx.Err()
+	launch := SavedLaunch{
+		Request: LaunchRequest{
+			ID:        view.ID,
+			CWD:       req.CWD,
+			Agent:     req.Agent,
+			Depth:     settings.Depth,
+			Epoch:     0,
+			BackendID: "",
+		},
+		Prepared:       prepared,
+		IdleTTLSeconds: settings.IdleTTLSeconds,
+		PromptNumber:   1,
 	}
+	a := newActor(s, view)
+	a.saved, a.adapter = launch, adapter
+	started := newCommand(startCommand, req.Prompt)
+	a.pending = append(a.pending, started)
+	s.resident[view.ID] = a
+	s.broadcastLocked()
+	s.mu.Unlock()
+	go a.run(context.WithoutCancel(ctx))
+	if _, startErr := started.wait(ctx); startErr != nil {
+		return "", startErr
+	}
+	return view.LocalID, nil
 }
 
 // admitActor reserves work before shutdown can begin draining actors.
@@ -83,6 +96,7 @@ func (s *Service) admitActor() bool {
 		return false
 	}
 	s.actors.Add(1)
+	s.reserving++
 	return true
 }
 

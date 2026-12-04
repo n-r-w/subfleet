@@ -31,7 +31,7 @@ func (suite) TeardownSuite(*testing.T, struct{}) error { return nil }
 func (suite) NewCaseHarness(t *testing.T, _ struct{}) *harness {
 	h := &harness{
 		dir: t.TempDir(), baseURL: "", cancel: nil, force: nil, served: nil, clients: nil, progress: nil, pending: nil,
-		t: t, probe: nil, shutdownAt: time.Time{},
+		t: t, probe: nil, unowned: nil, shutdownAt: time.Time{},
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), fixtureTimeout)
@@ -80,6 +80,7 @@ func TestRuntimeCases(t *testing.T) {
 		"ConnectMCP":        bind(connectMCP),
 		"ListTools":         bind(listTools),
 		"CallMCP":           bind(callMCP),
+		"CheckMCP":          bind(checkMCP),
 		"BeginMCP":          bind(beginMCP),
 		"JoinMCP":           bind(joinMCP),
 		"HTTP":              bind(callHTTP),
@@ -97,6 +98,8 @@ func TestRuntimeCases(t *testing.T) {
 		"PiGate":           bind(makePiGate),
 		"ReleasePi":        bind(releasePi),
 		"ObservePi":        bind(observePi),
+		"StartUnowned":     bind(startUnowned),
+		"CheckUnowned":     bind(checkUnowned),
 	})
 	codec := status{}
 	loaded, err := itestkit.LoadCases(cases, "cases", registry, codec)

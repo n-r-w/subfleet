@@ -1,0 +1,30 @@
+// The native queue retains the candidate when the prior run settles. Retain the prior result without returning it for the candidate.
+{
+  "name": "Pi undelivered steering does not claim the old answer",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    {"id": "send", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "undelivered"}}},
+    {"id": "check-send", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.send.response}}", "expected": {"is_error": false, "structured": {}}}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "release", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
+    {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"is_error": false, "structured": {"outcome": "failed"}}}},
+    {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||coalesce(response,'-') FROM turn_results ORDER BY prompt_number"}},
+    {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["1:completed:previous answer", "2:failed:-"]}}},
+    {"id": "peer-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
+    {"id": "check-peer-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer-released.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}},
+    {"id": "explicit-next", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "next"}}},
+    {"id": "check-explicit-next", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.explicit-next.response}}", "expected": {"is_error": false, "structured": {}}}},
+    {"id": "next-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "check-next-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.next-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "next"}]}}}},
+    {"id": "not-replayed", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "inspect_commands": true}},
+    {"id": "check-not-replayed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.not-replayed.response}}", "expected": {"gone": false, "submissions": 3, "aborts": 0, "launches": 2}}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed", "error": "backend Pi queued the steering input but did not confirm delivery", "code": "steering_delivery_unconfirmed", "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}]}}}
+}

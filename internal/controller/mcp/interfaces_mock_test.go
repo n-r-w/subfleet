@@ -112,6 +112,20 @@ func (mr *MockDelegationUsecaseMockRecorder) Initialize(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockDelegationUsecase)(nil).Initialize), ctx)
 }
 
+// Send mocks base method.
+func (m *MockDelegationUsecase) Send(ctx context.Context, token, localID, message string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Send", ctx, token, localID, message)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Send indicates an expected call of Send.
+func (mr *MockDelegationUsecaseMockRecorder) Send(ctx, token, localID, message any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockDelegationUsecase)(nil).Send), ctx, token, localID, message)
+}
+
 // Start mocks base method.
 func (m *MockDelegationUsecase) Start(ctx context.Context, request StartRequest) (string, error) {
 	m.ctrl.T.Helper()
@@ -140,6 +154,21 @@ func (m *MockDelegationUsecase) Status(ctx context.Context, token, localID strin
 func (mr *MockDelegationUsecaseMockRecorder) Status(ctx, token, localID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Status", reflect.TypeOf((*MockDelegationUsecase)(nil).Status), ctx, token, localID)
+}
+
+// Stop mocks base method.
+func (m *MockDelegationUsecase) Stop(ctx context.Context, token, localID string) (session.Outcome, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Stop", ctx, token, localID)
+	ret0, _ := ret[0].(session.Outcome)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Stop indicates an expected call of Stop.
+func (mr *MockDelegationUsecaseMockRecorder) Stop(ctx, token, localID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stop", reflect.TypeOf((*MockDelegationUsecase)(nil).Stop), ctx, token, localID)
 }
 
 // VerifyOrchestrator mocks base method.

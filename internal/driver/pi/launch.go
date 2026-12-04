@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,8 @@ const (
 	argMode         = "--mode"                 // argMode selects the native protocol.
 	rpcMode         = "rpc"                    // rpcMode enables Pi's JSONL interface.
 	argApprove      = "--approve"              // argApprove lets the configured Pi role run without a terminal.
+	argFork         = "--fork"                 // argFork creates a transcript from a source conversation.
+	argEndOptions   = "--"                     // argEndOptions makes the remaining Pi arguments positional.
 	argSessionID    = "--session-id"           // argSessionID supplies the reserved conversation ID.
 	argSessionDir   = "--session-dir"          // argSessionDir selects native state storage.
 	argModel        = "--model"                // argModel selects the configured model.
@@ -110,35 +113,123 @@ func launchArgs(settings session.LaunchSettings) ([]string, error) {
 	return append(args, settings.Backend.ExtraArgs...), nil
 }
 
-// Launch commits the native identity before opening the detached RPC process.
+// PrepareResume reprobes the saved executable without selecting current role options.
+func (*Service) PrepareResume(
+	ctx context.Context,
+	saved session.PreparedLaunch,
+	cwd string,
+) (session.PreparedLaunch, error) {
+	snapshot, err := decodeLaunch(saved)
+	if err != nil {
+		return session.PreparedLaunch{}, err
+	}
+	binding := common.ProbeExecutable(ctx, snapshot.Executable, cwd, snapshot.Env, compatibility())
+	if binding.Failure != nil {
+		return session.PreparedLaunch{}, binding.Failure
+	}
+	saved.HandlerID, saved.InstalledVersion = binding.HandlerID, binding.Version
+	return saved, nil
+}
+
+// decodeLaunch checks saved runtime data independently of the current YAML configuration.
+func decodeLaunch(prepared session.PreparedLaunch) (launchSnapshot, error) {
+	var snapshot launchSnapshot
+	if err := json.Unmarshal(prepared.Snapshot, &snapshot); err != nil {
+		return launchSnapshot{}, fmt.Errorf("decode Pi launch snapshot: %w", err)
+	}
+	if !filepath.IsAbs(snapshot.Executable) {
+		return launchSnapshot{}, fmt.Errorf("invalid saved Pi executable %q", snapshot.Executable)
+	}
+	return snapshot, nil
+}
+
+// Launch opens the saved conversation or commits a new native identity before spawning.
 func (*Service) Launch(
 	ctx context.Context,
 	prepared session.PreparedLaunch,
 	req session.LaunchRequest,
 	events chan<- session.DriverEvent,
 ) (session.AgentHandle, error) {
-	var snapshot launchSnapshot
-	if err := json.Unmarshal(prepared.Snapshot, &snapshot); err != nil {
-		return nil, fmt.Errorf("decode Pi launch snapshot: %w", err)
-	}
-	native, err := uuid.NewRandom()
+	snapshot, err := decodeLaunch(prepared)
 	if err != nil {
-		return nil, fmt.Errorf("allocate Pi conversation ID: %w", err)
+		return nil, err
 	}
-	command, err := uuid.NewRandom()
-	if err != nil {
-		return nil, fmt.Errorf("allocate Pi prompt ID: %w", err)
+	native := req.BackendID
+	if native == "" {
+		id, idErr := uuid.NewRandom()
+		if idErr != nil {
+			return nil, fmt.Errorf("allocate Pi conversation ID: %w", idErr)
+		}
+		native = id.String()
+		if bindErr := session.NewBackendBoundEvent(req.Epoch, native).Publish(ctx, events); bindErr != nil {
+			return nil, bindErr
+		}
+	} else if validateErr := uuid.Validate(native); validateErr != nil {
+		return nil, fmt.Errorf("invalid saved Pi conversation ID %q: %w", native, validateErr)
 	}
-	if bindErr := session.NewBackendBoundEvent(req.Epoch, native.String()).Publish(ctx, events); bindErr != nil {
-		return nil, bindErr
-	}
-	args := append([]string{argSessionID, native.String()}, snapshot.Args...)
+	args := snapshot.argv(native, req.BackendID != "")
 	env := []string{envCaller + req.Agent, envSessionID + req.ID, envDepth + strconv.FormatUint(req.Depth, 10)}
-	h, spawnErr := startProcess(ctx, snapshot, req, args, env, command.String(), events)
+	h, spawnErr := startProcess(ctx, snapshot, req, args, env, events)
 	if h == nil {
 		return nil, spawnErr
 	}
 	return h, spawnErr
+}
+
+// argv selects an existing Pi conversation on cold launch without changing the saved snapshot.
+func (s launchSnapshot) argv(id string, cold bool) []string {
+	var reopened []string
+scan:
+	for i := 0; cold && i+1 < len(s.Args); i++ {
+		switch s.Args[i] {
+		case argEndOptions:
+			break scan
+		case argFork:
+			if reopened == nil {
+				reopened = slices.Clone(s.Args)
+			}
+			// An in-place selector replacement keeps adjacent extension flags from consuming a new value.
+			reopened[i], reopened[i+1] = argSessionID, id
+			i++
+		default:
+			if consumesPiLiteral(s.Args[i]) {
+				i++
+			}
+		}
+	}
+	if reopened != nil {
+		return reopened
+	}
+	return append([]string{argSessionID, id}, s.Args...)
+}
+
+// consumesPiLiteral identifies Pi 1.7.0 options that can take --fork or -- as their value.
+func consumesPiLiteral(arg string) bool {
+	// Other native options and extension flags cannot consume either token.
+	const (
+		provider          = "--provider"
+		apiKey            = "--api-key"
+		name              = "--name"
+		shortName         = "-n"
+		sessionPath       = "--session"
+		models            = "--models"
+		shortTools        = "-t"
+		shortExcludeTools = "-xt"
+		exportPath        = "--export"
+		extension         = "--extension"
+		shortExtension    = "-e"
+		skill             = "--skill"
+		promptTemplate    = "--prompt-template"
+		theme             = "--theme"
+	)
+	switch arg {
+	case provider, argModel, apiKey, argSystemPrompt, argAppendPrompt, name, shortName,
+		sessionPath, argSessionID, argSessionDir, models, argTools, shortTools,
+		argExcludeTools, shortExcludeTools, argThinking, exportPath, extension, shortExtension, skill, promptTemplate, theme:
+		return true
+	default:
+		return false
+	}
 }
 
 // appendArg omits an option when its value is not configured.

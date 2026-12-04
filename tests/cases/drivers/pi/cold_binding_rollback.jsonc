@@ -1,0 +1,32 @@
+// The second probe reports a new version, but rejecting its binding must prevent both spawn and input.
+{
+  "name": "Pi cold binding rollback prevents process creation",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 1}\ncallers:\n  default: {allowed_agents: [worker]}\nbackends:\n  fixture: {type: pi, bin: ./pi-fixture, session_dir: native}\nagents:\n  worker: {backend: fixture, description: Test role, model: fixture-model}\n"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "a", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control-reprobe"}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-first-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
+    {"id": "cold", "kind": "await", "handler": "CheckMCP", "retry": {"timeout_ms": 4000, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}, "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}}},
+    {"id": "binding-before", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT handler_id||':'||installed_version||':'||status||':'||prompt_number||':'||last_event_seq FROM sessions"}},
+    {"id": "check-binding-before", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.binding-before.response}}", "expected": {"values": ["agent-settled-rpc:1.7.0:suspended:1:7"]}}},
+    {"id": "reject-binding", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_cold_binding BEFORE INSERT ON session_events WHEN NEW.kind = 'launch_bound' AND json_extract(NEW.payload_json,'$.installed_version') = '1.7.1' BEGIN SELECT RAISE(ABORT, 'fixture rejected cold binding!'); END"}},
+    {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "must-not-reach-pi"}}},
+    {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": true, "structured": {"error": {"$matches": "fixture rejected cold binding!"}, "code": "storage_write_failed"}, "content": [{"type": "text", "text": {"$matches": "fixture rejected cold binding!"}}]}}},
+    {"id": "binding-after", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT handler_id||':'||installed_version||':'||status||':'||prompt_number||':'||last_event_seq FROM sessions"}},
+    {"id": "check-binding-after", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.binding-after.response}}", "expected": "{{steps.binding-before.response}}"}},
+    {"id": "no-candidate", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind FROM session_events WHERE prompt_number = 2 OR kind = 'launch_bound' ORDER BY seq"}},
+    {"id": "check-no-candidate", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.no-candidate.response}}", "expected": {"values": []}}},
+    {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||response FROM turn_results"}},
+    {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:completed:first"]}}},
+    {"id": "peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "await_release": true, "inspect_commands": true, "inspect_launch_settings": true}},
+    {"id": "check-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1, "launch_settings": {"model": "fixture-model", "native_probes": 0, "version_probes": 2}}}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}
+}

@@ -103,6 +103,7 @@ func (s *Service) registerTurns() {
 	mcp.AddTool(s.server, &mcp.Tool{Name: toolStatus, Description: statusDescription}, s.readStatus)
 	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
 	mcp.AddTool(s.server, &mcp.Tool{Name: toolWait, Description: waitDescription}, s.waitTurns)
+	s.registerControls()
 }
 
 // startTurn uses the connection's immutable launch authorization context.

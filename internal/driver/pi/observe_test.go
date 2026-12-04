@@ -45,7 +45,7 @@ func TestMalformedAcknowledgmentKeepsBackendDetail(t *testing.T) {
 	// Arrange a reply whose success field is malformed but whose error is readable.
 	frame := []byte(`{"success":"yes","error":"original Pi cause!\nsecond line"}`)
 	// Act by decoding the correlated reply.
-	err := decodeAcknowledgment(frame, "")
+	err := decodeAcknowledgment(frame, "", rpcPrompt, false)
 	// Assert the protocol error and original cause both survive.
 	require.ErrorContains(t, err, "invalid Pi prompt acknowledgment")
 	require.ErrorContains(t, err, "original Pi cause!\nsecond line")

@@ -32,17 +32,19 @@ type failureRecord struct {
 
 // eventRecord holds the optional facts of one normalized history event.
 type eventRecord struct {
-	BackendID string           `json:"backend_session_id,omitempty"`
-	Prompt    string           `json:"prompt,omitempty"`
-	Kind      state.OutputKind `json:"kind,omitempty"`
-	Text      string           `json:"text,omitempty"`
-	Tool      string           `json:"tool,omitempty"`
-	ToolID    string           `json:"tool_id,omitempty"`
-	Failed    bool             `json:"is_error,omitempty"`
-	Outcome   state.Outcome    `json:"outcome,omitempty"`
-	Response  *string          `json:"response,omitempty"`
-	Failure   *failureRecord   `json:"failure,omitempty"`
-	Detail    string           `json:"detail,omitempty"`
+	BackendID        string           `json:"backend_session_id,omitempty"`
+	Prompt           string           `json:"prompt,omitempty"`
+	Kind             state.OutputKind `json:"kind,omitempty"`
+	Text             string           `json:"text,omitempty"`
+	Tool             string           `json:"tool,omitempty"`
+	ToolID           string           `json:"tool_id,omitempty"`
+	Failed           bool             `json:"is_error,omitempty"`
+	Outcome          state.Outcome    `json:"outcome,omitempty"`
+	Response         *string          `json:"response,omitempty"`
+	Failure          *failureRecord   `json:"failure,omitempty"`
+	Detail           string           `json:"detail,omitempty"`
+	HandlerID        string           `json:"handler_id,omitempty"`
+	InstalledVersion string           `json:"installed_version,omitempty"`
 }
 
 // encodeEvent stores only the facts of the event, not the whole session view.
@@ -51,7 +53,7 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 	switch update.Event {
 	case state.BackendBound:
 		row.BackendID = update.BackendID
-	case state.TurnAccepted:
+	case state.TurnAccepted, state.TurnSteered, state.InputQueued:
 		row.Prompt = update.Prompt
 	case state.Output:
 		row.Kind = update.Progress.Kind
@@ -59,15 +61,24 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 		row.Tool = update.Progress.Tool
 		row.ToolID = update.Progress.ToolID
 		row.Failed = update.Progress.Failed
-	case state.TurnFinished:
+	case state.TurnFinished, state.SteeringFailed:
+		row.Detail = update.Detail
 		row.Outcome = update.View.Outcome.OrEmpty()
 		row.Response = update.View.Response.ToPointer()
 		if failure, ok := update.View.Failure.Get(); ok {
 			record := failureRecord(failure)
 			row.Failure = &record
 		}
-	case state.ProcessExited:
-		row.Detail = update.ExitDetail
+	case state.LaunchBound:
+		row.HandlerID = update.Binding.HandlerID
+		row.InstalledVersion = update.Binding.InstalledVersion
+	case state.ObservationLost, state.ProcessExited, state.SessionSuspended:
+		row.Detail = update.Detail
+	case state.SubmissionFailed:
+		if failure, ok := update.SubmissionFailure.Get(); ok {
+			record := failureRecord(failure)
+			row.Failure = &record
+		}
 	case state.SessionCreated, state.InputSent:
 		return emptyPayload, nil
 	}

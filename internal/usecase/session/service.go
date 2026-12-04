@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/n-r-w/subfleet-go/internal/domain/driver"
@@ -26,6 +27,9 @@ type Service struct {
 	shutdown   chan struct{}
 	closing    bool
 	actors     sync.WaitGroup
+	resident   map[string]*actor
+	reserving  int
+	epochs     atomic.Uint64
 	cleanupErr error
 }
 
@@ -50,6 +54,9 @@ func New(
 		shutdown:   make(chan struct{}),
 		closing:    false,
 		actors:     sync.WaitGroup{},
+		resident:   make(map[string]*actor),
+		reserving:  0,
+		epochs:     atomic.Uint64{},
 		cleanupErr: nil,
 	}
 }

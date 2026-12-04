@@ -1,0 +1,32 @@
+// A started response during an active turn acknowledges input but leaves both results unattributable.
+{
+  "name": "Pi overlapping start fails both turns without replay",
+  "steps": [
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    {"id": "overlap", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "overlap", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-overlap", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.overlap.response}}", "expected": {"is_error": true, "structured": {"error": "backend Pi started the follow-up before the prior turn settled; outcomes cannot be attributed and the follow-up may have run", "code": "submission_uncertain", "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}, "content": [{"type": "text", "text": "backend Pi started the follow-up before the prior turn settled; outcomes cannot be attributed and the follow-up may have run"}]}}},
+    {"id": "outcome", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "suspended", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-suspended", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.suspended.response}}", "expected": {"is_error": false, "structured": {"outcome": "failed"}}}},
+    {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||coalesce(response,'-') FROM turn_results ORDER BY prompt_number"}},
+    {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:failed:-", "2:failed:-"]}}},
+    {"id": "delivery-facts", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain') FROM turn_results ORDER BY prompt_number"}},
+    {"id": "check-delivery-facts", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.delivery-facts.response}}", "expected": {"values": ["1:turn_failed:0", "2:submission_uncertain:1"]}}},
+    {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('turn_accepted','output','turn_finished') ORDER BY seq"}},
+    {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["1:turn_accepted", "1:turn_finished", "2:turn_accepted", "2:turn_finished"]}}},
+    {"id": "closed-peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
+    {"id": "check-closed-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.closed-peer.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}},
+    {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "recovered", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": false, "structured": {}}}},
+    {"id": "done", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-done", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.done.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "recovered"}]}}}}
+  ],
+  "assert": {"code": "OK", "response_from_step": "outcome", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed", "error": "backend Pi started the follow-up before the prior turn settled; outcomes cannot be attributed and the follow-up may have run", "code": "submission_uncertain", "uncertain": true, "retry_guidance": "The prompt may have run. Verify its effects before starting it again."}]}}}
+}

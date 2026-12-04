@@ -41,6 +41,13 @@ func makePiGate(_ context.Context, h *harness, in struct {
 			return nil, err
 		}
 	}
+	if in.BeforeAck == "control-fork" {
+		const source = `{"type":"session","version":3,"id":"fixture-source"}` + "\n" +
+			`{"type":"message","message":{"role":"user","content":"test-owned fork context"}}` + "\n"
+		if err := os.WriteFile(filepath.Join(cwd, "fork-source.jsonl"), []byte(source), 0o600); err != nil {
+			return nil, err
+		}
+	}
 	path := filepath.Join(cwd, piGate)
 	if err := syscall.Mkfifo(path, 0o600); err != nil {
 		return nil, err
@@ -69,12 +76,16 @@ func releasePi(_ context.Context, _ *harness, in struct {
 
 // observePi reports process release and how many prompts reached the fixture.
 func observePi(_ context.Context, h *harness, in struct {
-	CWD             string `json:"cwd"`
-	AwaitRelease    bool   `json:"await_release"`
-	ExpectNoLaunch  bool   `json:"expect_no_launch"`
-	CheckNoSteering bool   `json:"check_no_steering"`
-	InspectLaunch   bool   `json:"inspect_launch"`
-	RequireInputEOF bool   `json:"require_input_eof"`
+	CWD                   string `json:"cwd"`
+	AwaitRelease          bool   `json:"await_release"`
+	ExpectNoLaunch        bool   `json:"expect_no_launch"`
+	CheckNoSteering       bool   `json:"check_no_steering"`
+	InspectLaunch         bool   `json:"inspect_launch"`
+	RequireInputEOF       bool   `json:"require_input_eof"`
+	InspectCommands       bool   `json:"inspect_commands"`
+	InspectLaunchSettings bool   `json:"inspect_launch_settings"`
+	InspectArgv           bool   `json:"inspect_argv"`
+	ExpectSubmissions     *int   `json:"expect_submissions"`
 },
 ) (any, error) {
 	data, err := os.ReadFile(filepath.Join(in.CWD, "pid"))
@@ -116,11 +127,36 @@ func observePi(_ context.Context, h *harness, in struct {
 		"gone":        gone,
 		"submissions": json.Number(strconv.Itoa(count)),
 	}
+	if in.InspectCommands {
+		aborts, readErr := os.ReadFile(filepath.Join(in.CWD, "aborted"))
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			return nil, errors.Join(readErr, file.Close())
+		}
+		result["aborts"] = json.Number(strconv.Itoa(strings.Count(string(aborts), "\n")))
+		result["launches"] = json.Number(strconv.Itoa(len(strings.Fields(string(data)))))
+	}
 	if in.CheckNoSteering {
 		result["has_steering"] = hasSteering
 	}
 	if err := errors.Join(lines.Err(), file.Close()); err != nil {
 		return nil, err
+	}
+	if in.ExpectSubmissions != nil && count != *in.ExpectSubmissions {
+		return nil, fmt.Errorf("Pi fixture received %d submissions, want %d", count, *in.ExpectSubmissions)
+	}
+	if in.InspectLaunchSettings {
+		settings, readErr := readPiLaunchSettings(in.CWD)
+		if readErr != nil {
+			return nil, readErr
+		}
+		result["launch_settings"] = settings
+	}
+	if in.InspectArgv {
+		argv, readErr := os.ReadFile(filepath.Join(in.CWD, "fork-argv"))
+		if readErr != nil {
+			return nil, readErr
+		}
+		result["argv"] = strings.Split(strings.TrimSuffix(string(argv), "\n"), "\n")
 	}
 	if in.InspectLaunch {
 		facts, err := readPiLaunch(in.CWD, filepath.Join(h.dir, "native"))
@@ -148,6 +184,24 @@ func readPiLaunch(cwd, nativeDir string) (map[string]any, error) {
 		"private_session_dir": fields[2] == nativeDir,
 		"caller":              fields[3],
 		"depth":               fields[4],
+	}, nil
+}
+
+// readPiLaunchSettings observes saved role settings and cold-start version probing at the fixture boundary.
+func readPiLaunchSettings(cwd string) (map[string]any, error) {
+	model, modelErr := os.ReadFile(filepath.Join(cwd, "launch-model"))
+	probes, probeErr := os.ReadFile(filepath.Join(cwd, "version-probes"))
+	native, nativeErr := os.ReadFile(filepath.Join(cwd, "native-probes"))
+	if errors.Is(nativeErr, os.ErrNotExist) {
+		nativeErr = nil
+	}
+	if err := errors.Join(modelErr, probeErr, nativeErr); err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"model":          strings.TrimSuffix(string(model), "\n"),
+		"native_probes":  json.Number(strconv.Itoa(strings.Count(string(native), "\n"))),
+		"version_probes": json.Number(strconv.Itoa(strings.Count(string(probes), "\n"))),
 	}, nil
 }
 

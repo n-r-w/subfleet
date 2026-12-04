@@ -20,6 +20,8 @@ type DelegationUsecase interface {
 	Initialize(ctx context.Context) (Initialization, error)
 	VerifyOrchestrator(ctx context.Context, token string) error
 	Start(ctx context.Context, request StartRequest) (string, error)
+	Send(ctx context.Context, token, localID, message string) error
+	Stop(ctx context.Context, token, localID string) (session.Outcome, error)
 	Status(ctx context.Context, token, localID string) ([]session.View, error)
 	Wait(ctx context.Context, request WaitRequest, onProgress func(context.Context, WaitProgress)) (WaitResult, error)
 }
