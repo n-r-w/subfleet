@@ -1,6 +1,6 @@
 //go:build integration
 
-package tests
+package antigravity
 
 import (
 	"bufio"
@@ -14,10 +14,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	agyChildEnv    = "AGY_FIXTURE_CHILD"
-	agyChildSignal = "child-term"
-)
+// ChildDispatchEnv marks subprocesses launched to observe group termination.
+const ChildDispatchEnv = "AGY_FIXTURE_CHILD"
+
+// agyChildSignal is the child's record of group termination.
+const agyChildSignal = "child-term"
 
 // startAgyChild adds a child in the pane group and keeps the peer available to reap it.
 func startAgyChild(t *testing.T) {
@@ -28,7 +29,7 @@ func startAgyChild(t *testing.T) {
 	exe, err := os.Executable()
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestAntigravityFixtureChild$")
-	cmd.Env = append(cmd.Environ(), agyChildEnv+"=1")
+	cmd.Env = append(cmd.Environ(), ChildDispatchEnv+"=1")
 	pipe, err := cmd.StdoutPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
@@ -47,12 +48,8 @@ func startAgyChild(t *testing.T) {
 	}()
 }
 
-// TestAntigravityFixtureChild records receipt of SIGTERM independently of its PTY parent.
-func TestAntigravityFixtureChild(t *testing.T) {
-	if os.Getenv(agyChildEnv) != "1" {
-		t.Skip("subprocess entry point")
-	}
-	t.Parallel()
+// RunChild records receipt of SIGTERM independently of its PTY parent.
+func RunChild(t *testing.T) {
 	// Arrange a child that ignores a hangup but independently waits for a group TERM.
 	signal.Ignore(syscall.SIGHUP)
 	termination, stop := signal.NotifyContext(t.Context(), syscall.SIGTERM)

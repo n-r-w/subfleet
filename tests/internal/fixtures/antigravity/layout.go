@@ -1,6 +1,6 @@
 //go:build integration
 
-package tests
+package antigravity
 
 import (
 	"context"
@@ -14,11 +14,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+
 	"github.com/stretchr/testify/require"
 )
 
-// antigravityLayout adds or replaces a pane on the current fixture's private server.
-func antigravityLayout(ctx context.Context, h *harness, in struct {
+// Layout adds or replaces a pane on the current fixture's private server.
+func (h *Fixture) Layout(ctx context.Context, in struct {
 	CWD    string `json:"cwd"`
 	Action string `json:"action"`
 },
@@ -135,19 +137,15 @@ func verifyAgyDecoys(invoke func(...string) (string, error), cwd, action string)
 	if err != nil {
 		return err
 	}
-	gone, err := allFixtureProcessesGone(string(pids))
+	gone, err := harness.ProcessesGone(string(pids))
 	if err == nil && !gone {
 		err = errors.New("fixture launch process still alive")
 	}
 	return err
 }
 
-// TestAntigravityFixtureDecoy records every byte sent to a different pane on the private server.
-func TestAntigravityFixtureDecoy(t *testing.T) {
-	if os.Getenv("AGY_FIXTURE_DECOY") != "1" {
-		t.Skip("subprocess entry point")
-	}
-	t.Parallel()
+// RunDecoy records every byte sent to a different pane on the private server.
+func RunDecoy(t *testing.T) {
 	// Arrange a stable PTY and a process marker for the fixture's layout check.
 	mode := os.Args[len(os.Args)-1]
 	cmd := exec.CommandContext(t.Context(), "/bin/stty", "-icanon", "-echo", "min", "1", "time", "0", "-icrnl")

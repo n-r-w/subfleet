@@ -1,6 +1,7 @@
 //go:build integration
 
-package tests
+// Package pi provides the controlled Pi RPC peer and its private gates.
+package pi
 
 import (
 	"bufio"
@@ -15,23 +16,33 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"testing"
+
+	"github.com/n-r-w/subfleet-go/tests/internal/harness"
 )
 
-// piFixture is a test-owned Pi RPC peer, not a native CLI or model.
-//
-//go:embed fixtures/pi.sh
-var piFixture []byte
+// Fixture owns a case's Pi executable and private working directories.
+type Fixture struct {
+	dir   string
+	t     *testing.T
+	built bool
+}
+
+// New prepares Pi fixture state without starting the peer.
+func New(t *testing.T, dir string, built bool) *Fixture {
+	return &Fixture{dir: dir, t: t, built: built}
+}
 
 // piGate is the path, relative to a fixture working directory, that controls settlement.
 const piGate = "gate"
 
-// preparePi writes the test-owned RPC executable used by the configured backend.
-func preparePi(_ context.Context, h *harness, _ struct{}) (any, error) {
-	return nil, os.WriteFile(filepath.Join(h.dir, "pi-fixture"), piFixture, 0o700)
+// Install writes the test-owned RPC executable used by the configured backend.
+func (h *Fixture) Install(script []byte) error {
+	return os.WriteFile(filepath.Join(h.dir, "pi-fixture"), script, 0o700)
 }
 
-// makePiGate creates an independent fixture working directory and keeps its FIFO open.
-func makePiGate(_ context.Context, h *harness, in struct {
+// Gate creates an independent fixture working directory and keeps its FIFO open.
+func (h *Fixture) Gate(_ context.Context, in struct {
 	BeforeAck string `json:"before_ack"`
 },
 ) (any, error) {
@@ -60,8 +71,8 @@ func makePiGate(_ context.Context, h *harness, in struct {
 	return map[string]any{"cwd": cwd}, nil
 }
 
-// releasePi sends the requested command to a fixture waiting on its private FIFO.
-func releasePi(_ context.Context, _ *harness, in struct {
+// Release sends the requested command to a fixture waiting on its private FIFO.
+func (*Fixture) Release(_ context.Context, in struct {
 	CWD     string `json:"cwd"`
 	Command string `json:"command"`
 },
@@ -74,8 +85,8 @@ func releasePi(_ context.Context, _ *harness, in struct {
 	return nil, errors.Join(err, f.Close())
 }
 
-// observePi reports process release and how many prompts reached the fixture.
-func observePi(_ context.Context, h *harness, in struct {
+// Observe reports process release and how many prompts reached the fixture.
+func (h *Fixture) Observe(_ context.Context, in struct {
 	CWD                   string `json:"cwd"`
 	AwaitRelease          bool   `json:"await_release"`
 	ExpectNoLaunch        bool   `json:"expect_no_launch"`
@@ -100,7 +111,7 @@ func observePi(_ context.Context, h *harness, in struct {
 	if err != nil {
 		return nil, err
 	}
-	gone, err := allFixtureProcessesGone(string(data))
+	gone, err := harness.ProcessesGone(string(data))
 	if err != nil {
 		return nil, err
 	}
@@ -203,29 +214,4 @@ func readPiLaunchSettings(cwd string) (map[string]any, error) {
 		"native_probes":  json.Number(strconv.Itoa(strings.Count(string(native), "\n"))),
 		"version_probes": json.Number(strconv.Itoa(strings.Count(string(probes), "\n"))),
 	}, nil
-}
-
-// allFixtureProcessesGone checks every launch recorded in the working directory.
-func allFixtureProcessesGone(record string) (bool, error) {
-	pids := strings.Fields(record)
-	if len(pids) == 0 {
-		return false, errors.New("no fixture PID recorded")
-	}
-	gone := true
-	for _, value := range pids {
-		pid, err := strconv.Atoi(value)
-		if err != nil {
-			return false, err
-		}
-		if pid <= 0 {
-			return false, errors.New("fixture PID is not positive")
-		}
-		switch probe := syscall.Kill(pid, 0); {
-		case probe == nil:
-			gone = false
-		case !errors.Is(probe, syscall.ESRCH):
-			return false, probe
-		}
-	}
-	return gone, nil
 }

@@ -1,6 +1,7 @@
 //go:build integration
 
-package tests
+// Package operator exercises the daemon's raw HTTP boundary.
+package operator
 
 import (
 	"bytes"
@@ -11,10 +12,13 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+
+	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet-go/tests/internal/mcp"
 )
 
-// httpRequest describes a raw loopback request, including intentionally malformed queries and authority.
-type httpRequest struct {
+// Request describes a raw loopback request, including intentionally malformed queries and authority.
+type Request struct {
 	Method   string            `json:"method"`
 	Path     string            `json:"path"`
 	RawQuery string            `json:"raw_query"`
@@ -23,14 +27,14 @@ type httpRequest struct {
 	Body     json.RawMessage   `json:"body"`
 }
 
-// callHTTP returns the public status, media type, body and optional MCP session header.
-func callHTTP(ctx context.Context, h *harness, in httpRequest) (any, error) {
-	if h.served == nil {
+// Call returns the public status, media type, body and optional MCP session header.
+func Call(ctx context.Context, endpoint string, in Request) (any, error) {
+	if endpoint == "" {
 		return nil, errors.New("daemon is not running")
 	}
-	limit, cancel := context.WithTimeout(ctx, fixtureTimeout)
+	limit, cancel := context.WithTimeout(ctx, harness.Timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(limit, in.Method, h.baseURL+in.Path, bytes.NewReader(in.Body))
+	req, err := http.NewRequestWithContext(limit, in.Method, endpoint+in.Path, bytes.NewReader(in.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -61,6 +65,6 @@ func callHTTP(ctx context.Context, h *harness, in httpRequest) (any, error) {
 		"status":     json.Number(strconv.Itoa(resp.StatusCode)),
 		"media_type": mediaType,
 		"body":       payload,
-		"session_id": resp.Header.Get(mcpSessionHeader),
+		"session_id": resp.Header.Get(mcp.SessionHeader),
 	}, nil
 }

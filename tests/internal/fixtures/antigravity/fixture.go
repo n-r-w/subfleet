@@ -1,6 +1,7 @@
 //go:build integration
 
-package tests
+// Package antigravity provides the private terminal server and synthetic Antigravity CLI.
+package antigravity
 
 import (
 	"bufio"
@@ -15,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"testing"
+
+	"github.com/n-r-w/subfleet-go/tests/internal/harness"
 
 	"github.com/stretchr/testify/require"
 )
@@ -26,10 +30,26 @@ const (
 	agyUnrelated  = "unrelated"
 )
 
-// prepareAntigravity provisions one private tmux server and its synthetic CLI.
-func prepareAntigravity(ctx context.Context, h *harness, in struct {
+// Fixture owns a private terminal server and its synthetic CLI.
+type Fixture struct {
+	dir string
+	t   *testing.T
+}
+
+// New prepares Antigravity paths under the physical case directory.
+func New(t *testing.T, dir string) *Fixture { return &Fixture{dir: dir, t: t} }
+
+// PrepareRequest controls which private tmux commands can be faulted.
+type PrepareRequest struct {
 	TerminalFaults bool `json:"terminal_faults"`
-},
+}
+
+// Prepare provisions one private tmux server and its synthetic CLI.
+func (h *Fixture) Prepare(
+	ctx context.Context,
+	in PrepareRequest,
+	yaml []byte,
+	drain func(context.Context) error,
 ) (any, error) {
 	bin, err := exec.LookPath("tmux")
 	if errors.Is(err, exec.ErrNotFound) {
@@ -38,19 +58,14 @@ func prepareAntigravity(ctx context.Context, h *harness, in struct {
 	if err != nil {
 		return nil, err
 	}
-	physical, err := filepath.EvalSymlinks(h.dir)
-	if err != nil {
-		return nil, err
-	}
-	h.dir = physical
-	if err := prepareAgySQLite(ctx, h); err != nil {
+	if err := h.prepareAgySQLite(ctx); err != nil {
 		return nil, err
 	}
 	socket := "subfleet-itest-" + strings.ToLower(rand.Text())
 	h.t.Cleanup(func() {
-		limit, cancel := context.WithTimeout(context.WithoutCancel(h.t.Context()), fixtureTimeout)
+		limit, cancel := context.WithTimeout(context.WithoutCancel(h.t.Context()), harness.Timeout)
 		defer cancel()
-		drainErr := h.drain(limit)
+		drainErr := drain(limit)
 		_, cleanupErr := fixtureTmux(limit, bin, socket, "kill-server")
 		require.NoError(h.t, errors.Join(drainErr, cleanupErr))
 	})
@@ -71,10 +86,6 @@ func prepareAntigravity(ctx context.Context, h *harness, in struct {
 	if err := os.WriteFile(filepath.Join(h.dir, agySocketFile), []byte(socket), 0o600); err != nil {
 		return nil, err
 	}
-	yaml, err := fixtureConfigs.ReadFile("fixtures/antigravity.yaml")
-	if err != nil {
-		return nil, err
-	}
 	config := strings.NewReplacer("${fixture_dir}", h.dir, "${fixture_socket}", socket).Replace(string(yaml))
 	if in.TerminalFaults {
 		if err := prepareAgyTmuxFault(h.dir, socket, bin); err != nil {
@@ -82,7 +93,7 @@ func prepareAntigravity(ctx context.Context, h *harness, in struct {
 		}
 		config = strings.Replace(config, "env: {", fmt.Sprintf("env: {PATH: %q, ", h.dir+":"+os.Getenv("PATH")), 1)
 	}
-	if err := os.WriteFile(filepath.Join(h.dir, configFile), []byte(config), 0o600); err != nil {
+	if err := harness.WriteConfig(h.dir, config); err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(h.dir, agyRoleFile), []byte("Original role evidence.\n"), 0o600); err != nil {
@@ -141,7 +152,7 @@ func fixtureTmux(ctx context.Context, bin, socket string, args ...string) (strin
 	if !strings.HasPrefix(socket, "subfleet-itest-") {
 		return "", fmt.Errorf("invalid fixture socket %q", socket)
 	}
-	ctx, cancel := context.WithTimeout(ctx, fixtureTimeout)
+	ctx, cancel := context.WithTimeout(ctx, harness.Timeout)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, bin, append([]string{"-L", socket, "-f", "/dev/null"}, args...)...).
 		CombinedOutput()
@@ -151,8 +162,8 @@ func fixtureTmux(ctx context.Context, bin, socket string, args ...string) (strin
 	return string(output), nil
 }
 
-// antigravityProject creates a working directory owned by one simulated conversation.
-func antigravityProject(_ context.Context, h *harness, in struct {
+// Project creates a working directory owned by one simulated conversation.
+func (h *Fixture) Project(_ context.Context, in struct {
 	StartupExit bool `json:"startup_exit"`
 	Symlink     bool `json:"symlink"`
 },
@@ -176,8 +187,8 @@ func antigravityProject(_ context.Context, h *harness, in struct {
 	return map[string]string{"cwd": authored, "physical_cwd": cwd}, nil
 }
 
-// antigravityRetargetProject changes only the test-owned authored symlink after the original launch is saved.
-func antigravityRetargetProject(_ context.Context, h *harness, in struct {
+// RetargetProject changes only the test-owned authored symlink after the original launch is saved.
+func (h *Fixture) RetargetProject(_ context.Context, in struct {
 	CWD string `json:"cwd"`
 },
 ) (any, error) {
@@ -198,8 +209,8 @@ func antigravityRetargetProject(_ context.Context, h *harness, in struct {
 	return struct{}{}, os.Rename(temp, in.CWD)
 }
 
-// antigravityWorkspaces reads the physical directories actually used by the private PTY peer.
-func antigravityWorkspaces(_ context.Context, _ *harness, in struct {
+// Workspaces reads the physical directories actually used by the private PTY peer.
+func (*Fixture) Workspaces(_ context.Context, in struct {
 	CWD string `json:"cwd"`
 },
 ) (any, error) {
@@ -207,16 +218,16 @@ func antigravityWorkspaces(_ context.Context, _ *harness, in struct {
 	return map[string]any{"paths": strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")}, err
 }
 
-// antigravityTerminalFault selects the fixture client's next failure phase.
-func antigravityTerminalFault(_ context.Context, h *harness, in struct {
+// TerminalFault selects the fixture client's next failure phase.
+func (h *Fixture) TerminalFault(_ context.Context, in struct {
 	Phase string `json:"phase"`
 },
 ) (any, error) {
 	return nil, os.WriteFile(filepath.Join(h.dir, "tmux-fault"), []byte(in.Phase), 0o600)
 }
 
-// antigravityStartupExit signals only the controlled process that published its PID before readiness.
-func antigravityStartupExit(_ context.Context, _ *harness, in struct {
+// StartupExit signals only the controlled process that published its PID before readiness.
+func (*Fixture) StartupExit(_ context.Context, in struct {
 	CWD string `json:"cwd"`
 },
 ) (any, error) {
@@ -236,8 +247,8 @@ func agyTranscript(root, id string) string {
 	return filepath.Join(root, agyNativeDir, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 }
 
-// antigravityEvidence reads input actually delivered to the PTY and the launch's native identity.
-func antigravityEvidence(_ context.Context, _ *harness, in struct {
+// Evidence reads input actually delivered to the PTY and the launch's native identity.
+func (*Fixture) Evidence(_ context.Context, in struct {
 	CWD    string `json:"cwd"`
 	Inputs int    `json:"inputs"`
 },
@@ -265,8 +276,8 @@ func antigravityEvidence(_ context.Context, _ *harness, in struct {
 	return map[string]any{"inputs": inputs, "id": string(id)}, err
 }
 
-// antigravityNative changes only the synthetic conversation's backend evidence.
-func antigravityNative(ctx context.Context, h *harness, in struct {
+// Native changes only the synthetic conversation's backend evidence.
+func (h *Fixture) Native(ctx context.Context, in struct {
 	ID     string `json:"id"`
 	Action string `json:"action"`
 },
@@ -312,8 +323,8 @@ func antigravityNative(ctx context.Context, h *harness, in struct {
 	}
 }
 
-// antigravityRelease verifies targeted cleanup without querying another server.
-func antigravityRelease(ctx context.Context, h *harness, in struct {
+// Release verifies targeted cleanup without querying another server.
+func (h *Fixture) Release(ctx context.Context, in struct {
 	CWD              string `json:"cwd"`
 	Sessions         int    `json:"sessions"`
 	Gone             bool   `json:"gone"`
@@ -342,7 +353,7 @@ func antigravityRelease(ctx context.Context, h *harness, in struct {
 		if err != nil {
 			return nil, err
 		}
-		gone, err := allFixtureProcessesGone(string(pids))
+		gone, err := harness.ProcessesGone(string(pids))
 		if err != nil {
 			return nil, err
 		}

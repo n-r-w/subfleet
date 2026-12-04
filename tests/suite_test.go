@@ -3,14 +3,19 @@
 package tests
 
 import (
-	"context"
 	"embed"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/n-r-w/itestkit"
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/antigravity"
+	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/catalog"
+	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/codex"
+	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/pi"
+	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet-go/tests/internal/mcp"
 )
 
 // cases contains the public API scenarios for the runtime suite.
@@ -28,18 +33,8 @@ func (suite) SetupSuite(*testing.T) (struct{}, error) { return struct{}{}, nil }
 func (suite) TeardownSuite(*testing.T, struct{}) error { return nil }
 
 // NewCaseHarness prepares isolated paths and fallback cleanup for a case.
-func (suite) NewCaseHarness(t *testing.T, _ struct{}) *harness {
-	h := &harness{
-		dir: t.TempDir(), baseURL: "", cancel: nil, force: nil, served: nil, clients: nil, progress: nil, pending: nil,
-		t: t, probe: nil, unowned: nil, shutdownAt: time.Time{},
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), fixtureTimeout)
-		defer cancel()
-		defer h.closeClients()
-		require.NoError(t, h.drain(ctx))
-	})
-	return h
+func (suite) NewCaseHarness(t *testing.T, _ struct{}) *runtimeCase {
+	return newRuntimeCase(t, *builtDaemon)
 }
 
 // caseOK identifies successful harness execution, including a verified public error response.
@@ -71,54 +66,60 @@ func TestRuntimeCases(t *testing.T) {
 
 	// Arrange the embedded cases and the reusable operations they can call.
 	if *builtDaemon == "" {
-		require.NoError(t, registerPiIntentCheck())
+		require.NoError(t, pi.RegisterIntentCheck())
 	}
-	registry := itestkit.NewMapRegistry(map[string]itestkit.Handler[*harness]{
+	daemon := func(h *runtimeCase) *harness.Daemon { return h.daemon }
+	clients := func(h *runtimeCase) *mcp.Clients { return h.clients }
+	catalogFixture := func(h *runtimeCase) *catalog.Fixture { return h.catalog }
+	piFixture := func(h *runtimeCase) *pi.Fixture { return h.pi }
+	codexFixture := func(h *runtimeCase) *codex.Fixture { return h.codex }
+	agyFixture := func(h *runtimeCase) *antigravity.Fixture { return h.antigravity }
+	registry := itestkit.NewMapRegistry(map[string]itestkit.Handler[*runtimeCase]{
 		"Prepare":           bind(prepare),
 		"Start":             bind(start),
 		"Stop":              bind(stop),
 		"ConnectMCP":        bind(connectMCP),
-		"ListTools":         bind(listTools),
-		"CallMCP":           bind(callMCP),
-		"CheckMCP":          bind(checkMCP),
-		"BeginMCP":          bind(beginMCP),
+		"ListTools":         bindTo(clients, (*mcp.Clients).List),
+		"CallMCP":           bindTo(clients, (*mcp.Clients).Call),
+		"CheckMCP":          bindTo(clients, (*mcp.Clients).Check),
+		"BeginMCP":          bindTo(clients, (*mcp.Clients).Begin),
 		"JoinMCP":           bind(joinMCP),
 		"HTTP":              bind(callHTTP),
-		"ProbeMarkers":      bind(probeMarkers),
+		"ProbeMarkers":      bindTo(catalogFixture, (*catalog.Fixture).Markers),
 		"ProbeSignal":       bind(probeSignal),
-		"ExecSQLite":        bind(execSQLite),
-		"ReadSQLite":        bind(readSQLite),
-		"CheckSQLite":       bind(checkSQLite),
-		"ObserveCredential": bind(observeCredential),
+		"ExecSQLite":        bindTo(daemon, (*harness.Daemon).ExecSQLite),
+		"ReadSQLite":        bindTo(daemon, (*harness.Daemon).ReadSQLite),
+		"CheckSQLite":       bindTo(daemon, (*harness.Daemon).CheckSQLite),
+		"ObserveCredential": bindTo(daemon, (*harness.Daemon).ObserveCredential),
 		"Verify":            bind(verify),
 
 		"PrepareAntigravity":         bind(prepareAntigravity),
-		"AntigravityProject":         bind(antigravityProject),
-		"AntigravityEvidence":        bind(antigravityEvidence),
-		"AntigravityNative":          bind(antigravityNative),
-		"AntigravityRelease":         bind(antigravityRelease),
-		"AntigravityLayout":          bind(antigravityLayout),
-		"AntigravityStartupExit":     bind(antigravityStartupExit),
-		"AntigravityTerminalFault":   bind(antigravityTerminalFault),
-		"AntigravityLaunchAudit":     bind(antigravityLaunchAudit),
-		"AntigravityArtifacts":       bind(antigravityArtifacts),
-		"AntigravityRetargetProject": bind(antigravityRetargetProject),
-		"AntigravityWorkspaces":      bind(antigravityWorkspaces),
-		"PrepareCodex":               bind(prepareCodex),
-		"CodexWorkdir":               bind(codexWorkdir),
-		"CodexVersion":               bind(codexVersion),
-		"SetCodexInstructions":       bind(setCodexInstructions),
-		"ReadCodexInstructions":      bind(readCodexInstructions),
-		"ObserveCodex":               bind(observeCodex),
+		"AntigravityProject":         bindTo(agyFixture, (*antigravity.Fixture).Project),
+		"AntigravityEvidence":        bindTo(agyFixture, (*antigravity.Fixture).Evidence),
+		"AntigravityNative":          bindTo(agyFixture, (*antigravity.Fixture).Native),
+		"AntigravityRelease":         bindTo(agyFixture, (*antigravity.Fixture).Release),
+		"AntigravityLayout":          bindTo(agyFixture, (*antigravity.Fixture).Layout),
+		"AntigravityStartupExit":     bindTo(agyFixture, (*antigravity.Fixture).StartupExit),
+		"AntigravityTerminalFault":   bindTo(agyFixture, (*antigravity.Fixture).TerminalFault),
+		"AntigravityLaunchAudit":     bindTo(agyFixture, (*antigravity.Fixture).LaunchAudit),
+		"AntigravityArtifacts":       bindTo(agyFixture, (*antigravity.Fixture).Artifacts),
+		"AntigravityRetargetProject": bindTo(agyFixture, (*antigravity.Fixture).RetargetProject),
+		"AntigravityWorkspaces":      bindTo(agyFixture, (*antigravity.Fixture).Workspaces),
+		"PrepareCodex":               bindTo(codexFixture, (*codex.Fixture).Install),
+		"CodexWorkdir":               bindTo(codexFixture, (*codex.Fixture).Workdir),
+		"CodexVersion":               bindTo(codexFixture, (*codex.Fixture).Version),
+		"SetCodexInstructions":       bindTo(codexFixture, (*codex.Fixture).SetInstructions),
+		"ReadCodexInstructions":      bindTo(codexFixture, (*codex.Fixture).ReadInstructions),
+		"ObserveCodex":               bindTo(codexFixture, (*codex.Fixture).Observe),
 		"PreparePi":                  bind(preparePi),
-		"PreparePiIntent":            bind(preparePiIntent),
-		"AwaitMCPProgress":           bind(awaitMCPProgress),
-		"FinishMCP":                  bind(finishMCP),
-		"PiGate":                     bind(makePiGate),
-		"ReleasePi":                  bind(releasePi),
-		"ObservePi":                  bind(observePi),
-		"StartUnowned":               bind(startUnowned),
-		"CheckUnowned":               bind(checkUnowned),
+		"PreparePiIntent":            bindTo(piFixture, (*pi.Fixture).PrepareIntent),
+		"AwaitMCPProgress":           bindTo(clients, (*mcp.Clients).AwaitProgress),
+		"FinishMCP":                  bindTo(clients, (*mcp.Clients).Finish),
+		"PiGate":                     bindTo(piFixture, (*pi.Fixture).Gate),
+		"ReleasePi":                  bindTo(piFixture, (*pi.Fixture).Release),
+		"ObservePi":                  bindTo(piFixture, (*pi.Fixture).Observe),
+		"StartUnowned":               bindTo(daemon, (*harness.Daemon).StartUnowned),
+		"CheckUnowned":               bindTo(daemon, (*harness.Daemon).CheckUnowned),
 	})
 	codec := status{}
 	loaded, err := itestkit.LoadCases(cases, "cases", registry, codec)

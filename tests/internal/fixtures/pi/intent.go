@@ -1,6 +1,6 @@
 //go:build integration
 
-package tests
+package pi
 
 import (
 	"context"
@@ -25,17 +25,17 @@ const (
 	intentTimeout     = 2 * time.Second        // intentTimeout bounds the handshake if a regression prevents peer startup.
 )
 
-// registerPiIntentCheck installs the fixture function before any in-process daemon opens SQLite.
-var registerPiIntentCheck = sync.OnceValue(func() error {
+// RegisterIntentCheck installs the fixture function before any in-process daemon opens SQLite.
+var RegisterIntentCheck = sync.OnceValue(func() error {
 	return sqlite.RegisterScalarFunction(intentSQLFunction, 1, armPiInput)
 })
 
-// preparePiIntent creates the private request/reply FIFOs for the in-process SQLite trigger case.
-func preparePiIntent(_ context.Context, h *harness, in struct {
+// PrepareIntent creates the private request/reply FIFOs for the in-process SQLite trigger case.
+func (h *Fixture) PrepareIntent(_ context.Context, in struct {
 	CWD string `json:"cwd"`
 },
 ) (any, error) {
-	if *builtDaemon != "" {
+	if h.built {
 		h.t.Skip("input-intent probe requires the test-only SQLite function")
 	}
 	for _, name := range []string{intentRequest, intentReply} {

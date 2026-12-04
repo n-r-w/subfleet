@@ -1,109 +1,21 @@
 //go:build integration
 
-package tests
+package codex
 
 import (
 	"bufio"
-	"context"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-// prepareCodex installs an executable that can only run the test-owned app-server peer.
-func prepareCodex(_ context.Context, h *harness, _ struct{}) (any, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
-	native := filepath.Join(h.dir, "native")
-	if err := os.Mkdir(native, 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(native, "version"), []byte("codex-cli 0.172.0\n"), 0o600); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(h.dir, codexInstructionFile), nil, 0o600); err != nil {
-		return nil, err
-	}
-	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
-	const wrapper = `#!/bin/sh
-set -eu
-[ "$CODEX_HOME" = %s ]
-if [ "$#" = 1 ] && [ "$1" = --version ]; then
-  exec /bin/cat "$CODEX_HOME/version"
-fi
-[ "$#" = 4 ] && [ "$1" = -c ] && [ "$2" = fixture=true ] && [ "$3" = app-server ] && [ "$4" = --stdio ]
-[ "$SUBFLEET_CALLER" = worker ] && [ "$SUBFLEET_DEPTH" = 1 ] && [ -n "$SUBFLEET_SESSION_ID" ]
-printf '%%s\n' "$$" >> codex-pids
-GORACE=atexit_sleep_ms=0 CODEX_FIXTURE_PEER=1 exec %s -test.run='^TestCodexFixturePeer$'
-`
-	return nil, os.WriteFile(filepath.Join(h.dir, "codex-fixture"),
-		fmt.Appendf(nil, wrapper, quote(native), quote(exe)), 0o700)
-}
-
-// codexWorkdir creates a separate project directory and selects the peer's behavior.
-func codexWorkdir(_ context.Context, h *harness, in struct {
-	Scenario string `json:"scenario"`
-},
-) (any, error) {
-	cwd, err := os.MkdirTemp(h.dir, "codex-project-")
-	if err != nil {
-		return nil, err
-	}
-	return map[string]string{"cwd": cwd}, os.WriteFile(filepath.Join(cwd, "scenario"), []byte(in.Scenario), 0o600)
-}
-
-// codexVersion changes the private executable's reported version before a cold launch.
-func codexVersion(_ context.Context, h *harness, in struct {
-	Version string `json:"version"`
-},
-) (any, error) {
-	return nil, os.WriteFile(filepath.Join(h.dir, "native", "version"), []byte(in.Version+"\n"), 0o600)
-}
-
-// observeCodex reports native requests and whether all recorded leaders were released.
-func observeCodex(_ context.Context, _ *harness, in struct {
-	CWD           string `json:"cwd"`
-	AwaitSteerAck bool   `json:"await_steer_ack"`
-	AwaitRelease  bool   `json:"await_release"`
-},
-) (any, error) {
-	if in.AwaitSteerAck {
-		_, err := os.Stat(filepath.Join(in.CWD, codexSteerAck))
-		return nil, err
-	}
-	data, err := os.ReadFile(filepath.Join(in.CWD, "codex-requests"))
-	if err != nil {
-		return nil, err
-	}
-	pids, err := os.ReadFile(filepath.Join(in.CWD, "codex-pids"))
-	if err != nil {
-		return nil, err
-	}
-	gone, err := allFixtureProcessesGone(string(pids))
-	if err != nil {
-		return nil, err
-	}
-	if in.AwaitRelease && !gone {
-		return nil, errors.New("Codex fixture process has not been released")
-	}
-	return map[string]any{"requests": strings.Fields(string(data)), "gone": gone}, nil
-}
-
-// TestCodexFixturePeer serves the scripted protocol only when launched by its private wrapper.
-func TestCodexFixturePeer(t *testing.T) {
-	if os.Getenv("CODEX_FIXTURE_PEER") != "1" {
-		t.Skip("subprocess entry point")
-	}
-	t.Parallel()
+// RunPeer serves the scripted protocol only when launched by its private wrapper.
+func RunPeer(t *testing.T) {
 	// Arrange the native project and the private request transcript.
 	scenario, err := os.ReadFile("scenario")
 	require.NoError(t, err)

@@ -1,6 +1,7 @@
 //go:build integration
 
-package tests
+// Package mcp observes the daemon through the MCP SDK.
+package mcp
 
 import (
 	"context"
@@ -9,14 +10,48 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"testing"
 	"time"
+
+	"github.com/n-r-w/subfleet-go/tests/internal/harness"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/n-r-w/itestkit"
 )
 
-// connectRequest describes the headers sent before and after the SDK handshake.
-type connectRequest struct {
+// Clients owns one case's SDK sessions, progress queues, and asynchronous calls.
+type Clients struct {
+	t        *testing.T
+	clients  map[string]*mcp.ClientSession
+	progress map[string]chan mcp.ProgressNotificationParams
+	pending  map[string]<-chan callResult
+}
+
+// New creates the client state for a case.
+func New(t *testing.T) *Clients {
+	return &Clients{t: t, clients: nil, progress: nil, pending: nil}
+}
+
+// HasPending reports whether a client call still needs to be observed.
+func (h *Clients) HasPending() bool { return len(h.pending) != 0 }
+
+// Close releases SDK sessions after observation or before restarting the daemon.
+func (h *Clients) Close() {
+	for _, client := range h.clients {
+		_ = client.Close()
+	}
+	h.clients = nil
+}
+
+// Reset closes the previous sessions and prepares clients for a new daemon run.
+func (h *Clients) Reset() {
+	h.Close()
+	h.clients = make(map[string]*mcp.ClientSession)
+	h.progress = make(map[string]chan mcp.ProgressNotificationParams)
+}
+
+// ConnectRequest describes the headers sent before and after the SDK handshake.
+type ConnectRequest struct {
 	Client          string            `json:"client"`
 	Headers         map[string]string `json:"headers"`
 	SessionHeaders  map[string]string `json:"session_headers"`
@@ -24,13 +59,13 @@ type connectRequest struct {
 }
 
 // mcpTransport supplies per-connection fixture headers at the appropriate protocol boundary.
-type mcpTransport struct{ connectRequest }
+type mcpTransport struct{ ConnectRequest }
 
 // RoundTrip supplies the requested headers without mutating SDK-owned requests.
 func (tr mcpTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	headers := tr.Headers
-	if req.Header.Get(mcpSessionHeader) != "" && tr.SessionHeaders != nil {
+	if req.Header.Get(SessionHeader) != "" && tr.SessionHeaders != nil {
 		headers = tr.SessionHeaders
 	}
 	for key, value := range headers {
@@ -39,22 +74,22 @@ func (tr mcpTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(req)
 }
 
-// mcpSessionHeader identifies a negotiated streamable HTTP session.
-const mcpSessionHeader = "Mcp-Session-Id"
+// SessionHeader identifies a negotiated streamable HTTP session.
+const SessionHeader = "Mcp-Session-Id"
 
 // mcpRequestTimeout bounds individual operations without timing out the SDK's live SSE stream.
-const mcpRequestTimeout = 2 * fixtureTimeout
+const mcpRequestTimeout = 2 * harness.Timeout
 
-// connectMCP negotiates a named SDK client against the current daemon run.
-func connectMCP(ctx context.Context, h *harness, in connectRequest) (any, error) {
-	if h.served == nil || in.Client == "" || h.clients[in.Client] != nil {
+// Connect negotiates a named SDK client against the current daemon run.
+func (h *Clients) Connect(ctx context.Context, endpoint string, in ConnectRequest) (any, error) {
+	if endpoint == "" || in.Client == "" || h.clients[in.Client] != nil {
 		return nil, fmt.Errorf("cannot connect MCP client %q", in.Client)
 	}
 	//nolint:exhaustruct_v5 // The SDK defaults the remaining client identity metadata and transport settings.
 	client := mcp.NewClient(&mcp.Implementation{Name: "runtime-tests", Version: "1"}, h.progressOptions(in))
 	//nolint:exhaustruct_v5 // Use the SDK defaults for stream negotiation and retries.
-	transport := &mcp.StreamableClientTransport{Endpoint: h.baseURL + "/mcp", HTTPClient: &http.Client{
-		Transport: mcpTransport{connectRequest: in}, CheckRedirect: nil, Jar: nil, Timeout: 0,
+	transport := &mcp.StreamableClientTransport{Endpoint: endpoint + "/mcp", HTTPClient: &http.Client{
+		Transport: mcpTransport{ConnectRequest: in}, CheckRedirect: nil, Jar: nil, Timeout: 0,
 	}}
 	limit, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
 	defer cancel()
@@ -66,8 +101,8 @@ func connectMCP(ctx context.Context, h *harness, in connectRequest) (any, error)
 	return struct{}{}, nil
 }
 
-// listTools returns each advertised tool's description and input schema.
-func listTools(ctx context.Context, h *harness, in struct {
+// List returns each advertised tool's description and input schema.
+func (h *Clients) List(ctx context.Context, in struct {
 	Client string `json:"client"`
 },
 ) (any, error) {
@@ -96,8 +131,8 @@ type toolRequest struct {
 	ProgressToken string         `json:"progress_token"`
 }
 
-// callMCP observes one tool reply without interpreting its application status.
-func callMCP(ctx context.Context, h *harness, in toolRequest) (any, error) {
+// Call observes one tool reply without interpreting its application status.
+func (h *Clients) Call(ctx context.Context, in toolRequest) (any, error) {
 	session := h.clients[in.Client]
 	if session == nil {
 		return nil, fmt.Errorf("unknown MCP client %q", in.Client)
@@ -107,13 +142,13 @@ func callMCP(ctx context.Context, h *harness, in toolRequest) (any, error) {
 	return invokeTool(limit, session, in)
 }
 
-// checkMCP retries observable tool state using the case's exact expectation.
-func checkMCP(ctx context.Context, h *harness, in struct {
+// Check retries observable tool state using the case's exact expectation.
+func (h *Clients) Check(ctx context.Context, in struct {
 	toolRequest
 	Expected json.RawMessage `json:"expected"`
 },
 ) (any, error) {
-	actual, err := callMCP(ctx, h, in.toolRequest)
+	actual, err := h.Call(ctx, in.toolRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -159,8 +194,8 @@ type callResult struct {
 	finishedAt time.Time
 }
 
-// beginMCP starts a call that can overlap fixture synchronization and daemon shutdown.
-func beginMCP(_ context.Context, h *harness, in toolRequest) (any, error) {
+// Begin starts a call that can overlap fixture synchronization and daemon shutdown.
+func (h *Clients) Begin(_ context.Context, in toolRequest) (any, error) {
 	session := h.clients[in.Client]
 	if session == nil || h.pending[in.Client] != nil {
 		return nil, fmt.Errorf("cannot start pending call on %q", in.Client)
@@ -178,25 +213,27 @@ func beginMCP(_ context.Context, h *harness, in toolRequest) (any, error) {
 	return struct{}{}, nil
 }
 
-// joinMCP observes a pending call, allowing cancellation to surface as a transport or tool error.
-func joinMCP(ctx context.Context, h *harness, in struct {
+// JoinRequest names the client whose pending call should finish during shutdown.
+type JoinRequest struct {
 	Client string `json:"client"`
-},
-) (any, error) {
+}
+
+// Join observes a pending call, allowing cancellation to surface as a transport or tool error.
+func (h *Clients) Join(ctx context.Context, shutdownAt time.Time, in JoinRequest) (any, error) {
 	done := h.pending[in.Client]
 	if done == nil {
 		return nil, fmt.Errorf("no pending call on %q", in.Client)
 	}
-	if h.shutdownAt.IsZero() {
+	if shutdownAt.IsZero() {
 		return nil, errors.New("shutdown has not started")
 	}
-	deadline := h.shutdownAt.Add(fixtureTimeout)
+	deadline := shutdownAt.Add(harness.Timeout)
 	limit, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	select {
 	case result := <-done:
 		delete(h.pending, in.Client)
-		if result.finishedAt.Before(h.shutdownAt) || !result.finishedAt.Before(deadline) {
+		if result.finishedAt.Before(shutdownAt) || !result.finishedAt.Before(deadline) {
 			return nil, errors.New("pending MCP call completed outside the shutdown window")
 		}
 		if errors.Is(result.err, context.DeadlineExceeded) || h.t.Context().Err() != nil {

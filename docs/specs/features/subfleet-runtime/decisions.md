@@ -14,6 +14,10 @@ The SDK returns a formatted validation error rather than structured field detail
 
 The SQLite rollback diagnostic test in `tests/session_diagnostics_test.go` calls the session service directly. It stays beside the public suite to reuse the private peer fixture while checking a live error that the orchestrator must not see. It does not stand in for a test of the Operator HTTP API.
 
+## Integration test support packages
+
+The suite imports helpers under `tests/internal/`, so those helpers use ordinary `.go` files with the `integration` build tag. They use the same test lint rules as `_test.go` files. Production packages neither import these helpers nor share their lint exceptions.
+
 ## Discovery is not a launch
 
 Discovery checks a configured CLI's version and, for Antigravity, whether `tmux` resolves to an executable on that backend's PATH. It does not open a socket or pane. A broken executable wrapper can pass lookup and fail later during launch; health is not proof of terminal readiness. The nesting limit applies to starting work, not listing available roles. There is no measured need for a separate concurrency limit on version probes for this local catalog.

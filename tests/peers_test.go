@@ -1,0 +1,47 @@
+//go:build integration
+
+package tests
+
+import (
+	"os"
+	"testing"
+
+	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/antigravity"
+	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/codex"
+)
+
+// TestCodexFixturePeer dispatches the private app-server subprocess.
+func TestCodexFixturePeer(t *testing.T) {
+	if os.Getenv("CODEX_FIXTURE_PEER") != "1" {
+		t.Skip("subprocess entry point")
+	}
+	t.Parallel()
+	codex.RunPeer(t)
+}
+
+// TestAntigravityFixturePeer dispatches the private terminal peer subprocess.
+func TestAntigravityFixturePeer(t *testing.T) {
+	if os.Getenv("AGY_FIXTURE_PEER") != "1" {
+		t.Skip("subprocess entry point")
+	}
+	t.Parallel()
+	antigravity.RunPeer(t)
+}
+
+// TestAntigravityFixtureDecoy dispatches a decoy on the private terminal server.
+func TestAntigravityFixtureDecoy(t *testing.T) {
+	if os.Getenv("AGY_FIXTURE_DECOY") != "1" {
+		t.Skip("subprocess entry point")
+	}
+	t.Parallel()
+	antigravity.RunDecoy(t)
+}
+
+// TestAntigravityFixtureChild dispatches the child used to observe group termination.
+func TestAntigravityFixtureChild(t *testing.T) {
+	if os.Getenv(antigravity.ChildDispatchEnv) != "1" {
+		t.Skip("subprocess entry point")
+	}
+	t.Parallel()
+	antigravity.RunChild(t)
+}

@@ -1,6 +1,6 @@
 //go:build integration
 
-package tests
+package harness
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 )
 
 // openCaseDB opens an independent connection to the case's committed state.
-func openCaseDB(h *harness) (*sql.DB, error) {
+func (h *Daemon) openCaseDB() (*sql.DB, error) {
 	//nolint:exhaustruct_v5 // The SQLite URI sets only the scheme, path and connection options.
 	dsn := url.URL{
 		Scheme:   "file",
@@ -26,12 +26,12 @@ func openCaseDB(h *harness) (*sql.DB, error) {
 	return sql.Open("sqlite", dsn.String())
 }
 
-// execSQLite installs or removes a fault on the test-owned database.
-func execSQLite(ctx context.Context, h *harness, in struct {
+// ExecSQLite installs or removes a fault on the test-owned database.
+func (h *Daemon) ExecSQLite(ctx context.Context, in struct {
 	SQL string `json:"sql"`
 },
 ) (any, error) {
-	db, err := openCaseDB(h)
+	db, err := h.openCaseDB()
 	if err != nil {
 		return nil, err
 	}
@@ -39,12 +39,12 @@ func execSQLite(ctx context.Context, h *harness, in struct {
 	return nil, errors.Join(err, db.Close())
 }
 
-// readSQLite reads an ordered column of committed observations from the case database.
-func readSQLite(ctx context.Context, h *harness, in struct {
+// ReadSQLite reads an ordered column of committed observations from the case database.
+func (h *Daemon) ReadSQLite(ctx context.Context, in struct {
 	SQL string `json:"sql"`
 },
 ) (_ any, err error) {
-	db, err := openCaseDB(h)
+	db, err := h.openCaseDB()
 	if err != nil {
 		return nil, err
 	}
@@ -65,13 +65,13 @@ func readSQLite(ctx context.Context, h *harness, in struct {
 	return map[string]any{"values": values}, rows.Err()
 }
 
-// checkSQLite lets a case wait for an ordered committed result rather than sleep for a write.
-func checkSQLite(ctx context.Context, h *harness, in struct {
+// CheckSQLite lets a case wait for an ordered committed result rather than sleep for a write.
+func (h *Daemon) CheckSQLite(ctx context.Context, in struct {
 	SQL      string          `json:"sql"`
 	Expected json.RawMessage `json:"expected"`
 },
 ) (any, error) {
-	actual, err := readSQLite(ctx, h, struct {
+	actual, err := h.ReadSQLite(ctx, struct {
 		SQL string `json:"sql"`
 	}{SQL: in.SQL})
 	if err != nil {
@@ -84,12 +84,12 @@ func checkSQLite(ctx context.Context, h *harness, in struct {
 	return actual, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModeExact)
 }
 
-// observeCredential ties an API bearer to its committed verifier without including the bearer in the result.
-func observeCredential(ctx context.Context, h *harness, in struct {
+// ObserveCredential ties an API bearer to its committed verifier without including the bearer in the result.
+func (h *Daemon) ObserveCredential(ctx context.Context, in struct {
 	Token string `json:"token"`
 },
 ) (_ any, err error) {
-	db, err := openCaseDB(h)
+	db, err := h.openCaseDB()
 	if err != nil {
 		return nil, err
 	}

@@ -139,7 +139,9 @@ linters:
           - gocyclo
           - cyclop
           - prealloc
-        path: _test\.go
+          # mnd skips _test.go by default; keep the same rules for importable fixture code.
+          - mnd
+        path: '(_test\.go$|^tests/internal/.*\.go$)'
       - linters:
           - gochecknoglobals
         path: ^cmd/subfleet/main\.go$

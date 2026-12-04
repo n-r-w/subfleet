@@ -1,0 +1,151 @@
+//go:build integration
+
+package tests
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"flag"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/antigravity"
+	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/catalog"
+	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/codex"
+	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/pi"
+	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet-go/tests/internal/mcp"
+	"github.com/n-r-w/subfleet-go/tests/internal/operator"
+)
+
+// builtDaemon opts the same JSONC suite into running a prebuilt executable.
+var builtDaemon = flag.String("subfleet-binary", "", "absolute path to a built subfleet executable")
+
+// fixtureConfigs contains configurations for test-owned executables.
+//
+//go:embed fixtures/*.yaml
+var fixtureConfigs embed.FS
+
+// piFixture is a test-owned Pi RPC peer, not a native CLI or model.
+//
+//go:embed fixtures/pi.sh
+var piFixture []byte
+
+// runtimeCase composes the isolated daemon, transports and fixtures for one case.
+type runtimeCase struct {
+	dir         string
+	daemon      *harness.Daemon
+	clients     *mcp.Clients
+	catalog     *catalog.Fixture
+	pi          *pi.Fixture
+	codex       *codex.Fixture
+	antigravity *antigravity.Fixture
+}
+
+// newRuntimeCase prepares isolated paths and registers fallback cleanup.
+func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
+	t.Helper()
+	// The terminal peer verifies its physical working directory against this path.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err, "resolve private case directory")
+	h := &runtimeCase{
+		dir:         dir,
+		daemon:      harness.New(t, dir, binary),
+		clients:     mcp.New(t),
+		catalog:     catalog.New(t, dir),
+		pi:          pi.New(t, dir, binary != ""),
+		codex:       codex.New(dir),
+		antigravity: antigravity.New(t, dir),
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), harness.Timeout)
+		defer cancel()
+		defer h.clients.Close()
+		require.NoError(t, h.daemon.Drain(ctx))
+	})
+	return h
+}
+
+// start keeps pending SDK calls attached to their own daemon run.
+func start(ctx context.Context, h *runtimeCase, _ struct{}) (any, error) {
+	if h.daemon.Active() || h.clients.HasPending() {
+		return nil, errors.New("previous daemon run or MCP call is still active")
+	}
+	h.clients.Reset()
+	return h.daemon.Start(ctx)
+}
+
+// stop lets the daemon drain without closing client sessions under observation.
+func stop(ctx context.Context, h *runtimeCase, _ struct{}) (any, error) {
+	return h.daemon.Stop(ctx)
+}
+
+// connectMCP attaches a new SDK session to the current daemon endpoint.
+func connectMCP(ctx context.Context, h *runtimeCase, in mcp.ConnectRequest) (any, error) {
+	return h.clients.Connect(ctx, h.daemon.Endpoint(), in)
+}
+
+// joinMCP observes cancellation within the daemon's shutdown window.
+func joinMCP(ctx context.Context, h *runtimeCase, in mcp.JoinRequest) (any, error) {
+	return h.clients.Join(ctx, h.daemon.ShutdownAt(), in)
+}
+
+// callHTTP sends a raw request to the current daemon endpoint.
+func callHTTP(ctx context.Context, h *runtimeCase, in operator.Request) (any, error) {
+	return operator.Call(ctx, h.daemon.Endpoint(), in)
+}
+
+// probeSignal observes the private probe using the daemon's shutdown window.
+func probeSignal(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+	return h.catalog.Signal(h.daemon.ShutdownAt())
+}
+
+// prepareRequest selects a test-owned external CLI fixture and supplies its daemon configuration.
+type prepareRequest struct {
+	Fixture string `json:"fixture"`
+	YAML    string `json:"yaml"`
+}
+
+// prepare selects embedded configuration and installs any catalog peer it needs.
+func prepare(_ context.Context, h *runtimeCase, in prepareRequest) (any, error) {
+	dir := h.dir
+	switch in.Fixture {
+	case "":
+		return nil, harness.WriteConfig(dir, in.YAML)
+	case "catalog":
+		if err := catalog.Install(dir); err != nil {
+			return nil, err
+		}
+	case "blocking-probe":
+		if err := h.catalog.InstallBlockingProbe(); err != nil {
+			return nil, err
+		}
+	case "pi", "codex": // Driver-specific steps install the executable separately.
+	default:
+		return nil, fmt.Errorf("unknown external fixture %q", in.Fixture)
+	}
+	data, err := fixtureConfigs.ReadFile("fixtures/" + in.Fixture + ".yaml")
+	if err != nil {
+		return nil, err
+	}
+	return nil, harness.WriteConfig(dir, strings.ReplaceAll(string(data), "${fixture_dir}", dir))
+}
+
+// preparePi supplies the embedded RPC script to the Pi fixture.
+func preparePi(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+	return nil, h.pi.Install(piFixture)
+}
+
+// prepareAntigravity drains the daemon before the fixture releases its private tmux server.
+func prepareAntigravity(ctx context.Context, h *runtimeCase, in antigravity.PrepareRequest) (any, error) {
+	config, err := fixtureConfigs.ReadFile("fixtures/antigravity.yaml")
+	if err != nil {
+		return nil, err
+	}
+	return h.antigravity.Prepare(ctx, in, config, h.daemon.Drain)
+}

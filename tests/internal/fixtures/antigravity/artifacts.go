@@ -1,6 +1,6 @@
 //go:build integration
 
-package tests
+package antigravity
 
 import (
 	"context"
@@ -19,8 +19,8 @@ const (
 	agyUnrelatedLog    = "fixture-unrelated.log"
 )
 
-// antigravityLaunchAudit reads what the real client's private forwarding wrapper observed before execution.
-func antigravityLaunchAudit(_ context.Context, h *harness, in struct {
+// LaunchAudit reads what the real client's private forwarding wrapper observed before execution.
+func (h *Fixture) LaunchAudit(_ context.Context, in struct {
 	CWD string `json:"cwd"`
 },
 ) (any, error) {
@@ -35,8 +35,8 @@ func antigravityLaunchAudit(_ context.Context, h *harness, in struct {
 	return map[string]any{"attempts": len(strings.Fields(string(data))), "peer_started": err == nil}, nil
 }
 
-// antigravityArtifacts observes owned and unrelated native cleanup effects before teardown.
-func antigravityArtifacts(ctx context.Context, h *harness, in struct {
+// Artifacts observes owned and unrelated native cleanup effects before teardown.
+func (h *Fixture) Artifacts(ctx context.Context, in struct {
 	SeedUnrelated bool `json:"seed_unrelated"`
 },
 ) (any, error) {

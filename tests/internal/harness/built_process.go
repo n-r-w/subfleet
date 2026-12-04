@@ -1,12 +1,11 @@
 //go:build integration
 
-package tests
+package harness
 
 import (
 	"bufio"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/netip"
@@ -17,11 +16,8 @@ import (
 	"syscall"
 )
 
-// builtDaemon opts the same JSONC suite into running a prebuilt executable.
-var builtDaemon = flag.String("subfleet-binary", "", "absolute path to a built subfleet executable")
-
 // startBinary starts and observes the real executable using the validated private fixture configuration.
-func (h *harness) startBinary(ctx context.Context, binary string) error {
+func (h *Daemon) startBinary(ctx context.Context, binary string) error {
 	if !filepath.IsAbs(binary) {
 		return errors.New("subfleet-binary must be an absolute path")
 	}
@@ -40,7 +36,7 @@ func (h *harness) startBinary(ctx context.Context, binary string) error {
 	ready := make(chan string, 1)
 	done := make(chan error, 1)
 	go observeBinary(cmd, stderr, ready, done, force)
-	limit, cancel := context.WithTimeout(ctx, fixtureTimeout)
+	limit, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	select {
 	case addr := <-ready:

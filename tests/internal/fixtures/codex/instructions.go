@@ -1,6 +1,6 @@
 //go:build integration
 
-package tests
+package codex
 
 import (
 	"context"
@@ -19,8 +19,8 @@ const (
 	codexInstructionWire = "codex-instructions.jsonl" // codexInstructionWire records acquisition requests across launches.
 )
 
-// setCodexInstructions changes only the test-owned instruction file selected by the test role.
-func setCodexInstructions(_ context.Context, h *harness, in struct {
+// SetInstructions changes only the test-owned instruction file selected by the test role.
+func (h *Fixture) SetInstructions(_ context.Context, in struct {
 	Text string `json:"text"`
 },
 ) (any, error) {
@@ -38,8 +38,8 @@ func codexRecordInstructions(t *testing.T, method string, value any) {
 	require.NoError(t, errors.Join(err, file.Close()))
 }
 
-// readCodexInstructions returns acquisition arguments exactly as the test-owned peer received them.
-func readCodexInstructions(_ context.Context, _ *harness, in struct {
+// ReadInstructions returns acquisition arguments exactly as the test-owned peer received them.
+func (*Fixture) ReadInstructions(_ context.Context, in struct {
 	CWD string `json:"cwd"`
 },
 ) (any, error) {

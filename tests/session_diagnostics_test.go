@@ -4,12 +4,10 @@ package tests
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/app"
 	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
@@ -19,6 +17,7 @@ import (
 	repository "github.com/n-r-w/subfleet-go/internal/repository/session"
 	"github.com/n-r-w/subfleet-go/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet-go/tests/internal/harness"
 )
 
 // TestLiveSessionViewKeepsSQLiteRollbackCause checks the operator-facing view before daemon shutdown.
@@ -41,11 +40,11 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 		t.Run(tc.fixture, func(t *testing.T) {
 			t.Parallel()
 			// Arrange the controlled peer, real SQLite repository and a trigger at the selected barrier.
-			ctx, cancel := context.WithTimeout(t.Context(), fixtureTimeout)
+			ctx, cancel := context.WithTimeout(t.Context(), harness.Timeout)
 			defer cancel()
-			h := (suite{}).NewCaseHarness(t, struct{}{})
+			h := newRuntimeCase(t, "")
 			cwd := prepareDiagnosticPeer(t, ctx, h, tc.fixture)
-			cfg, err := app.LoadConfig(filepath.Join(h.dir, configFile))
+			cfg, err := h.daemon.LoadConfig()
 			require.NoError(t, err)
 			repo, err := repository.New(ctx, cfg.StateDir)
 			require.NoError(t, err)
@@ -56,7 +55,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, delegation.Close()) })
 			owner, err := delegation.Initialize(ctx)
 			require.NoError(t, err)
-			_, err = execSQLite(ctx, h, struct {
+			_, err = h.daemon.ExecSQLite(ctx, struct {
 				SQL string `json:"sql"`
 			}{SQL: tc.trigger})
 			require.NoError(t, err)
@@ -89,14 +88,14 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 }
 
 // prepareDiagnosticPeer installs the controlled executable and returns its test-owned working directory.
-func prepareDiagnosticPeer(t *testing.T, ctx context.Context, h *harness, fixture string) string {
+func prepareDiagnosticPeer(t *testing.T, ctx context.Context, h *runtimeCase, fixture string) string {
 	t.Helper()
 	_, err := prepare(ctx, h, prepareRequest{Fixture: fixture, YAML: ""})
 	require.NoError(t, err)
 	if fixture == "codex" {
-		_, err = prepareCodex(ctx, h, struct{}{})
+		_, err = h.codex.Install(ctx, struct{}{})
 		require.NoError(t, err)
-		workdir, workErr := codexWorkdir(ctx, h, struct {
+		workdir, workErr := h.codex.Workdir(ctx, struct {
 			Scenario string `json:"scenario"`
 		}{Scenario: ""})
 		require.NoError(t, workErr)
@@ -104,7 +103,7 @@ func prepareDiagnosticPeer(t *testing.T, ctx context.Context, h *harness, fixtur
 	}
 	_, err = preparePi(ctx, h, struct{}{})
 	require.NoError(t, err)
-	gate, err := makePiGate(ctx, h, struct {
+	gate, err := h.pi.Gate(ctx, struct {
 		BeforeAck string `json:"before_ack"`
 	}{BeforeAck: ""})
 	require.NoError(t, err)

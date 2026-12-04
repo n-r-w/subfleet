@@ -1,16 +1,18 @@
 //go:build integration
 
-package tests
+package mcp
 
 import (
 	"context"
 	"fmt"
 
+	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // progressOptions observes SDK notifications only on connections that request a transcript.
-func (h *harness) progressOptions(in connectRequest) *mcp.ClientOptions {
+func (h *Clients) progressOptions(in ConnectRequest) *mcp.ClientOptions {
 	if !in.ObserveProgress {
 		return nil
 	}
@@ -27,8 +29,8 @@ func (h *harness) progressOptions(in connectRequest) *mcp.ClientOptions {
 	}
 }
 
-// awaitMCPProgress collects notifications up to the requested message and checks their order and token.
-func awaitMCPProgress(ctx context.Context, h *harness, in struct {
+// AwaitProgress collects notifications up to the requested message and checks their order and token.
+func (h *Clients) AwaitProgress(ctx context.Context, in struct {
 	Client  string  `json:"client"`
 	Token   string  `json:"token"`
 	Message string  `json:"message"`
@@ -39,7 +41,7 @@ func awaitMCPProgress(ctx context.Context, h *harness, in struct {
 	if queue == nil {
 		return nil, fmt.Errorf("client %q is not observing progress", in.Client)
 	}
-	limit, cancel := context.WithTimeout(ctx, fixtureTimeout)
+	limit, cancel := context.WithTimeout(ctx, harness.Timeout)
 	defer cancel()
 	previous := in.After
 	for {
@@ -58,8 +60,8 @@ func awaitMCPProgress(ctx context.Context, h *harness, in struct {
 	}
 }
 
-// finishMCP observes the ordinary result of a pending SDK call without stopping the daemon.
-func finishMCP(ctx context.Context, h *harness, in struct {
+// Finish observes the ordinary result of a pending SDK call without stopping the daemon.
+func (h *Clients) Finish(ctx context.Context, in struct {
 	Client string `json:"client"`
 },
 ) (any, error) {

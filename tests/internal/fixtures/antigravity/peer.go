@@ -1,6 +1,6 @@
 //go:build integration
 
-package tests
+package antigravity
 
 import (
 	"bufio"
@@ -31,12 +31,8 @@ const (
 	agyInputRecord = `{"type":"USER_INPUT","source":"USER_EXPLICIT","content":"native UI normalized input"}` + "\n"
 )
 
-// TestAntigravityFixturePeer serves the terminal and native files only through the private fixture wrapper.
-func TestAntigravityFixturePeer(t *testing.T) {
-	if os.Getenv("AGY_FIXTURE_PEER") != "1" {
-		t.Skip("subprocess entry point")
-	}
-	t.Parallel()
+// RunPeer serves the terminal and native files only through the private fixture wrapper.
+func RunPeer(t *testing.T) {
 	// Arrange the PTY, presence identity, startup log and managed definition expected by the native CLI.
 	root := os.Getenv("AGY_FIXTURE_DIR")
 	workingDir, err := os.Getwd()
@@ -227,7 +223,7 @@ func openAgySQLite(root string) (*sql.DB, error) {
 }
 
 // prepareAgySQLite creates the native schema and leaves a live WAL for peer updates.
-func prepareAgySQLite(ctx context.Context, h *harness) error {
+func (h *Fixture) prepareAgySQLite(ctx context.Context) error {
 	if err := os.Mkdir(filepath.Join(h.dir, agyNativeDir), 0o700); err != nil {
 		return err
 	}

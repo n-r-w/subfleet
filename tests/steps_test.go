@@ -11,11 +11,21 @@ import (
 )
 
 // step adapts a typed fixture operation to the itestkit handler contract.
-type step[R any] func(context.Context, *harness, R) (any, error)
+type step[R any] func(context.Context, *runtimeCase, R) (any, error)
 
 // bind registers a typed operation without restating the request type at the call site.
-func bind[R any](op func(context.Context, *harness, R) (any, error)) itestkit.Handler[*harness] {
+func bind[R any](op func(context.Context, *runtimeCase, R) (any, error)) itestkit.Handler[*runtimeCase] {
 	return step[R](op)
+}
+
+// bindTo binds a step to one component of the case rather than passing the entire case to it.
+func bindTo[C, R any](
+	component func(*runtimeCase) C,
+	op func(C, context.Context, R) (any, error),
+) itestkit.Handler[*runtimeCase] {
+	return bind(func(ctx context.Context, h *runtimeCase, in R) (any, error) {
+		return op(component(h), ctx, in)
+	})
 }
 
 // DecodeRequest decodes every operation's input strictly.
@@ -33,7 +43,7 @@ func (step[R]) DecodeExpectedResponse(raw json.RawMessage) (any, error) {
 }
 
 // Invoke calls the operation with its decoded input.
-func (s step[R]) Invoke(ctx context.Context, h *harness, request any) (any, error) {
+func (s step[R]) Invoke(ctx context.Context, h *runtimeCase, request any) (any, error) {
 	return s(ctx, h, request.(R))
 }
 
@@ -41,7 +51,7 @@ func (s step[R]) Invoke(ctx context.Context, h *harness, request any) (any, erro
 func (step[R]) NormalizeResponse(response any) (any, error) { return response, nil }
 
 // verify matches an intermediate response from another step using itestkit's exact comparison.
-func verify(_ context.Context, _ *harness, in struct {
+func verify(_ context.Context, _ *runtimeCase, in struct {
 	Actual   json.RawMessage `json:"actual"`
 	Expected json.RawMessage `json:"expected"`
 },

@@ -1,6 +1,7 @@
 //go:build integration
 
-package tests
+// Package catalog provides controlled version probes and their private cancellation gates.
+package catalog
 
 import (
 	"bufio"
@@ -10,11 +11,24 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"testing"
 	"time"
+
+	"github.com/n-r-w/subfleet-go/tests/internal/harness"
 )
 
-// setupCatalog installs local version probes, including a tmux prerequisite that is never executed.
-func setupCatalog(dir string) error {
+// Fixture keeps the blocking probe's private descriptors for the case.
+type Fixture struct {
+	dir   string
+	t     *testing.T
+	probe *probePipe
+}
+
+// New prepares catalog fixture state for one case.
+func New(t *testing.T, dir string) *Fixture { return &Fixture{dir: dir, t: t, probe: nil} }
+
+// Install installs local version probes, including a tmux prerequisite that is never executed.
+func Install(dir string) error {
 	if err := os.Mkdir(filepath.Join(dir, "cli"), 0o700); err != nil {
 		return err
 	}
@@ -35,8 +49,8 @@ func setupCatalog(dir string) error {
 	return nil
 }
 
-// probeMarkers reports whether the specified test-owned probes ran.
-func probeMarkers(_ context.Context, h *harness, in struct {
+// Markers reports whether the specified test-owned probes ran.
+func (h *Fixture) Markers(_ context.Context, in struct {
 	Names []string `json:"names"`
 },
 ) (any, error) {
@@ -69,8 +83,8 @@ type probePipe struct {
 	signal, keepOpen *os.File
 }
 
-// setupBlockedProbe installs the executable and opens its test-owned gates before any request can start it.
-func setupBlockedProbe(h *harness) error {
+// InstallBlockingProbe installs the executable and opens its test-owned gates before any request can start it.
+func (h *Fixture) InstallBlockingProbe() error {
 	signalPath := filepath.Join(h.dir, "started")
 	blockPath := filepath.Join(h.dir, "blocked")
 	for _, path := range []string{signalPath, blockPath} {
@@ -97,15 +111,15 @@ func setupBlockedProbe(h *harness) error {
 	return os.WriteFile(filepath.Join(h.dir, "probe"), []byte(blockedProbe), 0o700)
 }
 
-// probeSignal reads a line or EOF from the original child-held descriptor.
-func probeSignal(_ context.Context, h *harness, _ struct{}) (any, error) {
+// Signal reads a line or EOF from the original child-held descriptor.
+func (h *Fixture) Signal(shutdownAt time.Time) (any, error) {
 	if h.probe == nil {
 		return nil, errors.New("no blocking probe prepared")
 	}
 	p := h.probe
-	deadline := time.Now().Add(fixtureTimeout)
-	if !h.shutdownAt.IsZero() {
-		deadline = h.shutdownAt.Add(fixtureTimeout)
+	deadline := time.Now().Add(harness.Timeout)
+	if !shutdownAt.IsZero() {
+		deadline = shutdownAt.Add(harness.Timeout)
 	}
 	if err := p.signal.SetReadDeadline(deadline); err != nil {
 		return nil, err
