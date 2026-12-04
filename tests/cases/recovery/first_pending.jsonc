@@ -2,6 +2,7 @@
 {
   "name": "Recovery fails a tmux start that never committed acknowledgment",
   "steps": [
+    // Arrange a first terminal input that reaches the peer while the start call still awaits acknowledgment.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -10,13 +11,18 @@
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"first","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"gate","description":"fixture"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Act by killing the daemon before acknowledgment commits.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"lost-call","kind":"action","handler":"JoinMCP","request":{"client":"conn"}},
+    // Assert that the pending start call fails.
     {"id":"check-lost-call","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost-call.response}}","expected":{"failed":true}}},
+    // Arrange an acknowledgment that appears while the daemon is down.
     {"id":"late-ack","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack"}},
+    // Act by restarting and waiting on the original reservation.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the pane is released without resending the input or recording acceptance, and the result is classified as uncertain.
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["gate"],"id":"{{steps.peer.response.id}}"}}},
@@ -25,5 +31,6 @@
     {"id":"cause","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain') FROM turn_results"}},
     {"id":"check-cause","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cause.response}}","expected":{"values":["submission_uncertain:1"]}}}
   ],
+  // Assert that the original session reports failure despite the late native acknowledgment.
   "assert": {"code":"OK","response_from_step":"failed","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
 }

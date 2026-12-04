@@ -2,6 +2,7 @@
 {
   "name": "Antigravity owner scope interruption and immutable cold continuation",
   "steps": [
+    // Arrange two owners with the same local session ID, one held turn and one completed answer.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
@@ -15,36 +16,52 @@
     {"id":"check-second","kind":"verify","handler":"Verify","request":{"actual":"{{steps.second.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"other-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.other-token.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-other-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.other-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"other answer"}]}}}},
+    // Act by waiting briefly on the held session and reading its status.
     {"id":"timeout","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.1}}},
+    // Assert that the wait times out and the first owner's session is still running.
     {"id":"check-timeout","kind":"verify","handler":"Verify","request":{"actual":"{{steps.timeout.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
     {"id":"owner-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     {"id":"check-owner-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.owner-status.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"project","status":"running"}]}}}},
+    // Act by sending the reserved exit command to the held session.
     {"id":"reserved-exit","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"/exit"}}},
+    // Assert that the command is refused.
     {"id":"check-reserved-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reserved-exit.response}}","expected":{"is_error":true,"structured":{"error":"Could not send the message."}}}},
+    // Act by submitting a normal follow-up to the active session.
     {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"warm answer"}}},
     {"id":"check-warm","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"warm-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the follow-up completes with its own answer.
     {"id":"check-warm-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm answer"}]}}}},
+    // Act by stopping the completed first session.
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop preserves completion, removes only the first pane, and leaves the other owner's answer intact.
     {"id":"check-release","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"first-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":2,"gone":true,"remove_definition":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"other-alive","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.other.response.cwd}}","sessions":2,"gone":false,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"other-preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.other-token.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-other-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.other-preserved.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"other answer"}]}}}},
+    // Act by sending a child-holding follow-up to reopen the first conversation.
     {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"hold child"}}},
+    // Assert that the cold send is accepted.
     {"id":"check-cold","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold.response}}","expected":{"is_error":false,"structured":{}}}},
+    // Act by stopping the reopened session while work is active.
     {"id":"active-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop settles the turn as stopped and releases the pane, signaling its child.
     {"id":"check-active-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
     {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}},
     {"id":"cold-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":2,"gone":true,"child_signaled":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":5},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    // Assert that the peer records only the expected prompts and Escapes, and the first owner's history preserves each turn boundary.
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["hold","<Escape>","warm answer","hold child","<Escape>"],"id":{"$not_empty":true}}}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE session_id='sf-1' AND kind IN ('input_sent','turn_accepted','output','turn_finished','submission_failed') ORDER BY seq"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:input_sent","1:turn_accepted","2:submission_failed","1:turn_finished","2:input_sent","2:turn_accepted","2:output","2:turn_finished","3:input_sent","3:turn_accepted","3:turn_finished"]}}},
+    // Act by stopping the second owner's session separately.
     {"id":"other-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.other-token.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that the other owner's completed outcome is returned and its pane is now released.
     {"id":"check-other-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.other-stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"all-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.other.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}}
   ],
+  // Assert that the first owner's wait after stopping the reopened turn returned a stopped outcome.
   "assert": {"code":"OK","response_from_step":"stopped","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}
 }

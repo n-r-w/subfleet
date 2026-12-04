@@ -2,6 +2,7 @@
 {
   "name": "Operator case-sensitive projects stay disjoint",
   "steps": [
+    // Arrange case-distinct directories and settle a session in each with a different answer.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"projects","kind":"prepare","handler":"CodexCaseWorkdirs","request":{"insensitive":false}},
     {"id":"install","kind":"prepare","handler":"PrepareCodex","request":{}},
@@ -16,16 +17,22 @@
     {"id":"second-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.second.response}}","mode":"partial","expected":{"is_error":false,"structured":{"session_id":"sf-2"}}}},
     {"id":"second-done","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-2"],"timeout_seconds":2}}},
     {"id":"second-done-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.second-done.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"second workspace"}]}}}},
+    // Act by filtering the Operator list for each project in turn.
     {"id":"upper-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.projects.response.upper}}"]}}},
+    // Assert that each spelling selects only its own session and answer.
     {"id":"upper-list-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.upper-list.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","cwd":"{{steps.projects.response.upper}}","physical_cwd":"{{steps.projects.response.upper}}","response":"first workspace"}]}}}},
     {"id":"lower-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.projects.response.lower}}"]}}},
     {"id":"lower-list-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lower-list.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-2","cwd":"{{steps.projects.response.lower}}","physical_cwd":"{{steps.projects.response.lower}}","response":"second workspace"}]}}}},
+    // Act by requesting each session's history under the other project.
     {"id":"cross-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.projects.response.lower}}"]}}},
+    // Assert that both cross-project requests return not found.
     {"id":"cross-history-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cross-history.response}}","mode":"partial","expected":{"status":404}}},
     {"id":"reverse-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","query":{"project":["{{steps.projects.response.upper}}"]}}},
     {"id":"reverse-history-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reverse-history.response}}","mode":"partial","expected":{"status":404}}},
     {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='turn_finished'"}},
+    // Act by requesting the first session's history under its own project, using the sequence immediately before the recorded turn-finished event as the cursor.
     {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.projects.response.upper}}"],"after_seq":["{{steps.cursor.response.values.0}}"]}}}
   ],
+  // Assert that the matching project returns the first session's completed turn.
   "assert": {"code":"OK","response_from_step":"history","response_mode":"partial","response":{"status":200,"body":[{"session_id":"sf-1","kind":"turn_finished","payload":{"response":"first workspace"}}]}}
 }

@@ -2,6 +2,7 @@
 {
   "name": "Antigravity classifies a private paste-buffer failure without replay",
   "steps": [
+    // Arrange a settled terminal turn, seed unrelated buffer and log artifacts, and fail the private paste operation.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
@@ -18,14 +19,18 @@
     {"id":"target","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(runtime_json,'$.target') FROM sessions"}},
     {"id":"check-target","kind":"verify","handler":"Verify","request":{"actual":"{{steps.target.response}}","expected":{"values":["{{steps.before.response.target}}"]}}},
     {"id":"fault","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"paste"}},
+    // Act by sending a follow-up that loads its buffer but fails during paste.
     {"id":"candidate","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"never replay"}}},
+    // Assert that send reports uncertain delivery and that runtime release is committed.
     {"id":"check-candidate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.candidate.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     // A vanished pane alone does not establish that release has finished removing the startup log.
     {"id":"release-committed","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT runtime_json IS NULL FROM sessions WHERE id='sf-1'","expected":{"values":["1"]}},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"after","kind":"verify","handler":"AntigravityArtifacts","request":{}},
+    // Assert that release removes only the owned buffer and startup log, leaving unrelated artifacts intact.
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"target":"","buffers":["fixture-unrelated"],"logs":["fixture-unrelated.log"],"at_paste":["fixture-unrelated","{{steps.before.response.target}}"]}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    // Assert that no second input reached the peer and the original paste cause is saved without an acceptance.
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["original"],"id":{"$not_empty":true}}}},
     {"id":"failure","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
     {"id":"check-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failure.response}}","expected":{"values":[{"$matches":"^1:.*Private paste failure: retained cause!"}]}}},
@@ -33,5 +38,6 @@
     {"id":"check-events","kind":"verify","handler":"Verify","request":{"actual":"{{steps.events.response}}","expected":{"values":["1:input_sent","1:turn_accepted","2:input_sent","2:submission_failed"]}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
+  // Assert that wait still returns the previous answer.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}
 }

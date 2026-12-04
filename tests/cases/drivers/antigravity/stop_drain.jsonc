@@ -2,6 +2,7 @@
 {
   "name": "Antigravity stop drains an attributable natural answer before claiming interruption",
   "steps": [
+    // Arrange a turn that writes an answer before becoming idle during stop.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
@@ -9,7 +10,9 @@
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","description":"fixture","prompt":"drain answer"}}},
     {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    // Act by stopping while the answer can still be drained.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop returns completion and releases the pane after one Escape, with output preceding the terminal event.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
@@ -18,5 +21,6 @@
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["input_sent","turn_accepted","output","turn_finished"]}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
+  // Assert that wait returns the natural answer rather than a stopped result.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"answer racing stop"}]}}}
 }

@@ -2,9 +2,12 @@
 {
   "name": "Operator rejects invalid caller queries",
   "steps": [
+    // Arrange a catalog whose version probe leaves a marker if invoked.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "catalog"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    // Act by sending malformed query syntax, a duplicate caller parameter, and an unknown caller.
     {"id": "semicolon", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=limited;unused=1"}},
+    // Assert that binding errors return bad requests and the unknown caller is forbidden.
     {"id": "check-semicolon", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.semicolon.response}}", "expected": {"status": 400, "body": {"error": {"$matches": "invalid semicolon separator in query"}}, "media_type": "application/json", "session_id": ""}}},
     {"id": "escape", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=limited%2"}},
     {"id": "check-escape", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.escape.response}}", "expected": {"status": 400, "body": {"error": {"$matches": "invalid URL escape \"%2\""}}, "media_type": "application/json", "session_id": ""}}},
@@ -12,6 +15,7 @@
     {"id": "check-duplicate", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.duplicate.response}}", "expected": {"status": 400, "body": {"error": {"$matches": "parameter 'caller' is not exploded, but is specified multiple times"}}, "media_type": "application/json", "session_id": ""}}},
     {"id": "denied", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=nope"}},
     {"id": "check-denied", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied.response}}", "expected": {"status": 403, "body": {"error": "unknown caller \"nope\""}, "media_type": "application/json", "session_id": ""}}},
+    // Assert that none of the rejected requests started the version probe.
     {"id": "no-probe", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started"]}}
   ],
   "assert": {"code": "OK", "response_from_step": "no-probe", "response": {"probe-started": false}}

@@ -2,23 +2,29 @@
 {
   "name": "Codex preserves an interrupted terminal diagnostic",
   "steps": [
+    // Arrange a peer that emits its interruption diagnostic in the terminal notification only.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
+    // Act by starting the turn and waiting for the native interruption.
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"interrupted-error"}}},
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Act by stopping the already settled session to release the peer.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop keeps the stopped outcome and releases the peer without another interrupt.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start"]}}},
+    // Assert that terminal history retains the complete interruption diagnostic while the stopped result has no failure object.
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind||':'||COALESCE(json_extract(payload_json,'$.detail'),'') FROM session_events WHERE kind IN ('output','turn_finished')"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:turn_finished: interrupted by backend!\nsecond line. \n details. \n\ncodexErrorInfo: \"tooManyDenials\""]}}},
     {"id":"durable","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT outcome||':'||COALESCE(failure_json,'') FROM turn_results"}},
     {"id":"check-durable","kind":"verify","handler":"Verify","request":{"actual":"{{steps.durable.response}}","expected":{"values":["stopped:"]}}}
   ],
+  // Assert that the pre-stop wait returns a stopped outcome without the stored diagnostic.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}
 }

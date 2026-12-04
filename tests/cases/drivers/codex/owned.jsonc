@@ -2,6 +2,7 @@
 {
   "name": "Codex owner-scoped warm and cold continuation",
   "steps": [
+    // Arrange two physical workspaces, an alias initially pointing to the first, and distinctive launch instructions.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"original-instructions","kind":"prepare","handler":"SetCodexInstructions","request":{"text":"Fixture file B17.\nSecond line.\n"}},
@@ -12,14 +13,18 @@
     {"id":"b","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":"workspace"}},
     {"id":"alias","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.a.response.cwd}}"}},
     {"id":"other","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    // Act by comparing normal role discovery with discovery and launch on a restricted connection.
     {"id":"discover","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    // Assert that the normal caller sees the worker and the restricted caller sees no roles and cannot start it.
     {"id":"check-discover","kind":"verify","handler":"Verify","request":{"actual":"{{steps.discover.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
     {"id":"restricted","kind":"prepare","handler":"ConnectMCP","request":{"client":"restricted","headers":{"X-Subfleet-Caller":"restricted"}}},
     {"id":"restricted-list","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id":"check-restricted-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
     {"id":"denied","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"denied"}}},
     {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":"Choose a subagent from list_subagents."}}}},
+    // Act by starting one session per owner and waiting for both answers.
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.alias.response.cwd}}","description":"a","prompt":"alpha"}}},
+    // Assert that both launches return the same owner-local ID but each owner receives its own answer.
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"second","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.other.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.b.response.cwd}}","description":"b","prompt":"beta"}}},
     {"id":"check-second","kind":"verify","handler":"Verify","request":{"actual":"{{steps.second.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
@@ -28,35 +33,50 @@
     {"id":"beta","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.other.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-beta","kind":"verify","handler":"Verify","request":{"actual":"{{steps.beta.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"beta"}]}}}},
     // Repoint only the authored alias before both warm and cold continuation.
+    // Arrange a changed alias pointing to the second workspace.
     {"id":"retarget","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.b.response.cwd}}"}},
+    // Act by sending a warm follow-up to the first owner's session.
     {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"warm"}}},
     {"id":"check-warm","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"warm-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the first session returns the warm answer.
     {"id":"check-warm-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm"}]}}}},
+    // Act by releasing the completed session before shutting down the daemon.
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that release preserves the completed outcome.
     {"id":"check-release","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+    // Arrange a newer Codex installation and changed instructions for restart.
     {"id":"version","kind":"prepare","handler":"CodexVersion","request":{"version":"codex-cli 0.173.0"}},
     // The restarted daemon reads valid YAML and a changed file, but the saved launch must retain the old text.
     {"id":"updated-instructions","kind":"prepare","handler":"SetCodexInstructions","request":{"text":"Fixture replacement C42.\n"}},
+    // Act by restarting and waiting with the original owner token before sending new work.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that restart preserves the warm answer.
     {"id":"check-previous","kind":"verify","handler":"Verify","request":{"actual":"{{steps.previous.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm"}]}}}},
+    // Act by sending a cold follow-up on the first owner's saved session.
     {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cold"}}},
+    // Assert that the cold send is accepted.
     {"id":"check-cold","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"cold-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Operator sees the original owner, authored alias, and cold result in A, not B.
+    // Act by listing sessions under both physical project filters.
     {"id":"scope-a","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.a.response.cwd}}"]}}},
+    // Assert that the original project lists the cold result and the second project lists only beta's session.
     {"id":"check-scope-a","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope-a.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","orchestrator_id":"orch-1","local_session_id":"sf-1","cwd":"{{steps.alias.response.cwd}}","physical_cwd":"{{steps.a.response.cwd}}","response":"cold after warm"}]}}}},
     {"id":"scope-b","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.b.response.cwd}}"]}}},
     {"id":"check-scope-b","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope-b.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-2","orchestrator_id":"orch-2","local_session_id":"sf-1","response":"beta"}]}}}},
     {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND prompt_number=3 AND kind='turn_finished'"}},
+    // Act by requesting the first session's history under both project filters.
     {"id":"history-a","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.a.response.cwd}}"],"after_seq":["{{steps.cursor.response.values.0}}"]}}},
+    // Assert that the original project returns the cold turn's terminal event and the other project returns not found.
     {"id":"check-history-a","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history-a.response}}","mode":"partial","expected":{"status":200,"body":[{"session_id":"sf-1","prompt_number":3,"kind":"turn_finished","payload":{"outcome":"completed","response":"cold after warm"}}]}}},
     {"id":"history-b","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.b.response.cwd}}"]}}},
     {"id":"check-history-b","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history-b.response}}","mode":"partial","expected":{"status":404}}},
     {"id":"final-shutdown","kind":"action","handler":"Stop","request":{}},
+    // Assert that the first peer resumes its thread using the original instructions and workspace, while the other peer receives only its own turn.
     {"id":"alpha-peer","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
     {"id":"check-alpha-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.alpha-peer.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/start","initialize","initialized","thread/resume","turn/start"]}}},
     {"id":"wire-instructions","kind":"verify","handler":"ReadCodexInstructions","request":{"cwd":"{{steps.a.response.cwd}}"}},
@@ -68,11 +88,13 @@
     {"id":"beta-probes","kind":"verify","handler":"ObserveCodexProbes","request":{"cwd":"{{steps.b.response.cwd}}"}},
     {"id":"check-beta-probes","kind":"verify","handler":"Verify","request":{"actual":"{{steps.beta-probes.response}}","expected":{"paths":["{{steps.b.response.cwd}}"]}}},
     {"id":"binding","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT handler_id||':'||installed_version FROM sessions ORDER BY id"}},
+    // Assert that the resumed session records the new installed version and retains all three turns in order.
     {"id":"check-binding","kind":"verify","handler":"Verify","request":{"actual":"{{steps.binding.response}}","expected":{"values":["app-server-rpc:0.173.0","app-server-rpc:0.172.0"]}}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE session_id='sf-1' AND kind IN ('input_sent','turn_accepted','output','turn_finished') ORDER BY seq"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:input_sent","1:turn_accepted","1:output","1:turn_finished","2:input_sent","2:turn_accepted","2:output","2:turn_finished","3:input_sent","3:turn_accepted","3:output","3:turn_finished"]}}},
     {"id":"results","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT response FROM turn_results WHERE session_id='sf-1' ORDER BY prompt_number"}},
     {"id":"check-results","kind":"verify","handler":"Verify","request":{"actual":"{{steps.results.response}}","expected":{"values":["alpha","warm","cold after warm"]}}}
   ],
+  // Assert that the wait on the cold continuation returned the new answer before the Operator checks and shutdown.
   "assert": {"code":"OK","response_from_step":"cold-result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"cold after warm"}]}}}
 }

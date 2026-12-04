@@ -2,6 +2,7 @@
 {
   "name": "Recovery releases an unacknowledged tmux follow-up after SIGKILL",
   "steps": [
+    // Arrange a settled terminal turn and send a follow-up that reaches the peer without acknowledgment.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -15,13 +16,18 @@
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
     {"id":"send","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"uncertain"}}},
     {"id":"pending-input","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Act by killing the daemon while the follow-up call is still pending.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"lost-call","kind":"action","handler":"JoinMCP","request":{"client":"conn"}},
+    // Assert that the outstanding send fails.
     {"id":"check-lost-call","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost-call.response}}","expected":{"failed":true}}},
+    // Arrange a late native acknowledgment before restart.
     {"id":"late-ack","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack"}},
+    // Act by restarting and waiting on the same session.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that recovery releases the pane without replay, records the unconfirmed submission as uncertain, and leaves the session suspended.
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["original","uncertain"],"id":"{{steps.peer.response.id}}"}}},
@@ -34,5 +40,6 @@
     {"id":"results","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||response FROM turn_results"}},
     {"id":"check-results","kind":"verify","handler":"Verify","request":{"actual":"{{steps.results.response}}","expected":{"values":["1:original"]}}}
   ],
+  // Assert that wait returns the previous completed answer rather than a result for the pending input.
   "assert": {"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}
 }

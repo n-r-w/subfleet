@@ -2,6 +2,7 @@
 {
   "name": "Codex binding rollback prevents native input",
   "steps": [
+    // Arrange a Codex peer and a database trigger that rejects native thread binding.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -9,9 +10,11 @@
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
     {"id":"reject-binding","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_binding BEFORE INSERT ON session_events WHEN NEW.kind = 'backend_session_bound' BEGIN SELECT RAISE(ABORT, 'fixture rejected Codex binding!'); END"}},
+    // Act by starting a session while the acquired thread cannot be committed.
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"binding rollback","prompt":"must not reach the peer"}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"released","kind":"await","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Assert that the peer releases without receiving a turn request and that only session creation remains, with no bound thread or stored result.
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start"]}}},
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}},
     {"id":"session","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||coalesce(backend_session_id,'')||':'||last_event_seq FROM sessions"}},
@@ -21,5 +24,6 @@
     {"id":"results","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT outcome FROM turn_results"}},
     {"id":"check-results","kind":"verify","handler":"Verify","request":{"actual":"{{steps.results.response}}","expected":{"values":[]}}}
   ],
+  // Assert that wait reports the launch as failed.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
 }

@@ -2,6 +2,7 @@
 {
   "name": "Pi intent rollback releases peer without input",
   "steps": [
+    // Arrange a Pi peer that can audit stdin through EOF and a trigger that rejects durable input intent after spawn.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {}},
@@ -10,7 +11,9 @@
     {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "reject-intent", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_intent BEFORE INSERT ON session_events WHEN NEW.kind = 'input_sent' BEGIN SELECT CASE WHEN fixture_arm_pi_input((SELECT cwd FROM sessions WHERE id = NEW.session_id)) = 1 THEN RAISE(ABORT, 'fixture input intent fault!') END; END"}},
+    // Act by starting a turn while the input intent cannot commit.
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "input intent fault", "prompt": "must not reach stdin"}}},
+    // Assert that start returns an error and wait returns a failed turn. SQLite retains creation and binding but no input intent or turn result.
     {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent."}}}},
     {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "check-failed-turn", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-turn.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
@@ -23,5 +26,6 @@
     {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true, "require_input_eof": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}}
   ],
+  // Assert that the peer is released without receiving a submission.
   "assert": {"code": "OK", "response_from_step": "process", "response": {"gone": true, "submissions": 0}}
 }

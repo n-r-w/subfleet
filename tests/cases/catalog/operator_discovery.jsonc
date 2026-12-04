@@ -2,10 +2,13 @@
 {
   "name": "Operator health and catalog agree",
   "steps": [
+    // Arrange a catalog with working, warning-producing, and unavailable installations.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "catalog"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    // Act by reading health and requesting the catalog for the limited caller.
     {"id": "health", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/health"}},
     {"id": "limited", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=limited"}},
+    // Assert that the ordered limited catalog omits the private role and agrees with health on backend details.
     {"id": "check-limited", "kind": "verify", "handler": "Verify", "request": {
         "actual": "{{steps.limited.response}}",
         "expected": {
@@ -87,7 +90,9 @@
           "session_id": ""
         }
       }},
+    // Act by listing agents without a caller filter.
     {"id": "all", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents"}},
+    // Assert that the unfiltered catalog adds the private role and still agrees with health.
     {"id": "check-all", "kind": "verify", "handler": "Verify", "request": {
         "actual": "{{steps.all.response}}",
         "expected": {
@@ -179,5 +184,6 @@
         }
       }}
   ],
+  // Assert that the initial health response lists the selected handlers, compatibility warning, and distinct probe failures used for the catalog comparisons.
   "assert": {"code": "OK", "response_from_step": "health", "response": {"status": 200, "body": {"ok": true, "backends": {"good": {"available": true, "handler_id": "agent-settled-rpc", "installed_version": "1.7.0"}, "other": {"available": true, "handler_id": "agent-settled-rpc", "installed_version": "1.8.0", "warning": {"$matches": "1\\.8\\.0.*unverified.*agent-settled-rpc"}}, "current": {"available": true, "handler_id": "app-server-rpc", "installed_version": "0.172.0"}, "terminal": {"available": true, "handler_id": "interactive-transcript-sqlite", "installed_version": "1.5.22"}, "terminal-colon": {"available": true, "handler_id": "interactive-transcript-sqlite", "installed_version": "1.5.22"}, "old": {"available": false, "reason": {"$matches": "minimum supported version 0\\.136\\.0"}, "installed_version": "0.135.0"}, "absent": {"available": false, "reason": {"$matches": "no such file or directory"}}, "no-tmux": {"available": false, "reason": {"$matches": "executable \"tmux\""}}, "broken": {"available": false, "reason": {"$matches": "original failure: \\(detail\\)!\\nsecond line\\n"}}, "malformed": {"available": false, "reason": {"$matches": "expected a semantic release version\\nno version here\\ndiagnostic!\\n"}}}}, "media_type": "application/json", "session_id": ""}}
 }

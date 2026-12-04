@@ -2,6 +2,7 @@
 {
   "name": "Antigravity stops pending input without replaying or typing into the editor",
   "steps": [
+    // Arrange a completed terminal turn and a second connection that can stop it.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
@@ -12,19 +13,24 @@
     {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
     {"id":"controller","kind":"prepare","handler":"ConnectMCP","request":{"client":"controller"}},
+    // Act by starting a follow-up that reaches the terminal without acknowledgment.
     {"id":"send","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"uncertain"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    // Act by stopping from the other connection while the send is pending.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"controller","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop returns the previous outcome and the pending send reports uncertain delivery.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"unconfirmed","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
     {"id":"check-unconfirmed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unconfirmed.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}}}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+    // Assert that the pane is released without Escape or replay, and the candidate records submission failure rather than acceptance.
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["original","uncertain"],"id":{"$not_empty":true}}}},
     {"id":"order","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"}},
     {"id":"check-order","kind":"verify","handler":"Verify","request":{"actual":"{{steps.order.response}}","expected":{"values":["1:input_sent","1:turn_accepted","1:output","1:turn_finished","2:input_sent","2:submission_failed"]}}}
   ],
+  // Assert that wait still returns the original answer.
   "assert": {"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}
 }

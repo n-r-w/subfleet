@@ -2,6 +2,7 @@
 {
   "name": "Pi owner-scoped warm steering stop and shutdown",
   "steps": [
+    // Arrange two owner-local sessions in different projects, one settled through a symlink and the other held.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
@@ -18,9 +19,12 @@
     {"id": "other", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.b.response.cwd}}", "description": "b", "prompt": "hold", "orchestrator_token": "{{steps.init-b.response.structured.orchestrator_token}}"}}},
     {"id": "check-other", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.other.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     // An authored path now points at the other owner's project; only the original identity may continue A.
+    // Arrange a retargeted symlink pointing at the second owner's project.
     {"id": "retarget", "kind": "prepare", "handler": "LinkWorkspace", "request": {"target": "{{steps.b.response.cwd}}"}},
     // Existing local IDs must not grant control without an issued bearer.
+    // Act by attempting send and stop with missing or unissued credentials and then with the foreign global ID.
     {"id": "send-omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "must not be submitted"}}},
+    // Assert that credential errors are distinct and the first owner's credential does not grant control over the second session.
     {"id": "check-send-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.send-omitted.response}}", "expected": {"is_error": true, "structured": {"error": "For send, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
     {"id": "send-unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "must not be submitted", "orchestrator_token": "unissued-token"}}},
     {"id": "check-send-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.send-unissued.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by init."}}}},
@@ -32,36 +36,50 @@
     {"id": "check-foreign-send", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.foreign-send.response}}", "expected": {"is_error": true, "structured": {"error": "Unknown session. Use a session ID returned by start for this orchestrator."}}}},
     {"id": "foreign-stop", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"session_id": "sf-2", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-foreign-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.foreign-stop.response}}", "expected": {"is_error": true, "structured": {"error": "Unknown session. Use a session ID returned by start for this orchestrator."}}}},
+    // Act by sending input that the first Pi peer explicitly refuses.
     {"id": "refused", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "refuse", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
+    // Assert that refusal leaves the first result available unchanged.
     {"id": "check-refused", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.refused.response}}", "expected": {"is_error": true, "structured": {"error": "Could not send the message."}}}},
     {"id": "after-refusal", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-after-refusal", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.after-refusal.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
+    // Arrange a held warm turn in the first owner's session.
     {"id": "warm", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "hold", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-warm", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.warm.response}}", "expected": {"is_error": false, "structured": {}}}},
+    // Act by steering that turn before it settles.
     {"id": "steer", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "steered", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-steer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.steer.response}}", "expected": {"is_error": false, "structured": {}}}},
     {"id": "steered", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
+    // Assert that the steering input receives its own completed answer.
     {"id": "check-steered", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.steered.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "steered"}]}}}},
+    // Arrange a turn that can settle naturally while stop is draining it.
     {"id": "racing", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "race", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-racing", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.racing.response}}", "expected": {"is_error": false, "structured": {}}}},
+    // Act by stopping the racing turn.
     {"id": "drain-completion", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
+    // Assert that stop preserves the natural result and the original workspace's warm peer is released.
     {"id": "check-drain-completion", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.drain-completion.response}}", "expected": {"is_error": false, "structured": {"outcome": "completed"}}}},
     {"id": "drained-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-drained-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.drained-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "drained"}]}}}},
     {"id": "warm-peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "await_release": true, "check_no_steering": true, "inspect_launch": true, "inspect_launch_settings": true}},
     {"id": "check-warm-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.warm-peer.response}}", "expected": {"gone": true, "submissions": 5, "aborts": 1, "launches": 1, "has_steering": true, "launch_settings": {"model": "", "version_probes": 1, "native_probes": 0}, "launch": {"mode": "rpc", "session_id": {"$not_empty": true}, "private_session_dir": true, "caller": "worker", "depth": "1"}}}},
+    // Act by explicitly sending a held turn after the first peer is released.
     {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "hold", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
+    // Assert that cold send succeeds.
     {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": false, "structured": {}}}},
+    // Act by stopping the resumed active turn and repeating stop after release.
     {"id": "interrupted", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
+    // Assert that the resumed turn is stopped, not completed, using the original native identity.
     {"id": "check-interrupted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.interrupted.response}}", "expected": {"is_error": false, "structured": {"outcome": "stopped"}}}},
     {"id": "stopped-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-stopped-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stopped-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "stopped"}]}}}},
     {"id": "stopped-peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "await_release": true, "inspect_launch": true, "inspect_launch_settings": true}},
     {"id": "check-stopped-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stopped-peer.response}}", "expected": {"gone": true, "submissions": 6, "aborts": 2, "launches": 2, "launch_settings": {"model": "", "version_probes": 2, "native_probes": 1}, "launch": "{{steps.warm-peer.response.launch}}"}}},
     {"id": "repeated", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
+    // Assert that repeated stop keeps the outcome and the other owner's peer remains active.
     {"id": "check-repeated", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.repeated.response}}", "expected": {"is_error": false, "structured": {"outcome": "stopped"}}}},
     {"id": "other-live", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.b.response.cwd}}", "inspect_commands": true}},
     {"id": "check-other-live", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.other-live.response}}", "expected": {"gone": false, "submissions": 1, "aborts": 0, "launches": 1}}},
+    // Assert that history separates refusal, steering attribution, natural drain, and abort diagnostics across their respective prompts.
     {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||coalesce(response,'-') FROM turn_results WHERE session_id='sf-1' ORDER BY prompt_number"}},
     {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:completed:first", "3:completed:steered", "4:completed:drained", "5:stopped:-"]}}},
     {"id": "refusal-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed' AND session_id='sf-1' AND json_extract(payload_json,'$.failure.code')='prompt_refused' ORDER BY seq"}},
@@ -75,19 +93,25 @@
     {"id": "abort-diagnostics", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-1' AND prompt_number=5 AND json_extract(payload_json,'$.kind')='diagnostic' ORDER BY seq"}},
     {"id": "check-abort-diagnostics", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-diagnostics.response}}", "expected": {"values": ["Request aborted by caller!\nprovider canceled."]}}},
     // Graceful shutdown must reap the remaining owned peer without signaling this independent group.
+    // Arrange an unrelated process before graceful shutdown.
     {"id": "unowned", "kind": "prepare", "handler": "StartUnowned", "request": {}},
+    // Act by shutting down while the other owner's peer is still active.
     {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "unowned-alive", "kind": "verify", "handler": "CheckUnowned", "request": {}},
+    // Assert that shutdown spares the unowned process, releases the active peer, and persists the distinct outcomes.
     {"id": "check-unowned-alive", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.unowned-alive.response}}", "expected": {"alive": true}}},
     {"id": "other-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.b.response.cwd}}", "inspect_commands": true, "await_release": true}},
     {"id": "check-other-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.other-released.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1}}},
     {"id": "shutdown-state", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT id||':'||status||':'||outcome FROM sessions ORDER BY id"}},
     {"id": "check-shutdown-state", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.shutdown-state.response}}", "expected": {"values": ["sf-1:suspended:stopped", "sf-2:suspended:failed"]}}},
+    // Act by restarting and waiting on the first owner's stopped session.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
     {"id": "durable", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "other-not-replayed", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.b.response.cwd}}", "inspect_commands": true}},
+    // Assert that restart does not relaunch or replay the other owner's work.
     {"id": "check-other-not-replayed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.other-not-replayed.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1}}}
   ],
+  // Assert that the first owner's stopped outcome survives restart.
   "assert": {"code": "OK", "response_from_step": "durable", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "stopped"}]}}}
 }

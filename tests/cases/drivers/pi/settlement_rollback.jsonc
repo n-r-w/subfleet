@@ -2,6 +2,7 @@
 {
   "name": "Pi settlement rollback preserves the cause",
   "steps": [
+    // Arrange an accepted gated Pi turn and a trigger that rejects its terminal event.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
@@ -12,18 +13,23 @@
     {"id": "reject-event", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_event BEFORE INSERT ON session_events WHEN NEW.kind = 'turn_finished' BEGIN SELECT RAISE(ABORT, 'fixture write fault!'); END"}},
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "failure", "prompt": "failure"}}},
     {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    // Act by letting the peer complete while the settlement write is blocked.
     {"id": "release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "command": "finish"}},
     {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["{{steps.submit.response.structured.session_id}}"], "timeout_seconds": 2}}},
+    // Assert that MCP reports failure and the session enters an error state.
     {"id": "check-failed-turn", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-turn.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
     {"id": "failed-session", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "{{steps.submit.response.structured.session_id}}"}}},
     {"id": "check-failed-session", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-session.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "failure", "status": "error", "outcome": "failed"}]}}}},
     // The operator sees the live failure and its original SQLite cause without an MCP credential.
     {"id": "operator-list", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions"}},
+    // Assert that Operator shows the original write fault without a committed failure object or owner token.
     {"id": "check-operator", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.operator-list.response}}", "mode": "partial", "expected": {"status": 200, "media_type": "application/json", "body": {"sessions": [{"id": "sf-1", "orchestrator_id": "orch-1", "status": "error", "outcome": "failed", "write_fault": {"code": "storage_write_failed", "message": {"$matches": "fixture write fault!"}}, "failure": {"$absent": true}, "orchestrator_token": {"$absent": true}}]}}}},
     {"id": "committed-results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome FROM turn_results"}},
+    // Assert that no turn result was committed.
     {"id": "check-committed-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.committed-results.response}}", "expected": {"values": []}}},
     {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}}
   ],
+  // Assert that the peer is released after one submission.
   "assert": {"code": "OK", "response_from_step": "process", "response": {"gone": true, "submissions": 1}}
 }

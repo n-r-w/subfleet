@@ -2,6 +2,7 @@
 {
   "name": "Codex fails rather than claiming stop after process exit",
   "steps": [
+    // Arrange an active Codex peer that exits when interrupted without reporting a terminal result.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -10,13 +11,17 @@
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"exit-on-stop"}}},
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    // Act by stopping the active turn and then waiting for its disposition.
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop itself fails rather than claiming a confirmed interruption.
     {"id":"check-release","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release.response}}","expected":{"is_error":true,"structured":{"error":"Could not stop the session."}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/interrupt"]}}},
     {"id":"diagnosis","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.message') FROM turn_results"}},
+    // Assert that the saved backend exit retains the original stderr and exit code.
     {"id":"check-diagnosis","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnosis.response}}","expected":{"values":[{"$matches":"^backend_exited:.*exit status 24[\\s\\S]*original process stderr!\\nsecond line\\."}]}}}
   ],
+  // Assert that wait reports failure, not a stopped outcome.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
 }

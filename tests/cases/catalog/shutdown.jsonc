@@ -2,16 +2,21 @@
 {
   "name": "Shutdown cancels in-flight MCP discovery",
   "steps": [
+    // Arrange a blocking probe and obtain an MCP credential to start discovery.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "blocking-probe"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    // Act by beginning discovery without waiting for its reply.
     {"id": "discover", "kind": "action", "handler": "BeginMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}},
     {"id": "child-started", "kind": "verify", "handler": "ProbeSignal", "request": {}},
+    // Assert that the probe descendant has started before shutting down the daemon.
     {"id": "check-child-started", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.child-started.response}}", "expected": {"line": "started\n", "eof": false}}},
+    // Act by stopping the daemon while the probe still holds its writer open.
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "child-closed", "kind": "verify", "handler": "ProbeSignal", "request": {}},
+    // Assert that the probe writer closes and the outstanding discovery call fails.
     {"id": "check-child-closed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.child-closed.response}}", "expected": {"line": "", "eof": true}}},
     {"id": "interrupted", "kind": "verify", "handler": "JoinMCP", "request": {"client": "a"}}
   ],

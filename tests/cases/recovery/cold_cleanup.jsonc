@@ -2,6 +2,7 @@
 {
   "name": "Recovery retains an unverifiable resource for explicit cleanup",
   "steps": [
+    // Arrange a settled terminal turn whose next input reaches the peer without a confirmed submission.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -15,28 +16,41 @@
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
     {"id":"send","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"uncertain"}}},
     {"id":"pending-input","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Act by killing the daemon while the follow-up call is pending.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"lost-call","kind":"action","handler":"JoinMCP","request":{"client":"conn"}},
+    // Assert that the outstanding send fails.
     {"id":"check-lost-call","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost-call.response}}","expected":{"failed":true}}},
+    // Arrange a late native acknowledgment and make pane inspection fail before restart.
     {"id":"late-ack","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack"}},
     {"id":"fault","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"inspect"}},
+    // Act by restarting and waiting for the saved result.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that recovery records the inspection error and retains the pane's runtime binding.
     {"id":"saved-fault","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||(runtime_json IS NOT NULL)||':'||json_extract(payload_json,'$.failure.message') FROM sessions JOIN session_events ON session_id=id WHERE kind='submission_failed'"}},
     {"id":"check-saved-fault","kind":"verify","handler":"Verify","request":{"actual":"{{steps.saved-fault.response}}","expected":{"values":[{"$matches":"^error:1:[\\s\\S]*Private pane inspection refused!"}]}}},
     {"id":"survives","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Act by trying to continue before releasing the unverifiable pane.
     {"id":"still-owned","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"must not enter"}}},
+    // Assert that the session rejects continuation.
     {"id":"check-still-owned","kind":"verify","handler":"Verify","request":{"actual":"{{steps.still-owned.response}}","expected":{"is_error":true,"structured":{"error":"This session cannot continue."}}}},
     {"id":"before-failed-stop","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||coalesce(outcome,'')||':'||coalesce(runtime_json,'') FROM sessions"}},
+    // Arrange a release-time inspection fault after capturing the saved runtime state.
     {"id":"release-fault","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"release-inspect"}},
+    // Act by trying an explicit stop with the release inspection blocked.
     {"id":"failed-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop fails without changing the saved state or releasing the pane.
     {"id":"check-failed-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-stop.response}}","expected":{"is_error":true,"structured":{"error":"Could not stop the session."}}}},
     {"id":"after-failed-stop","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||coalesce(outcome,'')||':'||coalesce(runtime_json,'') FROM sessions"}},
     {"id":"check-after-failed-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after-failed-stop.response}}","expected":"{{steps.before-failed-stop.response}}"}},
     {"id":"still-retained","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Arrange a different pane inspection failure.
     {"id":"second-release-fault","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"inspect"}},
+    // Act by attempting cleanup again.
     {"id":"second-failed-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that the second failure also leaves the saved state and result intact, and that both causes are recorded.
     {"id":"check-second-failed-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.second-failed-stop.response}}","expected":{"is_error":true,"structured":{"error":"Could not stop the session."}}}},
     {"id":"after-second-failed-stop","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||coalesce(outcome,'')||':'||coalesce(runtime_json,'') FROM sessions"}},
     {"id":"check-after-second-failed-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after-second-failed-stop.response}}","expected":"{{steps.before-failed-stop.response}}"}},
@@ -44,22 +58,29 @@
     {"id":"check-release-cause","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release-cause.response}}","expected":{"values":[{"$matches":"tmux display-message: exit status 42: Private repeated release inspection refused!"},{"$matches":"tmux display-message: exit status 42: Private pane inspection refused!"}]}}},
     {"id":"result-after-failed-stop","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||outcome||':'||response FROM turn_results"}},
     {"id":"check-result-after-failed-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result-after-failed-stop.response}}","expected":{"values":["1:completed:original"]}}},
+    // Arrange successful inspection by removing the fault.
     {"id":"clear-fault","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"clear"}},
+    // Act by retrying stop after inspection is restored.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop returns the original outcome, releases the pane, and clears runtime ownership without typing another message.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["original","uncertain"],"id":"{{steps.peer.response.id}}"}}},
     {"id":"resource","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(runtime_json IS NULL AS TEXT) FROM sessions"}},
     {"id":"check-resource","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resource.response}}","expected":{"values":["1"]}}},
+    // Act by sending a new follow-up only after cleanup succeeds.
     {"id":"explicit-continue","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"new follow-up"}}},
+    // Assert that the follow-up is accepted and completes using the same native conversation, with no replay of the uncertain input.
     {"id":"check-explicit-continue","kind":"verify","handler":"Verify","request":{"actual":"{{steps.explicit-continue.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"continued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-continued","kind":"verify","handler":"Verify","request":{"actual":"{{steps.continued.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"new follow-up"}]}}}},
     {"id":"continued-inputs","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":3},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-continued-inputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.continued-inputs.response}}","expected":{"inputs":["original","uncertain","new follow-up"],"id":"{{steps.peer.response.id}}"}}},
+    // Assert that only the original and new answers have persisted turn results.
     {"id":"all-results","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||response FROM turn_results ORDER BY prompt_number"}},
     {"id":"check-all-results","kind":"verify","handler":"Verify","request":{"actual":"{{steps.all-results.response}}","expected":{"values":["1:original","2:new follow-up"]}}}
   ],
+  // Assert that the wait after restart returned the original completed answer, before any cleanup attempt or later send.
   "assert": {"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}
 }

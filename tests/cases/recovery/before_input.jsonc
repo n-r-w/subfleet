@@ -2,6 +2,7 @@
 {
   "name": "Recovery releases an owned reservation before its first input",
   "steps": [
+    // Arrange an owned pane blocked before readiness, with its identity saved and no input sent.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -12,13 +13,18 @@
     {"id":"first","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"gate","description":"fixture"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":0},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"identity","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT (json_extract(runtime_json,'$.pane_identity') IS NOT NULL)||':'|| (SELECT count(*) FROM session_events WHERE kind='input_sent') FROM sessions","expected":{"values":["1:0"]}},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Act by killing the daemon while the start call is pending.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"lost-call","kind":"action","handler":"JoinMCP","request":{"client":"conn"}},
+    // Assert that the outstanding start call fails.
     {"id":"check-lost-call","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost-call.response}}","expected":{"failed":true}}},
+    // Arrange normal readiness for the next daemon.
     {"id":"clear-fault","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"clear"}},
+    // Act by restarting and waiting on the original reservation.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that recovery releases the original pane without typing. The turn-finished event has no corresponding input or acceptance, and the saved launch failure is not uncertain.
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":0},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":[],"id":"{{steps.peer.response.id}}"}}},
@@ -27,5 +33,6 @@
     {"id":"cause","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain') FROM turn_results"}},
     {"id":"check-cause","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cause.response}}","expected":{"values":["launch_failed:0"]}}}
   ],
+  // Assert that wait reports failure for the reserved session.
   "assert": {"code":"OK","response_from_step":"failed","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
 }

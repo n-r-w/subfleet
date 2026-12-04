@@ -2,6 +2,7 @@
 {
   "name": "Pi cold binding rollback prevents process creation",
   "steps": [
+    // Arrange a completed Pi session that goes cold and reports a different version on its next probe.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 1}\ncallers:\n  default: {allowed_agents: [worker]}\nbackends:\n  fixture: {type: pi, bin: ./pi-fixture, session_dir: native}\nagents:\n  worker: {backend: fixture, description: Test role, model: fixture-model}\n"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
@@ -15,8 +16,11 @@
     {"id": "cold", "kind": "await", "handler": "CheckMCP", "retry": {"timeout_ms": 4000, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}, "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}}},
     {"id": "binding-before", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT handler_id||':'||installed_version||':'||status||':'||prompt_number||':'||last_event_seq FROM sessions"}},
     {"id": "check-binding-before", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.binding-before.response}}", "expected": {"values": ["agent-settled-rpc:1.7.0:suspended:1:7"]}}},
+    // Arrange a trigger that refuses binding the new installed version.
     {"id": "reject-binding", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_cold_binding BEFORE INSERT ON session_events WHEN NEW.kind = 'launch_bound' AND json_extract(NEW.payload_json,'$.installed_version') = '1.7.1' BEGIN SELECT RAISE(ABORT, 'fixture rejected cold binding!'); END"}},
+    // Act by sending a follow-up that requires cold continuation.
     {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "must-not-reach-pi"}}},
+    // Assert that send fails without changing the saved binding, appending candidate events, or spawning another peer after the new probe.
     {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": true, "structured": {"error": "Could not send the message."}}}},
     {"id": "binding-after", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT handler_id||':'||installed_version||':'||status||':'||prompt_number||':'||last_event_seq FROM sessions"}},
     {"id": "check-binding-after", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.binding-after.response}}", "expected": "{{steps.binding-before.response}}"}},
@@ -28,5 +32,6 @@
     {"id": "check-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1, "launch_settings": {"model": "fixture-model", "native_probes": 0, "version_probes": 2}}}},
     {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}}
   ],
+  // Assert that wait still returns the first answer.
   "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}
 }

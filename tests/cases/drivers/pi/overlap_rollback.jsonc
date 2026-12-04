@@ -2,6 +2,7 @@
 {
   "name": "Pi rejects the complete overlap decision when its final event fails",
   "steps": [
+    // Arrange an active Pi turn and reject the final event of the overlap decision in SQLite.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
@@ -11,7 +12,9 @@
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     {"id": "reject-event", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_overlap BEFORE INSERT ON session_events WHEN NEW.kind = 'turn_finished' AND NEW.prompt_number = 2 BEGIN SELECT RAISE(ABORT, 'fixture rejected final overlap event!'); END"}},
+    // Act by sending a follow-up that the peer starts before the first turn settles.
     {"id": "overlap", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "overlap"}}},
+    // Assert that send reports uncertain delivery. History adds input intent for the follow-up but none of the overlap decision, and SQLite still marks the first turn running with no stored results.
     {"id": "check-overlap", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.overlap.response}}", "expected": {"is_error": true, "structured": {"error": "Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}}}},
     {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||kind FROM session_events ORDER BY seq"}},
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["1:session_created", "1:backend_session_bound", "1:input_sent", "1:turn_accepted", "2:input_sent"]}}},
@@ -20,8 +23,10 @@
     {"id": "unchanged", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT status||':'||prompt_number||':'||last_event_seq||':'||coalesce(outcome,'-') FROM sessions"}},
     {"id": "check-unchanged", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.unchanged.response}}", "expected": {"values": ["running:1:5:-"]}}},
     {"id": "release", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}, "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}},
+    // Assert that the one peer is released after two submissions without abort or replay.
     {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}},
     {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}}
   ],
+  // Assert that wait returns a failed turn despite the rolled-back decision.
   "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}
 }

@@ -2,6 +2,7 @@
 {
   "name": "Recovery reattaches a settled tmux pane without new input",
   "steps": [
+    // Arrange a settled terminal session and save its runtime binding and observation checkpoint.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -15,21 +16,28 @@
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
     {"id":"binding","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
     {"id":"saved","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
+    // Act by killing the daemon after the original turn completes.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
+    // Arrange a different catalog and socket setting for restart.
     {"id":"changed-catalog","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, tmux_socket: unused-fixture-socket}\ncallers:\n  default: {allowed_agents: [replacement]}\nbackends:\n  replacement: {type: pi, bin: ./unused-peer}\nagents:\n  replacement: {backend: replacement, description: New catalog role}\n"}},
+    // Act by restarting and inspecting the session as its owner, through Operator HTTP, and as a separate owner.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"state","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    // Assert that the owner still sees the idle session and its original result.
     {"id":"check-state","kind":"verify","handler":"Verify","request":{"actual":"{{steps.state.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"fixture","status":"idle","outcome":"completed"}]}}}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
     // Inspect the reattached pane through Operator HTTP without exposing its opaque runtime record.
     {"id":"operator","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.cwd.response.cwd}}"]}}},
+    // Assert that Operator supplies attach hints but omits the private runtime and launch records.
     {"id":"check-operator","kind":"verify","handler":"Verify","request":{"actual":"{{steps.operator.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","orchestrator_id":"orch-1","status":"idle","response":"original","has_runtime":true,"attach_hint":{"socket_path":{"$not_empty":true},"pane_id":{"$matches":"^%[0-9]+$"}},"runtime_json":{"$absent":true},"driver_launch_json":{"$absent":true}}]}}}},
     {"id":"checkpoint","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
+    // Assert that the saved observation survives restart unchanged.
     {"id":"check-checkpoint","kind":"verify","handler":"Verify","request":{"actual":"{{steps.checkpoint.response}}","expected":"{{steps.saved.response}}"}},
     {"id":"outsider","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"isolated","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"status","arguments":{"orchestrator_token":"{{steps.outsider.response.structured.orchestrator_token}}"}}},
+    // Assert that another owner sees no sessions and restart neither replays input nor launches a new pane.
     {"id":"check-isolated","kind":"verify","handler":"Verify","request":{"actual":"{{steps.isolated.response}}","expected":{"is_error":false,"structured":{"sessions":[]}}}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["original"],"id":"{{steps.peer.response.id}}"}}},
@@ -37,7 +45,9 @@
     {"id":"check-retained","kind":"verify","handler":"Verify","request":{"actual":"{{steps.retained.response}}","expected":"{{steps.binding.response}}"}},
     {"id":"launches","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}"}},
     {"id":"check-launches","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launches.response}}","expected":{"attempts":1,"peer_started":true}}},
+    // Act by explicitly sending a follow-up to the reattached session.
     {"id":"send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"continued"}}},
+    // Assert that send succeeds and appends exactly one input and one complete turn using the same binding.
     {"id":"check-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"continued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"same-pane","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
@@ -47,5 +57,6 @@
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:input_sent","1:turn_accepted","1:output","1:turn_finished","2:input_sent","2:turn_accepted","2:output","2:turn_finished"]}}}
   ],
+  // Assert that wait returns the follow-up answer.
   "assert": {"code":"OK","response_from_step":"continued","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"continued"}]}}}
 }

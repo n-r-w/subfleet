@@ -2,6 +2,7 @@
 {
   "name": "Pi stop preserves an independent terminal failure",
   "steps": [
+    // Arrange a Pi peer that emits a provider failure and separate cancellation diagnostics during abort.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
@@ -10,10 +11,13 @@
     {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "fail-on-abort", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    // Act by stopping the active turn.
     {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
+    // Assert that stop returns the failed outcome rather than claiming cancellation.
     {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": false, "structured": {"outcome": "failed"}}}},
     {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind||':'||json_extract(payload_json,'$.text') FROM session_events WHERE json_extract(payload_json,'$.kind')='diagnostic' ORDER BY seq"}},
+    // Assert that history preserves both diagnostics, but only the original provider failure settles the turn.
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["output:provider failed!\nsecond line.", "output:Request aborted by caller!\nprovider canceled."]}}},
     // Both diagnostics are in history, but only the original provider error settles the turn.
     {"id": "selected-failure", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-1' ORDER BY prompt_number"}},
@@ -21,5 +25,6 @@
     {"id": "peer-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
     {"id": "check-peer-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer-released.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 1, "launches": 1}}}
   ],
+  // Assert that wait returns the failed outcome.
   "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}
 }

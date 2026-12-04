@@ -2,6 +2,7 @@
 {
   "name": "Reload policy distinguishes fresh SSE caller admission from its cursor",
   "steps": [
+    // Arrange a settled terminal session with events available for replay.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner"}},
@@ -11,21 +12,30 @@
     {"id":"check-launch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}}},
+    // Act by opening a fresh SSE stream with an unknown caller and no cursor.
     {"id":"original","kind":"action","handler":"OpenHistory","request":{"name":"original","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=unknown","headers":{"Accept":"text/event-stream"}}}},
     {"id":"first","kind":"action","handler":"ReadHistory","request":{"name":"original","count":1}},
+    // Assert that the first delivered frame has ID and sequence 1.
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"frames":[{"id":"1","data":{"seq":1}}]},"mode":"partial"}},
     {"id":"disconnect","kind":"prepare","handler":"DisconnectHistory","request":{"name":"original"}},
+    // Act by reconnecting to the same URL with the delivered frame ID as the cursor.
     {"id":"reconnect","kind":"action","handler":"OpenHistory","request":{"name":"reconnect","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=unknown","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.first.response.frames.0.id}}"}}}},
     {"id":"next","kind":"action","handler":"ReadHistory","request":{"name":"reconnect","count":1}},
+    // Assert that reconnecting starts at sequence 2.
     {"id":"check-next","kind":"verify","handler":"Verify","request":{"actual":"{{steps.next.response}}","expected":{"frames":[{"id":"2","data":{"seq":2}}]},"mode":"partial"}},
+    // Act by requesting the same replay point through the query instead of a header.
     {"id":"query","kind":"action","handler":"OpenHistory","request":{"name":"query","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=unknown&after_seq=1","headers":{"Accept":"text/event-stream"}}}},
     {"id":"after","kind":"action","handler":"ReadHistory","request":{"name":"query","count":1}},
+    // Assert that the query cursor also starts replay at sequence 2.
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"frames":[{"id":"2","data":{"seq":2}}]},"mode":"partial"}},
+    // Act by replaying with the header cursor for an empty caller, then a known caller.
     {"id":"empty","kind":"action","handler":"OpenHistory","request":{"name":"empty","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.first.response.frames.0.id}}"}}}},
     {"id":"empty-next","kind":"action","handler":"ReadHistory","request":{"name":"empty","count":1}},
+    // Assert that an empty caller can resume at sequence 2.
     {"id":"check-empty","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-next.response}}","expected":{"frames":[{"id":"2","data":{"seq":2}}]},"mode":"partial"}},
     {"id":"known","kind":"action","handler":"OpenHistory","request":{"name":"known","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=default","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.first.response.frames.0.id}}"}}}},
     {"id":"known-next","kind":"action","handler":"ReadHistory","request":{"name":"known","count":1}}
   ],
+  // Assert that the known caller resumes at the same sequence.
   "assert": {"code":"OK","response_from_step":"known-next","response":{"frames":[{"id":"2","data":{"seq":2}}]},"response_mode":"partial"}
 }

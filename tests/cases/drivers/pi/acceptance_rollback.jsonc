@@ -2,6 +2,7 @@
 {
   "name": "Pi acceptance rollback preserves the cause",
   "steps": [
+    // Arrange a Pi peer and reject the acceptance event after native submission.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
@@ -10,7 +11,9 @@
     {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "reject-event", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_event BEFORE INSERT ON session_events WHEN NEW.kind = 'turn_accepted' BEGIN SELECT RAISE(ABORT, 'fixture write fault!'); END"}},
+    // Act by attempting the first launch with acceptance blocked.
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "failure", "prompt": "failure"}}},
+    // Assert that start warns about possible effects, the public turn fails, and no committed result survives even though the peer received one submission.
     {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent. Check for effects before submitting the task again."}}}},
     {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "check-failed-turn", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-turn.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
@@ -21,9 +24,12 @@
     {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
     {"id": "check-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.process.response}}", "expected": {"gone": true, "submissions": 1}}},
     // Aborting native identity publication must prevent even the RPC process from starting.
+    // Arrange a second project and reject its native identity binding before process creation.
     {"id": "bind-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "reject-bind", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_bind BEFORE INSERT ON session_events WHEN NEW.kind = 'backend_session_bound' BEGIN SELECT RAISE(ABORT, 'fixture bind fault!'); END"}},
+    // Act by attempting launch with the binding fault installed.
     {"id": "bind-submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.bind-gate.response.cwd}}", "description": "bind fault", "prompt": "bind fault"}}},
+    // Assert that launch fails without advancing the session past creation or saving a native ID.
     {"id": "check-bind-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.bind-submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent."}}}},
     {"id": "bind-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-2"], "timeout_seconds": 2}}},
     {"id": "check-bind-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.bind-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-2", "outcome": "failed"}]}}}},
@@ -32,5 +38,6 @@
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "bind-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.bind-gate.response.cwd}}", "expect_no_launch": true}}
   ],
+  // Assert that the second backend process never starts.
   "assert": {"code": "OK", "response_from_step": "bind-process", "response": {"spawned": false}}
 }

@@ -2,15 +2,20 @@
 {
   "name": "MCP argument validation provides corrective guidance",
   "steps": [
+    // Arrange a Pi-backed daemon and initialize an owner with no sessions.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
     {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    // Act by calling init and status with arguments outside their schemas.
     {"id": "init-extra", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {"unexpected": true}}},
+    // Assert that init rejects the extra argument and status directs the caller to its schema.
     {"id": "check-init-extra", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.init-extra.response}}", "expected": {"is_error": true, "structured": {"error": "init takes no arguments."}}}},
     {"id": "status-surplus", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "timeout_seconds": 1}}},
     {"id": "check-status-surplus", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-surplus.response}}", "expected": {"is_error": true, "structured": {"error": "For status, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    // Act by trying to start with a missing description, blank text, or a relative directory.
     {"id": "start-description-missing", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "subagent": "worker", "prompt": "task", "cwd": "relative"}}},
+    // Assert that missing fields get schema guidance and invalid values get field-specific corrections.
     {"id": "check-start-description-missing", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-description-missing.response}}", "expected": {"is_error": true, "structured": {"error": "For start, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
     {"id": "start-blank-description", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "subagent": "worker", "prompt": "task", "cwd": "relative", "description": " \t"}}},
     {"id": "check-start-blank-description", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-blank-description.response}}", "expected": {"is_error": true, "structured": {"error": "description must not be blank"}}}},
@@ -18,11 +23,15 @@
     {"id": "check-start-blank-prompt", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-blank-prompt.response}}", "expected": {"is_error": true, "structured": {"error": "prompt must not be blank"}}}},
     {"id": "start-relative-cwd", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "subagent": "worker", "prompt": "task", "cwd": "relative", "description": "description"}}},
     {"id": "check-start-relative-cwd", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-relative-cwd.response}}", "expected": {"is_error": true, "structured": {"error": "cwd must be an accessible absolute directory"}}}},
+    // Act by passing a blank and then a null session ID to status.
     {"id": "status-blank-id", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": ""}}},
+    // Assert that blank IDs prompt the caller to omit the filter, while null fails schema validation.
     {"id": "check-status-blank-id", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-blank-id.response}}", "expected": {"is_error": true, "structured": {"error": "session_id must not be blank; omit it to list owned sessions"}}}},
     {"id": "status-null-id", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": null}}},
     {"id": "check-status-null-id", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-null-id.response}}", "expected": {"is_error": true, "structured": {"error": "For status, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    // Act by varying the IDs, mode, and timeout on otherwise authenticated wait calls.
     {"id": "wait-missing-ids", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    // Assert that schema errors are distinguished from invalid values such as empty lists and zero timeouts.
     {"id": "check-wait-missing-ids", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-missing-ids.response}}", "expected": {"is_error": true, "structured": {"error": "For wait, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
     {"id": "wait-empty-ids", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": []}}},
     {"id": "check-wait-empty-ids", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-empty-ids.response}}", "expected": {"is_error": true, "structured": {"error": "session_ids must not be empty"}}}},
@@ -40,7 +49,9 @@
     {"id": "check-wait-timeout-null", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-timeout-null.response}}", "expected": {"is_error": true, "structured": {"error": "For wait, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
     {"id": "wait-timeout-zero", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 0}}},
     {"id": "check-wait-timeout-zero", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-timeout-zero.response}}", "expected": {"is_error": true, "structured": {"error": "timeout_seconds must be positive and within the supported duration"}}}},
+    // Act by attempting send and stop with required arguments missing or blank.
     {"id": "send-message-missing", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
+    // Assert that omitted arguments get schema guidance and blank values get specific corrections.
     {"id": "check-send-message-missing", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.send-message-missing.response}}", "expected": {"is_error": true, "structured": {"error": "For send, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
     {"id": "send-message-blank", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": " "}}},
     {"id": "check-send-message-blank", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.send-message-blank.response}}", "expected": {"is_error": true, "structured": {"error": "message must not be blank"}}}},
@@ -48,7 +59,9 @@
     {"id": "check-stop-id-missing", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop-id-missing.response}}", "expected": {"is_error": true, "structured": {"error": "For stop, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
     {"id": "stop-id-blank", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": " "}}},
     {"id": "check-stop-id-blank", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop-id-blank.response}}", "expected": {"is_error": true, "structured": {"error": "session_id must not be blank"}}}},
+    // Act by listing the owner's sessions without a filter after the rejected requests.
     {"id": "no-sessions", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}}
   ],
+  // Assert that the owner still sees an empty session list.
   "assert": {"code": "OK", "response_from_step": "no-sessions", "response": {"is_error": false, "structured": {"sessions": []}}}
 }

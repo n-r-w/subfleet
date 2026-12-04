@@ -2,13 +2,16 @@
 {
   "name": "Pi queued input is not managed acceptance",
   "steps": [
+    // Arrange a Pi peer that queues the initial prompt without starting a managed turn.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "queued"}},
+    // Act by starting the worker and waiting after the unexpected queued reply.
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "queued", "prompt": "fixture prompt"}}},
+    // Assert that MCP warns about possible effects and the stored result classifies the queued prompt as a failure without managed acceptance.
     {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent. Check for effects before submitting the task again."}}}},
     {"id": "wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "check-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
@@ -19,5 +22,6 @@
     {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true, "check_no_steering": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
     {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}}
   ],
+  // Assert that the peer is released after a single submission without entering steering.
   "assert": {"code": "OK", "response_from_step": "process", "response": {"gone": true, "submissions": 1, "has_steering": false}}
 }

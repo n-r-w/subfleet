@@ -2,13 +2,16 @@
 {
   "name": "Antigravity rolls back runtime binding before any tmux spawn attempt",
   "steps": [
+    // Arrange an audited terminal launcher and a database trigger that refuses runtime binding.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"fault","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER refuse_runtime_binding BEFORE INSERT ON session_events WHEN NEW.kind='runtime_bound' BEGIN SELECT RAISE(ABORT,'fixture runtime binding rejected'); END"}},
+    // Act by attempting to start a turn while binding cannot commit.
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"never input"}}},
+    // Assert that start fails, only session creation is recorded, and no tmux spawn is attempted.
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"sessions":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE session_id='sf-1' ORDER BY seq"}},

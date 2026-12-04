@@ -2,6 +2,7 @@
 {
   "name": "Reload updates bound MCP callers and invalidates live history",
   "steps": [
+    // Arrange a visible settled session, a permissive default caller, and two explicitly bound callers that can initially see it.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"policies","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"default: {allowed_agents: [worker]}","to":"default: {allowed_agents: '*', can_view_all_sessions: true}\n  viewer: {allowed_agents: [worker], can_view_all_sessions: true}\n  auditor: {allowed_agents: [worker], can_view_all_sessions: true}"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -14,21 +15,32 @@
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
     {"id":"viewer","kind":"prepare","handler":"ConnectMCP","request":{"client":"viewer","headers":{"X-Subfleet-Caller":"viewer"}}},
     {"id":"auditor","kind":"prepare","handler":"ConnectMCP","request":{"client":"auditor","headers":{"X-Subfleet-Caller":"auditor"},"session_headers":{"X-Subfleet-Caller":"default"}}},
+    // Act by listing agents as the viewer before changing policy.
     {"id":"visible","kind":"action","handler":"CallMCP","request":{"client":"viewer","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    // Assert that the viewer can discover the worker before the policy change.
     {"id":"check-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.visible.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
+    // Arrange one open history stream per explicit caller, starting beyond the current events.
     {"id":"downgrade","kind":"action","handler":"OpenHistory","request":{"name":"downgrade","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=viewer&after_seq=999","headers":{"Accept":"text/event-stream"}}}},
     {"id":"remove","kind":"action","handler":"OpenHistory","request":{"name":"remove","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=auditor&after_seq=999","headers":{"Accept":"text/event-stream"}}}},
+    // Arrange a candidate that downgrades the viewer and removes the auditor.
     {"id":"candidate","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  viewer: {allowed_agents: [worker], can_view_all_sessions: true}\n  auditor: {allowed_agents: [worker], can_view_all_sessions: true}","to":"  viewer: {allowed_agents: [], can_view_all_sessions: false}"}},
+    // Act by reloading while both existing streams are open.
     {"id":"applied","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that reload applies successfully.
     {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.applied.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    // Assert that both existing streams reach EOF without delivering another frame.
     {"id":"downgraded","kind":"action","handler":"ReadHistory","request":{"name":"downgrade","count":1,"allow_eof":true}},
     {"id":"check-downgraded","kind":"verify","handler":"Verify","request":{"actual":"{{steps.downgraded.response}}","expected":{"frames":[],"eof":true}}},
     {"id":"removed","kind":"action","handler":"ReadHistory","request":{"name":"remove","count":1,"allow_eof":true}},
     {"id":"check-removed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed.response}}","expected":{"frames":[],"eof":true}}},
+    // Act by opening a fresh auditor stream with a header cursor and a conflicting query cursor.
     {"id":"fresh-after-removal","kind":"action","handler":"OpenHistory","request":{"name":"fresh","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=auditor&after_seq=999","headers":{"Accept":"text/event-stream","Last-Event-ID":"1"}}}},
     {"id":"fresh-event","kind":"action","handler":"ReadHistory","request":{"name":"fresh","count":1}},
+    // Assert that fresh admission permits replay and that the header cursor takes precedence.
     {"id":"check-fresh-event","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fresh-event.response}}","mode":"partial","expected":{"frames":[{"id":"2","data":{"seq":2}}]}}},
+    // Act by listing and trying to launch a worker on the already-bound viewer and auditor connections.
     {"id":"no-roles","kind":"action","handler":"CallMCP","request":{"client":"viewer","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    // Assert that the viewer has no allowed roles and launch is denied, while the removed auditor gets errors rather than default access.
     {"id":"check-no-roles","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-roles.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
     {"id":"denied","kind":"action","handler":"CallMCP","request":{"client":"viewer","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"denied","description":"reload fixture"}}},
     {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":"Choose a subagent from list_subagents."}}}},
@@ -36,9 +48,13 @@
     {"id":"check-no-fallback","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-fallback.response}}","expected":{"is_error":true,"structured":{"error":"Could not list subagents."}}}},
     {"id":"removed-start","kind":"action","handler":"CallMCP","request":{"client":"auditor","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"denied","description":"reload fixture"}}},
     {"id":"check-removed-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed-start.response}}","expected":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}},
+    // Act by listing sessions as the viewer.
     {"id":"viewer-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"caller=viewer"}},
+    // Assert that the viewer no longer sees the settled session.
     {"id":"check-viewer-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.viewer-list.response}}","expected":{"status":200,"body":{"caller":"viewer","sessions":[]},"media_type":"application/json","session_id":""}}},
+    // Act by discovering roles as the default owner.
     {"id":"owner-visible","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}}
   ],
+  // Assert that the unaffected default owner can still discover the worker.
   "assert": {"code":"OK","response_from_step":"owner-visible","response":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}
 }

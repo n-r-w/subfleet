@@ -2,6 +2,7 @@
 {
   "name": "Antigravity refuses to confirm pending input after a transcript shrinks",
   "steps": [
+    // Arrange a completed terminal turn with a saved transcript boundary.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
@@ -11,20 +12,24 @@
     {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+    // Act by sending a follow-up, then truncate the transcript and write acknowledgment below the old boundary.
     {"id":"send","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"uncertain"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"shrink","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"shrink"}},
     {"id":"rewrite-input","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack"}},
     {"id":"delivery","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    // Assert that delivery is unconfirmed and the pane is released.
     {"id":"check-delivery","kind":"verify","handler":"Verify","request":{"actual":"{{steps.delivery.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["original","uncertain"],"id":"{{steps.peer.response.id}}"}}},
     {"id":"diagnostic","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
+    // Assert that history records the shrink and a failed submission rather than a second acceptance.
     {"id":"check-diagnostic","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnostic.response}}","expected":{"values":[{"$matches":"transcript shrank"}]}}},
     {"id":"acceptances","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','submission_failed') ORDER BY seq"}},
     {"id":"check-acceptances","kind":"verify","handler":"Verify","request":{"actual":"{{steps.acceptances.response}}","expected":{"values":["1:input_sent","1:turn_accepted","2:input_sent","2:submission_failed"]}}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
+  // Assert that wait still returns the original completed answer.
   "assert": {"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}
 }

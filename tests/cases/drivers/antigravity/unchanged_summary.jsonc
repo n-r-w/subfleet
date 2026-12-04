@@ -2,6 +2,7 @@
 {
   "name": "Antigravity settles warm and resumed results with unchanged full-idle status",
   "steps": [
+    // Arrange a completed terminal turn with a fully idle native summary.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
@@ -11,31 +12,47 @@
     {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+    // Act by sending a warm follow-up that writes an answer without updating the summary.
     {"id":"unchanged-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged answer"}}},
     {"id":"check-unchanged-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unchanged-answer.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"warm-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the warm answer still settles as completed.
     {"id":"check-warm-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm-answer.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"unchanged answer"}]}}}},
+    // Act by sending a warm follow-up that writes terminal failure rather than an answer.
     {"id":"warm-failure","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged failure"}}},
     {"id":"check-warm-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm-failure.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"warm-failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the warm failure also settles despite the unchanged summary.
     {"id":"check-warm-failed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm-failed.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
+    // Act by sending an input with no terminal result and waiting briefly.
     {"id":"unchanged-hold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged hold"}}},
     {"id":"check-unchanged-hold","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unchanged-hold.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"idle-only","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.2}}},
+    // Assert that unchanged idle alone does not settle the held turn.
     {"id":"check-idle-only","kind":"verify","handler":"Verify","request":{"actual":"{{steps.idle-only.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
+    // Act by explicitly stopping the held turn.
     {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop returns the stopped outcome.
     {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    // Act by resuming cold with another native failure.
     {"id":"resumed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged failure"}}},
     {"id":"check-resumed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"resumed-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the resumed failure settles without a summary update.
     {"id":"check-resumed-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
+    // Act by stopping again before the final cold follow-up.
     {"id":"preserved-failure","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop preserves the failed outcome.
     {"id":"check-preserved-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved-failure.response}}","expected":{"is_error":false,"structured":{"outcome":"failed"}}}},
+    // Act by resuming cold with an answer that leaves the summary unchanged.
     {"id":"resumed-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged resumed answer"}}},
     {"id":"check-resumed-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-answer.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"cold-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the cold answer settles as completed.
     {"id":"check-cold-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold-answer.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"unchanged resumed answer"}]}}}},
+    // Act by stopping the completed session and reading the persisted results.
     {"id":"release-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that the pane is released, all six results are retained in order, and the peer records only the expected inputs and Escape.
     {"id":"check-release-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release-answer.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"db-evidence","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT DISTINCT json_extract(observation_json,'$.summary.step_count') FROM sessions"}},

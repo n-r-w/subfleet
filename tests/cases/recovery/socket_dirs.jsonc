@@ -2,6 +2,7 @@
 {
   "name": "Recovery addresses the original endpoint under a different launcher directory",
   "steps": [
+    // Arrange a settled session on a private tmux endpoint and save its binding and checkpoint.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"private_socket_dir":true}},
     {"id":"old-dir","kind":"prepare","handler":"TerminalDirectory","request":{}},
@@ -16,12 +17,16 @@
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
     {"id":"binding","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
     {"id":"saved","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
+    // Act by killing the daemon after the first result is saved.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"decoy-before","kind":"verify","handler":"CheckSocketDecoy","request":{}},
+    // Arrange a different launcher directory with a distinct endpoint for the same socket label.
     {"id":"new-dir","kind":"prepare","handler":"TerminalDirectory","request":{"relocated":true}},
+    // Act by restarting from the relocated directory and checking both owner views.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"state","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    // Assert that the owner sees the idle session and its original answer, with the checkpoint unchanged.
     {"id":"check-state","kind":"verify","handler":"Verify","request":{"actual":"{{steps.state.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"fixture","status":"idle","outcome":"completed"}]}}}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
@@ -29,12 +34,15 @@
     {"id":"check-checkpoint","kind":"verify","handler":"Verify","request":{"actual":"{{steps.checkpoint.response}}","expected":"{{steps.saved.response}}"}},
     {"id":"outsider","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"isolated","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"status","arguments":{"orchestrator_token":"{{steps.outsider.response.structured.orchestrator_token}}"}}},
+    // Assert that another owner sees no sessions and restart retains the binding without replaying input.
     {"id":"check-isolated","kind":"verify","handler":"Verify","request":{"actual":"{{steps.isolated.response}}","expected":{"is_error":false,"structured":{"sessions":[]}}}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["original"],"id":"{{steps.peer.response.id}}"}}},
     {"id":"retained","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
     {"id":"check-retained","kind":"verify","handler":"Verify","request":{"actual":"{{steps.retained.response}}","expected":"{{steps.binding.response}}"}},
+    // Act by sending an explicit follow-up after restart.
     {"id":"send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"continued"}}},
+    // Assert that the follow-up uses the original binding and adds one input and one completed turn without changing the decoy endpoint.
     {"id":"check-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"continued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"same-pane","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
@@ -46,5 +54,6 @@
     {"id":"decoy-after","kind":"verify","handler":"CheckSocketDecoy","request":{}},
     {"id":"check-decoy-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.decoy-after.response}}","expected":"{{steps.decoy-before.response}}"}}
   ],
+  // Assert that wait returns the follow-up answer from the original conversation.
   "assert": {"code":"OK","response_from_step":"continued","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"continued"}]}}}
 }

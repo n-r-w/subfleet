@@ -2,6 +2,7 @@
 {
   "name": "Codex keeps a distinct stop outcome for terminal before refusal",
   "steps": [
+    // Arrange a peer that delivers natural completion before replying that no turn is active.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -10,15 +11,19 @@
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"terminal-before-refusal"}}},
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    // Act by stopping while the terminal notification can precede the interrupt reply.
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop returns completion and releases the peer after one interrupt request.
     {"id":"check-release","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/interrupt"]}}},
     {"id":"diagnosis","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.detail') FROM session_events WHERE kind='turn_finished'"}},
+    // Assert that the later refusal is retained as a note without replacing the saved natural answer.
     {"id":"check-diagnosis","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnosis.response}}","expected":{"values":[{"$matches":"no active turn to interrupt"}]}}},
     {"id":"durable","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT outcome||':'||COALESCE(response,'') FROM turn_results"}},
     {"id":"check-durable","kind":"verify","handler":"Verify","request":{"actual":"{{steps.durable.response}}","expected":{"values":["completed:natural answer"]}}}
   ],
+  // Assert that wait returns the natural answer.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"natural answer"}]}}}
 }

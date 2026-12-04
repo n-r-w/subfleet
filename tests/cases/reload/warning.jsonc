@@ -2,6 +2,7 @@
 {
   "name": "Reload applies policy even when pruning fails",
   "steps": [
+    // Arrange a new definitions directory and description while a regular file obstructs cleanup of the old directory.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner","headers":{"X-Subfleet-Caller":"default"}}},
@@ -11,16 +12,24 @@
     {"id":"new-dir","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: definitions","to":"agents_dir: new-definitions"}},
     {"id":"changed","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"description: Test role","to":"description: Applied with warning"}},
     {"id":"quiet-logs","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"port: 0","to":"port: 0, log_level: error"}},
+    // Act by reloading the candidate with cleanup obstructed.
     {"id":"applied","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that the candidate applies and the warning exposes the filesystem cause.
     {"id":"check-warning","kind":"verify","handler":"Verify","request":{"actual":"{{steps.applied.response}}","expected":{"status":200,"body":{"applied":true,"warning":{"$matches":"inspect installed managed definition.*definitions.*not a directory"}},"media_type":"application/json","session_id":""}}},
+    // Act by listing agents through the connection opened before reload.
     {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    // Assert that discovery shows the newly published description despite the warning.
     {"id":"check-active","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Applied with warning"}]}}}},
+    // Arrange a cleanup retry by restoring the old directory and adding an unrelated file.
     {"id":"move-file","kind":"prepare","handler":"RenameReloadPath","request":{"from":"definitions","to":"was-obstructed"}},
     {"id":"restore-dir","kind":"prepare","handler":"RenameReloadPath","request":{"from":"stored-definitions","to":"definitions"}},
     {"id":"unrelated","kind":"prepare","handler":"WriteReloadFile","request":{"path":"definitions/manual.md","content":"user-managed fixture"}},
+    // Act by reloading again after removing the obstruction.
     {"id":"again","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that the retry applies without a warning.
     {"id":"check-again","kind":"verify","handler":"Verify","request":{"actual":"{{steps.again.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"pruned","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}}
   ],
+  // Assert that the old managed definition is gone and the unrelated file remains.
   "assert": {"code":"OK","response_from_step":"pruned","response":{"files":["manual.md"]}}
 }

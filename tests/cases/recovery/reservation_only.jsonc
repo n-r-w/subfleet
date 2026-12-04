@@ -2,6 +2,7 @@
 {
   "name": "Recovery leaves a live pane untouched when only its reservation was committed",
   "steps": [
+    // Arrange a live pane blocked before its first input, with an initially committed identity.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -12,18 +13,25 @@
     {"id":"first","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"gate","description":"fixture"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":0},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"identity","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT (json_extract(runtime_json,'$.pane_identity') IS NOT NULL)||':'|| (SELECT count(*) FROM session_events WHERE kind='input_sent') FROM sessions","expected":{"values":["1:0"]}},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Act by killing the daemon before the start call finishes.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"lost-call","kind":"action","handler":"JoinMCP","request":{"client":"conn"}},
+    // Assert that the outstanding start call fails.
     {"id":"check-lost-call","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost-call.response}}","expected":{"failed":true}}},
     {"id":"original-pane","kind":"verify","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"identity"}},
+    // Arrange the reservation-only database state by removing the saved pane identity and endpoint.
     {"id":"seed-reservation","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; DELETE FROM session_events WHERE session_id='sf-1' AND seq > (SELECT min(seq) FROM session_events WHERE session_id='sf-1' AND kind='runtime_bound'); UPDATE sessions SET runtime_json=json_remove(runtime_json,'$.pane_identity','$.socket_path'), last_event_seq=(SELECT max(seq) FROM session_events WHERE session_id='sf-1'), updated_at_ms=(SELECT created_at_ms FROM session_events WHERE session_id='sf-1' ORDER BY seq DESC LIMIT 1), last_activity_at_ms=(SELECT created_at_ms FROM session_events WHERE session_id='sf-1' ORDER BY seq DESC LIMIT 1) WHERE id='sf-1'; COMMIT"}},
     {"id":"audit","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"audit"}},
     {"id":"precondition","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||(last_event_seq=(SELECT min(seq) FROM session_events WHERE session_id=sessions.id AND kind='runtime_bound'))||':'||(json_extract(runtime_json,'$.pane_identity') IS NULL)||':'||(json_extract(runtime_json,'$.socket_path') IS NULL)||':'||json_extract(runtime_json,'$.input_pending') FROM sessions"}},
+    // Assert that the seeded state contains only the reservation with no pending input.
     {"id":"check-precondition","kind":"verify","handler":"Verify","request":{"actual":"{{steps.precondition.response}}","expected":{"values":["starting:1:1:1:0"]}}},
+    // Act by restarting and reading the reserved session's result.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Act by trying to stop the session whose pane ownership cannot be verified.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop fails and the original pane is untouched, with no terminal command or input attempted during recovery or stop.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":true,"structured":{"error":"Could not stop the session."}}}},
     {"id":"survives","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"same-pane","kind":"verify","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"identity"}},
@@ -33,10 +41,12 @@
     {"id":"audit-after","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}","audit_commands":true}},
     {"id":"check-audit-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.audit-after.response}}","expected":{"attempts":1,"peer_started":true,"commands":[]}}},
     {"id":"cause","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results"}},
+    // Assert that the failure names the invalid creation identity and the error row retains runtime evidence.
     {"id":"check-cause","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cause.response}}","expected":{"values":[{"$matches":"^launch_failed:0:[\\s\\S]*invalid tmux creation identity"}]}}},
     {"id":"retained-runtime","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||(runtime_json IS NOT NULL)||':'|| (SELECT count(*) FROM session_events WHERE kind IN ('input_sent','turn_accepted')) FROM sessions"}},
     {"id":"check-retained-runtime","kind":"verify","handler":"Verify","request":{"actual":"{{steps.retained-runtime.response}}","expected":{"values":["error:1:0"]}}},
     {"id":"end-process","kind":"action","handler":"CrashDaemon","request":{}}
   ],
+  // Assert that the wait on the recovered reservation returned a failed turn before the explicit stop.
   "assert": {"code":"OK","response_from_step":"failed","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
 }

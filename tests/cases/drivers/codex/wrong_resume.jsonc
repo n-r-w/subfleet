@@ -2,6 +2,7 @@
 {
   "name": "Codex rejects the wrong resumed thread",
   "steps": [
+    // Arrange a completed Codex session whose peer returns a different thread ID on resume.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -12,9 +13,13 @@
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"previous"}]}}}},
+    // Act by stopping the completed session before trying a cold send.
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that release preserves the completed outcome.
     {"id":"check-release","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
+    // Act by sending a follow-up that attempts to resume the saved thread.
     {"id":"wrong","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"do not send"}}},
+    // Assert that send is refused, the new peer never receives a turn request, and the foreign thread ID is retained in the launch failure.
     {"id":"check-wrong","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong.response}}","expected":{"is_error":true,"structured":{"error":"Could not send the message."}}}},
     {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
@@ -23,5 +28,6 @@
     {"id":"diagnosis","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
     {"id":"check-diagnosis","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnosis.response}}","expected":{"values":[{"$matches":"^launch_failed:0:.*thread/resume.*foreign-thread"}]}}}
   ],
+  // Assert that wait still returns the previous answer.
   "assert": {"code":"OK","response_from_step":"previous","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"previous"}]}}}
 }

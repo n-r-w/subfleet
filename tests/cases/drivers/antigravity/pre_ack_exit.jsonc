@@ -2,6 +2,7 @@
 {
   "name": "Antigravity preserves the prior result and separate screen if the pane exits before acknowledgment",
   "steps": [
+    // Arrange a settled turn on a peer that can exit after receiving input but before recording acknowledgment.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
@@ -11,12 +12,15 @@
     {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+    // Act by sending the exit-before-acknowledgment follow-up.
     {"id":"candidate","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"exit before ack"}}},
+    // Assert that delivery is uncertain even though the peer received the candidate, and that the pane is released.
     {"id":"check-candidate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.candidate.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["original","exit before ack"],"id":{"$not_empty":true}}}},
     {"id":"screen","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||json_extract(payload_json,'$.pane_screen') FROM session_events WHERE json_type(payload_json,'$.pane_screen')='text'"}},
+    // Assert that the second attempt records the pane screen separately from the exit cause and has no acceptance.
     {"id":"check-screen","kind":"verify","handler":"Verify","request":{"actual":"{{steps.screen.response}}","expected":{"values":[{"$matches":"(?s)^2:.*Private pending screen only!.*second pane detail"}]}}},
     {"id":"failure","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.uncertain')||':'||(json_extract(payload_json,'$.failure.message') NOT LIKE '%screen only%')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
     {"id":"check-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failure.response}}","expected":{"values":[{"$matches":"^1:1:.*exit.*43"}]}}},
@@ -24,5 +28,6 @@
     {"id":"check-accepted","kind":"verify","handler":"Verify","request":{"actual":"{{steps.accepted.response}}","expected":{"values":["1"]}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
+  // Assert that wait still returns the previous answer.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}
 }

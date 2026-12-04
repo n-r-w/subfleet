@@ -2,6 +2,7 @@
 {
   "name": "Pi stop reports independent exit before abort acknowledgment",
   "steps": [
+    // Arrange a Pi peer that exits before acknowledging abort.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
@@ -10,7 +11,9 @@
     {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "exit-on-abort", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    // Act by stopping the active turn and then waiting for its result.
     {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
+    // Assert that stop fails and the saved result preserves the independent process exit code and stderr.
     {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": true, "structured": {"error": "Could not stop the session."}}}},
     {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome||':'||coalesce(json_extract(failure_json,'$.code'),'-') FROM turn_results"}},
@@ -20,5 +23,6 @@
     {"id": "peer-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
     {"id": "check-peer-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer-released.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 1, "launches": 1}}}
   ],
+  // Assert that wait reports failure, not a stopped outcome.
   "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}
 }

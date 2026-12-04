@@ -2,6 +2,7 @@
 {
   "name": "Recovery retries after a multi-row startup write failure",
   "steps": [
+    // Arrange three terminal sessions, with the first and last active and the middle awaiting acknowledgment of a follow-up.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -24,29 +25,39 @@
     {"id":"check-middle","kind":"verify","handler":"Verify","request":{"actual":"{{steps.middle.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"saved middle"}]}}}},
     {"id":"pending","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-2","message":"uncertain"}}},
     {"id":"candidate","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd-2.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Act by killing the daemon with the middle request still pending.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"lost-call","kind":"action","handler":"JoinMCP","request":{"client":"conn"}},
+    // Assert that the pending call fails when the daemon dies.
     {"id":"check-lost-call","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost-call.response}}","expected":{"failed":true}}},
     {"id":"before","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT id||':'||status||':'||last_event_seq||':'||coalesce(runtime_json,'<released>') FROM sessions ORDER BY rowid"}},
+    // Arrange a commit failure for the middle row's recovery disposition.
     {"id":"fault","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER fail_boot BEFORE INSERT ON session_events WHEN NEW.session_id='sf-2' AND NEW.kind='submission_failed' BEGIN SELECT RAISE(ABORT,'fixture recovery disposition refused'); END"}},
+    // Act by attempting startup with the recovery fault installed.
     {"id":"failed-start","kind":"action","handler":"ExpectStartFailure","request":{"cause":"fixture recovery disposition refused"}},
     {"id":"after-failed-boot","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT id||':'||status||':'||last_event_seq||':'||coalesce(runtime_json,'<released>') FROM sessions ORDER BY rowid"}},
+    // Assert that the failed startup leaves all three rows unchanged and all three panes intact.
     {"id":"check-after-failed-boot","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after-failed-boot.response}}","expected":"{{steps.before.response}}"}},
     {"id":"survives-1","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd-1.response.cwd}}","sessions":4,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"survives-2","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd-2.response.cwd}}","sessions":4,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"survives-3","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd-3.response.cwd}}","sessions":4,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Arrange a retry on the same database without the trigger.
     {"id":"remove-fault","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER fail_boot"}},
+    // Act by restarting and supplying native answers to the first and last sessions.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"answer-1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer-1.response.id}}","action":"answer"}},
     {"id":"idle-1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer-1.response.id}}","action":"idle"}},
     {"id":"result-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the first adopted session completes with its native answer.
     {"id":"check-result-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result-1.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"controlled answer"}]}}}},
     {"id":"answer-3","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer-3.response.id}}","action":"answer"}},
     {"id":"idle-3","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer-3.response.id}}","action":"idle"}},
     {"id":"result-3","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":2}}},
+    // Assert that the last adopted session also completes with its native answer.
     {"id":"check-result-3","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result-3.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"controlled answer"}]}}}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"],"timeout_seconds":2}}},
+    // Assert that the middle pane alone is released, the uncertain submission is recorded, and no input is replayed to any of the panes.
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd-2.response.cwd}}","sessions":3,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT session_id||':'||prompt_number||':'||kind FROM session_events WHERE kind IN ('turn_finished','submission_failed') ORDER BY session_id,seq"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["sf-1:1:turn_finished","sf-2:1:turn_finished","sf-2:2:submission_failed","sf-3:1:turn_finished"]}}},
@@ -57,5 +68,6 @@
     {"id":"inputs-3","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd-3.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-inputs-3","kind":"verify","handler":"Verify","request":{"actual":"{{steps.inputs-3.response}}","expected":{"inputs":["hold"],"id":"{{steps.peer-3.response.id}}"}}}
   ],
+  // Assert that the middle session still returns its original completed answer.
   "assert": {"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"saved middle"}]}}}
 }

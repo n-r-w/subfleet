@@ -2,13 +2,16 @@
 {
   "name": "Antigravity rolls back intent and never writes terminal input",
   "steps": [
+    // Arrange a terminal worker and a database trigger that rejects input intent.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"fault","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER refuse_terminal_intent BEFORE INSERT ON session_events WHEN NEW.kind='input_sent' BEGIN SELECT RAISE(ABORT,'fixture intent rejected'); END"}},
+    // Act by starting a turn while its input intent cannot commit.
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"never input"}}},
+    // Assert that launch fails and releases the pane without delivering input or setting the pending marker. No input intent, acceptance, output, turn-finished event, or submission failure is recorded.
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE session_id='sf-1' AND kind IN ('input_sent','turn_accepted','output','turn_finished','submission_failed') ORDER BY seq"}},

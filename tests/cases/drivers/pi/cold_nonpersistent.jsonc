@@ -2,6 +2,7 @@
 {
   "name": "Pi rejects nonpersistent native context before sending",
   "steps": [
+    // Arrange a completed Pi session with native persistence disabled.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 1}\ncallers:\n  default: {allowed_agents: [worker]}\nbackends:\n  fixture: {type: pi, bin: ./pi-fixture, session_dir: native, extra_args: [--no-session]}\nagents:\n  worker: {backend: fixture, description: Test role, model: fixture-model}\n"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
@@ -13,7 +14,9 @@
     {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-first-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
     {"id": "cold", "kind": "await", "handler": "CheckMCP", "retry": {"timeout_ms": 4000, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "status", "arguments": {"orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}", "session_id": "sf-1"}, "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}}},
+    // Act by sending a follow-up once the nonpersistent session has gone cold.
     {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "should-not-be-sent", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
+    // Assert that the peer receives no second submission and the saved failure identifies the nonpersistent conversation.
     {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": true, "structured": {"error": "Could not send the message."}}}},
     {"id": "previous", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "daemon-stop", "kind": "action", "handler": "Stop", "request": {}},
@@ -24,5 +27,6 @@
     {"id": "resume-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed' AND prompt_number=2 ORDER BY seq"}},
     {"id": "check-resume-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume-diagnostic.response}}", "expected": {"values": [{"$matches": "launch_failed:0:saved Pi conversation is nonpersistent"}]}}}
   ],
+  // Assert that wait still returns the first answer.
   "assert": {"code": "OK", "response_from_step": "previous", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}
 }

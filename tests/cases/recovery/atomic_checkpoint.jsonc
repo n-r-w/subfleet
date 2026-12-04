@@ -2,6 +2,7 @@
 {
   "name": "Recovery checkpoint rolls back the entire native observation",
   "steps": [
+    // Arrange a running terminal turn with a saved observation and a trigger that rejects text output.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
@@ -14,13 +15,16 @@
     {"id":"checkpoint-before","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
     {"id":"check-checkpoint-before","kind":"verify","handler":"Verify","request":{"actual":"{{steps.checkpoint-before.response}}","expected":{"values":[{"$not_empty":true}]}}},
     {"id":"trigger","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER fail_sample BEFORE INSERT ON session_events WHEN NEW.kind='output' AND json_extract(NEW.payload_json,'$.kind')='text' BEGIN SELECT RAISE(ABORT,'fixture refused second output in sample'); END"}},
+    // Act by exposing one native record that includes both reasoning and text.
     {"id":"sample","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"combined"}},
     {"id":"fault","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the failed observation releases the pane, commits neither output, and leaves the checkpoint unchanged.
     {"id":"closed","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT kind FROM session_events WHERE kind='output'"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":[]}}},
     {"id":"checkpoint-after","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
     {"id":"check-checkpoint-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.checkpoint-after.response}}","expected":"{{steps.checkpoint-before.response}}"}}
   ],
+  // Assert that wait reports the turn as failed.
   "assert": {"code":"OK","response_from_step":"fault","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
 }

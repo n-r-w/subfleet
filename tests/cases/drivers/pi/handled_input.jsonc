@@ -2,13 +2,16 @@
 {
   "name": "Pi handled input is not refusal",
   "steps": [
+    // Arrange a Pi peer whose extension handles the command with an error instead of starting a turn.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "handled-error-gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "handled-error"}},
+    // Act by submitting the command to the extension that reports an error.
     {"id": "handled-error-start", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.handled-error-gate.response.cwd}}", "description": "handled-error", "prompt": "/fixture sample"}}},
+    // Assert that launch warns about possible effects and the saved handled-input failure retains the extension's original diagnostic without an answer.
     {"id": "check-handled-error-start", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.handled-error-start.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent. Check for effects before submitting the task again."}}}},
     {"id": "handled-error-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "check-handled-error-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.handled-error-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
@@ -18,8 +21,11 @@
     {"id": "check-handled-error-commit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.handled-error-commit.response}}", "expected": {"values": ["failed:<null>"]}}},
     {"id": "extension-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-1'"}},
     {"id": "check-extension-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.extension-diagnostic.response}}", "expected": {"values": ["prompt_handled:0:backend Pi handled the prompt without starting or queuing a turn\noriginal extension error!\nsecond line."]}}},
+    // Arrange a peer that handles the command without a diagnostic.
     {"id": "handled-gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "handled"}},
+    // Act by submitting the same command to the second peer.
     {"id": "handled-start", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.handled-gate.response.cwd}}", "description": "handled", "prompt": "/fixture sample"}}},
+    // Assert that the second attempt also fails as handled input, with no answer and no fabricated diagnostic.
     {"id": "check-handled-start", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.handled-start.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent. Check for effects before submitting the task again."}}}},
     {"id": "handled-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-2"], "timeout_seconds": 2}}},
     {"id": "check-handled-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.handled-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-2", "outcome": "failed"}]}}}},
@@ -30,6 +36,7 @@
     {"id": "handled-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-2'"}},
     {"id": "check-handled-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.handled-diagnostic.response}}", "expected": {"values": ["prompt_handled:0:backend Pi handled the prompt without starting or queuing a turn"]}}},
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
+    // Assert that neither peer remains after shutdown and each received only one submission.
     {"id": "handled-error-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.handled-error-gate.response.cwd}}"}},
     {"id": "check-handled-error-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.handled-error-process.response}}", "expected": {"gone": true, "submissions": 1}}},
     {"id": "handled-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.handled-gate.response.cwd}}"}}

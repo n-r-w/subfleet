@@ -2,6 +2,7 @@
 {
   "name": "Codex keeps a refused steer and the prior result distinct",
   "steps": [
+    // Arrange an active Codex turn whose peer refuses steering and then reports the original result.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -10,10 +11,14 @@
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"refuse-steer"}}},
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    // Act by steering the active turn.
     {"id":"refused","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"do not replay"}}},
+    // Assert that send reports refusal rather than uncertain delivery.
     {"id":"check-refused","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refused.response}}","expected":{"is_error":true,"structured":{"error":"Could not send the message."}}}},
     {"id":"prior","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Act by stopping after the original turn settles.
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop returns completion and releases the peer. History records the refused steer separately from the original output and result.
     {"id":"check-release","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/steer"]}}},
@@ -22,5 +27,6 @@
     {"id":"diagnosis","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.may_have_effects')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
     {"id":"check-diagnosis","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnosis.response}}","expected":{"values":[{"$matches":"^prompt_refused:0:0:.*-32000: no active turn!\\nsecond line\\.\\n\\{\"detail\":\"original!\"\\}$"}]}}}
   ],
+  // Assert that the pre-stop wait returns the original turn's answer.
   "assert": {"code":"OK","response_from_step":"prior","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"prior result"}]}}}
 }

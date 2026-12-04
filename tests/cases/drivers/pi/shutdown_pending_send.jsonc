@@ -2,6 +2,7 @@
 {
   "name": "Pi shutdown preserves result with unacknowledged send",
   "steps": [
+    // Arrange a completed Pi session with a peer that holds acknowledgment for the next input.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
@@ -12,20 +13,26 @@
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "check-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
+    // Act by sending a follow-up and waiting until the peer records receipt.
     {"id": "pending", "kind": "action", "handler": "BeginMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "no-ack", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "written", "kind": "await", "handler": "ObservePi", "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}, "request": {"cwd": "{{steps.peer.response.cwd}}", "expect_submissions": 2}},
+    // Act by shutting down while acknowledgment is still pending.
     {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "canceled", "kind": "verify", "handler": "JoinMCP", "request": {"client": "conn"}},
+    // Assert that joining the outstanding send reports failure. History records uncertain delivery due to shutdown, and only the original result is stored.
     {"id": "check-canceled", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.canceled.response}}", "expected": {"failed": true}}},
     {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind||':'||coalesce(json_extract(payload_json,'$.failure.code'),'-')||':'||coalesce(json_extract(payload_json,'$.failure.uncertain'),'-') FROM session_events WHERE prompt_number=2 ORDER BY seq"}},
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["input_sent:-:-", "submission_failed:daemon_shutdown:1"]}}},
     {"id": "previous", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||response FROM turn_results ORDER BY prompt_number"}},
     {"id": "check-previous", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.previous.response}}", "expected": {"values": ["1:completed:first"]}}},
+    // Act by restarting and waiting on the same session with the original credential.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "new"}},
     {"id": "reopened", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
+    // Assert that restart leaves the old peer released and does not replay the candidate.
     {"id": "check-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.released.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}}
   ],
+  // Assert that wait returns the original completed answer.
   "assert": {"code": "OK", "response_from_step": "reopened", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}
 }

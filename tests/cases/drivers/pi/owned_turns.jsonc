@@ -2,6 +2,7 @@
 {
   "name": "Pi turns are owner-scoped and durable",
   "steps": [
+    // Arrange two gated Pi projects, two owner credentials, and connections restricted by role and depth.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
@@ -15,7 +16,9 @@
     {"id": "alpha-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "beta-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     // A valid bearer does not replace the connection's launch policy; denied launches reserve no IDs.
+    // Act by attempting to launch on restricted connections and with missing or unissued credentials.
     {"id": "denied-role", "kind": "action", "handler": "CallMCP", "request": {"client": "restricted", "tool": "start", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.alpha-gate.response.cwd}}", "description": "forbidden", "prompt": "forbidden"}}},
+    // Assert that bound role and depth win over later headers, and rejected credentials receive distinct guidance without reserving or launching a session.
     {"id": "check-denied-role", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied-role.response}}", "expected": {"is_error": true, "structured": {"error": "Choose a subagent from list_subagents."}}}},
     {"id": "denied-depth", "kind": "action", "handler": "CallMCP", "request": {"client": "deep", "tool": "start", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.alpha-gate.response.cwd}}", "description": "too deep", "prompt": "too deep"}}},
     {"id": "check-denied-depth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied-depth.response}}", "expected": {"is_error": true, "structured": {"error": "Maximum delegation depth reached."}}}},
@@ -29,7 +32,9 @@
     {"id": "check-denied-count", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied-count.response}}", "expected": {"values": ["0"]}}},
     {"id": "denied-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.denied-gate.response.cwd}}", "expect_no_launch": true}},
     {"id": "check-denied-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied-process.response}}", "expected": {"spawned": false}}},
+    // Act by starting a turn for each owner and waiting briefly on alpha.
     {"id": "alpha-started", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.alpha-gate.response.cwd}}", "description": "alpha", "prompt": "The report mentions SQLite, exit status 24 and stderr."}}},
+    // Assert that both launches return the same owner-local ID and both remain active after alpha times out.
     {"id": "check-alpha-started", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-started.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     {"id": "beta-started", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.beta-gate.response.cwd}}", "description": "beta", "prompt": "beta"}}},
     {"id": "check-beta-started", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-started.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
@@ -40,16 +45,23 @@
     {"id": "beta-running", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "session_id": "{{steps.beta-started.response.structured.session_id}}"}}},
     {"id": "check-beta-running", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-running.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "beta", "status": "running"}]}}}},
     // Duplicate project roots still select only alpha. The first stream can disconnect after replay.
+    // Act by listing sessions with the same project path twice.
     {"id": "project-list", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions", "query": {"project": ["{{steps.alpha-gate.response.cwd}}", "{{steps.alpha-gate.response.cwd}}"]}}},
+    // Assert that the list contains alpha exactly once and omits beta.
     {"id": "check-project-list", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.project-list.response}}", "mode": "partial", "expected": {"status": 200, "body": {"sessions": [{"id": "sf-1", "orchestrator_id": "orch-1", "status": "running", "description": "alpha"}]}}}},
+    // Act by opening alpha's history after sequence 2.
     {"id": "open-replay", "kind": "action", "handler": "OpenHistory", "request": {"name": "replay", "request": {"method": "GET", "path": "/api/v1/sessions/sf-1/events", "query": {"after_seq": ["2"], "project": ["{{steps.alpha-gate.response.cwd}}"]}, "headers": {"Accept": "text/event-stream"}}}},
     {"id": "replay", "kind": "action", "handler": "ReadHistory", "request": {"name": "replay", "count": 2}},
+    // Assert that replay starts with input and acceptance at sequences 3 and 4.
     {"id": "check-replay", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.replay.response}}", "mode": "partial", "expected": {"frames": [{"id": "3", "data": {"session_id": "sf-1", "seq": 3, "kind": "input_sent"}}, {"id": "4", "data": {"session_id": "sf-1", "seq": 4, "kind": "turn_accepted"}}]}}},
     {"id": "disconnect-replay", "kind": "action", "handler": "DisconnectHistory", "request": {"name": "replay"}},
+    // Act by reconnecting to alpha's stream with a later header cursor than the query cursor.
     {"id": "resume-live", "kind": "action", "handler": "OpenHistory", "request": {"name": "live", "request": {"method": "GET", "path": "/api/v1/sessions/sf-1/events", "raw_query": "after_seq=2", "headers": {"Accept": "text/event-stream", "Last-Event-ID": "4"}}}},
 
     // Reject reads even when the requested owner-local ID exists.
+    // Act by attempting status and wait with missing or unissued credentials and waiting on a foreign global ID.
     {"id": "status-omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"session_id": "sf-1"}}},
+    // Assert that even existing local IDs require valid credentials, and a mixed batch cannot read another owner's global ID.
     {"id": "check-status-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-omitted.response}}", "expected": {"is_error": true, "structured": {"error": "For status, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
     {"id": "status-unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"session_id": "sf-1", "orchestrator_token": "unissued-token"}}},
     {"id": "check-status-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-unissued.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by init."}}}},
@@ -61,21 +73,29 @@
     {"id": "foreign-global-id", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-2"], "timeout_seconds": 1}}},
     {"id": "check-foreign-global-id", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.foreign-global-id.response}}", "expected": {"is_error": true, "structured": {"error": "Unknown session. Use a session ID returned by start for this orchestrator."}}}},
     // Observe real SDK progress before releasing beta, then observe settlement on that wait.
+    // Act by starting a progress-enabled wait while beta is held.
     {"id": "watch-beta", "kind": "action", "handler": "BeginMCP", "request": {"client": "a", "tool": "wait", "progress_token": "beta-wait", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "session_ids": ["{{steps.beta-started.response.structured.session_id}}"], "timeout_seconds": 5}}},
     {"id": "beta-progress", "kind": "verify", "handler": "AwaitMCPProgress", "request": {"client": "a", "token": "beta-wait", "message": "0 of 1 sessions settled"}},
+    // Assert that the wait reports no settled session before release.
     {"id": "check-beta-progress", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-progress.response}}", "expected": {"progress": 1, "message": "0 of 1 sessions settled"}}},
+    // Act by releasing beta first and observing the settlement progress on its pending wait.
     {"id": "finish-beta", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.beta-gate.response.cwd}}", "command": "finish"}},
     {"id": "beta-progress-settled", "kind": "verify", "handler": "AwaitMCPProgress", "request": {"client": "a", "token": "beta-wait", "message": "1 of 1 sessions settled", "after": "{{steps.beta-progress.response.progress}}"}},
     {"id": "beta-done", "kind": "action", "handler": "FinishMCP", "request": {"client": "a"}},
+    // Assert that the same wait returns beta's answer while alpha stays running.
     {"id": "check-beta-done", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-done.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "beta"}]}}}},
     {"id": "alpha-still-running", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_id": "{{steps.alpha-started.response.structured.session_id}}"}}},
     {"id": "check-alpha-still-running", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-still-running.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "alpha", "status": "running"}]}}}},
+    // Act by releasing alpha and waiting for its answer.
     {"id": "finish-alpha", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.alpha-gate.response.cwd}}", "command": "finish"}},
     {"id": "alpha-done", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 2}}},
+    // Assert that alpha completes with its own answer.
     {"id": "check-alpha-done", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-done.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "The report mentions SQLite, exit status 24 and stderr."}]}}}},
     {"id": "live-events", "kind": "action", "handler": "ReadHistory", "request": {"name": "live", "count": 3}},
+    // Assert that the resumed stream starts at sequence 5, after the header cursor, and delivers two output frames followed by alpha's completed result.
     {"id": "check-live-events", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.live-events.response}}", "mode": "partial", "expected": {"frames": [{"id": "5", "data": {"session_id": "sf-1", "seq": 5, "kind": "output"}}, {"id": "6", "data": {"session_id": "sf-1", "seq": 6, "kind": "output"}}, {"id": "7", "data": {"session_id": "sf-1", "seq": 7, "kind": "turn_finished", "payload": {"outcome": "completed", "response": "The report mentions SQLite, exit status 24 and stderr."}}}]}}},
     {"id": "disconnect-live", "kind": "action", "handler": "DisconnectHistory", "request": {"name": "live"}},
+    // Assert that the two owners share a local session ID but have distinct global session IDs.
     {"id": "owner-local-ids", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT id || ':' || orchestrator_id || ':' || local_session_id FROM sessions ORDER BY id"}},
     {"id": "check-owner-local-ids", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner-local-ids.response}}", "expected": {"values": ["sf-1:orch-1:sf-1", "sf-2:orch-2:sf-1"]}}},
     {"id": "launch-binding", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT handler_id || ':' || installed_version || ':' || json_extract(launch_settings_json, '$.depth') || ':' || backend_session_id FROM sessions ORDER BY id"}},
@@ -84,21 +104,27 @@
     {"id": "observed-alpha-launch", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.alpha-gate.response.cwd}}", "inspect_launch": true}},
     {"id": "alpha-invocation", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.observed-alpha-launch.response.launch}}", "expected": {"mode": "rpc", "session_id": {"$not_empty": true}, "private_session_dir": true, "caller": "worker", "depth": "1"}}},
     {"id": "alpha-native-id", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT backend_session_id FROM sessions WHERE id='sf-1'"}},
+    // Assert that alpha's native invocation uses the stored conversation ID.
     {"id": "check-alpha-native-id", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-native-id.response}}", "expected": {"values": ["{{steps.observed-alpha-launch.response.launch.session_id}}"]}}},
     {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind FROM session_events WHERE session_id='sf-1' ORDER BY seq"}},
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["session_created", "backend_session_bound", "input_sent", "turn_accepted", "output", "output", "turn_finished"]}}},
+    // Act by shutting down after both owners have settled.
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "alpha-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.alpha-gate.response.cwd}}"}},
+    // Assert that shutdown releases both peers after one submission each.
     {"id": "check-alpha-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-process.response}}", "expected": {"gone": true, "submissions": 1}}},
     {"id": "beta-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.beta-gate.response.cwd}}"}},
     {"id": "check-beta-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-process.response}}", "expected": {"gone": true, "submissions": 1}}},
+    // Act by restarting and waiting with alpha's original credential from a fresh connection.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-b", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "b"}},
     {"id": "persisted-alpha", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 2}}},
     {"id": "alpha-after-restart", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.alpha-gate.response.cwd}}"}},
+    // Assert that restart leaves both peers gone without resubmitting work.
     {"id": "check-alpha-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-after-restart.response}}", "expected": {"gone": true, "submissions": 1}}},
     {"id": "beta-after-restart", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.beta-gate.response.cwd}}"}},
     {"id": "check-beta-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-after-restart.response}}", "expected": {"gone": true, "submissions": 1}}}
   ],
+  // Assert that the original alpha answer is still readable.
   "assert": {"code": "OK", "response_from_step": "persisted-alpha", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "The report mentions SQLite, exit status 24 and stderr."}]}}}
 }

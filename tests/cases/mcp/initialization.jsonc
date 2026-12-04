@@ -2,10 +2,13 @@
 {
   "name": "Initialization survives restart",
   "steps": [
+    // Arrange a strict-caller daemon with a persistent state directory and no configured agents.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, strict_callers: true}\ncallers: {default: {}, reviewer: {}}\n"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
+    // Act by listing the tools before initializing an owner.
     {"id": "advertised", "kind": "action", "handler": "ListTools", "request": {"client": "a"}},
+    // Assert that the advertised tool descriptions and argument schemas match the public contract.
     {"id": "check-advertised", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.advertised.response}}", "expected": {
       "init": {"description":"Call once per conversation to delegate coding tasks to subagents. Pass the returned orchestrator_token only to the other tools in this group. Use list_subagents to choose a subagent, start to assign a task, and wait to get its answer.","input_schema":{"type":"object","additionalProperties":false}},
       "list_subagents": {"description":"List the subagents you can start and what each one does.","input_schema":{"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string","description":"Bearer returned by init."}},"required":["orchestrator_token"]}},
@@ -16,7 +19,9 @@
       "wait": {"description":"Wait for results from one or more subagents. When wait returns timed_out: true, subagents are still running: call wait again and do not poll status or other tools.","input_schema":{"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string","description":"Bearer returned by init."},"session_ids":{"type":"array","description":"Session IDs returned by start.","items":{"type":"string"}},"mode":{"type":"string","description":"Return when any or all of the requested subagents finish."},"timeout_seconds":{"type":"number","description":"Wait limit in seconds (default 1800). Omit unless a specific limit is needed. Timing out does not stop work."}},"required":["orchestrator_token","session_ids"]}}
     }}},
     {"id": "connect-b", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "b"}},
+    // Act by initializing two owners on separate connections.
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    // Assert that each call returns a credential and persists a distinct owner without storing the raw token.
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     {"id": "first-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.first.response.structured.orchestrator_token}}"}},
     {"id": "check-first-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-committed.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}},
@@ -25,14 +30,18 @@
     {"id": "second-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}},
     {"id": "check-second-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-committed.response}}", "expected": {"owner": "orch-2", "raw_stored": false}}},
     // Require both credentials to authorize another operation before shutting down.
+    // Act by using each issued credential to list agents before shutdown.
     {"id": "first-usable", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}"}}},
+    // Assert that both credentials authorize discovery of the empty catalog.
     {"id": "check-first-usable", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-usable.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
     {"id": "second-usable", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}"}}},
     {"id": "check-second-usable", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-usable.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
+    // Act by restarting with the same state and reusing both credentials on a fresh connection.
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-c", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "c"}},
     {"id": "first-after-restart", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}"}}},
+    // Assert that both credentials still authorize discovery and resolve to their original owners without raw token storage.
     {"id": "check-first-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-after-restart.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
     {"id": "first-preserved", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.first.response.structured.orchestrator_token}}"}},
     {"id": "check-first-preserved", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-preserved.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}},
@@ -40,9 +49,12 @@
     {"id": "check-second-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-after-restart.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
     {"id": "second-preserved", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}},
     {"id": "check-second-preserved", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-preserved.response}}", "expected": {"owner": "orch-2", "raw_stored": false}}},
+    // Act by initializing another owner after restart.
     {"id": "third", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "init", "arguments": {}}},
     {"id": "third-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.third.response.structured.orchestrator_token}}"}},
+    // Assert that the new owner has the next ID and its raw token is not stored.
     {"id": "check-third-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.third-committed.response}}", "expected": {"owner": "orch-3", "raw_stored": false}}}
   ],
+  // Assert that the third initialization returns a nonempty credential.
   "assert": {"code": "OK", "response_from_step": "third", "response": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}
 }

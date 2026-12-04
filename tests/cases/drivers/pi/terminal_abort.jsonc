@@ -2,6 +2,7 @@
 {
   "name": "Pi terminal abort is not completion",
   "steps": [
+    // Arrange a gated Pi peer that can report an unsolicited terminal abort.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
@@ -10,8 +11,10 @@
     {"id": "abort-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "abort-start", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.abort-gate.response.cwd}}", "description": "abort", "prompt": "fixture prompt"}}},
     {"id": "check-abort-start", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-start.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    // Act by releasing the first turn with an abort but no assistant error.
     {"id": "abort-release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.abort-gate.response.cwd}}", "command": "abort"}},
     {"id": "abort-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    // Assert that wait returns a failed turn, status becomes idle, and the stored result has an abort diagnosis and no answer.
     {"id": "check-abort-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
     {"id": "abort-status", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
     {"id": "check-abort-status", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-status.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "abort", "status": "idle", "outcome": "failed"}]}}}},
@@ -19,11 +22,14 @@
     {"id": "check-abort-commit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-commit.response}}", "expected": {"values": ["failed:<null>"]}}},
     {"id": "abort-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-1'"}},
     {"id": "check-abort-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-diagnostic.response}}", "expected": {"values": ["turn_failed:0:backend Pi reported an aborted turn"]}}},
+    // Arrange a second peer that can report an abort with an assistant error.
     {"id": "abort-error-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "abort-error-start", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.abort-error-gate.response.cwd}}", "description": "abort-error", "prompt": "fixture prompt"}}},
     {"id": "check-abort-error-start", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-error-start.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-2"}}}},
+    // Act by releasing that turn with the original assistant diagnostic.
     {"id": "abort-error-release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.abort-error-gate.response.cwd}}", "command": "abort-error"}},
     {"id": "abort-error-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-2"], "timeout_seconds": 2}}},
+    // Assert that the turn fails without an answer and preserves the assistant diagnostic.
     {"id": "check-abort-error-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-error-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-2", "outcome": "failed"}]}}}},
     {"id": "abort-error-status", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-2"}}},
     {"id": "check-abort-error-status", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-error-status.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-2", "subagent": "worker", "description": "abort-error", "status": "idle", "outcome": "failed"}]}}}},
@@ -31,11 +37,14 @@
     {"id": "check-abort-error-commit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-error-commit.response}}", "expected": {"values": ["failed:<null>"]}}},
     {"id": "abort-error-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-2'"}},
     {"id": "check-abort-error-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-error-diagnostic.response}}", "expected": {"values": ["turn_failed:0:original assistant error!\nsecond line."]}}},
+    // Arrange a third peer for the abort marker variant.
     {"id": "abort-marker-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "abort-marker-start", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.abort-marker-gate.response.cwd}}", "description": "abort-marker", "prompt": "fixture prompt"}}},
     {"id": "check-abort-marker-start", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-marker-start.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-3"}}}},
+    // Act by releasing that turn with the abort marker.
     {"id": "abort-marker-release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.abort-marker-gate.response.cwd}}", "command": "abort-marker"}},
     {"id": "abort-marker-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-3"], "timeout_seconds": 2}}},
+    // Assert that it also settles as failed without returning candidate text.
     {"id": "check-abort-marker-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-marker-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-3", "outcome": "failed"}]}}}},
     {"id": "abort-marker-status", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-3"}}},
     {"id": "check-abort-marker-status", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-marker-status.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-3", "subagent": "worker", "description": "abort-marker", "status": "idle", "outcome": "failed"}]}}}},
@@ -43,22 +52,29 @@
     {"id": "check-abort-marker-commit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-marker-commit.response}}", "expected": {"values": ["failed:<null>"]}}},
     {"id": "abort-marker-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-3'"}},
     {"id": "check-abort-marker-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-marker-diagnostic.response}}", "expected": {"values": ["turn_failed:0:backend Pi reported an aborted turn"]}}},
+    // Arrange an accepted turn held before a genuine empty completion.
     {"id": "empty-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "empty-start", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.empty-gate.response.cwd}}", "description": "empty", "prompt": "fixture prompt"}}},
     {"id": "check-empty-start", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-start.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-4"}}}},
     // One session is settled and the empty-response turn is still held by its fixture gate.
+    // Act by waiting in all and any modes with duplicate IDs and a mixture of settled and held work.
     {"id": "partial-all", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-4", "sf-1"], "mode": "all", "timeout_seconds": 0.1}}},
+    // Assert that all times out with one deduplicated settled result and any returns that result without timing out.
     {"id": "check-partial-all", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.partial-all.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}], "timed_out": true}}}},
     {"id": "partial-any", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-4", "sf-1"], "mode": "any", "timeout_seconds": 2}}},
     {"id": "check-partial-any", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.partial-any.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
+    // Act by releasing the held turn with an empty answer.
     {"id": "empty-release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.empty-gate.response.cwd}}", "command": "empty"}},
     {"id": "empty-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-4"], "timeout_seconds": 2}}},
+    // Assert that empty text is a successful completion and is stored as empty rather than absent.
     {"id": "check-empty-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-4", "outcome": "completed", "response": ""}]}}}},
     {"id": "empty-status", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-4"}}},
     {"id": "check-empty-status", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-status.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-4", "subagent": "worker", "description": "empty", "status": "idle", "outcome": "completed"}]}}}},
     {"id": "empty-commit", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome || ':' || coalesce(response, '<null>') FROM turn_results WHERE session_id='sf-4'"}},
     {"id": "check-empty-commit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-commit.response}}", "expected": {"values": ["completed:"]}}},
+    // Act by shutting down after the four turns settle.
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
+    // Assert that shutdown releases all four peers with one submission each.
     {"id": "abort-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.abort-gate.response.cwd}}"}},
     {"id": "check-abort-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.abort-process.response}}", "expected": {"gone": true, "submissions": 1}}},
     {"id": "abort-error-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.abort-error-gate.response.cwd}}"}},

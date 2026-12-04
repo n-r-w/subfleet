@@ -2,6 +2,7 @@
 {
   "name": "Recovery refuses a mismatched saved handler for a settled tmux pane",
   "steps": [
+    // Arrange a settled live pane with a valid saved conversation and checkpoint.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -15,26 +16,33 @@
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
 
     // Keep the native files, live pane, catalog and saved launch evidence intact across the crash.
+    // Act by killing the daemon after the original result has settled.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"survives","kind":"verify","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false}},
     {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(last_event_seq AS TEXT) FROM sessions"}},
     {"id":"valid-binding","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT handler_id||':'||installed_version||':'||status||':'||(json_extract(runtime_json,'$.pane_identity') IS NOT NULL)||':'||json_extract(runtime_json,'$.input_pending')||':'||(json_extract(observation_json,'$.offset')>0 AND json_extract(observation_json,'$.transcript_identity')<>'') FROM sessions UNION ALL SELECT backend_session_id FROM sessions UNION ALL SELECT json_extract(observation_json,'$.conversation_id') FROM sessions"}},
     {"id":"check-valid-binding","kind":"verify","handler":"Verify","request":{"actual":"{{steps.valid-binding.response}}","expected":{"values":["interactive-transcript-sqlite:1.5.22:idle:1:0:1","{{steps.peer.response.id}}","{{steps.peer.response.id}}"]}}},
     {"id":"saved","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_array(installed_version,driver_launch_json,runtime_json,backend_session_id,observation_json) FROM sessions"}},
+    // Arrange an unsupported saved handler while keeping the rest of the binding unchanged.
     {"id":"change-handler","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE sessions SET handler_id='different-handler' WHERE id='sf-1'"}},
     {"id":"changed","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT handler_id FROM sessions UNION ALL SELECT json_array(installed_version,driver_launch_json,runtime_json,backend_session_id,observation_json) FROM sessions"}},
+    // Assert that only the handler differs from the saved evidence.
     {"id":"check-only-handler","kind":"verify","handler":"Verify","request":{"actual":"{{steps.changed.response}}","expected":{"values":["different-handler","{{steps.saved.response.values.0}}"]}}},
     {"id":"audit","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"audit-work"}},
+    // Act by restarting and requesting Operator history after the last event sequence saved before restart.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
 
     // Observe the diagnosis and verified release at readiness, before any follow-up request.
     {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.cursor.response.values.0}}"],"project":["{{steps.cwd.response.cwd}}"]}}},
+    // Assert that startup records the incompatible handler and releases the owned pane before any follow-up is sent.
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","mode":"partial","expected":{"status":200,"body":[{"kind":"observation_lost","payload":{"detail":{"$matches":"unsupported saved handler \"different-handler\" for CLI version \"1\\.5\\.22\""}}},{"kind":"runtime_released"}]}}},
     {"id":"released","kind":"verify","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true}},
 
     // A verified release is not permission to submit more work.
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    // Act by trying to continue after the verified release.
     {"id":"send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"must not enter"}}},
+    // Assert that continuation is refused without typing or attempting another launch.
     {"id":"check-refused","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send.response}}","expected":{"is_error":true,"structured":{"error":"This session cannot continue."}}}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"inputs","kind":"verify","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1}},
@@ -43,5 +51,6 @@
     {"id":"terminal-audit","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}","audit_commands":true}},
     {"id":"check-terminal-audit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.terminal-audit.response}}","expected":{"attempts":1,"peer_started":true,"commands":[]}}}
   ],
+  // Assert that wait still returns the original completed answer.
   "assert":{"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}
 }

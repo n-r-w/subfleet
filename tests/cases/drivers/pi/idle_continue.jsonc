@@ -2,28 +2,36 @@
 {
   "name": "Pi idle release and cold continuation",
   "steps": [
+    // Arrange a private Pi fork source, custom launch arguments, and a short idle timeout.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 1}\ncallers:\n  default: {allowed_agents: [worker]}\nbackends:\n  fixture: {type: pi, bin: ./pi-fixture, session_dir: native, extra_args: [--offline, --name, --fork, --fork, ./fork-source.jsonl, --, --fork]}\nagents:\n  worker: {backend: fixture, description: Test role, model: fixture-model}\n"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
     {"id": "init-a", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
     {"id": "a", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control-fork"}},
+    // Act by starting the forked turn and allowing the completed session to go idle.
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-first-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
+    // Assert that the session suspends, and the original peer exits without abort after using the original launch settings.
     {"id": "cold", "kind": "await", "handler": "CheckMCP", "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "status", "arguments": {"orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}", "session_id": "sf-1"}, "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}}},
     {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "inspect_launch": true, "inspect_launch_settings": true, "inspect_argv": true, "await_release": true}},
     {"id": "check-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.released.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1, "launch_settings": {"model": "fixture-model", "version_probes": 1, "native_probes": 0}, "argv": ["--session-id", {"$matches": "^[0-9a-f-]{36}$"}, "--mode", "rpc", "--approve", "--session-dir", {"$matches": "/native$"}, "--model", "fixture-model", "--offline", "--name", "--fork", "--fork", "./fork-source.jsonl", "--", "--fork"], "launch": {"mode": "rpc", "session_id": {"$not_empty": true}, "private_session_dir": true, "caller": "worker", "depth": "1"}}}},
     // Change the active catalog without touching the saved conversation or its executable.
+    // Act by shutting down the daemon once the session is cold.
     {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}},
+    // Arrange a replacement catalog with a different model and native directory, keeping the saved conversation.
     {"id": "changed-config", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 60}\ncallers:\n  default: {allowed_agents: [worker]}\nbackends:\n  replacement: {type: pi, bin: ./pi-fixture, session_dir: replacement-native}\nagents:\n  worker: {backend: replacement, description: Test role, model: replacement-model}\n"}},
+    // Act by restarting against the changed catalog.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
+    // Act by explicitly sending a cold follow-up on the original session.
     {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "continued", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": false, "structured": {}}}},
     {"id": "continued", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "relaunched", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "inspect_launch": true, "inspect_launch_settings": true, "inspect_argv": true}},
+    // Assert that the peer reopens the original identity with saved settings, removes the fork-source option from the resume invocation, and persists both answers.
     {"id": "check-relaunched", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.relaunched.response}}", "expected": {"gone": false, "submissions": 2, "aborts": 0, "launches": 2, "launch_settings": {"model": "fixture-model", "version_probes": 2, "native_probes": 1}, "argv": ["--mode", "rpc", "--approve", "--session-dir", {"$matches": "/native$"}, "--model", "fixture-model", "--offline", "--name", "--fork", "--session-id", "{{steps.released.response.launch.session_id}}", "--", "--fork"], "launch": "{{steps.released.response.launch}}"}}},
     {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||response FROM turn_results ORDER BY prompt_number"}},
     {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:first", "2:continued"]}}},
@@ -31,10 +39,13 @@
     {"id": "check-saved", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.saved.response}}", "expected": {"values": [{"$matches": "^[0-9a-f-]{36}:fixture-model$"}]}}},
     {"id": "saved-fork", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(driver_launch_json, '$.args[10]') || ':' || json_extract(driver_launch_json, '$.args[11]') FROM sessions"}},
     {"id": "check-saved-fork", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.saved-fork.response}}", "expected": {"values": ["--fork:./fork-source.jsonl"]}}},
+    // Act by stopping the completed continuation.
     {"id": "stop-resumed", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
+    // Assert that stop preserves completion and releases the peer without abort or another launch.
     {"id": "check-stop-resumed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop-resumed.response}}", "expected": {"is_error": false, "structured": {"outcome": "completed"}}}},
     {"id": "final-peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "await_release": true}},
     {"id": "check-final-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.final-peer.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 2}}}
   ],
+  // Assert that the wait on the cold continuation returned the follow-up answer before stop.
   "assert": {"code": "OK", "response_from_step": "continued", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "continued"}]}}}
 }

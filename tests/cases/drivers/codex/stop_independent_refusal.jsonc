@@ -2,6 +2,7 @@
 {
   "name": "Codex keeps a distinct stop outcome for independent refusal",
   "steps": [
+    // Arrange an active peer that completes naturally but returns an independent interrupt error.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -10,15 +11,19 @@
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"independent-refusal"}}},
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    // Act by stopping the active turn and reading the result separately.
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop fails even though the peer is released and the turn completes.
     {"id":"check-release","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release.response}}","expected":{"is_error":true,"structured":{"error":"Could not stop the session."}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/interrupt"]}}},
     {"id":"diagnosis","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.detail') FROM session_events WHERE kind='session_suspended'"}},
+    // Assert that suspension preserves the independent interrupt error and the saved result preserves the natural answer.
     {"id":"check-diagnosis","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnosis.response}}","expected":{"values":[{"$matches":"independent interrupt fault!\\nsecond line\\."}]}}},
     {"id":"durable","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT outcome||':'||COALESCE(response,'') FROM turn_results"}},
     {"id":"check-durable","kind":"verify","handler":"Verify","request":{"actual":"{{steps.durable.response}}","expected":{"values":["completed:natural answer"]}}}
   ],
+  // Assert that wait reports the natural completion.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"natural answer"}]}}}
 }

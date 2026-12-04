@@ -2,6 +2,7 @@
 {
   "name": "Recovery leaves a replacement pane untouched",
   "steps": [
+    // Arrange an accepted turn and record the original peer's input.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -11,11 +12,15 @@
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"hold","description":"fixture"}}},
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Act by killing the daemon while the turn is still active.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
+    // Arrange a different process at the saved pane ID while the daemon is down.
     {"id":"replace","kind":"prepare","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"replace"}},
+    // Act by restarting and waiting on the original turn.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the replacement survives, the original input is not replayed, and the runtime is cleared with an ownership diagnostic.
     {"id":"decoy","kind":"await","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"verify-replacement"},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["hold"],"id":"{{steps.peer.response.id}}"}}},
@@ -26,5 +31,6 @@
     {"id":"runtime","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(runtime_json IS NULL AS TEXT) FROM sessions"}},
     {"id":"check-runtime","kind":"verify","handler":"Verify","request":{"actual":"{{steps.runtime.response}}","expected":{"values":["1"]}}}
   ],
+  // Assert that the original turn reports failure.
   "assert": {"code":"OK","response_from_step":"failed","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
 }

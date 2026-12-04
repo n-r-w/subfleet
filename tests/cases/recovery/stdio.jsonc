@@ -2,6 +2,7 @@
 {
   "name": "Recovery settles unrecoverable stdio and preserves two other owners",
   "steps": [
+    // Arrange active, idle, and already suspended Pi sessions under separate owners, plus an unowned process.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
     {"id":"fixture","kind":"prepare","handler":"PreparePi","request":{}},
@@ -27,21 +28,25 @@
     {"id":"cold-release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.cold-owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     {"id":"check-cold-release","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold-release.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"cold-history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(last_event_seq AS TEXT) FROM sessions WHERE id='sf-3'"}},
+    // Act by killing the daemon and restarting on the same state directory.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"active-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"status","arguments":{"orchestrator_token":"{{steps.active-owner.response.structured.orchestrator_token}}"}}},
+    // Assert that the active session becomes suspended with a failed turn, and its peer is gone without abort or relaunch.
     {"id":"check-active-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-status.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"active","status":"suspended","outcome":"failed"}]}}}},
     {"id":"active-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.active-owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"active-process","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.active-peer.response.cwd}}","await_release":true,"inspect_commands":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-active-process","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-process.response}}","expected":{"gone":true,"aborts":0,"submissions":1,"launches":1}}},
     {"id":"idle-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"status","arguments":{"orchestrator_token":"{{steps.idle-owner.response.structured.orchestrator_token}}"}}},
+    // Assert that the idle session becomes suspended but keeps its completed answer, with no peer relaunch.
     {"id":"check-idle-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.idle-status.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"idle","status":"suspended","outcome":"completed"}]}}}},
     {"id":"idle-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.idle-owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-idle-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.idle-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"retained answer"}]}}}},
     {"id":"idle-process","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.idle-peer.response.cwd}}","await_release":true,"inspect_commands":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-idle-process","kind":"verify","handler":"Verify","request":{"actual":"{{steps.idle-process.response}}","expected":{"gone":true,"aborts":0,"submissions":1,"launches":1}}},
     {"id":"cold-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"status","arguments":{"orchestrator_token":"{{steps.cold-owner.response.structured.orchestrator_token}}"}}},
+    // Assert that the already suspended session keeps its answer and event cursor, with no peer relaunch.
     {"id":"check-cold-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold-status.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"cold","status":"suspended","outcome":"completed"}]}}}},
     {"id":"cold-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.cold-owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-cold-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"cold answer"}]}}}},
@@ -50,9 +55,11 @@
     {"id":"cold-after","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(last_event_seq AS TEXT) FROM sessions WHERE id='sf-3'"}},
     {"id":"check-cold-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold-after.response}}","expected":"{{steps.cold-history.response}}"}},
     {"id":"unowned","kind":"verify","handler":"CheckUnowned","request":{}},
+    // Assert that the unrelated process survives and the three persisted results retain their owner-specific outcomes.
     {"id":"check-unowned","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unowned.response}}","expected":{"alive":true}}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT session_id||':'||prompt_number||':'||outcome||':'||coalesce(response,json_extract(failure_json,'$.message')) FROM turn_results ORDER BY session_id,prompt_number"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":[{"$matches":"^sf-1:1:failed:.*daemon exited[\\s\\S]*no recoverable observation stream"},"sf-2:1:completed:retained answer","sf-3:1:completed:cold answer"]}}}
   ],
+  // Assert that wait for the previously active owner reports failure.
   "assert": {"code":"OK","response_from_step":"active-result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
 }

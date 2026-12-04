@@ -2,14 +2,21 @@
 {
   "name": "Operator snapshots use global identity and caller visibility",
   "steps": [
+    // Arrange two owners whose sessions share a local ID but have distinct global IDs and histories.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "catalog"}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "seed", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,last_local_seq) VALUES ('orch-1','not-for-operator-one',0,1),('orch-2','not-for-operator-two',0,1); INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,caller_id,cwd,physical_cwd,description,status,outcome,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,launch_settings_json,driver_launch_json) VALUES ('sf-1','orch-1','sf-1','private','good','pi_rpc','default','/example','/example','other owner','suspended','completed',1,1,'known','1.7.0',1,1,1,'{}','{}'),('sf-2','orch-2','sf-1','reviewer','other','pi_rpc','limited','/example','/example','selected owner','suspended','failed',1,2,'known','1.8.0',2,2,2,'{}','{}'); INSERT INTO turn_results(session_id,prompt_number,outcome,response,failure_json,completed_at_ms,duration_ms) VALUES ('sf-2',1,'failed','first line' || char(10) || 'second line','{\"code\":\"turn_failed\",\"message\":\"original: detail!\",\"uncertain\":false}',2,1); INSERT INTO session_events VALUES ('sf-1',1,1,'session_created','{}',1),('sf-2',1,1,'session_created','{}',1),('sf-2',2,1,'turn_finished','{\"detail\":\"original: detail!\\nsecond line\",\"outcome\":\"failed\"}',2); COMMIT;"}},
+    // Act by listing sessions as the limited caller.
     {"id": "list", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions", "raw_query": "caller=limited"}},
+    // Assert that only the visible global session appears, with its saved failure but no token hash.
     {"id": "check-list", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.list.response}}", "mode": "partial", "expected": {"status": 200, "body": {"caller": "limited", "sessions": [{"id": "sf-2", "local_session_id": "sf-1", "orchestrator_id": "orch-2", "outcome": "failed", "response": "first line\nsecond line", "failure": {"code": "turn_failed", "message": "original: detail!", "uncertain": false}, "token_hash": {"$absent": true}}]}}}},
+    // Act by opening the hidden session's history by its global ID.
     {"id": "denied", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions/sf-1/events", "raw_query": "caller=limited", "headers": {"Accept": "text/event-stream"}}},
+    // Assert that the caller receives a JSON not-found response.
     {"id": "check-denied", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied.response}}", "mode": "partial", "expected": {"status": 404, "media_type": "application/json"}}},
+    // Act by requesting history with an unsupported media type, invalid cursors, and a foreign origin.
     {"id": "unacceptable", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions/sf-2/events", "headers": {"Accept": "application/json"}}},
+    // Assert that the media type, cursors, and origin each receive the appropriate rejection.
     {"id": "check-unacceptable", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.unacceptable.response}}", "mode": "partial", "expected": {"status": 406, "media_type": "application/json"}}},
     // Malformed cursors and foreign authorities are rejected before streaming.
     {"id": "bad-sequence", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions/sf-2/events", "raw_query": "after_seq=-1"}},
@@ -18,9 +25,13 @@
     {"id": "check-overflow-sequence", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.overflow-sequence.response}}", "expected": {"status": 400, "media_type": "application/json", "session_id": "", "body": {"error": {"$matches": "Last-Event-ID.*9223372036854775808.*value out of range"}}}}},
     {"id": "foreign-origin", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions/sf-2/events", "headers": {"Origin": "http://other.example"}}},
     {"id": "check-foreign-origin", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.foreign-origin.response}}", "mode": "partial", "expected": {"status": 403, "media_type": "text/plain"}}},
+    // Act by requesting SSE headers without a body.
     {"id": "head", "kind": "action", "handler": "HTTP", "request": {"method": "HEAD", "path": "/api/v1/sessions/sf-2/events", "headers": {"Accept": "text/event-stream"}}},
+    // Assert that HEAD returns the SSE media type and an empty body.
     {"id": "check-head", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.head.response}}", "expected": {"status": 200, "media_type": "text/event-stream", "session_id": "", "body": ""}}},
+    // Act by reading the visible session after its first event with a wildcard Accept header.
     {"id": "resume", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions/sf-2/events", "raw_query": "caller=limited&after_seq=1", "headers": {"Accept": "*/*"}}}
   ],
+  // Assert that the NDJSON response contains only the second event with its original failure detail.
   "assert": {"code": "OK", "response_from_step": "resume", "response": {"status": 200, "media_type": "application/x-ndjson", "transfer_encoding": ["chunked"], "session_id": "", "body": [{"session_id": "sf-2", "seq": 2, "prompt_number": 1, "kind": "turn_finished", "created_at": {"$same_instant": "1970-01-01T00:00:00.002Z"}, "payload": {"outcome": "failed", "detail": "original: detail!\nsecond line"}}]}}
 }

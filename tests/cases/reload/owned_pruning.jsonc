@@ -2,17 +2,23 @@
 {
   "name": "Reload prunes only unchanged files it installed",
   "steps": [
+    // Arrange generated definitions, then edit one in place, replace another, and add a user file with a generated-looking name.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"seed","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents:\n","to":"agents:\n  edited: {backend: fixture, description: Edit in place, instructions: fixture}\n  replaced: {backend: fixture, description: Replace file, instructions: fixture}\n"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"modify","kind":"prepare","handler":"MutateReloadDefinitions","request":{}},
+    // Assert that before reload exactly one additional filename remains after excluding the edited, replaced, and user filenames.
     {"id":"materialized","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions","exclude":"{{steps.modify.response.files}}"}},
     {"id":"check-orphan-present","kind":"verify","handler":"Verify","request":{"actual":"{{steps.materialized.response}}","expected":{"files":[{"$not_empty":true}]}}},
+    // Arrange a candidate that no longer generates any of those definitions.
     {"id":"orphan","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  edited: {backend: fixture, description: Edit in place, instructions: fixture}\n  replaced: {backend: fixture, description: Replace file, instructions: fixture}\n","to":""}},
     {"id":"no-generation","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    instructions_file: role.md\n    tools: [read_file, write_file]\n    exclude_tools: [write_file]","to":"    use_agent: ordinary"}},
+    // Act by reloading so the previously generated files become pruning candidates.
     {"id":"apply","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that after reload the listing exactly matches the captured edited, replaced, and user filenames. The additional name is gone.
     {"id":"remaining","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
     {"id":"check-remaining","kind":"verify","handler":"Verify","request":{"actual":"{{steps.remaining.response}}","expected":"{{steps.modify.response}}"}}
   ],
+  // Assert that the reload request succeeded without a warning.
   "assert": {"code":"OK","response_from_step":"apply","response":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}
 }

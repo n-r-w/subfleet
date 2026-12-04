@@ -2,6 +2,7 @@
 {
   "name": "Pi explicit stop releases a peer with unacknowledged send",
   "steps": [
+    // Arrange a completed Pi turn and a peer that receives the next prompt without acknowledging it.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
@@ -12,10 +13,13 @@
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "check-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
+    // Act by starting a follow-up and waiting until the peer records receipt.
     {"id": "pending", "kind": "action", "handler": "BeginMCP", "request": {"client": "conn", "tool": "send", "arguments": {"session_id": "sf-1", "message": "no-ack", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "written", "kind": "await", "handler": "ObservePi", "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}, "request": {"cwd": "{{steps.peer.response.cwd}}", "expect_submissions": 2}},
     {"id": "connect-stopper", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "stopper"}},
+    // Act by stopping from a separate connection before acknowledgment.
     {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "stopper", "tool": "stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
+    // Assert that stop preserves completion, the pending send reports uncertainty, and the peer is released without abort or a second saved result.
     {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": false, "structured": {"outcome": "completed"}}}},
     {"id": "canceled", "kind": "action", "handler": "FinishMCP", "request": {"client": "conn"}},
     {"id": "check-canceled", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.canceled.response}}", "expected": {"is_error": true, "structured": {"error": "Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}}}},
@@ -27,12 +31,15 @@
     {"id": "check-previous", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.previous.response}}", "expected": {"values": ["1:completed:first"]}}},
     {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
     {"id": "check-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.released.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}},
+    // Act by restarting the daemon and using the original credential on a new connection.
     {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "new"}},
     {"id": "reopened", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "no-replay", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
+    // Assert that neither original input nor the canceled candidate is replayed.
     {"id": "check-no-replay", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.no-replay.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}}
   ],
+  // Assert that the original answer is still readable after restart.
   "assert": {"code": "OK", "response_from_step": "reopened", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}
 }

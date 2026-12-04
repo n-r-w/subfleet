@@ -2,16 +2,22 @@
 {
   "name": "Reload does not claim matching files left by a previous daemon",
   "steps": [
+    // Arrange a generated worker definition by starting the first daemon.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    // Assert that the first daemon leaves exactly one filename to compare after reload.
     {"id":"installed","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
     {"id":"check-installed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.installed.response}}","expected":{"files":[{"$not_empty":true}]}}},
     {"id":"stop","kind":"action","handler":"Stop","request":{}},
+    // Arrange a new daemon on the same definitions directory, then switch the candidate to an ordinary native selection.
     {"id":"next","kind":"prepare","handler":"Start","request":{}},
     {"id":"candidate","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    instructions_file: role.md\n    tools: [read_file, write_file]\n    exclude_tools: [write_file]","to":"    use_agent: ordinary"}},
+    // Act by reloading so the previously generated definition is no longer selected.
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that after the second daemon reloads, the filename listing exactly matches the one captured under the first daemon.
     {"id":"remaining","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
     {"id":"check-same-target","kind":"verify","handler":"Verify","request":{"actual":"{{steps.remaining.response}}","expected":"{{steps.installed.response}}"}}
   ],
+  // Assert that the second daemon's reload request succeeded without a warning.
   "assert": {"code":"OK","response_from_step":"reload","response":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}
 }

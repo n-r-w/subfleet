@@ -2,6 +2,7 @@
 {
   "name": "Pi exit during stop preserves facts for both prompts",
   "steps": [
+    // Arrange a held Pi turn whose peer will exit independently during abort.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
@@ -10,14 +11,18 @@
     {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    // Act by sending a follow-up and waiting for the peer to receive it without acknowledgment.
     {"id": "pending", "kind": "action", "handler": "BeginMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "no-ack-exit"}}},
     {"id": "received", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "expect_submissions": 2}, "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}},
     {"id": "connect-stopper", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "stopper"}},
+    // Act by stopping from a second connection while the send is pending.
     {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "stopper", "tool": "stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
+    // Assert that stop fails and the pending send reports uncertain delivery.
     {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": true, "structured": {"error": "Could not stop the session."}}}},
     {"id": "pending-result", "kind": "action", "handler": "FinishMCP", "request": {"client": "conn"}},
     {"id": "check-pending-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.pending-result.response}}", "expected": {"is_error": true, "structured": {"error": "Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}}}},
     {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain') FROM turn_results ORDER BY prompt_number"}},
+    // Assert that the certain exit and its stderr belong only to the active turn, while the canceled candidate retains a separate uncertain submission failure.
     {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:failed:backend_exited:0"]}}},
     {"id": "exit-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE prompt_number=1"}},
     {"id": "check-exit-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.exit-diagnostic.response}}", "expected": {"values": ["backend_exited:0:backend Pi RPC process exited: exit status 24\nindependent exit!\nsecond line.\n"]}}},
@@ -29,5 +34,6 @@
     {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 1, "launches": 1}}},
     {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "stopper", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}}
   ],
+  // Assert that wait reports failure for the active turn.
   "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}
 }

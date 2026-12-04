@@ -2,6 +2,7 @@
 {
   "name": "Antigravity stop drains an interruption already sent by a canceled follow-up",
   "steps": [
+    // Arrange a held terminal turn and a second connection that can stop it.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
@@ -10,20 +11,26 @@
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","description":"fixture","prompt":"hold interrupt"}}},
     {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    // Act by starting a follow-up that interrupts the held turn.
     {"id":"send","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"never delivered"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    // Act by requesting stop on the other connection after the peer records the interrupting Escape.
     {"id":"stop","kind":"action","handler":"BeginMCP","request":{"client":"controller","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     {"id":"delivery","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    // Assert that the follow-up fails and wait remains unsettled until native idle arrives.
     {"id":"check-delivery","kind":"verify","handler":"Verify","request":{"actual":"{{steps.delivery.response}}","expected":{"is_error":true,"structured":{"error":"Could not send the message."}}}},
     {"id":"busy","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.3}}},
     {"id":"check-busy","kind":"verify","handler":"Verify","request":{"actual":"{{steps.busy.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
+    // Act by reporting native idle for the outstanding interruption.
     {"id":"idle","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},
     {"id":"stopped","kind":"action","handler":"FinishMCP","request":{"client":"controller"}},
+    // Assert that stop completes and releases the pane, and that the peer saw only the initial prompt and one Escape.
     {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["hold interrupt","<Escape>"],"id":"{{steps.peer.response.id}}"}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
+  // Assert that wait returns the stopped outcome.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}
 }

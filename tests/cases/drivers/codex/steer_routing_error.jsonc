@@ -2,6 +2,7 @@
 {
   "name": "Codex fails closed on a steer routing error",
   "steps": [
+    // Arrange an active turn whose peer emits progress and returns an internal routing error on steer.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
@@ -10,10 +11,13 @@
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"internal-steer-error"}}},
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    // Act by submitting a steer that receives the internal error.
     {"id":"wrong","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"do not replay"}}},
+    // Assert that the client is told delivery could not be confirmed.
     {"id":"check-wrong","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+    // Assert that prior progress and the original routing error are retained, the steer is not retried, and only the active turn has a failed result.
     {"id":"prior-output","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||json_extract(payload_json,'$.text') FROM session_events WHERE kind='output' ORDER BY seq"}},
     {"id":"check-prior-output","kind":"verify","handler":"Verify","request":{"actual":"{{steps.prior-output.response}}","expected":{"values":["1:prior progress before internal error"]}}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
@@ -23,5 +27,6 @@
     {"id":"results","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||outcome FROM turn_results ORDER BY prompt_number"}},
     {"id":"check-results","kind":"verify","handler":"Verify","request":{"actual":"{{steps.results.response}}","expected":{"values":["1:failed"]}}}
   ],
+  // Assert that wait reports failure.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
 }

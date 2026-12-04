@@ -2,6 +2,7 @@
 {
   "name": "Reload retains explicit native selections through an alias and cold continuation",
   "steps": [
+    // Arrange a generated worker definition and an alternate directory path to that same file.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner"}},
@@ -9,30 +10,44 @@
     {"id":"definition","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
     {"id":"alias","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"definitions","alias":"mirror"}},
     {"id":"alias-config","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: definitions","to":"agents_dir: mirror"}},
+    // Act by reloading with the alias as the definitions directory.
     {"id":"generated-alias","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that reload succeeds and the original generated file remains the only definition.
     {"id":"check-generated-alias","kind":"verify","handler":"Verify","request":{"actual":"{{steps.generated-alias.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"active-generated","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
     {"id":"check-generated","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-generated.response}}","expected":{"files":["{{steps.definition.response.files.0}}"]}}},
+    // Arrange an explicit native selection that names the previously generated definition.
     {"id":"native-config","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    instructions_file: role.md\n    tools: [read_file, write_file]\n    exclude_tools: [write_file]","to":"    use_agent: ${definition}","definition_file":"{{steps.definition.response.files.0}}"}},
+    // Act by reloading with the explicit selection.
     {"id":"active-native","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that reload succeeds and retains the previously generated file.
     {"id":"check-active-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-native.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"native-file","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
     {"id":"check-native-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.native-file.response}}","expected":{"files":["{{steps.definition.response.files.0}}"]}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    // Act by launching the selected worker and waiting for its first answer.
     {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"native reference","description":"reload fixture"}}},
     {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the initial turn completes with the requested answer.
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"native reference"}]}}}},
+    // Act by stopping the session after the first turn completes.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that stop reports the completed outcome before the selection is changed again.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
+    // Arrange a different active selection so that only the stopped session still refers to the old definition.
     {"id":"remove-native","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    use_agent: ${definition}","to":"    use_agent: ordinary","definition_file":"{{steps.definition.response.files.0}}"}},
+    // Act by reloading with the new selection.
     {"id":"saved-native","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that reload succeeds and does not prune the definition referenced by the stopped session.
     {"id":"check-saved-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.saved-native.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"cold-file","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
     {"id":"check-cold-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold-file.response}}","expected":{"files":["{{steps.definition.response.files.0}}"]}}},
+    // Act by sending a cold follow-up to the stopped session.
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cold native reference"}}},
     {"id":"check-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
+  // Assert that the cold continuation returns the new answer.
   "assert": {"code":"OK","response_from_step":"cold","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"cold native reference"}]}}}
 }

@@ -2,6 +2,7 @@
 {
   "name": "Antigravity rolls back acknowledgment and leaves the previous checkpoint and result",
   "steps": [
+    // Arrange a settled terminal turn and reject the second acceptance event in SQLite.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
@@ -12,10 +13,13 @@
     {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
     {"id":"reject","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_second_ack BEFORE INSERT ON session_events WHEN NEW.kind='turn_accepted' AND NEW.prompt_number=2 BEGIN SELECT RAISE(ABORT,'fixture atomic acceptance rollback'); END"}},
+    // Act by sending a follow-up that the peer can receive but the daemon cannot commit as accepted.
     {"id":"send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"candidate"}}},
+    // Assert that send reports uncertain delivery and wait still returns the previous answer.
     {"id":"check-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}}}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+    // Assert that the pane is released, the previous checkpoint and pending marker survive, and the peer saw the candidate without a committed acceptance.
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"row","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||json_extract(runtime_json,'$.input_pending')||':'||json_extract(observation_json,'$.answer') FROM sessions"}},
     {"id":"check-row","kind":"verify","handler":"Verify","request":{"actual":"{{steps.row.response}}","expected":{"values":["1:1:original"]}}},

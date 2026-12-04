@@ -2,9 +2,12 @@
 {
   "name": "Invalid admission issues no MCP session",
   "steps": [
+    // Arrange a local MCP listener that rejects unknown callers.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, strict_callers: true}\ncallers: {default: {}, reviewer: {}}\n"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    // Act by negotiating MCP with foreign or mismatched local Host and Origin values.
     {"id": "nonlocal-host", "kind": "action", "handler": "HTTP", "request": {"method": "POST", "path": "/mcp", "body": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "runtime-tests", "version": "1"}}}, "host": "other.example", "headers": {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}}},
+    // Assert that each bad authority or origin returns a specific forbidden response with no MCP session ID.
     {"id": "check-nonlocal-host", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.nonlocal-host.response}}", "expected": {"status": 403, "body": "request Host does not address the local listener\n", "media_type": "text/plain", "session_id": ""}}},
     {"id": "nonlocal-origin", "kind": "action", "handler": "HTTP", "request": {"method": "POST", "path": "/mcp", "body": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "runtime-tests", "version": "1"}}}, "headers": {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Origin": "http://other.example"}}},
     {"id": "check-nonlocal-origin", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.nonlocal-origin.response}}", "expected": {"status": 403, "body": "request Origin does not match the local listener\n", "media_type": "text/plain", "session_id": ""}}},
@@ -12,13 +15,18 @@
     {"id": "check-wrong-local-authority", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wrong-local-authority.response}}", "expected": {"status": 403, "body": "request Host does not address the local listener\n", "media_type": "text/plain", "session_id": ""}}},
     {"id": "wrong-local-origin", "kind": "action", "handler": "HTTP", "request": {"method": "POST", "path": "/mcp", "body": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "runtime-tests", "version": "1"}}}, "headers": {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Origin": "http://127.0.0.1:0"}}},
     {"id": "check-wrong-local-origin", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wrong-local-origin.response}}", "expected": {"status": 403, "body": "request Origin does not match the local listener\n", "media_type": "text/plain", "session_id": ""}}},
+    // Act by attempting negotiation with a negative depth and then an overflowing depth.
     {"id": "negative-depth", "kind": "action", "handler": "HTTP", "request": {"method": "POST", "path": "/mcp", "body": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "runtime-tests", "version": "1"}}}, "headers": {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "X-Subfleet-Depth": "-1"}}},
+    // Assert that each depth is rejected as a bad request with no MCP session ID.
     {"id": "check-negative-depth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.negative-depth.response}}", "expected": {"status": 400, "body": "X-Subfleet-Depth must be a nonnegative integer\n", "media_type": "text/plain", "session_id": ""}}},
     {"id": "overflow-depth", "kind": "action", "handler": "HTTP", "request": {"method": "POST", "path": "/mcp", "body": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "runtime-tests", "version": "1"}}}, "headers": {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "X-Subfleet-Depth": "999999999999999999999999"}}},
     {"id": "check-overflow-depth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.overflow-depth.response}}", "expected": {"status": 400, "body": "strconv.Atoi: parsing \"999999999999999999999999\": value out of range\n", "media_type": "text/plain", "session_id": ""}}},
+    // Act by negotiating with an unknown caller and a valid depth.
     {"id": "unknown-caller", "kind": "action", "handler": "HTTP", "request": {"method": "POST", "path": "/mcp", "body": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "runtime-tests", "version": "1"}}}, "headers": {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "X-Subfleet-Caller": "unknown", "X-Subfleet-Depth": "0"}}},
     {"id": "no-owners", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT count(*) FROM orchestrators"}},
+    // Assert that no orchestrator owner was created during the rejected negotiations.
     {"id": "check-no-owners", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.no-owners.response}}", "expected": {"values": ["0"]}}}
   ],
+  // Assert that the unknown caller is forbidden and receives no MCP session ID.
   "assert": {"code": "OK", "response_from_step": "unknown-caller", "response": {"status": 403, "body": "unknown caller \"unknown\"\n", "media_type": "text/plain", "session_id": ""}}
 }

@@ -104,7 +104,7 @@ Prefer the Go standard library, existing project dependencies, or an established
 1. Use `t.Context()` instead of `context.Background()`
 2. Use `github.com/stretchr/testify` and `testify/suite`
 3. Use `t.Parallel()` if possible
-4. Each test must have a function comment describing scenario and descriptive `Arrange`, `Act`, and `Assert` comments, e.g.: `// Arrange test dependencies`.
+4. Describe each Go test scenario in a function comment. In Go tests and public JSONC cases, use descriptive `// Arrange ...`, `// Act ...`, and `// Assert ...` comments next to the setup, interaction, and checks they explain. In cases with successive interactions, repeat the relevant phases and keep each check with the interaction it verifies. These phases describe the scenario; they do not have to match JSONC runner step kinds.
 5. Any test that combines production components or exercises a production adapter against a real filesystem, network, process, or terminal must use `//go:build integration` and run through `task check`.
 6. All non integration tests must use `//go:build !integration` and run through `task test`.
 7. Never test mutable content (like prompts), only logic.

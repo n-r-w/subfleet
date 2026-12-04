@@ -2,20 +2,30 @@
 {
   "name": "Reload rejects invalid candidates and retains bound policy",
   "steps": [
+    // Arrange an active terminal worker and a candidate that refers to an unknown backend.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner","headers":{"X-Subfleet-Caller":"default"}}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
     {"id":"invalid","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: unresolved"}},
+    // Act by submitting the unresolved backend to reload.
     {"id":"reject","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that the error identifies the worker and unresolved backend.
     {"id":"check-reject","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject.response}}","expected":{"status":400,"body":{"error":{"$matches":"agents\\.worker\\.backend refers to unknown backend \"unresolved\""}},"media_type":"application/json","session_id":""}}},
+    // Act by listing agents from the already-bound connection after the rejection.
     {"id":"still-active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    // Assert that the original worker is still published.
     {"id":"check-active","kind":"verify","handler":"Verify","request":{"actual":"{{steps.still-active.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
+    // Arrange a second candidate with a valid backend reference but an invalid log level.
     {"id":"fix","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: unresolved","to":"backend: fixture"}},
     {"id":"bad-level","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"port: 0","to":"port: 0, log_level: invalid-reload-level"}},
+    // Act by reloading the second candidate.
     {"id":"reject-log","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that the log level is rejected with a field-specific decoding error.
     {"id":"check-level","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject-log.response}}","expected":{"status":400,"body":{"error":{"$matches":"decode server\\.log_level.*invalid-reload-level"}},"media_type":"application/json","session_id":""}}},
+    // Act by listing agents again on the same connection.
     {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}}
   ],
+  // Assert that the original worker is still visible after both failures.
   "assert": {"code":"OK","response_from_step":"active","response":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}
 }

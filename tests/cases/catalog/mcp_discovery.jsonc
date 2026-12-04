@@ -2,27 +2,36 @@
 {
   "name": "MCP discovery uses the bound caller and durable credential",
   "steps": [
+    // Arrange a mixed-version catalog and a limited connection whose later headers claim a different caller.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "catalog"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a", "headers": {"X-Subfleet-Caller": "limited", "X-Subfleet-Depth": "30"}, "session_headers": {"X-Subfleet-Caller": "default", "X-Subfleet-Depth": "invalid"}}},
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    // Act by attempting discovery with an omitted, empty, and unissued credential.
     {"id": "omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {}}},
+    // Assert that missing arguments and invalid credentials receive distinct guidance.
     {"id": "check-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.omitted.response}}", "expected": {"is_error": true, "structured": {"error": "For list_subagents, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
     {"id": "empty", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {"orchestrator_token": ""}}},
     {"id": "check-empty", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by init."}}}},
     {"id": "unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {"orchestrator_token": "unissued-token"}}},
     {"id": "check-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.unissued.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by init."}}}},
+    // Assert that none of the rejected requests started a version probe.
     {"id": "before-auth", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started", "1.7.0", "1.8.0"]}},
     {"id": "check-before-auth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.before-auth.response}}", "expected": {"probe-started": false, "1.7.0": false, "1.8.0": false}}},
+    // Act by discovering roles with the issued credential.
     {"id": "authorized", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}},
+    // Assert that only the three available roles for the bound caller are returned.
     {"id": "check-authorized", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.authorized.response}}", "expected": {"is_error": false, "structured": {"subagents": [{"name": "reviewer", "description": "Review"}, {"name": "term", "description": "Terminal"}, {"name": "term-colon", "description": "Terminal with colon"}]}}}},
+    // Assert that the allowed Pi version was probed but the private one was not.
     {"id": "after-auth", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started", "1.7.0", "1.8.0"]}},
     {"id": "check-after-auth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.after-auth.response}}", "expected": {"probe-started": true, "1.7.0": false, "1.8.0": true}}},
+    // Act by restarting the daemon and using the original credential on a new limited connection.
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-b", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "b", "headers": {"X-Subfleet-Caller": "limited", "X-Subfleet-Depth": "30"}, "session_headers": {"X-Subfleet-Caller": "default", "X-Subfleet-Depth": "invalid"}}},
     {"id": "after-restart", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "list_subagents", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}}
   ],
+  // Assert that the original credential still returns the same caller-filtered catalog.
   "assert": {"code": "OK", "response_from_step": "after-restart", "response": {"is_error": false, "structured": {"subagents": [{"name": "reviewer", "description": "Review"}, {"name": "term", "description": "Terminal"}, {"name": "term-colon", "description": "Terminal with colon"}]}}}
 }

@@ -2,6 +2,7 @@
 {
   "name": "Pi backend exit preserves the cause",
   "steps": [
+    // Arrange a Pi peer that can be held after acknowledging its first input.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
@@ -11,8 +12,10 @@
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "failure", "prompt": "failure"}}},
     {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    // Act by releasing the accepted turn with a process exit.
     {"id": "release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "command": "exit"}},
     {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["{{steps.submit.response.structured.session_id}}"], "timeout_seconds": 2}}},
+    // Assert that the turn and session report failure, the peer is gone after one submission, and the original exit status and stderr are saved.
     {"id": "check-failed-turn", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-turn.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
     {"id": "failed-session", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "{{steps.submit.response.structured.session_id}}"}}},
     {"id": "check-failed-session", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed-session.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "failure", "status": "error", "outcome": "failed"}]}}}},
@@ -23,8 +26,11 @@
     {"id": "process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}"}},
     {"id": "check-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.process.response}}", "expected": {"gone": true, "submissions": 1}}},
     // An unrelated successful reply must not convert a pre-acknowledgment exit into acceptance.
+    // Arrange a second peer that exits before acknowledging its input.
     {"id": "early-gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "exit"}},
+    // Act by starting the pre-acknowledgment exit case.
     {"id": "early-submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.early-gate.response.cwd}}", "description": "early exit", "prompt": "early exit"}}},
+    // Assert that launch reports possible effects, history has no acceptance, and the uncertain exit retains the bounded stderr tail.
     {"id": "check-early-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.early-submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent. Check for effects before submitting the task again."}}}},
     {"id": "early-history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind FROM session_events WHERE session_id='sf-2' ORDER BY seq"}},
     {"id": "check-early-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.early-history.response}}", "expected": {"values": ["session_created", "backend_session_bound", "input_sent", "turn_finished"]}}},
@@ -33,21 +39,28 @@
     {"id": "early-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.early-gate.response.cwd}}"}},
     {"id": "check-early-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.early-process.response}}", "expected": {"gone": true, "submissions": 1}}},
     // An explicit refusal is terminal but does not have ambiguous delivery.
+    // Arrange a peer that explicitly refuses input instead of exiting before acknowledgment.
     {"id": "refusal-gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "refuse"}},
+    // Act by starting against the refusing peer.
     {"id": "refused-submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.refusal-gate.response.cwd}}", "description": "refusal", "prompt": "refusal"}}},
+    // Assert that the refusal is a certain failure and retains the original diagnostic without a second submission.
     {"id": "check-refused-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.refused-submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent."}}}},
     {"id": "refusal-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-3'"}},
     {"id": "check-refusal-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.refusal-diagnostic.response}}", "expected": {"values": ["prompt_refused:0:refused!\noriginal condition."]}}},
     {"id": "refusal-process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.refusal-gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 600, "interval_ms": 10, "max_attempts": 60}},
     {"id": "check-refusal-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.refusal-process.response}}", "expected": {"gone": true, "submissions": 1}}},
     // The executable can disappear between the version probe and the actual RPC spawn.
+    // Arrange an executable that disappears after the version probe.
     {"id": "missing-gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "missing-after-probe"}},
+    // Act by attempting to start after the successful probe.
     {"id": "missing-submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.missing-gate.response.cwd}}", "description": "spawn failure", "prompt": "spawn failure"}}},
+    // Assert that launch reports failure and stores the missing executable cause without delivery uncertainty.
     {"id": "check-missing-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.missing-submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent."}}}},
     {"id": "missing-status", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-4"}}},
     {"id": "launch-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-4'"}},
     {"id": "check-launch-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.launch-diagnostic.response}}", "expected": {"values": [{"$matches": "launch_failed:0:spawn Pi RPC: .*pi-fixture: no such file or directory"}]}}},
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}}
   ],
+  // Assert that the spawn-failure session remains visible with an error status and failed outcome.
   "assert": {"code": "OK", "response_from_step": "missing-status", "response": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-4", "subagent": "worker", "description": "spawn failure", "status": "error", "outcome": "failed"}]}}}
 }

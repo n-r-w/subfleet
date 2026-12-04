@@ -2,6 +2,7 @@
 {
   "name": "Operator case-insensitive alias resolves to its stored project",
   "steps": [
+    // Arrange a case-insensitive project and settle a turn using its lowercase path.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"projects","kind":"prepare","handler":"CodexCaseWorkdirs","request":{"insensitive":true}},
     {"id":"install","kind":"prepare","handler":"PrepareCodex","request":{}},
@@ -12,12 +13,16 @@
     {"id":"first-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","mode":"partial","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"first-done","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"first-done-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first-done.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first workspace"}]}}}},
+    // Act by filtering the session list with each spelling of the project path.
     {"id":"upper-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.projects.response.upper}}"]}}},
+    // Assert that both spellings select the same completed session, preserving its launch path and resolved path.
     {"id":"upper-list-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.upper-list.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","cwd":"{{steps.projects.response.lower}}","physical_cwd":"{{steps.projects.response.upper}}","response":"first workspace"}]}}}},
     {"id":"lower-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.projects.response.lower}}"]}}},
     {"id":"lower-list-expected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lower-list.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","cwd":"{{steps.projects.response.lower}}","physical_cwd":"{{steps.projects.response.upper}}","response":"first workspace"}]}}}},
     {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='turn_finished'"}},
+    // Act by requesting history with the lowercase project filter, using the sequence immediately before the recorded turn-finished event as the cursor.
     {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.projects.response.lower}}"],"after_seq":["{{steps.cursor.response.values.0}}"]}}}
   ],
+  // Assert that the alias selects the completed turn in history as well.
   "assert": {"code":"OK","response_from_step":"history","response_mode":"partial","response":{"status":200,"body":[{"session_id":"sf-1","kind":"turn_finished","payload":{"response":"first workspace"}}]}}
 }
