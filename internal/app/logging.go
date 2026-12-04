@@ -10,22 +10,22 @@ import (
 )
 
 // ConfigureLogging installs process diagnostics for one foreground daemon run.
-func ConfigureLogging(cfg config.Config, foreground io.Writer) (func() error, error) {
-	var level slog.LevelVar
+func ConfigureLogging(cfg config.Config, foreground io.Writer) (*slog.LevelVar, func() error, error) {
+	level := new(slog.LevelVar)
 	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
-		return nil, fmt.Errorf("configure daemon log level: %w", err)
+		return nil, nil, fmt.Errorf("configure daemon log level: %w", err)
 	}
 	writer, err := logging.New(cfg.StateDir, cfg.LogMaxSizeMiB, cfg.LogMaxArchives)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	//nolint:exhaustruct_v5 // The standard handlers otherwise keep their default formatting.
-	options := &slog.HandlerOptions{Level: &level}
+	options := &slog.HandlerOptions{Level: level}
 	previous := slog.Default()
 	slog.SetDefault(
 		slog.New(slog.NewMultiHandler(slog.NewJSONHandler(writer, options), slog.NewTextHandler(foreground, options))),
 	)
-	return func() error {
+	return level, func() error {
 		slog.SetDefault(previous)
 		return writer.Close()
 	}, nil

@@ -15,6 +15,7 @@ import (
 
 	"github.com/n-r-w/subfleet-go/internal/app"
 	"github.com/n-r-w/subfleet-go/internal/config"
+	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
 )
 
 const (
@@ -69,15 +70,17 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected serve arguments %q; %s", flags.Args(), usage)
 	}
-	cfg, err := app.LoadConfig(cmp.Or(*path, config.DefaultPath))
+	configPath := cmp.Or(*path, config.DefaultPath)
+	load := func() (policy.Config, error) { return app.LoadConfig(configPath) }
+	cfg, err := load()
 	if err != nil {
 		return err
 	}
-	closeLogging, err := app.ConfigureLogging(cfg, output)
+	level, closeLogging, err := app.ConfigureLogging(cfg, output)
 	if err != nil {
 		return err
 	}
-	daemon, err := app.New(ctx, cfg)
+	daemon, err := app.New(ctx, cfg, load, level)
 	if err != nil {
 		return errors.Join(err, closeLogging())
 	}

@@ -15,12 +15,12 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
-// TestShutdownDrainsAdmittedCall checks cancellation, closed admission and drain while a delegate unwinds.
+// TestShutdownDrainsAdmittedCall checks closed admission while initialization and a wait are canceled and drained.
 func TestShutdownDrainsAdmittedCall(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		// Arrange a real Streamable HTTP session and a delegate held until the test releases it.
+		// Arrange a real Streamable HTTP session and two delegates held until the test releases them.
 		const (
 			caller        = "reviewer"
 			protocol      = "2025-11-25"
@@ -32,18 +32,28 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 				`{"protocolVersion":%q,"capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
 			initialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
 			call        = `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"init"}}`
+			waitCall    = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"wait",` +
+				`"arguments":{"orchestrator_token":"token","session_ids":["sf-1"],"timeout_seconds":60}}}`
 		)
 		mocks := gomock.NewController(t)
 		catalog := NewMockCatalogUsecase(mocks)
 		catalog.EXPECT().ResolveInitialCaller(caller).Return(caller, nil)
 		delegation := NewMockDelegationUsecase(mocks)
-		entered := make(chan context.Context, 1)
-		release := make(chan struct{}, 1)
+		initializing := make(chan context.Context, 1)
+		waiting := make(chan context.Context, 1)
+		release := make(chan struct{}, 2)
 		delegation.EXPECT().Initialize(gomock.Any()).DoAndReturn(func(ctx context.Context) (Initialization, error) {
-			entered <- ctx
+			initializing <- ctx
 			<-release
 			return Initialization{}, ctx.Err()
 		})
+		delegation.EXPECT().Wait(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+			func(ctx context.Context, _ WaitRequest, _ func(context.Context, WaitProgress)) (WaitResult, error) {
+				waiting <- ctx
+				<-release
+				return WaitResult{}, ctx.Err()
+			},
+		)
 		service := New(catalog, delegation)
 		defer func() { require.NoError(t, service.CloseSessions()) }()
 		defer close(release)
@@ -69,11 +79,13 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 		response = post(session, initialized)
 		require.Equal(t, http.StatusAccepted, response.Code, "%s", response.Body)
 		go post(session, fmt.Sprintf(call, 2))
+		go post(session, waitCall)
 		synctest.Wait()
-		require.Len(t, entered, 1, "tool call did not reach the delegate")
-		delegateCtx := <-entered
+		require.Len(t, initializing, 1, "init did not reach the delegate")
+		require.Len(t, waiting, 1, "wait did not reach the delegate")
+		initCtx, waitCtx := <-initializing, <-waiting
 
-		// Act while the admitted call is still held by the delegate.
+		// Act while both admitted calls are still held by their delegates.
 		service.BeginShutdown()
 		drained := make(chan struct{})
 		go func() {
@@ -82,8 +94,9 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 		}()
 
 		// Assert cancellation and rejection, and that drain cannot finish while the delegate is held.
-		require.ErrorIs(t, delegateCtx.Err(), context.Canceled)
-		response = post(session, fmt.Sprintf(call, 3))
+		require.ErrorIs(t, initCtx.Err(), context.Canceled)
+		require.ErrorIs(t, waitCtx.Err(), context.Canceled)
+		response = post(session, fmt.Sprintf(call, 4))
 		require.Equal(t, http.StatusServiceUnavailable, response.Code, "%s", response.Body)
 		synctest.Wait()
 		select {
@@ -92,7 +105,8 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 		default:
 		}
 
-		// Release the delegate and assert drain finishes without constraining the interrupted HTTP reply.
+		// Release both delegates and assert drain finishes without constraining the interrupted HTTP replies.
+		release <- struct{}{}
 		release <- struct{}{}
 		synctest.Wait()
 		select {

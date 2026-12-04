@@ -1,0 +1,90 @@
+package tmux
+
+import (
+	"encoding/json/v2"
+	"fmt"
+	"path/filepath"
+
+	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+)
+
+// referencedPaths interprets current terminal roles and the terminal driver's selected and saved bindings.
+func (s *Service) referencedPaths(cfg config.Config, retained []driver.AgentReference) (map[string]struct{}, error) {
+	paths := make(map[string]struct{})
+	for name := range cfg.Agents {
+		backend := cfg.Backends[cfg.Agents[name].Backend]
+		if backend.Driver != driver.TmuxSession {
+			continue
+		}
+		if data := cfg.ManagedAgents[name]; data != "" {
+			if err := addGeneratedPath(paths, data); err != nil {
+				return nil, fmt.Errorf("active agents.%s: %w", name, err)
+			}
+			continue
+		}
+		if err := s.retainRole(paths, backend, cfg.Agents[name].Settings); err != nil {
+			return nil, fmt.Errorf("active agents.%s: %w", name, err)
+		}
+	}
+	for _, ref := range retained {
+		if err := s.retainLaunch(paths, ref); err != nil {
+			return nil, err
+		}
+	}
+	return paths, nil
+}
+
+// retainRole protects a native name without claiming ownership of it or materializing anything.
+func (s *Service) retainRole(paths map[string]struct{}, backend config.Backend, settings []byte) error {
+	var options agentSettings
+	if err := json.Unmarshal(settings, &options); err != nil {
+		return fmt.Errorf("decode terminal role: %w", err)
+	}
+	dir, err := agentDirectory(backend)
+	if err != nil {
+		return err
+	}
+	return s.retainNative(paths, backend.Profile, dir, options.UseAgent, backend.ExtraArgs)
+}
+
+// retainLaunch reads the immutable native selection when there was no generated definition to save.
+func (s *Service) retainLaunch(paths map[string]struct{}, ref driver.AgentReference) error {
+	if ref.Definition != "" {
+		return addGeneratedPath(paths, ref.Definition)
+	}
+	var launch launchSnapshot
+	if err := json.Unmarshal([]byte(ref.Launch), &launch); err != nil {
+		return fmt.Errorf("decode retained terminal selection: %w", err)
+	}
+	return s.retainNative(paths, launch.Profile, launch.Backend.AgentsDir, launch.Agent, launch.ExtraArgs)
+}
+
+// retainNative keeps local file names separately from owned generated content.
+func (s *Service) retainNative(
+	paths map[string]struct{}, kind driver.ProfileKind, dir, agent string, args []string,
+) error {
+	profile := s.profiles[kind]
+	if profile == nil {
+		return fmt.Errorf("unknown terminal profile %q in retained agent selection", kind)
+	}
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("invalid terminal agents_dir %q in retained agent selection", dir)
+	}
+	for _, name := range profile.AgentNames(agent, args) {
+		if filepath.IsLocal(name) && filepath.Base(name) == name {
+			paths[filepath.Join(dir, name+definitionExtension)] = struct{}{}
+		}
+	}
+	return nil
+}
+
+// addGeneratedPath keeps the materialized target from an opaque terminal definition.
+func addGeneratedPath(paths map[string]struct{}, data string) error {
+	d, err := decodeDefinition(data)
+	if err != nil {
+		return err
+	}
+	paths[d.path()] = struct{}{}
+	return nil
+}

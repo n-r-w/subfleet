@@ -91,6 +91,8 @@ func TestLaunchArgsProtectNativeBinding(t *testing.T) {
 			Agent:          "worker",
 			Depth:          1,
 			IdleTTLSeconds: 1800,
+			ServerSettings: nil,
+			ManagedAgent:   "",
 			Role: config.Agent{
 				Backend:          "pi",
 				Description:      "",

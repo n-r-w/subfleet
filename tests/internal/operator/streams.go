@@ -59,8 +59,9 @@ type OpenRequest struct {
 
 // StreamRead selects the next frames from one open stream.
 type StreamRead struct {
-	Name  string `json:"name"`
-	Count int    `json:"count"`
+	Name     string `json:"name"`
+	Count    int    `json:"count"`
+	AllowEOF bool   `json:"allow_eof"`
 }
 
 // Read reads actual SSE message boundaries rather than waiting for the whole body.
@@ -75,6 +76,9 @@ func (s *Streams) Read(ctx context.Context, in StreamRead) (any, error) {
 			return nil, err
 		}
 		frame, err := opened.next()
+		if in.AllowEOF && errors.Is(err, io.EOF) {
+			return map[string]any{"frames": frames, "eof": true}, nil
+		}
 		if err != nil {
 			return nil, err
 		}

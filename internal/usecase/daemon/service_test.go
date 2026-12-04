@@ -1,0 +1,272 @@
+//go:build !integration
+
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	httpcontroller "github.com/n-r-w/subfleet-go/internal/controller/http"
+	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+)
+
+// reloadFixture holds the lifecycle ports and threshold for the real daemon use case.
+type reloadFixture struct {
+	catalog *MockCatalogLifecycle
+	readers *MockOperatorLifecycle
+	session *MockSessionLifecycle
+	managed *MockManagedAgentManager
+	level   *slog.LevelVar
+}
+
+// arrangeReload initializes the published policy before a test exercises the reload path.
+func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Service, reloadFixture) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	f := reloadFixture{
+		catalog: NewMockCatalogLifecycle(ctrl), readers: NewMockOperatorLifecycle(ctrl),
+		session: NewMockSessionLifecycle(ctrl), managed: NewMockManagedAgentManager(ctrl), level: new(slog.LevelVar),
+	}
+	gomock.InOrder(
+		f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(nil, nil),
+		f.readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+		f.catalog.EXPECT().Publish(initial),
+	)
+	d, err := New(t.Context(), initial, load, f.catalog, f.readers, f.session, f.managed, f.level)
+	require.NoError(t, err)
+	return d, f
+}
+
+// startupConfig provides fixed settings and an initial threshold distinct from reload candidates.
+func startupConfig() config.Config {
+	return config.Config{
+		Port: 0, StateDir: "startup-state", LogMaxSizeMiB: 10, LogMaxArchives: 3, LogLevel: "warn",
+		MaxDepth: 3, IdleTTLSeconds: 100, Callers: config.Callers{}, Backends: nil, Agents: nil,
+		ManagedAgents: nil, ServerDriverSettings: nil,
+	}
+}
+
+// TestRejectedReloadKeepsThreshold checks that both prepublication failures leave the active level unchanged.
+func TestRejectedReloadKeepsThreshold(t *testing.T) {
+	t.Parallel()
+	// Arrange a validation failure followed by a candidate that cannot be materialized.
+	initial := startupConfig()
+	candidate := initial
+	candidate.LogLevel = "debug"
+	validationFailure := errors.New("invalid candidate cause")
+	materializationFailure := errors.New("managed directory cause")
+	loadErr := fmt.Errorf("load candidate: %w", validationFailure)
+	d, f := arrangeReload(t, initial, func() (config.Config, error) { return candidate, loadErr })
+	f.managed.EXPECT().Materialize(gomock.Any(), candidate).Return(nil, materializationFailure)
+
+	// Act on both candidates, without reinitializing the service.
+	firstWarning, firstErr := d.Reload(t.Context())
+	firstLevel := f.level.Level()
+	loadErr = nil
+	secondWarning, secondErr := d.Reload(t.Context())
+
+	// Assert the original error chain survives and neither failure publishes a new threshold or policy.
+	require.ErrorIs(t, firstErr, validationFailure)
+	require.NoError(t, firstWarning)
+	require.ErrorIs(t, secondErr, materializationFailure)
+	require.NoError(t, secondWarning)
+	require.Equal(t, slog.LevelWarn, firstLevel)
+	require.Equal(t, slog.LevelWarn, f.level.Level())
+}
+
+// TestReloadPublishesBeforeSweep checks fixed settings, live configuration and the original cleanup error.
+func TestReloadPublishesBeforeSweep(t *testing.T) {
+	t.Parallel()
+	// Arrange a candidate with changed startup fields and a sweep that fails after publication.
+	initial := startupConfig()
+	candidate := initial
+	candidate.Port, candidate.StateDir = 1, "different-state"
+	candidate.LogMaxSizeMiB, candidate.LogMaxArchives = 1, 1
+	candidate.LogLevel, candidate.MaxDepth = "info", 1
+	fixed := initial
+	fixed.LogLevel, fixed.MaxDepth = candidate.LogLevel, candidate.MaxDepth
+	definitions := map[string]string{"role": "active definition"}
+	prepared := fixed
+	prepared.ManagedAgents = definitions
+	pruneErr := errors.New("original cleanup cause")
+	refs := []driver.AgentReference{
+		{Driver: driver.TmuxSession, Definition: "durable", Launch: ""},
+		{Driver: driver.TmuxSession, Definition: "", Launch: "selected"},
+	}
+	d, f := arrangeReload(t, initial, func() (config.Config, error) { return candidate, nil })
+	gomock.InOrder(
+		f.managed.EXPECT().Materialize(gomock.Any(), fixed).Return(definitions, nil),
+		f.readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+		f.catalog.EXPECT().
+			Publish(prepared).
+			Do(func(config.Config) { require.Equal(t, slog.LevelInfo, f.level.Level()) }),
+		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).DoAndReturn(
+			func(ctx context.Context, _ driver.Kind, prune func(context.Context, []driver.AgentReference) error) error {
+				return prune(ctx, refs)
+			},
+		),
+		f.managed.EXPECT().Prune(gomock.Any(), prepared, refs).Return(pruneErr),
+	)
+
+	// Act by reloading while selected and durable definitions must survive the sweep.
+	warning, err := d.Reload(t.Context())
+
+	// Assert cleanup failure neither rejects the candidate nor rolls back publication.
+	require.NoError(t, err)
+	require.ErrorIs(t, warning, pruneErr)
+	require.Equal(t, slog.LevelInfo, f.level.Level())
+}
+
+// TestReloadSerializesThroughCleanup checks that pruning stays inside reload serialization.
+func TestReloadSerializesThroughCleanup(t *testing.T) {
+	t.Parallel()
+	// Arrange a reload held during pruning and a loader that signals each time it is invoked.
+	initial := startupConfig()
+	loaded := make(chan struct{}, 2)
+	pruning, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	d, f := arrangeReload(t, initial, func() (config.Config, error) {
+		loaded <- struct{}{}
+		return initial, nil
+	})
+	f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(nil, nil).Times(2)
+	f.readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }).Times(2)
+	f.catalog.EXPECT().Publish(initial).Times(2)
+	gomock.InOrder(
+		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).DoAndReturn(
+			func(context.Context, driver.Kind, func(context.Context, []driver.AgentReference) error) error {
+				close(pruning)
+				<-release
+				return nil
+			},
+		),
+		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).Return(nil),
+	)
+	replies := make(chan error, 2)
+	reload := func() {
+		warning, err := d.Reload(t.Context())
+		replies <- errors.Join(warning, err)
+	}
+
+	// Act by starting a reload and waiting for it to enter pruning.
+	go reload()
+	<-pruning
+	<-loaded
+
+	// Assert serialization still covers pruning, then complete both requests.
+	// A blocked mutex acquisition cannot be observed with synctest.Wait.
+	unlocked := d.serial.TryLock()
+	if unlocked {
+		d.serial.Unlock()
+	}
+	go reload()
+	unblock()
+	first, second := <-replies, <-replies
+	require.False(t, unlocked, "reload released serialization before cleanup finished")
+	require.Len(t, loaded, 1)
+	require.NoError(t, first)
+	require.NoError(t, second)
+}
+
+// TestReloadDrainsAfterAdmissionCloses checks the shutdown handoff with an admitted loader held at a signal.
+func TestReloadDrainsAfterAdmissionCloses(t *testing.T) {
+	t.Parallel()
+	// Use a real deadline: if admission regresses, waiting for the reload mutex does not advance bubble time.
+	deadline, expire := context.WithTimeout(t.Context(), 3*time.Second)
+	defer expire()
+	timedOut := deadline.Done()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a held load and independent cancellation for the admitted requester.
+		initial := startupConfig()
+		entered, unblock := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(unblock) })
+		var loading atomic.Bool
+		d, f := arrangeReload(t, initial, func() (config.Config, error) {
+			if loading.Swap(true) {
+				return config.Config{}, errors.New("late reload reached the loader")
+			}
+			close(entered)
+			<-unblock
+			return initial, nil
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		swept := make(chan struct{})
+		gomock.InOrder(
+			f.session.EXPECT().BeginShutdown(),
+			f.managed.EXPECT().Materialize(gomock.Any(), initial).DoAndReturn(
+				func(reloadCtx context.Context, _ config.Config) (map[string]string, error) {
+					return nil, reloadCtx.Err()
+				},
+			),
+			f.readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+			f.catalog.EXPECT().Publish(initial),
+			f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).Do(
+				func(context.Context, driver.Kind, func(context.Context, []driver.AgentReference) error) { close(swept) },
+			).
+				Return(nil),
+		)
+		f.session.EXPECT().Close(gomock.Any()).DoAndReturn(func(context.Context) error {
+			select {
+			case <-swept:
+				return nil
+			default:
+				return errors.New("session drain began before the admitted reload swept")
+			}
+		})
+		type result struct{ warning, err error }
+		reply, drained := make(chan error, 1), make(chan error, 1)
+		late := make(chan result, 1)
+		defer release()
+
+		// Act by shutting down and canceling the original requester with its reload still held.
+		go func() {
+			warning, err := d.Reload(ctx)
+			reply <- errors.Join(warning, err)
+		}()
+		select {
+		case <-entered:
+		case <-timedOut:
+			t.Fatal("first reload did not enter the loader")
+		}
+		d.BeginShutdown()
+		cancel()
+		go func() { drained <- d.Close(t.Context()) }()
+		synctest.Wait()
+
+		// Assert drain is already waiting before dispatching the late request.
+		require.Empty(t, drained, "shutdown drained before releasing the admitted reload")
+		go func() {
+			warning, err := d.Reload(t.Context())
+			late <- result{warning: warning, err: err}
+		}()
+		select {
+		case denied := <-late:
+			require.NoError(t, denied.warning)
+			require.ErrorIs(t, denied.err, httpcontroller.ErrReloadClosed)
+		case <-timedOut:
+			t.Fatal("late reload did not return while the admitted reload was held")
+		}
+		release()
+		for _, done := range []<-chan error{reply, drained} {
+			select {
+			case err := <-done:
+				require.NoError(t, err)
+			case <-timedOut:
+				t.Fatal("admitted reload and shutdown did not finish after release")
+			}
+		}
+	})
+}

@@ -183,7 +183,7 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	}
 	return policy.Config{
 		Port: port, StateDir: stateDir, Callers: callers, Backends: backends,
-		Agents: agents, ServerDriverSettings: driverSettings,
+		Agents: agents, ManagedAgents: nil, ServerDriverSettings: driverSettings,
 		MaxDepth: depth, IdleTTLSeconds: ttl,
 		LogLevel: d.Server.LogLevel, LogMaxSizeMiB: size, LogMaxArchives: archives,
 	}, nil

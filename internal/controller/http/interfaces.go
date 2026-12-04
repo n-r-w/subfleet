@@ -12,6 +12,14 @@ import (
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 )
 
+// ReloadUsecase applies configuration independently of the connection after admission.
+type ReloadUsecase interface {
+	Reload(context.Context) (warning, err error)
+}
+
+// ErrReloadClosed reports that the daemon stopped admitting reloads.
+var ErrReloadClosed = errors.New("configuration reload admission is closed")
+
 // CatalogUsecase provides operator views of configured backends and roles.
 type CatalogUsecase interface {
 	CheckBackends(ctx context.Context) map[string]catalog.Availability

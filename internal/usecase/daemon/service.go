@@ -1,0 +1,134 @@
+// Package daemon owns the lifecycle of the runtime configuration.
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+
+	httpcontroller "github.com/n-r-w/subfleet-go/internal/controller/http"
+	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+)
+
+// Service owns serialized reloads and tracks their use of daemon resources through shutdown.
+type Service struct {
+	load    ConfigLoader
+	catalog CatalogLifecycle
+	readers OperatorLifecycle
+	session SessionLifecycle
+	managed ManagedAgentManager
+	level   *slog.LevelVar
+	fixed   startupSettings
+
+	serial  sync.Mutex
+	admit   sync.Mutex
+	closing bool
+	reloads sync.WaitGroup
+}
+
+var _ httpcontroller.ReloadUsecase = (*Service)(nil)
+
+// startupSettings are bound to resources the daemon does not recreate on reload.
+type startupSettings struct {
+	port, logSize, logArchives int
+	stateDir                   string
+}
+
+// New prepares the initial configuration before the caller starts serving requests.
+func New(
+	ctx context.Context,
+	initial config.Config,
+	load ConfigLoader,
+	catalog CatalogLifecycle,
+	readers OperatorLifecycle,
+	session SessionLifecycle,
+	managed ManagedAgentManager,
+	level *slog.LevelVar,
+) (*Service, error) {
+	s := &Service{
+		load: load, catalog: catalog, readers: readers, session: session, managed: managed, level: level,
+		fixed: startupSettings{
+			port: initial.Port, logSize: initial.LogMaxSizeMiB, logArchives: initial.LogMaxArchives,
+			stateDir: initial.StateDir,
+		},
+		serial: sync.Mutex{}, admit: sync.Mutex{},
+		closing: false, reloads: sync.WaitGroup{},
+	}
+	if err := s.apply(ctx, &initial); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Reload admits one complete update and keeps it alive if the connection closes during shutdown.
+func (s *Service) Reload(ctx context.Context) (warning, err error) {
+	s.admit.Lock()
+	if s.closing {
+		s.admit.Unlock()
+		return nil, httpcontroller.ErrReloadClosed
+	}
+	s.reloads.Add(1)
+	s.admit.Unlock()
+	defer s.reloads.Done()
+
+	ctx = context.WithoutCancel(ctx)
+	s.serial.Lock()
+	defer s.serial.Unlock()
+	cfg, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	cfg.Port, cfg.StateDir = s.fixed.port, s.fixed.stateDir
+	cfg.LogMaxSizeMiB, cfg.LogMaxArchives = s.fixed.logSize, s.fixed.logArchives
+	if applyErr := s.apply(ctx, &cfg); applyErr != nil {
+		return nil, applyErr
+	}
+
+	// The sweep combines the active config with selected and durable references.
+	warning = s.session.SweepManagedAgents(
+		ctx,
+		driver.TmuxSession,
+		func(ctx context.Context, retained []driver.AgentReference) error {
+			return s.managed.Prune(ctx, cfg, retained)
+		},
+	)
+	if warning != nil {
+		const cleanupWarning = "Configuration applied but managed definitions could not be pruned"
+		slog.WarnContext(ctx, cleanupWarning, "error", warning)
+	}
+	return warning, nil
+}
+
+// apply materializes an unpublished candidate and then replaces the active policy.
+func (s *Service) apply(ctx context.Context, cfg *config.Config) error {
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
+		return fmt.Errorf("decode server.log_level: %w", err)
+	}
+	definitions, err := s.managed.Materialize(ctx, *cfg)
+	if err != nil {
+		return err
+	}
+	cfg.ManagedAgents = definitions
+	s.readers.PolicyChanged(func() {
+		s.level.Set(level)
+		s.catalog.Publish(*cfg)
+	})
+	return nil
+}
+
+// BeginShutdown closes reload admission before asking the session manager to stop accepting work.
+func (s *Service) BeginShutdown() {
+	s.admit.Lock()
+	s.closing = true
+	s.admit.Unlock()
+	s.session.BeginShutdown()
+}
+
+// Close waits for admitted reloads before draining the session manager.
+func (s *Service) Close(ctx context.Context) error {
+	s.reloads.Wait()
+	return s.session.Close(ctx)
+}

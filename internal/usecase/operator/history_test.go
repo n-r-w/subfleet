@@ -124,8 +124,7 @@ func TestLiveHistoryRechecksBoundCaller(t *testing.T) {
 		wake := make(chan struct{})
 		gone := errors.New("test caller removed")
 		gomock.InOrder(
-			policy.EXPECT().ResolveInitialCaller("requested").Return("bound", nil),
-			policy.EXPECT().CanViewAllSessions("bound").Return(true, nil),
+			policy.EXPECT().ResolveSessionCaller("requested").Return("bound", true, nil),
 			source.EXPECT().SubscribeHistory("sf-1").Return((<-chan struct{})(wake), func() {}),
 			repo.EXPECT().FindHistoryBoundary(gomock.Any(), "sf-1", Scope{}).Return(mo.Some(int64(4)), nil),
 			repo.EXPECT().ReadEventPage(gomock.Any(), gomock.Any()).Return(nil, nil),
@@ -142,7 +141,7 @@ func TestLiveHistoryRechecksBoundCaller(t *testing.T) {
 		synctest.Wait()
 
 		// Act by invalidating policy with no new session events.
-		svc.PolicyChanged()
+		svc.PolicyChanged(func() {})
 		synctest.Wait()
 
 		// Assert the open stream rejects the old policy and retains the cause rather than resolving a new caller.
@@ -168,8 +167,7 @@ func TestLiveHistoryDeniesBufferedReplayAfterScopeNarrows(t *testing.T) {
 	first, second := historyEvent(1), historyEvent(2)
 	cursor := EventQuery{ID: first.SessionID, After: 0, Upper: math.MaxInt64, Limit: historyPageSize}
 	gomock.InOrder(
-		policy.EXPECT().ResolveInitialCaller("requested").Return("bound", nil),
-		policy.EXPECT().CanViewAllSessions("bound").Return(true, nil),
+		policy.EXPECT().ResolveSessionCaller("requested").Return("bound", true, nil),
 		source.EXPECT().SubscribeHistory(first.SessionID).Return(make(<-chan struct{}), func() {}),
 		repo.EXPECT().FindHistoryBoundary(gomock.Any(), first.SessionID, Scope{}).Return(mo.Some(second.Seq), nil),
 		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]state.HistoryEvent{first, second}, nil),
@@ -188,7 +186,7 @@ func TestLiveHistoryDeniesBufferedReplayAfterScopeNarrows(t *testing.T) {
 	require.Equal(t, first, got)
 
 	// Act by invalidating policy between deliveries from the same page.
-	svc.PolicyChanged()
+	svc.PolicyChanged(func() {})
 	got, err = stream.Next(t.Context())
 
 	// Assert the scoped lookup denies access before the buffered record is returned.
@@ -198,7 +196,12 @@ func TestLiveHistoryDeniesBufferedReplayAfterScopeNarrows(t *testing.T) {
 
 // requestHistory returns a request scoped to the test's global session ID.
 func requestHistory(live bool) controller.HistoryRequest {
-	return controller.HistoryRequest{Selection: controller.SessionSelection{}, ID: "sf-1", After: 0, Live: live}
+	return controller.HistoryRequest{
+		Selection: controller.SessionSelection{},
+		ID:        "sf-1",
+		After:     0,
+		Live:      live,
+	}
 }
 
 // historyEvent constructs a record at the specified committed sequence.

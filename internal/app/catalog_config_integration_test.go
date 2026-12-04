@@ -83,6 +83,27 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 		},
 		{"nonstring environment", "backends: {example: {type: pi, env: {VALUE: 123}}}", "decode env:"},
 		{"nonstring argument", "backends: {example: {type: pi, extra_args: [123]}}", "decode extra_args:"},
+		{
+			"Pi override even with missing executable",
+			"backends: {example: {type: pi, bin: ./offline, extra_args: [--mode=print]}}",
+			`configured Pi extra_args cannot override driver-owned option "--mode"`,
+		},
+		{
+			"Antigravity batch option without a role",
+			"backends: {example: {type: antigravity, bin: ./offline, extra_args: [--headless]}}",
+			`extra_args cannot override the Antigravity terminal launch: "--headless"`,
+		},
+		{
+			"Antigravity override of configured native agent",
+			"backends: {example: {type: antigravity, extra_args: [--agent=override]}}\n" +
+				"agents: {reviewer: {backend: example, description: Review, use_agent: native}}",
+			`extra_args cannot override the Antigravity role agent: "--agent=override"`,
+		},
+		{
+			"Codex override of its transport",
+			"backends: {example: {type: codex, bin: ./offline, extra_args: [--listen]}}",
+			`cannot override driver-owned Codex option "--listen" with extra_args`,
+		},
 		{"wrong driver option", "backends: {example: {type: pi, codex_home: cli}}", `unsupported setting "codex_home"`},
 		{
 			"invalid terminal dimension",

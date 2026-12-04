@@ -9,6 +9,21 @@ import (
 	"encoding/json/jsontext"
 )
 
+// Defines values for ReloadResultApplied.
+const (
+	True ReloadResultApplied = true
+)
+
+// Valid indicates whether the value is a known member of the ReloadResultApplied enum.
+func (e ReloadResultApplied) Valid() bool {
+	switch e {
+	case True:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionOutcome.
 const (
 	Completed SessionOutcome = "completed"
@@ -121,6 +136,15 @@ type HistoryEvent struct {
 	Seq          int64          `json:"seq"`
 	SessionId    string         `json:"session_id"`
 }
+
+// ReloadResult Publication result with an optional cleanup warning.
+type ReloadResult struct {
+	Applied ReloadResultApplied `json:"applied"`
+	Warning *string             `json:"warning,omitempty"`
+}
+
+// ReloadResultApplied defines model for ReloadResult.Applied.
+type ReloadResultApplied bool
 
 // Session The latest session state and result, including unsaved write faults while the daemon is running.
 type Session struct {

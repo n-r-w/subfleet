@@ -31,7 +31,7 @@ type ProjectDirResolver interface {
 
 // CallerPolicy resolves caller labels initially and applies session visibility without later fallback.
 type CallerPolicy interface {
-	ResolveInitialCaller(requested string) (string, error)
+	ResolveSessionCaller(requested string) (caller string, all bool, err error)
 	CanViewAllSessions(boundCaller string) (bool, error)
 }
 

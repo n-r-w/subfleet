@@ -1,0 +1,31 @@
+// Replay with the identical fallback URL and the id actually delivered by the first SSE response.
+{
+  "name": "Reload policy distinguishes fresh SSE caller admission from its cursor",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"first answer","description":"reload fixture"}}},
+    {"id":"check-launch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}}},
+    {"id":"original","kind":"action","handler":"OpenHistory","request":{"name":"original","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=unknown","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"first","kind":"action","handler":"ReadHistory","request":{"name":"original","count":1}},
+    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"frames":[{"id":"1","data":{"seq":1}}]},"mode":"partial"}},
+    {"id":"disconnect","kind":"prepare","handler":"DisconnectHistory","request":{"name":"original"}},
+    {"id":"reconnect","kind":"action","handler":"OpenHistory","request":{"name":"reconnect","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=unknown","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.first.response.frames.0.id}}"}}}},
+    {"id":"next","kind":"action","handler":"ReadHistory","request":{"name":"reconnect","count":1}},
+    {"id":"check-next","kind":"verify","handler":"Verify","request":{"actual":"{{steps.next.response}}","expected":{"frames":[{"id":"2","data":{"seq":2}}]},"mode":"partial"}},
+    {"id":"query","kind":"action","handler":"OpenHistory","request":{"name":"query","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=unknown&after_seq=1","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"after","kind":"action","handler":"ReadHistory","request":{"name":"query","count":1}},
+    {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"frames":[{"id":"2","data":{"seq":2}}]},"mode":"partial"}},
+    {"id":"empty","kind":"action","handler":"OpenHistory","request":{"name":"empty","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.first.response.frames.0.id}}"}}}},
+    {"id":"empty-next","kind":"action","handler":"ReadHistory","request":{"name":"empty","count":1}},
+    {"id":"check-empty","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-next.response}}","expected":{"frames":[{"id":"2","data":{"seq":2}}]},"mode":"partial"}},
+    {"id":"known","kind":"action","handler":"OpenHistory","request":{"name":"known","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=default","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.first.response.frames.0.id}}"}}}},
+    {"id":"known-next","kind":"action","handler":"ReadHistory","request":{"name":"known","count":1}}
+  ],
+  "assert": {"code":"OK","response_from_step":"known-next","response":{"frames":[{"id":"2","data":{"seq":2}}]},"response_mode":"partial"}
+}

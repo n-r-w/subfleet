@@ -90,6 +90,11 @@ type ClientInterface interface {
 	// GetAgents performs a GET /api/v1/agents (the `GetAgents` operationId) request.
 	GetAgents(ctx context.Context, params *GetAgentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PostReload performs a POST /api/v1/reload (the `PostReload` operationId) request.
+	//
+	// Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
+	PostReload(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetSessions performs a GET /api/v1/sessions (the `GetSessions` operationId) request.
 	//
 	// With project roots, use committed status to select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without project roots, return all visible sessions.
@@ -101,7 +106,7 @@ type ClientInterface interface {
 	//
 	// Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 	//
-	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. Use the raw streaming client rather than reading a live response to EOF.
+	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
 	GetSessionEvents(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetHealth performs a GET /health (the `GetHealth` operationId) request.
@@ -111,6 +116,21 @@ type ClientInterface interface {
 // GetAgents performs a GET /api/v1/agents (the `GetAgents` operationId) request.
 func (c *Client) GetAgents(ctx context.Context, params *GetAgentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetAgentsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PostReload performs a POST /api/v1/reload (the `PostReload` operationId) request.
+//
+// Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
+func (c *Client) PostReload(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostReloadRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +162,7 @@ func (c *Client) GetSessions(ctx context.Context, params *GetSessionsParams, req
 //
 // Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 //
-// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. Use the raw streaming client rather than reading a live response to EOF.
+// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
 func (c *Client) GetSessionEvents(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSessionEventsRequest(c.Server, id, params)
 	if err != nil {
@@ -215,6 +235,33 @@ func NewGetAgentsRequest(server string, params *GetAgentsParams) (*http.Request,
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPostReloadRequest constructs an http.Request for the PostReload method
+func NewPostReloadRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/reload"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -464,6 +511,13 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetAgentsWithResponse(ctx context.Context, params *GetAgentsParams, reqEditors ...RequestEditorFn) (*GetAgentsResponse, error)
 
+	// PostReloadWithResponse performs a POST /api/v1/reload (the `PostReload` operationId) request.
+	//
+	// Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PostReloadWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*PostReloadResponse, error)
+
 	// GetSessionsWithResponse performs a GET /api/v1/sessions (the `GetSessions` operationId) request.
 	//
 	// With project roots, use committed status to select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without project roots, return all visible sessions.
@@ -477,7 +531,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 	//
-	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. Use the raw streaming client rather than reading a live response to EOF.
+	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetSessionEventsWithResponse(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*GetSessionEventsResponse, error)
@@ -544,6 +598,61 @@ func (r GetAgentsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetAgentsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostReloadResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ReloadResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PostReloadResponse) GetJSON200() *ReloadResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PostReloadResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PostReloadResponse) GetJSON503() *ErrorDetail {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PostReloadResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PostReloadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostReloadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostReloadResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -740,6 +849,19 @@ func (c *ClientWithResponses) GetAgentsWithResponse(ctx context.Context, params 
 	return ParseGetAgentsResponse(rsp)
 }
 
+// PostReloadWithResponse performs a POST /api/v1/reload (the `PostReload` operationId) request.
+//
+// Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PostReloadWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*PostReloadResponse, error) {
+	rsp, err := c.PostReload(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostReloadResponse(rsp)
+}
+
 // GetSessionsWithResponse performs a GET /api/v1/sessions (the `GetSessions` operationId) request.
 //
 // With project roots, use committed status to select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without project roots, return all visible sessions.
@@ -759,7 +881,7 @@ func (c *ClientWithResponses) GetSessionsWithResponse(ctx context.Context, param
 //
 // Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 //
-// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. Use the raw streaming client rather than reading a live response to EOF.
+// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetSessionEventsWithResponse(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*GetSessionEventsResponse, error) {
@@ -822,6 +944,46 @@ func ParseGetAgentsResponse(rsp *http.Response) (*GetAgentsResponse, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostReloadResponse parses an HTTP response from a PostReloadWithResponse call
+func ParsePostReloadResponse(rsp *http.Response) (*PostReloadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostReloadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ReloadResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

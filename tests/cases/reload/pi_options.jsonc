@@ -1,0 +1,31 @@
+// Apply valid Pi flags, reject each driver-owned override, and start the old published role from the private peer.
+{
+  "name": "Reload validates Pi options without probing inaccessible installations",
+  "steps": [
+    {"id":"cfg","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"good","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"session_dir: native","to":"session_dir: native, extra_args: [--offline]"}},
+    {"id":"offline","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:","to":"\n  missing: {type: pi, bin: ./nonexistent-reload-fixture}\nagents:"}},
+    {"id":"offline-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents:\n  worker:","to":"agents:\n  unavailable: {backend: missing, description: Offline fixture}\n  worker:"}},
+    {"id":"valid","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-valid","kind":"verify","handler":"Verify","request":{"actual":"{{steps.valid.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"health","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/health"}},
+    {"id":"check-health","kind":"verify","handler":"Verify","request":{"actual":"{{steps.health.response}}","mode":"partial","expected":{"status":200,"body":{"backends":{"fixture":{"available":true},"missing":{"available":false,"reason":{"$matches":"nonexistent-reload-fixture"}}}}}}},
+    {"id":"bad-mode","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"[--offline]","to":"[--mode=print]"}},
+    {"id":"mode","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-mode","kind":"verify","handler":"Verify","request":{"actual":"{{steps.mode.response}}","expected":{"status":400,"body":{"error":{"$matches":"backends\\.fixture.*Pi extra_args cannot override driver-owned option \"--mode\""}},"media_type":"application/json","session_id":""}}},
+    {"id":"bad-session","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"[--mode=print]","to":"[--session-id]"}},
+    {"id":"session","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-session","kind":"verify","handler":"Verify","request":{"actual":"{{steps.session.response}}","expected":{"status":400,"body":{"error":{"$matches":"backends\\.fixture.*Pi extra_args cannot override driver-owned option \"--session-id\""}},"media_type":"application/json","session_id":""}}},
+    {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"check-active","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
+    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"still Pi","description":"reload fixture"}}},
+    {"id":"check-launch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"still Pi"}]}}}
+}

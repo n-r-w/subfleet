@@ -1,0 +1,23 @@
+// A private file obstructs a candidate's definitions directory after YAML validation.
+{
+  "name": "Reload reports materialization failure and keeps the published policy",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner","headers":{"X-Subfleet-Caller":"default"}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"obstruction","kind":"prepare","handler":"WriteReloadFile","request":{"path":"obstructed","content":"a file, not a directory"}},
+    {"id":"source-edit","kind":"prepare","handler":"WriteReloadFile","request":{"path":"role.md","content":"Only the rejected candidate should see these instructions."}},
+    {"id":"bad-dir","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: definitions","to":"agents_dir: obstructed"}},
+    {"id":"changed","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"description: Test role","to":"description: Not applied"}},
+    {"id":"reject","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-reject","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject.response}}","expected":{"status":400,"body":{"error":{"$matches":"agents\\.worker.*prepare managed definitions:.*obstructed.*(?:not a directory|file exists)"}},"media_type":"application/json","session_id":""}}},
+    {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"check-active","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"still usable","description":"continued with the published role"}}},
+    {"id":"check-launch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"still usable"}]}}}
+}

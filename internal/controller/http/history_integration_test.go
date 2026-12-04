@@ -116,7 +116,7 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 // TestHistoryClosesWhenPeerDisconnects checks frame delivery and stream cleanup on cancellation.
 func TestHistoryClosesWhenPeerDisconnects(t *testing.T) {
 	t.Parallel()
-	// Arrange a real live request whose first event will become available only after the client opens it.
+	// Arrange a live reconnect whose first event will become available only after the client opens it.
 	inspection, stream := mockHistory(t, true)
 	publish, waiting, closed := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	gomock.InOrder(
@@ -213,7 +213,10 @@ const testHistoryPath = "/api/v1/sessions/sf-1/events"
 // mockHistory configures inspection at the transport boundary of the socket tests.
 func mockHistory(t *testing.T, live bool) (*MockOperatorUsecase, *MockHistoryStream) {
 	t.Helper()
-	return mockHistoryRequest(t, HistoryRequest{Selection: SessionSelection{}, ID: "sf-1", After: 0, Live: live})
+	return mockHistoryRequest(
+		t,
+		HistoryRequest{Selection: SessionSelection{}, ID: "sf-1", After: 0, Live: live},
+	)
 }
 
 // mockHistoryRequest expects the exact selection decoded by the real controller.
@@ -239,7 +242,7 @@ func startHistoryServer(t *testing.T, ctx context.Context, inspection *MockOpera
 	t.Helper()
 	server := httptest.NewUnstartedServer(nil)
 	port := server.Listener.Addr().(*net.TCPAddr).Port
-	server.Config.Handler = New(strconv.Itoa(port), "/mcp", http.NotFoundHandler(), nil, inspection)
+	server.Config.Handler = New(strconv.Itoa(port), "/mcp", http.NotFoundHandler(), nil, inspection, nil)
 	server.Config.BaseContext = func(net.Listener) context.Context { return ctx }
 	server.Config.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
 		if err := conn.(*net.TCPConn).SetWriteBuffer(4096); err != nil {

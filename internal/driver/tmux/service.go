@@ -10,20 +10,22 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 	"github.com/n-r-w/subfleet-go/internal/driver/common"
 	discovery "github.com/n-r-w/subfleet-go/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet-go/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
 
 // Service owns terminal installations and selects their native profiles.
 type Service struct {
-	logsDir  string
-	socket   string
-	profiles map[driver.ProfileKind]Profile
+	logsDir   string
+	profiles  map[driver.ProfileKind]Profile
+	installed map[string]installedDefinition // Only the serialized configuration lifecycle changes this set.
 }
 
 var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
 	_ session.Driver                = (*Service)(nil)
 	_ session.RetainedDriver        = (*Service)(nil)
+	_ daemon.ManagedAgentManager    = (*Service)(nil)
 )
 
 const (
@@ -32,12 +34,8 @@ const (
 )
 
 // New constructs the adapter without accessing any tmux server.
-func New(logsDir string, server []byte, profiles map[driver.ProfileKind]Profile) (*Service, error) {
-	options, err := decodeServer(server)
-	if err != nil {
-		return nil, err
-	}
-	return &Service{logsDir: logsDir, socket: options.Socket, profiles: profiles}, nil
+func New(logsDir string, profiles map[driver.ProfileKind]Profile) *Service {
+	return &Service{logsDir: logsDir, profiles: profiles, installed: make(map[string]installedDefinition)}
 }
 
 // CheckAvailability locates tmux without opening a socket and probes the profile CLI.

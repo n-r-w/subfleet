@@ -36,6 +36,7 @@ type Service struct {
 	mux        *http.ServeMux
 	catalog    CatalogUsecase
 	inspection OperatorUsecase
+	reloader   ReloadUsecase
 }
 
 // Service provides the daemon's HTTP handler.
@@ -45,10 +46,16 @@ var (
 )
 
 // New mounts Operator and MCP routes behind the loopback authority checks.
-func New(port, mcpPath string, mcp http.Handler, catalog CatalogUsecase, inspection OperatorUsecase) *Service {
+func New(
+	port, mcpPath string,
+	mcp http.Handler,
+	catalog CatalogUsecase,
+	inspection OperatorUsecase,
+	reloader ReloadUsecase,
+) *Service {
 	mux := http.NewServeMux()
 	mux.Handle(mcpPath, mcp)
-	s := &Service{port: port, mux: mux, catalog: catalog, inspection: inspection}
+	s := &Service{port: port, mux: mux, catalog: catalog, inspection: inspection, reloader: reloader}
 	mux.HandleFunc(historyPattern, s.serveHistory)
 	operator.HandlerWithOptions(operator.NewStrictHandler(s, nil), operator.StdHTTPServerOptions{
 		BaseURL: "", BaseRouter: mux, Middlewares: nil, ErrorHandlerFunc: writeBindingError,

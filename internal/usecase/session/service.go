@@ -11,6 +11,7 @@ import (
 
 	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet-go/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
 
 	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
@@ -22,6 +23,8 @@ type Service struct {
 	dirs       ProjectDirResolver
 	catalog    CatalogPolicy
 	drivers    map[driver.Kind]Driver
+	selection  chan struct{}
+	inFlight   map[driver.AgentReference]int // Protected by mu until the corresponding durable reference is visible.
 	mu         sync.Mutex
 	wake       chan struct{}
 	faults     map[string]state.View
@@ -38,8 +41,9 @@ type Service struct {
 
 // Service provides durable initialization to the MCP controller.
 var (
-	_ mcp.DelegationUsecase  = (*Service)(nil)
-	_ operator.SessionSource = (*Service)(nil)
+	_ mcp.DelegationUsecase   = (*Service)(nil)
+	_ operator.SessionSource  = (*Service)(nil)
+	_ daemon.SessionLifecycle = (*Service)(nil)
 )
 
 // New constructs the service for owner-scoped delegation.
@@ -54,6 +58,8 @@ func New(
 		dirs:       dirs,
 		catalog:    catalog,
 		drivers:    drivers,
+		selection:  make(chan struct{}, 1),
+		inFlight:   make(map[driver.AgentReference]int),
 		mu:         sync.Mutex{},
 		wake:       make(chan struct{}),
 		faults:     make(map[string]state.View),

@@ -1,0 +1,17 @@
+// A matching generated pathname left by the first daemon survives the next daemon's sweep.
+{
+  "name": "Reload does not claim matching files left by a previous daemon",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"installed","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
+    {"id":"check-installed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.installed.response}}","expected":{"files":[{"$not_empty":true}]}}},
+    {"id":"stop","kind":"action","handler":"Stop","request":{}},
+    {"id":"next","kind":"prepare","handler":"Start","request":{}},
+    {"id":"candidate","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    instructions_file: role.md\n    tools: [read_file, write_file]\n    exclude_tools: [write_file]","to":"    use_agent: ordinary"}},
+    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"remaining","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
+    {"id":"check-same-target","kind":"verify","handler":"Verify","request":{"actual":"{{steps.remaining.response}}","expected":"{{steps.installed.response}}"}}
+  ],
+  "assert": {"code":"OK","response_from_step":"reload","response":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}
+}

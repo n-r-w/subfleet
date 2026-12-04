@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/repository/projectdir"
 	repository "github.com/n-r-w/subfleet-go/internal/repository/session"
 	"github.com/n-r-w/subfleet-go/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet-go/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
@@ -35,6 +37,9 @@ const (
 
 	// readTimeout bounds incomplete requests before the longer shutdown deadline.
 	readTimeout = 2 * time.Second
+
+	// reloadReplyTimeout bounds the time a reload can spend writing its completed response.
+	reloadReplyTimeout = 2 * time.Second
 )
 
 // Service owns the listener, MCP server and SQLite state for one daemon run.
@@ -43,17 +48,14 @@ type Service struct {
 	http     *httpcontroller.Service
 	mcp      *mcpcontroller.Service
 	repo     *repository.Service
-	sessions *session.Service
+	daemon   *daemon.Service
 }
 
 // New initializes state and starts listening, ready for one call to Serve.
-func New(ctx context.Context, cfg config.Config) (*Service, error) {
+func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level *slog.LevelVar) (*Service, error) {
 	const terminalLogDir = "tmux-logs"
-	terminal, err := tmux.New(filepath.Join(cfg.StateDir, terminalLogDir), cfg.ServerDriverSettings[driver.TmuxSession],
+	terminal := tmux.New(filepath.Join(cfg.StateDir, terminalLogDir),
 		map[driver.ProfileKind]tmux.Profile{driver.Antigravity: antigravity.Profile{}})
-	if err != nil {
-		return nil, fmt.Errorf("configure terminal driver: %w", err)
-	}
 	repo, err := repository.New(ctx, cfg.StateDir)
 	if err != nil {
 		return nil, fmt.Errorf("initialize daemon state: %w", err)
@@ -71,19 +73,23 @@ func New(ctx context.Context, cfg config.Config) (*Service, error) {
 	sessions := session.New(repo, dirs, agents, map[driver.Kind]session.Driver{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: terminal,
 	})
+	inspection := operator.New(repo, sessions, dirs, agents)
+	lifecycle, err := daemon.New(ctx, cfg, load, agents, inspection, sessions, terminal, level)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), listener.Close(), repo.Close())
+	}
 	if restoreErr := sessions.Restore(ctx); restoreErr != nil {
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr),
 			listener.Close(), repo.Close())
 	}
 	controller := mcpcontroller.New(agents, sessions)
-	inspection := operator.New(repo, sessions, dirs, agents)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
 		listener: listener,
-		http:     httpcontroller.New(port, mcpcontroller.Path, controller, agents, inspection),
+		http:     httpcontroller.New(port, mcpcontroller.Path, controller, agents, inspection, lifecycle),
 		mcp:      controller,
 		repo:     repo,
-		sessions: sessions,
+		daemon:   lifecycle,
 	}, nil
 }
 
@@ -106,13 +112,9 @@ func (s *Service) Addr() string {
 func (s *Service) Serve(ctx context.Context) error {
 	admission, cancelAdmission := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelAdmission()
-	//nolint:exhaustruct_v5 // The remaining server settings use net/http defaults.
-	server := &http.Server{
-		Handler: s.http, ReadTimeout: readTimeout,
-		BaseContext: func(net.Listener) context.Context { return admission },
-	}
+	transport := newHTTPRuntime(admission, s.http, reloadReplyTimeout)
 	served := make(chan error, 1)
-	go func() { served <- server.Serve(s.listener) }()
+	go func() { served <- transport.server.Serve(s.listener) }()
 
 	var serveErr error
 	select {
@@ -120,18 +122,13 @@ func (s *Service) Serve(ctx context.Context) error {
 	case serveErr = <-served:
 		served = nil
 	}
-	s.sessions.BeginShutdown()
+	s.daemon.BeginShutdown()
 	s.mcp.BeginShutdown()
 	cancelAdmission()
 	closingSessions := make(chan error, 1)
 	go func() { closingSessions <- s.mcp.CloseSessions() }()
 
-	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
-	defer cancel()
-	shutdownErr := server.Shutdown(shutdown)
-	if shutdownErr != nil {
-		shutdownErr = errors.Join(shutdownErr, server.Close())
-	}
+	shutdownErr := transport.shutdown(ctx, shutdownTimeout)
 	if served != nil {
 		serveErr = <-served
 	}
@@ -141,5 +138,5 @@ func (s *Service) Serve(ctx context.Context) error {
 
 	sessionErr := errors.Join(<-closingSessions, s.mcp.CloseSessions())
 	s.mcp.Drain()
-	return errors.Join(serveErr, shutdownErr, sessionErr, s.sessions.Close(ctx), s.repo.Close())
+	return errors.Join(serveErr, shutdownErr, sessionErr, s.daemon.Close(ctx), s.repo.Close())
 }

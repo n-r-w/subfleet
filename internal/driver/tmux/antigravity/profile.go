@@ -24,21 +24,50 @@ const (
 	settingsFlag = "--settings" // settingsFlag passes the selected workspace.
 )
 
-// Arguments builds direct argv for the selected interactive conversation and role.
-func (Profile) Arguments(launch tmux.LaunchContext) ([]string, error) {
-	for _, arg := range launch.ExtraArgs {
+// ValidateExtraArgs rejects options that would replace the interactive protocol or its selected role.
+func (Profile) ValidateExtraArgs(args []string, agentSelected bool) error {
+	for _, arg := range args {
 		name, _, _ := strings.Cut(arg, "=")
 		switch name {
 		case "--", "--prompt", "--print", "--headless", "--non-interactive", resumeFlag, settingsFlag, logFlag:
-			return nil, fmt.Errorf("extra_args cannot override the Antigravity terminal launch: %q", arg)
+			return fmt.Errorf("extra_args cannot override the Antigravity terminal launch: %q", arg)
 		case agentFlag:
-			if launch.Agent != "" {
-				return nil, fmt.Errorf("extra_args cannot override the Antigravity role agent: %q", arg)
+			if agentSelected {
+				return fmt.Errorf("extra_args cannot override the Antigravity role agent: %q", arg)
 			}
 		}
 		if strings.HasPrefix(name, "-p") {
-			return nil, fmt.Errorf("extra_args cannot select Antigravity batch mode: %q", arg)
+			return fmt.Errorf("extra_args cannot select Antigravity batch mode: %q", arg)
 		}
+	}
+	return nil
+}
+
+// AgentNames returns explicit native file selections without interpreting unrelated CLI flags.
+func (Profile) AgentNames(agent string, args []string) []string {
+	if agent != "" {
+		return []string{agent}
+	}
+	var names []string
+	for i, arg := range args {
+		flag, value, assigned := strings.Cut(arg, "=")
+		if flag != agentFlag {
+			continue
+		}
+		if !assigned && i+1 < len(args) {
+			value = args[i+1]
+		}
+		if value != "" && !strings.HasPrefix(value, "-") {
+			names = append(names, value)
+		}
+	}
+	return names
+}
+
+// Arguments builds direct argv for the selected interactive conversation and role.
+func (p Profile) Arguments(launch tmux.LaunchContext) ([]string, error) {
+	if err := p.ValidateExtraArgs(launch.ExtraArgs, launch.Agent != ""); err != nil {
+		return nil, err
 	}
 	settings, err := json.Marshal(map[string][]string{"trustedWorkspaces": {launch.CWD}})
 	if err != nil {

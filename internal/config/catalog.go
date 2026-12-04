@@ -107,7 +107,7 @@ func (d document) resolveAgents(
 		if !ok {
 			return nil, fmt.Errorf("agents.%s.backend refers to unknown backend %q", name, agent.Backend)
 		}
-		agent.Settings, err = adapters.backends[backend.Driver].DecodeAgent(fields, agent)
+		agent.Settings, err = adapters.backends[backend.Driver].DecodeAgent(fields, agent, backend)
 		if err != nil {
 			return nil, fmt.Errorf("agents.%s: %w", name, err)
 		}

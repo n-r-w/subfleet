@@ -1,0 +1,33 @@
+// Validate global terminal mode and role-dependent agent conflicts without requiring a terminal launch for the controls.
+{
+  "name": "Reload rejects Antigravity options that conflict with the effective role",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"bad","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"'literal; value;'","to":"'literal; value;', '--headless'"}},
+    {"id":"headless","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-headless","kind":"verify","handler":"Verify","request":{"actual":"{{steps.headless.response}}","expected":{"status":400,"body":{"error":{"$matches":"backends\\.fixture.*extra_args cannot override the Antigravity terminal launch.*--headless"}},"media_type":"application/json","session_id":""}}},
+    {"id":"bad-agent","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"'--headless'","to":"'--agent=external'"}},
+    {"id":"generated","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-generated","kind":"verify","handler":"Verify","request":{"actual":"{{steps.generated.response}}","expected":{"status":400,"body":{"error":{"$matches":"agents\\.worker.*extra_args cannot override the Antigravity role agent.*--agent=external"}},"media_type":"application/json","session_id":""}}},
+    {"id":"explicit","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    instructions_file: role.md\n    tools: [read_file, write_file]\n    exclude_tools: [write_file]","to":"    use_agent: external"}},
+    {"id":"native","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.native.response}}","expected":{"status":400,"body":{"error":{"$matches":"agents\\.worker.*extra_args cannot override the Antigravity role agent.*--agent=external"}},"media_type":"application/json","session_id":""}}},
+    {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"check-active","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"still usable","description":"reload fixture"}}},
+    {"id":"check-launch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"still usable"}]}}}},
+    {"id":"bare","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    use_agent: external","to":"    # Native agent is selected by the installation."}},
+    {"id":"unmanaged","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-unmanaged","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unmanaged.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"native-valid","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"'literal; value;', '--agent=external'","to":"'literal; value;'"}},
+    {"id":"selected","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    # Native agent is selected by the installation.","to":"    use_agent: external"}},
+    {"id":"explicit-valid","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}}
+  ],
+  "assert": {"code":"OK","response_from_step":"explicit-valid","response":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}
+}

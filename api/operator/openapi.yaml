@@ -40,6 +40,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
+  /api/v1/reload:
+    post:
+      operationId: PostReload
+      description: Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
+      parameters: []
+      responses:
+        '200':
+          description: This candidate was published. A cleanup warning does not undo publication, and a later reload may already have superseded it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReloadResult'
+        '400':
+          description: The candidate was rejected before publication. The error gives the cause, and the active configuration is unchanged by this request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '503':
+          description: Reload admission has closed. A request dispatched to this route after closure receives this response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
   /api/v1/sessions:
     get:
       operationId: GetSessions
@@ -91,7 +115,7 @@ paths:
 
         Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 
-        Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. Use the raw streaming client rather than reading a live response to EOF.
+        Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
       parameters:
         - name: id
           in: path
@@ -319,6 +343,18 @@ components:
             path: encoding/json/jsontext
           x-go-type: jsontext.Value
       description: A committed event, encoded as one JSONL record or the data of one SSE message.
+    ReloadResult:
+      type: object
+      required:
+        - applied
+      properties:
+        applied:
+          type: boolean
+          enum:
+            - true
+        warning:
+          type: string
+      description: Publication result with an optional cleanup warning.
     Session:
       type: object
       required:

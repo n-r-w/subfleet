@@ -17,6 +17,7 @@ type Config struct {
 	Callers              Callers
 	Backends             map[string]Backend
 	Agents               map[string]Agent
+	ManagedAgents        map[string]string // Materialized driver definitions by role, opaque to the catalog.
 	ServerDriverSettings map[driver.Kind][]byte
 }
 

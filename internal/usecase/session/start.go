@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 )
 
 // errClosing reports that no new work can be admitted.
@@ -27,37 +28,16 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		const blankPrompt = "prompt must not be blank"
 		return "", mcp.BlankPrompt.WithDiagnostic(blankPrompt)
 	}
-	settings, err := s.catalog.SelectLaunch(req.Caller, req.Agent, req.Depth)
+	reservation, ref, err := s.prepareStart(ctx, req, owner)
 	if err != nil {
-		return "", classifyLaunchRejection(err)
-	}
-	adapter, ok := s.drivers[settings.Backend.Driver]
-	if !ok {
-		return "", fmt.Errorf("start is not implemented for driver %q", settings.Backend.Driver)
-	}
-	physical, err := s.dirs.ResolveWorkingDirectory(req.CWD)
-	if err != nil {
-		return "", mcp.InvalidWorkingDirectory.WithCause(err)
-	}
-	prepared, err := adapter.PrepareLaunch(ctx, settings, physical)
-	if err != nil {
-		return "", fmt.Errorf("prepare backend %q: %w", settings.Role.Backend, err)
+		return "", err
 	}
 	if !s.admitActor() {
+		s.releaseSelection(ref)
 		return "", errClosing
 	}
-	view, err := s.repo.CreateSession(
-		ctx,
-		NewSession{
-			Owner:       owner,
-			CWD:         req.CWD,
-			PhysicalCWD: physical,
-			Description: req.Description,
-			Settings:    settings,
-			Prepared:    prepared,
-			CreatedAt:   time.Now(),
-		},
-	)
+	view, err := s.repo.CreateSession(ctx, reservation)
+	s.releaseSelection(ref)
 	s.mu.Lock()
 	s.reserving--
 	if err != nil {
@@ -69,20 +49,20 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	launch := SavedLaunch{
 		Request: LaunchRequest{
 			ID:          view.ID,
-			PhysicalCWD: physical,
+			PhysicalCWD: reservation.PhysicalCWD,
 			Agent:       req.Agent,
-			Depth:       settings.Depth,
+			Depth:       reservation.Settings.Depth,
 			Epoch:       0,
 			BackendID:   "",
 			Observation: "",
 		},
-		Prepared:       prepared,
-		IdleTTLSeconds: settings.IdleTTLSeconds,
+		Prepared:       reservation.Prepared,
+		IdleTTLSeconds: reservation.Settings.IdleTTLSeconds,
 		PromptNumber:   1,
 		CleanupBlocked: false,
 	}
 	a := newActor(s, view)
-	a.saved, a.adapter = launch, adapter
+	a.saved, a.adapter = launch, s.drivers[reservation.Settings.Backend.Driver]
 	started := newCommand(startCommand, req.Prompt)
 	a.pending = append(a.pending, started)
 	s.resident[view.ID] = a
@@ -94,6 +74,43 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		return "", startErr
 	}
 	return view.LocalID, nil
+}
+
+// prepareStart registers the launch binding before releasing the selection gate.
+func (s *Service) prepareStart(
+	ctx context.Context, req mcp.StartRequest, owner string,
+) (NewSession, driver.AgentReference, error) {
+	if err := s.acquireSelection(ctx); err != nil {
+		return NewSession{}, driver.AgentReference{}, err
+	}
+	defer func() { <-s.selection }()
+	settings, err := s.catalog.SelectLaunch(req.Caller, req.Agent, req.Depth)
+	if err != nil {
+		return NewSession{}, driver.AgentReference{}, classifyLaunchRejection(err)
+	}
+	adapter, ok := s.drivers[settings.Backend.Driver]
+	if !ok {
+		return NewSession{}, driver.AgentReference{}, fmt.Errorf(
+			"start is not implemented for driver %q",
+			settings.Backend.Driver,
+		)
+	}
+	physical, err := s.dirs.ResolveWorkingDirectory(req.CWD)
+	if err != nil {
+		return NewSession{}, driver.AgentReference{}, mcp.InvalidWorkingDirectory.WithCause(err)
+	}
+	prepared, err := adapter.PrepareLaunch(ctx, settings, physical)
+	if err != nil {
+		return NewSession{}, driver.AgentReference{}, fmt.Errorf("prepare backend %q: %w", settings.Role.Backend, err)
+	}
+	ref := prepared.agentReference()
+	s.mu.Lock()
+	s.inFlight[ref]++
+	s.mu.Unlock()
+	return NewSession{
+		Owner: owner, CWD: req.CWD, PhysicalCWD: physical, Description: req.Description,
+		Settings: settings, Prepared: prepared, CreatedAt: time.Now(),
+	}, ref, nil
 }
 
 // classifyLaunchRejection carries a catalog decision across the delegation port without replacing its diagnosis.

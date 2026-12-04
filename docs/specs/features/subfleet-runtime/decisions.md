@@ -80,7 +80,13 @@ The project listing applies the inactive window to committed status before addin
 
 ## Cleanup after configuration publication
 
-A published candidate remains active even when obsolete managed files cannot be pruned. The reload success response includes the original cleanup warning; validation or materialization failure before publication remains a rejection. This gives the operator the active policy and the cause without a rollback mechanism.
+A published candidate remains active even when obsolete managed files cannot be pruned. The reload success response includes the original cleanup warning; validation or materialization failure before publication remains a rejection. This gives the operator the active policy and the cause without a rollback mechanism. The warning in the response does not depend on log level. The same warning is logged at warning severity under the active threshold; raising the threshold to error suppresses that log entry.
+
+Reload rejects statically forbidden driver arguments before publication; it does not require the executable or provider to be online. On a new Operator request a replay cursor determines the starting event, not caller admission. A new named request follows current strict/default policy; a reader already open under a bound name must not fall back if that caller disappears. This distinction also applies when two requests have the same URL.
+
+A generated-looking filename alone is not proof of ownership. Pruning must leave unrelated or edited files alone and protect active, selected and saved native references, including explicit agent names, across aliases for the same directory. A disconnected client cannot be guaranteed a reply. During graceful shutdown, however, the ordinary HTTP timeout must not be the reason an admitted reload loses its reply while still connected. Only files installed by this daemon process are eligible for pruning. After a restart a matching pre-existing file can be reused, but the new process does not claim it for deletion. This can leave an unused file behind; it avoids deleting user files. Identity and content checks do not lock out external filesystem changes. Reader revocation checks the current policy before the next record, not every intermediate revision. A reload reply has a bounded write time, not a deadline on local filesystem work. No additional limit on the local selection queue or archive follows from this change.
+
+The HTTP reload response wrapper keeps compile-time assertions for both `http.ResponseWriter` and `io.Writer`. The former includes the latter in Go, but the project's full `ifaceguard` check requires the explicit writer assertion. This does not change the transport or add a runtime wrapper. Reload reuses the configured log-level representation; it does not introduce a separate logging interface.
 
 ## Wait queries in the local workload
 

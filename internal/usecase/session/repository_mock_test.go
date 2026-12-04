@@ -15,6 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	driver "github.com/n-r-w/subfleet-go/internal/domain/driver"
 	session "github.com/n-r-w/subfleet-go/internal/domain/session"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -135,6 +136,21 @@ func (m *MockSessionRepository) ReadRecovery(ctx context.Context) ([]RecoveryRec
 func (mr *MockSessionRepositoryMockRecorder) ReadRecovery(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadRecovery", reflect.TypeOf((*MockSessionRepository)(nil).ReadRecovery), ctx)
+}
+
+// ReadSavedAgentReferences mocks base method.
+func (m *MockSessionRepository) ReadSavedAgentReferences(ctx context.Context, kind driver.Kind) ([]driver.AgentReference, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadSavedAgentReferences", ctx, kind)
+	ret0, _ := ret[0].([]driver.AgentReference)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadSavedAgentReferences indicates an expected call of ReadSavedAgentReferences.
+func (mr *MockSessionRepositoryMockRecorder) ReadSavedAgentReferences(ctx, kind any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadSavedAgentReferences", reflect.TypeOf((*MockSessionRepository)(nil).ReadSavedAgentReferences), ctx, kind)
 }
 
 // ReadSessions mocks base method.

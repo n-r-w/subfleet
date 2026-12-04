@@ -129,6 +129,36 @@ op sessions(@query caller?: string, @query(#{ explode: true }) project?: string[
   | { @statusCode status: 403; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
+/** Publication result with an optional cleanup warning. */
+model ReloadResult {
+  applied: true;
+  warning?: string;
+}
+
+/** This candidate was published. A cleanup warning does not undo publication, and a later reload may already have superseded it. */
+model ReloadPublished {
+  @statusCode status: 200;
+  @body result: ReloadResult;
+}
+
+/** The candidate was rejected before publication. The error gives the cause, and the active configuration is unchanged by this request. */
+model ReloadRejected {
+  @statusCode status: 400;
+  @body detail: ErrorDetail;
+}
+
+/** Reload admission has closed. A request dispatched to this route after closure receives this response. */
+model ReloadUnavailable {
+  @statusCode status: 503;
+  @body detail: ErrorDetail;
+}
+
+@post
+@route("/api/v1/reload")
+@operationId("PostReload")
+@doc("Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.")
+op reload(): ReloadPublished | ReloadRejected | ReloadUnavailable;
+
 @get
 @route("/api/v1/sessions/{id}/events")
 @operationId("GetSessionEvents")
@@ -138,7 +168,7 @@ Omit Accept or request application/x-ndjson for a finite snapshot bounded at adm
 
 Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 
-Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. Use the raw streaming client rather than reading a live response to EOF.
+Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
 """)
 op events(
   @path id: string,

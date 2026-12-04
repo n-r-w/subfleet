@@ -1,0 +1,18 @@
+// Preserve generated-looking user content and both changed-in-place and replaced managed files while removing an unchanged orphan.
+{
+  "name": "Reload prunes only unchanged files it installed",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"seed","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents:\n","to":"agents:\n  edited: {backend: fixture, description: Edit in place, instructions: fixture}\n  replaced: {backend: fixture, description: Replace file, instructions: fixture}\n"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"modify","kind":"prepare","handler":"MutateReloadDefinitions","request":{}},
+    {"id":"materialized","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions","exclude":"{{steps.modify.response.files}}"}},
+    {"id":"check-orphan-present","kind":"verify","handler":"Verify","request":{"actual":"{{steps.materialized.response}}","expected":{"files":[{"$not_empty":true}]}}},
+    {"id":"orphan","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  edited: {backend: fixture, description: Edit in place, instructions: fixture}\n  replaced: {backend: fixture, description: Replace file, instructions: fixture}\n","to":""}},
+    {"id":"no-generation","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    instructions_file: role.md\n    tools: [read_file, write_file]\n    exclude_tools: [write_file]","to":"    use_agent: ordinary"}},
+    {"id":"apply","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"remaining","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
+    {"id":"check-remaining","kind":"verify","handler":"Verify","request":{"actual":"{{steps.remaining.response}}","expected":"{{steps.modify.response}}"}}
+  ],
+  "assert": {"code":"OK","response_from_step":"apply","response":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}
+}

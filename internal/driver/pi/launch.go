@@ -78,14 +78,22 @@ func (*Service) PrepareLaunch(
 	}, nil
 }
 
-// launchArgs builds role arguments from validated Pi installation and role settings.
-func launchArgs(settings session.LaunchSettings) ([]string, error) {
-	for _, argument := range settings.Backend.ExtraArgs {
+// validateExtraArgs protects the protocol and conversation identity from authored overrides.
+func validateExtraArgs(args []string) error {
+	for _, argument := range args {
 		flag, _, _ := strings.Cut(argument, "=")
 		switch flag {
 		case argMode, argSessionID:
-			return nil, fmt.Errorf("configured Pi extra_args cannot override driver-owned option %q", flag)
+			return fmt.Errorf("configured Pi extra_args cannot override driver-owned option %q", flag)
 		}
+	}
+	return nil
+}
+
+// launchArgs builds role arguments from validated Pi installation and role settings.
+func launchArgs(settings session.LaunchSettings) ([]string, error) {
+	if err := validateExtraArgs(settings.Backend.ExtraArgs); err != nil {
+		return nil, err
 	}
 	var backend backendSettings
 	if err := json.Unmarshal(settings.Backend.Settings, &backend); err != nil {

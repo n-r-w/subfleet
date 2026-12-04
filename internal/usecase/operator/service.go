@@ -13,6 +13,7 @@ import (
 
 	controller "github.com/n-r-w/subfleet-go/internal/controller/http"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet-go/internal/usecase/daemon"
 )
 
 // Project inspection limits only inactive sessions, not ongoing work or explicit history.
@@ -31,7 +32,10 @@ type Service struct {
 	changed chan struct{}
 }
 
-var _ controller.OperatorUsecase = (*Service)(nil)
+var (
+	_ controller.OperatorUsecase = (*Service)(nil)
+	_ daemon.OperatorLifecycle   = (*Service)(nil)
+)
 
 // New constructs the inspection use case.
 func New(repo SessionQueryRepository, source SessionSource, dirs ProjectDirResolver, callers CallerPolicy) *Service {
@@ -87,19 +91,22 @@ func (s *Service) ListSessions(
 	return controller.SessionListing{Caller: caller, Sessions: sessions}, nil
 }
 
-// resolveScope binds an explicitly requested caller and resolves physical project roots.
-func (s *Service) resolveScope(ctx context.Context, in controller.SessionSelection) (mo.Option[string], Scope, error) {
+// resolveScope binds the caller and resolves physical project roots.
+func (s *Service) resolveScope(
+	ctx context.Context,
+	in controller.SessionSelection,
+) (mo.Option[string], Scope, error) {
 	var caller mo.Option[string]
-	if requested, ok := in.Caller.Get(); ok {
-		bound, err := s.callers.ResolveInitialCaller(requested)
+	var scope Scope
+	if name, ok := in.Caller.Get(); ok {
+		bound, all, err := s.callers.ResolveSessionCaller(name)
 		if err != nil {
 			return caller, Scope{}, fmt.Errorf("%w: %w", controller.ErrCallerDenied, err)
 		}
 		caller = mo.Some(bound)
-	}
-	scope, err := s.bindScope(Scope{}, caller)
-	if err != nil {
-		return caller, Scope{}, err
+		if !all {
+			scope.Caller = caller
+		}
 	}
 	for _, project := range in.Projects {
 		if contextErr := ctx.Err(); contextErr != nil {
@@ -151,11 +158,13 @@ func withinRoot(path, root string) bool {
 		strings.HasPrefix(path, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator))
 }
 
-// PolicyChanged invalidates caller visibility for existing live streams.
-func (s *Service) PolicyChanged() {
+// PolicyChanged fences the previous stream policy while publishing its replacement.
+func (s *Service) PolicyChanged(publish func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Readers subscribe under the same lock before they inspect the new policy.
 	close(s.changed)
+	publish()
 	s.changed = make(chan struct{})
 }
 

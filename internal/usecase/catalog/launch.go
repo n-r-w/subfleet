@@ -8,7 +8,7 @@ import (
 
 // SelectLaunch checks bound authorization and selects the role and backend from one snapshot.
 func (s *Service) SelectLaunch(caller, agent string, depth uint64) (session.LaunchSettings, error) {
-	cfg := s.config
+	cfg := s.active.Load()
 	policy, ok := cfg.Callers.Policies[caller]
 	if !ok {
 		return session.LaunchSettings{}, fmt.Errorf("bound caller %q is no longer configured", caller)
@@ -33,12 +33,15 @@ func (s *Service) SelectLaunch(caller, agent string, depth uint64) (session.Laun
 	if ttl == 0 {
 		ttl = cfg.IdleTTLSeconds
 	}
+	backend := cfg.Backends[role.Backend]
 	return session.LaunchSettings{
 		Caller:         caller,
 		Agent:          agent,
 		Depth:          depth + 1,
 		IdleTTLSeconds: ttl,
 		Role:           role,
-		Backend:        cfg.Backends[role.Backend],
+		Backend:        backend,
+		ServerSettings: cfg.ServerDriverSettings[backend.Driver],
+		ManagedAgent:   cfg.ManagedAgents[agent],
 	}, nil
 }

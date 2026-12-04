@@ -221,17 +221,18 @@ func (mr *MockCallerPolicyMockRecorder) CanViewAllSessions(boundCaller any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CanViewAllSessions", reflect.TypeOf((*MockCallerPolicy)(nil).CanViewAllSessions), boundCaller)
 }
 
-// ResolveInitialCaller mocks base method.
-func (m *MockCallerPolicy) ResolveInitialCaller(requested string) (string, error) {
+// ResolveSessionCaller mocks base method.
+func (m *MockCallerPolicy) ResolveSessionCaller(requested string) (string, bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ResolveInitialCaller", requested)
+	ret := m.ctrl.Call(m, "ResolveSessionCaller", requested)
 	ret0, _ := ret[0].(string)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
-// ResolveInitialCaller indicates an expected call of ResolveInitialCaller.
-func (mr *MockCallerPolicyMockRecorder) ResolveInitialCaller(requested any) *gomock.Call {
+// ResolveSessionCaller indicates an expected call of ResolveSessionCaller.
+func (mr *MockCallerPolicyMockRecorder) ResolveSessionCaller(requested any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveInitialCaller", reflect.TypeOf((*MockCallerPolicy)(nil).ResolveInitialCaller), requested)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveSessionCaller", reflect.TypeOf((*MockCallerPolicy)(nil).ResolveSessionCaller), requested)
 }

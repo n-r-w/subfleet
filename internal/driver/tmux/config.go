@@ -12,7 +12,9 @@ import (
 )
 
 // ConfigDecoder validates terminal and Antigravity configuration.
-type ConfigDecoder struct{}
+type ConfigDecoder struct {
+	checkArgs func(args []string, agentSelected bool) error
+}
 
 // ConfigDecoder supplies both daemon-wide and installation-specific configuration.
 var (
@@ -21,7 +23,9 @@ var (
 )
 
 // NewConfigDecoder constructs the stateless tmux configuration decoder.
-func NewConfigDecoder() *ConfigDecoder { return &ConfigDecoder{} }
+func NewConfigDecoder(checkArgs func(args []string, agentSelected bool) error) *ConfigDecoder {
+	return &ConfigDecoder{checkArgs: checkArgs}
+}
 
 // defaultSocket names the daemon's dedicated tmux server.
 const defaultSocket = "subfleet"
@@ -78,7 +82,7 @@ func (s serverSettings) validate() error {
 }
 
 // DecodeBackend validates one Antigravity installation and its terminal settings.
-func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
+func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
 	const (
 		defaultBin            = "agy"
 		defaultDataDir        = "~/.gemini/antigravity-cli"
@@ -115,6 +119,9 @@ func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend
 	if err := options.validate(); err != nil {
 		return policy.Backend{}, err
 	}
+	if err := d.checkArgs(backend.ExtraArgs, false); err != nil {
+		return policy.Backend{}, err
+	}
 	data, err := json.Marshal(options)
 	backend.Settings = data
 	return backend, err
@@ -144,7 +151,7 @@ func validDuration(value float64) bool {
 }
 
 // DecodeAgent validates Antigravity's role options and mutually exclusive input sources.
-func (*ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent) ([]byte, error) {
+func (d *ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent, backend policy.Backend) ([]byte, error) {
 	const (
 		useAgentKey = "use_agent"
 		modeKey     = "mode"
@@ -157,11 +164,14 @@ func (*ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent) ([]b
 	); err != nil {
 		return nil, err
 	}
-	if options.UseAgent != "" &&
-		(agent.Instructions != "" || agent.InstructionsFile != "" || agent.Tools != nil || agent.ExcludeTools != nil) {
+	generated := definesAgent(agent)
+	if options.UseAgent != "" && generated {
 		return nil, errors.New(
 			"use_agent cannot be combined with instructions, instructions_file, tools or exclude_tools",
 		)
+	}
+	if err := d.checkArgs(backend.ExtraArgs, generated || options.UseAgent != ""); err != nil {
+		return nil, err
 	}
 	return json.Marshal(options)
 }

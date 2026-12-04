@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,7 +82,7 @@ func (h *Daemon) Start(ctx context.Context) (any, error) {
 	if h.binary != "" {
 		return struct{}{}, h.startBinary(ctx, h.binary)
 	}
-	daemon, err := app.New(ctx, cfg)
+	daemon, err := app.New(ctx, cfg, h.LoadConfig, new(slog.LevelVar))
 	if err != nil {
 		return nil, err
 	}

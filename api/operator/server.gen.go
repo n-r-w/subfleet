@@ -21,6 +21,9 @@ type ServerInterface interface {
 	// (GET /api/v1/agents)
 	GetAgents(w http.ResponseWriter, r *http.Request, params GetAgentsParams)
 
+	// (POST /api/v1/reload)
+	PostReload(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/sessions)
 	GetSessions(w http.ResponseWriter, r *http.Request, params GetSessionsParams)
 
@@ -61,6 +64,20 @@ func (siw *ServerInterfaceWrapper) GetAgents(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAgents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostReload operation middleware
+func (siw *ServerInterfaceWrapper) PostReload(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostReload(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -251,6 +268,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/agents", wrapper.GetAgents)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/reload", wrapper.PostReload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions", wrapper.GetSessions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
 
@@ -317,6 +335,55 @@ func (response GetAgents500JSONResponse) VisitGetAgentsResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostReloadRequestObject struct {
+}
+
+type PostReloadResponseObject interface {
+	VisitPostReloadResponse(w http.ResponseWriter) error
+}
+
+type PostReload200JSONResponse ReloadResult
+
+func (response PostReload200JSONResponse) VisitPostReloadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostReload400JSONResponse ErrorDetail
+
+func (response PostReload400JSONResponse) VisitPostReloadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostReload503JSONResponse ErrorDetail
+
+func (response PostReload503JSONResponse) VisitPostReloadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -426,6 +493,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/agents)
 	GetAgents(ctx context.Context, request GetAgentsRequestObject) (GetAgentsResponseObject, error)
 
+	// (POST /api/v1/reload)
+	PostReload(ctx context.Context, request PostReloadRequestObject) (PostReloadResponseObject, error)
+
 	// (GET /api/v1/sessions)
 	GetSessions(ctx context.Context, request GetSessionsRequestObject) (GetSessionsResponseObject, error)
 
@@ -494,6 +564,30 @@ func (sh *strictHandler) GetAgents(w http.ResponseWriter, r *http.Request, param
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAgentsResponseObject); ok {
 		if err := validResponse.VisitGetAgentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostReload operation middleware
+func (sh *strictHandler) PostReload(w http.ResponseWriter, r *http.Request) {
+	var request PostReloadRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostReload(ctx, request.(PostReloadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostReload")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostReloadResponseObject); ok {
+		if err := validResponse.VisitPostReloadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

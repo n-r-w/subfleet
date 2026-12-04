@@ -1,0 +1,38 @@
+// Keep a generated target via a directory alias, then an explicit native name, then only its saved cold launch.
+{
+  "name": "Reload retains explicit native selections through an alias and cold continuation",
+  "steps": [
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"definition","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
+    {"id":"alias","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"definitions","alias":"mirror"}},
+    {"id":"alias-config","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: definitions","to":"agents_dir: mirror"}},
+    {"id":"generated-alias","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-generated-alias","kind":"verify","handler":"Verify","request":{"actual":"{{steps.generated-alias.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"active-generated","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
+    {"id":"check-generated","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-generated.response}}","expected":{"files":["{{steps.definition.response.files.0}}"]}}},
+    {"id":"native-config","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    instructions_file: role.md\n    tools: [read_file, write_file]\n    exclude_tools: [write_file]","to":"    use_agent: ${definition}","definition_file":"{{steps.definition.response.files.0}}"}},
+    {"id":"active-native","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-active-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-native.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"native-file","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
+    {"id":"check-native-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.native-file.response}}","expected":{"files":["{{steps.definition.response.files.0}}"]}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"native reference","description":"reload fixture"}}},
+    {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"native reference"}]}}}},
+    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
+    {"id":"remove-native","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    use_agent: ${definition}","to":"    use_agent: ordinary","definition_file":"{{steps.definition.response.files.0}}"}},
+    {"id":"saved-native","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-saved-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.saved-native.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"cold-file","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
+    {"id":"check-cold-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold-file.response}}","expected":{"files":["{{steps.definition.response.files.0}}"]}}},
+    {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cold native reference"}}},
+    {"id":"check-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume.response}}","expected":{"is_error":false,"structured":{}}}},
+    {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"cold","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"cold native reference"}]}}}
+}

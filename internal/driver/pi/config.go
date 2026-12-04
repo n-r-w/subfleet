@@ -42,13 +42,16 @@ func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend
 	if err := errors.Join(fields.ReadPath(sessionDirKey, &options.SessionDir), fields.CheckEmpty()); err != nil {
 		return policy.Backend{}, err
 	}
+	if err := validateExtraArgs(backend.ExtraArgs); err != nil {
+		return policy.Backend{}, err
+	}
 	data, err := json.Marshal(options)
 	backend.Settings = data
 	return backend, err
 }
 
 // DecodeAgent validates the Pi options for a role.
-func (*ConfigDecoder) DecodeAgent(fields config.Fields, _ policy.Agent) ([]byte, error) {
+func (*ConfigDecoder) DecodeAgent(fields config.Fields, _ policy.Agent, _ policy.Backend) ([]byte, error) {
 	const (
 		useAgentKey            = "use_agent"
 		replaceSystemPromptKey = "replace_system_prompt"

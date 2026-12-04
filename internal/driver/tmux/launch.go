@@ -41,7 +41,7 @@ func (s *Service) PrepareLaunch(
 	settings session.LaunchSettings,
 	physicalCWD string,
 ) (session.PreparedLaunch, error) {
-	snapshot, managed, err := s.captureLaunch(settings, physicalCWD)
+	snapshot, err := captureLaunch(settings, physicalCWD)
 	if err != nil {
 		return session.PreparedLaunch{}, err
 	}
@@ -50,57 +50,60 @@ func (s *Service) PrepareLaunch(
 		return session.PreparedLaunch{}, fmt.Errorf("encode terminal launch: %w", err)
 	}
 	prepared := session.PreparedLaunch{
-		Driver: driver.TmuxSession, HandlerID: "", InstalledVersion: "", Snapshot: data, ManagedAgent: managed,
+		Driver:           driver.TmuxSession,
+		HandlerID:        "",
+		InstalledVersion: "",
+		Snapshot:         data,
+		ManagedAgent:     settings.ManagedAgent,
 	}
 	return s.bind(ctx, prepared, snapshot)
 }
 
-// captureLaunch freezes the verified project path and definition without writing native files.
-func (s *Service) captureLaunch(settings session.LaunchSettings, physical string) (launchSnapshot, string, error) {
+// captureLaunch freezes the selected server, installation and role settings.
+func captureLaunch(settings session.LaunchSettings, physical string) (launchSnapshot, error) {
+	server, err := decodeServer(settings.ServerSettings)
+	if err != nil {
+		return launchSnapshot{}, fmt.Errorf("decode selected terminal server: %w", err)
+	}
 	backend, role := settings.Backend, settings.Role
 	var options backendSettings
 	var selection agentSettings
-	if err := json.Unmarshal(backend.Settings, &options); err != nil {
-		return launchSnapshot{}, "", fmt.Errorf("decode terminal backend: %w", err)
+	if decodeErr := json.Unmarshal(backend.Settings, &options); decodeErr != nil {
+		return launchSnapshot{}, fmt.Errorf("decode terminal backend: %w", decodeErr)
 	}
-	if err := json.Unmarshal(role.Settings, &selection); err != nil {
-		return launchSnapshot{}, "", fmt.Errorf("decode terminal role: %w", err)
+	if decodeErr := json.Unmarshal(role.Settings, &selection); decodeErr != nil {
+		return launchSnapshot{}, fmt.Errorf("decode terminal role: %w", decodeErr)
 	}
 	env := terminalEnv(backend.Env)
 	terminalPath, err := common.LookPath(executable, env)
 	if err != nil {
-		return launchSnapshot{}, "", err
+		return launchSnapshot{}, err
 	}
 	cli, err := common.LookPath(backend.Bin, env)
 	if err != nil {
-		return launchSnapshot{}, "", err
+		return launchSnapshot{}, err
 	}
 	cli, err = filepath.Abs(cli)
 	if err != nil {
-		return launchSnapshot{}, "", fmt.Errorf("resolve terminal CLI: %w", err)
+		return launchSnapshot{}, fmt.Errorf("resolve terminal CLI: %w", err)
 	}
 	terminalPath, err = filepath.Abs(terminalPath)
 	if err != nil {
-		return launchSnapshot{}, "", fmt.Errorf("resolve tmux executable: %w", err)
+		return launchSnapshot{}, fmt.Errorf("resolve tmux executable: %w", err)
 	}
-	managed, err := captureDefinition(settings.Agent, options.AgentsDir, role)
-	if err != nil {
-		return launchSnapshot{}, "", err
-	}
-	var definitionJSON string
 	agent := selection.UseAgent
-	if managed.Name != "" {
-		data, encodeErr := json.Marshal(managed)
-		if encodeErr != nil {
-			return launchSnapshot{}, "", fmt.Errorf("encode managed definition: %w", encodeErr)
+	if settings.ManagedAgent != "" {
+		managed, decodeErr := decodeDefinition(settings.ManagedAgent)
+		if decodeErr != nil {
+			return launchSnapshot{}, decodeErr
 		}
-		agent, definitionJSON = managed.Name, string(data)
+		agent = managed.Name
 	}
 	return launchSnapshot{
-		Profile: backend.Profile, Terminal: terminalPath, Socket: s.socket, Executable: cli, Backend: options,
+		Profile: backend.Profile, Terminal: terminalPath, Socket: server.Socket, Executable: cli, Backend: options,
 		Env: env, ExtraArgs: backend.ExtraArgs, Model: role.Model, Effort: role.Thinking,
 		Mode: selection.Mode, Agent: agent, CWD: physical,
-	}, definitionJSON, nil
+	}, nil
 }
 
 // terminalEnv captures the effective PATH separately from the tmux server's inherited environment.
@@ -176,11 +179,12 @@ func decodeLaunch(prepared session.PreparedLaunch) (launchSnapshot, definition, 
 	}
 	var managed definition
 	if saved := prepared.ManagedAgent; saved != "" {
-		if err := json.Unmarshal([]byte(saved), &managed); err != nil {
-			return launchSnapshot{}, definition{}, fmt.Errorf("decode saved managed definition: %w", err)
+		var err error
+		managed, err = decodeDefinition(saved)
+		if err != nil {
+			return launchSnapshot{}, definition{}, err
 		}
-		if !managedName.MatchString(managed.Name) || managed.Name != snapshot.Agent ||
-			managed.Dir != snapshot.Backend.AgentsDir {
+		if managed.Name != snapshot.Agent || managed.Dir != snapshot.Backend.AgentsDir {
 			return launchSnapshot{}, definition{}, fmt.Errorf(
 				"saved terminal launch has an invalid managed definition %q", managed.Name,
 			)
@@ -224,7 +228,7 @@ func (s *Service) Launch(
 	if mkdirErr := os.MkdirAll(s.logsDir, privateDirectory); mkdirErr != nil {
 		return nil, fmt.Errorf("prepare terminal logs: %w", mkdirErr)
 	}
-	if writeErr := managed.materialize(); writeErr != nil {
+	if _, writeErr := managed.materialize(); writeErr != nil {
 		return nil, writeErr
 	}
 	h := newHandle(snapshot, profile, name, path, req, events)

@@ -24,8 +24,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	dirs := NewMockProjectDirResolver(ctrl)
 	policy := NewMockCallerPolicy(ctrl)
 	svc := New(repo, source, dirs, policy)
-	policy.EXPECT().ResolveInitialCaller("requested").Return("cross-project", nil)
-	policy.EXPECT().CanViewAllSessions("cross-project").Return(true, nil)
+	policy.EXPECT().ResolveSessionCaller("requested").Return("cross-project", true, nil)
 	gomock.InOrder(
 		dirs.EXPECT().ResolveWorkingDirectory("/nested-alias").Return("/root/nested", nil),
 		dirs.EXPECT().ResolveWorkingDirectory("/root").Return("/root", nil),

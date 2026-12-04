@@ -9,11 +9,12 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/driver/codex"
 	"github.com/n-r-w/subfleet-go/internal/driver/pi"
 	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
+	"github.com/n-r-w/subfleet-go/internal/driver/tmux/antigravity"
 )
 
 // LoadConfig loads startup YAML with the daemon's registered driver decoders.
 func LoadConfig(path string) (policy.Config, error) {
-	terminal := tmux.NewConfigDecoder()
+	terminal := tmux.NewConfigDecoder(antigravity.Profile{}.ValidateExtraArgs)
 	cfg, err := config.Load(path, map[driver.Kind]config.DriverConfigDecoder{
 		driver.PiRPC:          pi.NewConfigDecoder(),
 		driver.CodexAppServer: codex.NewConfigDecoder(),

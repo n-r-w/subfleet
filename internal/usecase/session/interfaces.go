@@ -13,6 +13,8 @@ import (
 
 //go:generate go tool mockgen -destination=repository_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/session SessionRepository
 
+//go:generate go tool mockgen -destination=selection_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/session CatalogPolicy,ProjectDirResolver,Driver
+
 // ProjectDirResolver validates an authored working directory and returns its physical path.
 type ProjectDirResolver interface {
 	ResolveWorkingDirectory(path string) (string, error)
@@ -29,6 +31,7 @@ type SessionRepository interface {
 	ReadSessions(ctx context.Context, owner, localID string) ([]state.View, error)
 	ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error)
 	ReadRecovery(ctx context.Context) ([]RecoveryRecord, error)
+	ReadSavedAgentReferences(ctx context.Context, kind driver.Kind) ([]driver.AgentReference, error)
 }
 
 // CatalogPolicy selects an authorized launch or returns a rejection from the active configuration.
@@ -148,6 +151,8 @@ type LaunchSettings struct {
 	IdleTTLSeconds int
 	Role           config.Agent
 	Backend        config.Backend
+	ServerSettings []byte
+	ManagedAgent   string
 }
 
 // PreparedLaunch identifies the selected executable and its immutable driver configuration.
