@@ -4,7 +4,7 @@ Deliver the [target picture](target-picture.md) in runnable slices. Each row bel
 
 ## Strategy, components and invariants
 
-Use the [technical solution](technical-solution.md) and [decisions](decisions.md) for data ownership, turn acceptance and failure semantics. The [architecture](../../../arch.md) defines package responsibilities, migrations, transport contracts and shutdown order. There is no separate infrastructure-first milestone. A production entry point must exercise every new component; do not introduce dummy drivers, always-successful handlers, or staging-only commands.
+Use the [technical solution](technical-solution.md) and [decisions](decisions.md) for data ownership, turn acceptance and failure semantics. The [architecture](../../../arch.md) defines package responsibilities, migrations, transport contracts and shutdown order. There is no separate infrastructure-first milestone. A production entry point must exercise every new production component; test-only helpers remain reachable only from the test suite; do not introduce dummy drivers, always-successful handlers, or staging-only commands.
 
 ## Unit tree
 
@@ -35,7 +35,7 @@ flowchart TD
   K --> L["`12 Initial schema`"]
 ```
 
-The order is sequential because successive units change shared assembly, configuration, contract generation, test fixtures or persisted state. Development and review use the main project checkout so the owner can inspect uncommitted changes. UNT.01 was transferred unchanged to the main checkout after its initial behavior review; subsequent implementation and reviews run there. Isolate test processes and data, not the source tree. The first unit tests SDK session binding and SQLite support through the real MCP endpoint. Every later slice has a caller-visible result; simulated external processes are test fixtures, not production components.
+The order is sequential because successive units change shared assembly, configuration, contract generation, test fixtures or persisted state. Development and review use the main project checkout so the owner can inspect uncommitted changes. UNT.01 was transferred unchanged to the main checkout after its initial behavior review; subsequent implementation and reviews run there. Isolate test processes and data, not the source tree. The first unit tests SDK session binding and SQLite support through the real MCP endpoint. Each behavioral slice has a caller-visible result; test-only reorganizations preserve the existing results. Simulated external processes are test fixtures, not production components.
 
 ## Plan units
 
