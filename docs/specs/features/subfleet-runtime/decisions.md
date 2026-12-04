@@ -14,6 +14,10 @@ The SDK returns a formatted validation error rather than structured field detail
 
 The SQLite rollback diagnostic test in `tests/session_diagnostics_test.go` calls the session service directly. It stays beside the public suite to reuse the private peer fixture while checking a live error that the orchestrator must not see. It does not stand in for a test of the Operator HTTP API.
 
+## Watch screen and controls
+
+Use the TypeScript `subfleet watch` at commit `544c5d4` as the reference for the operator experience (`src/adapters/watch/{view,terminal,history,watch}.ts`). In a wide terminal the session list and selected history sit side by side; in a narrow terminal they stack. Keep the selection and focused pane visible, distinguish session states with labels and color, and keep the controls discoverable. Render Markdown and code blocks as formatted history and let the reader fold or expand tool-call details. Support keyboard navigation, mouse focus and scrolling, and switching to terminal text selection. When a reader scrolls back, new events must not move the passage being read; returning to the bottom resumes live following. Exact color values and drawing primitives are not acceptance criteria.
+
 ## Integration test support packages
 
 The suite imports helpers under `tests/internal/`, so those helpers use ordinary `.go` files with the `integration` build tag. They use the same test lint rules as `_test.go` files. Production packages neither import these helpers nor share their lint exceptions.

@@ -30,7 +30,7 @@ The same executable dispatches serve, stdio and watch. Only serve owns writable 
 
 ## Overengineering and overspecification considerations
 
-Use the existing architecture decisions for the session worker, SQLite pools and split streaming controller. Each addresses a specific conflict: waiting on a commit during driver I/O, reading history during a write, or streaming without buffering a response. Do not introduce a broker, a driver registry framework, a second state journal or a user authentication service. Internal batching, buffer sizes and terminal layout remain implementation details. Local files, subprocesses and a long-lived daemon are intentional constraints of this personal tool, not a stateless hosted service deployment.
+Use the existing architecture decisions for the session worker, SQLite pools and split streaming controller. Each addresses a specific conflict: waiting on a commit during driver I/O, reading history during a write, or streaming without buffering a response. Do not introduce a broker, a driver registry framework, a second state journal or a user authentication service. Internal batching, buffer sizes and terminal drawing primitives remain implementation details. The [watch layout and interactions](decisions.md#watch-screen-and-controls) do not. Local files, subprocesses and a long-lived daemon are intentional constraints of this personal tool, not a stateless hosted service deployment.
 
 ## Open questions
 
