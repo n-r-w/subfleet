@@ -8,13 +8,14 @@ Configure your subagents once, then ask your coding agent to delegate tasks to t
 
 On Linux or macOS, install at least one backend CLI: `pi`, `agy` with `tmux`, or `codex`. Configure model access for the CLI you choose. The `watch` command requires Git 2.36 or later on `PATH` for worktree discovery, even when run outside a Git repository. The service checks below use `curl`.
 
-To build Subfleet from source, install [Go](https://go.dev/dl/) 1.27.4 or newer and run this command from the repository root:
+To build Subfleet from source, install [Go](https://go.dev/dl/) 1.27.4 or newer and run these commands from the repository root:
 
 ```sh
-go build -o ./bin/subfleet ./cmd/subfleet
+go build -o ./bin/subfleet ./cmd/subfleet &&
+  install -m 755 ./sfw ./bin/sfw
 ```
 
-Use the resulting binary in the commands below. Give your MCP client its absolute path for stdio, or put it on your `PATH`.
+To run `sfw` or `subfleet` by name from any project, copy both files from `bin/` to a directory already on your `PATH`. Otherwise, use their paths.
 
 ## Configure the service
 
@@ -172,17 +173,19 @@ Open this repository in your coding agent and ask:
 
 > Ask `analyst` to review `internal/controller/watch/project.go` for cases where a symlink or a nested checkout could select the wrong project. Use this checkout as the working directory. Report findings with file and line references; do not edit files.
 
-If only Codex is installed, ask `reviewer` instead; if only Antigravity is installed, ask `coder` and keep the no-edit instruction. That instruction is a request, not a permission restriction. The starter's Codex `reviewer` uses a read-only sandbox; Pi and Antigravity run without interactive approvals, so delegate only in trusted workspaces. Open `subfleet watch` in the same project to follow the task live or read the result later.
+If only Codex is installed, ask `reviewer` instead; if only Antigravity is installed, ask `coder` and keep the no-edit instruction. That instruction is a request, not a permission restriction. The starter's Codex `reviewer` uses a read-only sandbox; Pi and Antigravity run without interactive approvals, so delegate only in trusted workspaces. Open the monitor in the same project to follow the task live or read the result later.
 
 ## Monitor sessions
 
-With the daemon running, open a terminal in the project directory (or any subdirectory of one of its Git worktrees):
+With the daemon running, open a terminal in the project you want to monitor and run:
 
 ```sh
-./bin/subfleet watch
+sfw
 ```
 
-This path assumes you are at the root of this source checkout. Elsewhere, use the absolute path to the binary or run `subfleet watch` if it is on `PATH`. If the daemon uses a different port, pass its address with `--url`. To limit the list to sessions a particular caller can see, pass its label, for example `--caller default`.
+If the two files are in `~/tools` and that directory is not on `PATH`, run `~/tools/sfw` instead. `sfw` runs `subfleet watch` using the executable beside it first, then looks on `PATH`.
+
+The monitor connects to the default daemon address. Pass `--url` for a different address or `--caller default` to show only sessions visible to that caller.
 
 Select a session to read its history and follow new events. The list includes sessions from this project's Git worktrees. Outside a Git repository, it shows sessions for the directory where you opened the monitor.
 

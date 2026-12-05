@@ -1,0 +1,17 @@
+#!/bin/sh
+
+launcher=$0
+case $launcher in
+    */*) ;;
+    *) launcher=$(command -v "$launcher") || exec subfleet watch "$@" ;;
+esac
+
+case $launcher in
+    */*) sibling=${launcher%/*}/subfleet ;;
+    *) sibling=./subfleet ;;
+esac
+
+if [ -f "$sibling" ] && [ -x "$sibling" ]; then
+    exec "$sibling" watch "$@"
+fi
+exec subfleet watch "$@"

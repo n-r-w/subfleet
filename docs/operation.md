@@ -74,16 +74,18 @@ The first history request returns a finite JSON Lines snapshot; the second repla
 
 ## Watch sessions in a terminal
 
-Watch requires Git 2.36 or later on `PATH` for worktree discovery, even outside a Git repository. Open a terminal in the project you want to watch. With the daemon on the default listener, run:
+Watch requires Git 2.36 or later on `PATH` for worktree discovery, even outside a Git repository. With `sfw` and `subfleet` together in a directory on `PATH`, open a terminal in the project you want to watch and run:
 
 ```sh
-subfleet watch
+sfw
 ```
 
-If `subfleet` is not on `PATH`, use its absolute path. Pass `--url` only to select a different listener, and `--caller` to apply a caller policy to both the list and history. To watch sessions started under the starter's `default` policy:
+If the two files are in `~/tools` outside `PATH`, run `~/tools/sfw`. The launcher runs `subfleet watch` from your current directory. It uses the executable beside it first and falls back to `PATH`.
+
+The monitor uses the default daemon address unless you pass `--url`. Use `--caller` to apply a caller policy to both the list and history, for example:
 
 ```sh
-subfleet watch --caller default
+sfw --caller default
 ```
 
 Without a caller label, watch shows all sessions within the project. If a reload revokes access, watch clears the old transcript. For a temporary list connection failure, it displays a diagnostic and retries.

@@ -73,10 +73,11 @@ tasks:
       - '{{default "./bin" .BUILD_ROOT}}/subfleet'
 
   build:
-    desc: "Build subfleet"
+    desc: "Build subfleet and install the sfw launcher alongside it"
     cmds:
-      - mkdir -p {{default "bin" .BUILD_ROOT}}
-      - go build -o {{default "bin" .BUILD_ROOT}}/subfleet ./cmd/subfleet
+      - mkdir -p '{{default "bin" .BUILD_ROOT}}'
+      - go build -o '{{default "bin" .BUILD_ROOT}}/subfleet' ./cmd/subfleet
+      - install -m 755 sfw '{{default "bin" .BUILD_ROOT}}/sfw'
 
   # check runs every test once with the race detector and coverage collection, and then checks the coverage threshold.
   check:
