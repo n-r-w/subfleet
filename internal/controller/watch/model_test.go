@@ -4,7 +4,6 @@ package watch
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -15,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet-go/api/operator"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 )
 
 // TestWatchResumesAppliedHistory checks that interruption preserves history and waits for renewed list admission.
@@ -141,7 +139,11 @@ func watchTestSession(id string, seq int64) operator.Session {
 // watchTestAnswer supplies a committed assistant text event for projection.
 func watchTestAnswer(id string, seq int64, answer string) operator.HistoryEvent {
 	return operator.HistoryEvent{
-		CreatedAt: time.Time{}, Kind: string(state.Output), PromptNumber: 1, Seq: seq, SessionId: id,
-		Payload: fmt.Appendf(nil, `{"kind":"text","text":%q}`, answer),
+		CreatedAt: time.Time{}, Kind: operator.Output, PromptNumber: 1, Seq: seq, SessionId: id,
+		Payload: operator.HistoryPayload{
+			BackendSessionId: nil, Prompt: nil, Kind: new(operator.Text), Text: new(answer), Tool: nil, ToolId: nil,
+			IsError: nil, Outcome: nil, Response: nil, Failure: nil, Detail: nil,
+			PaneScreen: nil, HandlerId: nil, InstalledVersion: nil,
+		},
 	}
 }

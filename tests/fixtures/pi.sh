@@ -171,6 +171,13 @@ if [ -n "$action" ]; then
                   answer=$message
                   if [ "$action" = control-distinct-answer ]; then
                     answer="ANSWER-$message"
+                    if [ "$message" = RECORDED_QUESTION ]; then
+                      answer=ARCHIVED_REPLY
+                      printf '%s\n' \
+                        '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"replay-first","name":"InspectNotes"},{"type":"toolCall","id":"replay-second","name":"CheckReport"}]}}' \
+                        '{"type":"message_end","message":{"role":"toolResult","toolCallId":"replay-second","isError":true}}' \
+                        '{"type":"message_end","message":{"role":"toolResult","toolCallId":"replay-first","isError":false}}'
+                    fi
                   fi
                   printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$answer"
                   printf '%s\n' '{"type":"agent_settled","aborted":false}'

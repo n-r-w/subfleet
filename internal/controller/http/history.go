@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -134,7 +133,7 @@ func historyFrame(ctx context.Context, stream HistoryStream, live bool) ([]byte,
 // encodeHistoryEvent places one JSON record on a physical line in either representation.
 func encodeHistoryEvent(event state.HistoryEvent, live bool) ([]byte, error) {
 	data, err := json.Marshal(operator.HistoryEvent{
-		CreatedAt: event.CreatedAt, Kind: string(event.Kind), Payload: jsontext.Value(event.Payload),
+		CreatedAt: event.CreatedAt, Kind: operator.HistoryEventKind(event.Kind), Payload: historyPayload(&event.Facts),
 		PromptNumber: event.PromptNumber, Seq: event.Seq, SessionId: event.SessionID,
 	})
 	if err != nil {
@@ -147,6 +146,25 @@ func encodeHistoryEvent(event state.HistoryEvent, live bool) ([]byte, error) {
 	frame = append(frame, sseDataPrefix...)
 	frame = append(frame, data...)
 	return append(frame, sseFrameEnd...), nil
+}
+
+// historyPayload projects recorded members into the public payload without replacing absence with a zero value.
+func historyPayload(facts *state.HistoryFacts) operator.HistoryPayload {
+	var failure *operator.Failure
+	if value, ok := facts.Failure.Get(); ok {
+		failure = &operator.Failure{
+			Code: value.Code, Message: value.Message, Uncertain: value.Uncertain,
+			MayHaveEffects: value.MayHaveEffects.ToPointer(),
+		}
+	}
+	return operator.HistoryPayload{
+		BackendSessionId: facts.BackendID.ToPointer(), Prompt: facts.Prompt.ToPointer(),
+		Kind: (*operator.HistoryOutputKind)(facts.OutputKind.ToPointer()), Text: facts.Text.ToPointer(),
+		Tool: facts.ToolName.ToPointer(), ToolId: facts.ToolCallID.ToPointer(), IsError: facts.Failed.ToPointer(),
+		Outcome: (*operator.HistoryOutcome)(facts.Outcome.ToPointer()), Response: facts.Response.ToPointer(),
+		Failure: failure, Detail: facts.Detail.ToPointer(), PaneScreen: facts.PaneScreen.ToPointer(),
+		HandlerId: facts.HandlerID.ToPointer(), InstalledVersion: facts.InstalledVersion.ToPointer(),
+	}
 }
 
 // flush bounds write and flush together so a stalled peer cannot retain a subscription indefinitely.

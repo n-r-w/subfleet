@@ -116,13 +116,12 @@ func (m *model) useEvents(msg received) tea.Cmd {
 	if len(msg.events) != 0 {
 		s.err = nil
 	}
-	for _, ev := range msg.events {
+	for i := range msg.events {
+		ev := &msg.events[i]
 		if ev.Seq <= s.cursor {
 			continue
 		}
-		if err := s.history.apply(ev); err != nil {
-			s.err = err
-		}
+		s.history.apply(ev)
 		s.cursor = ev.Seq
 	}
 	if msg.err == nil {

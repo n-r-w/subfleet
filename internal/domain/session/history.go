@@ -1,6 +1,10 @@
 package session
 
-import "time"
+import (
+	"time"
+
+	"github.com/samber/mo"
+)
 
 // AttachHint names a verified local tmux endpoint and pane while its handle is attached.
 type AttachHint struct {
@@ -8,12 +12,38 @@ type AttachHint struct {
 	PaneID     string
 }
 
-// HistoryEvent is one durable sequence entry with its original normalized payload.
+// HistoryEvent is one durable sequence entry with the facts recorded for that event.
 type HistoryEvent struct {
 	SessionID    string
 	Seq          int64
 	PromptNumber int64
 	Kind         EventKind
 	CreatedAt    time.Time
-	Payload      []byte
+	Facts        HistoryFacts
+}
+
+// HistoryFacts holds the recorded values of one history entry, including explicitly recorded zero values.
+type HistoryFacts struct {
+	BackendID        mo.Option[string]
+	Prompt           mo.Option[string]
+	OutputKind       mo.Option[OutputKind]
+	Text             mo.Option[string]
+	ToolName         mo.Option[string]
+	ToolCallID       mo.Option[string]
+	Failed           mo.Option[bool]
+	Outcome          mo.Option[Outcome]
+	Response         mo.Option[string]
+	Failure          mo.Option[HistoryFailure]
+	Detail           mo.Option[string]
+	PaneScreen       mo.Option[string]
+	HandlerID        mo.Option[string]
+	InstalledVersion mo.Option[string]
+}
+
+// HistoryFailure is the original failure and the classification recorded with it.
+type HistoryFailure struct {
+	Code           string
+	Message        string
+	Uncertain      bool
+	MayHaveEffects mo.Option[bool]
 }

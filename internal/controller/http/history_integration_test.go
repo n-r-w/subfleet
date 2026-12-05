@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -30,7 +31,7 @@ func TestHistoryReportsTruncation(t *testing.T) {
 	// Arrange a real HTTP connection and a fault after the first committed record.
 	inspection, stream := mockHistory(t, false)
 	gomock.InOrder(
-		stream.EXPECT().Next(gomock.Any()).Return(testEvent(`{"text":"first"}`), nil),
+		stream.EXPECT().Next(gomock.Any()).Return(testEvent("first"), nil),
 		stream.EXPECT().Next(gomock.Any()).Return(state.HistoryEvent{}, errors.New("test reader failed")),
 		stream.EXPECT().Close(),
 	)
@@ -73,7 +74,7 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 			})
 			calls := make([]any, 0, len(tc.want)+2)
 			for _, seq := range tc.want {
-				event := testEvent(`{"text":"line one\nline two"}`)
+				event := testEvent("line one\nline two")
 				event.Seq = seq
 				calls = append(calls, stream.EXPECT().Next(gomock.Any()).Return(event, nil))
 			}
@@ -99,7 +100,9 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 				var event operator.HistoryEvent
 				require.NoError(t, json.Unmarshal(lines.Bytes(), &event))
 				require.Equal(t, "sf-1", event.SessionId)
-				require.JSONEq(t, `{"text":"line one\nline two"}`, string(event.Payload))
+				require.Equal(t, new("line one\nline two"), event.Payload.Text)
+				require.JSONEq(t, fmt.Sprintf(`{"session_id":"sf-1","seq":%d,"prompt_number":1,"kind":"output",`+
+					`"created_at":"1970-01-01T00:00:00.001Z","payload":{"text":"line one\nline two"}}`, event.Seq), lines.Text())
 				seen = append(seen, event.Seq)
 			}
 
@@ -123,7 +126,7 @@ func TestHistoryClosesWhenPeerDisconnects(t *testing.T) {
 		stream.EXPECT().Next(gomock.Any()).DoAndReturn(func(ctx context.Context) (state.HistoryEvent, error) {
 			select {
 			case <-publish:
-				return testEvent(`{"text":"first"}`), nil
+				return testEvent("first"), nil
 			case <-ctx.Done():
 				return state.HistoryEvent{}, ctx.Err()
 			}
@@ -166,7 +169,9 @@ func TestHistoryClosesWhenPeerDisconnects(t *testing.T) {
 	var event operator.HistoryEvent
 	require.NoError(t, json.Unmarshal([]byte(data), &event))
 	require.EqualValues(t, 1, event.Seq)
-	require.JSONEq(t, `{"text":"first"}`, string(event.Payload))
+	require.Equal(t, new("first"), event.Payload.Text)
+	require.JSONEq(t, `{"session_id":"sf-1","seq":1,"prompt_number":1,"kind":"output",`+
+		`"created_at":"1970-01-01T00:00:00.001Z","payload":{"text":"first"}}`, data)
 	cancel()
 	waitHistorySignal(t, closed)
 }
@@ -176,7 +181,7 @@ func TestHistorySlowPeerReleasesWithoutReadingAhead(t *testing.T) {
 	t.Parallel()
 	// Arrange one event larger than the private client's and server's configured socket buffers.
 	inspection, stream := mockHistory(t, true)
-	event := testEvent(`{"text":"` + strings.Repeat("a", 512*1024) + `"}`)
+	event := testEvent(strings.Repeat("a", 512*1024))
 	fetched, closed := make(chan struct{}), make(chan struct{})
 	gomock.InOrder(
 		stream.EXPECT().Next(gomock.Any()).DoAndReturn(func(context.Context) (state.HistoryEvent, error) {
@@ -256,10 +261,17 @@ func startHistoryServer(t *testing.T, ctx context.Context, inspection *MockOpera
 }
 
 // testEvent supplies a committed record to the transport.
-func testEvent(payload string) state.HistoryEvent {
+func testEvent(text string) state.HistoryEvent {
 	return state.HistoryEvent{
 		SessionID: "sf-1", Seq: 1, PromptNumber: 1, Kind: state.Output,
-		CreatedAt: time.UnixMilli(1).UTC(), Payload: []byte(payload),
+		CreatedAt: time.UnixMilli(1).UTC(),
+		Facts: state.HistoryFacts{
+			Text: mo.Some(text), BackendID: mo.None[string](), Prompt: mo.None[string](),
+			OutputKind: mo.None[state.OutputKind](), ToolName: mo.None[string](), ToolCallID: mo.None[string](),
+			Failed: mo.None[bool](), Outcome: mo.None[state.Outcome](), Response: mo.None[string](),
+			Failure: mo.None[state.HistoryFailure](), Detail: mo.None[string](), PaneScreen: mo.None[string](),
+			HandlerID: mo.None[string](), InstalledVersion: mo.None[string](),
+		},
 	}
 }
 

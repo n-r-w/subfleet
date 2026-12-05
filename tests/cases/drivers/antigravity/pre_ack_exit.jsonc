@@ -24,6 +24,14 @@
     {"id":"check-screen","kind":"verify","handler":"Verify","request":{"actual":"{{steps.screen.response}}","expected":{"values":[{"$matches":"(?s)^2:.*Private pending screen only!.*second pane detail"}]}}},
     {"id":"failure","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.uncertain')||':'||(json_extract(payload_json,'$.failure.message') NOT LIKE '%screen only%')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
     {"id":"check-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failure.response}}","expected":{"values":[{"$matches":"^1:1:.*exit.*43"}]}}},
+    // Arrange the replay cursor immediately before the recorded submission_failed event.
+    {"id":"pane-entry-cursor","kind":"prepare","handler":"ReadSQLite","request":{"sql":"SELECT seq-1 FROM session_events WHERE session_id='sf-1' AND kind='submission_failed'"}},
+    {"id":"saved-screen","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.pane_screen') FROM session_events WHERE session_id='sf-1' AND kind='submission_failed'"}},
+    // Act by reading the event over the public history stream.
+    {"id":"pane-entry-open","kind":"action","handler":"OpenHistory","request":{"name":"pane-entry","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.pane-entry-cursor.response.values.0}}"}}}},
+    {"id":"pane-entry-read","kind":"action","handler":"ReadHistory","request":{"name":"pane-entry","count":1}},
+    // Assert the exact payload members of the production-written record.
+    {"id":"check-pane-entry-wire","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pane-entry-read.response.frames.0.data.payload}}","expected":{"failure":{"code":"submission_uncertain","message":"Antigravity pane exited (status 43, signal )","uncertain":true,"may_have_effects":false},"is_error":false,"pane_screen":"{{steps.saved-screen.response.values.0}}"}}},
     {"id":"accepted","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number FROM session_events WHERE kind='turn_accepted'"}},
     {"id":"check-accepted","kind":"verify","handler":"Verify","request":{"actual":"{{steps.accepted.response}}","expected":{"values":["1"]}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}

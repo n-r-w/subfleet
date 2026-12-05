@@ -5,9 +5,12 @@ package http
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -79,6 +82,56 @@ func TestParseSequencePreservesNumericCause(t *testing.T) {
 			require.Equal(t, parseErr, numeric)
 		})
 	}
+}
+
+// TestHistoryFramesProjectRecordedFacts checks the public names and omission rule independently of SQLite.
+func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
+	t.Parallel()
+	// Arrange neutral facts with explicit zeros and original multiline text.
+	event := state.HistoryEvent{
+		SessionID: "sf-7", Seq: 9, PromptNumber: 3, Kind: state.TurnFinished,
+		CreatedAt: time.UnixMilli(17).UTC(),
+		Facts: state.HistoryFacts{
+			BackendID: mo.Some("conversation"), Prompt: mo.Some("question"), OutputKind: mo.Some(state.ToolResult),
+			Text: mo.Some("result\nline two"), ToolName: mo.Some("Inspect"), ToolCallID: mo.Some("native-id"),
+			Failed: mo.Some(false), Outcome: mo.Some(state.Failed), Response: mo.Some(""),
+			Detail: mo.None[string](), PaneScreen: mo.Some("screen\nlast line  "),
+			HandlerID: mo.Some("handler"), InstalledVersion: mo.Some("1.2.3"),
+			Failure: mo.Some(state.HistoryFailure{
+				Code: "turn_failed", Message: "outer: inner!\nsecond line.\n{\"original\":true}",
+				Uncertain: false, MayHaveEffects: mo.Some(false),
+			}),
+		},
+	}
+	const record = `{"session_id":"sf-7","seq":9,"prompt_number":3,"kind":"turn_finished",
+		"created_at":"1970-01-01T00:00:00.017Z",
+		"payload":{"backend_session_id":"conversation","prompt":"question","kind":"tool_result","text":"result\nline two",
+		"tool":"Inspect","tool_id":"native-id","is_error":false,"outcome":"failed","response":"",
+		"failure":{"code":"turn_failed","message":"outer: inner!\nsecond line.\n{\"original\":true}",
+		"uncertain":false,"may_have_effects":false},
+		"pane_screen":"screen\nlast line  ","handler_id":"handler","installed_version":"1.2.3"}}`
+
+	// Act by encoding the same record as JSONL and SSE.
+	snapshot, err := encodeHistoryEvent(event, false)
+	require.NoError(t, err)
+	replay, err := encodeHistoryEvent(event, true)
+	require.NoError(t, err)
+
+	// Assert exact fields, a single physical JSONL line, and the same JSON record in one SSE data line.
+	require.Equal(t, 1, strings.Count(string(snapshot), "\n"))
+	require.True(t, strings.HasSuffix(string(snapshot), "\n"))
+	require.JSONEq(t, record, string(snapshot))
+	require.Equal(t, "id: 9\ndata: "+string(snapshot)+"\n", string(replay))
+
+	// Act by projecting an event without recorded facts.
+	event.Facts = state.HistoryFacts{}
+	event.Kind = state.SessionCreated
+	snapshot, err = encodeHistoryEvent(event, false)
+	require.NoError(t, err)
+
+	// Assert payload is an empty object, not null or an omitted member.
+	require.JSONEq(t, `{"session_id":"sf-7","seq":9,"prompt_number":3,"kind":"session_created",`+
+		`"created_at":"1970-01-01T00:00:00.017Z","payload":{}}`, string(snapshot))
 }
 
 // TestLiveHistorySendsKeepalive verifies silence at the committed tail produces a comment rather than an event.

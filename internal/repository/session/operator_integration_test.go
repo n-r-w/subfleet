@@ -78,7 +78,10 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	repo := openOperatorRepo(t)
 	seedOperatorSession(t, repo, "sf-1", "selected", "/project", state.Running, time.UnixMilli(1))
 	const events = `INSERT INTO session_events VALUES ('sf-1',1,1,'session_created','{}',1),
- ('sf-1',2,1,'output','{"text":"hello"}',2), ('sf-1',3,1,'output','{}',3), ('sf-1',4,1,'turn_finished','{}',4)`
+ ('sf-1',2,1,'output','{"text":"hello","kind":"tool_result","tool_id":"call-2","is_error":false}',2),
+ ('sf-1',3,1,'turn_finished','{"response":"","failure":
+ {"code":"original","message":"outer: inner!\nsecond line.","uncertain":false}}',3),
+ ('sf-1',4,1,'output','{}',4)`
 	_, err := repo.writer.ExecContext(t.Context(), events)
 	require.NoError(t, err)
 
@@ -99,9 +102,19 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	require.Len(t, first, 2)
 	require.EqualValues(t, 1, first[0].Seq)
 	require.EqualValues(t, 2, first[1].Seq)
-	require.JSONEq(t, `{"text":"hello"}`, string(first[1].Payload))
+	require.Equal(t, state.HistoryFacts{}, first[0].Facts)
+	require.Equal(t, mo.Some("hello"), first[1].Facts.Text)
+	require.Equal(t, mo.Some(state.ToolResult), first[1].Facts.OutputKind)
+	require.Equal(t, mo.Some("call-2"), first[1].Facts.ToolCallID)
+	require.Equal(t, mo.Some(false), first[1].Facts.Failed)
+	require.True(t, first[1].Facts.Response.IsAbsent())
 	require.Len(t, next, 1)
 	require.EqualValues(t, 3, next[0].Seq)
+	require.Equal(t, mo.Some(""), next[0].Facts.Response)
+	require.True(t, next[0].Facts.Failed.IsAbsent())
+	require.Equal(t, mo.Some(state.HistoryFailure{
+		Code: "original", Message: "outer: inner!\nsecond line.", Uncertain: false, MayHaveEffects: mo.None[bool](),
+	}), next[0].Facts.Failure)
 }
 
 // openOperatorRepo opens a private migrated repository for operator query tests.

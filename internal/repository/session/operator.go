@@ -135,16 +135,21 @@ func (s *Service) ReadEventPage(ctx context.Context, query operator.EventQuery) 
 	for rows.Next() {
 		var event state.HistoryEvent
 		var created int64
+		var stored []byte
 		if scanErr := rows.Scan(
 			&event.Seq,
 			&event.PromptNumber,
 			&event.Kind,
 			&created,
-			&event.Payload,
+			&stored,
 		); scanErr != nil {
 			return nil, fmt.Errorf("read history for %s: %w", query.ID, scanErr)
 		}
-		event.SessionID, event.CreatedAt = query.ID, time.UnixMilli(created).UTC()
+		facts, decodeErr := decodeHistoryFacts(stored)
+		if decodeErr != nil {
+			return nil, fmt.Errorf("decode history for %s at sequence %d: %w", query.ID, event.Seq, decodeErr)
+		}
+		event.SessionID, event.CreatedAt, event.Facts = query.ID, time.UnixMilli(created).UTC(), facts
 		events = append(events, event)
 	}
 	return events, rows.Err()

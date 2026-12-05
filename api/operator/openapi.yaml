@@ -332,17 +332,113 @@ components:
           type: integer
           format: int64
         kind:
-          type: string
+          $ref: '#/components/schemas/HistoryEventKind'
         created_at:
           type: string
           format: date-time
         payload:
-          type: object
-          additionalProperties: {}
-          x-go-type-import:
-            path: encoding/json/jsontext
-          x-go-type: jsontext.Value
+          $ref: '#/components/schemas/HistoryPayload'
       description: A committed event, encoded as one JSONL record or the data of one SSE message.
+    HistoryEventKind:
+      type: string
+      enum:
+        - session_created
+        - backend_session_bound
+        - input_sent
+        - turn_accepted
+        - output
+        - turn_finished
+        - steering_failed
+        - input_queued
+        - turn_steered
+        - observation_lost
+        - process_exit
+        - session_suspended
+        - submission_failed
+        - launch_bound
+        - runtime_bound
+        - runtime_released
+        - checkpoint_saved
+        - interrupt_intent
+        - runtime_cleanup_blocked
+        - runtime_release_failed
+      description: The transition or observation recorded in history.
+    HistoryOutcome:
+      type: string
+      enum:
+        - completed
+        - failed
+        - stopped
+      description: The recorded outcome of a turn.
+      x-enum-varnames:
+        - HistoryCompleted
+        - HistoryFailed
+        - HistoryStopped
+    HistoryOutputKind:
+      type: string
+      enum:
+        - text
+        - thinking
+        - tool_call
+        - tool_result
+        - diagnostic
+      description: The content of an output event.
+    HistoryPayload:
+      type: object
+      properties:
+        backend_session_id:
+          type: string
+          x-omitzero: true
+          x-omitempty: false
+        prompt:
+          type: string
+          x-omitzero: true
+          x-omitempty: false
+        kind:
+          $ref: '#/components/schemas/HistoryOutputKind'
+        text:
+          type: string
+          x-omitzero: true
+          x-omitempty: false
+        tool:
+          type: string
+          x-omitzero: true
+          x-omitempty: false
+        tool_id:
+          type: string
+          description: Identifies an invocation and its result within a turn.
+          x-omitzero: true
+          x-omitempty: false
+        is_error:
+          type: boolean
+          description: The recorded error flag; false is distinct from an absent flag.
+        outcome:
+          $ref: '#/components/schemas/HistoryOutcome'
+        response:
+          type: string
+          description: The recorded final answer; an explicit empty answer is distinct from an absent answer.
+          x-omitzero: true
+          x-omitempty: false
+        failure:
+          $ref: '#/components/schemas/Failure'
+        detail:
+          type: string
+          x-omitzero: true
+          x-omitempty: false
+        pane_screen:
+          type: string
+          description: Recorded terminal content, separate from the failure diagnostic.
+          x-omitzero: true
+          x-omitempty: false
+        handler_id:
+          type: string
+          x-omitzero: true
+          x-omitempty: false
+        installed_version:
+          type: string
+          x-omitzero: true
+          x-omitempty: false
+      description: Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object.
     ReloadResult:
       type: object
       required:

@@ -207,7 +207,12 @@ func requestHistory(live bool) controller.HistoryRequest {
 // historyEvent constructs a record at the specified committed sequence.
 func historyEvent(seq int64) state.HistoryEvent {
 	return state.HistoryEvent{
-		SessionID: "sf-1", Seq: seq, PromptNumber: 1, Kind: state.Output, CreatedAt: time.Time{}, Payload: nil,
+		SessionID:    "sf-1",
+		Seq:          seq,
+		PromptNumber: 1,
+		Kind:         state.Output,
+		CreatedAt:    time.Time{},
+		Facts:        state.HistoryFacts{},
 	}
 }
 

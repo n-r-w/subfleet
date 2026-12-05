@@ -30,7 +30,26 @@
     // Assert that HEAD returns the SSE media type and an empty body.
     {"id": "check-head", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.head.response}}", "expected": {"status": 200, "media_type": "text/event-stream", "session_id": "", "body": ""}}},
     // Act by reading the visible session after its first event with a wildcard Accept header.
-    {"id": "resume", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions/sf-2/events", "raw_query": "caller=limited&after_seq=1", "headers": {"Accept": "*/*"}}}
+    {"id": "resume", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions/sf-2/events", "raw_query": "caller=limited&after_seq=1", "headers": {"Accept": "*/*"}}},
+    // Arrange recorded variants with explicit zero values that cannot be inferred from their event kinds.
+    {"id":"presence-seed","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO session_events VALUES ('sf-2',3,2,'runtime_bound','{}',3),('sf-2',4,2,'launch_bound','{\"handler_id\":\"handler-two\",\"installed_version\":\"1.8.0\",\"is_error\":false}',4),('sf-2',5,2,'turn_finished','{\"outcome\":\"completed\",\"response\":\"\",\"detail\":\"\"}',5),('sf-2',6,3,'submission_failed','{\"failure\":{\"code\":\"turn_failed\",\"message\":\"outer: inner!\\noriginal detail!\\n{\\\"data\\\":true}\",\"uncertain\":false},\"pane_screen\":\"line one\\nline two  \",\"is_error\":false}',6); UPDATE sessions SET last_event_seq=6 WHERE id='sf-2'; COMMIT;"}},
+    // Act by reading the same suffix as a finite snapshot and as SSE replay.
+    {"id":"presence-snapshot","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","raw_query":"caller=limited&after_seq=2"}},
+    {"id":"presence-live","kind":"action","handler":"OpenHistory","request":{"name":"presence","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","raw_query":"caller=limited","headers":{"Accept":"text/event-stream","Last-Event-ID":"2"}}}},
+    {"id":"presence-replay","kind":"action","handler":"ReadHistory","request":{"name":"presence","count":4}},
+    // Assert exact membership, values and framing; in particular, absent and present empty or false are not interchangeable.
+    {"id":"check-presence","kind":"verify","handler":"Verify","request":{"actual":"{{steps.presence-snapshot.response.body}}","expected":[
+      {"session_id":"sf-2","seq":3,"prompt_number":2,"kind":"runtime_bound","created_at":{"$same_instant":"1970-01-01T00:00:00.003Z"},"payload":{}},
+      {"session_id":"sf-2","seq":4,"prompt_number":2,"kind":"launch_bound","created_at":{"$same_instant":"1970-01-01T00:00:00.004Z"},"payload":{"handler_id":"handler-two","installed_version":"1.8.0","is_error":false}},
+      {"session_id":"sf-2","seq":5,"prompt_number":2,"kind":"turn_finished","created_at":{"$same_instant":"1970-01-01T00:00:00.005Z"},"payload":{"outcome":"completed","response":"","detail":""}},
+      {"session_id":"sf-2","seq":6,"prompt_number":3,"kind":"submission_failed","created_at":{"$same_instant":"1970-01-01T00:00:00.006Z"},"payload":{"failure":{"code":"turn_failed","message":"outer: inner!\noriginal detail!\n{\"data\":true}","uncertain":false},"pane_screen":"line one\nline two  ","is_error":false}}
+    ]}},
+    {"id":"check-presence-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.presence-replay.response}}","expected":{"frames":[
+      {"id":"3","data":"{{steps.presence-snapshot.response.body.0}}"},
+      {"id":"4","data":"{{steps.presence-snapshot.response.body.1}}"},
+      {"id":"5","data":"{{steps.presence-snapshot.response.body.2}}"},
+      {"id":"6","data":"{{steps.presence-snapshot.response.body.3}}"}
+    ]}}}
   ],
   // Assert that the NDJSON response contains only the second event with its original failure detail.
   "assert": {"code": "OK", "response_from_step": "resume", "response": {"status": 200, "media_type": "application/x-ndjson", "transfer_encoding": ["chunked"], "session_id": "", "body": [{"session_id": "sf-2", "seq": 2, "prompt_number": 1, "kind": "turn_finished", "created_at": {"$same_instant": "1970-01-01T00:00:00.002Z"}, "payload": {"outcome": "failed", "detail": "original: detail!\nsecond line"}}]}}

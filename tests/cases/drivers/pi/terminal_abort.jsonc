@@ -72,6 +72,13 @@
     {"id": "check-empty-status", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-status.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-4", "subagent": "worker", "description": "empty", "status": "idle", "outcome": "completed"}]}}}},
     {"id": "empty-commit", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome || ':' || coalesce(response, '<null>') FROM turn_results WHERE session_id='sf-4'"}},
     {"id": "check-empty-commit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-commit.response}}", "expected": {"values": ["completed:"]}}},
+    // Arrange the replay cursor immediately before the recorded turn_finished event.
+    {"id":"empty-settlement-cursor","kind":"prepare","handler":"ReadSQLite","request":{"sql":"SELECT seq-1 FROM session_events WHERE session_id='sf-4' AND kind='turn_finished'"}},
+    // Act by reading the event over the public history stream.
+    {"id":"empty-settlement-open","kind":"action","handler":"OpenHistory","request":{"name":"empty-settlement","request":{"method":"GET","path":"/api/v1/sessions/sf-4/events","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.empty-settlement-cursor.response.values.0}}"}}}},
+    {"id":"empty-settlement-read","kind":"action","handler":"ReadHistory","request":{"name":"empty-settlement","count":1}},
+    // Assert the exact payload members of the production-written record.
+    {"id":"check-empty-settlement-wire","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-settlement-read.response.frames.0.data.payload}}","expected":{"outcome":"completed","is_error":false}}},
     // Act by shutting down after the four turns settle.
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
     // Assert that shutdown releases all four peers with one submission each.

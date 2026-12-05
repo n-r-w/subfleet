@@ -14,16 +14,32 @@
     // Act by connecting over MCP stdio and recording one completed turn in each directory.
     {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"owner","caller":"default"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
-    {"id":"recorded","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"REPLAY_MARKER","description":"project session"}}},
+    {"id":"recorded","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"RECORDED_QUESTION","description":"project session"}}},
     {"id":"foreign","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.outside.response.cwd}}","prompt":"FOREIGN_MARKER","description":"foreign session"}}},
     {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.recorded.response.structured.session_id}}","{{steps.foreign.response.structured.session_id}}"],"timeout_seconds":2}}},
     // Assert that both fixtures produced committed answers before the monitor opens.
-    {"id":"both-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"ANSWER-REPLAY_MARKER"},{"outcome":"completed","response":"FOREIGN_MARKER"}]}}}},
+    {"id":"both-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"ARCHIVED_REPLY"},{"outcome":"completed","response":"FOREIGN_MARKER"}]}}}},
+    // Act by reading the committed project history as the same observer who will open watch.
+    {"id":"journal","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=observer"}},
+    // Assert the two calls and out-of-order results retain their independent IDs and statuses.
+    {"id":"journal-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.journal.response.body}}","expected":[
+      {"session_id":"sf-1","seq":1,"prompt_number":1,"kind":"session_created","created_at":{"$rfc3339":true},"payload":{}},
+      {"session_id":"sf-1","seq":2,"prompt_number":1,"kind":"backend_session_bound","created_at":{"$rfc3339":true},"payload":{"backend_session_id":{"$not_empty":true},"is_error":false}},
+      {"session_id":"sf-1","seq":3,"prompt_number":1,"kind":"input_sent","created_at":{"$rfc3339":true},"payload":{}},
+      {"session_id":"sf-1","seq":4,"prompt_number":1,"kind":"turn_accepted","created_at":{"$rfc3339":true},"payload":{"prompt":"RECORDED_QUESTION","is_error":false}},
+      {"session_id":"sf-1","seq":5,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_call","tool":"InspectNotes","tool_id":"replay-first","is_error":false}},
+      {"session_id":"sf-1","seq":6,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_call","tool":"CheckReport","tool_id":"replay-second","is_error":false}},
+      {"session_id":"sf-1","seq":7,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_result","tool_id":"replay-second","is_error":true}},
+      {"session_id":"sf-1","seq":8,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_result","tool_id":"replay-first","is_error":false}},
+      {"session_id":"sf-1","seq":9,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"text","text":"ARCHIVED_REPLY","is_error":false}},
+      {"session_id":"sf-1","seq":10,"prompt_number":1,"kind":"turn_finished","created_at":{"$rfc3339":true},"payload":{"outcome":"completed","response":"ARCHIVED_REPLY","is_error":false}}
+    ]}},
     // Act by opening watch from the project alias as the observer.
     {"id":"watch","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","caller":"observer"}},
-    {"id":"replay","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-REPLAY_MARKER","observe":["ANSWER-REPLAY_MARKER","Sessions (1)","foreign session","FOREIGN_MARKER"]}},
-    // Assert that the monitor replays the answer from only the physically matching project session.
-    {"id":"replay-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"seen":["ANSWER-REPLAY_MARKER","Sessions (1)"]}}},
+    {"id":"replay","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY","observe":["ARCHIVED_REPLY","Sessions (1)","foreign session","FOREIGN_MARKER","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","×  InspectNotes failed","✓  CheckReport","×  Tool failed","RECORDED_QUESTION"]}},
+    // Assert that the accumulated PTY output through the replay answer contains the prompt body
+    // separately from its heading, with the correct tool labels and no unrelated project markers.
+    {"id":"replay-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"seen":["ARCHIVED_REPLY","Sessions (1)","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","RECORDED_QUESTION"]}}},
     // Act by sending another turn while watch is already following the open stream.
     {"id":"follow-up","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.recorded.response.structured.session_id}}","message":"LIVE_MARKER"}}},
     {"id":"live","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-LIVE_MARKER","observe":["ANSWER-LIVE_MARKER","FOREIGN_MARKER"]}},
@@ -33,7 +49,7 @@
     {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  observer: {allowed_agents: [], can_view_all_sessions: true}\n","to":""}},
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"denied","kind":"action","handler":"ReadWatch","request":{"until":"HTTP 403","observe":["HTTP 403","FOREIGN_MARKER"]}},
-    // Assert that the reload succeeded and the open terminal now reports the revoked policy.
+    // Assert that the reload succeeded and the PTY output includes the policy denial.
     {"id":"reload-applied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"no-access","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"seen":["HTTP 403"]}}},
     // Act by quitting the monitor, leaving daemon shutdown to the test harness.

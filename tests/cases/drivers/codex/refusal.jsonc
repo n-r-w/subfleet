@@ -24,6 +24,13 @@
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/steer"]}}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('submission_failed','output','turn_finished') ORDER BY seq"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["2:submission_failed","1:output","1:turn_finished"]}}},
+    // Arrange the replay cursor immediately before the recorded submission_failed event.
+    {"id":"refusal-cursor","kind":"prepare","handler":"ReadSQLite","request":{"sql":"SELECT seq-1 FROM session_events WHERE session_id='sf-1' AND kind='submission_failed'"}},
+    // Act by reading the event over the public history stream.
+    {"id":"refusal-open","kind":"action","handler":"OpenHistory","request":{"name":"refusal","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.refusal-cursor.response.values.0}}"}}}},
+    {"id":"refusal-read","kind":"action","handler":"ReadHistory","request":{"name":"refusal","count":1}},
+    // Assert the exact payload members of the production-written record.
+    {"id":"check-refusal-wire","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refusal-read.response.frames.0.data.payload}}","expected":{"is_error":false,"failure":{"code":"prompt_refused","message":"request Codex turn/steer: JSON-RPC error -32000: no active turn!\nsecond line.\n{\"detail\":\"original!\"}","uncertain":false,"may_have_effects":false}}}},
     {"id":"diagnosis","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.may_have_effects')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
     {"id":"check-diagnosis","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnosis.response}}","expected":{"values":[{"$matches":"^prompt_refused:0:0:.*-32000: no active turn!\\nsecond line\\.\\n\\{\"detail\":\"original!\"\\}$"}]}}}
   ],

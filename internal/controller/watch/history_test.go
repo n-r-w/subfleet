@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet-go/api/operator"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 )
 
 // TestHistoryJoinsToolAndResult updates one tool entry without showing raw terminal instructions.
@@ -19,17 +18,24 @@ func TestHistoryJoinsToolAndResult(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed call with multiline detail and a paired failed result with a terminal control.
 	call := operator.HistoryEvent{
-		Seq: 1, SessionId: "sf-1", PromptNumber: 1, Kind: string(state.Output), CreatedAt: time.Time{},
-		Payload: []byte(`{"kind":"tool_call","tool_id":"call-1","tool":"inspect","text":"subject\nfull command"}`),
+		Seq: 1, SessionId: "sf-1", PromptNumber: 1, Kind: operator.Output, CreatedAt: time.Time{},
+		Payload: operator.HistoryPayload{
+			BackendSessionId: nil, Prompt: nil, Kind: new(operator.ToolCall), Text: new("subject\nfull command"),
+			Tool: new("inspect"), ToolId: new("call-1"), IsError: nil, Outcome: nil, Response: nil,
+			Failure: nil, Detail: nil, PaneScreen: nil, HandlerId: nil, InstalledVersion: nil,
+		},
 	}
 	result := call
 	result.Seq = 2
-	result.Payload = []byte(`{"kind":"tool_result","tool_id":"call-1","is_error":true,"text":"failed!\u001b[2J"}`)
+	result.Payload.Kind = new(operator.ToolResult)
+	result.Payload.Tool = nil
+	result.Payload.IsError = new(true)
+	result.Payload.Text = new("failed!\x1b[2J")
 	var replay history
 
 	// Act by projecting the paired records and drawing the folded view.
-	require.NoError(t, replay.apply(call))
-	require.NoError(t, replay.apply(result))
+	replay.apply(&call)
+	replay.apply(&result)
 	replay.format(55, 10, false)
 	folded := visibleHistory(replay.rows)
 

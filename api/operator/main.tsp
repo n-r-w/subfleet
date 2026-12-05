@@ -90,16 +90,98 @@ model Sessions {
   sessions: Session[];
 }
 
+/** The transition or observation recorded in history. */
+enum HistoryEventKind {
+  session_created,
+  backend_session_bound,
+  input_sent,
+  turn_accepted,
+  output,
+  turn_finished,
+  steering_failed,
+  input_queued,
+  turn_steered,
+  observation_lost,
+  process_exit,
+  session_suspended,
+  submission_failed,
+  launch_bound,
+  runtime_bound,
+  runtime_released,
+  checkpoint_saved,
+  interrupt_intent,
+  runtime_cleanup_blocked,
+  runtime_release_failed,
+}
+
+/** The content of an output event. */
+enum HistoryOutputKind {
+  text,
+  thinking,
+  tool_call,
+  tool_result,
+  diagnostic,
+}
+
+/** The recorded outcome of a turn. */
+@extension("x-enum-varnames", #["HistoryCompleted", "HistoryFailed", "HistoryStopped"])
+enum HistoryOutcome {
+  completed,
+  failed,
+  stopped,
+}
+
+/** Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object. */
+model HistoryPayload {
+  // Omit nil pointers, not present empty JSON strings.
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  backend_session_id?: string;
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  prompt?: string;
+  kind?: HistoryOutputKind;
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  text?: string;
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  tool?: string;
+  /** Identifies an invocation and its result within a turn. */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  tool_id?: string;
+  /** The recorded error flag; false is distinct from an absent flag. */
+  is_error?: boolean;
+  outcome?: HistoryOutcome;
+  /** The recorded final answer; an explicit empty answer is distinct from an absent answer. */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  response?: string;
+  failure?: Failure;
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  detail?: string;
+  /** Recorded terminal content, separate from the failure diagnostic. */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  pane_screen?: string;
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  handler_id?: string;
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  installed_version?: string;
+}
+
 /** A committed event, encoded as one JSONL record or the data of one SSE message. */
 model HistoryEvent {
   session_id: string;
   seq: int64;
   prompt_number: int64;
-  kind: string;
+  kind: HistoryEventKind;
   created_at: utcDateTime;
-  @extension("x-go-type", "jsontext.Value")
-  @extension("x-go-type-import", #{ path: "encoding/json/jsontext" })
-  payload: Record<unknown>;
+  payload: HistoryPayload;
 }
 
 /** An error with its original diagnostic. */

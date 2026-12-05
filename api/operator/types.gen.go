@@ -5,9 +5,127 @@ package operator
 
 import (
 	"time"
-
-	"encoding/json/jsontext"
 )
+
+// Defines values for HistoryEventKind.
+const (
+	BackendSessionBound   HistoryEventKind = "backend_session_bound"
+	CheckpointSaved       HistoryEventKind = "checkpoint_saved"
+	InputQueued           HistoryEventKind = "input_queued"
+	InputSent             HistoryEventKind = "input_sent"
+	InterruptIntent       HistoryEventKind = "interrupt_intent"
+	LaunchBound           HistoryEventKind = "launch_bound"
+	ObservationLost       HistoryEventKind = "observation_lost"
+	Output                HistoryEventKind = "output"
+	ProcessExit           HistoryEventKind = "process_exit"
+	RuntimeBound          HistoryEventKind = "runtime_bound"
+	RuntimeCleanupBlocked HistoryEventKind = "runtime_cleanup_blocked"
+	RuntimeReleaseFailed  HistoryEventKind = "runtime_release_failed"
+	RuntimeReleased       HistoryEventKind = "runtime_released"
+	SessionCreated        HistoryEventKind = "session_created"
+	SessionSuspended      HistoryEventKind = "session_suspended"
+	SteeringFailed        HistoryEventKind = "steering_failed"
+	SubmissionFailed      HistoryEventKind = "submission_failed"
+	TurnAccepted          HistoryEventKind = "turn_accepted"
+	TurnFinished          HistoryEventKind = "turn_finished"
+	TurnSteered           HistoryEventKind = "turn_steered"
+)
+
+// Valid indicates whether the value is a known member of the HistoryEventKind enum.
+func (e HistoryEventKind) Valid() bool {
+	switch e {
+	case BackendSessionBound:
+		return true
+	case CheckpointSaved:
+		return true
+	case InputQueued:
+		return true
+	case InputSent:
+		return true
+	case InterruptIntent:
+		return true
+	case LaunchBound:
+		return true
+	case ObservationLost:
+		return true
+	case Output:
+		return true
+	case ProcessExit:
+		return true
+	case RuntimeBound:
+		return true
+	case RuntimeCleanupBlocked:
+		return true
+	case RuntimeReleaseFailed:
+		return true
+	case RuntimeReleased:
+		return true
+	case SessionCreated:
+		return true
+	case SessionSuspended:
+		return true
+	case SteeringFailed:
+		return true
+	case SubmissionFailed:
+		return true
+	case TurnAccepted:
+		return true
+	case TurnFinished:
+		return true
+	case TurnSteered:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryOutcome.
+const (
+	HistoryCompleted HistoryOutcome = "completed"
+	HistoryFailed    HistoryOutcome = "failed"
+	HistoryStopped   HistoryOutcome = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the HistoryOutcome enum.
+func (e HistoryOutcome) Valid() bool {
+	switch e {
+	case HistoryCompleted:
+		return true
+	case HistoryFailed:
+		return true
+	case HistoryStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryOutputKind.
+const (
+	Diagnostic HistoryOutputKind = "diagnostic"
+	Text       HistoryOutputKind = "text"
+	Thinking   HistoryOutputKind = "thinking"
+	ToolCall   HistoryOutputKind = "tool_call"
+	ToolResult HistoryOutputKind = "tool_result"
+)
+
+// Valid indicates whether the value is a known member of the HistoryOutputKind enum.
+func (e HistoryOutputKind) Valid() bool {
+	switch e {
+	case Diagnostic:
+		return true
+	case Text:
+		return true
+	case Thinking:
+		return true
+	case ToolCall:
+		return true
+	case ToolResult:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for ReloadResultApplied.
 const (
@@ -129,12 +247,57 @@ type Health struct {
 
 // HistoryEvent A committed event, encoded as one JSONL record or the data of one SSE message.
 type HistoryEvent struct {
-	CreatedAt    time.Time      `json:"created_at"`
-	Kind         string         `json:"kind"`
-	Payload      jsontext.Value `json:"payload"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// Kind The transition or observation recorded in history.
+	Kind HistoryEventKind `json:"kind"`
+
+	// Payload Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object.
+	Payload      HistoryPayload `json:"payload"`
 	PromptNumber int64          `json:"prompt_number"`
 	Seq          int64          `json:"seq"`
 	SessionId    string         `json:"session_id"`
+}
+
+// HistoryEventKind The transition or observation recorded in history.
+type HistoryEventKind string
+
+// HistoryOutcome The recorded outcome of a turn.
+type HistoryOutcome string
+
+// HistoryOutputKind The content of an output event.
+type HistoryOutputKind string
+
+// HistoryPayload Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object.
+type HistoryPayload struct {
+	BackendSessionId *string `json:"backend_session_id,omitzero"`
+	Detail           *string `json:"detail,omitzero"`
+
+	// Failure The original failure and its delivery classification.
+	Failure          *Failure `json:"failure,omitempty"`
+	HandlerId        *string  `json:"handler_id,omitzero"`
+	InstalledVersion *string  `json:"installed_version,omitzero"`
+
+	// IsError The recorded error flag; false is distinct from an absent flag.
+	IsError *bool `json:"is_error,omitempty"`
+
+	// Kind The content of an output event.
+	Kind *HistoryOutputKind `json:"kind,omitempty"`
+
+	// Outcome The recorded outcome of a turn.
+	Outcome *HistoryOutcome `json:"outcome,omitempty"`
+
+	// PaneScreen Recorded terminal content, separate from the failure diagnostic.
+	PaneScreen *string `json:"pane_screen,omitzero"`
+	Prompt     *string `json:"prompt,omitzero"`
+
+	// Response The recorded final answer; an explicit empty answer is distinct from an absent answer.
+	Response *string `json:"response,omitzero"`
+	Text     *string `json:"text,omitzero"`
+	Tool     *string `json:"tool,omitzero"`
+
+	// ToolId Identifies an invocation and its result within a turn.
+	ToolId *string `json:"tool_id,omitzero"`
 }
 
 // ReloadResult Publication result with an optional cleanup warning.
