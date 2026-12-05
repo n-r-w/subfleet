@@ -37,10 +37,10 @@
     ]}},
     // Act by opening watch through an alias of a nested directory in the project's checkout.
     {"id":"watch","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","caller":"observer"}},
-    {"id":"replay","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY","observe":["ARCHIVED_REPLY","Sessions (1)","foreign session","FOREIGN_MARKER","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","×  InspectNotes failed","✓  CheckReport","×  Tool failed","RECORDED_QUESTION","printf archived","notes/report.md","REPLAY_MCP_DETAIL"]}},
+    {"id":"replay","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY","observe":["ARCHIVED_REPLY","project session","foreign session","FOREIGN_MARKER","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","×  InspectNotes failed","✓  CheckReport","×  Tool failed","RECORDED_QUESTION","printf archived","notes/report.md","REPLAY_MCP_DETAIL"]}},
     // Assert that the accumulated PTY output through the replay answer contains the prompt body
     // separately from its heading, with the correct tool labels and no unrelated project markers.
-    {"id":"replay-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"seen":["ARCHIVED_REPLY","Sessions (1)","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","RECORDED_QUESTION","printf archived","notes/report.md"]}}},
+    {"id":"replay-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"seen":["ARCHIVED_REPLY","project session","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","RECORDED_QUESTION","printf archived","notes/report.md"]}}},
     // Act by sending another turn while watch is already following the open stream.
     {"id":"follow-up","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.recorded.response.structured.session_id}}","message":"LIVE_MARKER"}}},
     {"id":"live","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-LIVE_MARKER","observe":["ANSWER-LIVE_MARKER","FOREIGN_MARKER","✓  read","notes/live.md","LIVE_FILE_DETAIL"]}},
