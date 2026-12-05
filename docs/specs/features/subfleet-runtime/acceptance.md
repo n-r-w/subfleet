@@ -35,6 +35,12 @@ Nineteen in-process skips require a separate daemon for restart. Both modes skip
 
 The initial checkout had no Go packages or CLI entry point. `task fmt` passed; `task fix_dry_run`, `lint`, `test`, `build` and `check` failed because the packages or command were absent. `vet` and `itest` were not separately run on the initial checkout. No previously passing project check now fails.
 
+## Short monitor command
+
+`5d9c6d6` adds the executable `sfw` launcher without changing the Go runtime or its module boundaries. Both the documented source build and `task build` produced the launcher and binary together. The committed Git mode of `sfw` is `100755`. From another directory, `sfw --help` and `subfleet watch --help` produced identical output from the real binary. Moving the pair together kept the monitor callable by path; moving only the binary into a directory on `PATH` exercised fallback. `TestSFWDispatch` verified sibling precedence, unchanged project directory, exact arguments including spaces and an empty argument, and exit status 37 from the selected test executable. The missing-executable case returned 127.
+
+After the launcher change, `task fmt`, `task fix_dry_run` (no proposals), `task lint`, `task vet`, `task test`, `task itest` and `task build` with spaces in `BUILD_ROOT` passed. The two uncached race matrices above again reported 115/20 and 133/2 passes/skips with no failures. The new launcher test ran separately from those 135 public cases. `task check` passed twice: 19.87 s and 20.52 s warm, with 82.3% coverage. The warm run took 2.0% longer than the previous 20.11 s. Linux PTY comparison and Darwin cross-build results above concern the unchanged Go runtime; neither was repeated for the shell launcher. The documentation review led to examples of both a bare `sfw` call and a call by absolute path with watch flags from the user's project.
+
 ## Delivery decisions and limits
 
 - The [decision record](decisions.md) records the authority decisions, declined alternatives and accepted limits. The [per-unit history](plan.md#tests-assessments-and-exit-criteria) retains the checks and timing changes rather than implying the empty baseline ran a comparable test workload. Implementation proceeded without user approval between units as agreed.
