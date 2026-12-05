@@ -88,6 +88,8 @@ The monitor uses the default daemon address unless you pass `--url`. Use `--call
 sfw --caller default
 ```
 
+You can pass the same flags by path. For example, if you built in `~/src/subfleet-go` and your daemon listens on port 7440, run `~/src/subfleet-go/bin/sfw --url http://127.0.0.1:7440 --caller default` from the project you want to watch.
+
 Without a caller label, watch shows all sessions within the project. If a reload revokes access, watch clears the old transcript. For a temporary list connection failure, it displays a diagnostic and retries.
 
 Watch resolves physical Git worktrees at startup, including when you open it from a subdirectory or through a symlink. Reopen it after adding or moving a worktree. Outside Git it shows sessions run under the physical invocation directory. The list shows starting and running sessions first, then up to 20 inactive sessions with a last turn in the preceding 24 hours. To find older work, [list sessions over HTTP](#inspect-a-session-over-http) without a `project` filter. The display window does not delete history.

@@ -183,7 +183,7 @@ With the daemon running, open a terminal in the project you want to monitor and 
 sfw
 ```
 
-If the two files are in `~/tools` and that directory is not on `PATH`, run `~/tools/sfw` instead. `sfw` runs `subfleet watch` using the executable beside it first, then looks on `PATH`.
+If you left the files in the build directory, use the absolute path to `bin/sfw` from your project. For example, if you built in `~/src/subfleet-go`, run `~/src/subfleet-go/bin/sfw`. The same flags work with either invocation. `sfw` runs `subfleet watch` using the executable beside it first, then looks on `PATH`.
 
 The monitor connects to the default daemon address. Pass `--url` for a different address or `--caller default` to show only sessions visible to that caller.
 
