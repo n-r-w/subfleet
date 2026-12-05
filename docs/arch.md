@@ -209,7 +209,7 @@ flowchart TD
   - app/ - new; dependency wiring, `internal/infra/logging` setup, startup and 4-phase graceful shutdown
   - config/ - new; YAML and process env loader, common validation, and `DriverConfigDecoder` contract
   - domain/ - new; pure domain models, value objects, and domain errors (zero serialization tags)
-    - config/ - new; immutable runtime configuration model (`ServerConfig.DriverSettings`, backend/agent settings as opaque `[]byte`)
+    - config/ - new; immutable runtime configuration model (`Config.ServerDriverSettings`, backend/agent settings as opaque `[]byte`)
     - session/ - session status, turns, settlements, failure facts, and committed `HistoryEvent` records
     - catalog/ - new; caller policy, agent descriptors, availability states
     - driver/ - new; driver kind, profile kind, version binding, managed agent snapshot, process exit, opaque driver state value objects
