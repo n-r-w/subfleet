@@ -85,6 +85,14 @@ func start(ctx context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return h.daemon.Start(ctx)
 }
 
+// restartSameAddress starts a replacement daemon on the previous address while keeping existing clients open.
+func restartSameAddress(ctx context.Context, h *runtimeCase, _ struct{}) (any, error) {
+	if h.daemon.Active() || h.clients.HasPending() {
+		return nil, errors.New("previous daemon run or MCP call is still active")
+	}
+	return h.daemon.StartSameAddress(ctx)
+}
+
 // stop lets the daemon drain without closing client sessions under observation.
 func stop(ctx context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return h.daemon.Stop(ctx)

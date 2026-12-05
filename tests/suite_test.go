@@ -86,6 +86,7 @@ func TestRuntimeCases(t *testing.T) {
 		"MutateReloadDefinitions": bind(mutateReloadDefinitions),
 		"LinkReloadDirectory":     bind(linkReloadDirectory),
 		"Start":                   bind(start),
+		"RestartSameAddress":      bind(restartSameAddress),
 		"Stop":                    bind(stop),
 		"RequireBuiltDaemon":      bindTo(daemon, (*harness.Daemon).RequireBuilt),
 		"CrashDaemon":             bindTo(daemon, (*harness.Daemon).Crash),

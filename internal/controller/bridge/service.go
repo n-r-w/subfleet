@@ -43,6 +43,7 @@ type Options struct {
 type proxy struct {
 	stdio         mcp.Connection
 	upstream      upstream
+	session       *sessionState
 	stop          context.CancelCauseFunc
 	controlBudget time.Duration
 }
@@ -61,8 +62,16 @@ func runWithControlBudget(ctx context.Context, options Options, stdio *mcp.IOTra
 	run, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	p := proxy{
-		stdio:         conn,
-		upstream:      newUpstream(options),
+		stdio:    conn,
+		upstream: newUpstream(options),
+		session: &sessionState{
+			mu:                 sync.Mutex{},
+			state:              session{},
+			initRequest:        nil,
+			initializedRequest: nil,
+			streamCancel:       nil,
+			recovering:         nil,
+		},
 		stop:          stop,
 		controlBudget: budget,
 	}
@@ -79,10 +88,11 @@ func (p proxy) run(ctx context.Context) error {
 	}
 	frames := make(chan jsonrpc.Message)
 	workers.Go(func() { p.read(ctx, frames) })
-	state := p.dispatch(ctx, frames, &workers, &pending)
+	p.dispatch(ctx, frames, &workers, &pending)
 
 	stdioErr := p.stdio.Close()
 	workers.Wait()
+	state := p.session.current()
 	teardown := context.WithoutCancel(ctx)
 	cancelErr := p.cancelOutstanding(teardown, state, pending.ids)
 	closeErr := p.release(teardown, state)
@@ -99,22 +109,22 @@ func (p proxy) run(ctx context.Context) error {
 // dispatch completes admission before letting independent exchanges overlap.
 func (p proxy) dispatch(
 	ctx context.Context, frames <-chan jsonrpc.Message, workers *sync.WaitGroup, pending *pendingCalls,
-) session {
-	var state session
+) {
 	admissionErr := errors.New("acknowledge MCP initialization first")
 	admissionAttempted := false
 	for {
 		select {
 		case <-ctx.Done():
-			return state
+			return
 		case msg := <-frames:
 			request, _ := msg.(*jsonrpc.Request)
+			state := p.session.current()
 			switch {
 			case state.version == "":
-				state = p.negotiate(ctx, state, request)
+				p.negotiate(ctx, state, request)
 			case !admissionAttempted && request != nil && request.Method == initializedMethod && !request.IsCall():
 				admissionAttempted = true
-				admissionErr = p.admit(ctx, state, request, workers)
+				admissionErr = p.admit(ctx, request, workers)
 				if admissionErr != nil {
 					p.report(ctx, nil, admissionErr)
 				}
@@ -122,25 +132,25 @@ func (p proxy) dispatch(
 				p.report(ctx, request, admissionErr)
 			default:
 				pending.track(request)
-				workers.Go(func() { p.forward(ctx, state, msg, request, pending) })
+				workers.Go(func() { p.forward(ctx, msg, request, pending, workers) })
 			}
 		}
 	}
 }
 
 // negotiate accepts an initialize call and releases any session left by a failed handshake before retrying.
-func (p proxy) negotiate(ctx context.Context, state session, request *jsonrpc.Request) session {
+func (p proxy) negotiate(ctx context.Context, state session, request *jsonrpc.Request) {
 	if request == nil || request.Method != initializeMethod || !request.IsCall() {
 		p.report(ctx, request, errors.New("initialize the MCP session first"))
-		return state
+		return
 	}
 	if err := p.release(ctx, state); err != nil {
 		p.report(ctx, nil, err)
 		if ctx.Err() != nil {
-			return state
+			return
 		}
 	}
-	return p.initialize(ctx, request)
+	p.initialize(ctx, request)
 }
 
 // release bounds the DELETE separately from the lifetime of RPC calls.
@@ -167,35 +177,59 @@ func (p proxy) read(ctx context.Context, frames chan<- jsonrpc.Message) {
 }
 
 // initialize captures upstream session metadata before sending the unchanged reply to the host.
-func (p proxy) initialize(ctx context.Context, request *jsonrpc.Request) session {
+func (p proxy) initialize(ctx context.Context, request *jsonrpc.Request) {
+	response, state, err := p.negotiateSession(ctx, request)
+	if err != nil {
+		p.session.set(state, nil)
+		p.report(ctx, request, err)
+		return
+	}
+	var retained *jsonrpc.Request
+	if response.Error == nil {
+		retained = request
+	}
+	p.session.set(state, retained)
+	_ = p.write(ctx, response)
+}
+
+// negotiateSession posts an initialize call and extracts the negotiated protocol version.
+func (p proxy) negotiateSession(ctx context.Context, request *jsonrpc.Request) (*jsonrpc.Response, session, error) {
 	limit, cancel := context.WithTimeout(ctx, p.controlBudget)
 	defer cancel()
 	response, state, err := p.upstream.post(limit, session{}, request, p.writer(ctx))
-	if err == nil && response.Error == nil {
-		var result struct {
-			Version string `json:"protocolVersion"`
-		}
-		err = jsonv2.Unmarshal(response.Result, &result)
-		if err == nil && result.Version == "" {
-			err = errors.New("initialize reply omitted the MCP protocol version")
-		}
-		if err == nil {
-			state.version = result.Version
-		}
+	if err != nil || response.Error != nil {
+		return response, state, err
 	}
-	if err != nil {
-		p.report(ctx, request, err)
-	} else {
-		_ = p.write(ctx, response)
+	var result struct {
+		Version string `json:"protocolVersion"`
 	}
-	return state
+	if unmarshalErr := jsonv2.Unmarshal(response.Result, &result); unmarshalErr != nil {
+		return nil, state, unmarshalErr
+	}
+	if result.Version == "" {
+		return nil, state, errors.New("initialize reply omitted the MCP protocol version")
+	}
+	state.version = result.Version
+	return response, state, nil
 }
 
-// forward posts the host frame and relays its response, if it is a call.
+// forward posts the host frame and relays its response, recovering once on a confirmed unknown transport session.
 func (p proxy) forward(
-	ctx context.Context, state session, msg jsonrpc.Message, request *jsonrpc.Request, pending *pendingCalls,
+	ctx context.Context,
+	msg jsonrpc.Message,
+	request *jsonrpc.Request,
+	pending *pendingCalls,
+	workers *sync.WaitGroup,
 ) {
+	state := p.session.current()
 	response, _, err := p.upstream.post(ctx, state, msg, p.writer(ctx))
+	if errors.Is(err, errUnknownSession) && state.id != "" && request != nil {
+		var recovered session
+		recovered, err = p.recover(ctx, state.id, workers)
+		if err == nil {
+			response, _, err = p.upstream.post(ctx, recovered, msg, p.writer(ctx))
+		}
+	}
 	if err == nil || ctx.Err() == nil {
 		pending.finish(request)
 	}

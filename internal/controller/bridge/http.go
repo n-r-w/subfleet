@@ -31,9 +31,13 @@ const (
 	// versionHeader carries the protocol selected in the initialize reply.
 	versionHeader = "Mcp-Protocol-Version"
 
-	// jsonMediaType and sseMediaType are the two Streamable HTTP response framings.
-	jsonMediaType = "application/json"
-	sseMediaType  = "text/event-stream"
+	// jsonMediaType, sseMediaType, and plainTextMediaType are the Streamable HTTP response framings.
+	jsonMediaType      = "application/json"
+	sseMediaType       = "text/event-stream"
+	plainTextMediaType = "text/plain"
+
+	// unknownSessionMessage is the daemon's plain-text rejection when a stateful Mcp-Session-Id is unknown.
+	unknownSessionMessage = "session not found"
 
 	// postAccept advertises support for both response framings.
 	postAccept = jsonMediaType + ", " + sseMediaType
@@ -261,12 +265,32 @@ func (u upstream) close(ctx context.Context, state session) error {
 	return httpFailure(http.MethodDelete, resp)
 }
 
+// errUnknownSession reports a daemon rejection confirming a stateful Mcp-Session-Id is unknown before dispatch.
+var errUnknownSession = errors.New("unknown upstream MCP session")
+
+// unknownSessionError preserves the HTTP failure text while marking a confirmed unknown transport session.
+type unknownSessionError struct {
+	cause error
+}
+
+// Error returns the underlying HTTP failure description.
+func (e unknownSessionError) Error() string { return e.cause.Error() }
+
+// Unwrap exposes both the underlying HTTP failure and the unknown-session sentinel.
+func (e unknownSessionError) Unwrap() []error { return []error{e.cause, errUnknownSession} }
+
 // httpFailure keeps the status and the daemon's explanation without printing the request body.
 func httpFailure(method string, response *http.Response) error {
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
 	cause := fmt.Errorf("MCP %s: HTTP %s", method, response.Status)
-	if text := strings.TrimSpace(string(body)); text != "" {
+	text := strings.TrimSpace(string(body))
+	if text != "" {
 		cause = fmt.Errorf("%w: %s", cause, text)
+	}
+	if err == nil && response.StatusCode == http.StatusNotFound && text == unknownSessionMessage {
+		if media, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type")); media == plainTextMediaType {
+			return unknownSessionError{cause: cause}
+		}
 	}
 	return errors.Join(cause, err)
 }

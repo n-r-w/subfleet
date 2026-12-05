@@ -1,0 +1,60 @@
+// An already running stdio bridge recovers its upstream MCP HTTP session after a daemon restart on the same address.
+{
+  "name": "MCP stdio bridge recovers after daemon restart on same address",
+  "steps": [
+    // Arrange a private daemon, two Pi workspaces, and three stdio bridges with distinct caller and depth policies.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"workspace-a","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"workspace-b","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"stdio","observe_progress":true}},
+    {"id":"limited","kind":"action","handler":"ConnectStdioMCP","request":{"client":"limited","caller":"restricted"}},
+    {"id":"deep","kind":"action","handler":"ConnectStdioMCP","request":{"client":"deep","depth":"2"}},
+    // Act by initializing an orchestrator, running one completed turn, and waiting for its stored answer.
+    {"id":"owner-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
+    {"id":"start-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"start","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-a.response.cwd}}","description":"resumable","prompt":"first answer"}}},
+    {"id":"check-start-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-1.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"wait-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-wait-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-1.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}}},
+    // Act by restarting only the daemon on the same address and state directory while leaving all stdio bridges running.
+    {"id":"stop-daemon","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart-daemon","kind":"prepare","handler":"RestartSameAddress","request":{}},
+    {"id":"health","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/health"}},
+    {"id":"check-health","kind":"verify","handler":"Verify","request":{"actual":"{{steps.health.response}}","expected":{"status":200,"body":{"ok":true,"backends":{"$present":true}},"media_type":"application/json","session_id":""}}},
+    // Act by calling status and wait with the original orchestrator token over the still-open stdio bridge.
+    {"id":"status-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"status","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that the recovered bridge reads the stored suspended session.
+    {"id":"check-status-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.status-after.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"resumable","status":"suspended","outcome":"completed"}]}}}},
+    {"id":"wait-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"check-wait-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-after.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}}},
+    // Act by resuming the suspended session with send over the same stdio bridge.
+    {"id":"send-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"send","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resumed follow-up"}}},
+    {"id":"check-send-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-after.response}}","expected":{"is_error":false,"structured":{}}}},
+    {"id":"wait-resumed","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that send continued the conversation exactly once.
+    {"id":"check-wait-resumed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-resumed.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"resumed follow-up"}]}}}},
+    {"id":"peer-after-send","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_commands":true}},
+    {"id":"check-peer-after-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer-after-send.response}}","mode":"partial","expected":{"submissions":2,"launches":2}}},
+    // Act by creating a new orchestrator on the same stdio connection and testing progress and cancellation.
+    {"id":"owner-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
+    {"id":"start-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"start","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-b.response.cwd}}","description":"held after restart","prompt":"hold"}}},
+    {"id":"check-start-2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-2.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"begin-wait","kind":"action","handler":"BeginMCP","request":{"client":"stdio","tool":"wait","progress_token":"after-restart","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":30}}},
+    // Assert that progress notifications still arrive on the recovered event stream.
+    {"id":"progress","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"stdio","token":"after-restart","message":"0 of 1 sessions settled"}},
+    {"id":"check-progress","kind":"verify","handler":"Verify","request":{"actual":"{{steps.progress.response}}","mode":"partial","expected":{"progress":1}}},
+    // Act by canceling the in-flight wait and stopping the held session.
+    {"id":"cancel-wait","kind":"action","handler":"CancelMCP","request":{"client":"stdio"}},
+    {"id":"check-cancel-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cancel-wait.response}}","expected":{"canceled":true}}},
+    {"id":"stop-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"stop","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"check-stop-2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-2.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    // Act by exercising the restricted caller and max-depth stdio bridges without reconnecting them.
+    {"id":"limited-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}"}}},
+    // Assert that caller policy is preserved across upstream session recovery.
+    {"id":"check-limited-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.limited-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
+    {"id":"deep-start","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"start","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-b.response.cwd}}","description":"depth check","prompt":"hold"}}}
+  ],
+  // Assert that nesting-depth policy is preserved across upstream session recovery.
+  "assert":{"code":"OK","response_from_step":"deep-start","response":{"is_error":true,"structured":{"error":"Maximum delegation depth reached."}}}
+}

@@ -1,6 +1,6 @@
 # An open stdio bridge stops working after a daemon restart
 
-**ISS.01 · Open.** Restarting `subfleet serve` invalidates the HTTP transport session held by an already running `subfleet mcp` process. The host remains connected to the bridge, but subsequent tool calls consistently fail:
+**ISS.01 · Fixed.** Restarting `subfleet serve` invalidates the HTTP transport session held by an already running `subfleet mcp` process. The host remains connected to the bridge, but subsequent tool calls consistently fail:
 
 ```text
 calling "tools/call": MCP POST: HTTP 404 Not Found: session not found

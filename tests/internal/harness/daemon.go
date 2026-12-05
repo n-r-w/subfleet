@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -82,13 +84,44 @@ func (h *Daemon) LoadConfig() (policy.Config, error) {
 
 // Start loads the case configuration and binds a real loopback listener.
 func (h *Daemon) Start(ctx context.Context) (any, error) {
+	return h.startWithPort(ctx, 0)
+}
+
+// StartSameAddress restarts the daemon on its previously assigned loopback port and private state directory.
+func (h *Daemon) StartSameAddress(ctx context.Context) (any, error) {
+	if h.baseURL == "" {
+		return nil, errors.New("daemon must be started once before restarting on the same address")
+	}
+	parsed, err := url.Parse(h.baseURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse previous daemon URL: %w", err)
+	}
+	endpoint, err := netip.ParseAddrPort(parsed.Host)
+	if err != nil || !endpoint.Addr().IsLoopback() || endpoint.Port() == 0 || endpoint.Port() == 7337 {
+		return nil, fmt.Errorf("previous daemon URL is not an isolated loopback port: %q", h.baseURL)
+	}
+	port := int(endpoint.Port())
+	cfg, err := h.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Port == 0 {
+		if err = h.RewriteConfig("port: 0", fmt.Sprintf("port: %d", port)); err != nil {
+			return nil, err
+		}
+	}
+	return h.startWithPort(ctx, port)
+}
+
+// startWithPort validates the isolated listener port and state directory before starting the daemon.
+func (h *Daemon) startWithPort(ctx context.Context, expectedPort int) (any, error) {
 	h.shutdownAt = time.Time{}
 	cfg, err := h.LoadConfig()
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Port != 0 || cfg.StateDir != filepath.Join(h.dir, "state") {
-		return nil, errors.New("fixture must use an ephemeral port and its private state directory")
+	if cfg.Port != expectedPort || cfg.StateDir != filepath.Join(h.dir, "state") {
+		return nil, errors.New("fixture must use the expected isolated port and its private state directory")
 	}
 	if h.binary != "" {
 		return struct{}{}, h.startBinary(ctx, h.binary)
