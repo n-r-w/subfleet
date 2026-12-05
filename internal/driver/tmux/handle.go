@@ -44,7 +44,10 @@ type handle struct {
 	checkpoint    string
 }
 
-var _ session.AgentHandle = (*handle)(nil)
+var (
+	_ session.AgentHandle      = (*handle)(nil)
+	_ session.AttachableHandle = (*handle)(nil)
+)
 
 // AttachHint identifies the pane verified at launch or recovery.
 func (h *handle) AttachHint() state.AttachHint {

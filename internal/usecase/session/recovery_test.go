@@ -89,3 +89,107 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	require.True(t, candidate.SubmissionFailure.OrEmpty().Uncertain)
 	require.Empty(t, service.resident)
 }
+
+// TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle checks recovery attach-hint handling.
+func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
+	t.Parallel()
+	t.Run("plain AgentHandle omits attach hint on recovery", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a recovered actor whose handle implements only AgentHandle.
+		ctrl := gomock.NewController(t)
+		repo := NewMockSessionRepository(ctrl)
+		service := New(repo, nil, nil, nil)
+		a := newActor(service, state.View{
+			ID:          "sf-12",
+			LocalID:     "sf-1",
+			Agent:       "worker",
+			Description: "recovered plain",
+			Status:      state.Suspended,
+			LastSeq:     4,
+			HasRuntime:  true,
+			Outcome:     mo.Some(state.Completed),
+			Response:    mo.None[string](),
+			Failure:     mo.None[state.FailureError](),
+		})
+		handle := NewMockAgentHandle(ctrl)
+		handle.EXPECT().Close().Return(nil)
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(nil)
+		repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil)
+		activated := false
+
+		// Act by activating the recovered handle, verifying hints, and shutting down the actor.
+		a.activateRecovered(t.Context(), RecoveredHandle{
+			Handle:           handle,
+			Activate:         func(context.Context) { activated = true },
+			Observations:     nil,
+			LossProgress:     nil,
+			InspectionFailed: false,
+			Gone:             false,
+			PaneScreen:       "",
+			Exited:           false,
+		})
+		_, hints := service.InspectLiveSessions()
+		service.BeginShutdown()
+		require.NoError(t, service.Close(t.Context()))
+
+		// Assert Activate ran and no attach hint was published.
+		require.True(t, activated)
+		require.NotContains(t, hints, a.view.ID)
+	})
+
+	t.Run("AttachableHandle publishes attach hint on recovery", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a recovered actor whose handle implements AttachableHandle.
+		ctrl := gomock.NewController(t)
+		repo := NewMockSessionRepository(ctrl)
+		service := New(repo, nil, nil, nil)
+		a := newActor(service, state.View{
+			ID:          "sf-13",
+			LocalID:     "sf-2",
+			Agent:       "worker",
+			Description: "recovered attachable",
+			Status:      state.Suspended,
+			LastSeq:     4,
+			HasRuntime:  true,
+			Outcome:     mo.Some(state.Completed),
+			Response:    mo.None[string](),
+			Failure:     mo.None[state.FailureError](),
+		})
+		expected := state.AttachHint{
+			SocketPath: "/tmp/tmux-rec.sock",
+			PaneID:     "%9",
+		}
+		attachable := NewMockAttachableHandle(ctrl)
+		attachable.EXPECT().AttachHint().Return(expected)
+		agentHandle := NewMockAgentHandle(ctrl)
+		agentHandle.EXPECT().Close().Return(nil)
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(nil)
+		repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil)
+		handle := attachableMockHandle{
+			MockAgentHandle:      agentHandle,
+			MockAttachableHandle: attachable,
+		}
+		activated := false
+
+		// Act by activating the recovered handle, verifying hints, and shutting down the actor.
+		a.activateRecovered(t.Context(), RecoveredHandle{
+			Handle:           handle,
+			Activate:         func(context.Context) { activated = true },
+			Observations:     nil,
+			LossProgress:     nil,
+			InspectionFailed: false,
+			Gone:             false,
+			PaneScreen:       "",
+			Exited:           false,
+		})
+		_, hints := service.InspectLiveSessions()
+		service.BeginShutdown()
+		require.NoError(t, service.Close(t.Context()))
+
+		// Assert Activate ran, the attach hint was published, and shutdown cleared it.
+		require.True(t, activated)
+		require.Equal(t, expected, hints[a.view.ID])
+		_, hintsAfterClose := service.InspectLiveSessions()
+		require.NotContains(t, hintsAfterClose, a.view.ID)
+	})
+}

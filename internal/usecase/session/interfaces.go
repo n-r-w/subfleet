@@ -15,6 +15,8 @@ import (
 
 //go:generate go tool mockgen -destination=selection_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/session CatalogPolicy,ProjectDirResolver,Driver
 
+//go:generate go tool mockgen -destination=handle_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/session AgentHandle,AttachableHandle
+
 // ProjectDirResolver validates an authored working directory and returns its physical path.
 type ProjectDirResolver interface {
 	ResolveWorkingDirectory(path string) (string, error)
@@ -139,11 +141,15 @@ type RecoveredHandle struct {
 
 // AgentHandle submits input, drains explicit interruption and releases its owned process.
 type AgentHandle interface {
-	AttachHint() state.AttachHint
 	ConfirmResume(ctx context.Context, req LaunchRequest) error
 	Submit(ctx context.Context, prompt string, followUp bool) error
 	Interrupt(ctx context.Context) ([]DriverEvent, error)
 	Close() error
+}
+
+// AttachableHandle exposes a verified live terminal target while the handle owns it.
+type AttachableHandle interface {
+	AttachHint() state.AttachHint
 }
 
 // LaunchSettings contains the authorized role and installation settings.

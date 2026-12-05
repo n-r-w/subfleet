@@ -14,7 +14,7 @@ const (
 	// codeSteeringUnconfirmed identifies a queued input with unverified delivery.
 	codeSteeringUnconfirmed = "steering_delivery_unconfirmed"
 	// steeringUnconfirmed explains why the candidate did not receive a result.
-	steeringUnconfirmed = "backend Pi queued the steering input but did not confirm delivery"
+	steeringUnconfirmed = "the backend queued the steering input but did not confirm delivery"
 )
 
 // acknowledgeSteering commits queue insertion without changing the owner of subsequent progress.
@@ -33,7 +33,7 @@ func (a *actor) acknowledgeSteering(ctx context.Context) error {
 	return nil
 }
 
-// deliverSteering transfers observation ownership only when Pi reports delivery.
+// deliverSteering transfers observation ownership only when the backend reports delivery.
 func (a *actor) deliverSteering(ctx context.Context) error {
 	if !a.queued || a.view.Status != state.Running {
 		return ErrStaleHandle

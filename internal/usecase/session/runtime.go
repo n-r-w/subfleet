@@ -191,7 +191,7 @@ func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, c
 func (a *actor) canSubmit(kind commandKind) error {
 	if a.queued {
 		return mcp.PreviousMessagePending.WithCause(
-			errors.New("backend Pi has not delivered the preceding steering input"),
+			errors.New("the backend has not delivered the preceding steering input"),
 		)
 	}
 	if a.runtime != "" && a.handle == nil {
@@ -250,7 +250,9 @@ func (a *actor) finishSubmit(ctx context.Context, result workerResult) {
 		return
 	}
 	if result.err == nil && a.handle != nil {
-		a.manager.setAttachHint(a.view.ID, a.handle.AttachHint())
+		if attachable, ok := a.handle.(AttachableHandle); ok {
+			a.manager.setAttachHint(a.view.ID, attachable.AttachHint())
+		}
 	}
 	if a.startReply == nil {
 		return

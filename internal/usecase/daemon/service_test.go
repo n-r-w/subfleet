@@ -46,7 +46,8 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 		f.readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
 		f.catalog.EXPECT().Publish(initial),
 	)
-	d, err := New(t.Context(), initial, load, f.catalog, f.readers, f.session, f.managed, f.level)
+	d, err := New(t.Context(), initial, load, f.catalog, f.readers, f.session,
+		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level)
 	require.NoError(t, err)
 	return d, f
 }
@@ -284,4 +285,99 @@ func TestReloadDrainsAfterAdmissionCloses(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestZeroManagedManagersReloadsWithoutDefinitionsOrSweep checks reload with no registered managers.
+func TestZeroManagedManagersReloadsWithoutDefinitionsOrSweep(t *testing.T) {
+	t.Parallel()
+	// Arrange a daemon service with no registered managed-agent managers.
+	ctrl := gomock.NewController(t)
+	catalog := NewMockCatalogLifecycle(ctrl)
+	readers := NewMockOperatorLifecycle(ctrl)
+	session := NewMockSessionLifecycle(ctrl)
+	level := new(slog.LevelVar)
+	initial := startupConfig()
+	candidate := initial
+	candidate.MaxDepth = 5
+	gomock.InOrder(
+		readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+		catalog.EXPECT().Publish(initial),
+		readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+		catalog.EXPECT().Publish(candidate),
+	)
+	d, err := New(t.Context(), initial, func() (config.Config, error) { return candidate, nil },
+		catalog, readers, session, nil, level)
+	require.NoError(t, err)
+
+	// Act by reloading with no registered managers.
+	warning, reloadErr := d.Reload(t.Context())
+
+	// Assert reload succeeds with no sweep calls and no cleanup warning.
+	require.NoError(t, reloadErr)
+	require.NoError(t, warning)
+}
+
+// TestMultipleManagedManagersMaterializeAndSweepInSortedOrder checks sorted order, merging, and combined warnings.
+func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
+	t.Parallel()
+	// Arrange two managers registered under distinct driver kinds, both returning definitions and prune warnings.
+	ctrl := gomock.NewController(t)
+	catalog := NewMockCatalogLifecycle(ctrl)
+	readers := NewMockOperatorLifecycle(ctrl)
+	session := NewMockSessionLifecycle(ctrl)
+	first := NewMockManagedAgentManager(ctrl)
+	second := NewMockManagedAgentManager(ctrl)
+	level := new(slog.LevelVar)
+	initial := startupConfig()
+	candidate := initial
+	candidate.MaxDepth = 7
+
+	firstDefs := map[string]string{"alpha": "first definition"}
+	secondDefs := map[string]string{"beta": "second definition"}
+	merged := map[string]string{"alpha": "first definition", "beta": "second definition"}
+	publishedCandidate := candidate
+	publishedCandidate.ManagedAgents = merged
+
+	firstRefs := []driver.AgentReference{{Driver: driver.PiRPC, Definition: "durable-pi", Launch: ""}}
+	secondRefs := []driver.AgentReference{{Driver: driver.TmuxSession, Definition: "durable-tmux", Launch: ""}}
+	firstErr := errors.New("pi prune failed")
+	secondErr := errors.New("tmux prune failed")
+
+	gomock.InOrder(
+		first.EXPECT().Materialize(gomock.Any(), initial).Return(nil, nil),
+		second.EXPECT().Materialize(gomock.Any(), initial).Return(map[string]string{}, nil),
+		readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+		catalog.EXPECT().Publish(initial),
+		first.EXPECT().Materialize(gomock.Any(), candidate).Return(firstDefs, nil),
+		second.EXPECT().Materialize(gomock.Any(), candidate).Return(secondDefs, nil),
+		readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+		catalog.EXPECT().Publish(publishedCandidate),
+		session.EXPECT().SweepManagedAgents(gomock.Any(), driver.PiRPC, gomock.Any()).DoAndReturn(
+			func(ctx context.Context, _ driver.Kind, prune func(context.Context, []driver.AgentReference) error) error {
+				return prune(ctx, firstRefs)
+			},
+		),
+		first.EXPECT().Prune(gomock.Any(), publishedCandidate, firstRefs).Return(firstErr),
+		session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).DoAndReturn(
+			func(ctx context.Context, _ driver.Kind, prune func(context.Context, []driver.AgentReference) error) error {
+				return prune(ctx, secondRefs)
+			},
+		),
+		second.EXPECT().Prune(gomock.Any(), publishedCandidate, secondRefs).Return(secondErr),
+	)
+
+	d, err := New(t.Context(), initial, func() (config.Config, error) { return candidate, nil },
+		catalog, readers, session, map[driver.Kind]ManagedAgentManager{
+			driver.TmuxSession: second,
+			driver.PiRPC:       first,
+		}, level)
+	require.NoError(t, err)
+
+	// Act by reloading so both managers materialize, publish merged definitions, and sweep in sorted kind order.
+	warning, reloadErr := d.Reload(t.Context())
+
+	// Assert reload succeeds and combines both cleanup warnings.
+	require.NoError(t, reloadErr)
+	require.ErrorIs(t, warning, firstErr)
+	require.ErrorIs(t, warning, secondErr)
 }

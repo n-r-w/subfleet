@@ -77,7 +77,8 @@ func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections,
 	})
-	lifecycle, err := daemon.New(ctx, cfg, load, agents, inspection, sessions, terminal, level)
+	lifecycle, err := daemon.New(ctx, cfg, load, agents, inspection, sessions,
+		map[driver.Kind]daemon.ManagedAgentManager{driver.TmuxSession: terminal}, level)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), listener.Close(), repo.Close())
 	}

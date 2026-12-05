@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 )
 
@@ -82,4 +83,33 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 	outcome, err := stop.wait(t.Context())
 	require.ErrorIs(t, err, closeErr)
 	require.Equal(t, state.Failed, outcome)
+}
+
+// TestCanSubmitRejectsQueuedSteeringWithNeutralWording verifies queued steering rejection uses backend-neutral text.
+func TestCanSubmitRejectsQueuedSteeringWithNeutralWording(t *testing.T) {
+	t.Parallel()
+	// Arrange an actor holding an acknowledged but undelivered steering input.
+	a, _, _ := newFaultActor(t, state.View{
+		ID:          "sf-9",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "queued",
+		Status:      state.Running,
+		LastSeq:     1,
+		HasRuntime:  false,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	})
+	a.queued = true
+
+	// Act by checking whether another send is safe to submit.
+	err := a.canSubmit(sendCommand)
+
+	// Assert rejection preserves PreviousMessagePending with backend-neutral wording.
+	require.Equal(t,
+		mcp.PreviousMessagePending.WithCause(errors.New("the backend has not delivered the preceding steering input")),
+		err,
+	)
+	require.NotContains(t, err.Error(), "Pi")
 }

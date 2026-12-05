@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync/atomic"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 	"github.com/n-r-w/subfleet-go/internal/driver/common"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
@@ -19,9 +18,6 @@ type handle struct {
 }
 
 var _ session.AgentHandle = (*handle)(nil)
-
-// AttachHint reports that a pipe-based conversation has no terminal target.
-func (*handle) AttachHint() state.AttachHint { return state.AttachHint{} }
 
 // startProcess launches the Pi CLI and starts its protocol reader.
 func startProcess(

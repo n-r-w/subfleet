@@ -3,8 +3,11 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 
 	httpcontroller "github.com/n-r-w/subfleet-go/internal/controller/http"
@@ -18,7 +21,7 @@ type Service struct {
 	catalog CatalogLifecycle
 	readers OperatorLifecycle
 	session SessionLifecycle
-	managed ManagedAgentManager
+	managed map[driver.Kind]ManagedAgentManager
 	level   *slog.LevelVar
 	fixed   startupSettings
 
@@ -44,7 +47,7 @@ func New(
 	catalog CatalogLifecycle,
 	readers OperatorLifecycle,
 	session SessionLifecycle,
-	managed ManagedAgentManager,
+	managed map[driver.Kind]ManagedAgentManager,
 	level *slog.LevelVar,
 ) (*Service, error) {
 	s := &Service{
@@ -96,13 +99,20 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 	}
 
 	// The sweep combines the active config with selected and durable references.
-	warning = s.session.SweepManagedAgents(
-		ctx,
-		driver.TmuxSession,
-		func(ctx context.Context, retained []driver.AgentReference) error {
-			return s.managed.Prune(ctx, cfg, retained)
-		},
-	)
+	var warnings []error
+	for _, kind := range slices.Sorted(maps.Keys(s.managed)) {
+		manager := s.managed[kind]
+		if sweepErr := s.session.SweepManagedAgents(
+			ctx,
+			kind,
+			func(ctx context.Context, retained []driver.AgentReference) error {
+				return manager.Prune(ctx, cfg, retained)
+			},
+		); sweepErr != nil {
+			warnings = append(warnings, sweepErr)
+		}
+	}
+	warning = errors.Join(warnings...)
 	if warning != nil {
 		const cleanupWarning = "Configuration applied but managed definitions could not be pruned"
 		slog.WarnContext(ctx, cleanupWarning, "error", warning)
@@ -116,9 +126,19 @@ func (s *Service) apply(ctx context.Context, cfg *config.Config) error {
 	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
 		return fmt.Errorf("decode server.log_level: %w", err)
 	}
-	definitions, err := s.managed.Materialize(ctx, *cfg)
-	if err != nil {
-		return err
+	var definitions map[string]string
+	for _, kind := range slices.Sorted(maps.Keys(s.managed)) {
+		defs, err := s.managed[kind].Materialize(ctx, *cfg)
+		if err != nil {
+			return err
+		}
+		if len(defs) == 0 {
+			continue
+		}
+		if definitions == nil {
+			definitions = make(map[string]string, len(defs))
+		}
+		maps.Copy(definitions, defs)
 	}
 	cfg.ManagedAgents = definitions
 	s.readers.PolicyChanged(func() {
