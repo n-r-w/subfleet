@@ -139,25 +139,28 @@ func (s *Service) PrepareResume(
 	return s.bind(ctx, saved, snapshot)
 }
 
-// bind checks the native argument selections and binds the profile to the observed release.
+// bind verifies tmux, probes the terminal CLI, and validates arguments with the selected profile route.
 func (s *Service) bind(
 	ctx context.Context,
 	saved session.PreparedLaunch,
 	snapshot launchSnapshot,
 ) (session.PreparedLaunch, error) {
-	profile := s.profiles[snapshot.Profile]
-	if profile == nil {
+	reg, ok := s.profiles[snapshot.Profile]
+	if !ok {
 		return session.PreparedLaunch{}, fmt.Errorf("unknown terminal profile %q", snapshot.Profile)
-	}
-	if _, err := profile.Arguments(snapshot.nativeContext("", "")); err != nil {
-		return session.PreparedLaunch{}, err
 	}
 	if _, err := common.LookPath(snapshot.Terminal, snapshot.Env); err != nil {
 		return session.PreparedLaunch{}, err
 	}
-	binding := common.ProbeExecutable(ctx, snapshot.Executable, snapshot.CWD, snapshot.Env, profile.Compatibility())
+	binding, profile := common.ProbeExecutable(ctx, snapshot.Executable, snapshot.CWD, snapshot.Env, reg.Compatibility)
 	if binding.Failure != nil {
 		return session.PreparedLaunch{}, binding.Failure
+	}
+	if err := profile.ValidateExtraArgs(snapshot.ExtraArgs, snapshot.Agent != ""); err != nil {
+		return session.PreparedLaunch{}, err
+	}
+	if _, err := profile.Arguments(snapshot.nativeContext("", "")); err != nil {
+		return session.PreparedLaunch{}, err
 	}
 	saved.HandlerID, saved.InstalledVersion = binding.HandlerID, binding.Version
 	return saved, nil
@@ -224,9 +227,16 @@ func (s *Service) Launch(
 	if err != nil {
 		return nil, err
 	}
-	profile := s.profiles[snapshot.Profile]
-	if profile == nil || prepared.HandlerID != profile.Compatibility().HandlerID {
-		return nil, fmt.Errorf("unsupported terminal profile %q handler %q", snapshot.Profile, prepared.HandlerID)
+	reg, ok := s.profiles[snapshot.Profile]
+	if !ok {
+		return nil, fmt.Errorf("unknown terminal profile %q", snapshot.Profile)
+	}
+	profile, err := reg.Compatibility.ResolveBinding(prepared.HandlerID, prepared.InstalledVersion)
+	if err != nil {
+		return nil, err
+	}
+	if argErr := profile.ValidateExtraArgs(snapshot.ExtraArgs, snapshot.Agent != ""); argErr != nil {
+		return nil, argErr
 	}
 	name := "sf-" + strings.ToLower(rand.Text())
 	path := filepath.Join(s.logsDir, name+".log")
@@ -240,7 +250,7 @@ func (s *Service) Launch(
 	if _, writeErr := managed.materialize(); writeErr != nil {
 		return nil, writeErr
 	}
-	h := newHandle(snapshot, profile, name, path, req, events)
+	h := newHandle(snapshot, s.profileLabel(snapshot.Profile), profile, name, path, req, events)
 	if bindErr := h.publishRuntime(ctx, session.RuntimeBound, false); bindErr != nil {
 		return nil, bindErr
 	}

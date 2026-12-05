@@ -1,0 +1,193 @@
+// Package launch implements Pi CLI argument validation, argv construction, and RPC stdio startup.
+package launch
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
+	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+)
+
+// Pi CLI flag constants and delimiters.
+const (
+	argMode         = "--mode"                 // argMode selects the native protocol.
+	rpcMode         = "rpc"                    // rpcMode enables Pi's JSONL interface.
+	argApprove      = "--approve"              // argApprove lets the configured Pi role run without a terminal.
+	ArgFork         = "--fork"                 // ArgFork creates a transcript from a source conversation.
+	ArgEndOptions   = "--"                     // ArgEndOptions makes the remaining Pi arguments positional.
+	ArgSessionID    = "--session-id"           // ArgSessionID supplies the reserved conversation ID.
+	argSessionDir   = "--session-dir"          // argSessionDir selects native state storage.
+	ArgModel        = common.ModelFlag         // ArgModel selects the configured model.
+	ArgProvider     = "--provider"             // ArgProvider selects the model provider separately from the model.
+	argThinking     = "--thinking"             // argThinking selects the configured thinking level.
+	argTools        = "--tools"                // argTools selects the allowed tools.
+	argExcludeTools = "--exclude-tools"        // argExcludeTools selects the excluded tools.
+	ArgSubagent     = "--subagent"             // ArgSubagent selects a named native agent.
+	argAppendPrompt = "--append-system-prompt" // argAppendPrompt adds role instructions.
+	argSystemPrompt = "--system-prompt"        // argSystemPrompt replaces native system instructions.
+	listSeparator   = ","                      // listSeparator delimits CLI tool names.
+)
+
+// Snapshot stores the executable and immutable structured settings of one Pi launch.
+type Snapshot struct {
+	Executable          string            `json:"executable"`
+	ExtraArgs           []string          `json:"extra_args"`
+	Env                 map[string]string `json:"env"`
+	SessionDir          string            `json:"session_dir"`
+	Model               string            `json:"model"`
+	Thinking            string            `json:"thinking"`
+	Tools               []string          `json:"tools"`
+	ExcludeTools        []string          `json:"exclude_tools"`
+	UseAgent            string            `json:"use_agent"`
+	Instructions        string            `json:"instructions"`
+	InstructionsFile    string            `json:"instructions_file"`
+	ReplaceSystemPrompt bool              `json:"replace_system_prompt"`
+}
+
+// DecodeSnapshot checks saved runtime data independently of the current YAML configuration.
+func DecodeSnapshot(data []byte) (Snapshot, error) {
+	var snapshot Snapshot
+	if err := json.Unmarshal(data, &snapshot); err != nil {
+		return Snapshot{}, fmt.Errorf("decode Pi launch snapshot: %w", err)
+	}
+	if !filepath.IsAbs(snapshot.Executable) {
+		return Snapshot{}, fmt.Errorf("invalid saved Pi executable %q", snapshot.Executable)
+	}
+	return snapshot, nil
+}
+
+// ValidateExtraArgs protects the protocol and conversation identity from authored overrides.
+func ValidateExtraArgs(args []string) error {
+	for _, argument := range args {
+		flag, _, _ := strings.Cut(argument, "=")
+		switch flag {
+		case argMode, ArgSessionID:
+			return fmt.Errorf("configured Pi extra_args cannot override driver-owned option %q", flag)
+		}
+	}
+	return nil
+}
+
+// BuildArgs renders CLI arguments from the structured snapshot for initial launch or cold resume.
+func BuildArgs(snapshot Snapshot, id string, cold bool) []string {
+	args := []string{argMode, rpcMode, argApprove}
+	args = appendArg(args, argSessionDir, snapshot.SessionDir)
+	args = appendArg(args, ArgModel, snapshot.Model)
+	args = appendArg(args, argThinking, snapshot.Thinking)
+	args = appendArg(args, argTools, strings.Join(snapshot.Tools, listSeparator))
+	args = appendArg(args, argExcludeTools, strings.Join(snapshot.ExcludeTools, listSeparator))
+	args = appendArg(args, ArgSubagent, snapshot.UseAgent)
+	promptFlag := argAppendPrompt
+	if snapshot.ReplaceSystemPrompt {
+		promptFlag = argSystemPrompt
+	}
+	args = appendArg(args, promptFlag, cmp.Or(snapshot.InstructionsFile, snapshot.Instructions))
+	args = append(args, snapshot.ExtraArgs...)
+	return applySessionSelector(args, id, cold)
+}
+
+// StartProcess binds or validates the native UUID conversation ID and starts the Pi RPC process.
+func StartProcess(
+	ctx context.Context,
+	snapshot Snapshot,
+	req session.LaunchRequest,
+	events chan<- session.DriverEvent,
+	buildArgs func(Snapshot, string, bool) []string,
+) (*common.Process, error) {
+	native := req.BackendID
+	if native == "" {
+		id, idErr := uuid.NewRandom()
+		if idErr != nil {
+			return nil, fmt.Errorf("allocate Pi conversation ID: %w", idErr)
+		}
+		native = id.String()
+		if bindErr := session.NewBackendBoundEvent(req.Epoch, native).Publish(ctx, events); bindErr != nil {
+			return nil, bindErr
+		}
+	} else if validateErr := uuid.Validate(native); validateErr != nil {
+		return nil, fmt.Errorf("invalid saved Pi conversation ID %q: %w", native, validateErr)
+	}
+	args := buildArgs(snapshot, native, req.BackendID != "")
+	const name, protocol = "Pi", "RPC"
+	return common.StartProcess(
+		ctx,
+		name,
+		protocol,
+		snapshot.Executable,
+		req.PhysicalCWD,
+		args,
+		snapshot.Env,
+		common.AgentEnv(req.Agent, req.ID, req.Depth),
+	)
+}
+
+// ConsumesLiteral identifies Pi 1.7.0 options that can take --fork or -- as their value.
+func ConsumesLiteral(arg string) bool {
+	// Other native options and extension flags cannot consume either token.
+	const (
+		apiKey            = "--api-key"
+		name              = "--name"
+		shortName         = "-n"
+		sessionPath       = "--session"
+		models            = "--models"
+		shortTools        = "-t"
+		shortExcludeTools = "-xt"
+		exportPath        = "--export"
+		extension         = "--extension"
+		shortExtension    = "-e"
+		skill             = "--skill"
+		promptTemplate    = "--prompt-template"
+		theme             = "--theme"
+	)
+	switch arg {
+	case ArgProvider, ArgModel, apiKey, argSystemPrompt, argAppendPrompt, name, shortName,
+		sessionPath, ArgSessionID, argSessionDir, models, argTools, shortTools,
+		argExcludeTools, shortExcludeTools, argThinking, exportPath, extension, shortExtension, skill, promptTemplate, theme:
+		return true
+	default:
+		return false
+	}
+}
+
+// applySessionSelector selects an existing Pi conversation on cold launch without changing the saved snapshot.
+func applySessionSelector(args []string, id string, cold bool) []string {
+	var reopened []string
+scan:
+	for i := 0; cold && i+1 < len(args); i++ {
+		switch args[i] {
+		case ArgEndOptions:
+			break scan
+		case ArgFork:
+			if reopened == nil {
+				reopened = slices.Clone(args)
+			}
+			// An in-place selector replacement keeps adjacent extension flags from consuming a new value.
+			reopened[i], reopened[i+1] = ArgSessionID, id
+			i++
+		default:
+			if ConsumesLiteral(args[i]) {
+				i++
+			}
+		}
+	}
+	if reopened != nil {
+		return reopened
+	}
+	return append([]string{ArgSessionID, id}, args...)
+}
+
+// appendArg omits an option when its value is not configured.
+func appendArg(args []string, name, value string) []string {
+	if value == "" {
+		return args
+	}
+	return append(args, name, value)
+}

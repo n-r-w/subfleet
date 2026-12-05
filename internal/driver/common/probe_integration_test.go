@@ -27,19 +27,21 @@ if [ -f fail ]; then
 fi
 `
 	require.NoError(t, os.WriteFile(path, []byte(script), 0o700))
-	rules := Compatibility{
-		HandlerID: "fixture",
-		Minimum:   "",
-		Verified:  []string{"1.7.0"},
-		Prefixes:  nil,
-	}
+	rules := MustNewCompatibility("", nil, []Route[string]{{
+		Since:      "1.7.0",
+		HandlerID:  "fixture",
+		Verified:   []string{"1.7.0"},
+		Operations: "v1",
+	}})
 	// Act on the successful probe and then its failing variant.
-	success := ProbeExecutable(t.Context(), path, dir, nil, rules)
+	success, ops := ProbeExecutable(t.Context(), path, dir, nil, rules)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "fail"), nil, 0o600))
-	failed := ProbeExecutable(t.Context(), path, dir, nil, rules)
+	failed, failedOps := ProbeExecutable(t.Context(), path, dir, nil, rules)
 	// Assert the leading version is unchanged and the two bounded excerpts report their truncation separately.
 	require.NoError(t, success.Failure)
 	require.Equal(t, "1.7.0", success.Version)
+	require.Equal(t, "v1", ops)
+	require.Empty(t, failedOps)
 	require.ErrorContains(t, failed.Failure, "exit status 23")
 	require.ErrorContains(t, failed.Failure, "stdout truncated: showing first 65536")
 	require.ErrorContains(t, failed.Failure, "stderr truncated: showing last 65536")
@@ -48,4 +50,17 @@ fi
 	require.ErrorContains(t, failed.Failure, `stderr byte \xff and valid café �`)
 	require.NotContains(t, failed.Failure.Error(), "discarded stderr prefix")
 	require.Less(t, len(failed.Failure.Error()), 2*diagnosticLimit+1024)
+
+	// Arrange a runnable marker script and an empty compatibility table.
+	marker := filepath.Join(dir, "ran")
+	markerScript := filepath.Join(dir, "marker-cli")
+	require.NoError(t, os.WriteFile(markerScript, []byte("#!/bin/sh\ntouch "+marker+"\necho 1.7.0\n"), 0o700))
+	var empty Compatibility[string]
+	// Act by probing the runnable script with an empty table.
+	emptyAvail, emptyOps := ProbeExecutable(t.Context(), markerScript, dir, nil, empty)
+	// Assert ProbeExecutable fails before executing the binary.
+	require.EqualError(t, emptyAvail.Failure, "no CLI compatibility routes configured")
+	require.Empty(t, emptyOps)
+	_, statErr := os.Stat(marker)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
 }

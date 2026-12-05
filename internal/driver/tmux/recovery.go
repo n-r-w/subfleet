@@ -20,19 +20,26 @@ func (s *Service) ValidateSaved(saved session.PreparedLaunch) error {
 	if err != nil {
 		return err
 	}
-	profile := s.profiles[snapshot.Profile]
-	if profile == nil {
+	reg, ok := s.profiles[snapshot.Profile]
+	if !ok {
 		return fmt.Errorf("unknown saved terminal profile %q", snapshot.Profile)
 	}
+	profile, bindErr := reg.Compatibility.ResolveBinding(saved.HandlerID, saved.InstalledVersion)
+	if bindErr != nil {
+		return bindErr
+	}
+	if argErr := profile.ValidateExtraArgs(snapshot.ExtraArgs, snapshot.Agent != ""); argErr != nil {
+		return argErr
+	}
 	_, err = profile.Arguments(snapshot.nativeContext("", ""))
-	return errors.Join(err, profile.Compatibility().ValidateBinding(saved.HandlerID, saved.InstalledVersion))
+	return err
 }
 
-// Recover checks the original pane, then observes the accepted turn or attaches without an active observer.
+// Recover checks the original pane, then resolves the saved profile before restoring observation.
 func (s *Service) Recover(
 	ctx context.Context, request session.RecoveryRequest, events chan<- session.DriverEvent,
 ) (session.RecoveredHandle, error) {
-	h, pending, err := s.savedHandle(request.Resource)
+	h, pending, snapshot, err := s.savedHandle(request.Resource)
 	if err != nil {
 		return session.RecoveredHandle{}, err
 	}
@@ -72,6 +79,18 @@ func (s *Service) Recover(
 	if pending {
 		return result, errors.New("saved terminal input is pending without a matching committed acknowledgment")
 	}
+	reg, ok := s.profiles[snapshot.Profile]
+	if !ok {
+		return result, fmt.Errorf("unknown saved terminal profile %q", snapshot.Profile)
+	}
+	profile, bindErr := reg.Compatibility.ResolveBinding(
+		request.Resource.Launch.HandlerID,
+		request.Resource.Launch.InstalledVersion,
+	)
+	if bindErr != nil {
+		return result, bindErr
+	}
+	h.profile = profile
 	h.epoch, h.events, h.id, h.checkpoint = request.Epoch, events, request.BackendID, request.Checkpoint
 	if observeErr := h.restoreObservation(ctx, p, request.Operation != session.ReattachSettled); observeErr != nil {
 		return result, observeErr
@@ -83,7 +102,7 @@ func (s *Service) Recover(
 	return result, nil
 }
 
-// observeInterrupted drains terminal evidence without repeating a potentially delivered Escape.
+// observeInterrupted drains terminal evidence without repeating a potentially delivered interrupt key.
 func (h *handle) observeInterrupted(
 	ctx context.Context, result session.RecoveredHandle,
 ) (session.RecoveredHandle, error) {
@@ -128,7 +147,7 @@ func (h *handle) watchRecovered(ctx context.Context) {
 
 // ReleaseResource closes a verified retained pane without attaching a watcher or sending keys.
 func (s *Service) ReleaseResource(ctx context.Context, resource session.RetainedResource) error {
-	h, _, err := s.savedHandle(resource)
+	h, _, _, err := s.savedHandle(resource)
 	if err != nil {
 		return err
 	}
@@ -136,36 +155,37 @@ func (s *Service) ReleaseResource(ctx context.Context, resource session.Retained
 }
 
 // savedHandle decodes the original target without using the currently configured terminal socket.
-func (s *Service) savedHandle(resource session.RetainedResource) (*handle, bool, error) {
+func (s *Service) savedHandle(resource session.RetainedResource) (*handle, bool, launchSnapshot, error) {
 	snapshot, _, err := decodeLaunch(resource.Launch)
 	if err != nil {
-		return nil, false, err
+		return nil, false, launchSnapshot{}, err
 	}
 	var runtime retainedRuntime
 	if decodeErr := json.Unmarshal([]byte(resource.Runtime), &runtime); decodeErr != nil {
-		return nil, false, fmt.Errorf("decode saved terminal resource: %w", decodeErr)
+		return nil, false, launchSnapshot{}, fmt.Errorf("decode saved terminal resource: %w", decodeErr)
 	}
 	if !savedTarget.MatchString(runtime.Target) || runtime.LogPath != filepath.Join(s.logsDir, runtime.Target+".log") {
-		return nil, false, fmt.Errorf("invalid saved terminal resource for target %q", runtime.Target)
+		return nil, false, launchSnapshot{}, fmt.Errorf("invalid saved terminal resource for target %q", runtime.Target)
 	}
 	identity, err := parsePaneIdentity(runtime.PaneIdentity, runtime.Target)
 	if err != nil {
 		// A reservation committed before spawn is not proof of any created pane.
-		return nil, false, err
+		return nil, false, launchSnapshot{}, err
 	}
 	if endpointErr := validateEndpoint(runtime.SocketPath, snapshot.Socket); endpointErr != nil {
-		return nil, false, endpointErr
+		return nil, false, launchSnapshot{}, endpointErr
 	}
 	h := newHandle(
 		snapshot,
-		s.profiles[snapshot.Profile],
+		s.profileLabel(snapshot.Profile),
+		nil,
 		runtime.Target,
 		runtime.LogPath,
 		session.LaunchRequest{},
 		nil,
 	)
 	h.terminal.owned, h.terminal.endpoint = identity, runtime.SocketPath
-	return h, runtime.InputPending, nil
+	return h, runtime.InputPending, snapshot, nil
 }
 
 // restoreObservation binds a saved checkpoint only to the same native conversation.

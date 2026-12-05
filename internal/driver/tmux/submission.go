@@ -130,9 +130,22 @@ func (h *handle) awaitInput(ctx context.Context, observer Observer, id string) (
 			}
 		}
 		if waitErr := pause(ctx, pollInterval); waitErr != nil {
-			return "", "", fmt.Errorf("no Antigravity input acknowledgment for conversation %q: %w", id, waitErr)
+			return "", "", fmt.Errorf(
+				"no %s input acknowledgment for conversation %q: %w",
+				h.diagnosticLabel(),
+				id,
+				waitErr,
+			)
 		}
 	}
+}
+
+// diagnosticLabel returns the configured profile display label or the generic terminal fallback.
+func (h *handle) diagnosticLabel() string {
+	if h.terminal.label != "" {
+		return h.terminal.label
+	}
+	return defaultProfileLabel
 }
 
 // captureSubmissionExit keeps an available dead pane snapshot separate from the failure text.

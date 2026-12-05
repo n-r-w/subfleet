@@ -1,0 +1,222 @@
+// Package session owns Codex JSON-RPC request/response transport, handshake, and thread acquisition.
+package session
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/framing"
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
+	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+)
+
+// DenyApproval keeps native execution non-interactive.
+const DenyApproval = "never"
+
+// Transport owns correlated JSON-RPC request/response framing over the Codex app-server pipes.
+type Transport struct {
+	Process       *common.Process
+	Frames        <-chan framing.Envelope
+	ReadScanErr   func() error
+	AnswerRequest func(method string) map[string]any
+	OnLoss        func(error)
+	nextID        uint64
+}
+
+// Call sends one native request and consumes frames in wire order until its matching response.
+func (t *Transport) Call(
+	ctx context.Context, method string, params any, observe func(framing.Envelope) error,
+) (jsontext.Value, error) {
+	t.nextID++
+	id := t.nextID
+	request := map[string]any{
+		framing.RPCVersionKey: framing.RPCVersion,
+		"id":                  id,
+		framing.RPCMethodKey:  method,
+		"params":              params,
+	}
+	if err := t.writeFrame(ctx, method, request, observe); err != nil {
+		return nil, err
+	}
+	idText := strconv.FormatUint(id, 10)
+	for {
+		frame, err := t.Receive(ctx, nil)
+		if err != nil {
+			return nil, fmt.Errorf("await Codex %s response: %w", method, err)
+		}
+		if frame.Method == "" && string(frame.ID) == idText {
+			return frame.Response(method)
+		}
+		if dispatchErr := t.Dispatch(ctx, frame, observe); dispatchErr != nil {
+			return nil, dispatchErr
+		}
+	}
+}
+
+// writeFrame keeps final stdout evidence and the write cause together after a broken command pipe.
+func (t *Transport) writeFrame(
+	ctx context.Context, method string, record any, observe func(framing.Envelope) error,
+) error {
+	ctx, cancel := context.WithTimeout(ctx, framing.RPCTimeout)
+	defer cancel()
+	cause := t.write(ctx, method, record)
+	if !errors.Is(cause, syscall.EPIPE) {
+		return cause
+	}
+	for {
+		frame, err := t.Receive(ctx, cause)
+		if err != nil {
+			return err
+		}
+		if frame.Method != "" && len(frame.ID) == 0 {
+			if observeErr := observe(frame); observeErr != nil {
+				return errors.Join(cause, observeErr)
+			}
+		}
+	}
+}
+
+// write sends a JSON line on the command pipe within the operation's context.
+func (t *Transport) write(ctx context.Context, method string, record any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	data, err := json.Marshal(record)
+	if err != nil {
+		return fmt.Errorf("encode Codex %s: %w", method, err)
+	}
+	pipe := t.Process.Input
+	until, _ := ctx.Deadline()
+	if deadlineErr := pipe.SetWriteDeadline(until); deadlineErr != nil {
+		return fmt.Errorf("set Codex %s write deadline: %w", method, deadlineErr)
+	}
+	done := make(chan struct{})
+	cancelWrite := context.AfterFunc(ctx, func() {
+		_ = pipe.SetWriteDeadline(time.Now())
+		close(done)
+	})
+	defer func() {
+		if !cancelWrite() {
+			<-done
+		}
+	}()
+	if _, writeErr := pipe.Write(append(data, '\n')); writeErr != nil {
+		return fmt.Errorf("write Codex %s: %w", method, errors.Join(writeErr, ctx.Err()))
+	}
+	return nil
+}
+
+// Receive drains a frame or reports EOF with the underlying process or pipe diagnosis.
+func (t *Transport) Receive(ctx context.Context, writeFault error) (framing.Envelope, error) {
+	select {
+	case frame, open := <-t.Frames:
+		if open {
+			return frame, nil
+		}
+		var scanErr error
+		if t.ReadScanErr != nil {
+			scanErr = t.ReadScanErr()
+		}
+		loss := errors.Join(t.Process.ExitCause(ctx, scanErr), writeFault)
+		if t.OnLoss != nil {
+			t.OnLoss(loss)
+		}
+		return framing.Envelope{}, loss
+	case <-ctx.Done():
+		return framing.Envelope{}, errors.Join(ctx.Err(), writeFault)
+	}
+}
+
+// Dispatch handles native requests and forwards only notifications to the observation owner.
+func (t *Transport) Dispatch(
+	ctx context.Context, frame framing.Envelope, observe func(framing.Envelope) error,
+) error {
+	if frame.Method == "" {
+		return nil
+	}
+	if len(frame.ID) == 0 {
+		return observe(frame)
+	}
+	if kind := frame.ID.Kind(); kind == jsontext.KindNumber || kind == jsontext.KindString {
+		reply := t.AnswerRequest(frame.Method)
+		reply[framing.RPCVersionKey], reply["id"] = framing.RPCVersion, frame.ID
+		return t.writeFrame(ctx, frame.Method, reply, observe)
+	}
+	return nil
+}
+
+// Acquire negotiates stdio, then persists a new thread ID or verifies the saved ID.
+func Acquire(
+	ctx context.Context,
+	t *Transport,
+	plan launch.Snapshot,
+	req session.LaunchRequest,
+	events chan<- session.DriverEvent,
+	saved string,
+) (string, error) {
+	const clientName, clientTitle, clientVersion = "subfleet", "Subfleet", "0.1.0"
+	noop := func(framing.Envelope) error { return nil }
+	params := map[string]any{
+		"clientInfo":   map[string]string{"name": clientName, "title": clientTitle, "version": clientVersion},
+		"capabilities": map[string]bool{"experimentalApi": true},
+	}
+	if _, err := t.Call(ctx, framing.Initialize, params, noop); err != nil {
+		return "", err
+	}
+	notice := map[string]string{
+		framing.RPCVersionKey: framing.RPCVersion,
+		framing.RPCMethodKey:  framing.Initialized,
+	}
+	if err := t.writeFrame(ctx, framing.Initialized, notice, noop); err != nil {
+		return "", err
+	}
+	method := framing.ThreadStart
+	params = map[string]any{
+		"cwd":            req.PhysicalCWD,
+		"approvalPolicy": DenyApproval,
+		"sandbox":        plan.Mode,
+	}
+	if plan.Model != "" {
+		params["model"] = plan.Model
+	}
+	if plan.Instructions != "" {
+		params["developerInstructions"] = plan.Instructions
+	}
+	if saved != "" {
+		method = framing.ThreadResume
+		params[framing.NativeThreadKey], params["excludeTurns"] = saved, true
+	}
+	raw, err := t.Call(ctx, method, params, noop)
+	if err != nil {
+		return "", err
+	}
+	var reply struct {
+		Thread framing.NativeIdentity `json:"thread"`
+	}
+	if decodeErr := json.Unmarshal(raw, &reply); decodeErr != nil {
+		return "", fmt.Errorf("decode Codex %s result %s: %w", method, raw, decodeErr)
+	}
+	id := reply.Thread.ID
+	if strings.TrimSpace(id) == "" {
+		return "", fmt.Errorf("invalid Codex %s result without thread identity: %s", method, raw)
+	}
+	if saved != "" {
+		if id != saved {
+			return "", fmt.Errorf("invalid Codex %s thread %q, expected saved thread %q", method, id, saved)
+		}
+		return id, nil
+	}
+	bound := session.NewBackendBoundEvent(req.Epoch, id)
+	if bindErr := bound.Publish(ctx, events); bindErr != nil {
+		return "", bindErr
+	}
+	return id, nil
+}

@@ -3,34 +3,56 @@ package codex
 
 import (
 	"context"
-	"encoding/json/v2"
-	"fmt"
-	"maps"
 
 	"github.com/n-r-w/subfleet-go/internal/domain/catalog"
 	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/framing"
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/requests"
+	codexsession "github.com/n-r-w/subfleet-go/internal/driver/codex/session"
 	"github.com/n-r-w/subfleet-go/internal/driver/common"
 	discovery "github.com/n-r-w/subfleet-go/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
 
-// handler names the stdio app-server compatibility route.
-const handler = "app-server-rpc"
+// operations groups the independent Codex app-server lifecycle stages for one version route.
+type operations struct {
+	validateExtraArgs func(args []string) error
+	launch            func(
+		ctx context.Context,
+		snapshot launch.Snapshot,
+		req session.LaunchRequest,
+		events chan<- session.DriverEvent,
+		ops operations,
+	) (*handle, error)
+	acquire       func(s *protocol, ctx context.Context, saved string) error
+	submit        func(s *protocol, handleCtx, ctx context.Context, prompt string) error
+	observe       func(s *protocol, ctx context.Context) func(framing.Envelope) error
+	answerRequest func(method string) map[string]any
+	interrupt     func(s *protocol, ctx context.Context) error
+}
 
 // Service prepares, launches and continues Codex conversations.
-type Service struct{}
+type Service struct {
+	compatibility common.Compatibility[operations]
+}
 
 var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
 	_ session.Driver                = (*Service)(nil)
 )
 
-// New constructs the Codex adapter.
-func New() *Service { return &Service{} }
+// New constructs the Codex adapter with its production CLI compatibility routes.
+func New() *Service { return newWithCompatibility(defaultCompatibility()) }
+
+// newWithCompatibility constructs a Codex adapter with an explicit compatibility table.
+func newWithCompatibility(compatibility common.Compatibility[operations]) *Service {
+	return &Service{compatibility: compatibility}
+}
 
 // CheckAvailability identifies the local CLI and selects its app-server handler.
-func (*Service) CheckAvailability(ctx context.Context, backend config.Backend) catalog.Availability {
-	env, err := launchEnv(backend)
+func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend) catalog.Availability {
+	env, err := launch.Env(backend)
 	if err != nil {
 		return catalog.Availability{
 			Failure:   err,
@@ -40,31 +62,52 @@ func (*Service) CheckAvailability(ctx context.Context, backend config.Backend) c
 		}
 	}
 	backend.Env = env
-	return common.ProbeVersion(ctx, backend, compatibility())
+	return common.ProbeVersion(ctx, backend, s.compatibility)
 }
 
-// compatibility gives the minimum and verified CLI releases for this protocol.
-func compatibility() common.Compatibility {
-	return common.Compatibility{
-		HandlerID: handler,
-		Minimum:   "0.136.0",
-		Verified:  []string{"0.172.0"},
-		Prefixes:  []string{"codex-cli", "codex"},
-	}
+// defaultCompatibility returns the production Codex CLI version-routing table.
+func defaultCompatibility() common.Compatibility[operations] {
+	const (
+		minimum  = "0.136.0"
+		handler  = "app-server-rpc"
+		verified = "0.172.0"
+	)
+	return common.MustNewCompatibility(
+		minimum,
+		[]string{"codex-cli", "codex"},
+		[]common.Route[operations]{{
+			Since:      minimum,
+			HandlerID:  handler,
+			Verified:   []string{verified},
+			Operations: defaultOperations(),
+		}},
+	)
 }
 
-// launchEnv applies the configured Codex home to both the probe and the app-server.
-func launchEnv(backend config.Backend) (map[string]string, error) {
-	const nativeHome = "CODEX_HOME"
-	var options backendSettings
-	if err := json.Unmarshal(backend.Settings, &options); err != nil {
-		return nil, fmt.Errorf("read Codex backend options: %w", err)
+// defaultOperations returns the production Codex app-server operation set.
+func defaultOperations() operations {
+	return operations{
+		validateExtraArgs: launch.ValidateExtraArgs,
+		launch:            launchProcess,
+		acquire: func(s *protocol, ctx context.Context, saved string) error {
+			id, err := codexsession.Acquire(ctx, &s.transport, s.plan, s.handle.request, s.handle.events, saved)
+			if err != nil {
+				return err
+			}
+			s.thread = id
+			return nil
+		},
+		submit: func(s *protocol, handleCtx, ctx context.Context, prompt string) error {
+			return s.submission.Submit(handleCtx, ctx, prompt)
+		},
+		observe: func(s *protocol, ctx context.Context) func(framing.Envelope) error {
+			return func(frame framing.Envelope) error {
+				return s.active.Observe(ctx, s.thread, s.handle.request.Epoch, frame, s.emit)
+			}
+		},
+		answerRequest: requests.ServerReply,
+		interrupt: func(s *protocol, ctx context.Context) error {
+			return s.submission.Interrupt(ctx)
+		},
 	}
-	if options.Home == "" {
-		return backend.Env, nil
-	}
-	env := make(map[string]string, len(backend.Env)+1)
-	maps.Copy(env, backend.Env)
-	env[nativeHome] = options.Home
-	return env, nil
 }

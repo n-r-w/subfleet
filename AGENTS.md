@@ -66,6 +66,7 @@ Do not duplicate information. Instead, provide links to existing documents.
 2. Interfaces and their contract types belong to the consuming package.
 3. Low coupling, high cohesion.
 4. Keep backend-specific behavior in the driver. Use cases must not hardcode backend names in decisions or diagnostics. Model optional capabilities separately instead of requiring them from every driver.
+5. Keep generic orchestration, config decoding, and version-routing tables in the driver or profile root package; place version-specific algorithms in per-operation subpackages with files named after the algorithm, not the CLI version.
 
 ### Modules
 ```text

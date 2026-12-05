@@ -7,35 +7,34 @@ import (
 
 	"github.com/n-r-w/subfleet-go/internal/config"
 	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
 )
 
 // ConfigDecoder validates Codex installation and role settings.
-type ConfigDecoder struct{}
+type ConfigDecoder struct {
+	validateExtraArgs func(args []string) error
+}
 
 // ConfigDecoder supplies Codex installation and role settings to the loader.
 var _ config.DriverConfigDecoder = (*ConfigDecoder)(nil)
 
 // NewConfigDecoder constructs the stateless Codex configuration decoder.
-func NewConfigDecoder() *ConfigDecoder { return &ConfigDecoder{} }
-
-// backendSettings stores the native Codex directory selected for this installation.
-type backendSettings struct {
-	Home string `json:"codex_home"`
+func NewConfigDecoder() *ConfigDecoder {
+	return newConfigDecoderWithCompatibility(defaultCompatibility())
 }
 
-const (
-	workspaceWrite = "workspace-write"    // workspaceWrite allows writes in the project workspace.
-	readOnly       = "read-only"          // readOnly disables writes.
-	fullAccess     = "danger-full-access" // fullAccess selects the configured unrestricted native mode.
-)
-
-// agentSettings stores the Codex sandbox mode selected for a role.
-type agentSettings struct {
-	Mode string `json:"mode"`
+// newConfigDecoderWithCompatibility constructs a Codex configuration decoder using the given compatibility table.
+func newConfigDecoderWithCompatibility(compatibility common.Compatibility[operations]) *ConfigDecoder {
+	ops, ok := compatibility.Default()
+	if !ok {
+		return &ConfigDecoder{validateExtraArgs: nil}
+	}
+	return &ConfigDecoder{validateExtraArgs: ops.validateExtraArgs}
 }
 
 // DecodeBackend validates a Codex installation and resolves its native directory.
-func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
+func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
 	const (
 		defaultBin = "codex"
 		homeKey    = "codex_home"
@@ -43,11 +42,14 @@ func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend
 	if backend.Bin == "" {
 		backend.Bin = defaultBin
 	}
-	var options backendSettings
+	var options launch.BackendSettings
 	if err := errors.Join(fields.ReadPath(homeKey, &options.Home), fields.CheckEmpty()); err != nil {
 		return policy.Backend{}, err
 	}
-	if err := validateExtraArgs(backend.ExtraArgs); err != nil {
+	if d.validateExtraArgs == nil {
+		return policy.Backend{}, errors.New("no Codex compatibility route is configured")
+	}
+	if err := d.validateExtraArgs(backend.ExtraArgs); err != nil {
 		return policy.Backend{}, err
 	}
 	data, err := json.Marshal(options)
@@ -58,7 +60,7 @@ func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend
 // DecodeAgent validates the Codex sandbox and rejects unsupported tool filters.
 func (*ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent, _ policy.Backend) ([]byte, error) {
 	const modeKey = "mode"
-	options := agentSettings{Mode: workspaceWrite}
+	options := launch.AgentSettings{Mode: launch.WorkspaceWrite}
 	if err := errors.Join(fields.Read(modeKey, &options.Mode), fields.CheckEmpty()); err != nil {
 		return nil, err
 	}
@@ -66,15 +68,15 @@ func (*ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent, _ po
 		return nil, errors.New("tools and exclude_tools are unsupported by Codex")
 	}
 	switch options.Mode {
-	case workspaceWrite, readOnly, fullAccess:
+	case launch.WorkspaceWrite, launch.ReadOnly, launch.FullAccess:
 		return json.Marshal(options)
 	default:
 		return nil, fmt.Errorf(
 			"unsupported Codex mode %q; expected %s, %s, or %s",
 			options.Mode,
-			workspaceWrite,
-			readOnly,
-			fullAccess,
+			launch.WorkspaceWrite,
+			launch.ReadOnly,
+			launch.FullAccess,
 		)
 	}
 }

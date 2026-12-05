@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"encoding/json/v2"
+	"fmt"
 
 	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
 )
@@ -12,9 +13,16 @@ func (s *Service) SavedSelections(saved operator.SavedLaunch) (operator.LaunchSe
 	if err := json.Unmarshal(saved.Snapshot, &snapshot); err != nil {
 		return operator.LaunchSelection{}, err
 	}
-	profile := s.profiles[snapshot.Profile]
-	if profile == nil {
-		return operator.LaunchSelection{}, nil
+	reg, ok := s.profiles[snapshot.Profile]
+	if !ok {
+		return operator.LaunchSelection{}, fmt.Errorf("unknown terminal profile %q", snapshot.Profile)
+	}
+	profile, ok := reg.Compatibility.Default()
+	if !ok {
+		return operator.LaunchSelection{}, fmt.Errorf(
+			"terminal profile %q has no compatibility routes",
+			snapshot.Profile,
+		)
 	}
 	agent, model := profile.Selections(snapshot.Agent, snapshot.Model, snapshot.ExtraArgs)
 	if saved.HasManagedAgent {

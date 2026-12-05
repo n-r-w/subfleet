@@ -1,0 +1,405 @@
+// Package submission owns Codex turn submission, steering, sandbox policy mapping, and interruption.
+package submission
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/framing"
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
+	codexsession "github.com/n-r-w/subfleet-go/internal/driver/codex/session"
+	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+)
+
+// TurnCallbacks binds turn-observer state mutations without coupling submission to settlement.
+type TurnCallbacks struct {
+	StartTurn        func(id string)
+	ActiveTurnID     func() string
+	MarkPartitioned  func()
+	MarkTerminalOnly func()
+	AdvanceSegment   func()
+	ClearTurn        func()
+	Observe          func(ctx context.Context, frame framing.Envelope) error
+}
+
+// State holds the submission-owned correlation and steering state for one Codex protocol loop.
+type State struct {
+	Transport *codexsession.Transport
+	Plan      launch.Snapshot
+	Request   session.LaunchRequest
+	Events    chan<- session.DriverEvent
+	Thread    *string
+	Seen      map[string]struct{}
+	Uncertain *error
+	Loss      *error
+	Drained   *[]session.DriverEvent
+	Acquire   func(ctx context.Context, saved string) error
+	Callbacks TurnCallbacks
+}
+
+// earlyNotifications retains a bounded window until the reply identifies its owner.
+type earlyNotifications struct {
+	frames []framing.Envelope
+	bytes  int
+}
+
+// collect holds only turn observations that might be attributed after acknowledgment.
+func (p *earlyNotifications) collect(frame framing.Envelope) error {
+	switch frame.Method {
+	case framing.ItemStarted, framing.ItemCompleted, framing.TurnCompleted, framing.TurnDiagnostic:
+	default:
+		return nil
+	}
+	const maxEarlyCount = 4096
+	p.bytes += len(frame.Params)
+	if p.bytes > framing.MaxRPCFrame || len(p.frames) == maxEarlyCount {
+		return errors.New("too much Codex turn output before input acknowledgment")
+	}
+	p.frames = append(p.frames, frame)
+	return nil
+}
+
+// Submit commits acceptance before attributing early and subsequent notifications to the new input.
+func (s *State) Submit(handleCtx, ctx context.Context, prompt string) error {
+	if *s.Thread == "" {
+		if err := s.Acquire(ctx, s.Request.BackendID); err != nil {
+			return err
+		}
+	}
+	prior := s.Callbacks.ActiveTurnID()
+	var delivery steerDelivery
+	if prior != "" {
+		id, err := uuid.NewRandom()
+		if err != nil {
+			return fmt.Errorf("allocate Codex steer client identity: %w", err)
+		}
+		delivery = steerDelivery{
+			ClientID: id.String(),
+			Prompt:   prompt,
+		}
+	}
+	method, params := s.turnRequest(prompt, prior, delivery.ClientID)
+	if err := s.publishBarrier(ctx, session.InputSent); err != nil {
+		return err
+	}
+	var early earlyNotifications
+	raw, err := s.Transport.Call(ctx, method, params, early.collect)
+	if err != nil {
+		return s.rejectRPC(handleCtx, ctx, err, early, delivery)
+	}
+	id, err := acceptedID(s.Seen, method, prior, raw)
+	if err != nil {
+		return s.rejectRPC(handleCtx, ctx, err, early, delivery)
+	}
+	if prior != "" {
+		return s.finishSteer(handleCtx, ctx, delivery, early)
+	}
+	if commitErr := s.accept(handleCtx); commitErr != nil {
+		*s.Uncertain = commitErr
+		return commitErr
+	}
+	s.Callbacks.StartTurn(id)
+	s.Seen[id] = struct{}{}
+	return s.flush(handleCtx, early.frames)
+}
+
+// Interrupt waits for the targeted terminal even when the interrupt request is refused.
+func (s *State) Interrupt(ctx context.Context) error {
+	if *s.Uncertain != nil {
+		return *s.Uncertain
+	}
+	activeID := s.Callbacks.ActiveTurnID()
+	if activeID == "" {
+		return nil
+	}
+	params := map[string]string{framing.NativeThreadKey: *s.Thread, "turnId": activeID}
+	observe := func(frame framing.Envelope) error { return s.Callbacks.Observe(ctx, frame) }
+	_, requestErr := s.Transport.Call(ctx, framing.TurnInterrupt, params, observe)
+	refusal, refused := errors.AsType[framing.RPCError](requestErr)
+	if requestErr != nil && !refused {
+		return requestErr
+	}
+	if err := s.drainInterrupt(ctx, observe); err != nil {
+		return errors.Join(requestErr, err)
+	}
+	if refused && isInactiveInterrupt(refusal) && s.noteNaturalSettlement(requestErr) {
+		return nil
+	}
+	return requestErr
+}
+
+// drainInterrupt observes terminal events within the existing explicit-stop deadline.
+func (s *State) drainInterrupt(ctx context.Context, observe func(framing.Envelope) error) error {
+	for s.Callbacks.ActiveTurnID() != "" {
+		frame, err := s.Transport.Receive(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("drain Codex %s: %w", framing.TurnInterrupt, err)
+		}
+		if dispatchErr := s.Transport.Dispatch(ctx, frame, observe); dispatchErr != nil {
+			return dispatchErr
+		}
+	}
+	return nil
+}
+
+// isInactiveInterrupt recognizes the release-defined refusal when there is no active target.
+func isInactiveInterrupt(e framing.RPCError) bool {
+	const invalidRequest = -32600
+	const noActiveTurn = "no active turn to interrupt"
+	return *e.Code == invalidRequest && e.Message == noActiveTurn
+}
+
+// noteNaturalSettlement keeps the covered refusal in history without turning a natural result into a stop error.
+func (s *State) noteNaturalSettlement(refusal error) bool {
+	drained := *s.Drained
+	for i := range drained {
+		event := &drained[i]
+		if event.Kind == session.TurnSettled && !event.Result.OrEmpty().Stopped {
+			event.Cause = refusal
+			return true
+		}
+	}
+	return false
+}
+
+// publishBarrier waits for the actor to persist a protocol boundary.
+func (s *State) publishBarrier(ctx context.Context, kind session.DriverEventKind) error {
+	return session.NewBarrierEvent(kind, s.Request.Epoch).Publish(ctx, s.Events)
+}
+
+// accept commits the prompt before any of its output can be emitted.
+func (s *State) accept(ctx context.Context) error {
+	return s.publishBarrier(ctx, session.TurnAccepted)
+}
+
+// inputText carries a plain text prompt with no annotated elements.
+type inputText struct {
+	Type     string           `json:"type"`
+	Text     string           `json:"text"`
+	Elements []jsontext.Value `json:"text_elements"`
+}
+
+// turnRequest steers only a known active turn and otherwise starts a new native turn.
+func (s *State) turnRequest(prompt, prior, clientID string) (method string, params map[string]any) {
+	const text = "text"
+	params = map[string]any{
+		framing.NativeThreadKey: *s.Thread,
+		"input":                 []inputText{{Type: text, Text: prompt, Elements: []jsontext.Value{}}},
+	}
+	if prior != "" {
+		params["expectedTurnId"], params["clientUserMessageId"] = prior, clientID
+		return framing.TurnSteer, params
+	}
+	params["cwd"], params["approvalPolicy"] = s.Request.PhysicalCWD, codexsession.DenyApproval
+	params["sandboxPolicy"] = sandboxPolicy(s.Plan.Mode)
+	if s.Plan.Model != "" {
+		params["model"] = s.Plan.Model
+	}
+	if s.Plan.Effort != "" {
+		params["effort"] = s.Plan.Effort
+	}
+	return framing.TurnStart, params
+}
+
+// sandboxPolicy translates an already validated role mode to the native turn schema.
+func sandboxPolicy(mode string) map[string]any {
+	const (
+		networkAccess        = "networkAccess"
+		readOnlyPolicy       = "readOnly"
+		fullAccessPolicy     = "dangerFullAccess"
+		workspaceWritePolicy = "workspaceWrite"
+	)
+	switch mode {
+	case launch.ReadOnly:
+		return map[string]any{framing.NativeTypeKey: readOnlyPolicy, networkAccess: false}
+	case launch.FullAccess:
+		return map[string]any{framing.NativeTypeKey: fullAccessPolicy}
+	default:
+		return map[string]any{
+			framing.NativeTypeKey: workspaceWritePolicy, "writableRoots": []string{}, networkAccess: false,
+			"excludeTmpdirEnvVar": false, "excludeSlashTmp": false,
+		}
+	}
+}
+
+// acceptedID rejects a mismatched steer and never aliases a new turn to an earlier one.
+func acceptedID(seen map[string]struct{}, method, prior string, raw jsontext.Value) (string, error) {
+	var reply struct {
+		Turn   framing.NativeIdentity `json:"turn"`
+		TurnID string                 `json:"turnId"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return "", fmt.Errorf("decode Codex %s acknowledgment %s: %w", method, raw, err)
+	}
+	if method == framing.TurnSteer {
+		if reply.TurnID == prior {
+			return prior, nil
+		}
+		return "", fmt.Errorf("invalid Codex %s turn %q, expected active turn %q", method, reply.TurnID, prior)
+	}
+	id := reply.Turn.ID
+	_, used := seen[id]
+	if strings.TrimSpace(id) == "" || used {
+		return "", fmt.Errorf("invalid Codex %s result with empty or already observed turn identity: %s", method, raw)
+	}
+	return id, nil
+}
+
+// reject orders a definite refusal before prior progress and fences observation after uncertain delivery.
+func (s *State) reject(ctx context.Context, cause error, refused bool, early earlyNotifications) error {
+	if refused {
+		cause = session.RefusalError{Cause: cause}
+	} else {
+		s.Callbacks.ClearTurn()
+		*s.Uncertain = cause
+	}
+	if *s.Loss != nil || ctx.Err() != nil {
+		return cause
+	}
+	event := session.NewBarrierEvent(session.SubmissionRejected, s.Request.Epoch)
+	event.Cause = cause
+	if err := event.Publish(ctx, s.Events); err != nil {
+		return errors.Join(cause, err)
+	}
+	if refused {
+		return errors.Join(cause, s.flush(ctx, early.frames))
+	}
+	return cause
+}
+
+// flush applies buffered observations in wire order against the decided turn identity.
+func (s *State) flush(ctx context.Context, frames []framing.Envelope) error {
+	for i := range frames {
+		if err := s.Callbacks.Observe(ctx, frames[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// steerDelivery identifies the actual user item, not just the native turn accepting it.
+type steerDelivery struct {
+	ClientID string
+	Prompt   string
+}
+
+// matches detects the live user item that Codex records before sampling with the new input.
+func (d steerDelivery) matches(frame framing.Envelope, thread, turn string) bool {
+	if d.ClientID == "" || turn == "" || len(frame.ID) != 0 ||
+		(frame.Method != framing.ItemStarted && frame.Method != framing.ItemCompleted) {
+		return false
+	}
+	n, ok := framing.DecodeNotification(frame.Params)
+	if !ok || n.ThreadID != thread || n.TurnID != turn {
+		return false
+	}
+	const userMessage, textInput = "userMessage", "text"
+	var user struct {
+		Type     string      `json:"type"`
+		ID       string      `json:"id"`
+		ClientID string      `json:"clientId"`
+		Content  []inputText `json:"content"`
+	}
+	return json.Unmarshal(n.Item, &user) == nil && user.Type == userMessage && user.ID != "" &&
+		user.ClientID == d.ClientID && len(user.Content) == 1 &&
+		user.Content[0].Type == textInput && user.Content[0].Text == d.Prompt
+}
+
+// finishSteer keeps the previous prompt current until the user-item boundary agrees with the ACK.
+func (s *State) finishSteer(handleCtx, ctx context.Context, delivery steerDelivery, early earlyNotifications) error {
+	// A native terminal snapshot cannot date any message relative to this steer.
+	s.Callbacks.MarkPartitioned()
+	err := s.awaitDelivery(handleCtx, ctx, delivery, early.frames)
+	if err == nil {
+		return nil
+	}
+	if *s.Loss == nil && (errors.Is(err, context.Canceled) || errors.Is(err, session.ErrStaleHandle)) {
+		// Stop canceled the candidate, not the verified native turn. Drain only its terminal evidence.
+		s.Callbacks.MarkTerminalOnly()
+		return err
+	}
+	return s.reject(ctx, err, false, earlyNotifications{})
+}
+
+// awaitDelivery processes both pre-ACK frames and the live stream in the same order.
+func (s *State) awaitDelivery(handleCtx, ctx context.Context, delivery steerDelivery, early []framing.Envelope) error {
+	observe := func(frame framing.Envelope) error { return s.Callbacks.Observe(handleCtx, frame) }
+	for i := range early {
+		if delivery.matches(early[i], *s.Thread, s.Callbacks.ActiveTurnID()) {
+			return s.transferPrompt(handleCtx, early[i+1:])
+		}
+		if err := observe(early[i]); err != nil {
+			return err
+		}
+	}
+	for s.Callbacks.ActiveTurnID() != "" {
+		frame, err := s.Transport.Receive(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("await Codex steer delivery: %w", err)
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			// A terminal frame already read must survive cancellation of the delivery wait.
+			s.Callbacks.MarkTerminalOnly()
+			return errors.Join(ctx.Err(), observe(frame))
+		}
+		if delivery.matches(frame, *s.Thread, s.Callbacks.ActiveTurnID()) {
+			return s.transferPrompt(handleCtx, nil)
+		}
+		if dispatchErr := s.Transport.Dispatch(ctx, frame, observe); dispatchErr != nil {
+			return dispatchErr
+		}
+	}
+	return errors.New("native Codex turn ended without confirming steer delivery")
+}
+
+// transferPrompt gives the next local prompt only observations at or after the proven delivery boundary.
+func (s *State) transferPrompt(ctx context.Context, following []framing.Envelope) error {
+	if err := s.accept(ctx); err != nil {
+		return err
+	}
+	s.Callbacks.AdvanceSegment()
+	return s.flush(ctx, following)
+}
+
+// rejectRPC keeps the prior observations and treats contradictory delivery evidence as uncertain.
+func (s *State) rejectRPC(
+	handleCtx, ctx context.Context, cause error, early earlyNotifications, delivery steerDelivery,
+) error {
+	native, refused := errors.AsType[framing.RPCError](cause)
+	if delivery.ClientID == "" {
+		return s.reject(ctx, cause, refused, early)
+	}
+	// The core routing call may already have queued input when the internal reply is lost.
+	const internalError = -32603
+	refused = refused && *native.Code != internalError
+	prefix, crossed := s.priorFrames(early.frames, delivery)
+	if refused && !crossed {
+		return s.reject(ctx, cause, true, early)
+	}
+	if refused {
+		cause = fmt.Errorf("contradictory Codex steer refusal after reporting the submitted user item: %w", cause)
+	}
+	// The whole-turn snapshot cannot establish which side of an unconfirmed steer produced its text.
+	s.Callbacks.MarkPartitioned()
+	cause = errors.Join(cause, s.flush(handleCtx, prefix))
+	return s.reject(ctx, cause, false, earlyNotifications{})
+}
+
+// priorFrames excludes the delivery boundary itself and all records after it.
+func (s *State) priorFrames(
+	frames []framing.Envelope, delivery steerDelivery,
+) (prefix []framing.Envelope, crossed bool) {
+	activeID := s.Callbacks.ActiveTurnID()
+	for i := range frames {
+		if delivery.matches(frames[i], *s.Thread, activeID) {
+			return frames[:i], true
+		}
+	}
+	return frames, false
+}

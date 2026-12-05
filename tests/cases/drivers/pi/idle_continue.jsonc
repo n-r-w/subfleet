@@ -46,7 +46,7 @@
     {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:first", "2:continued"]}}},
     {"id": "saved", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT backend_session_id || ':' || json_extract(launch_settings_json, '$.model') FROM sessions"}},
     {"id": "check-saved", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.saved.response}}", "expected": {"values": [{"$matches": "^[0-9a-f-]{36}:fixture-model$"}]}}},
-    {"id": "saved-fork", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(driver_launch_json, '$.args[10]') || ':' || json_extract(driver_launch_json, '$.args[11]') FROM sessions"}},
+    {"id": "saved-fork", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(driver_launch_json, '$.extra_args[3]') || ':' || json_extract(driver_launch_json, '$.extra_args[4]') FROM sessions"}},
     {"id": "check-saved-fork", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.saved-fork.response}}", "expected": {"values": ["--fork:./fork-source.jsonl"]}}},
     // Act by stopping the completed continuation.
     {"id": "stop-resumed", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},

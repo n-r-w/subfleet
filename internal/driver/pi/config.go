@@ -6,19 +6,33 @@ import (
 
 	"github.com/n-r-w/subfleet-go/internal/config"
 	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
 )
 
 // sessionDirKey names the native session directory option for installations and roles.
 const sessionDirKey = "session_dir"
 
 // ConfigDecoder validates Pi installation and role settings.
-type ConfigDecoder struct{}
+type ConfigDecoder struct {
+	validateExtraArgs func(args []string) error
+}
 
 // ConfigDecoder supplies Pi installation and role settings to the loader.
 var _ config.DriverConfigDecoder = (*ConfigDecoder)(nil)
 
 // NewConfigDecoder constructs the stateless Pi configuration decoder.
-func NewConfigDecoder() *ConfigDecoder { return &ConfigDecoder{} }
+func NewConfigDecoder() *ConfigDecoder {
+	return newConfigDecoderWithCompatibility(defaultCompatibility())
+}
+
+// newConfigDecoderWithCompatibility constructs a Pi configuration decoder using the given compatibility table.
+func newConfigDecoderWithCompatibility(compatibility common.Compatibility[operations]) *ConfigDecoder {
+	ops, ok := compatibility.Default()
+	if !ok {
+		return &ConfigDecoder{validateExtraArgs: nil}
+	}
+	return &ConfigDecoder{validateExtraArgs: ops.validateExtraArgs}
+}
 
 // backendSettings stores installation-specific Pi options.
 type backendSettings struct {
@@ -33,7 +47,7 @@ type agentSettings struct {
 }
 
 // DecodeBackend validates a Pi installation and resolves its native session path.
-func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
+func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
 	const defaultBin = "pi"
 	if backend.Bin == "" {
 		backend.Bin = defaultBin
@@ -42,7 +56,10 @@ func (*ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend
 	if err := errors.Join(fields.ReadPath(sessionDirKey, &options.SessionDir), fields.CheckEmpty()); err != nil {
 		return policy.Backend{}, err
 	}
-	if err := validateExtraArgs(backend.ExtraArgs); err != nil {
+	if d.validateExtraArgs == nil {
+		return policy.Backend{}, errors.New("no Pi compatibility route is configured")
+	}
+	if err := d.validateExtraArgs(backend.ExtraArgs); err != nil {
 		return policy.Backend{}, err
 	}
 	data, err := json.Marshal(options)

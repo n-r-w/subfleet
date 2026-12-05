@@ -68,7 +68,7 @@ type retainedRuntime struct {
 
 // newHandle constructs the owner before any process or pane is created.
 func newHandle(
-	saved launchSnapshot, profile Profile, target, log string,
+	saved launchSnapshot, label string, profile Profile, target, log string,
 	req session.LaunchRequest, events chan<- session.DriverEvent,
 ) *handle {
 	return &handle{
@@ -79,6 +79,7 @@ func newHandle(
 			socket:   saved.Socket,
 			name:     target,
 			path:     saved.Env[pathEnv],
+			label:    label,
 			endpoint: "",
 			owned:    paneIdentity{},
 			group:    0,

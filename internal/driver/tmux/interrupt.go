@@ -43,7 +43,7 @@ func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
 	return events, nil
 }
 
-// interruptActive drains a natural result first, then waits for idle evidence after sending Escape.
+// interruptActive drains a natural result first, then waits for idle evidence after sending an interrupt key.
 func (h *handle) interruptActive(ctx context.Context, sink observationSink) error {
 	if !h.interruptSent {
 		if _, err := h.sample(ctx, false, sink); err != nil || h.active == nil {
@@ -88,8 +88,12 @@ func (h *handle) interruptActive(ctx context.Context, sink observationSink) erro
 	}
 }
 
-// sendInterrupt persists turn ownership before sending an Escape whose delivery could be uncertain.
+// sendInterrupt persists turn ownership before sending an interrupt key whose delivery could be uncertain.
 func (h *handle) sendInterrupt(ctx context.Context) error {
+	key := h.profile.InterruptKey()
+	if key == "" {
+		return errors.New("terminal profile returned an empty interrupt key")
+	}
 	if _, err := h.terminal.livePane(ctx); err != nil {
 		return err
 	}
@@ -97,10 +101,9 @@ func (h *handle) sendInterrupt(ctx context.Context) error {
 	if err := intent.Publish(ctx, h.events); err != nil {
 		return err
 	}
-	// Once attempted, a canceled command cannot prove that Escape did not reach the pane.
+	// Once attempted, a canceled command cannot prove that the interrupt key did not reach the pane.
 	h.interruptSent = true
-	const escape = "Escape"
-	return h.terminal.key(ctx, escape)
+	return h.terminal.key(ctx, key)
 }
 
 // waitIdle confirms the identified conversation is not busy before adding a follow-up.

@@ -14,7 +14,7 @@ import (
 
 // LoadConfig loads startup YAML with the daemon's registered driver decoders.
 func LoadConfig(path string) (policy.Config, error) {
-	terminal := tmux.NewConfigDecoder(antigravity.Profile{}.ValidateExtraArgs)
+	terminal := tmux.NewConfigDecoder(terminalProfiles())
 	cfg, err := config.Load(path, map[driver.Kind]config.DriverConfigDecoder{
 		driver.PiRPC:          pi.NewConfigDecoder(),
 		driver.CodexAppServer: codex.NewConfigDecoder(),
@@ -24,4 +24,11 @@ func LoadConfig(path string) (policy.Config, error) {
 		return policy.Config{}, fmt.Errorf("load daemon configuration: %w", err)
 	}
 	return cfg, nil
+}
+
+// terminalProfiles returns the shared terminal profile registrations wired into config and runtime.
+func terminalProfiles() map[driver.ProfileKind]tmux.ProfileRegistration {
+	return map[driver.ProfileKind]tmux.ProfileRegistration{
+		driver.Antigravity: antigravity.Registration(),
+	}
 }

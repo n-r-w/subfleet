@@ -9,18 +9,41 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/driver/common"
 )
 
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet-go/internal/driver/tmux Profile,Observer
+
+// ProfileRegistration binds a terminal profile's defaults, diagnostic label, and compatibility routes.
+type ProfileRegistration struct {
+	Label            string
+	DefaultBin       string
+	DefaultDataDir   string
+	DefaultAgentsDir string
+	Compatibility    common.Compatibility[Profile]
+}
+
 // Profile interprets the native protocol exposed by one terminal CLI.
 type Profile interface {
-	Compatibility() common.Compatibility
+	ValidateExtraArgs(args []string, agentSelected bool) error
 	Arguments(LaunchContext) ([]string, error)
 	Selections(agent, model string, extraArgs []string) (selectedAgent, selectedModel string)
 	AgentNames(agent string, extraArgs []string) []string
+	DefinitionExtension() string
+	RenderDefinition(DefinitionInput) (string, error)
 	Ready(screen, logPath string) (Readiness, error)
 	Identity(ctx context.Context, dataDir string, pid int) (string, error)
 	Idle(ctx context.Context, dataDir, id string) (bool, error)
 	Begin(ctx context.Context, dataDir, id, previous string) (Observer, error)
 	Restore(ctx context.Context, dataDir, id, saved string, active bool) (Observer, error)
 	ValidatePrompt(prompt string) error
+	InterruptKey() string
+}
+
+// DefinitionInput carries profile-agnostic role fields for rendering a native managed agent file.
+type DefinitionInput struct {
+	Name         string
+	Description  string
+	Body         string
+	Tools        []string
+	ExcludeTools []string
 }
 
 // Readiness describes whether the editor can accept input and why it may still be waiting.

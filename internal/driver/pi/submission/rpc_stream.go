@@ -1,0 +1,341 @@
+package submission
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+
+	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet-go/internal/driver/pi/framing"
+	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+)
+
+// SettlementResult carries the calculated turn outcome from the selected settlement algorithm.
+type SettlementResult struct {
+	Settlement session.Settlement
+	Aborted    bool
+	HasFailure bool
+}
+
+// SettlementCallbacks decouples RPC stream dispatch from the selected settlement implementation.
+type SettlementCallbacks struct {
+	Reset   func()
+	Observe func(record framing.Envelope) []state.Progress
+	Settle  func(aborted *bool) SettlementResult
+}
+
+// Stream owns observation state and orders acknowledgments before progress.
+type Stream struct {
+	active        bool
+	lastAck       string
+	diagnosticID  string
+	diagnostic    string
+	abort         *rpcCall
+	abortAcked    bool
+	steering      steeringDelivery
+	queueOccupied bool
+	settlement    SettlementCallbacks
+}
+
+// NewStream constructs an RPC stream dispatcher wired to the selected settlement callbacks.
+func NewStream(settlement SettlementCallbacks) *Stream {
+	return &Stream{
+		active:        false,
+		lastAck:       "",
+		diagnosticID:  "",
+		diagnostic:    "",
+		abort:         nil,
+		abortAcked:    false,
+		steering:      steeringDelivery{},
+		queueOccupied: false,
+		settlement:    settlement,
+	}
+}
+
+// Consume routes command replies and records only output owned by an accepted turn.
+func (s *Stream) Consume(
+	ctx context.Context,
+	t *Transport,
+	line []byte,
+	record framing.Envelope,
+	observeRecord func(context.Context, *Stream, framing.Envelope) error,
+) error {
+	call := t.pending.Load()
+	if call != nil && call.command.Type == framing.CommandAbort {
+		s.abort = call
+	}
+	if err := s.trackSteering(ctx, t, call, record); err != nil {
+		return err
+	}
+	if record.Type == framing.EventResponse {
+		s.acknowledge(ctx, t, record.ID, line, call)
+		return nil
+	}
+	if call != nil && call.source != "" && record.Type == framing.EventExtensionError &&
+		record.Event == framing.ExtensionCommandEvent && record.ExtensionPath == call.source && record.Error != "" {
+		s.diagnosticID, s.diagnostic = call.command.ID, record.Error
+	}
+	if !s.active {
+		return nil
+	}
+	if s.steering.phase != queueAmbiguous {
+		return observeRecord(ctx, s, record)
+	}
+	if record.Type == framing.EventSettled {
+		// Use the idle boundary for abort without crediting its unassignable outcome.
+		s.active = false
+		if s.abortAcked {
+			s.abort.reply <- nil
+		}
+	}
+	return nil
+}
+
+// ObserveRecord delivers progress and exactly one terminal result for the current run.
+func (s *Stream) ObserveRecord(ctx context.Context, t *Transport, record framing.Envelope) error {
+	switch record.Type {
+	case framing.EventMessageEnd:
+		for _, progress := range s.settlement.Observe(record) {
+			if err := s.emit(ctx, t, session.NewOutputEvent(t.epoch, progress)); err != nil {
+				return err
+			}
+		}
+	case framing.EventSettled:
+		return s.settle(ctx, t, record)
+	}
+	return nil
+}
+
+// queuePhase tracks the only unambiguous single-item queue sequence supported by the adapter.
+type queuePhase uint8
+
+const (
+	queueAwaitingInsertion queuePhase = iota // queueAwaitingInsertion has not seen the pending command affect the queue.
+	queueInserted                            // queueInserted has seen one steering item added to an empty queue.
+	queueRemoved                             // queueRemoved awaits the user message after removal.
+	queueDelivered                           // queueDelivered has seen matching native user input after removal.
+	queueAmbiguous                           // queueAmbiguous means native records are insufficient to identify delivery.
+)
+
+// steeringDelivery tracks the native-expanded text from the queue, not the original RPC prompt.
+type steeringDelivery struct {
+	id           string
+	text         string
+	phase        queuePhase
+	acknowledged bool
+}
+
+// userMessage decodes only the role and text blocks needed for steering correlation.
+type userMessage struct {
+	Role    string      `json:"role"`
+	Content []userBlock `json:"content"`
+}
+
+// userBlock decodes one content element of a steering user message.
+type userBlock struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// acknowledge handles only the first matching response to the active command.
+func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line []byte, call *rpcCall) {
+	if call == nil || id != call.command.ID || id == s.lastAck {
+		return
+	}
+	s.lastAck = id
+	var diagnostic string
+	if s.diagnosticID == id {
+		diagnostic = s.diagnostic
+	}
+	steering := s.active && call.command.StreamingBehavior == framing.BehaviorSteer
+	err := decodeAcknowledgment(line, diagnostic, call.command.Type, steering)
+	switch call.command.Type {
+	case framing.CommandAbort:
+		s.abortAcked = err == nil
+		if err != nil || !s.active {
+			call.reply <- err
+		}
+	case framing.CommandGetState:
+		call.body = append(jsontext.Value(nil), line...)
+		call.reply <- err
+	case framing.CommandPrompt:
+		if errors.Is(err, errSteeringQueued) {
+			call.reply <- s.acknowledgeQueue(ctx, t, id)
+		} else {
+			s.steering = steeringDelivery{}
+			call.reply <- s.applyPromptReply(ctx, t, err)
+		}
+	}
+}
+
+// applyPromptReply orders a prompt response against the prior run before releasing the sender.
+func (s *Stream) applyPromptReply(ctx context.Context, t *Transport, err error) error {
+	if err == nil {
+		if commitErr := session.NewBarrierEvent(session.TurnAccepted, t.epoch).
+			Publish(ctx, t.events); commitErr != nil {
+			return commitErr
+		}
+		s.settlement.Reset()
+		s.active = true
+		return nil
+	}
+	if _, refused := errors.AsType[session.RefusalError](err); !refused {
+		// After ambiguous or non-turn input, subsequent untagged records cannot settle the prior run.
+		s.active = false
+	}
+	kind := session.SubmissionRejected
+	if _, overlap := errors.AsType[turnAttributionError](err); overlap {
+		kind = session.TurnConflict
+	}
+	event := session.NewBarrierEvent(kind, t.epoch)
+	event.Cause = err
+	if commitErr := event.Publish(ctx, t.events); commitErr != nil {
+		return commitErr
+	}
+	return err
+}
+
+// settle distinguishes a natural terminal result from an explicit abort's drain boundary.
+func (s *Stream) settle(ctx context.Context, t *Transport, record framing.Envelope) error {
+	s.active = false
+	s.steering = steeringDelivery{}
+	if err := s.emitSettlement(ctx, t, record.Aborted); err != nil {
+		return err
+	}
+	if s.abortAcked {
+		s.abort.reply <- nil
+	}
+	return nil
+}
+
+// emitSettlement retains independent failures and defers cancellation until abort is confirmed.
+func (s *Stream) emitSettlement(ctx context.Context, t *Transport, flag *bool) error {
+	outcome := s.settlement.Settle(flag)
+	ev := session.NewSettlementEvent(t.epoch, outcome.Settlement)
+	interrupted := outcome.Aborted || (flag == nil && s.abortAcked)
+	if s.abort == nil || outcome.HasFailure || !interrupted {
+		return s.emit(ctx, t, ev)
+	}
+	if !s.abortAcked {
+		s.abort.mu.Lock()
+		s.abort.unconfirmedAbort = &ev
+		s.abort.mu.Unlock()
+	}
+	return nil
+}
+
+// emit transfers final observations to the interrupt worker once abort begins.
+func (s *Stream) emit(ctx context.Context, t *Transport, ev session.DriverEvent) error {
+	if s.abort == nil {
+		return ev.Publish(ctx, t.events)
+	}
+	s.abort.mu.Lock()
+	s.abort.drained = append(s.abort.drained, ev)
+	s.abort.mu.Unlock()
+	return nil
+}
+
+// trackSteering follows the native queue across the ACK and the user-message delivery boundary.
+func (s *Stream) trackSteering(ctx context.Context, t *Transport, call *rpcCall, record framing.Envelope) error {
+	if s.steering.id == "" && s.active && call != nil && call.command.StreamingBehavior == framing.BehaviorSteer &&
+		call.command.ID != s.lastAck {
+		s.steering.id = call.command.ID
+		if s.queueOccupied {
+			s.steering.phase = queueAmbiguous
+		}
+	}
+	if record.Type == framing.EventQueueUpdate {
+		s.queueOccupied = len(record.Steering)+len(record.FollowUp) != 0
+		s.steering.updateQueue(record)
+	}
+	s.steering.observeBoundary(record)
+	if s.steering.acknowledged {
+		return s.applySteeringBoundary(ctx, t)
+	}
+	return nil
+}
+
+// acknowledgeQueue accepts insertion without attributing assistant progress to the candidate.
+func (s *Stream) acknowledgeQueue(ctx context.Context, t *Transport, id string) error {
+	if s.steering.id != id || s.steering.phase == queueAwaitingInsertion || s.steering.phase == queueAmbiguous {
+		return s.applyPromptReply(ctx, t, turnAttributionError{cause: errSteeringAmbiguous})
+	}
+	if err := session.NewBarrierEvent(session.SteeringQueued, t.epoch).Publish(ctx, t.events); err != nil {
+		return err
+	}
+	s.steering.acknowledged = true
+	return s.applySteeringBoundary(ctx, t)
+}
+
+// applySteeringBoundary transfers ownership or stops attributing untagged output when correlation is lost.
+func (s *Stream) applySteeringBoundary(ctx context.Context, t *Transport) error {
+	switch s.steering.phase {
+	case queueDelivered:
+		s.steering = steeringDelivery{}
+		s.settlement.Reset()
+		return s.emit(ctx, t, session.NewBarrierEvent(session.SteeringDelivered, t.epoch))
+	case queueAmbiguous:
+		s.steering = steeringDelivery{}
+		s.active = false
+		ev := session.NewBarrierEvent(session.TurnConflict, t.epoch)
+		ev.Cause = errSteeringAmbiguous
+		return s.emit(ctx, t, ev)
+	case queueAwaitingInsertion, queueInserted, queueRemoved:
+		return nil
+	}
+	return nil
+}
+
+// updateQueue accepts a single insertion and removal; it cannot assign a command ID to other queue mutations.
+func (d *steeringDelivery) updateQueue(record framing.Envelope) {
+	if d.id == "" || d.phase == queueAmbiguous {
+		return
+	}
+	if d.phase == queueAwaitingInsertion && len(record.Steering) == 1 && len(record.FollowUp) == 0 {
+		d.phase, d.text = queueInserted, record.Steering[0]
+		return
+	}
+	if d.phase == queueInserted && record.Steering != nil && record.FollowUp != nil &&
+		len(record.Steering)+len(record.FollowUp) == 0 {
+		d.phase = queueRemoved
+		return
+	}
+	d.phase = queueAmbiguous
+}
+
+// observeBoundary checks the first user delivery after removal without mistaking arbitrary user output for delivery.
+func (d *steeringDelivery) observeBoundary(record framing.Envelope) {
+	if d.phase == queueRemoved && record.Type == framing.EventMessageStart {
+		d.observeDelivery(record)
+	}
+	if record.Type == framing.EventMessageEnd && d.phase == queueRemoved {
+		d.phase = queueAmbiguous
+	}
+	if (record.Type == framing.EventMessageEnd || record.Type == framing.EventSettled) &&
+		d.phase == queueDelivered && !d.acknowledged {
+		m, ok := decodeUserMessage(record.Message)
+		if !ok || m.Role != roleUser {
+			// Subsequent assistant output before the correlated ACK cannot be assigned safely.
+			d.phase = queueAmbiguous
+		}
+	}
+}
+
+// observeDelivery correlates Pi's next user input with a removal, even when Pi transformed the original prompt.
+func (d *steeringDelivery) observeDelivery(record framing.Envelope) {
+	m, ok := decodeUserMessage(record.Message)
+	if ok && m.Role == roleUser && len(m.Content) != 0 && m.Content[0].Type == blockText &&
+		m.Content[0].Text == d.text {
+		d.phase = queueDelivered
+		return
+	}
+	d.phase = queueAmbiguous
+}
+
+// decodeUserMessage accepts user messages for steering correlation.
+func decodeUserMessage(raw jsontext.Value) (userMessage, bool) {
+	var m userMessage
+	err := json.Unmarshal(raw, &m)
+	return m, err == nil
+}

@@ -6,13 +6,14 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
 	"github.com/n-r-w/subfleet-go/internal/driver/common"
 	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
 )
 
 // SavedSelections reads the original Codex model, giving an explicit RPC model priority over CLI config.
 func SavedSelections(saved operator.SavedLaunch) (operator.LaunchSelection, error) {
-	var snapshot launchSnapshot
+	var snapshot launch.Snapshot
 	if err := json.Unmarshal(saved.Snapshot, &snapshot); err != nil {
 		return operator.LaunchSelection{}, err
 	}
@@ -34,7 +35,7 @@ func cliModel(args []string) string {
 	const endOptions, modelKey = "--", "model"
 	var model common.Selector
 	for i := 0; i < len(args) && args[i] != endOptions; i++ {
-		assignment, end, ok := configOperand(args, i)
+		assignment, end, ok := launch.ConfigOperand(args, i)
 		if !ok {
 			if i+1 < len(args) && args[i+1] != endOptions && takesCLILiteral(args[i]) {
 				i++

@@ -64,16 +64,24 @@ func (s *Service) retainLaunch(paths map[string]struct{}, ref driver.AgentRefere
 func (s *Service) retainNative(
 	paths map[string]struct{}, kind driver.ProfileKind, dir, agent string, args []string,
 ) error {
-	profile := s.profiles[kind]
-	if profile == nil {
+	reg, ok := s.profiles[kind]
+	if !ok {
 		return fmt.Errorf("unknown terminal profile %q in retained agent selection", kind)
+	}
+	profile, ok := reg.Compatibility.Default()
+	if !ok {
+		return fmt.Errorf("terminal profile %q has no compatibility routes in retained agent selection", kind)
+	}
+	ext := profile.DefinitionExtension()
+	if !validExtension(ext) {
+		return fmt.Errorf("invalid terminal definition extension %q in retained agent selection", ext)
 	}
 	if !filepath.IsAbs(dir) {
 		return fmt.Errorf("invalid terminal agents_dir %q in retained agent selection", dir)
 	}
 	for _, name := range profile.AgentNames(agent, args) {
 		if filepath.IsLocal(name) && filepath.Base(name) == name {
-			paths[filepath.Join(dir, name+definitionExtension)] = struct{}{}
+			paths[filepath.Join(dir, name+ext)] = struct{}{}
 		}
 	}
 	return nil

@@ -1,0 +1,108 @@
+package pi
+
+import (
+	"context"
+
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
+	"github.com/n-r-w/subfleet-go/internal/driver/pi/framing"
+	"github.com/n-r-w/subfleet-go/internal/driver/pi/launch"
+	"github.com/n-r-w/subfleet-go/internal/driver/pi/submission"
+	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+)
+
+// handle owns the native process and the ordered reader for one conversation.
+type handle struct {
+	process    *common.Process
+	readerDone chan struct{}
+	transport  *submission.Transport
+	ops        operations
+}
+
+var _ session.AgentHandle = (*handle)(nil)
+
+// launchHandle starts the Pi CLI and its protocol reader.
+func launchHandle(
+	ctx context.Context,
+	snapshot launch.Snapshot,
+	req session.LaunchRequest,
+	events chan<- session.DriverEvent,
+	ops operations,
+) (*handle, error) {
+	process, err := launch.StartProcess(ctx, snapshot, req, events, ops.buildArgs)
+	if process == nil {
+		return nil, err
+	}
+	return newHandle(ctx, process, req.Epoch, events, ops), err
+}
+
+// newHandle wires a launched Pi process into its transport and starts its protocol reader.
+func newHandle(
+	ctx context.Context,
+	process *common.Process,
+	epoch uint64,
+	events chan<- session.DriverEvent,
+	ops operations,
+) *handle {
+	readerDone := make(chan struct{})
+	h := &handle{
+		process:    process,
+		readerDone: readerDone,
+		transport:  submission.NewTransport(process, readerDone, epoch, events),
+		ops:        ops,
+	}
+	go h.readProtocol(ctx)
+	return h
+}
+
+// ConfirmResume checks that the process hydrated the saved conversation before accepting input.
+func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) error {
+	return h.ops.confirmResume(ctx, h.transport, req)
+}
+
+// Submit sends one prompt after the actor commits the input attempt.
+func (h *handle) Submit(ctx context.Context, prompt string, followUp bool) error {
+	return h.ops.submit(ctx, h.transport, prompt, followUp)
+}
+
+// Interrupt drains the abort acknowledgment and the active run's final events in stream order.
+func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
+	return h.ops.interrupt(ctx, h.transport)
+}
+
+// Close terminates and reaps this handle and joins its protocol reader.
+func (h *handle) Close() error {
+	err := h.process.Close()
+	<-h.readerDone
+	return err
+}
+
+// readProtocol keeps reading an idle handle for later commands or process exit.
+func (h *handle) readProtocol(ctx context.Context) {
+	defer close(h.readerDone)
+	scanner := framing.NewScanner(h.process.Output)
+	stream := submission.NewStream(h.ops.newSettlement())
+	for scanner.Scan() {
+		if ctx.Err() != nil {
+			return
+		}
+		line := scanner.Bytes()
+		record, ok := framing.DecodeEnvelope(line)
+		if !ok {
+			continue
+		}
+		err := stream.Consume(ctx, h.transport, line, record, func(
+			ctx context.Context,
+			s *submission.Stream,
+			rec framing.Envelope,
+		) error {
+			return h.ops.observeRecord(ctx, s, h.transport, rec)
+		})
+		if err != nil {
+			return
+		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	h.transport.PublishLoss(ctx, scanner.Err())
+}

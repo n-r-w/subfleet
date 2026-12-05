@@ -19,7 +19,6 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/driver/codex"
 	"github.com/n-r-w/subfleet-go/internal/driver/pi"
 	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux/antigravity"
 	"github.com/n-r-w/subfleet-go/internal/repository/projectdir"
 	repository "github.com/n-r-w/subfleet-go/internal/repository/session"
 	"github.com/n-r-w/subfleet-go/internal/usecase/catalog"
@@ -54,8 +53,7 @@ type Service struct {
 // New initializes state and starts listening, ready for one call to Serve.
 func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level *slog.LevelVar) (*Service, error) {
 	const terminalLogDir = "tmux-logs"
-	terminal := tmux.New(filepath.Join(cfg.StateDir, terminalLogDir),
-		map[driver.ProfileKind]tmux.Profile{driver.Antigravity: antigravity.Profile{}})
+	terminal := tmux.New(filepath.Join(cfg.StateDir, terminalLogDir), terminalProfiles())
 	repo, err := repository.New(ctx, cfg.StateDir)
 	if err != nil {
 		return nil, fmt.Errorf("initialize daemon state: %w", err)

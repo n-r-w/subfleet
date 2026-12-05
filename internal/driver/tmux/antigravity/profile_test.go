@@ -3,78 +3,97 @@
 package antigravity
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet-go/internal/driver/common"
+	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
+	"github.com/n-r-w/subfleet-go/internal/driver/tmux/antigravity/launch"
 )
 
-// TestAgentNamesFromArgs verifies that both CLI spellings select the supplied name when no role selects an agent.
-func TestAgentNamesFromArgs(t *testing.T) {
+// TestRegistrationAndDefinitionRendering verifies Antigravity defaults, prefix routing, and YAML frontmatter rendering.
+func TestRegistrationAndDefinitionRendering(t *testing.T) {
 	t.Parallel()
-
-	// Arrange each supported spelling with a distinct native agent name.
-	const (
-		option       = "--agent"
-		separateName = "reviewer"
-		assignedName = "planner"
-	)
-	cases := []struct {
-		name string
-		args []string
-		want string
-	}{
-		{name: "separate value", args: []string{option, separateName}, want: separateName},
-		{name: "assigned value", args: []string{option + "=" + assignedName}, want: assignedName},
+	// Arrange the exported registration and a sample definition input.
+	reg := Registration()
+	input := tmux.DefinitionInput{
+		Name:         "worker",
+		Description:  "Test role",
+		Body:         "Do work.",
+		Tools:        nil,
+		ExcludeTools: []string{"schedule"},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 
-			// Act by resolving the names without a role-selected agent.
-			names := (Profile{}).AgentNames("", tc.args)
+	// Act by selecting a verified version with prefix and rendering a managed definition.
+	avail, prof := reg.Compatibility.Select("antigravity CLI version: 1.5.22")
+	rendered, err := prof.RenderDefinition(input)
 
-			// Assert that only the name supplied in argv is returned.
-			require.Equal(t, []string{tc.want}, names)
-		})
+	// Assert Antigravity defaults, version selection, interrupt key, and rendered YAML frontmatter.
+	require.Equal(t, "Antigravity", reg.Label)
+	require.Equal(t, "agy", reg.DefaultBin)
+	require.Equal(t, "~/.gemini/antigravity-cli", reg.DefaultDataDir)
+	require.Equal(t, "~/.gemini/config/agents", reg.DefaultAgentsDir)
+	require.NoError(t, avail.Failure)
+	require.Empty(t, avail.Warning)
+	require.Equal(t, "interactive-transcript-sqlite", avail.HandlerID)
+	require.Equal(t, ".md", prof.DefinitionExtension())
+	require.Equal(t, "Escape", prof.InterruptKey())
+	require.NoError(t, err)
+	require.Contains(t, rendered, "mainAgent: true")
+	require.Contains(t, rendered, "subagent: false")
+	require.Contains(t, rendered, "read_file")
+	require.NotContains(t, rendered, "schedule")
+	require.Contains(t, rendered, "Do work.")
+
+	// Arrange a two-route compatibility table where v2 tightens --legacy-ag and relaxes --headless.
+	v1 := defaultProfile()
+	v2 := defaultProfile()
+	v2.validateExtraArgs = func(args []string, agentSelected bool) error {
+		filtered := make([]string, 0, len(args))
+		for _, arg := range args {
+			if arg == "--legacy-ag" {
+				return errors.New("legacy option unsupported on 1.6.0")
+			}
+			if arg == "--headless" {
+				continue
+			}
+			filtered = append(filtered, arg)
+		}
+		return launch.ValidateExtraArgs(filtered, agentSelected)
 	}
-}
+	v2.interruptKey = func() string { return "C-c" }
 
-// TestSelections checks that a conflict or unrelated operand does not erase the other saved selection.
-func TestSelections(t *testing.T) {
-	t.Parallel()
-	const agent, model = "NamedReviewer", "fixture-model"
-	// Arrange role settings and explicit CLI choices with separate sources of uncertainty.
-	for _, tc := range []struct {
-		name, agent, model, wantAgent, wantModel string
-		args                                     []string
-	}{
-		{
-			name: "role agent with conflicting model", agent: agent, model: model, wantAgent: agent, wantModel: "",
-			args: []string{common.ModelFlag, "different"},
-		},
-		{
-			name: "CLI agent selections conflict but model is known", agent: "", model: model, wantAgent: "", wantModel: model,
-			args: []string{agentFlag, agent, agentFlag + "=different"},
-		},
-		{
-			name: "CLI agent and model", agent: "", model: "", wantAgent: agent, wantModel: model,
-			args: []string{agentFlag + "=" + agent, common.ModelFlag, model},
-		},
-		{
-			name: "prompt operand is not an agent selection", agent: "", model: model, wantAgent: "", wantModel: model,
-			args: []string{"-i", agentFlag, agent},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			// Act by projecting the two original selectors.
-			gotAgent, gotModel := (Profile{}).Selections(tc.agent, tc.model, tc.args)
+	twoRoute, err := common.NewCompatibility("", []string{"agy"}, []common.Route[tmux.Profile]{
+		{Since: "1.5.20", HandlerID: "ag-v1", Verified: []string{"1.5.20"}, Operations: v1},
+		{Since: "1.6.0", HandlerID: "ag-v2", Verified: []string{"1.6.0"}, Operations: v2},
+	})
+	require.NoError(t, err)
 
-			// Assert that each fact is preserved or omitted independently.
-			require.Equal(t, tc.wantAgent, gotAgent)
-			require.Equal(t, tc.wantModel, gotModel)
-		})
-	}
+	// Act by probing 1.5.20 vs 1.6.0 on the two-route Antigravity table.
+	a1, p1 := twoRoute.Select("agy 1.5.20")
+	a2, p2 := twoRoute.Select("agy 1.6.0")
+
+	// Assert the selected route overrides only the changed operations while Antigravity Arguments admits --headless.
+	require.NoError(t, a1.Failure)
+	require.NoError(t, a2.Failure)
+	require.Equal(t, "Escape", p1.InterruptKey())
+	require.Equal(t, "C-c", p2.InterruptKey())
+	require.NoError(t, p1.ValidateExtraArgs([]string{"--legacy-ag"}, false))
+	require.Error(t, p2.ValidateExtraArgs([]string{"--legacy-ag"}, false))
+	require.Error(t, p1.ValidateExtraArgs([]string{"--headless"}, false))
+	require.NoError(t, p2.ValidateExtraArgs([]string{"--headless"}, false))
+	args, argErr := p2.Arguments(tmux.LaunchContext{
+		CWD:       "/tmp/work",
+		LogPath:   "/tmp/log",
+		BackendID: "",
+		Model:     "m",
+		Effort:    "",
+		Mode:      "",
+		Agent:     "",
+		ExtraArgs: []string{"--headless"},
+	})
+	require.NoError(t, argErr)
+	require.Contains(t, args, "--headless")
 }

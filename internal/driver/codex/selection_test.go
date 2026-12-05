@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
 	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
 )
 
@@ -74,7 +75,7 @@ func TestSavedSelections(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			data, err := json.Marshal(launchSnapshot{
+			data, err := json.Marshal(launch.Snapshot{
 				Executable:   "",
 				ExtraArgs:    tc.args,
 				Env:          nil,

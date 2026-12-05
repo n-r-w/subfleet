@@ -17,7 +17,7 @@ import (
 // Service owns terminal installations and selects their native profiles.
 type Service struct {
 	logsDir   string
-	profiles  map[driver.ProfileKind]Profile
+	profiles  map[driver.ProfileKind]ProfileRegistration
 	installed map[string]installedDefinition // Only the serialized configuration lifecycle changes this set.
 }
 
@@ -29,12 +29,13 @@ var (
 )
 
 const (
-	executable = "tmux" // executable is the tmux client used for all terminal operations.
-	pathEnv    = "PATH" // pathEnv records the effective executable search path for a launch.
+	executable          = "tmux"     // executable is the tmux client used for all terminal operations.
+	pathEnv             = "PATH"     // pathEnv records the effective executable search path for a launch.
+	defaultProfileLabel = "terminal" // defaultProfileLabel names an unregistered or empty profile in diagnostics.
 )
 
 // New constructs the adapter without accessing any tmux server.
-func New(logsDir string, profiles map[driver.ProfileKind]Profile) *Service {
+func New(logsDir string, profiles map[driver.ProfileKind]ProfileRegistration) *Service {
 	return &Service{
 		logsDir:   logsDir,
 		profiles:  profiles,
@@ -44,8 +45,8 @@ func New(logsDir string, profiles map[driver.ProfileKind]Profile) *Service {
 
 // CheckAvailability locates tmux without opening a socket and probes the profile CLI.
 func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend) catalog.Availability {
-	profile := s.profiles[backend.Profile]
-	if profile == nil {
+	reg, ok := s.profiles[backend.Profile]
+	if !ok {
 		return catalog.Availability{
 			Failure:   fmt.Errorf("unknown terminal profile %q", backend.Profile),
 			Version:   "",
@@ -61,5 +62,16 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 			Warning:   "",
 		}
 	}
-	return common.ProbeVersion(ctx, backend, profile.Compatibility())
+	return common.ProbeVersion(ctx, backend, reg.Compatibility)
+}
+
+// profileLabel returns the display label for a registered profile or a safe fallback for persisted records.
+func (s *Service) profileLabel(kind driver.ProfileKind) string {
+	if reg, ok := s.profiles[kind]; ok && reg.Label != "" {
+		return reg.Label
+	}
+	if kind != "" {
+		return string(kind)
+	}
+	return defaultProfileLabel
 }

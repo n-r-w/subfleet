@@ -5,31 +5,29 @@ import (
 	"strings"
 
 	"github.com/n-r-w/subfleet-go/internal/driver/common"
+	"github.com/n-r-w/subfleet-go/internal/driver/pi/launch"
 	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
 )
 
-// argProvider selects the model provider separately from the model.
-const argProvider = "--provider"
-
 // SavedSelections reads the original named agent and model without resolving native defaults.
 func SavedSelections(saved operator.SavedLaunch) (operator.LaunchSelection, error) {
-	var snapshot launchSnapshot
+	var snapshot launch.Snapshot
 	if err := json.Unmarshal(saved.Snapshot, &snapshot); err != nil {
 		return operator.LaunchSelection{}, err
 	}
 	var agent, model, provider common.Selector
-	for flag, operand := range common.Operands(snapshot.Args, classifySelectionOperand) {
+	for flag, operand := range common.Operands(launch.BuildArgs(snapshot, "", false), classifySelectionOperand) {
 		switch flag {
-		case argSubagent:
+		case launch.ArgSubagent:
 			const fileArg = "@"
 			value := operand.SelectorValue(true)
 			if !operand.Attached && strings.HasPrefix(value, fileArg) {
 				value = ""
 			}
 			agent.Add(value)
-		case argModel:
+		case launch.ArgModel:
 			model.Add(operand.SelectorValue(false))
-		case argProvider:
+		case launch.ArgProvider:
 			provider.Add(operand.SelectorValue(false))
 		}
 	}
@@ -41,10 +39,10 @@ func SavedSelections(saved operator.SavedLaunch) (operator.LaunchSelection, erro
 
 // classifySelectionOperand distinguishes Pi core literal values from the extension flag for a named agent.
 func classifySelectionOperand(flag string) common.OperandMode {
-	if flag == argSubagent {
+	if flag == launch.ArgSubagent {
 		return common.NonFlagOperand
 	}
-	if flag == argFork || consumesPiLiteral(flag) {
+	if flag == launch.ArgFork || launch.ConsumesLiteral(flag) {
 		return common.LiteralOperand
 	}
 	return common.NoOperand

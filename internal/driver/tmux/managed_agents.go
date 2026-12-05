@@ -26,11 +26,23 @@ func (s *Service) Materialize(ctx context.Context, cfg config.Config) (map[strin
 		if backend.Driver != driver.TmuxSession || !definesAgent(agent) {
 			continue
 		}
+		reg, ok := s.profiles[backend.Profile]
+		if !ok {
+			return nil, fmt.Errorf("backends.%s: unknown terminal profile %q", agent.Backend, backend.Profile)
+		}
+		profile, ok := reg.Compatibility.Default()
+		if !ok {
+			return nil, fmt.Errorf(
+				"backends.%s: terminal profile %q has no compatibility routes",
+				agent.Backend,
+				backend.Profile,
+			)
+		}
 		dir, err := agentDirectory(backend)
 		if err != nil {
 			return nil, fmt.Errorf("backends.%s: %w", agent.Backend, err)
 		}
-		d, err := captureDefinition(name, dir, agent)
+		d, err := captureDefinition(name, dir, agent, profile)
 		if err != nil {
 			return nil, fmt.Errorf("agents.%s: %w", name, err)
 		}

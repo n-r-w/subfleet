@@ -3,17 +3,19 @@ package tmux
 import (
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
 
 	"github.com/n-r-w/subfleet-go/internal/config"
 	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 )
 
-// ConfigDecoder validates terminal and Antigravity configuration.
+// ConfigDecoder validates terminal and registered profile configuration.
 type ConfigDecoder struct {
-	checkArgs func(args []string, agentSelected bool) error
+	profiles map[driver.ProfileKind]ProfileRegistration
 }
 
 // ConfigDecoder supplies both daemon-wide and installation-specific configuration.
@@ -23,8 +25,8 @@ var (
 )
 
 // NewConfigDecoder constructs the stateless tmux configuration decoder.
-func NewConfigDecoder(checkArgs func(args []string, agentSelected bool) error) *ConfigDecoder {
-	return &ConfigDecoder{checkArgs: checkArgs}
+func NewConfigDecoder(profiles map[driver.ProfileKind]ProfileRegistration) *ConfigDecoder {
+	return &ConfigDecoder{profiles: profiles}
 }
 
 // defaultSocket names the daemon's dedicated tmux server.
@@ -45,7 +47,7 @@ type backendSettings struct {
 	AgentsDir             string  `json:"agents_dir"`
 }
 
-// agentSettings stores Antigravity role-specific CLI selections.
+// agentSettings stores terminal profile role-specific CLI selections.
 type agentSettings struct {
 	UseAgent string `json:"use_agent"`
 	Mode     string `json:"mode"`
@@ -81,12 +83,9 @@ func (s serverSettings) validate() error {
 	return nil
 }
 
-// DecodeBackend validates one Antigravity installation and its terminal settings.
+// DecodeBackend validates one terminal installation and its profile settings.
 func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
 	const (
-		defaultBin            = "agy"
-		defaultDataDir        = "~/.gemini/antigravity-cli"
-		defaultAgentsDir      = "~/.gemini/config/agents"
 		columns               = 200
 		rows                  = 50
 		acknowledgmentTimeout = 15
@@ -98,18 +97,22 @@ func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backe
 		dataDirKey            = "data_dir"
 		agentsDirKey          = "agents_dir"
 	)
+	reg, profile, err := d.defaultProfile(backend.Profile)
+	if err != nil {
+		return policy.Backend{}, err
+	}
 	if backend.Bin == "" {
-		backend.Bin = defaultBin
+		backend.Bin = reg.DefaultBin
 	}
 	options := backendSettings{
 		Columns:               columns,
 		Rows:                  rows,
 		AcknowledgmentTimeout: acknowledgmentTimeout,
 		PromptJitter:          jitter,
-		DataDir:               defaultDataDir,
-		AgentsDir:             defaultAgentsDir,
+		DataDir:               reg.DefaultDataDir,
+		AgentsDir:             reg.DefaultAgentsDir,
 	}
-	if err := errors.Join(
+	if readErr := errors.Join(
 		fields.Read(columnsKey, &options.Columns),
 		fields.Read(rowsKey, &options.Rows),
 		fields.Read(ackTimeoutKey, &options.AcknowledgmentTimeout),
@@ -117,14 +120,14 @@ func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backe
 		fields.ReadPath(dataDirKey, &options.DataDir),
 		fields.ReadPath(agentsDirKey, &options.AgentsDir),
 		fields.CheckEmpty(),
-	); err != nil {
-		return policy.Backend{}, err
+	); readErr != nil {
+		return policy.Backend{}, readErr
 	}
-	if err := options.validate(); err != nil {
-		return policy.Backend{}, err
+	if valErr := options.validate(); valErr != nil {
+		return policy.Backend{}, valErr
 	}
-	if err := d.checkArgs(backend.ExtraArgs, false); err != nil {
-		return policy.Backend{}, err
+	if argsErr := profile.ValidateExtraArgs(backend.ExtraArgs, false); argsErr != nil {
+		return policy.Backend{}, argsErr
 	}
 	data, err := json.Marshal(options)
 	backend.Settings = data
@@ -154,19 +157,23 @@ func validDuration(value float64) bool {
 	return value >= 0 && value < maxDuration
 }
 
-// DecodeAgent validates Antigravity's role options and mutually exclusive input sources.
+// DecodeAgent validates profile role options and mutually exclusive input sources.
 func (d *ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent, backend policy.Backend) ([]byte, error) {
 	const (
 		useAgentKey = "use_agent"
 		modeKey     = "mode"
 	)
+	_, profile, err := d.defaultProfile(backend.Profile)
+	if err != nil {
+		return nil, err
+	}
 	var options agentSettings
-	if err := errors.Join(
+	if readErr := errors.Join(
 		fields.Read(useAgentKey, &options.UseAgent),
 		fields.Read(modeKey, &options.Mode),
 		fields.CheckEmpty(),
-	); err != nil {
-		return nil, err
+	); readErr != nil {
+		return nil, readErr
 	}
 	generated := definesAgent(agent)
 	if options.UseAgent != "" && generated {
@@ -174,8 +181,21 @@ func (d *ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent, ba
 			"use_agent cannot be combined with instructions, instructions_file, tools or exclude_tools",
 		)
 	}
-	if err := d.checkArgs(backend.ExtraArgs, generated || options.UseAgent != ""); err != nil {
-		return nil, err
+	if argsErr := profile.ValidateExtraArgs(backend.ExtraArgs, generated || options.UseAgent != ""); argsErr != nil {
+		return nil, argsErr
 	}
 	return json.Marshal(options)
+}
+
+// defaultProfile resolves the registered profile and its newest compatibility route for config validation.
+func (d *ConfigDecoder) defaultProfile(kind driver.ProfileKind) (ProfileRegistration, Profile, error) {
+	reg, ok := d.profiles[kind]
+	if !ok {
+		return ProfileRegistration{}, nil, fmt.Errorf("unknown terminal profile %q", kind)
+	}
+	profile, ok := reg.Compatibility.Default()
+	if !ok {
+		return ProfileRegistration{}, nil, fmt.Errorf("terminal profile %q has no compatibility routes", kind)
+	}
+	return reg, profile, nil
 }

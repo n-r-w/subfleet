@@ -62,12 +62,19 @@ type pane struct {
 }
 
 // paneExitError preserves a confirmed exit independently of an observation failure.
-type paneExitError struct{ pane pane }
+type paneExitError struct {
+	label string
+	pane  pane
+}
 
 // Error returns the native pane's exit status and signal where available.
 func (e paneExitError) Error() string {
-	const format = "Antigravity pane exited (status %s, signal %s)"
-	return fmt.Sprintf(format, e.pane.status, e.pane.signal)
+	label := e.label
+	if label == "" {
+		label = defaultProfileLabel
+	}
+	const format = "%s pane exited (status %s, signal %s)"
+	return fmt.Sprintf(format, label, e.pane.status, e.pane.signal)
 }
 
 // readPane verifies the original identity before looking up its own process group.
@@ -116,18 +123,30 @@ func (t *terminal) exitCause(ctx context.Context, dead pane) error {
 	defer cancel()
 	for dead.status == "" && dead.signal == "" {
 		if err := pause(limit, pollInterval); err != nil {
-			return errors.Join(paneExitError{pane: dead}, fmt.Errorf("wait for tmux pane exit status: %w", err))
+			return errors.Join(paneExitError{
+				label: t.label,
+				pane:  dead,
+			}, fmt.Errorf("wait for tmux pane exit status: %w", err))
 		}
 		p, err := t.readPane(limit)
 		if err != nil {
-			return errors.Join(paneExitError{pane: dead}, err)
+			return errors.Join(paneExitError{
+				label: t.label,
+				pane:  dead,
+			}, err)
 		}
 		if !p.dead {
-			return errors.Join(paneExitError{pane: dead}, errOwnedPaneChanged)
+			return errors.Join(paneExitError{
+				label: t.label,
+				pane:  dead,
+			}, errOwnedPaneChanged)
 		}
 		dead = p
 	}
-	return paneExitError{pane: dead}
+	return paneExitError{
+		label: t.label,
+		pane:  dead,
+	}
 }
 
 // guardPane checks identity in the server command queue immediately before using the explicit pane ID.

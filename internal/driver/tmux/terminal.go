@@ -25,6 +25,7 @@ const (
 // terminal addresses one owned pane on a specifically selected tmux server.
 type terminal struct {
 	bin, socket, name, path string
+	label                   string
 	endpoint                string
 	owned                   paneIdentity
 	group                   int

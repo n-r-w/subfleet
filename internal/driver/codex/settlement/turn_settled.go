@@ -1,0 +1,402 @@
+// Package settlement owns Codex turn observation, progress decoding, and turn settlement.
+package settlement
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet-go/internal/driver/codex/framing"
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
+	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+)
+
+const (
+	completed     = "completed"    // completed identifies native completion.
+	interrupted   = "interrupted"  // interrupted identifies native cancellation.
+	failed        = "failed"       // failed identifies native failure.
+	declined      = "declined"     // declined identifies a rejected tool operation.
+	agentMessage  = "agentMessage" // agentMessage identifies assistant text items.
+	finalAnswer   = "final_answer" // finalAnswer identifies the explicit terminal assistant answer.
+	itemsUnloaded = "notLoaded"    // itemsUnloaded identifies a terminal without loaded items.
+)
+
+// ObservedTurn tracks observations across local prompts that share one native turn.
+type ObservedTurn struct {
+	id           string
+	text         answerText
+	segment      int64
+	partitioned  bool
+	terminalOnly bool
+	items        map[string]itemObservation
+}
+
+// itemObservation remembers the prompt owning an item and suppresses duplicate completions.
+type itemObservation struct {
+	segment   int64
+	completed bool
+}
+
+// answerText retains eligible messages without letting fallback text replace an explicit answer.
+type answerText struct {
+	final    string
+	unphased string
+}
+
+// StartTurn initializes observation state for a newly accepted native turn.
+func (t *ObservedTurn) StartTurn(id string) {
+	*t = ObservedTurn{
+		id:           id,
+		text:         answerText{},
+		segment:      0,
+		partitioned:  false,
+		terminalOnly: false,
+		items:        nil,
+	}
+}
+
+// ActiveTurnID returns the currently observed native turn identifier, if any.
+func (t *ObservedTurn) ActiveTurnID() string {
+	return t.id
+}
+
+// MarkPartitioned marks the active turn as spanning a steer boundary so terminal snapshots cannot be attributed.
+func (t *ObservedTurn) MarkPartitioned() {
+	t.partitioned = true
+}
+
+// MarkTerminalOnly retains the control target without assigning further progress.
+func (t *ObservedTurn) MarkTerminalOnly() {
+	t.terminalOnly = true
+}
+
+// AdvanceSegment moves attribution to the next steered prompt segment.
+func (t *ObservedTurn) AdvanceSegment() {
+	t.segment++
+	t.text = answerText{}
+}
+
+// ClearTurn resets all active turn observation state.
+func (t *ObservedTurn) ClearTurn() {
+	*t = ObservedTurn{}
+}
+
+// Observe ignores unverifiable notifications and emits output or settlement only for the current thread and turn.
+func (t *ObservedTurn) Observe(
+	ctx context.Context,
+	thread string,
+	epoch uint64,
+	frame framing.Envelope,
+	emit func(context.Context, session.DriverEvent) error,
+) error {
+	if t.id == "" {
+		return nil
+	}
+	n, ok := framing.DecodeNotification(frame.Params)
+	if !ok || n.ThreadID != thread {
+		return nil
+	}
+	if frame.Method == framing.TurnCompleted && n.Turn.ID == t.id {
+		return t.settle(ctx, epoch, n.Turn, emit)
+	}
+	if t.terminalOnly || n.TurnID != t.id {
+		return nil
+	}
+	progress, prior := t.progress(n, frame.Method)
+	if progress.Kind == "" {
+		return nil
+	}
+	event := session.NewOutputEvent(epoch, progress)
+	event.PriorTurns = prior
+	return emit(ctx, event)
+}
+
+// progress associates an item with the prompt that first observed it.
+func (t *ObservedTurn) progress(n framing.Notification, method string) (progress state.Progress, priorTurns int64) {
+	switch method {
+	case framing.TurnDiagnostic:
+		return diagnostic(n), 0
+	case framing.ItemStarted, framing.ItemCompleted:
+		var item nativeItem
+		if json.Unmarshal(n.Item, &item) == nil {
+			return t.recordItem(item, method == framing.ItemStarted)
+		}
+	}
+	return state.Progress{}, 0
+}
+
+// diagnostic retains transient native errors without settling a turn.
+func diagnostic(n framing.Notification) state.Progress {
+	message := n.Error.Text()
+	if message == "" {
+		return state.Progress{}
+	}
+	if n.WillRetry {
+		const retrying = "Retrying: "
+		message = retrying + message
+	}
+	return state.Progress{
+		Kind:    state.Diagnostic,
+		Text:    message,
+		Tool:    "",
+		ToolID:  "",
+		Subject: "",
+		Args:    nil,
+		Failed:  false,
+	}
+}
+
+// recordItem keeps a late completion on the prompt that observed its start and ignores repeats.
+func (t *ObservedTurn) recordItem(item nativeItem, start bool) (progress state.Progress, priorTurns int64) {
+	if t.partitioned && item.ID == "" {
+		return state.Progress{}, 0
+	}
+	existing, seen := t.items[item.ID]
+	if seen && (start || existing.completed) {
+		return state.Progress{}, 0
+	}
+	// A steered answer needs the item's start on the same side of the delivery boundary.
+	if !seen && !start && t.segment > 0 && item.Type == agentMessage {
+		return state.Progress{}, 0
+	}
+	owner := t.segment
+	if seen {
+		owner = existing.segment
+	}
+	if item.ID != "" {
+		if t.items == nil {
+			t.items = make(map[string]itemObservation)
+		}
+		t.items[item.ID] = itemObservation{
+			segment:   owner,
+			completed: !start,
+		}
+	}
+	if !start && owner == t.segment {
+		t.text.record(item)
+	}
+	return item.progress(start), t.segment - owner
+}
+
+// settle publishes exactly one terminal result for the currently attributed native turn.
+func (t *ObservedTurn) settle(
+	ctx context.Context,
+	epoch uint64,
+	turn framing.NativeTurn,
+	emit func(context.Context, session.DriverEvent) error,
+) error {
+	var result session.Settlement
+	var note error
+	switch turn.Status {
+	case completed:
+		result.Response = t.answer(turn)
+	case interrupted:
+		result.Stopped = true
+		if detail := turn.Error.Text(); detail != "" {
+			note = errors.New(detail)
+		}
+	case failed:
+		message := turn.Error.Text()
+		if message == "" {
+			message = "Codex turn failed without an error message"
+		}
+		result.Failure = errors.New(message)
+	default:
+		return nil
+	}
+	*t = ObservedTurn{}
+	event := session.NewSettlementEvent(epoch, result)
+	event.Cause = note
+	return emit(ctx, event)
+}
+
+// record retains the most recent nonblank assistant text of an eligible phase.
+func (a *answerText) record(item nativeItem) {
+	if item.Type != agentMessage || strings.TrimSpace(item.Text) == "" {
+		return
+	}
+	switch item.Phase {
+	case finalAnswer:
+		a.final = item.Text
+	case "":
+		a.unphased = item.Text
+	}
+}
+
+// response selects an explicit final answer before the unphased fallback.
+func (a answerText) response() string {
+	if a.final != "" {
+		return a.final
+	}
+	return a.unphased
+}
+
+// answer chooses from live items and, for an unpartitioned turn, a loaded terminal snapshot.
+func (t ObservedTurn) answer(terminal framing.NativeTurn) string {
+	answer := t.text
+	if !t.partitioned && terminal.ItemsView != itemsUnloaded {
+		for _, raw := range terminal.Items {
+			var item nativeItem
+			if json.Unmarshal(raw, &item) == nil {
+				answer.record(item)
+			}
+		}
+	}
+	return answer.response()
+}
+
+// fileChange identifies an affected path for progress display.
+type fileChange struct {
+	Path string         `json:"path"`
+	Kind jsontext.Value `json:"kind"`
+}
+
+// nativeItem contains the observable portion of a Codex thread item.
+type nativeItem struct {
+	Type      string            `json:"type"`
+	ID        string            `json:"id"`
+	Text      string            `json:"text"`
+	Phase     string            `json:"phase"`
+	Summary   []string          `json:"summary"`
+	Content   []string          `json:"content"`
+	Command   string            `json:"command"`
+	CWD       *string           `json:"cwd"`
+	Output    string            `json:"aggregatedOutput"`
+	Status    string            `json:"status"`
+	ExitCode  int               `json:"exitCode"`
+	Changes   []fileChange      `json:"changes"`
+	Server    string            `json:"server"`
+	Tool      string            `json:"tool"`
+	Arguments jsontext.Value    `json:"arguments"`
+	Query     string            `json:"query"`
+	Error     framing.TurnError `json:"error"`
+}
+
+// progress translates native items without assigning a turn outcome to tool or assistant progress.
+func (i nativeItem) progress(start bool) state.Progress {
+	const reasoning = "reasoning"
+	switch i.Type {
+	case agentMessage:
+		if !start && i.Text != "" {
+			return state.Progress{
+				Kind:    state.Text,
+				Text:    i.Text,
+				Tool:    "",
+				ToolID:  "",
+				Subject: "",
+				Args:    nil,
+				Failed:  false,
+			}
+		}
+	case reasoning:
+		if text := strings.Join(append(slices.Clone(i.Summary), i.Content...), "\n"); !start && text != "" {
+			return state.Progress{
+				Kind:    state.Thinking,
+				Text:    text,
+				Tool:    "",
+				ToolID:  "",
+				Subject: "",
+				Args:    nil,
+				Failed:  false,
+			}
+		}
+	default:
+		return i.toolProgress(start)
+	}
+	return state.Progress{}
+}
+
+// toolProgress reports effects within a run without making a tool failure a terminal turn result.
+func (i nativeItem) toolProgress(start bool) state.Progress {
+	const (
+		commandTool = "commandExecution"
+		fileTool    = "fileChange"
+		mcpTool     = "mcpToolCall"
+		searchTool  = "webSearch"
+	)
+	var p state.Progress
+	switch i.Type {
+	case commandTool:
+		p.Tool, p.Text = i.Type, i.Command
+		if start {
+			p.Subject, p.Args = i.Command, i.commandArguments()
+		} else {
+			p.Text = i.commandResult()
+		}
+	case fileTool:
+		paths := make([]string, 0, len(i.Changes))
+		for _, change := range i.Changes {
+			paths = append(paths, change.Path)
+		}
+		p.Tool, p.Text = i.Type, strings.Join(paths, ", ")
+		if start {
+			p.Subject, p.Args = p.Text, map[string]any{"changes": i.changeArguments()}
+		}
+	case mcpTool:
+		p.Tool, p.Text = i.Tool, i.Error.Text()
+		if i.Server != "" {
+			p.Tool = i.Server + "/" + i.Tool
+		}
+		if start {
+			p.Args = common.ToolArguments(i.Arguments)
+			p.Subject = common.DefaultToolSubject(p.Args)
+		}
+	case searchTool:
+		p.Tool, p.Text = i.Type, i.Query
+		// A standalone search can first supply its query on completion.
+		if i.Query != "" {
+			p.Subject, p.Args = i.Query, map[string]any{"query": i.Query}
+		}
+	default:
+		return p
+	}
+	p.ToolID, p.Kind = i.ID, state.ToolCall
+	if !start {
+		p.Kind = state.ToolResult
+		p.Failed = i.Status == failed || i.Status == declined || i.ExitCode != 0 || i.Error.Text() != ""
+	}
+	return p
+}
+
+// commandArguments preserves the command and its working directory when reported.
+func (i nativeItem) commandArguments() map[string]any {
+	args := map[string]any{"command": i.Command}
+	if i.CWD != nil {
+		args["cwd"] = *i.CWD
+	}
+	return args
+}
+
+// changeArguments describes the affected paths and operations without copying diff output.
+func (i nativeItem) changeArguments() []map[string]any {
+	changes := make([]map[string]any, 0, len(i.Changes))
+	for _, change := range i.Changes {
+		args := map[string]any{"path": change.Path}
+		if len(change.Kind) != 0 {
+			var kind any
+			if err := json.Unmarshal(change.Kind, &kind); err == nil {
+				args["kind"] = kind
+			}
+		}
+		changes = append(changes, args)
+	}
+	return changes
+}
+
+// commandResult keeps command output alongside a nonzero exit status.
+func (i nativeItem) commandResult() string {
+	if i.ExitCode == 0 {
+		return i.Output
+	}
+	const commandExit = "Command exited with code %d"
+	detail := fmt.Sprintf(commandExit, i.ExitCode)
+	if i.Output != "" {
+		detail += "\n" + i.Output
+	}
+	return detail
+}
