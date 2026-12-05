@@ -26,7 +26,7 @@ func TestSFWDispatch(t *testing.T) {
 	)
 
 	// Arrange a launcher, two candidate binaries, and an unrelated project with its own decoy.
-	launcher, err := os.ReadFile(filepath.Join("..", "..", launcherName))
+	launcher, err := os.ReadFile(filepath.Join("..", "..", "scripts", launcherName))
 	require.NoError(t, err)
 	root := t.TempDir()
 	tools := filepath.Join(root, "local tools")
