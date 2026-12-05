@@ -19,13 +19,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	cfgloader "github.com/n-r-w/subfleet-go/internal/config"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/framing"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/launch"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/submission"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	cfgloader "github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
+	"github.com/n-r-w/subfleet/internal/driver/pi/submission"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // TestTwoRouteDispatch verifies Pi version routing across probing, cold resume, launch, and saved-binding checks.

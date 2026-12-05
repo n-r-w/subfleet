@@ -7,7 +7,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet-go/api/operator"
+	"github.com/n-r-w/subfleet/api/operator"
 )
 
 const (

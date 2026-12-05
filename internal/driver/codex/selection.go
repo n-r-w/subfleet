@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // SavedSelections reads the original Codex model, giving an explicit RPC model priority over CLI config.

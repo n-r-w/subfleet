@@ -12,8 +12,8 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/driver/common"
 )
 
 // definition is the immutable file content, extension, and generated name for one role.

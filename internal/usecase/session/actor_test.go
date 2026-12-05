@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // TestRefusalWriteFaultKeepsCertainty verifies that a failed write cannot turn a refusal into possible delivery.

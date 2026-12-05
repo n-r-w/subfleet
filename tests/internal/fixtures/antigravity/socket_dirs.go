@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // prepareSocketDirs starts a decoy with the same label under a second, private tmux directory.

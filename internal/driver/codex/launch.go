@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // PrepareLaunch resolves the configured executable and binds the protocol before spawn.

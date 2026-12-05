@@ -4,7 +4,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // SavedSelections asks the original terminal profile to interpret its immutable selections.

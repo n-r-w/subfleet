@@ -12,8 +12,8 @@ import (
 	"github.com/caarlos0/env/v11"
 	"go.yaml.in/yaml/v3"
 
-	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
 const (

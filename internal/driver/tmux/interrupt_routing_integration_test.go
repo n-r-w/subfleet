@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // TestTwoRouteTmuxInterruptAndTimeout verifies routed InterruptKey, empty-key guard, and label cancellation.

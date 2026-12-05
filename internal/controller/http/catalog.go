@@ -5,8 +5,8 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet-go/api/operator"
-	"github.com/n-r-w/subfleet-go/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/catalog"
 )
 
 // GetHealth reports daemon reachability and availability of every installation.

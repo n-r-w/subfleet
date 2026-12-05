@@ -3,7 +3,7 @@ package catalog
 import (
 	"fmt"
 
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // SelectLaunch checks bound authorization and selects the role and backend from one snapshot.

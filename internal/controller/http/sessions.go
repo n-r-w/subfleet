@@ -9,8 +9,8 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet-go/api/operator"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet/api/operator"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // GetSessions returns the operator's selected session summaries.

@@ -10,7 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // errorOutput is the entire public payload of a failed tool call.

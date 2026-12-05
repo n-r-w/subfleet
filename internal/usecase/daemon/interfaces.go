@@ -3,11 +3,11 @@ package daemon
 import (
 	"context"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/daemon CatalogLifecycle,OperatorLifecycle,SessionLifecycle,ManagedAgentManager
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,OperatorLifecycle,SessionLifecycle,ManagedAgentManager
 
 // ConfigLoader reads and validates the same complete configuration as startup.
 type ConfigLoader func() (config.Config, error)

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
-	"github.com/n-r-w/subfleet-go/tests/internal/watch"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/watch"
 )
 
 // watchLauncher executes watch against the same isolated daemon as the case's MCP client.

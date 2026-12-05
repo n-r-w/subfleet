@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // savedTarget matches the random tmux target allocated for one owned launch.

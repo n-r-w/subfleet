@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 const (

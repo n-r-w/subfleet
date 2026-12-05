@@ -8,10 +8,10 @@ import (
 
 	"github.com/samber/mo"
 
-	operator "github.com/n-r-w/subfleet-go/internal/controller/http"
-	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
-	"github.com/n-r-w/subfleet-go/internal/domain/catalog"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	operator "github.com/n-r-w/subfleet/internal/controller/http"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 // ListSubagents probes only permitted roles and returns those currently available.

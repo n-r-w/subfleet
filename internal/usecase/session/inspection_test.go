@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // attachableMockHandle combines generated mocks for handles that support optional terminal attachment.

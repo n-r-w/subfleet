@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // Fixture keeps the blocking probe's private descriptors for the case.

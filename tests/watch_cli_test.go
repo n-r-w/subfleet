@@ -13,7 +13,7 @@ import (
 	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // TestWatchCLIConfig verifies error causes and that help and other modes ignore the watch preference.

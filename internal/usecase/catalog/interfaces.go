@@ -3,11 +3,11 @@ package catalog
 import (
 	"context"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/catalog"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=catalog -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/catalog AvailabilityChecker
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=catalog -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/catalog AvailabilityChecker
 
 // AvailabilityChecker checks an installation using its driver-specific prerequisites.
 type AvailabilityChecker interface {

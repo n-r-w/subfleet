@@ -1,6 +1,6 @@
 package config
 
-import "github.com/n-r-w/subfleet-go/internal/domain/driver"
+import "github.com/n-r-w/subfleet/internal/domain/driver"
 
 // Loopback is the only address on which the daemon listens.
 const Loopback = "127.0.0.1"

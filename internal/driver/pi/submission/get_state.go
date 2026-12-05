@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/framing"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // nativeState identifies the transcript Pi loaded, rather than the ID requested at startup.

@@ -16,7 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // stdioProbe observes a real bridge process and the daemon's HTTP session through a private forwarding listener.

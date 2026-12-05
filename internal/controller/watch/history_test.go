@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/api/operator"
+	"github.com/n-r-w/subfleet/api/operator"
 )
 
 // TestHistoryJoinsToolAndResult updates one tool entry without showing raw terminal instructions.

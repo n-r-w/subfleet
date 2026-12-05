@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
 // TestLoadCatalogSettings checks that valid nondefault driver options survive startup loading.

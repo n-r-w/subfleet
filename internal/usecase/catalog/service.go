@@ -6,13 +6,13 @@ import (
 	"maps"
 	"sync/atomic"
 
-	httpcontroller "github.com/n-r-w/subfleet-go/internal/controller/http"
-	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
-	"github.com/n-r-w/subfleet-go/internal/usecase/daemon"
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // Service owns the active validated snapshot and checks availability by driver.

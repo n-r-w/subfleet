@@ -6,8 +6,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/antigravity"
-	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/codex"
+	"github.com/n-r-w/subfleet/tests/internal/fixtures/antigravity"
+	"github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
 )
 
 // TestCodexFixturePeer dispatches the private app-server subprocess.

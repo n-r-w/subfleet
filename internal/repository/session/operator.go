@@ -10,8 +10,8 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // Operator queries read committed summaries, saved launch facts, and event payloads.

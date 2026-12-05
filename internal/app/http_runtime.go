@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	httpcontroller "github.com/n-r-w/subfleet-go/internal/controller/http"
+	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 )
 
 // httpRuntime keeps reload replies on the HTTP listener while other transports drain.

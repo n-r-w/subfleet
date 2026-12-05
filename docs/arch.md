@@ -1,4 +1,4 @@
-# Architecture: subfleet-go
+# Architecture: subfleet
 
 ## Architectural Goals and Constraints
 

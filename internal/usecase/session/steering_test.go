@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // TestQueuedStopKeepsTerminalPayloadsSeparate verifies that a cleanup fault belongs to the right events.

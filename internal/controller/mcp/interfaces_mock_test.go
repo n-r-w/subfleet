@@ -15,7 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
-	session "github.com/n-r-w/subfleet-go/internal/domain/session"
+	session "github.com/n-r-w/subfleet/internal/domain/session"
 	gomock "go.uber.org/mock/gomock"
 )
 

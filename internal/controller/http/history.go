@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/n-r-w/subfleet-go/api/operator"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet/api/operator"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // History transfer bounds network stalls without imposing a maximum stream lifetime.

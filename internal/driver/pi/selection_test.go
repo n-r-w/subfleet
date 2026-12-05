@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/launch"
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // TestSavedSelections checks that provider, model and named-agent evidence stay independent.

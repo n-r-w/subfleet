@@ -13,9 +13,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/n-r-w/subfleet-go/internal/app"
-	"github.com/n-r-w/subfleet-go/internal/config"
-	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/app"
+	"github.com/n-r-w/subfleet/internal/config"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 const (

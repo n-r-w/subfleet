@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // selectRecovery includes the next candidate's latest submission fact, not the current turn's result.

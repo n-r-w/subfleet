@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/api/operator"
+	"github.com/n-r-w/subfleet/api/operator"
 )
 
 // TestHistoryStopsDeliveredSteering marks the delivered prompt and keeps the partial answer and diagnostics.

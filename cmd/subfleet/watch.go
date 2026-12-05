@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/n-r-w/subfleet-go/internal/config"
-	"github.com/n-r-w/subfleet-go/internal/controller/watch"
+	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/controller/watch"
 )
 
 const (

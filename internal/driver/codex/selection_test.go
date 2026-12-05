@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // TestSavedSelections checks the documented override grammar and the original RPC priority.

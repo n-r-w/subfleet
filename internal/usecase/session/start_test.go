@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
 )
 
 // TestLaunchRejectionKeepsCatalogCause checks that translating a launch rejection preserves the whole catalog error.

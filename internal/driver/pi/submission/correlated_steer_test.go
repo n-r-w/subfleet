@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
 )
 
 // TestMalformedAcknowledgmentKeepsBackendDetail checks ambiguous replies with original diagnostics.

@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // Service provides physical working-directory paths without rewriting the authored path.

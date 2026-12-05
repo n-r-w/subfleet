@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
 // acquireSelection serializes selection and pruning without tying up the actor registry.

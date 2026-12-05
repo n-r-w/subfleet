@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
 )
 
 // TestStartReplyCannotReuseTurnIdentity verifies that a fresh native turn cannot alias a retired one.

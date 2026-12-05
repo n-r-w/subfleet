@@ -14,12 +14,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/framing"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/submission"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/driver/pi/submission"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // TestTwoRouteSettlementIsolation verifies overriding newSettlement selects isolated per-handle callbacks.

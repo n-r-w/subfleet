@@ -14,8 +14,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
-	"github.com/n-r-w/subfleet-go/tests/internal/mcp"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/mcp"
 )
 
 // Request describes a raw loopback request, including intentionally malformed queries and authority.

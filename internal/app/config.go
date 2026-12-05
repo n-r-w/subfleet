@@ -3,13 +3,13 @@ package app
 import (
 	"fmt"
 
-	"github.com/n-r-w/subfleet-go/internal/config"
-	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
-	"github.com/n-r-w/subfleet-go/internal/driver/codex"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux/antigravity"
+	"github.com/n-r-w/subfleet/internal/config"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/driver/codex"
+	"github.com/n-r-w/subfleet/internal/driver/pi"
+	"github.com/n-r-w/subfleet/internal/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity"
 )
 
 // LoadConfig loads startup YAML with the daemon's registered driver decoders.

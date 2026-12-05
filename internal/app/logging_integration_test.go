@@ -14,7 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 // TestForegroundDiagnostics checks that only the terminal rendering of the error changes.

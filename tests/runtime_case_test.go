@@ -13,14 +13,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/antigravity"
-	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/catalog"
-	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/codex"
-	"github.com/n-r-w/subfleet-go/tests/internal/fixtures/pi"
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
-	"github.com/n-r-w/subfleet-go/tests/internal/mcp"
-	"github.com/n-r-w/subfleet-go/tests/internal/operator"
-	"github.com/n-r-w/subfleet-go/tests/internal/watch"
+	"github.com/n-r-w/subfleet/tests/internal/fixtures/antigravity"
+	"github.com/n-r-w/subfleet/tests/internal/fixtures/catalog"
+	"github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
+	"github.com/n-r-w/subfleet/tests/internal/fixtures/pi"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/mcp"
+	"github.com/n-r-w/subfleet/tests/internal/operator"
+	"github.com/n-r-w/subfleet/tests/internal/watch"
 )
 
 // fixtureConfigs contains configurations for test-owned executables.

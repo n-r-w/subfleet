@@ -7,9 +7,9 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/catalog"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // ReloadUsecase applies configuration independently of the connection after admission.
@@ -43,7 +43,7 @@ type Agent struct {
 	Availability catalog.Availability
 }
 
-//go:generate go tool mockgen -destination=inspection_mock_test.go -package=http github.com/n-r-w/subfleet-go/internal/controller/http OperatorUsecase,HistoryStream
+//go:generate go tool mockgen -destination=inspection_mock_test.go -package=http github.com/n-r-w/subfleet/internal/controller/http OperatorUsecase,HistoryStream
 
 // OperatorUsecase supplies inspected session state and committed history.
 type OperatorUsecase interface {

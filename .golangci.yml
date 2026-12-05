@@ -163,7 +163,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/n-r-w/subfleet-go
+        - github.com/n-r-w/subfleet
     golines:
       max-len: 120
   exclusions:

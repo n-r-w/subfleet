@@ -5,11 +5,11 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/common"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet-go/internal/driver/tmux Profile,Observer
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet/internal/driver/tmux Profile,Observer
 
 // ProfileRegistration binds a terminal profile's defaults, diagnostic label, and compatibility routes.
 type ProfileRegistration struct {

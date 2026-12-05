@@ -10,9 +10,9 @@ import (
 	"slices"
 	"sync"
 
-	httpcontroller "github.com/n-r-w/subfleet-go/internal/controller/http"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
 // Service owns serialized reloads and tracks their use of daemon resources through shutdown.

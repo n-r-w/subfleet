@@ -6,7 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // DriverEventKind discriminates messages on the actor's ordered driver stream.

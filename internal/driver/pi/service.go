@@ -4,15 +4,15 @@ package pi
 import (
 	"context"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/catalog"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/framing"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/launch"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/settlement"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/submission"
-	discovery "github.com/n-r-w/subfleet-go/internal/usecase/catalog"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
+	"github.com/n-r-w/subfleet/internal/driver/pi/settlement"
+	"github.com/n-r-w/subfleet/internal/driver/pi/submission"
+	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // operations groups the independent Pi CLI lifecycle operations for one version route.

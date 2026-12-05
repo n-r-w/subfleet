@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // startWatcher gives the observer the handle lifetime but gates it on the first committed acceptance.

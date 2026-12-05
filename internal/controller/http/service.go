@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/n-r-w/subfleet-go/api/operator"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 const (

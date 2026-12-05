@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"modernc.org/sqlite"
 
-	usecase "github.com/n-r-w/subfleet-go/internal/usecase/session"
+	usecase "github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // seedHistory creates a Goose version store for startup fault injection.

@@ -12,8 +12,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
-	"github.com/n-r-w/subfleet-go/tests/internal/watch"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/watch"
 )
 
 // screenRequest selects a private config and entry point for the current-frame case.

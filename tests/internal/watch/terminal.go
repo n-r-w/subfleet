@@ -17,7 +17,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/creack/pty"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // Terminal keeps one process attached to a test-owned pseudoterminal.

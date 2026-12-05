@@ -5,13 +5,13 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/catalog"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	discovery "github.com/n-r-w/subfleet-go/internal/usecase/catalog"
-	"github.com/n-r-w/subfleet-go/internal/usecase/daemon"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // Service owns terminal installations and selects their native profiles.

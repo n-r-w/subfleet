@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // actor owns transitions and the handle; only pending is shared under the manager lock.

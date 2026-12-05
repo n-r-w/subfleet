@@ -8,16 +8,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/driver/codex"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi"
-	"github.com/n-r-w/subfleet-go/internal/repository/projectdir"
-	repository "github.com/n-r-w/subfleet-go/internal/repository/session"
-	"github.com/n-r-w/subfleet-go/internal/usecase/catalog"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/codex"
+	"github.com/n-r-w/subfleet/internal/driver/pi"
+	"github.com/n-r-w/subfleet/internal/repository/projectdir"
+	repository "github.com/n-r-w/subfleet/internal/repository/session"
+	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // TestLiveSessionViewKeepsSQLiteRollbackCause checks the operator-facing view before daemon shutdown.

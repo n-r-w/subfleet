@@ -6,16 +6,16 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-//go:generate go tool mockgen -destination=repository_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/session SessionRepository
+//go:generate go tool mockgen -destination=repository_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/session SessionRepository
 
-//go:generate go tool mockgen -destination=selection_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/session CatalogPolicy,ProjectDirResolver,Driver
+//go:generate go tool mockgen -destination=selection_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/session CatalogPolicy,ProjectDirResolver,Driver
 
-//go:generate go tool mockgen -destination=handle_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/session AgentHandle,AttachableHandle
+//go:generate go tool mockgen -destination=handle_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/session AgentHandle,AttachableHandle
 
 // ProjectDirResolver validates an authored working directory and returns its physical path.
 type ProjectDirResolver interface {

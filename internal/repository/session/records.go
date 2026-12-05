@@ -9,8 +9,8 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 const (

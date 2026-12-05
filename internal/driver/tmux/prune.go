@@ -9,8 +9,8 @@ import (
 	"os"
 	"slices"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
 // Prune removes only unchanged files installed by this daemon and no longer selected by any launch.

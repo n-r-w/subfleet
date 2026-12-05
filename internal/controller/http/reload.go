@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/n-r-w/subfleet-go/api/operator"
+	"github.com/n-r-w/subfleet/api/operator"
 )
 
 // ReloadPath is the operator route whose admitted replies drain independently of ordinary requests.

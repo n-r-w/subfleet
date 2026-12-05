@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/api/operator"
+	"github.com/n-r-w/subfleet/api/operator"
 )
 
 // TestReadEventFrames skips SSE heartbeats and reads records beyond Scanner's default token limit.

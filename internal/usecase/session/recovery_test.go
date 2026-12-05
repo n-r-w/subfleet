@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // TestRestoreUnobservableTurnCommitsBeforeReturning verifies that a startup caller cannot see an unfinished stdio turn.

@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 const (

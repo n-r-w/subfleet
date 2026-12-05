@@ -18,9 +18,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/api/operator"
-	httpcontroller "github.com/n-r-w/subfleet-go/internal/controller/http"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet/api/operator"
+	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 // TestReloadReplySurvivesHTTPGrace verifies an actual admitted reload can reply after unrelated transport teardown.

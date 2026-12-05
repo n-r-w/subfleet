@@ -9,7 +9,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // Submit accepts only a native transcript acknowledgment beyond the pre-input boundary.

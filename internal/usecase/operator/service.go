@@ -12,10 +12,10 @@ import (
 
 	"github.com/samber/mo"
 
-	controller "github.com/n-r-w/subfleet-go/internal/controller/http"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/usecase/daemon"
+	controller "github.com/n-r-w/subfleet/internal/controller/http"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 )
 
 // Project inspection limits only inactive sessions, not ongoing work or explicit history.

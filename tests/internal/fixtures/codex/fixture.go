@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // Fixture owns the Codex executable and project paths for a case.

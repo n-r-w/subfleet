@@ -6,7 +6,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 
-	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 // BridgeEnvironment supplies the caller identity inherited by the stdio process.

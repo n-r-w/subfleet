@@ -5,8 +5,8 @@ package tests
 import (
 	"context"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
-	"github.com/n-r-w/subfleet-go/tests/internal/mcp"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/mcp"
 )
 
 // stdioConnector starts the bridge from the shared client executable.

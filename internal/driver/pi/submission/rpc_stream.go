@@ -6,9 +6,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/framing"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // SettlementResult carries the calculated turn outcome from the selected settlement algorithm.

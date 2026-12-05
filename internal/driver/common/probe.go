@@ -15,8 +15,8 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/catalog"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 const (

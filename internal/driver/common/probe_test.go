@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 // TestCompatibilityConstruction validates route-table invariants, normalization, and default selection.

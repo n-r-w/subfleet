@@ -5,7 +5,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // savedHistoryRecord reads optional members without changing the existing event writer's omission rules.

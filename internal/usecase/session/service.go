@@ -9,12 +9,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/usecase/daemon"
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 
-	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
 )
 
 // Service owns active actors, write-fault snapshots and committed-state notifications.

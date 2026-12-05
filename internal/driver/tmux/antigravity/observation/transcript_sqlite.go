@@ -11,10 +11,10 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux/antigravity/status"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux/antigravity/transcript"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/status"
+	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
 )
 
 // Observer jointly interprets an append-only transcript and the exact native status row.

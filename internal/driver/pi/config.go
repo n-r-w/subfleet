@@ -4,9 +4,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/n-r-w/subfleet-go/internal/config"
-	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/config"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/driver/common"
 )
 
 // sessionDirKey names the native session directory option for installations and roles.

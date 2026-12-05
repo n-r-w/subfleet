@@ -6,13 +6,13 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/framing"
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
-	codexsession "github.com/n-r-w/subfleet-go/internal/driver/codex/session"
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/settlement"
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/submission"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
+	codexsession "github.com/n-r-w/subfleet/internal/driver/codex/session"
+	"github.com/n-r-w/subfleet/internal/driver/codex/settlement"
+	"github.com/n-r-w/subfleet/internal/driver/codex/submission"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // handle owns the native process and its serialized protocol loop.

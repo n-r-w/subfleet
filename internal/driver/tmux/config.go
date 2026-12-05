@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/n-r-w/subfleet-go/internal/config"
-	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/config"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
 // ConfigDecoder validates terminal and registered profile configuration.

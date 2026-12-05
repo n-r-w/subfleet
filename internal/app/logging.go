@@ -5,8 +5,8 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/infra/logging"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/infra/logging"
 )
 
 // ConfigureLogging installs process diagnostics for one foreground daemon run.

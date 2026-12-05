@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // Fixture owns a case's Pi executable and private working directories.

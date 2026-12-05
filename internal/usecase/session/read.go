@@ -8,8 +8,8 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // Status reads the authenticated owner's committed view, overlaid with any live fault.

@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 // TestStartupServerYAML checks which effective server values the startup loader accepts.

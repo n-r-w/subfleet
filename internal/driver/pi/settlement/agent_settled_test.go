@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // TestObservationDiscardsFailedAttemptText checks recovery and ordered block normalization.

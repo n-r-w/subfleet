@@ -15,7 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	daemonmcp "github.com/n-r-w/subfleet-go/internal/controller/mcp"
+	daemonmcp "github.com/n-r-w/subfleet/internal/controller/mcp"
 )
 
 const (

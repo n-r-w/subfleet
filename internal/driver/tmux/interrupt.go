@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // prepareFollowUp settles or interrupts the previous turn before accepting a new prompt.

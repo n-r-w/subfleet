@@ -12,8 +12,8 @@ import (
 
 	_ "modernc.org/sqlite" // Register the SQLite database/sql driver.
 
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 const (

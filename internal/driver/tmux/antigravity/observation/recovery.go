@@ -5,9 +5,9 @@ import (
 	"encoding/json/v2"
 	"fmt"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux/antigravity/status"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux/antigravity/transcript"
+	"github.com/n-r-w/subfleet/internal/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/status"
+	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
 )
 
 // Restore validates saved evidence and returns an observer for active or settled turns.

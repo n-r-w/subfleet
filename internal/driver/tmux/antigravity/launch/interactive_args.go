@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/tmux"
 )
 
 const (

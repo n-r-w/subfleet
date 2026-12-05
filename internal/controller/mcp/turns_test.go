@@ -9,7 +9,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // TestWaitDefaultsToAllForThirtyMinutes checks the observation options when neither is supplied.

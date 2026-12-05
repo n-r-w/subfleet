@@ -1,6 +1,6 @@
 package config
 
-import policy "github.com/n-r-w/subfleet-go/internal/domain/config"
+import policy "github.com/n-r-w/subfleet/internal/domain/config"
 
 // DriverConfigDecoder validates the authored settings owned by one driver.
 type DriverConfigDecoder interface {

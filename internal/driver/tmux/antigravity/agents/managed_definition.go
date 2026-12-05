@@ -8,7 +8,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/driver/tmux"
 )
 
 // definitionExtension is the filename suffix of Antigravity managed agent files.

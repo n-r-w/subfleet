@@ -4,9 +4,9 @@ import (
 	"encoding/json/v2"
 	"strings"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/launch"
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // SavedSelections reads the original named agent and model without resolving native defaults.

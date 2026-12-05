@@ -11,8 +11,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/n-r-w/subfleet-go/internal/config"
-	"github.com/n-r-w/subfleet-go/internal/controller/bridge"
+	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/controller/bridge"
 )
 
 const (

@@ -7,8 +7,8 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // commandKind identifies an owner command accepted by the actor.

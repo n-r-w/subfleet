@@ -3,7 +3,7 @@ package session
 import (
 	"maps"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // InspectLiveSessions snapshots overlays without accessing mutable actor state.

@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/driver/tmux"
 )
 
 // promptMarker identifies the native editor rather than model output alone.

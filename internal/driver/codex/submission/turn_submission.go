@@ -11,10 +11,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/framing"
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
-	codexsession "github.com/n-r-w/subfleet-go/internal/driver/codex/session"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
+	codexsession "github.com/n-r-w/subfleet/internal/driver/codex/session"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // TurnCallbacks binds turn-observer state mutations without coupling submission to settlement.

@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )

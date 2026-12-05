@@ -3,11 +3,11 @@ package pi
 import (
 	"context"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/framing"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/launch"
-	"github.com/n-r-w/subfleet-go/internal/driver/pi/submission"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
+	"github.com/n-r-w/subfleet/internal/driver/pi/submission"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // handle owns the native process and the ordered reader for one conversation.

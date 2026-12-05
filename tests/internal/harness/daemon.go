@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/n-r-w/subfleet-go/internal/app"
-	policy "github.com/n-r-w/subfleet-go/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/app"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 // Timeout bounds test-owned calls and shutdown.

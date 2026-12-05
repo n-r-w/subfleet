@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/common"
 )
 
 // TestAgentNamesFromArgs verifies that both CLI spellings select the supplied name when no role selects an agent.

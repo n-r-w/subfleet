@@ -1,4 +1,4 @@
-module github.com/n-r-w/subfleet-go
+module github.com/n-r-w/subfleet
 
 go 1.27.4
 

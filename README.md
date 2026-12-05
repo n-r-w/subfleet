@@ -15,8 +15,8 @@ Requirements:
 Build from source:
 
 ```sh
-git clone https://github.com/n-r-w/subfleet-go.git &&
-  cd subfleet-go &&
+git clone https://github.com/n-r-w/subfleet.git &&
+  cd subfleet &&
   go build -o ./bin/subfleet ./cmd/subfleet &&
   install -m 755 ./scripts/sfw ./bin/sfw
 ```

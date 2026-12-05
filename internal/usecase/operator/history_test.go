@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	controller "github.com/n-r-w/subfleet-go/internal/controller/http"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	controller "github.com/n-r-w/subfleet/internal/controller/http"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // TestSnapshotKeepsItsOpeningBoundary ensures later pages cannot include new commits.

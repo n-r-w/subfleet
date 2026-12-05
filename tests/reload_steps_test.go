@@ -6,7 +6,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // rewriteReloadConfig changes one exact fragment of the test-owned YAML.

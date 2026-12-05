@@ -8,8 +8,8 @@ import (
 
 	"github.com/samber/mo"
 
-	controller "github.com/n-r-w/subfleet-go/internal/controller/http"
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	controller "github.com/n-r-w/subfleet/internal/controller/http"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // historyPageSize bounds a single reader transaction and the records staged for a client.

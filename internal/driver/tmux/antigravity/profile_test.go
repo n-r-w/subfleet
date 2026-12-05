@@ -8,9 +8,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
-	"github.com/n-r-w/subfleet-go/internal/driver/tmux/antigravity/launch"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/launch"
 )
 
 // TestRegistrationAndDefinitionRendering verifies Antigravity defaults, prefix routing, and YAML frontmatter rendering.

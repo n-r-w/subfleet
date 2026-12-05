@@ -6,10 +6,10 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=operator -build_constraint=!integration github.com/n-r-w/subfleet-go/internal/usecase/operator SessionSource,SessionQueryRepository,ProjectDirResolver,CallerPolicy
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=operator -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/operator SessionSource,SessionQueryRepository,ProjectDirResolver,CallerPolicy
 
 // SessionSource exposes live state independently of the lifetime of a particular actor.
 type SessionSource interface {

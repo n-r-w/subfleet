@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/n-r-w/subfleet-go/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
 )
 
 // VerifyOrchestrator checks a bearer token against the persisted verifier.

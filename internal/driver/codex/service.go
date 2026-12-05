@@ -4,15 +4,15 @@ package codex
 import (
 	"context"
 
-	"github.com/n-r-w/subfleet-go/internal/domain/catalog"
-	"github.com/n-r-w/subfleet-go/internal/domain/config"
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/framing"
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet-go/internal/driver/codex/requests"
-	codexsession "github.com/n-r-w/subfleet-go/internal/driver/codex/session"
-	"github.com/n-r-w/subfleet-go/internal/driver/common"
-	discovery "github.com/n-r-w/subfleet-go/internal/usecase/catalog"
-	"github.com/n-r-w/subfleet-go/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/driver/codex/requests"
+	codexsession "github.com/n-r-w/subfleet/internal/driver/codex/session"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // operations groups the independent Codex app-server lifecycle stages for one version route.

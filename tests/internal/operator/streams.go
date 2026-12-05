@@ -13,7 +13,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // Streams owns the real SSE response bodies opened by one case.

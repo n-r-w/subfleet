@@ -10,8 +10,8 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet-go/internal/domain/session"
-	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // TestOperatorListWindowsOnlyVisibleInactiveSessions checks both scope predicates before limiting inactive rows.
