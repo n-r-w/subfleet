@@ -1,143 +1,164 @@
-# Subfleet user guide
+# Subfleet User Guide
 
-For installation and first use, see the [quickstart](../README.md). To manage an existing installation, [configure the daemon](#configuration), [delegate work](#delegate-through-mcp), [diagnose problems](#caller-policy-and-diagnostics), [watch a project](#watch-sessions-in-a-terminal), [reload configuration](#reload-and-logs), or [resume a conversation](#keep-or-resume-a-conversation).
+For installation and first-time setup, see [README.md](../README.md).
+
+- [Configuration](#configuration)
+- [Monitor sessions in the terminal](#monitor-sessions-in-the-terminal)
+- [Reload configuration and logs](#reload-configuration-and-logs)
+- [Run as a background service](#run-as-a-background-service)
+- [Troubleshooting](#troubleshooting)
 
 ## Configuration
 
-See the [example config](examples/config.yaml) for a working layout or the [full configuration reference](examples/config.full.yaml) for settings, defaults, and backend support.
+`subfleet serve` locates its configuration file in this order:
 
-`subfleet serve` selects `--config <path>` first, then `SUBFLEET_CONFIG`, then `~/.config/subfleet/config.yaml`. A relative config filename is relative to the directory from which you start `serve`. Supported path fields inside the YAML, such as `state_dir`, `instructions_file`, or `bin` when it contains `/`, resolve relative to the YAML file's directory. A leading `~/` uses your home directory. YAML does not expand shell variables. A bare `bin` such as `pi` is looked up on the backend's effective `PATH`.
+1. `--config <path>` flag
+2. `SUBFLEET_CONFIG` environment variable
+3. `~/.config/subfleet/config.yaml`
 
-### Server and caller settings
+Relative paths inside the YAML (such as `state_dir` or `instructions_file`) resolve relative to the YAML file's directory. A leading `~/` expands to your home directory. YAML does not expand shell variables.
 
-The server listens on `127.0.0.1`. Keep the listener local and connect only clients you trust. Caller labels select policy, not authenticated identity. A local process with access to the listener can select a caller or use the unfiltered operator reads.
-
-`callers.<label>.allowed_agents` controls which roles the label can discover and start. Use a list of role names, `[]` for none, or the quoted string `'*'` for all roles. `can_view_all_sessions: true` lets operator reads under that label see work from other callers; it does not let that caller use another orchestrator's MCP session IDs. Omit the label on an MCP connection to use `default_caller`, normally `default`. With `strict_callers: true`, an unknown explicit label is rejected; otherwise a new connection can fall back to the default. To limit a workflow to the analyst, add this entry under the existing `callers` map and [reload](#reload-and-logs):
-
-```yaml
-review:
-  allowed_agents: [analyst]
-```
-
-Keep the configured default caller when adding labels. Operator reads under `review` show sessions started under `review`, not the quickstart's `default` sessions, unless you set `can_view_all_sessions: true`. If you remove a role, remove it from every caller list that names it.
+See [docs/examples/config.yaml](examples/config.yaml) for a working multi-backend layout and [docs/examples/config.full.yaml](examples/config.full.yaml) for every supported field and default value.
 
 ### Backends and roles
 
-Multiple roles can share one CLI installation. Use `description` to tell the host when to choose a role, and `instructions` or `instructions_file` to tell the backend how to do the work. Create any instruction files before loading the configuration.
+Define your installed CLIs under `backends` and the roles exposed to your coding agent under `agents`. Multiple roles can share one backend.
 
-- **Pi:** `instructions_file` takes precedence over inline `instructions`. Pi appends role instructions to its system prompt unless `replace_system_prompt: true` requests replacement. A role's `session_dir` overrides the backend's directory. `use_agent` selects a separately installed `pi-agent-suite` subagent; omit it for standard Pi. Subfleet runs Pi without interactive approvals; restrict `tools` or set `exclude_tools` when the role should not use particular tools.
-- **Antigravity:** `data_dir` must point to the existing native CLI data directory; it does not relocate it. Either set `use_agent` to reuse a native definition, or set role instructions or tool filters so Subfleet writes a managed definition to the CLI's `agents_dir`. Subfleet does not overwrite unrelated user definitions. Antigravity launches trust the selected workspace and skip interactive permission prompts; delegate only in projects you trust.
-- **Codex:** Set `codex_home` to override `env.CODEX_HOME` and the daemon's inherited `CODEX_HOME`. Sign in with the same Codex directory selected for delegation. Codex runs without interactive approvals; set the sandbox `mode` to `read-only` for work that needs no edits. Configuring Codex as an MCP host is separate from using it as a backend.
+- `description` tells your coding agent when to choose the role.
+- `instructions` and `instructions_file` tell the subagent how to do the work. Create any `instructions_file` before loading or reloading the config.
+- `model` and `thinking` optionally select a model ID and thinking level supported by that backend.
 
-## Delegate through MCP
+Backend-specific notes:
 
-For connection setup and a natural-language delegation example, see [Connect to an MCP client](../README.md#connect-to-an-mcp-client). To call the tools directly:
+- **Pi:** `instructions_file` takes precedence over inline `instructions`. Subfleet appends role instructions to Pi's system prompt unless you set `replace_system_prompt: true`. Because Pi runs without interactive approvals, restrict `tools` or set `exclude_tools` for roles that should not edit files or run commands. Use `session_dir` to override the backend's session directory, or `use_agent` to select an installed `pi-agent-suite` subagent.
+- **Antigravity:** Point `data_dir` to your existing Antigravity CLI data directory. Either set `use_agent` to reuse a native Antigravity agent, or configure `instructions`, `instructions_file`, `tools`, or `exclude_tools` so Subfleet creates a managed agent definition in `agents_dir` (unrelated user definitions are not overwritten). Antigravity launches trust the selected workspace and skip interactive permission prompts, so delegate only in trusted projects.
+- **Codex:** Set `codex_home` if you want to override `CODEX_HOME` (sign in using the same directory). Because Codex runs without interactive approvals, set `mode: read-only` for roles that should not modify files. Configuring Codex as an MCP client is separate from using it as a backend.
 
-1. Call `init` once for the delegating conversation. Pass the returned `orchestrator_token` only to other Subfleet tools, never in prompts. The public `orch-N` shown by watch and the operator API is not the token.
-2. Call `list_subagents` with the token and choose a role. Call `start` with that role as `subagent`, the checkout's absolute `cwd`, a short `description`, and a full `prompt`. The working directory must exist and decides which project can see the work in watch.
-3. Keep the returned local `session_id`. Call `wait` with the token and a `session_ids` array to collect the result. If it times out, call `wait` again: the timeout does not stop work. A failed turn is reported in the `wait` result, not as a tool call error. Use `status` to inspect a session, or omit its ID to list your sessions. Use `send` for a follow-up or `stop` to cancel work.
+Example of read-only roles with explicit restrictions:
 
-If delivery could not be confirmed, check `status` before retrying. If `start` returned no ID, look for the description in the list of your sessions. Retry only if you can establish that the task or message did not run. Use the [operator reads](#caller-policy-and-diagnostics) for original diagnostics rather than expecting backend details in a tool reply.
+```yaml
+agents:
+  analyst:
+    backend: pi
+    description: Reviews code without making edits.
+    instructions: Review the requested code and report concrete findings with file references.
+    exclude_tools: [write, edit, bash]
 
-For direct HTTP, send `X-Subfleet-Caller` when the host initializes `/mcp`; `?caller=` does not select an MCP caller. A nested HTTP host must forward its inherited caller and depth as `X-Subfleet-Caller` and `X-Subfleet-Depth`. The bridge `subfleet mcp --url http://127.0.0.1:7337` reads `SUBFLEET_CALLER` and `SUBFLEET_DEPTH` from its environment and forwards them. The daemon uses depth zero for an omitted depth. `max_depth` limits new starts at or above that depth, so `0` disallows top-level starts too. A nested host initializes its own orchestrator rather than reusing its parent's token.
-
-## Caller policy and diagnostics
-
-Use the [health and catalog checks](../README.md#run-the-service) to check the daemon and the roles visible to your caller.
-
-- **Cannot connect:** Check the listener address and the daemon's stderr or service logs. After a daemon restart, reconnect direct HTTP clients. If an open stdio connection returns `404 session not found`, restart that MCP connection in the host so it launches a fresh `subfleet mcp` process.
-- **Missing role:** MCP `list_subagents` shows only available roles permitted for the connection. The Operator catalog includes unavailable roles; omit `caller` to see the full catalog. Check `available`, `reason`, and `warning` for the role, and check the service's `PATH` if the binary is missing. Unparseable versions and Codex versions below 0.136.0 make a role unavailable. Pi 1.7.0, Antigravity 1.5.20 through 1.5.22, and Codex 0.172.0 run without a version warning. Other eligible versions can still run with a warning. A successful probe does not verify CLI sign-in, model access, or successful turns.
-- **Policy changed:** Caller identity is fixed when an MCP connection opens. Reload applies changes to the bound caller's permissions. If that caller ceases to exist, reconnect with a valid label; an existing connection does not inherit the default caller.
-- **Turn failed:** Find the session in watch or the operator API and read its history; look in the log for startup or backend faults. A generic MCP error can correspond to a detailed operator diagnostic.
-
-### Inspect a session over HTTP
-
-The list route uses the global `id` for history, alongside the public `orchestrator_id` and `local_session_id`. Use the **local** ID and its token for MCP. For operator reads, an omitted `caller` gives unfiltered local visibility; add `caller` to apply the selected policy. Add repeatable `project` parameters with absolute roots to the list or history, for example `--data-urlencode "project=$(pwd -P)"` in a `curl --get` call.
-
-The list keeps the Subfleet role in `agent`. It also reports `backend_agent` for a named agent selected for the original launch and `model` for an explicit model selector, when each is known. The list does not report a name when Subfleet generates and selects the definition. A named agent alone does not establish a model. Reloads and restarts keep the original selections.
-
-Use the `daemon_url` from the health check:
-
-```sh
-curl -sS "$daemon_url/api/v1/sessions?caller=default"
-session_id=sf-1  # Replace with the global id from the list.
-curl -sS "$daemon_url/api/v1/sessions/$session_id/events?caller=default"
-curl -NsS -H 'Accept: text/event-stream' \
-  "$daemon_url/api/v1/sessions/$session_id/events?caller=default"
+  reviewer:
+    backend: codex
+    description: Audits changes in a read-only Codex sandbox.
+    mode: read-only
+    instructions: Inspect the requested code without modifying files and report concrete findings.
 ```
 
-The first history request returns a finite JSON Lines snapshot; the second replays committed events and then follows live events until you close it or access is revoked. `after_seq` skips events through the specified sequence. For a live request, a nonempty `Last-Event-ID` header takes precedence over `after_seq`. With strict callers, an unknown label gets HTTP 403. An admitted caller gets HTTP 404 if the session is hidden or absent. Operator reads do not need an orchestrator token.
+### Callers and access control
 
-## Watch sessions in a terminal
+Subfleet listens only on `127.0.0.1`. Connect only trusted local clients. Caller labels under `callers` select local policies rather than authenticated identities.
 
-Watch requires Git 2.36 or later on `PATH` for worktree discovery, even outside a Git repository. With `sfw` and `subfleet` together in a directory on `PATH`, open a terminal in the project you want to watch and run:
+- `allowed_agents` controls which roles a caller can discover and start: a list of role names, `[]` for none, or `'*'` for all roles.
+- `strict_callers: true` (under `server`) rejects unknown caller labels instead of falling back to `default_caller` (`default`).
+- `can_view_all_sessions: true` allows `sfw --caller <label>` to see sessions started under other callers.
+
+To add a restricted caller (for example, `review` with access only to `analyst`), add it under `callers` while keeping your `default` entry, then [reload the configuration](#reload-configuration-and-logs):
+
+```yaml
+callers:
+  default:
+    allowed_agents: [analyst, reviewer]
+  review:
+    allowed_agents: [analyst]
+```
+
+If you remove a role from `agents`, also remove it from every `allowed_agents` list that references it. To select a non-default caller over Direct HTTP, configure your MCP client to send the `X-Subfleet-Caller` header.
+
+## Monitor sessions in the terminal
+
+Open a terminal in your project directory and run:
 
 ```sh
 sfw
 ```
 
-The monitor uses the default daemon address unless you pass `--url`. Use `--caller` to apply a caller policy to both the list and history, for example:
+`sfw` runs `subfleet watch`. If `sfw` is not on your `PATH`, invoke it by its absolute path (for example `/path/to/bin/sfw`).
 
-```sh
-sfw --caller default
-```
+Useful options:
 
-Without a caller label, watch shows all sessions within the project. If a reload revokes access, watch clears the old transcript. For a temporary list connection failure, it displays a diagnostic and retries.
+- `--url http://127.0.0.1:<port>` - connect to a daemon on a custom port
+- `--caller <label>` - show only sessions visible to that caller policy
 
-Stopping a session after a completed answer leaves the answer unchanged. Watch shows `Session suspended` when the session changes to that state. If a request was interrupted, watch marks its prompt `interrupted` and keeps any partial answer. A queued prompt that was stopped before the backend accepted it is marked `canceled before start`.
+Behavior notes:
 
-Watch resolves physical Git worktrees at startup, including when you open it from a subdirectory or through a symlink. Reopen it after adding or moving a worktree. Outside Git it shows sessions run under the physical invocation directory. The list shows starting and running sessions first, then up to 20 inactive sessions with a last turn in the preceding 24 hours. To find older work, [list sessions over HTTP](#inspect-a-session-over-http) without a `project` filter. The display window does not delete history.
+- `sfw` requires Git 2.36 or later on `PATH`, even when run outside a Git repository.
+- Inside a Git repository, `sfw` discovers and shows sessions across all worktrees of that repository. Reopen `sfw` after adding or moving a worktree.
+- Outside a Git repository, `sfw` shows sessions started in the current directory.
+- The session list shows active sessions first, followed by up to 20 inactive sessions from the last 24 hours. Older sessions are still kept on disk; the list only limits what is displayed.
 
-The list shows each session's start time in the terminal's local time zone, public `orch-N / sf-N` pair, role, and current state. The selected session's heading shows its public identifiers, role, backend, and current state, with the follow or scroll badge on the right. When both original selections are known, the backend appears as `backend [agent, model]`, with the named backend agent first. When only one is known, watch shows that value alone in brackets. When neither is known, watch shows the backend without brackets. The task description is on the next line. A thin divider separates it from the scrolling history when there is room for both. In a narrow pane, watch makes room for the identifiers, state, and badge first. The history shows prompts and answers formatted as Markdown, including code blocks. Tool calls show a command, file path, or other short description when available. Press `p` to see all recorded arguments, whether you are following live activity or reading earlier calls. Some calls, including older records, may not have argument details. The panes sit side by side at 130 columns or more and stack in narrower terminals. Enlarge the terminal if it is smaller than 24 columns by 12 rows.
+### Controls
 
 | Control | Effect |
 | --- | --- |
-| Tab or mouse click | Tab switches panes. In mouse navigation mode, left-click anywhere in a pane to give it keyboard focus. Only a left-click on a session row changes the selection. |
-| Up/Down or mouse wheel | Move selection or scroll history, depending on focus. The wheel acts on the pane under the pointer. |
-| `p` | Expand or fold long messages and any recorded tool detail. |
-| `m` | Release the mouse so you can select and copy text using your terminal's controls; press again for navigation. |
-| `q` or Ctrl+C | Quit and restore the terminal without stopping the daemon. |
+| `Tab` or left-click | Switch focus between the session list and the transcript pane. Left-clicking a session row selects it. |
+| `Up`/`Down` or mouse wheel | Move selection or scroll the transcript. The mouse wheel acts on the pane under the pointer. |
+| `p` | Expand or fold long messages and recorded tool arguments. |
+| `m` | Toggle mouse mode so you can select and copy text with your terminal, then press `m` again to resume mouse navigation. |
+| `q` or `Ctrl+C` | Quit `sfw` without stopping the daemon. |
 
-`[SCROLL +N]` counts the rows below the viewport; at minimum widths watch may display `[SCROLL]` without the count. New events leave the passage in view while you are reading older history. Scroll to the bottom to resume `[FOLLOW]`. `[FOLLOW]` describes scrolling, not connection health.
+Scrolling up pauses auto-follow and shows `[SCROLL +N]` in the header. Scroll back to the bottom to resume `[FOLLOW]`.
 
 ### Watch theme
 
-Set `watch.theme` in your Subfleet YAML to change the monitor and its Markdown together:
+Set `watch.theme` in your Subfleet YAML to change the color scheme of `sfw`:
 
 ```yaml
 watch:
   theme: tokyo-night
 ```
 
-Run `sfw --list-themes` for the exact names available in your build. The monitor adapts the built-in color schemes of its Markdown and syntax highlighters to the whole screen. If you omit `watch.theme` or the default file is absent, watch uses `terminal`, your terminal's ANSI palette.
+Run `sfw --list-themes` to list all built-in theme names. If `watch.theme` is omitted, `sfw` uses `terminal` (your terminal's ANSI palette).
 
-Watch reads `SUBFLEET_CONFIG` when set (relative paths are relative to the launch directory), or `~/.config/subfleet/config.yaml` otherwise. An explicitly selected file must be readable. Reopen `sfw` to apply the change; the daemon does not need a reload.
+`sfw` reads `SUBFLEET_CONFIG` if set, or `~/.config/subfleet/config.yaml` otherwise. Reopen `sfw` to apply a theme change; no daemon reload is needed.
 
-## Reload and logs
+## Reload configuration and logs
 
-Edit the YAML file the daemon loaded at startup. Using the same `daemon_url` as in the [health check](../README.md#run-the-service), run:
+After editing the YAML file that the daemon loaded at startup, reload it without restarting:
 
 ```sh
-curl -siS -X POST "$daemon_url/api/v1/reload"
+curl -siS -X POST http://127.0.0.1:7337/api/v1/reload
 ```
 
-HTTP 200 with `{"applied":true}` confirms publication. Check `warning` if present: the new configuration is active even if cleanup failed. HTTP 400 reports why a candidate was rejected; the old configuration remains active. Reload updates the catalog, caller policies, managed definitions, log severity and settings for new launches. Existing conversations keep their saved launch settings. Restart to use a different config file or change the listener port, `state_dir`, `log_max_size_mib`, or `log_max_archives`. Press Ctrl+C in the daemon's terminal to stop it.
+Replace `7337` if you configured a different port.
 
-The rotating operator log is `subfleet.log` directly under `state_dir`, with one JSON record per line. Rotated files have timestamped names. The foreground daemon writes readable diagnostics to stderr, including startup errors and the listener announcement at `info`. Use `log_level: debug` and reload when you need more detail, then return to your normal level. If a daemon does not start, check stderr first: invalid YAML or an unwritable state directory can prevent it from opening the file log. Log rotation does not remove session history. Protect the state directory, logs, and transcripts; they can contain project or session details.
+- `HTTP 200` with `{"applied":true}` confirms the new configuration is active (check `warning` if present).
+- `HTTP 400` explains why the new configuration was rejected; the previous configuration remains active.
 
-## Keep or resume a conversation
+What reloads live vs. requires a restart:
 
-A host disconnect does not stop work. After reconnecting, use the same `orchestrator_token` and local `session_id` with `status` or `wait`. A new `init` creates a different owner. A caller label or `orch-N` cannot replace a lost token.
+- **Reloads live:** `backends`, `agents`, `callers`, and `server.log_level`. Existing conversations keep the settings they started with.
+- **Requires a restart:** switching to a different config file, or changing `server.port`, `server.state_dir`, `server.log_max_size_mib`, or `server.log_max_archives`.
 
-After a daemon restart, use the same `state_dir`. Completed work remains available. When a released session still has its native backend data, send a follow-up to resume with its saved launch settings. Pi reuses the saved instruction file path, Codex reuses the captured instruction text, and a managed Antigravity session keeps its saved definition. See the [full configuration reference](examples/config.full.yaml) for instruction file behavior. Subfleet can observe an identifiable surviving Antigravity conversation after interruption without resending the prompt. Preserve both the native conversation files and the Subfleet state directory.
+Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
 
-## Run as a per-user service
+### Logs and saved state
 
-Check your configuration with `subfleet serve` in the foreground first. Before switching to a service, wait for active work when practical, then stop that foreground daemon. Keep the same `state_dir` to retain saved work. In the service definition, replace `@SUBFLEET_BIN@` with the absolute path to the built Go binary, `@USER_HOME@` with your home directory, and `@SERVICE_PATH@` with the colon-separated directories containing your backend CLIs, their interpreters, and tmux if used. The service manager does not load your interactive shell profile. The templates use `~/.config/subfleet/config.yaml`; if your YAML is elsewhere, change the argument after `--config`.
+- Foreground `subfleet serve` writes readable diagnostics to stderr.
+- Rotating JSON logs are written to `<state_dir>/subfleet.log` (default: `~/.local/state/subfleet/subfleet.log`).
+- For verbose diagnostics, set `server.log_level: debug`, reload, reproduce the issue, and then switch back to `info`.
+- A client disconnect does not stop running subagent work, and completed history survives a daemon restart as long as you keep the same `state_dir` and native backend session files. Protect `state_dir`, as logs and transcripts can contain project data.
+
+## Run as a background service
+
+Before setting up a service:
+
+1. Test your configuration with `subfleet serve` in the foreground, then stop it (`Ctrl+C`).
+2. Copy the service template for your OS and replace these placeholders:
+   - `@SUBFLEET_BIN@` - absolute path to the `subfleet` binary
+   - `@USER_HOME@` - your home directory path
+   - `@SERVICE_PATH@` - colon-separated directories containing your backend CLIs (`pi`, `agy`, `codex`), their runtimes, and `tmux` (if using Antigravity). Service managers do not load your interactive shell profile.
+3. If your config file is not at `~/.config/subfleet/config.yaml`, update the `--config` argument in the template.
 
 ### Linux: systemd user unit
 
-Save the [systemd user unit](examples/subfleet.service) with your paths at `~/.config/systemd/user/subfleet.service`, then verify and start it:
+Save [docs/examples/subfleet.service](examples/subfleet.service) with your paths at `~/.config/systemd/user/subfleet.service`, then verify and start it:
 
 ```sh
 systemd-analyze --user verify "$HOME/.config/systemd/user/subfleet.service" &&
@@ -146,11 +167,15 @@ systemd-analyze --user verify "$HOME/.config/systemd/user/subfleet.service" &&
   systemctl --user status subfleet.service
 ```
 
-Read startup errors with `journalctl --user -u subfleet.service`. To restart, run `systemctl --user restart subfleet.service`; if you edited the unit, run `systemctl --user daemon-reload` first. To stop it and disable automatic startup, run `systemctl --user disable --now subfleet.service`.
+Common commands:
+
+- View logs: `journalctl --user -u subfleet.service`
+- Restart: `systemctl --user restart subfleet.service` (run `systemctl --user daemon-reload` first if you edited the unit file)
+- Stop and disable: `systemctl --user disable --now subfleet.service`
 
 ### macOS: launchd LaunchAgent
 
-Save the [LaunchAgent plist](examples/local.subfleet.plist) with your paths at `~/Library/LaunchAgents/local.subfleet.plist`. In XML strings, write `&amp;` for a literal `&` and `&lt;` for `<`. Ensure `~/.config/subfleet` exists for the logs, then check and load the plist from your logged-in macOS session:
+Save [docs/examples/local.subfleet.plist](examples/local.subfleet.plist) with your paths at `~/Library/LaunchAgents/local.subfleet.plist`. In XML values, escape `&` as `&amp;` and `<` as `&lt;`. Make sure `~/.config/subfleet` exists for the log files, then validate and load the agent from your logged-in macOS session:
 
 ```sh
 plist="$HOME/Library/LaunchAgents/local.subfleet.plist"
@@ -159,16 +184,36 @@ plutil -lint "$plist" &&
   launchctl print "gui/$(id -u)/local.subfleet"
 ```
 
-Look in `~/.config/subfleet/launchd.stderr.log` for startup errors. To restart a loaded LaunchAgent, boot it out, then load the plist again:
+Common commands:
+
+- Check startup errors: `~/.config/subfleet/launchd.stderr.log`
+- Restart:
+  ```sh
+  plist="$HOME/Library/LaunchAgents/local.subfleet.plist"
+  launchctl bootout "gui/$(id -u)/local.subfleet" &&
+    launchctl bootstrap "gui/$(id -u)" "$plist"
+  ```
+- Stop without restarting: run only `launchctl bootout "gui/$(id -u)/local.subfleet"`. To disable autostart at login, also delete the plist file.
+
+### Verify the service
+
+After starting or restarting the service, check the listener and your roles:
 
 ```sh
-plist="$HOME/Library/LaunchAgents/local.subfleet.plist"
-launchctl bootout "gui/$(id -u)/local.subfleet" &&
-  launchctl bootstrap "gui/$(id -u)" "$plist"
+curl -sS http://127.0.0.1:7337/health
+curl -sS 'http://127.0.0.1:7337/api/v1/agents?caller=default'
 ```
 
-To stop without restarting, run only `bootout`. To prevent startup at the next login, also remove the installed plist.
+The provided templates start Subfleet at login; they do not automatically restart it after a crash.
 
-### Check the listener
+## Troubleshooting
 
-After starting or restarting either service, repeat the [health and catalog checks](#caller-policy-and-diagnostics) at the configured port. Check that the daemon responds and the intended role is available. The templates start Subfleet at login; they do not restart it automatically after a crash.
+- **MCP client cannot connect:** Check that the daemon is running on the configured port and inspect stderr or service logs. After restarting the daemon, reconnect Direct HTTP clients. If a stdio client reports `404 session not found`, restart the MCP connection in your client so it spawns a fresh `subfleet mcp` process.
+- **A role does not appear in your MCP client:** Only available roles permitted for your caller appear in MCP. Inspect the full role list, including unavailable roles and their reasons:
+  ```sh
+  curl -sS http://127.0.0.1:7337/api/v1/agents
+  ```
+  Check `available`, `reason`, and `warning`. Common causes: the role is missing from `callers.<label>.allowed_agents`, the CLI binary is not on the daemon's `PATH` (especially under `systemd` or `launchd`), or the installed CLI version is unsupported.
+- **A role is available, but tasks still fail:** Availability checks verify the CLI binary and version, not sign-in or model access. Run the backend CLI directly in your terminal to confirm authentication and model configuration.
+- **A delegated task failed or stopped unexpectedly:** Open `sfw` in the project directory to read the session transcript, and check `<state_dir>/subfleet.log` (or service logs) for backend startup or runtime errors.
+- **Caller policy changes did not take effect or access was revoked:** A caller label is bound when an MCP connection opens. Reloading updates permissions for that caller, but if you removed that caller from `callers`, reconnect your MCP client with a valid label.

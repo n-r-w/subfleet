@@ -1,14 +1,18 @@
 # Subfleet
 
-Configure your subagents once, then ask your coding agent to delegate tasks to them. Connect another coding agent to Subfleet through MCP to use the same subagents there.
+Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, or Codex) and use them from any MCP-compatible coding agent. It also includes `sfw`, a terminal monitor for watching live subagent sessions.
 
 ![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
 
 ## Install
 
-On Linux or macOS, install at least one backend CLI: `pi`, `agy` with `tmux`, or `codex`. Configure model access for the CLI you choose. The `watch` command requires Git 2.36 or later on `PATH` for worktree discovery, even when run outside a Git repository.
+Requirements:
 
-To build from source, install [Go](https://go.dev/dl/) 1.27.4 or newer and run:
+- Linux or macOS
+- [Go](https://go.dev/dl/) 1.27.4 or newer
+- At least one backend CLI installed and configured with model access: `pi`, `agy` (with `tmux`), or `codex`
+
+Build from source:
 
 ```sh
 git clone https://github.com/n-r-w/subfleet-go.git &&
@@ -17,50 +21,70 @@ git clone https://github.com/n-r-w/subfleet-go.git &&
   install -m 755 ./scripts/sfw ./bin/sfw
 ```
 
-To run `subfleet` and `sfw` by name from any project, add the absolute path of the build's `bin` directory to your `PATH`.
+Add the absolute path of `./bin` to your `PATH` so you can run `subfleet` and `sfw` from any project directory.
 
-## Configure subagent backends and agents
+> If you prefer not to edit `PATH`, run `subfleet` and `sfw` by their absolute paths. `sfw` automatically finds the `subfleet` binary next to it.
 
-Choose the subagents you need and the backend that will run each one: Pi, Antigravity, or Codex. Multiple subagents can use the same backend. Set these choices in `~/.config/subfleet/config.yaml`. See the [example config](docs/examples/config.yaml) or the [full settings reference](docs/examples/config.full.yaml).
+## Configure
 
-The configuration has five top-level sections:
-
-- `server` (optional) sets the loopback port (7337 by default), state directory, tmux socket name, maximum nesting depth, and logging.
-- `backends` names the CLI installations and sets their binary paths and launch options.
-- `agents` defines the roles shown to your coding agent. Each role names one configured backend.
-- `callers` controls which roles each caller may delegate to. The example uses strict callers: an omitted label selects `default`, and an unknown explicit label is rejected.
-- `watch` (optional) sets the [terminal monitor theme](docs/operation.md#watch-theme).
-
-## Run the service
-
-Start the daemon in the foreground:
+Create `~/.config/subfleet/config.yaml`:
 
 ```sh
-./bin/subfleet serve
+mkdir -p ~/.config/subfleet
 ```
 
-To choose a different YAML file, pass `serve --config /absolute/path/to/config.yaml` or set `SUBFLEET_CONFIG`. The flag overrides the variable. In another terminal, check the catalog at your daemon's address. Replace `default` with your caller label if it differs:
+Here is a minimal configuration with one backend (`pi`) and one role (`analyst`). Replace `pi` with `antigravity` or `codex` if you installed a different CLI:
+
+```yaml
+backends:
+  pi:
+    type: pi
+    bin: pi
+
+agents:
+  analyst:
+    backend: pi
+    description: Reviews code and explains findings.
+    instructions: Review the requested code without editing it. Report concrete findings with file references.
+
+callers:
+  default:
+    allowed_agents: [analyst]
+```
+
+For a multi-backend starting point (`pi`, `antigravity`, and `codex`), copy [docs/examples/config.yaml](docs/examples/config.yaml) and keep only the backends you have installed. For every available option and default, see [docs/examples/config.full.yaml](docs/examples/config.full.yaml) and the [Configuration guide](docs/operation.md#configuration).
+
+## Run the daemon
+
+Start Subfleet in the foreground:
 
 ```sh
-daemon_url=http://127.0.0.1:7337
-curl -sS "$daemon_url/health"
-curl -sS "$daemon_url/api/v1/agents?caller=default"
+subfleet serve
 ```
 
-Look for `"ok":true` in health and `"available":true` for the role you plan to use. The Operator catalog includes unavailable roles and their reasons. The MCP catalog omits them. Keep the listener on loopback and connect only local clients you trust.
+To use a different config file, pass `--config /absolute/path/to/config.yaml` or set `SUBFLEET_CONFIG` (the flag takes precedence). Subfleet listens only on `127.0.0.1` (port `7337` by default) for trusted local clients.
 
-After editing the YAML file, [reload the configuration](docs/operation.md#reload-and-logs). To start Subfleet at login, follow the [systemd or launchd setup](docs/operation.md#run-as-a-per-user-service).
+In another terminal, verify that the daemon is running and your role is available:
+
+```sh
+curl -sS http://127.0.0.1:7337/health
+curl -sS 'http://127.0.0.1:7337/api/v1/agents?caller=default'
+```
+
+Look for `"ok":true` in the health response and `"available":true` for your role.
+
+After editing the YAML file, [reload the configuration](docs/operation.md#reload-configuration-and-logs) without restarting. To start Subfleet automatically at login, see [Run as a background service](docs/operation.md#run-as-a-background-service).
 
 ## Connect to an MCP client
 
-Subfleet works with any coding agent or tool that supports MCP. First decide whether you need nested subagents (subagents calling other subagents):
+Subfleet works with any coding agent or tool that supports MCP. Choose the transport based on your workflow:
 
-- **No nested subagents:** use **Direct HTTP** (`http://127.0.0.1:7337/mcp`). This is the simplest setup.
-- **Nested subagents** (or a client that only supports stdio): use the **Stdio bridge** (`subfleet mcp`).
+- **Direct HTTP:** use this if you only delegate tasks from your main coding agent and do not need nested subagents.
+- **Stdio bridge (`subfleet mcp`):** use this if your subagents need to call other subagents (nested subagents), or if your MCP client only supports stdio.
 
 ### Direct HTTP
 
-Point your client at `http://127.0.0.1:7337/mcp`. If you changed the port in your configuration, use that port instead.
+Point your MCP client at `http://127.0.0.1:7337/mcp` (or your configured port).
 
 **VS Code** (`.vscode/mcp.json` in a trusted workspace):
 
@@ -97,7 +121,7 @@ url = "http://127.0.0.1:7337/mcp"
 
 ### Stdio bridge (`subfleet mcp`)
 
-Set your client's command to the absolute path to the `subfleet` binary and its argument to `mcp`. If your daemon uses a different port, add `--url http://127.0.0.1:<port>`.
+Set your client's command to the absolute path to `subfleet` and its argument to `mcp`. If your daemon uses a different port, add `--url http://127.0.0.1:<port>`.
 
 **VS Code** (`.vscode/mcp.json`):
 
@@ -141,24 +165,30 @@ args = ["mcp"]
 }
 ```
 
-### Delegate a task
+## Delegate a task
 
-Open your project in the MCP client. Ask it to delegate a concrete task to an available role. For example, if you configured a role named `analyst`:
+Open your project in your MCP client and ask it to delegate a task to an available role, for example `analyst`:
 
 > Ask `analyst` to review my uncommitted changes. Report findings with file and line references. Do not edit files.
 
-A request not to edit files does not enforce read-only access. Use a read-only sandbox when you need that restriction.
+Asking a role not to edit files is only an instruction. To enforce read-only access, configure tool restrictions or a read-only sandbox in the [Configuration guide](docs/operation.md#configuration).
 
 ## Monitor sessions
 
-With the daemon running, open a terminal in the project you want to monitor and run:
+With the daemon running, open a terminal in your project directory and run:
 
 ```sh
 sfw
 ```
 
-The monitor connects to the default daemon address. Pass `--url` for a different address or `--caller default` to show only sessions visible to that caller.
+`sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. In a Git repository, `sfw` shows sessions across all worktrees of that repository (requires Git 2.36 or later on `PATH`).
 
-Select a session to read its history and follow new events. The list includes sessions from this project's Git worktrees. Outside a Git repository, it shows sessions for the directory where you opened the monitor.
+Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--caller <label>` to filter sessions by caller. See [Monitor sessions in the terminal](docs/operation.md#monitor-sessions-in-the-terminal) for keyboard shortcuts and color themes.
 
-If `sfw` is not on your `PATH`, run the built `bin/sfw` by its absolute path from the same project. See the [monitor controls](docs/operation.md#watch-sessions-in-a-terminal) for navigation and history.
+## Next steps
+
+- [Configuration](docs/operation.md#configuration) - set up Pi, Antigravity, and Codex roles, read-only modes, and caller policies
+- [Monitor sessions in the terminal](docs/operation.md#monitor-sessions-in-the-terminal) - navigation controls and color themes
+- [Reload configuration and logs](docs/operation.md#reload-configuration-and-logs) - apply config changes live and inspect logs
+- [Run as a background service](docs/operation.md#run-as-a-background-service) - autostart with `systemd` (Linux) or `launchd` (macOS)
+- [Troubleshooting](docs/operation.md#troubleshooting) - diagnose connection, role, and task issues
