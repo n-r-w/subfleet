@@ -58,7 +58,10 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	target := historyWriter{writer: w, controller: http.NewResponseController(w)}
+	target := historyWriter{
+		writer:     w,
+		controller: http.NewResponseController(w),
+	}
 	if streamErr := target.serve(r.Context(), stream, request.Live); streamErr != nil {
 		if errors.Is(streamErr, ErrCallerDenied) || errors.Is(streamErr, ErrUnknownSession) {
 			return // A live visibility change intentionally ends the response.
@@ -133,8 +136,12 @@ func historyFrame(ctx context.Context, stream HistoryStream, live bool) ([]byte,
 // encodeHistoryEvent places one JSON record on a physical line in either representation.
 func encodeHistoryEvent(event state.HistoryEvent, live bool) ([]byte, error) {
 	data, err := json.Marshal(operator.HistoryEvent{
-		CreatedAt: event.CreatedAt, Kind: operator.HistoryEventKind(event.Kind), Payload: historyPayload(&event.Facts),
-		PromptNumber: event.PromptNumber, Seq: event.Seq, SessionId: event.SessionID,
+		CreatedAt:    event.CreatedAt,
+		Kind:         operator.HistoryEventKind(event.Kind),
+		Payload:      historyPayload(&event.Facts),
+		PromptNumber: event.PromptNumber,
+		Seq:          event.Seq,
+		SessionId:    event.SessionID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode history sequence %d: %w", event.Seq, err)
@@ -153,17 +160,29 @@ func historyPayload(facts *state.HistoryFacts) operator.HistoryPayload {
 	var failure *operator.Failure
 	if value, ok := facts.Failure.Get(); ok {
 		failure = &operator.Failure{
-			Code: value.Code, Message: value.Message, Uncertain: value.Uncertain,
+			Code:           value.Code,
+			Message:        value.Message,
+			Uncertain:      value.Uncertain,
 			MayHaveEffects: value.MayHaveEffects.ToPointer(),
 		}
 	}
 	return operator.HistoryPayload{
-		BackendSessionId: facts.BackendID.ToPointer(), Prompt: facts.Prompt.ToPointer(),
-		Kind: (*operator.HistoryOutputKind)(facts.OutputKind.ToPointer()), Text: facts.Text.ToPointer(),
-		Tool: facts.ToolName.ToPointer(), ToolId: facts.ToolCallID.ToPointer(), IsError: facts.Failed.ToPointer(),
-		Outcome: (*operator.HistoryOutcome)(facts.Outcome.ToPointer()), Response: facts.Response.ToPointer(),
-		Failure: failure, Detail: facts.Detail.ToPointer(), PaneScreen: facts.PaneScreen.ToPointer(),
-		HandlerId: facts.HandlerID.ToPointer(), InstalledVersion: facts.InstalledVersion.ToPointer(),
+		BackendSessionId: facts.BackendID.ToPointer(),
+		Prompt:           facts.Prompt.ToPointer(),
+		Kind:             (*operator.HistoryOutputKind)(facts.OutputKind.ToPointer()),
+		Text:             facts.Text.ToPointer(),
+		Tool:             facts.ToolName.ToPointer(),
+		ToolId:           facts.ToolCallID.ToPointer(),
+		IsError:          facts.Failed.ToPointer(),
+		Subject:          facts.ToolSubject.ToPointer(),
+		Args:             facts.ToolArgs,
+		Outcome:          (*operator.HistoryOutcome)(facts.Outcome.ToPointer()),
+		Response:         facts.Response.ToPointer(),
+		Failure:          failure,
+		Detail:           facts.Detail.ToPointer(),
+		PaneScreen:       facts.PaneScreen.ToPointer(),
+		HandlerId:        facts.HandlerID.ToPointer(),
+		InstalledVersion: facts.InstalledVersion.ToPointer(),
 	}
 }
 

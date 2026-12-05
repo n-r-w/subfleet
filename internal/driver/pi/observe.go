@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
 )
 
 const (
@@ -41,11 +42,12 @@ type message struct {
 
 // block is one Pi message content record.
 type block struct {
-	Type     string `json:"type"`
-	Text     string `json:"text"`
-	Thinking string `json:"thinking"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
+	Type      string         `json:"type"`
+	Text      string         `json:"text"`
+	Thinking  string         `json:"thinking"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Arguments jsontext.Value `json:"arguments"`
 }
 
 // observe normalizes final messages in block order and tracks assistant retries.
@@ -56,7 +58,9 @@ func (o *observation) observe(m message) []state.Progress {
 		if err := json.Unmarshal(m.ToolCallID, &id); err != nil && m.ToolCallID.Kind() == '0' {
 			id = string(m.ToolCallID)
 		}
-		return []state.Progress{{Kind: state.ToolResult, Text: "", Tool: "", ToolID: id, Failed: m.IsError}}
+		return []state.Progress{
+			{Kind: state.ToolResult, Text: "", Tool: "", ToolID: id, Subject: "", Args: nil, Failed: m.IsError},
+		}
 	case roleAssistant:
 		return o.observeAssistant(m)
 	default:
@@ -74,29 +78,54 @@ func (o *observation) observeAssistant(m message) []state.Progress {
 		case blockText:
 			progress = append(
 				progress,
-				state.Progress{Kind: state.Text, Text: b.Text, Tool: "", ToolID: "", Failed: false},
+				state.Progress{
+					Kind:    state.Text,
+					Text:    b.Text,
+					Tool:    "",
+					ToolID:  "",
+					Subject: "",
+					Args:    nil,
+					Failed:  false,
+				},
 			)
 			text = append(text, b.Text)
 		case blockThinking:
 			progress = append(
 				progress,
-				state.Progress{Kind: state.Thinking, Text: b.Thinking, Tool: "", ToolID: "", Failed: false},
+				state.Progress{
+					Kind:    state.Thinking,
+					Text:    b.Thinking,
+					Tool:    "",
+					ToolID:  "",
+					Subject: "",
+					Args:    nil,
+					Failed:  false,
+				},
 			)
 		case blockToolCall:
 			tools = true
-			progress = append(
-				progress,
-				state.Progress{Kind: state.ToolCall, Text: "", Tool: b.Name, ToolID: b.ID, Failed: false},
-			)
+			args := common.ToolArguments(b.Arguments)
+			subject := common.DefaultToolSubject(args)
+			progress = append(progress, state.Progress{
+				Kind:    state.ToolCall,
+				Text:    "",
+				Tool:    b.Name,
+				ToolID:  b.ID,
+				Subject: subject,
+				Args:    args,
+				Failed:  false,
+			})
 			if m.failed() {
 				progress = append(
 					progress,
 					state.Progress{
-						Kind:   state.ToolResult,
-						Text:   "Pi did not execute the tool",
-						Tool:   "",
-						ToolID: b.ID,
-						Failed: true,
+						Kind:    state.ToolResult,
+						Text:    "Pi did not execute the tool",
+						Tool:    "",
+						ToolID:  b.ID,
+						Subject: "",
+						Args:    nil,
+						Failed:  true,
 					},
 				)
 			}
@@ -114,7 +143,15 @@ func (o *observation) observeAssistant(m message) []state.Progress {
 		}
 		progress = append(
 			progress,
-			state.Progress{Kind: state.Diagnostic, Text: cause.Error(), Tool: "", ToolID: "", Failed: true},
+			state.Progress{
+				Kind:    state.Diagnostic,
+				Text:    cause.Error(),
+				Tool:    "",
+				ToolID:  "",
+				Subject: "",
+				Args:    nil,
+				Failed:  true,
+			},
 		)
 	case m.recovers(valid, tools):
 		if o.failure != nil || o.cancellation != nil {

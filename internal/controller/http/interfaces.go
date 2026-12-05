@@ -71,6 +71,7 @@ type SessionSummary struct {
 	PromptNumber                                     int64
 	CreatedAt, UpdatedAt                             time.Time
 	LastTurnAt                                       mo.Option[time.Time]
+	BackendAgent, Model                              mo.Option[string]
 	WriteFault                                       mo.Option[state.FailureError]
 	AttachHint                                       state.AttachHint
 }

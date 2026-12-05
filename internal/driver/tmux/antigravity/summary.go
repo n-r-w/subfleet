@@ -88,7 +88,11 @@ func querySummary(ctx context.Context, path, id string, live bool) (_ summary, _
 		query += immutable
 	}
 	//nolint:exhaustruct_v5 // The SQLite URI sets only the scheme, path and connection options.
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: query}
+	dsn := url.URL{
+		Scheme:   "file",
+		Path:     path,
+		RawQuery: query,
+	}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return summary{}, false, fmt.Errorf("open Antigravity conversation summary: %w", err)

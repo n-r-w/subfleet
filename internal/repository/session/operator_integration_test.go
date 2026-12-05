@@ -40,16 +40,25 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 	seedOperatorSession(t, repo, "too-old", "selected", "/project", state.Error, now.Add(-48*time.Hour))
 
 	// Act by querying the project window, an unrestricted archive and history by an explicit global ID.
-	scope := operator.Scope{Roots: []string{"/project", "/second"}, Caller: mo.Some("selected")}
+	scope := operator.Scope{
+		Roots:  []string{"/project", "/second"},
+		Caller: mo.Some("selected"),
+	}
 	list, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{
-		Scope: scope, InactiveSince: now.Add(-24 * time.Hour), InactiveLimit: 20,
+		Scope:         scope,
+		InactiveSince: now.Add(-24 * time.Hour),
+		InactiveLimit: 20,
 	})
 	require.NoError(t, err)
 	all, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{})
 	require.NoError(t, err)
 	rootList, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{
-		Scope:         operator.Scope{Roots: []string{"/"}, Caller: mo.None[string]()},
-		InactiveSince: now.Add(-24 * time.Hour), InactiveLimit: 100,
+		Scope: operator.Scope{
+			Roots:  []string{"/"},
+			Caller: mo.None[string](),
+		},
+		InactiveSince: now.Add(-24 * time.Hour),
+		InactiveLimit: 100,
 	})
 	require.NoError(t, err)
 	old, err := repo.FindHistoryBoundary(t.Context(), "too-old", scope)
@@ -81,20 +90,38 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
  ('sf-1',2,1,'output','{"text":"hello","kind":"tool_result","tool_id":"call-2","is_error":false}',2),
  ('sf-1',3,1,'turn_finished','{"response":"","failure":
  {"code":"original","message":"outer: inner!\nsecond line.","uncertain":false}}',3),
- ('sf-1',4,1,'output','{}',4)`
+ ('sf-1',4,1,'output','{"kind":"tool_call","tool":"read_file","tool_args":{}}',4)`
 	_, err := repo.writer.ExecContext(t.Context(), events)
 	require.NoError(t, err)
 
 	// Act by fetching one page and using the writer while the caller still retains that page.
-	first, err := repo.ReadEventPage(t.Context(), operator.EventQuery{ID: "sf-1", After: 0, Upper: 3, Limit: 2})
+	first, err := repo.ReadEventPage(t.Context(), operator.EventQuery{
+		ID:    "sf-1",
+		After: 0,
+		Upper: 3,
+		Limit: 2,
+	})
 	require.NoError(t, err)
 	var busy, frames, checkpointed int
 	require.NoError(t, repo.writer.QueryRowContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`).
 		Scan(&busy, &frames, &checkpointed))
 	next, err := repo.ReadEventPage(
 		t.Context(),
-		operator.EventQuery{ID: "sf-1", After: first[1].Seq, Upper: 3, Limit: 2},
+		operator.EventQuery{
+			ID:    "sf-1",
+			After: first[1].Seq,
+			Upper: 3,
+			Limit: 2,
+		},
 	)
+	require.NoError(t, err)
+
+	current, err := repo.ReadEventPage(t.Context(), operator.EventQuery{
+		ID:    "sf-1",
+		After: 3,
+		Upper: 4,
+		Limit: 1,
+	})
 	require.NoError(t, err)
 
 	// Assert the retained page did not pin the WAL and the final page did not include a newer event.
@@ -108,13 +135,22 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	require.Equal(t, mo.Some("call-2"), first[1].Facts.ToolCallID)
 	require.Equal(t, mo.Some(false), first[1].Facts.Failed)
 	require.True(t, first[1].Facts.Response.IsAbsent())
+	require.True(t, first[1].Facts.ToolSubject.IsAbsent())
+	require.Nil(t, first[1].Facts.ToolArgs)
 	require.Len(t, next, 1)
 	require.EqualValues(t, 3, next[0].Seq)
 	require.Equal(t, mo.Some(""), next[0].Facts.Response)
 	require.True(t, next[0].Facts.Failed.IsAbsent())
 	require.Equal(t, mo.Some(state.HistoryFailure{
-		Code: "original", Message: "outer: inner!\nsecond line.", Uncertain: false, MayHaveEffects: mo.None[bool](),
+		Code:           "original",
+		Message:        "outer: inner!\nsecond line.",
+		Uncertain:      false,
+		MayHaveEffects: mo.None[bool](),
 	}), next[0].Facts.Failure)
+
+	// Assert an explicit empty argument object is distinct from the old result without arguments.
+	require.Len(t, current, 1)
+	require.Equal(t, map[string]any{}, current[0].Facts.ToolArgs)
 }
 
 // openOperatorRepo opens a private migrated repository for operator query tests.

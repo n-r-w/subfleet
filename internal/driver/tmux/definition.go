@@ -97,7 +97,11 @@ func captureDefinition(name, dir string, role config.Agent) (definition, error) 
 	if body != "" {
 		content += "\n" + body + "\n"
 	}
-	return definition{Name: matter.Name, Dir: dir, Content: content}, nil
+	return definition{
+		Name:    matter.Name,
+		Dir:     dir,
+		Content: content,
+	}, nil
 }
 
 // effectiveTools distinguishes absent tool settings from an explicitly empty allowlist.

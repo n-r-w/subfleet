@@ -210,7 +210,10 @@ func (s *Service) waitTurns(
 	if err != nil {
 		return waitOutput{}, err
 	}
-	out := waitOutput{TimedOut: result.TimedOut, Results: make([]turnOutput, 0, len(result.Results))}
+	out := waitOutput{
+		TimedOut: result.TimedOut,
+		Results:  make([]turnOutput, 0, len(result.Results)),
+	}
 	for i := range result.Results {
 		out.Results = append(out.Results, formatWaitTurn(&result.Results[i]))
 	}
@@ -224,7 +227,11 @@ func formatWaitTurn(view *session.View) turnOutput {
 	if outcome == session.Completed {
 		response = view.Response.ToPointer()
 	}
-	return turnOutput{ID: view.LocalID, Outcome: outcome, Response: response}
+	return turnOutput{
+		ID:       view.LocalID,
+		Outcome:  outcome,
+		Response: response,
+	}
 }
 
 // validate interprets MCP wait options before converting seconds to a duration.

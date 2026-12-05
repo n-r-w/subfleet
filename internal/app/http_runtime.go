@@ -25,14 +25,22 @@ type httpConnKey struct{}
 
 // newHTTPRuntime applies the daemon's HTTP timeouts to its request handler.
 func newHTTPRuntime(admission context.Context, handler http.Handler, replyTimeout time.Duration) *httpRuntime {
-	h := &httpRuntime{server: nil, mu: sync.Mutex{}, conns: make(map[net.Conn]chan struct{}), forced: false}
+	h := &httpRuntime{
+		server: nil,
+		mu:     sync.Mutex{},
+		conns:  make(map[net.Conn]chan struct{}),
+		forced: false,
+	}
 	//nolint:exhaustruct_v5 // The remaining server settings use net/http defaults.
 	h.server = &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost && r.URL.Path == httpcontroller.ReloadPath {
 				conn, _ := r.Context().Value(httpConnKey{}).(net.Conn)
 				if h.protectReload(conn) {
-					w = reloadWriter{ResponseWriter: w, timeout: replyTimeout}
+					w = reloadWriter{
+						ResponseWriter: w,
+						timeout:        replyTimeout,
+					}
 				}
 			}
 			handler.ServeHTTP(w, r)

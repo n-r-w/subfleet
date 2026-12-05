@@ -29,7 +29,10 @@ func (s *Service) ListSubagents(ctx context.Context, boundCaller string) ([]mcp.
 	for _, name := range selected {
 		agent := cfg.Agents[name]
 		if checked[agent.Backend].Failure == nil {
-			available = append(available, mcp.Subagent{Name: name, Description: agent.Description})
+			available = append(available, mcp.Subagent{
+				Name:        name,
+				Description: agent.Description,
+			})
 		}
 	}
 	return available, nil
@@ -38,7 +41,11 @@ func (s *Service) ListSubagents(ctx context.Context, boundCaller string) ([]mcp.
 // ListAgents includes unavailable roles so the operator can diagnose failures.
 func (s *Service) ListAgents(ctx context.Context, requested mo.Option[string]) (operator.AgentCatalog, error) {
 	cfg := s.active.Load()
-	caller := config.Caller{AllAgents: true, AllowedAgents: nil, CanViewAllSessions: false}
+	caller := config.Caller{
+		AllAgents:          true,
+		AllowedAgents:      nil,
+		CanViewAllSessions: false,
+	}
 	var resolved mo.Option[string]
 	if label, ok := requested.Get(); ok {
 		name, err := resolveInitialCaller(cfg.Callers, label)
@@ -62,7 +69,10 @@ func (s *Service) ListAgents(ctx context.Context, requested mo.Option[string]) (
 			Availability: checked[agent.Backend],
 		})
 	}
-	return operator.AgentCatalog{Caller: resolved, Agents: agents}, nil
+	return operator.AgentCatalog{
+		Caller: resolved,
+		Agents: agents,
+	}, nil
 }
 
 // CheckBackends includes even configured installations with no agent roles.
@@ -94,7 +104,12 @@ func (s *Service) check(ctx context.Context, backends map[string]config.Backend)
 	checked := make(chan checkedBackend, len(backends))
 	var running sync.WaitGroup
 	for name, backend := range backends {
-		running.Go(func() { checked <- checkedBackend{name: name, availability: s.checkBackend(ctx, backend)} })
+		running.Go(func() {
+			checked <- checkedBackend{
+				name:         name,
+				availability: s.checkBackend(ctx, backend),
+			}
+		})
 	}
 	running.Wait()
 	close(checked)

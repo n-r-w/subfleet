@@ -39,7 +39,10 @@ func (s *Service) Wait(
 	previous := make(map[string]state.View, len(ids))
 	observation, cancel := context.WithTimeout(ctx, req.Timeout)
 	defer cancel()
-	last := mcp.WaitResult{TimedOut: true, Results: make([]state.View, 0, len(ids))}
+	last := mcp.WaitResult{
+		TimedOut: true,
+		Results:  make([]state.View, 0, len(ids)),
+	}
 	for canObserve(observation) {
 		wake := s.subscribe()
 		batch, timely, readErr := s.readWaitBatch(ctx, observation, owner, ids)
@@ -52,13 +55,19 @@ func (s *Service) Wait(
 		results, changed := observeBatch(batch, previous)
 		last.Results = results
 		if changed && onProgress != nil {
-			onProgress(observation, mcp.WaitProgress{Settled: len(results), Total: len(ids)})
+			onProgress(observation, mcp.WaitProgress{
+				Settled: len(results),
+				Total:   len(ids),
+			})
 		}
 		if parentErr := ctx.Err(); parentErr != nil {
 			return mcp.WaitResult{}, parentErr
 		}
 		if len(results) == len(ids) || (req.Any && len(results) > 0) {
-			return mcp.WaitResult{TimedOut: false, Results: results}, nil
+			return mcp.WaitResult{
+				TimedOut: false,
+				Results:  results,
+			}, nil
 		}
 		select {
 		case <-observation.Done():

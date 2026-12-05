@@ -32,7 +32,12 @@ func New() *Service { return &Service{} }
 func (*Service) CheckAvailability(ctx context.Context, backend config.Backend) catalog.Availability {
 	env, err := launchEnv(backend)
 	if err != nil {
-		return catalog.Availability{Failure: err, Version: "", HandlerID: "", Warning: ""}
+		return catalog.Availability{
+			Failure:   err,
+			Version:   "",
+			HandlerID: "",
+			Warning:   "",
+		}
 	}
 	backend.Env = env
 	return common.ProbeVersion(ctx, backend, compatibility())
@@ -41,7 +46,10 @@ func (*Service) CheckAvailability(ctx context.Context, backend config.Backend) c
 // compatibility gives the minimum and verified CLI releases for this protocol.
 func compatibility() common.Compatibility {
 	return common.Compatibility{
-		HandlerID: handler, Minimum: "0.136.0", Verified: []string{"0.172.0"}, Prefixes: []string{"codex-cli", "codex"},
+		HandlerID: handler,
+		Minimum:   "0.136.0",
+		Verified:  []string{"0.172.0"},
+		Prefixes:  []string{"codex-cli", "codex"},
 	}
 }
 

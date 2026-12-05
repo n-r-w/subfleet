@@ -141,7 +141,10 @@ func (h *handle) captureSubmissionExit(ctx context.Context, cause error) error {
 		return cause
 	}
 	screen, err := h.terminal.capture(context.WithoutCancel(ctx))
-	return session.SubmissionExitError{Cause: errors.Join(cause, err), PaneScreen: screen}
+	return session.SubmissionExitError{
+		Cause:      errors.Join(cause, err),
+		PaneScreen: screen,
+	}
 }
 
 // acceptInput transfers ownership only after identity, checkpoint and cleared intent commit together.

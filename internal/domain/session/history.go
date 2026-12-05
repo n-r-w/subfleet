@@ -30,6 +30,8 @@ type HistoryFacts struct {
 	Text             mo.Option[string]
 	ToolName         mo.Option[string]
 	ToolCallID       mo.Option[string]
+	ToolSubject      mo.Option[string]
+	ToolArgs         map[string]any // ToolArgs is nil when no argument object was recorded.
 	Failed           mo.Option[bool]
 	Outcome          mo.Option[Outcome]
 	Response         mo.Option[string]

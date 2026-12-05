@@ -7,7 +7,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -41,7 +41,13 @@ type Fixture struct {
 
 // New prepares Antigravity paths under the physical case directory.
 func New(t *testing.T, dir string) *Fixture {
-	return &Fixture{dir: dir, t: t, original: "", relocated: "", decoy: ""}
+	return &Fixture{
+		dir:       dir,
+		t:         t,
+		original:  "",
+		relocated: "",
+		decoy:     "",
+	}
 }
 
 // PrepareRequest controls which private tmux commands can be faulted.
@@ -374,6 +380,21 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 		const record = `{"type":"PLANNER_RESPONSE","source":"MODEL",` +
 			`"thinking":"fixture reasoning","content":"fixture answer"}`
 		return nil, appendAgyRecord(path, record+"\n")
+	case "tool-calls":
+		const calls = `{"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[` +
+			`{"name":"run_command","args":{"CommandLine":"printf AGY_COMMAND","Cwd":"/fixture"}},` +
+			`{"name":"read_file","args":{"Path":"docs/agy.md","StartLine":3}},` +
+			`{"name":"mcp_fixture_lookup","args":{"ToolName":"lookup_record",` +
+			`"Arguments":{"enabled":false,"id":47,"filters":["AGY_NESTED",null]}}},` +
+			`{"name":"no_args"},{"name":"empty_args","args":{}}]}`
+		return nil, appendAgyRecord(path, calls+"\n")
+	case "tool-results":
+		const done = `{"type":"GENERIC","source":"MODEL","status":"DONE"}` + "\n"
+		const failed = `{"type":"GENERIC","source":"MODEL","status":"ERROR","error":{"message":"AGY_TOOL_ERROR"}}` + "\n"
+		const noArgsFailure = `{"type":"GENERIC","source":"MODEL","status":"ERROR",` +
+			`"error":"DETAIL_FREE_ERROR This first line is long enough to extend past the edge of the history pane ` +
+			`and carry its own WRAPPED_TAIL\nDETAIL_FREE_SECOND_LINE"}` + "\n"
+		return nil, appendAgyRecord(path, done+done+failed+noArgsFailure+done)
 	case "invalid-planner":
 		return nil, appendAgyRecord(path, `{"type":"PLANNER_RESPONSE","source":"MODEL","content":{"not":"text"}}`+"\n")
 	case "idle":

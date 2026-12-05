@@ -61,11 +61,22 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 // discoveryConfig uses one role and a separately named installation in each policy.
 func discoveryConfig(installation string) config.Config {
 	return config.Config{
-		Port: 0, StateDir: "", MaxDepth: 3, IdleTTLSeconds: 100, LogLevel: "", LogMaxSizeMiB: 0, LogMaxArchives: 0,
-		ManagedAgents: nil, ServerDriverSettings: nil,
-		Callers: config.Callers{Default: "reader", Strict: true, Policies: map[string]config.Caller{
-			"reader": {AllAgents: true, AllowedAgents: nil, CanViewAllSessions: false},
-		}},
+		Port:                 0,
+		StateDir:             "",
+		MaxDepth:             3,
+		IdleTTLSeconds:       100,
+		LogLevel:             "",
+		LogMaxSizeMiB:        0,
+		LogMaxArchives:       0,
+		ManagedAgents:        nil,
+		ServerDriverSettings: nil,
+		Callers: config.Callers{
+			Default: "reader",
+			Strict:  true,
+			Policies: map[string]config.Caller{
+				"reader": {AllAgents: true, AllowedAgents: nil, CanViewAllSessions: false},
+			},
+		},
 		Backends: map[string]config.Backend{
 			installation: {
 				Driver:    driver.PiRPC,

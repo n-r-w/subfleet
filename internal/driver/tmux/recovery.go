@@ -40,13 +40,25 @@ func (s *Service) Recover(
 	if err != nil {
 		gone := missingTarget(err) || errors.Is(err, errOwnedPaneChanged)
 		return session.RecoveredHandle{
-			Handle: nil, Activate: nil, Observations: nil, LossProgress: nil, InspectionFailed: !gone, Gone: gone,
-			PaneScreen: "", Exited: false,
+			Handle:           nil,
+			Activate:         nil,
+			Observations:     nil,
+			LossProgress:     nil,
+			InspectionFailed: !gone,
+			Gone:             gone,
+			PaneScreen:       "",
+			Exited:           false,
 		}, err
 	}
 	result := session.RecoveredHandle{
-		Handle: h, Activate: nil, Observations: nil, LossProgress: nil, InspectionFailed: false, Gone: false,
-		PaneScreen: "", Exited: p.dead,
+		Handle:           h,
+		Activate:         nil,
+		Observations:     nil,
+		LossProgress:     nil,
+		InspectionFailed: false,
+		Gone:             false,
+		PaneScreen:       "",
+		Exited:           p.dead,
 	}
 	if p.dead {
 		exit := h.terminal.exitCause(ctx, p)

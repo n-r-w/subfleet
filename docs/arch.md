@@ -394,7 +394,7 @@ Interfaces and their command/response types are owned by the consuming package a
 ## Assumptions
 
 - `go.mod` pins `modernc.org/sqlite` and `github.com/modelcontextprotocol/go-sdk`. The final integration gate exercised SQLite and MCP on Linux.
-- The Linux and macOS implementations rely on POSIX process groups (`Setpgid`) and `tmux` 3.x for terminal sessions. The [final runtime evidence](specs/features/subfleet-runtime/plan.md#final-runtime-evidence) covers Linux Go processes, controlled CLI peers, and private PTYs. macOS arm64 was cross-built only; no native backend CLI, provider, or model turn was verified.
+- The Linux and macOS implementations rely on POSIX process groups (`Setpgid`) and `tmux` 3.x for terminal sessions. The [UNT.13 runtime evidence](specs/features/subfleet-runtime/plan.md#final-runtime-evidence) covers Linux Go processes, controlled CLI peers, and private PTYs. macOS arm64 was cross-built only; no native backend CLI, provider, or model turn was verified.
 
 ## Open Questions
 

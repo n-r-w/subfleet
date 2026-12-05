@@ -22,22 +22,43 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	repo := NewMockSessionRepository(gomock.NewController(t))
 	service := New(repo, nil, nil, nil)
 	view := state.View{
-		ID: "sf-8", LocalID: "sf-1", Agent: "worker", Description: "accepted task", Status: state.Running,
-		LastSeq: 13, HasRuntime: false, Outcome: mo.None[state.Outcome](),
-		Response: mo.None[string](), Failure: mo.None[state.FailureError](),
+		ID:          "sf-8",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "accepted task",
+		Status:      state.Running,
+		LastSeq:     13,
+		HasRuntime:  false,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
 	}
 	started := time.Unix(100, 0)
 	saved := SavedLaunch{
 		Request: LaunchRequest{
-			ID: view.ID, PhysicalCWD: "/project", Agent: view.Agent, Depth: 1, Epoch: 0,
-			BackendID: "native", Observation: "",
+			ID:          view.ID,
+			PhysicalCWD: "/project",
+			Agent:       view.Agent,
+			Depth:       1,
+			Epoch:       0,
+			BackendID:   "native",
+			Observation: "",
 		},
-		Prepared: PreparedLaunch{}, IdleTTLSeconds: 30, PromptNumber: 2, CleanupBlocked: false,
+		Prepared:       PreparedLaunch{},
+		IdleTTLSeconds: 30,
+		PromptNumber:   2,
+		CleanupBlocked: false,
 	}
 	original := errors.New("saved launch diagnostic")
 	record := RecoveryRecord{
-		View: view, Saved: saved, Runtime: "", Pending: state.InputSent, Interrupted: false, StartedAt: started,
-		IdleSince: started, LaunchError: original,
+		View:        view,
+		Saved:       saved,
+		Runtime:     "",
+		Pending:     state.InputSent,
+		Interrupted: false,
+		StartedAt:   started,
+		IdleSince:   started,
+		LaunchError: original,
 	}
 	repo.EXPECT().ReadRecovery(gomock.Any()).Return([]RecoveryRecord{record}, nil)
 	var current, candidate TurnUpdate

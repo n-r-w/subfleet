@@ -35,8 +35,11 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	f := reloadFixture{
-		catalog: NewMockCatalogLifecycle(ctrl), readers: NewMockOperatorLifecycle(ctrl),
-		session: NewMockSessionLifecycle(ctrl), managed: NewMockManagedAgentManager(ctrl), level: new(slog.LevelVar),
+		catalog: NewMockCatalogLifecycle(ctrl),
+		readers: NewMockOperatorLifecycle(ctrl),
+		session: NewMockSessionLifecycle(ctrl),
+		managed: NewMockManagedAgentManager(ctrl),
+		level:   new(slog.LevelVar),
 	}
 	gomock.InOrder(
 		f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(nil, nil),
@@ -51,9 +54,18 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 // startupConfig provides fixed settings and an initial threshold distinct from reload candidates.
 func startupConfig() config.Config {
 	return config.Config{
-		Port: 0, StateDir: "startup-state", LogMaxSizeMiB: 10, LogMaxArchives: 3, LogLevel: "warn",
-		MaxDepth: 3, IdleTTLSeconds: 100, Callers: config.Callers{}, Backends: nil, Agents: nil,
-		ManagedAgents: nil, ServerDriverSettings: nil,
+		Port:                 0,
+		StateDir:             "startup-state",
+		LogMaxSizeMiB:        10,
+		LogMaxArchives:       3,
+		LogLevel:             "warn",
+		MaxDepth:             3,
+		IdleTTLSeconds:       100,
+		Callers:              config.Callers{},
+		Backends:             nil,
+		Agents:               nil,
+		ManagedAgents:        nil,
+		ServerDriverSettings: nil,
 	}
 }
 
@@ -250,7 +262,10 @@ func TestReloadDrainsAfterAdmissionCloses(t *testing.T) {
 		require.Empty(t, drained, "shutdown drained before releasing the admitted reload")
 		go func() {
 			warning, err := d.Reload(t.Context())
-			late <- result{warning: warning, err: err}
+			late <- result{
+				warning: warning,
+				err:     err,
+			}
 		}()
 		select {
 		case denied := <-late:

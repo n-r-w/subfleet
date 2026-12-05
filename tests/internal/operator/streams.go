@@ -5,7 +5,7 @@ package operator
 import (
 	"bufio"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -47,7 +47,11 @@ func (s *Streams) Open(ctx context.Context, endpoint string, in OpenRequest) (an
 		cancel()
 		return nil, errors.Join(err, fmt.Errorf("history returned %d %q", resp.StatusCode, media), resp.Body.Close())
 	}
-	s.open[in.Name] = stream{reader: bufio.NewReader(resp.Body), body: resp.Body, cancel: cancel}
+	s.open[in.Name] = stream{
+		reader: bufio.NewReader(resp.Body),
+		body:   resp.Body,
+		cancel: cancel,
+	}
 	return struct{}{}, nil
 }
 
@@ -110,9 +114,7 @@ func (s stream) next() (any, error) {
 				return nil, errors.New("SSE event frame requires a nonempty id and data")
 			}
 			var value any
-			d := json.NewDecoder(strings.NewReader(data))
-			d.UseNumber()
-			if err := d.Decode(&value); err != nil {
+			if err := json.Unmarshal([]byte(data), &value); err != nil {
 				return nil, err
 			}
 			return map[string]any{"id": id, "data": value}, nil

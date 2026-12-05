@@ -98,13 +98,24 @@ func StartProcess(
 			send.Close(), read.Close(), diagnostics.Close())
 	}
 	p := &Process{
-		Input: send, Output: read, LaunchedAt: launchedAt, process: cmd.Process, name: name, protocol: protocol,
-		exited: make(chan struct{}), done: make(chan struct{}), exitErr: nil, cleanupErr: nil,
+		Input:      send,
+		Output:     read,
+		LaunchedAt: launchedAt,
+		process:    cmd.Process,
+		name:       name,
+		protocol:   protocol,
+		exited:     make(chan struct{}),
+		done:       make(chan struct{}),
+		exitErr:    nil,
+		cleanupErr: nil,
 	}
 	stderrDone := make(chan stderrResult, 1)
 	go func() {
 		_, readErr := io.Copy(tail, diagnostics)
-		stderrDone <- stderrResult{text: StderrText(tail), err: readErr}
+		stderrDone <- stderrResult{
+			text: StderrText(tail),
+			err:  readErr,
+		}
 	}()
 	go p.reap(cmd, diagnostics, stderrDone)
 	return p, pipeErr

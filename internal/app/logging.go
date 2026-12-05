@@ -23,7 +23,12 @@ func ConfigureLogging(cfg config.Config, foreground io.Writer) (*slog.LevelVar, 
 	options := &slog.HandlerOptions{Level: level}
 	previous := slog.Default()
 	slog.SetDefault(
-		slog.New(slog.NewMultiHandler(slog.NewJSONHandler(writer, options), slog.NewTextHandler(foreground, options))),
+		slog.New(
+			slog.NewMultiHandler(
+				slog.NewJSONHandler(writer, options),
+				logging.NewForegroundHandler(foreground, options),
+			),
+		),
 	)
 	return level, func() error {
 		slog.SetDefault(previous)

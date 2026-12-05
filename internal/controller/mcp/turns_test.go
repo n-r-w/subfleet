@@ -16,14 +16,24 @@ import (
 func TestWaitDefaultsToAllForThirtyMinutes(t *testing.T) {
 	t.Parallel()
 	// Arrange a wait for two sessions without timing or mode options.
-	in := waitInput{Token: "credential", IDs: []string{"sf-1", "sf-2"}, Mode: nil, Seconds: nil}
+	in := waitInput{
+		Token:   "credential",
+		IDs:     []string{"sf-1", "sf-2"},
+		Mode:    nil,
+		Seconds: nil,
+	}
 
 	// Act by building the wait request.
 	request, err := in.validate()
 
 	// Assert the wait uses the documented defaults and keeps both session IDs.
 	require.NoError(t, err)
-	require.Equal(t, WaitRequest{Token: in.Token, LocalIDs: in.IDs, Any: false, Timeout: 30 * time.Minute}, request)
+	require.Equal(t, WaitRequest{
+		Token:    in.Token,
+		LocalIDs: in.IDs,
+		Any:      false,
+		Timeout:  30 * time.Minute,
+	}, request)
 }
 
 // TestWaitPreservesCompletedTurnAfterExitDiagnosticFault separates a settled result from the session fault.
@@ -42,9 +52,10 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 		Response:    mo.Some(""),
 		Failure: mo.Some(
 			session.FailureError{
-				Code:      "storage_write_failed",
-				Message:   "original diagnostic write failure",
-				Uncertain: false, MayHaveEffects: false,
+				Code:           "storage_write_failed",
+				Message:        "original diagnostic write failure",
+				Uncertain:      false,
+				MayHaveEffects: false,
 			},
 		),
 	}
@@ -52,5 +63,9 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 	output := formatWaitTurn(&view)
 	// Assert the committed result includes its empty answer but not the unrelated failure.
 	empty := ""
-	require.Equal(t, turnOutput{ID: "sf-1", Outcome: session.Completed, Response: &empty}, output)
+	require.Equal(t, turnOutput{
+		ID:       "sf-1",
+		Outcome:  session.Completed,
+		Response: &empty,
+	}, output)
 }

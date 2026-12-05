@@ -62,8 +62,13 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 
 			// Act through the session use case and read both live and committed state after the failed start.
 			id, startErr := delegation.Start(ctx, mcp.StartRequest{
-				Token: owner.Token, Caller: cfg.Callers.Default, Depth: 0, Agent: "worker",
-				CWD: cwd, Description: "rollback", Prompt: "test prompt",
+				Token:       owner.Token,
+				Caller:      cfg.Callers.Default,
+				Depth:       0,
+				Agent:       "worker",
+				CWD:         cwd,
+				Description: "rollback",
+				Prompt:      "test prompt",
 			})
 			live, err := delegation.Status(ctx, owner.Token, "sf-1")
 			require.NoError(t, err)
@@ -90,7 +95,10 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 // prepareDiagnosticPeer installs the controlled executable and returns its test-owned working directory.
 func prepareDiagnosticPeer(t *testing.T, ctx context.Context, h *runtimeCase, fixture string) string {
 	t.Helper()
-	_, err := prepare(ctx, h, prepareRequest{Fixture: fixture, YAML: ""})
+	_, err := prepare(ctx, h, prepareRequest{
+		Fixture: fixture,
+		YAML:    "",
+	})
 	require.NoError(t, err)
 	if fixture == "codex" {
 		_, err = h.codex.Install(ctx, struct{}{})

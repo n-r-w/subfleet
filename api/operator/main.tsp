@@ -60,8 +60,13 @@ model Session {
   /** The session ID visible to its MCP orchestrator. */
   local_session_id: string;
   caller: string;
+  /** Subfleet role selected for the session. */
   agent: string;
   backend: string;
+  /** Named backend agent explicitly selected for the original launch, when known. */
+  backend_agent?: string;
+  /** Explicit model selector for the original launch, when known. */
+  `model`?: string;
   driver: string;
   description: string;
   cwd: string;
@@ -151,6 +156,15 @@ model HistoryPayload {
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
   tool_id?: string;
+  /** The recorded command, path, or other concise subject of the tool call. */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  subject?: string;
+  /** The tool arguments supplied by the backend, if recorded. */
+  @extension("x-go-type-skip-optional-pointer", true)
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  args?: Record<unknown>;
   /** The recorded error flag; false is distinct from an absent flag. */
   is_error?: boolean;
   outcome?: HistoryOutcome;

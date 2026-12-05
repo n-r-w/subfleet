@@ -4,13 +4,11 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -74,13 +72,16 @@ func (h *Clients) ConnectStdio(
 	}
 	//nolint:exhaustruct_v5 // The SDK defaults the optional client identity metadata.
 	client := mcp.NewClient(&mcp.Implementation{Name: "runtime-tests", Version: "1"}, h.progressOptions(ConnectRequest{
-		Client: in.Client, ObserveProgress: in.ObserveProgress, Headers: nil, SessionHeaders: nil,
+		Client:          in.Client,
+		ObserveProgress: in.ObserveProgress,
+		Headers:         nil,
+		SessionHeaders:  nil,
 	}))
 	limit, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
 	defer cancel()
 	session, err := client.Connect(limit, transport, nil)
 	if rpc, ok := errors.AsType[*jsonrpc.Error](err); ok {
-		return map[string]any{"code": json.Number(strconv.FormatInt(rpc.Code, 10)), "message": rpc.Message}, nil
+		return map[string]any{"code": rpc.Code, "message": rpc.Message}, nil
 	}
 	if err != nil {
 		return nil, err

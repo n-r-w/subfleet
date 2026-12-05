@@ -192,7 +192,11 @@ func (s *rpcStream) emitSettlement(ctx context.Context, h *handle, flag *bool) e
 	}
 	ev := session.NewSettlementEvent(
 		h.epoch,
-		session.Settlement{Response: s.turn.text, Failure: failure, Stopped: false},
+		session.Settlement{
+			Response: s.turn.text,
+			Failure:  failure,
+			Stopped:  false,
+		},
 	)
 	interrupted := aborted || (flag == nil && s.abortAcked)
 	if s.abort == nil || s.turn.failure != nil || !interrupted {

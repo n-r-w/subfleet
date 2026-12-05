@@ -32,7 +32,10 @@ var (
 
 // New takes ownership of the validated configuration snapshot.
 func New(cfg config.Config, checkers map[driver.Kind]AvailabilityChecker) *Service {
-	s := &Service{active: atomic.Pointer[config.Config]{}, checkers: checkers}
+	s := &Service{
+		active:   atomic.Pointer[config.Config]{},
+		checkers: checkers,
+	}
 	s.Publish(cfg)
 	return s
 }

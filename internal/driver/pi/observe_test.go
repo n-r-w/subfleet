@@ -16,16 +16,23 @@ func TestObservationDiscardsFailedAttemptText(t *testing.T) {
 	// Arrange an assistant failure with partial output and a later successful tool use.
 	var turn observation
 	failed := message{
-		Role: roleAssistant, StopReason: reasonError, ErrorMessage: "original failure\nmore",
-		Content:    []block{{Type: blockText, Text: "partial", Thinking: "", ID: "", Name: ""}},
-		ToolCallID: nil, IsError: false,
+		Role:         roleAssistant,
+		StopReason:   reasonError,
+		ErrorMessage: "original failure\nmore",
+		Content:      []block{{Type: blockText, Text: "partial", Thinking: "", ID: "", Name: "", Arguments: nil}},
+		ToolCallID:   nil,
+		IsError:      false,
 	}
 	recovered := message{
-		Role: roleAssistant, StopReason: reasonToolUse, ErrorMessage: "",
+		Role:         roleAssistant,
+		StopReason:   reasonToolUse,
+		ErrorMessage: "",
 		Content: []block{
-			{Type: blockThinking, Text: "", Thinking: "progress", ID: "", Name: ""},
-			{Type: blockToolCall, Text: "", Thinking: "", ID: "call", Name: "read"},
-		}, ToolCallID: nil, IsError: false,
+			{Type: blockThinking, Text: "", Thinking: "progress", ID: "", Name: "", Arguments: nil},
+			{Type: blockToolCall, Text: "", Thinking: "", ID: "call", Name: "read", Arguments: nil},
+		},
+		ToolCallID: nil,
+		IsError:    false,
 	}
 	// Act on each final message.
 	turn.observe(failed)

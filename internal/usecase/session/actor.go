@@ -119,7 +119,9 @@ func (a *actor) submissionFailure(err error) state.FailureError {
 		code = codeSubmission
 	}
 	return state.FailureError{
-		Code: code, Message: err.Error(), Uncertain: code == codeSubmission,
+		Code:           code,
+		Message:        err.Error(),
+		Uncertain:      code == codeSubmission,
 		MayHaveEffects: code == state.CodePromptHandled || code == codeQueued,
 	}
 }
@@ -127,16 +129,20 @@ func (a *actor) submissionFailure(err error) state.FailureError {
 // turnFailure describes delivery of the turn in the committed view, not a later attempt.
 func (a *actor) turnFailure(code string, cause error) state.FailureError {
 	return state.FailureError{
-		Code: code, Message: cause.Error(), MayHaveEffects: false,
-		Uncertain: a.view.Status == state.Starting && a.attempted && !a.accepted,
+		Code:           code,
+		Message:        cause.Error(),
+		MayHaveEffects: false,
+		Uncertain:      a.view.Status == state.Starting && a.attempted && !a.accepted,
 	}
 }
 
 // candidateFailure describes delivery of the separate follow-up still awaiting a reply.
 func (a *actor) candidateFailure(code string, cause error) state.FailureError {
 	return state.FailureError{
-		Code: code, Message: cause.Error(), MayHaveEffects: false,
-		Uncertain: a.startReply != nil && a.attempted && !a.accepted,
+		Code:           code,
+		Message:        cause.Error(),
+		MayHaveEffects: false,
+		Uncertain:      a.startReply != nil && a.attempted && !a.accepted,
 	}
 }
 
@@ -156,7 +162,10 @@ func (a *actor) recordSubmissionFailure(ctx context.Context, failure state.Failu
 // replyStart delivers exactly one acceptance or failure to the submitting tool call.
 func (a *actor) replyStart(err error) {
 	if a.startReply != nil {
-		a.startReply <- commandResult{outcome: "", err: err}
+		a.startReply <- commandResult{
+			outcome: "",
+			err:     err,
+		}
 		a.startReply = nil
 	}
 }

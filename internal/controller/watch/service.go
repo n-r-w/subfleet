@@ -11,7 +11,7 @@ import (
 )
 
 // Run observes the current project's daemon sessions until the terminal or process requests exit.
-func Run(ctx context.Context, endpoint, caller string, input, output *os.File) error {
+func Run(ctx context.Context, endpoint, caller string, theme *Theme, input, output *os.File) error {
 	if !term.IsTerminal(input.Fd()) || !term.IsTerminal(output.Fd()) {
 		return errors.New("watch requires an interactive terminal")
 	}
@@ -32,7 +32,7 @@ func Run(ctx context.Context, endpoint, caller string, input, output *os.File) e
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	program := tea.NewProgram(newModel(ctx, operatorClient, roots[0]),
+	program := tea.NewProgram(newModel(ctx, operatorClient, roots[0], theme),
 		tea.WithInput(input), tea.WithOutput(output), tea.WithoutSignalHandler())
 	// Send waits for the event loop during startup. Canceling Tea's context instead would report a killed program.
 	stop := context.AfterFunc(ctx, func() { program.Send(tea.Quit()) })

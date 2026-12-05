@@ -1,0 +1,41 @@
+// Watch and the Operator list identify an explicit Pi agent without assuming its model.
+{
+  "name": "Watch keeps the named Pi agent after reload and restart",
+  "steps": [
+    // Arrange a Subfleet role whose Pi agent has a different name and no explicit model.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"watch: {theme: tokyo-night}\nserver: {port: 0, state_dir: state, idle_ttl_seconds: 60}\ncallers:\n  default: {allowed_agents: [behavior-assessment]}\nbackends:\n  pi: {type: pi, bin: ./pi-fixture, session_dir: native}\nagents:\n  behavior-assessment: {backend: pi, description: Test role, use_agent: SubAgentAnalyst}\n"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    // Act by launching the role and opening a private watch after its first answer.
+    {"id":"turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"behavior-assessment","cwd":"{{steps.project.response.cwd}}","description":"Review behavior","prompt":"assess"}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"],"timeout_seconds":2}}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"default"}},
+    // Assert that only the Pi agent appears in brackets, separate from the role and task.
+    {"id":"agent-frame","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · behavior-assessment · pi [SubAgentAnalyst] · idle","description":"Review behavior","contains":["[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
+    {"id":"live","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
+    {"id":"check-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"behavior-assessment","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"status":"idle"}]}}}},
+    // Act by switching both launch settings and reloading the same daemon.
+    {"id":"replace","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"use_agent: SubAgentAnalyst","to":"use_agent: Replacement, model: newer-model"}},
+    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","mode":"partial","expected":{"status":200,"body":{"applied":true}}}},
+    {"id":"reloaded","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
+    // Assert that reload does not replace the saved name or add the new model to the original session.
+    {"id":"check-reloaded","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reloaded.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","backend_agent":"SubAgentAnalyst","model":{"$absent":true}}]}}}},
+    // Act by reopening the daemon and the monitor without continuing the session.
+    {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"watch-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"reopened","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
+    {"id":"reopen-watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"default"}},
+    // Assert that the reopened selected frame shows the same agent on the cold session.
+    {"id":"reopened-frame","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · behavior-assessment · pi [SubAgentAnalyst] · suspended","description":"Review behavior","contains":["[FOLLOW]"],"absent":["Replacement","newer-model"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Assert that the only peer launch received the exact agent name in its argv, not just in the saved record.
+    {"id":"launches","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.project.response.cwd}}","await_release":true,"inspect_commands":true,"inspect_launch":true}},
+    {"id":"check-launches","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launches.response}}","mode":"partial","expected":{"gone":true,"launches":1,"submissions":1,"launch":{"subagent":"SubAgentAnalyst"}}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"reopened","response_mode":"partial","response":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"behavior-assessment","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"has_runtime":false,"response":"assess"}]}}}
+}

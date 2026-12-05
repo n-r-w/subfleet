@@ -5,6 +5,7 @@ package session
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/samber/mo"
@@ -97,11 +98,24 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 	a.saved.Request.Epoch = a.epoch
 	a.fenceHandle()
 	stop := newCommand(stopCommand, "")
-	a.release = &releaseRequest{reason: releaseStop, reply: stop.reply, loss: nil, writeFault: nil}
-	progress := state.Progress{Kind: state.Text, Text: "partial output", Tool: "", ToolID: "", Failed: false}
+	a.release = &releaseRequest{
+		reason:     releaseStop,
+		reply:      stop.reply,
+		loss:       nil,
+		writeFault: nil,
+	}
+	progress := state.Progress{
+		Kind:    state.Text,
+		Text:    "partial output",
+		Tool:    "",
+		ToolID:  "",
+		Subject: "",
+		Args:    nil,
+		Failed:  false,
+	}
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.Output && u.Progress == progress && u.View.LastSeq == 6
+			return u.Event == state.Output && reflect.DeepEqual(u.Progress, progress) && u.View.LastSeq == 6
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnFinished && u.View.Outcome.OrEmpty() == state.Stopped && u.View.LastSeq == 7
@@ -109,9 +123,17 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 	)
 	// Act on the drain and on a delayed commit barrier from the released handle.
 	a.finishRelease(t.Context(), workerResult{
-		epoch: a.saved.Request.Epoch, handle: nil, released: true, err: nil, closeErr: nil,
+		epoch:    a.saved.Request.Epoch,
+		handle:   nil,
+		released: true,
+		err:      nil,
+		closeErr: nil,
 		drained: []DriverEvent{
-			NewSettlementEvent(oldEpoch, Settlement{Response: "old answer", Failure: nil, Stopped: false}),
+			NewSettlementEvent(oldEpoch, Settlement{
+				Response: "old answer",
+				Failure:  nil,
+				Stopped:  false,
+			}),
 			NewOutputEvent(a.saved.Request.Epoch, progress),
 		},
 	})
@@ -158,12 +180,21 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 	a.dispatch(t.Context(), nil, stop)
 	a.applyEvent(
 		t.Context(),
-		NewSettlementEvent(retiring, Settlement{Response: "natural answer", Failure: nil, Stopped: false}),
+		NewSettlementEvent(retiring, Settlement{
+			Response: "natural answer",
+			Failure:  nil,
+			Stopped:  false,
+		}),
 	)
 	late := NewBarrierEvent(InputSent, retiring)
 	a.applyEvent(t.Context(), late)
 	a.finishRelease(t.Context(), workerResult{
-		epoch: retiring, handle: nil, released: true, drained: nil, err: nil, closeErr: nil,
+		epoch:    retiring,
+		handle:   nil,
+		released: true,
+		drained:  nil,
+		err:      nil,
+		closeErr: nil,
 	})
 	// Assert the same retiring generation can finish, but cannot start any more input.
 	outcome, err := stop.wait(t.Context())
@@ -178,9 +209,16 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 	t.Parallel()
 	// Arrange a retiring handle whose terminal covers its interrupt refusal, but whose close fails.
 	a, repo, _ := newFaultActor(t, state.View{
-		ID: "sf-7", LocalID: "sf-1", Agent: "worker", Description: "test", Status: state.Running, LastSeq: 5,
-		HasRuntime: false,
-		Outcome:    mo.None[state.Outcome](), Response: mo.None[string](), Failure: mo.None[state.FailureError](),
+		ID:          "sf-7",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "test",
+		Status:      state.Running,
+		LastSeq:     5,
+		HasRuntime:  false,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
 	})
 	a.saved.Request.Epoch, a.saved.Request.BackendID = a.epoch, "native"
 	a.accepted, a.stopCanceled = true, true
@@ -189,7 +227,11 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 	refusal, closeErr := errors.New("covered interrupt refusal"), errors.New("independent process cleanup failure")
 	terminal := NewSettlementEvent(
 		a.saved.Request.Epoch,
-		Settlement{Response: "natural answer", Failure: nil, Stopped: false},
+		Settlement{
+			Response: "natural answer",
+			Failure:  nil,
+			Stopped:  false,
+		},
 	)
 	terminal.Cause = refusal
 	gomock.InOrder(
@@ -261,8 +303,12 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 	loss := NewObservationLostEvent(retiring, readerErr)
 	a.applyEvent(t.Context(), loss)
 	a.finishRelease(t.Context(), workerResult{
-		epoch: retiring, handle: nil, released: true, drained: []DriverEvent{loss},
-		err: interruptErr, closeErr: errors.Join(interruptErr, closeErr),
+		epoch:    retiring,
+		handle:   nil,
+		released: true,
+		drained:  []DriverEvent{loss},
+		err:      interruptErr,
+		closeErr: errors.Join(interruptErr, closeErr),
 	})
 	// Assert the recorded turn keeps its own cause and stop exposes each original cause once.
 	outcome, err := stop.wait(t.Context())
@@ -308,8 +354,16 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 	a.applyEvent(t.Context(), accepted)
 	late := NewBarrierEvent(TurnAccepted, oldEpoch)
 	a.applyEvent(t.Context(), late)
-	a.applyEvent(t.Context(), NewSettlementEvent(oldEpoch, Settlement{Response: "stale", Failure: nil, Stopped: false}))
-	a.applyEvent(t.Context(), NewSettlementEvent(a.epoch, Settlement{Response: "second", Failure: nil, Stopped: false}))
+	a.applyEvent(t.Context(), NewSettlementEvent(oldEpoch, Settlement{
+		Response: "stale",
+		Failure:  nil,
+		Stopped:  false,
+	}))
+	a.applyEvent(t.Context(), NewSettlementEvent(a.epoch, Settlement{
+		Response: "second",
+		Failure:  nil,
+		Stopped:  false,
+	}))
 	// Assert only the new handle can acknowledge and settle the new prompt.
 	require.NoError(t, <-accepted.Ack)
 	require.NoError(t, (<-reply).err)

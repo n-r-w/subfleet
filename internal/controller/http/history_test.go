@@ -89,17 +89,32 @@ func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 	t.Parallel()
 	// Arrange neutral facts with explicit zeros and original multiline text.
 	event := state.HistoryEvent{
-		SessionID: "sf-7", Seq: 9, PromptNumber: 3, Kind: state.TurnFinished,
-		CreatedAt: time.UnixMilli(17).UTC(),
+		SessionID:    "sf-7",
+		Seq:          9,
+		PromptNumber: 3,
+		Kind:         state.TurnFinished,
+		CreatedAt:    time.UnixMilli(17).UTC(),
 		Facts: state.HistoryFacts{
-			BackendID: mo.Some("conversation"), Prompt: mo.Some("question"), OutputKind: mo.Some(state.ToolResult),
-			Text: mo.Some("result\nline two"), ToolName: mo.Some("Inspect"), ToolCallID: mo.Some("native-id"),
-			Failed: mo.Some(false), Outcome: mo.Some(state.Failed), Response: mo.Some(""),
-			Detail: mo.None[string](), PaneScreen: mo.Some("screen\nlast line  "),
-			HandlerID: mo.Some("handler"), InstalledVersion: mo.Some("1.2.3"),
+			BackendID:        mo.Some("conversation"),
+			Prompt:           mo.Some("question"),
+			OutputKind:       mo.Some(state.ToolResult),
+			Text:             mo.Some("result\nline two"),
+			ToolName:         mo.Some("Inspect"),
+			ToolCallID:       mo.Some("native-id"),
+			ToolSubject:      mo.None[string](),
+			ToolArgs:         nil,
+			Failed:           mo.Some(false),
+			Outcome:          mo.Some(state.Failed),
+			Response:         mo.Some(""),
+			Detail:           mo.None[string](),
+			PaneScreen:       mo.Some("screen\nlast line  "),
+			HandlerID:        mo.Some("handler"),
+			InstalledVersion: mo.Some("1.2.3"),
 			Failure: mo.Some(state.HistoryFailure{
-				Code: "turn_failed", Message: "outer: inner!\nsecond line.\n{\"original\":true}",
-				Uncertain: false, MayHaveEffects: mo.Some(false),
+				Code:           "turn_failed",
+				Message:        "outer: inner!\nsecond line.\n{\"original\":true}",
+				Uncertain:      false,
+				MayHaveEffects: mo.Some(false),
 			}),
 		},
 	}
@@ -132,6 +147,36 @@ func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 	// Assert payload is an empty object, not null or an omitted member.
 	require.JSONEq(t, `{"session_id":"sf-7","seq":9,"prompt_number":3,"kind":"session_created",`+
 		`"created_at":"1970-01-01T00:00:00.017Z","payload":{}}`, string(snapshot))
+}
+
+// TestHistoryFramesProjectToolArguments publishes structured and explicitly empty arguments in both formats.
+func TestHistoryFramesProjectToolArguments(t *testing.T) {
+	t.Parallel()
+	// Arrange facts for one recorded call and one explicitly empty call.
+	var event state.HistoryEvent
+	event.Kind = state.Output
+	event.Seq = 1
+	event.Facts.ToolSubject = mo.Some("docs/report.md")
+	event.Facts.ToolArgs = map[string]any{"options": []any{17, false, nil}}
+
+	// Act by projecting the same facts as a snapshot and live event.
+	snapshot, err := encodeHistoryEvent(event, false)
+	require.NoError(t, err)
+	replay, err := encodeHistoryEvent(event, true)
+	require.NoError(t, err)
+
+	// Assert both transports carry the same structured argument values.
+	require.Contains(t, string(snapshot), `"args":{"options":[17,false,null]}`)
+	require.Contains(t, string(snapshot), `"subject":"docs/report.md"`)
+	require.Equal(t, "id: 1\ndata: "+string(snapshot)+"\n", string(replay))
+
+	// Act by publishing an explicitly empty object.
+	event.Facts.ToolArgs = map[string]any{}
+	snapshot, err = encodeHistoryEvent(event, false)
+	require.NoError(t, err)
+
+	// Assert it remains present on the wire, unlike an absent object.
+	require.Contains(t, string(snapshot), `"args":{}`)
 }
 
 // TestLiveHistorySendsKeepalive verifies silence at the committed tail produces a comment rather than an event.

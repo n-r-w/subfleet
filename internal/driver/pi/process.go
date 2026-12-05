@@ -38,8 +38,11 @@ func startProcess(
 		return nil, err
 	}
 	h := &handle{
-		process: process, readerDone: make(chan struct{}), pending: atomic.Pointer[rpcCall]{},
-		epoch: req.Epoch, events: events,
+		process:    process,
+		readerDone: make(chan struct{}),
+		pending:    atomic.Pointer[rpcCall]{},
+		epoch:      req.Epoch,
+		events:     events,
 	}
 	go h.readProtocol(ctx)
 	return h, err

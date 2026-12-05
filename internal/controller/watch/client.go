@@ -54,7 +54,9 @@ func newClient(endpoint, caller string, project []string) (client, error) {
 	transport.ResponseHeaderTimeout = listTimeout
 	transport.IdleConnTimeout = listTimeout
 	api, err := operator.NewClientWithResponses(target.String(), operator.WithHTTPClient(&http.Client{
-		Transport: transport, Jar: nil, Timeout: 0,
+		Transport:     transport,
+		Jar:           nil,
+		Timeout:       0,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}))
 	if err != nil {
@@ -64,7 +66,11 @@ func newClient(endpoint, caller string, project []string) (client, error) {
 	if caller != "" {
 		label = &caller
 	}
-	return client{api: api, project: project, caller: label}, nil
+	return client{
+		api:     api,
+		project: project,
+		caller:  label,
+	}, nil
 }
 
 // list reads the current collection and leaves visibility decisions to the daemon.
@@ -72,7 +78,8 @@ func (c client) list(ctx context.Context) ([]operator.Session, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	res, err := c.api.GetSessionsWithResponse(ctx, &operator.GetSessionsParams{
-		Caller: c.caller, Project: &c.project,
+		Caller:  c.caller,
+		Project: &c.project,
 	}, accept(jsonMedia))
 	if err != nil {
 		return nil, err
@@ -86,7 +93,10 @@ func (c client) list(ctx context.Context) ([]operator.Session, error) {
 // journal opens raw SSE without buffering the body through the generated JSON response parser.
 func (c client) journal(ctx context.Context, id string, after int64) (io.ReadCloser, error) {
 	params := operator.GetSessionEventsParams{
-		Caller: c.caller, Project: &c.project, AfterSeq: nil, LastEventID: nil,
+		Caller:      c.caller,
+		Project:     &c.project,
+		AfterSeq:    nil,
+		LastEventID: nil,
 	}
 	if after > 0 {
 		params.AfterSeq = &after
@@ -126,7 +136,10 @@ func readRejection(status int, contentType string, body []byte) error {
 	if detail == "" {
 		detail = http.StatusText(status)
 	}
-	return &rejection{status: status, detail: detail}
+	return &rejection{
+		status: status,
+		detail: detail,
+	}
 }
 
 // rejection records a non-success response including the daemon's diagnostic.

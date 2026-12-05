@@ -64,7 +64,11 @@ func TestLaunchSnapshotArgv(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			original := slices.Clone(tc.args)
-			snapshot := launchSnapshot{Executable: "", Args: tc.args, Env: nil}
+			snapshot := launchSnapshot{
+				Executable: "",
+				Args:       tc.args,
+				Env:        nil,
+			}
 			// Act by building the child invocation for this launch.
 			argv := snapshot.argv(id, tc.cold)
 			// Assert exact argument boundaries and immutable saved settings.

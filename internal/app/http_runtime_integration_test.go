@@ -92,7 +92,10 @@ func TestReloadReplySurvivesHTTPGrace(t *testing.T) {
 	reloaded := make(chan result, 1)
 	go func() {
 		reply, err := client.PostReloadWithResponse(ctx)
-		reloaded <- result{reply: reply, err: err}
+		reloaded <- result{
+			reply: reply,
+			err:   err,
+		}
 	}()
 	for _, entered := range []<-chan struct{}{ordinaryEntered, loading} {
 		select {

@@ -132,7 +132,10 @@ func (a *actor) recoverHandle(ctx context.Context, record RecoveryRecord) (Recov
 	limit, cancel := context.WithTimeout(ctx, recoveryTimeout)
 	defer cancel()
 	return driver.Recover(limit, RecoveryRequest{
-		Resource:   RetainedResource{Launch: record.Saved.Prepared, Runtime: record.Runtime},
+		Resource: RetainedResource{
+			Launch:  record.Saved.Prepared,
+			Runtime: record.Runtime,
+		},
 		Operation:  record.recoveryOperation(),
 		Epoch:      record.Saved.Request.Epoch,
 		BackendID:  record.Saved.Request.BackendID,
@@ -178,8 +181,10 @@ func (a *actor) recordRecovery(
 		candidate.EventPromptNumber = a.saved.PromptNumber + 1
 		candidate.PaneScreen = recovered.PaneScreen
 		candidate.SubmissionFailure = mo.Some(state.FailureError{
-			Code: codeSubmission, Message: errors.Join(errors.New(pendingCause), cause).Error(),
-			Uncertain: true, MayHaveEffects: false,
+			Code:           codeSubmission,
+			Message:        errors.Join(errors.New(pendingCause), cause).Error(),
+			Uncertain:      true,
+			MayHaveEffects: false,
 		})
 		following = append(following, candidate)
 	}
@@ -250,8 +255,10 @@ func (a *actor) recoveryFailure(record RecoveryRecord, recovered RecoveredHandle
 		code = codeExit
 	}
 	return state.FailureError{
-		Code: code, Message: errors.Join(errors.New(detail), cause).Error(),
-		Uncertain: pendingStart, MayHaveEffects: false,
+		Code:           code,
+		Message:        errors.Join(errors.New(detail), cause).Error(),
+		Uncertain:      pendingStart,
+		MayHaveEffects: false,
 	}
 }
 

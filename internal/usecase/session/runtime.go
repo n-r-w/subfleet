@@ -125,7 +125,12 @@ func (a *actor) waitForActivity(
 			a.finishSubmit(ctx, result)
 		}
 	case <-deadline:
-		a.release = &releaseRequest{reason: releaseIdle, reply: nil, loss: nil, writeFault: nil}
+		a.release = &releaseRequest{
+			reason:     releaseIdle,
+			reply:      nil,
+			loss:       nil,
+			writeFault: nil,
+		}
 	case <-shutdown:
 		shutdown = nil
 		a.beginShutdown()
@@ -139,24 +144,43 @@ func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, c
 	switch cmd.kind {
 	case stopCommand:
 		if a.handle == nil && a.runtime != "" {
-			a.release = &releaseRequest{reason: releaseStop, reply: cmd.reply, loss: nil, writeFault: nil}
+			a.release = &releaseRequest{
+				reason:     releaseStop,
+				reply:      cmd.reply,
+				loss:       nil,
+				writeFault: nil,
+			}
 			return
 		}
 		if a.handle == nil && !a.stopCanceled {
 			if a.view.Outcome.IsNone() {
-				cmd.reply <- commandResult{outcome: "", err: fmt.Errorf("session %q has no owned handle", a.view.LocalID)}
+				cmd.reply <- commandResult{
+					outcome: "",
+					err:     fmt.Errorf("session %q has no owned handle", a.view.LocalID),
+				}
 				return
 			}
 			if a.view.Status == state.Suspended || a.view.Status == state.Error {
-				cmd.reply <- commandResult{outcome: a.view.Outcome.OrEmpty(), err: a.storageFault()}
+				cmd.reply <- commandResult{
+					outcome: a.view.Outcome.OrEmpty(),
+					err:     a.storageFault(),
+				}
 				return
 			}
 		}
-		a.release = &releaseRequest{reason: releaseStop, reply: cmd.reply, loss: nil, writeFault: nil}
+		a.release = &releaseRequest{
+			reason:     releaseStop,
+			reply:      cmd.reply,
+			loss:       nil,
+			writeFault: nil,
+		}
 		a.fenceHandle()
 	case startCommand, sendCommand:
 		if err := a.canSubmit(cmd.kind); err != nil {
-			cmd.reply <- commandResult{outcome: "", err: err}
+			cmd.reply <- commandResult{
+				outcome: "",
+				err:     err,
+			}
 			return
 		}
 		a.submit(ctx, jobs, cmd)
@@ -262,7 +286,12 @@ func (a *actor) detach() {
 		a.cancelHandle = nil
 	}
 	if a.release == nil {
-		a.release = &releaseRequest{reason: releaseFailure, reply: nil, loss: nil, writeFault: nil}
+		a.release = &releaseRequest{
+			reason:     releaseFailure,
+			reply:      nil,
+			loss:       nil,
+			writeFault: nil,
+		}
 	}
 }
 
@@ -271,7 +300,12 @@ func (a *actor) beginShutdown() {
 	if a.release != nil {
 		return
 	}
-	a.release = &releaseRequest{reason: releaseShutdown, reply: nil, loss: nil, writeFault: nil}
+	a.release = &releaseRequest{
+		reason:     releaseShutdown,
+		reply:      nil,
+		loss:       nil,
+		writeFault: nil,
+	}
 	a.detach()
 }
 

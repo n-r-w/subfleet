@@ -35,7 +35,11 @@ const (
 
 // New constructs the adapter without accessing any tmux server.
 func New(logsDir string, profiles map[driver.ProfileKind]Profile) *Service {
-	return &Service{logsDir: logsDir, profiles: profiles, installed: make(map[string]installedDefinition)}
+	return &Service{
+		logsDir:   logsDir,
+		profiles:  profiles,
+		installed: make(map[string]installedDefinition),
+	}
 }
 
 // CheckAvailability locates tmux without opening a socket and probes the profile CLI.
@@ -50,7 +54,12 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 		}
 	}
 	if _, err := common.LookPath(executable, terminalEnv(backend.Env)); err != nil {
-		return catalog.Availability{Failure: err, Version: "", HandlerID: "", Warning: ""}
+		return catalog.Availability{
+			Failure:   err,
+			Version:   "",
+			HandlerID: "",
+			Warning:   "",
+		}
 	}
 	return common.ProbeVersion(ctx, backend, profile.Compatibility())
 }

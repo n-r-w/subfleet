@@ -48,13 +48,22 @@ func New(
 	level *slog.LevelVar,
 ) (*Service, error) {
 	s := &Service{
-		load: load, catalog: catalog, readers: readers, session: session, managed: managed, level: level,
+		load:    load,
+		catalog: catalog,
+		readers: readers,
+		session: session,
+		managed: managed,
+		level:   level,
 		fixed: startupSettings{
-			port: initial.Port, logSize: initial.LogMaxSizeMiB, logArchives: initial.LogMaxArchives,
-			stateDir: initial.StateDir,
+			port:        initial.Port,
+			logSize:     initial.LogMaxSizeMiB,
+			logArchives: initial.LogMaxArchives,
+			stateDir:    initial.StateDir,
 		},
-		serial: sync.Mutex{}, admit: sync.Mutex{},
-		closing: false, reloads: sync.WaitGroup{},
+		serial:  sync.Mutex{},
+		admit:   sync.Mutex{},
+		closing: false,
+		reloads: sync.WaitGroup{},
 	}
 	if err := s.apply(ctx, &initial); err != nil {
 		return nil, err

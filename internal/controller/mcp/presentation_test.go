@@ -49,8 +49,10 @@ func TestPresentSendErrorWithKnownEffects(t *testing.T) {
 	t.Parallel()
 	// Arrange a follow-up handled without starting a managed task.
 	failure := session.FailureError{
-		Code: session.CodePromptHandled, Message: "original extension diagnostic",
-		Uncertain: false, MayHaveEffects: true,
+		Code:           session.CodePromptHandled,
+		Message:        "original extension diagnostic",
+		Uncertain:      false,
+		MayHaveEffects: true,
 	}
 
 	// Act by presenting the failed send.

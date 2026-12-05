@@ -13,7 +13,12 @@ import (
 func TestSteeringBoundaryUsesNativeQueue(t *testing.T) {
 	t.Parallel()
 	// Arrange one tracked command and Pi's expanded input, which need not equal the original prompt.
-	delivery := steeringDelivery{id: "rpc-id", text: "", phase: queueAwaitingInsertion, acknowledged: false}
+	delivery := steeringDelivery{
+		id:           "rpc-id",
+		text:         "",
+		phase:        queueAwaitingInsertion,
+		acknowledged: false,
+	}
 	inserted := steerRecord(t, `{"type":"queue_update","steering":["expanded text"],"followUp":[]}`)
 	removed := steerRecord(t, `{"type":"queue_update","steering":[],"followUp":[]}`)
 	user := steerRecord(
@@ -37,7 +42,12 @@ func TestSteeringBoundaryUsesNativeQueue(t *testing.T) {
 func TestSteeringBoundaryRejectsCompetingQueueInput(t *testing.T) {
 	t.Parallel()
 	// Arrange a command whose queue snapshot also contains an independent follow-up.
-	delivery := steeringDelivery{id: "rpc-id", text: "", phase: queueAwaitingInsertion, acknowledged: false}
+	delivery := steeringDelivery{
+		id:           "rpc-id",
+		text:         "",
+		phase:        queueAwaitingInsertion,
+		acknowledged: false,
+	}
 	competing := steerRecord(t, `{"type":"queue_update","steering":["expanded"],"followUp":["other work"]}`)
 	removed := steerRecord(t, `{"type":"queue_update","steering":[],"followUp":[]}`)
 	user := steerRecord(

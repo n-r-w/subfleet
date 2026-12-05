@@ -23,7 +23,11 @@ func (s *Service) ReadSavedAgentReferences(
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	var refs []driver.AgentReference
 	for rows.Next() {
-		ref := driver.AgentReference{Driver: kind, Definition: "", Launch: ""}
+		ref := driver.AgentReference{
+			Driver:     kind,
+			Definition: "",
+			Launch:     "",
+		}
 		if scanErr := rows.Scan(&ref.Definition, &ref.Launch); scanErr != nil {
 			return nil, scanErr
 		}

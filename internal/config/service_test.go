@@ -52,7 +52,8 @@ func TestStartupServerYAML(t *testing.T) {
 			t.Parallel()
 
 			// Act through the startup YAML decoder and validation used by Load.
-			doc, err := decode(strings.NewReader(tc.yaml))
+			doc := defaultDocument()
+			err := decodeYAML(strings.NewReader(tc.yaml), &doc)
 			var cfg policy.Config
 			if err == nil {
 				cfg, err = doc.validate("/isolated-config", decoders{})
@@ -96,7 +97,8 @@ func TestLaunchLimitsYAML(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			// Act through YAML decode and startup validation.
-			doc, err := decode(strings.NewReader(tc.yaml))
+			doc := defaultDocument()
+			err := decodeYAML(strings.NewReader(tc.yaml), &doc)
 			var cfg policy.Config
 			if err == nil {
 				cfg, err = doc.validate("/isolated-config", decoders{})

@@ -409,6 +409,18 @@ components:
           description: Identifies an invocation and its result within a turn.
           x-omitzero: true
           x-omitempty: false
+        subject:
+          type: string
+          description: The recorded command, path, or other concise subject of the tool call.
+          x-omitzero: true
+          x-omitempty: false
+        args:
+          type: object
+          additionalProperties: {}
+          description: The tool arguments supplied by the backend, if recorded.
+          x-omitzero: true
+          x-omitempty: false
+          x-go-type-skip-optional-pointer: true
         is_error:
           type: boolean
           description: The recorded error flag; false is distinct from an absent flag.
@@ -483,8 +495,15 @@ components:
           type: string
         agent:
           type: string
+          description: Subfleet role selected for the session.
         backend:
           type: string
+        backend_agent:
+          type: string
+          description: Named backend agent explicitly selected for the original launch, when known.
+        model:
+          type: string
+          description: Explicit model selector for the original launch, when known.
         driver:
           type: string
         description:

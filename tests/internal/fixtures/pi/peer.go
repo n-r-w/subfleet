@@ -7,13 +7,11 @@ import (
 	"bufio"
 	"context"
 	_ "embed" // Embed the RPC fixture without consulting an installed Pi binary.
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -30,7 +28,11 @@ type Fixture struct {
 
 // New prepares Pi fixture state without starting the peer.
 func New(t *testing.T, dir string, built bool) *Fixture {
-	return &Fixture{dir: dir, t: t, built: built}
+	return &Fixture{
+		dir:   dir,
+		t:     t,
+		built: built,
+	}
 }
 
 // piGate is the path, relative to a fixture working directory, that controls settlement.
@@ -136,15 +138,15 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 	}
 	result := map[string]any{
 		"gone":        gone,
-		"submissions": json.Number(strconv.Itoa(count)),
+		"submissions": count,
 	}
 	if in.InspectCommands {
 		aborts, readErr := os.ReadFile(filepath.Join(in.CWD, "aborted"))
 		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 			return nil, errors.Join(readErr, file.Close())
 		}
-		result["aborts"] = json.Number(strconv.Itoa(strings.Count(string(aborts), "\n")))
-		result["launches"] = json.Number(strconv.Itoa(len(strings.Fields(string(data)))))
+		result["aborts"] = strings.Count(string(aborts), "\n")
+		result["launches"] = len(strings.Fields(string(data)))
 	}
 	if in.CheckNoSteering {
 		result["has_steering"] = hasSteering
@@ -186,16 +188,21 @@ func readPiLaunch(cwd, nativeDir string) (map[string]any, error) {
 		return nil, err
 	}
 	fields := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
-	if len(fields) != 5 {
+	const launchFieldCount = 6
+	if len(fields) != launchFieldCount {
 		return nil, errors.New("malformed Pi fixture launch facts")
 	}
-	return map[string]any{
+	facts := map[string]any{
 		"mode":                fields[0],
 		"session_id":          fields[1],
 		"private_session_dir": fields[2] == nativeDir,
 		"caller":              fields[3],
 		"depth":               fields[4],
-	}, nil
+	}
+	if subagent := fields[5]; subagent != "" {
+		facts["subagent"] = subagent
+	}
+	return facts, nil
 }
 
 // readPiLaunchSettings observes saved role settings and cold-start version probing at the fixture boundary.
@@ -211,7 +218,7 @@ func readPiLaunchSettings(cwd string) (map[string]any, error) {
 	}
 	return map[string]any{
 		"model":          strings.TrimSuffix(string(model), "\n"),
-		"native_probes":  json.Number(strconv.Itoa(strings.Count(string(native), "\n"))),
-		"version_probes": json.Number(strconv.Itoa(strings.Count(string(probes), "\n"))),
+		"native_probes":  strings.Count(string(native), "\n"),
+		"version_probes": strings.Count(string(probes), "\n"),
 	}, nil
 }

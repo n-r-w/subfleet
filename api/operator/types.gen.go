@@ -270,8 +270,10 @@ type HistoryOutputKind string
 
 // HistoryPayload Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object.
 type HistoryPayload struct {
-	BackendSessionId *string `json:"backend_session_id,omitzero"`
-	Detail           *string `json:"detail,omitzero"`
+	// Args The tool arguments supplied by the backend, if recorded.
+	Args             map[string]any `json:"args,omitzero"`
+	BackendSessionId *string        `json:"backend_session_id,omitzero"`
+	Detail           *string        `json:"detail,omitzero"`
 
 	// Failure The original failure and its delivery classification.
 	Failure          *Failure `json:"failure,omitempty"`
@@ -293,8 +295,11 @@ type HistoryPayload struct {
 
 	// Response The recorded final answer; an explicit empty answer is distinct from an absent answer.
 	Response *string `json:"response,omitzero"`
-	Text     *string `json:"text,omitzero"`
-	Tool     *string `json:"tool,omitzero"`
+
+	// Subject The recorded command, path, or other concise subject of the tool call.
+	Subject *string `json:"subject,omitzero"`
+	Text    *string `json:"text,omitzero"`
+	Tool    *string `json:"tool,omitzero"`
 
 	// ToolId Identifies an invocation and its result within a turn.
 	ToolId *string `json:"tool_id,omitzero"`
@@ -311,17 +316,21 @@ type ReloadResultApplied bool
 
 // Session The latest session state and result, including unsaved write faults while the daemon is running.
 type Session struct {
+	// Agent Subfleet role selected for the session.
 	Agent string `json:"agent"`
 
 	// AttachHint A verified target for attaching to a currently held tmux pane.
-	AttachHint       *AttachHint `json:"attach_hint,omitempty"`
-	Backend          string      `json:"backend"`
-	BackendSessionId *string     `json:"backend_session_id,omitempty"`
-	Caller           string      `json:"caller"`
-	CreatedAt        time.Time   `json:"created_at"`
-	Cwd              string      `json:"cwd"`
-	Description      string      `json:"description"`
-	Driver           string      `json:"driver"`
+	AttachHint *AttachHint `json:"attach_hint,omitempty"`
+	Backend    string      `json:"backend"`
+
+	// BackendAgent Named backend agent explicitly selected for the original launch, when known.
+	BackendAgent     *string   `json:"backend_agent,omitempty"`
+	BackendSessionId *string   `json:"backend_session_id,omitempty"`
+	Caller           string    `json:"caller"`
+	CreatedAt        time.Time `json:"created_at"`
+	Cwd              string    `json:"cwd"`
+	Description      string    `json:"description"`
+	Driver           string    `json:"driver"`
 
 	// Failure The original failure and its delivery classification.
 	Failure    *Failure `json:"failure,omitempty"`
@@ -335,7 +344,10 @@ type Session struct {
 	LastTurnAt       *time.Time `json:"last_turn_at,omitempty"`
 
 	// LocalSessionId The session ID visible to its MCP orchestrator.
-	LocalSessionId string          `json:"local_session_id"`
+	LocalSessionId string `json:"local_session_id"`
+
+	// Model Explicit model selector for the original launch, when known.
+	Model          *string         `json:"model,omitempty"`
 	OrchestratorId string          `json:"orchestrator_id"`
 	Outcome        *SessionOutcome `json:"outcome,omitempty"`
 	PhysicalCwd    string          `json:"physical_cwd"`

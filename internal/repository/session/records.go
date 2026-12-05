@@ -41,6 +41,8 @@ type eventRecord struct {
 	Text             string           `json:"text,omitempty"`
 	Tool             string           `json:"tool,omitempty"`
 	ToolID           string           `json:"tool_id,omitempty"`
+	ToolSubject      string           `json:"tool_subject,omitempty"`
+	ToolArgs         map[string]any   `json:"tool_args,omitzero"`
 	Failed           bool             `json:"is_error,omitempty"`
 	Outcome          state.Outcome    `json:"outcome,omitempty"`
 	Response         *string          `json:"response,omitempty"`
@@ -66,6 +68,8 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 		row.Text = update.Progress.Text
 		row.Tool = update.Progress.Tool
 		row.ToolID = update.Progress.ToolID
+		row.ToolSubject = update.Progress.Subject
+		row.ToolArgs = update.Progress.Args
 		row.Failed = update.Progress.Failed
 	case state.TurnFinished, state.SteeringFailed:
 		row.Detail = update.Detail
@@ -107,7 +111,10 @@ func encodeFailure(value mo.Option[state.FailureError]) (sql.NullString, error) 
 	if err != nil {
 		return sql.NullString{}, fmt.Errorf("encode turn failure: %w", err)
 	}
-	return sql.NullString{String: string(body), Valid: true}, nil
+	return sql.NullString{
+		String: string(body),
+		Valid:  true,
+	}, nil
 }
 
 // ReadSessions selects one owner's summaries in one read snapshot.

@@ -61,11 +61,19 @@ type upstream struct {
 func newUpstream(options Options) upstream {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	client := &http.Client{Transport: transport, CheckRedirect: rejectRedirect, Jar: nil, Timeout: 0}
+	client := &http.Client{
+		Transport:     transport,
+		CheckRedirect: rejectRedirect,
+		Jar:           nil,
+		Timeout:       0,
+	}
 	endpoint, err := parseEndpoint(options.Endpoint)
 	return upstream{
-		client: client, endpoint: endpoint, setupErr: err,
-		caller: strings.TrimSpace(options.Caller), depth: strings.TrimSpace(options.Depth),
+		client:   client,
+		endpoint: endpoint,
+		setupErr: err,
+		caller:   strings.TrimSpace(options.Caller),
+		depth:    strings.TrimSpace(options.Depth),
 	}
 }
 

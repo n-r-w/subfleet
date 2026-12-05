@@ -54,6 +54,7 @@ tasks:
     desc: "Format the codebase"
     cmds:
       - go fmt ./...
+      - go tool structfmt --expand=struct --min-elements=2 --base-formatter=none -w .
       - go tool golangci-lint fmt --config .golangci.yml ./...
 
   vet:

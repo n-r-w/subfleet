@@ -74,8 +74,16 @@ func startHandle(
 ) *handle {
 	ctx, cancel := context.WithCancel(ctx)
 	h := &handle{
-		process: process, commands: make(chan command), frames: make(chan envelope), scanDone: make(chan struct{}),
-		done: make(chan struct{}), cancel: cancel, request: req, events: events, scanErr: nil, endErr: nil,
+		process:  process,
+		commands: make(chan command),
+		frames:   make(chan envelope),
+		scanDone: make(chan struct{}),
+		done:     make(chan struct{}),
+		cancel:   cancel,
+		request:  req,
+		events:   events,
+		scanErr:  nil,
+		endErr:   nil,
 	}
 	go h.scan(ctx)
 	go h.run(ctx, plan)
@@ -111,14 +119,25 @@ func (h *handle) Close() error {
 func (h *handle) execute(ctx context.Context, kind commandKind, value string) commandResult {
 	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	cmd := command{ctx: ctx, kind: kind, value: value, result: make(chan commandResult, 1)}
+	cmd := command{
+		ctx:    ctx,
+		kind:   kind,
+		value:  value,
+		result: make(chan commandResult, 1),
+	}
 	select {
 	case h.commands <- cmd:
 		return <-cmd.result
 	case <-h.done:
-		return commandResult{drained: nil, err: h.endErr}
+		return commandResult{
+			drained: nil,
+			err:     h.endErr,
+		}
 	case <-ctx.Done():
-		return commandResult{drained: nil, err: ctx.Err()}
+		return commandResult{
+			drained: nil,
+			err:     ctx.Err(),
+		}
 	}
 }
 
@@ -147,8 +166,16 @@ func (h *handle) scan(ctx context.Context) {
 func (h *handle) run(ctx context.Context, plan launchSnapshot) {
 	defer close(h.done)
 	s := protocol{
-		handle: h, plan: plan, nextID: 0, thread: "", active: observedTurn{}, seen: make(map[string]struct{}),
-		uncertain: nil, loss: nil, draining: false, drained: nil,
+		handle:    h,
+		plan:      plan,
+		nextID:    0,
+		thread:    "",
+		active:    observedTurn{},
+		seen:      make(map[string]struct{}),
+		uncertain: nil,
+		loss:      nil,
+		draining:  false,
+		drained:   nil,
 	}
 	for s.loss == nil && ctx.Err() == nil {
 		select {
@@ -172,7 +199,10 @@ func (h *handle) run(ctx context.Context, plan launchSnapshot) {
 				err = s.interrupt(cmd.ctx)
 			}
 			s.reportLoss(ctx)
-			cmd.result <- commandResult{drained: s.drained, err: err}
+			cmd.result <- commandResult{
+				drained: s.drained,
+				err:     err,
+			}
 			s.draining, s.drained = false, nil
 		}
 	}

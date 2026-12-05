@@ -27,7 +27,12 @@ if [ -f fail ]; then
 fi
 `
 	require.NoError(t, os.WriteFile(path, []byte(script), 0o700))
-	rules := Compatibility{HandlerID: "fixture", Minimum: "", Verified: []string{"1.7.0"}, Prefixes: nil}
+	rules := Compatibility{
+		HandlerID: "fixture",
+		Minimum:   "",
+		Verified:  []string{"1.7.0"},
+		Prefixes:  nil,
+	}
 	// Act on the successful probe and then its failing variant.
 	success := ProbeExecutable(t.Context(), path, dir, nil, rules)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "fail"), nil, 0o600))

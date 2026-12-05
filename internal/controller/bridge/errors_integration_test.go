@@ -76,7 +76,11 @@ func TestPostFailures(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	h := startBridge(t, Options{Endpoint: server.URL, Caller: "", Depth: ""})
+	h := startBridge(t, Options{
+		Endpoint: server.URL,
+		Caller:   "",
+		Depth:    "",
+	})
 
 	// Act by completing the handshake over SSE.
 	h.send(t, initFrame)
@@ -119,7 +123,11 @@ func TestUnreachableListener(t *testing.T) {
 	require.NoError(t, err)
 	endpoint := "http://" + listener.Addr().String()
 	require.NoError(t, listener.Close())
-	h := startBridge(t, Options{Endpoint: endpoint, Caller: "", Depth: ""})
+	h := startBridge(t, Options{
+		Endpoint: endpoint,
+		Caller:   "",
+		Depth:    "",
+	})
 
 	// Act by sending initialize to the unavailable daemon.
 	h.send(
@@ -171,7 +179,11 @@ func TestRetryInitialization(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	h := startBridge(t, Options{Endpoint: server.URL, Caller: "", Depth: ""})
+	h := startBridge(t, Options{
+		Endpoint: server.URL,
+		Caller:   "",
+		Depth:    "",
+	})
 
 	// Act by attempting the handshake without a usable upstream version.
 	h.send(t, first)
@@ -206,7 +218,11 @@ func TestDisconnectDuringInitialize(t *testing.T) {
 		close(closed)
 	}))
 	t.Cleanup(server.Close)
-	h := startBridge(t, Options{Endpoint: server.URL, Caller: "", Depth: ""})
+	h := startBridge(t, Options{
+		Endpoint: server.URL,
+		Caller:   "",
+		Depth:    "",
+	})
 
 	// Act by closing the host input after the server receives initialize.
 	h.send(t, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)

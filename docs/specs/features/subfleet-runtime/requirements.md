@@ -2,16 +2,16 @@
 
 ## Definitions and context
 
-See the [glossary](../../../terms.md) and [problem statement](problem.md). The [target picture](target-picture.md) sets the scope, exclusions and verification boundary. The goal is to delegate work and inspect its progress using the Go edition, without involving the existing daemon.
+See the [glossary](../../../terms.md) and [problem statement](problem.md). The [target picture](target-picture.md) sets the scope, exclusions and verification boundary. The goal is to delegate work and inspect its progress using Subfleet.
 
-A checked box records agreement on a requirement, not implementation status or a test pass. See the [delivery units](plan.md#plan-units) for implementation and the [final runtime evidence](plan.md#final-runtime-evidence) for verification.
+A checked box records agreement on a requirement, not implementation status or a test pass. See the [delivery units](plan.md#plan-units) for implementation and the [delivery checks](plan.md#tests-assessments-and-exit-criteria) for verification.
 
 ## Functional requirements
 
 - [x] FRQ.01: A host agent can connect through local MCP HTTP or stdio, initialize its own orchestrator, discover available subagents allowed by its caller policy, and start work in the selected working directory using Pi RPC stdio, Codex app-server stdio, or Antigravity through tmux. Both transports require a valid orchestrator token for every tool except `init` and enforce the same caller policy and nesting limit.
   - Origin: PRM.01; target scenario 1 and the architecture's MCP contract.
   - Goal: Start the intended subagent with its configured role and get a session ID without waiting for the answer.
-  - Feasibility: Confirmed. The reference clients and backend protocols support these operations.
+  - Feasibility: Confirmed. The backend protocols support launching and submitting work.
 - [x] FRQ.02: With its original token, an orchestrator can send follow-ups, query status, wait for results or stop a session by its own local ID, including after reconnecting. Identical local IDs under other orchestrators never redirect a command. Waiting can time out without stopping work. The [MCP result](../../../mcp-contract.md) distinguishes completion, failure and stop and preserves the subagent's answer. The operator can inspect the original failure cause. Uncertain submission must not cause automatic prompt replay.
   - Origin: PRM.01; target scenarios 1 and 3.
   - Goal: Collect the correct result and continue or stop the intended conversation.
@@ -19,8 +19,8 @@ A checked box records agreement on a requirement, not implementation status or a
 - [x] FRQ.03: After daemon restart, committed results and history remain readable. A surviving backend is observed without resubmission if the daemon can identify the accepted turn. If submission remained uncertain, the daemon neither replays the prompt nor claims the turn was accepted; it reports the uncertainty as a failure. Explicit continuation of a resumable session uses its saved conversation and launch settings.
   - Origin: PRM.01, PRM.02; target scenario 3.
   - Goal: Keep completed work and give a definite account of interrupted work.
-  - Feasibility: Confirmed. The reference distinguishes observation of an existing tmux session from continuation by backend conversation ID.
-- [x] FRQ.04: The local operator can check daemon and agent health, list sessions and read their recorded and live events. The terminal monitor shows work for the current project and its Git worktrees. It distinguishes orchestrators, shows new events for the selected session in order, and respects caller visibility when a caller is selected. A developer can read and navigate the list and formatted history in wide and narrow terminals with the [donor's screen and controls](decisions.md#watch-screen-and-controls).
+  - Feasibility: Confirmed. A surviving tmux pane can be observed independently of continuation by backend conversation ID.
+- [x] FRQ.04: The local operator can check daemon and agent health, list sessions and read their recorded and live events. The terminal monitor shows work for the current project and its Git worktrees. It distinguishes orchestrators, shows new events for the selected session in order, and respects caller visibility when a caller is selected. A developer can read and navigate the list and formatted history in wide and narrow terminals with the [watch screen and controls](decisions.md#watch-screen-and-controls).
   - Origin: PRM.02; target scenario 2 and the Operator contract.
   - Goal: Inspect the relevant work without opening the database or backend terminal.
   - Feasibility: Confirmed. The recorded session identity, project path and ordered events supply the displayed information.
@@ -31,9 +31,9 @@ A checked box records agreement on a requirement, not implementation status or a
 
 ## Non-functional requirements
 
-- [x] NRQ.01: One Go binary supplies all three local modes on Linux and macOS. The daemon listens only on loopback, without a human sign-in. Session text and errors are not subject to general-purpose redaction. Working on or checking this edition must not stop or change the running TypeScript daemon or its resources.
+- [x] NRQ.01: One Go binary supplies all three local modes on Linux and macOS. The daemon listens only on loopback, without a human sign-in. Session text and errors are not subject to general-purpose redaction. Runtime checks must use private resources and leave existing processes, listeners and state untouched.
   - Origin: PRM.01, PRM.02; target boundaries.
-  - Goal: Operate a personal tool alongside the existing installation.
+  - Goal: Operate a personal tool and verify it without interrupting existing work.
   - Feasibility: Confirmed for separate daemon resources. A native CLI run whose own resources cannot be isolated is reported as unverified, as specified in the target picture.
 
 ## Justification of requirements
@@ -67,11 +67,11 @@ Sufficiency: Both affected scenarios have a usable local entry point and an obse
   - Level: external.
   - Area: Restarted daemon, backend processes, host and operator clients.
   - Flow: After abrupt daemon exit, the original token still identifies committed answers and ordered events. A surviving tmux conversation with a committed acknowledgment for its active turn completes without a second prompt. If the pane survives but input remained pending when the daemon exited, the operator sees an explicit submission failure and no input is typed again. A previously active turn that cannot otherwise be recovered also reports failure. A later explicit follow-up uses the saved conversation if it can be resumed.
-- SCN.05: Run the Go edition independently.
-  - Requirements: NRQ.01 (Linux and macOS, one binary, loopback only, no user sign-in, coexistence).
+- SCN.05: Run Subfleet in an isolated installation.
+  - Requirements: NRQ.01 (Linux and macOS, one binary, loopback only, no user sign-in, isolation).
   - Level: external.
   - Area: CLI processes, local network and test-owned directories and processes.
-  - Flow: A developer starts an isolated Go daemon and uses the same binary for MCP and watch without a user login. The service is not bound to an external interface. Starting and stopping this installation leaves the existing TypeScript listener, processes, tmux sessions and files alone. Results identify the platforms and real backends actually exercised.
+  - Flow: A developer starts Subfleet with a private configuration and uses the same binary for MCP and watch without a user login. The listener is loopback-only. Starting and stopping the test instance leaves other processes, listeners, tmux sessions and files untouched. Results identify the platforms and real backends actually exercised.
 
 ## Open questions
 

@@ -25,7 +25,7 @@ const (
 	argEndOptions   = "--"                     // argEndOptions makes the remaining Pi arguments positional.
 	argSessionID    = "--session-id"           // argSessionID supplies the reserved conversation ID.
 	argSessionDir   = "--session-dir"          // argSessionDir selects native state storage.
-	argModel        = "--model"                // argModel selects the configured model.
+	argModel        = common.ModelFlag         // argModel selects the configured model.
 	argThinking     = "--thinking"             // argThinking selects the configured thinking level.
 	argTools        = "--tools"                // argTools selects the allowed tools.
 	argExcludeTools = "--exclude-tools"        // argExcludeTools selects the excluded tools.
@@ -65,7 +65,11 @@ func (*Service) PrepareLaunch(
 	if binding.Failure != nil {
 		return session.PreparedLaunch{}, binding.Failure
 	}
-	snapshot, err := json.Marshal(launchSnapshot{Executable: path, Args: arguments, Env: backend.Env})
+	snapshot, err := json.Marshal(launchSnapshot{
+		Executable: path,
+		Args:       arguments,
+		Env:        backend.Env,
+	})
 	if err != nil {
 		return session.PreparedLaunch{}, fmt.Errorf("encode Pi launch: %w", err)
 	}
@@ -218,7 +222,6 @@ scan:
 func consumesPiLiteral(arg string) bool {
 	// Other native options and extension flags cannot consume either token.
 	const (
-		provider          = "--provider"
 		apiKey            = "--api-key"
 		name              = "--name"
 		shortName         = "-n"
@@ -234,7 +237,7 @@ func consumesPiLiteral(arg string) bool {
 		theme             = "--theme"
 	)
 	switch arg {
-	case provider, argModel, apiKey, argSystemPrompt, argAppendPrompt, name, shortName,
+	case argProvider, argModel, apiKey, argSystemPrompt, argAppendPrompt, name, shortName,
 		sessionPath, argSessionID, argSessionDir, models, argTools, shortTools,
 		argExcludeTools, shortExcludeTools, argThinking, exportPath, extension, shortExtension, skill, promptTemplate, theme:
 		return true

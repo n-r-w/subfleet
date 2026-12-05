@@ -62,8 +62,10 @@ func (prior TurnUpdate) queuedFailure(cause error) TurnUpdate {
 	next.View.Outcome = mo.Some(state.Failed)
 	next.View.Response = mo.None[string]()
 	next.View.Failure = mo.Some(state.FailureError{
-		Code: codeSteeringUnconfirmed, Message: errors.Join(errors.New(steeringUnconfirmed), cause).Error(),
-		Uncertain: true, MayHaveEffects: false,
+		Code:           codeSteeringUnconfirmed,
+		Message:        errors.Join(errors.New(steeringUnconfirmed), cause).Error(),
+		Uncertain:      true,
+		MayHaveEffects: false,
 	})
 	next.PromptNumber++
 	next.EventPromptNumber = next.PromptNumber

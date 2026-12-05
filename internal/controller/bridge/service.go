@@ -60,7 +60,12 @@ func runWithControlBudget(ctx context.Context, options Options, stdio *mcp.IOTra
 	}
 	run, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	p := proxy{stdio: conn, upstream: newUpstream(options), stop: stop, controlBudget: budget}
+	p := proxy{
+		stdio:         conn,
+		upstream:      newUpstream(options),
+		stop:          stop,
+		controlBudget: budget,
+	}
 	defer p.upstream.client.CloseIdleConnections()
 	return p.run(run)
 }
@@ -68,7 +73,10 @@ func runWithControlBudget(ctx context.Context, options Options, stdio *mcp.IOTra
 // run keeps initialization ordered and shuts down active forwarding before deleting the session.
 func (p proxy) run(ctx context.Context) error {
 	var workers sync.WaitGroup
-	pending := pendingCalls{mu: sync.Mutex{}, ids: make(map[jsonrpc.ID]struct{})}
+	pending := pendingCalls{
+		mu:  sync.Mutex{},
+		ids: make(map[jsonrpc.ID]struct{}),
+	}
 	frames := make(chan jsonrpc.Message)
 	workers.Go(func() { p.read(ctx, frames) })
 	state := p.dispatch(ctx, frames, &workers, &pending)

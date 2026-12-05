@@ -78,6 +78,33 @@ func codexSteer(t *testing.T, thread, id, scenario, message, clientID string, ac
 	const end = "item/completed"
 	previous := codexMessage("old", "same text", "final_answer")
 	switch scenario {
+	case "watch-tools":
+		ack()
+		codexUserItem(t, thread, id, clientID, message)
+		file := map[string]any{"type": "fileChange", "id": "watch-file", "changes": []map[string]any{
+			{"path": "docs/codex.md", "kind": map[string]any{"type": "add"}, "diff": "not a tool argument"},
+		}}
+		mcp := map[string]any{
+			"type":   "mcpToolCall",
+			"id":     "watch-mcp",
+			"server": "catalog",
+			"tool":   "lookup",
+			"arguments": map[string]any{
+				"selector": "CODEX_SELECTOR",
+				"options":  map[string]any{"exact": true, "id": 42},
+			},
+		}
+		codexItem(t, "item/started", thread, id, file)
+		codexItem(t, "item/started", thread, id, mcp)
+		command := watchCommand("/fixture")
+		command["exitCode"], command["status"], command["aggregatedOutput"] = 2, "failed", "LATE_COMMAND_ERROR"
+		codexItem(t, end, thread, id, command)
+		codexItem(t, end, thread, id, watchSearch("SEARCH_SUBJECT"))
+		codexItem(t, end, thread, id, file)
+		mcp["status"], mcp["error"] = "failed", map[string]any{"message": "CODEX_MCP_ERROR"}
+		codexItem(t, end, thread, id, mcp)
+		codexAssistant(t, thread, id, codexMessage("watch-answer", "CODEX_TOOL_ANSWER", "final_answer"))
+		codexSnapshot(t, thread, id, "notLoaded")
 	case "no-correlation":
 		ack()
 		codexUserItem(t, thread, id, "different-client", message)
@@ -119,6 +146,21 @@ func codexSteer(t *testing.T, thread, id, scenario, message, clientID string, ac
 		codexText(t, thread, id, "early "+message)
 		codexSnapshot(t, thread, id, "notLoaded")
 		ack()
+	}
+}
+
+// watchSearch models the same native search item before and after the query is known.
+func watchSearch(query string) map[string]any {
+	return map[string]any{"type": "webSearch", "id": "watch-search", "query": query}
+}
+
+// watchCommand models a command item that starts before steering and fails after delivery.
+func watchCommand(cwd string) map[string]any {
+	return map[string]any{
+		"type":    "commandExecution",
+		"id":      "watch-command",
+		"command": "printf CODEX_COMMAND",
+		"cwd":     cwd,
 	}
 }
 

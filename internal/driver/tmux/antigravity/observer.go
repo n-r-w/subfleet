@@ -42,7 +42,12 @@ var _ tmux.Observer = (*observer)(nil)
 
 // Begin captures a transcript and summary baseline before the driver can paste a prompt.
 func (Profile) Begin(ctx context.Context, dataDir, id, previous string) (tmux.Observer, error) {
-	o := &observer{dataDir: dataDir, previousIDs: nil, log: transcript{}, checkpoint: checkpoint{}}
+	o := &observer{
+		dataDir:     dataDir,
+		previousIDs: nil,
+		log:         transcript{},
+		checkpoint:  checkpoint{},
+	}
 	if id == "" {
 		entries, err := os.ReadDir(filepath.Join(dataDir, brainDir))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -190,19 +195,35 @@ func (c *checkpoint) settle(idle bool) mo.Option[tmux.Result] {
 		if detail == "" {
 			detail = "Antigravity marked the conversation as killed"
 		}
-		return mo.Some(tmux.Result{Failure: errors.New(detail), Response: "", Stopped: false})
+		return mo.Some(tmux.Result{
+			Failure:  errors.New(detail),
+			Response: "",
+			Stopped:  false,
+		})
 	}
 	if !idle {
 		return mo.None[tmux.Result]()
 	}
 	if c.Interrupted && !c.TerminalBeforeInterrupt {
-		return mo.TupleToOption(tmux.Result{Failure: nil, Response: "", Stopped: true}, c.Progressed)
+		return mo.TupleToOption(tmux.Result{
+			Failure:  nil,
+			Response: "",
+			Stopped:  true,
+		}, c.Progressed)
 	}
 	// The attributed terminal record and a fresh full-idle sample are sufficient for natural settlement.
 	if c.Error != "" {
-		return mo.Some(tmux.Result{Failure: errors.New(c.Error), Response: "", Stopped: false})
+		return mo.Some(tmux.Result{
+			Failure:  errors.New(c.Error),
+			Response: "",
+			Stopped:  false,
+		})
 	}
-	return mo.TupleToOption(tmux.Result{Failure: nil, Response: c.Answer, Stopped: false}, c.Answer != "")
+	return mo.TupleToOption(tmux.Result{
+		Failure:  nil,
+		Response: c.Answer,
+		Stopped:  false,
+	}, c.Answer != "")
 }
 
 // encodeCheckpoint serializes the latest verified native offset and status.

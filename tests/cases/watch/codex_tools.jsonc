@@ -1,0 +1,49 @@
+// Watch matches late native completions and shows the search query first supplied on completion.
+{
+  "name": "Watch attributes late Codex tool results after steering",
+  "steps": [
+    // Arrange a native-format app-server peer and an open monitor following its pending command.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"project","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"steered tools","prompt":"watch-tools"}}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"default"}},
+    // Assert that the pending search has no invented query preview.
+    {"id":"tools-pending","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Prompt · Turn 1","○  commandExecution · printf CODEX_COMMAND","○  webSearch"],"absent":["SEARCH_SUBJECT","query:"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
+    // Act by steering. The peer sends new tool calls, completes the old command and search, then finishes the new calls.
+    {"id":"steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"review changes"}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert recorded ownership directly: late command and search results belong to the old prompt.
+    {"id":"ownership","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||json_extract(payload_json,'$.tool_id') FROM session_events WHERE json_extract(payload_json,'$.kind')='tool_result' ORDER BY seq"}},
+    {"id":"check-ownership","kind":"verify","handler":"Verify","request":{"actual":"{{steps.ownership.response}}","expected":{"values":["1:watch-command","1:watch-search","2:watch-file","2:watch-mcp"]}}},
+    // Assert that the live view updates the original rows and retains both the old command and its failure text.
+    {"id":"live-folded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["×  commandExecution failed · printf CODEX_COMMAND","LATE_COMMAND_ERROR","Prompt · Turn 2","✓  fileChange · docs/codex.md","✓  webSearch · SEARCH_SUBJECT","×  catalog/lookup failed · options:","CODEX_MCP_ERROR","CODEX_TOOL_ANSWER"],"absent":["○  commandExecution","○  fileChange","○  webSearch","×  Tool failed"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by expanding the same monitored history.
+    {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert that Codex shows the command, working directory, changed path and kind, and search query.
+    {"id":"live-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["×  commandExecution failed","command:","cwd:","printf CODEX_COMMAND","LATE_COMMAND_ERROR","changes:","\"path\": \"docs/codex.md\"","\"type\": \"add\"","query: SEARCH_SUBJECT","selector:","CODEX_SELECTOR","\"exact\": true","\"id\": 42","CODEX_MCP_ERROR"],"absent":["not a tool argument","   SEARCH_SUBJECT"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
+    // Act by reading the public JSONL replay around both search records.
+    {"id":"search-cursors","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE json_extract(payload_json,'$.tool_id')='watch-search' ORDER BY seq"}},
+    {"id":"started-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.search-cursors.response.values.0}}"]}}},
+    {"id":"completed-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.search-cursors.response.values.1}}"]}}},
+    // Assert that the public history has no start-time query but carries the typed query and original text at completion.
+    {"id":"check-started-query","kind":"verify","handler":"Verify","request":{"actual":"{{steps.started-history.response.body.0}}","mode":"partial","expected":{"prompt_number":1,"payload":{"kind":"tool_call","tool":"webSearch","tool_id":"watch-search","subject":{"$absent":true},"args":{"$absent":true}}}}},
+    {"id":"check-completed-query","kind":"verify","handler":"Verify","request":{"actual":"{{steps.completed-history.response.body.0}}","mode":"partial","expected":{"prompt_number":1,"payload":{"kind":"tool_result","tool":"webSearch","tool_id":"watch-search","subject":"SEARCH_SUBJECT","args":{"query":"SEARCH_SUBJECT"},"text":"SEARCH_SUBJECT"}}}},
+    // Act by reopening a fresh monitor on the recorded history.
+    {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"default"}},
+    // Assert that replay produces the same attributed tool result without leaving its call pending.
+    {"id":"recorded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["×  commandExecution failed · printf CODEX_COMMAND","LATE_COMMAND_ERROR","✓  fileChange · docs/codex.md","✓  webSearch · SEARCH_SUBJECT","CODEX_TOOL_ANSWER"],"absent":["○  commandExecution","○  webSearch","×  Tool failed"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by expanding the recorded result and assert that the query appears as an argument, not again as output.
+    {"id":"expand-replay","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    {"id":"recorded-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["✓  webSearch","query: SEARCH_SUBJECT"],"absent":["   SEARCH_SUBJECT"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
+    {"id":"replay-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"replay-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}}
+  ],
+  // Assert that the real MCP wait remains the steered turn's assistant result, not a tool failure.
+  "assert":{"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"CODEX_TOOL_ANSWER"}]}}}
+}

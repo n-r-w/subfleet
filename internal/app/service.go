@@ -73,7 +73,10 @@ func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level
 	sessions := session.New(repo, dirs, agents, map[driver.Kind]session.Driver{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: terminal,
 	})
-	inspection := operator.New(repo, sessions, dirs, agents)
+	inspection := operator.New(repo, sessions, dirs, agents, map[driver.Kind]operator.LaunchReader{
+		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
+		driver.TmuxSession: terminal.SavedSelections,
+	})
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, inspection, sessions, terminal, level)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), listener.Close(), repo.Close())

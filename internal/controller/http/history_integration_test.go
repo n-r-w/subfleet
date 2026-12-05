@@ -69,8 +69,13 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 			// Arrange the real HTTP controller and the selected committed suffix.
 			projects := []string{"/one & two", "/another,root"}
 			inspection, stream := mockHistoryRequest(t, HistoryRequest{
-				Selection: SessionSelection{Caller: mo.Some("reader"), Projects: projects},
-				ID:        "sf-1", After: tc.after, Live: false,
+				Selection: SessionSelection{
+					Caller:   mo.Some("reader"),
+					Projects: projects,
+				},
+				ID:    "sf-1",
+				After: tc.after,
+				Live:  false,
 			})
 			calls := make([]any, 0, len(tc.want)+2)
 			for _, seq := range tc.want {
@@ -90,7 +95,10 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 
 			// Act through the generated raw method and decode physical lines with the generated record DTO.
 			resp, err := client.GetSessionEvents(ctx, "sf-1", &operator.GetSessionEventsParams{
-				Caller: new("reader"), Project: &projects, AfterSeq: &tc.after, LastEventID: nil,
+				Caller:      new("reader"),
+				Project:     &projects,
+				AfterSeq:    &tc.after,
+				LastEventID: nil,
 			})
 			require.NoError(t, err)
 			defer func() { require.NoError(t, resp.Body.Close()) }()
@@ -144,7 +152,10 @@ func TestHistoryClosesWhenPeerDisconnects(t *testing.T) {
 
 	// Act with both cursors, publish after admission, and read one frame without waiting for EOF.
 	resp, err := client.GetSessionEvents(ctx, "sf-1", &operator.GetSessionEventsParams{
-		Caller: nil, Project: nil, AfterSeq: new(int64(9)), LastEventID: new("0"),
+		Caller:      nil,
+		Project:     nil,
+		AfterSeq:    new(int64(9)),
+		LastEventID: new("0"),
 	}, func(_ context.Context, req *http.Request) error {
 		req.Header.Set(acceptHeader, sseMedia)
 		return nil
@@ -220,7 +231,12 @@ func mockHistory(t *testing.T, live bool) (*MockOperatorUsecase, *MockHistoryStr
 	t.Helper()
 	return mockHistoryRequest(
 		t,
-		HistoryRequest{Selection: SessionSelection{}, ID: "sf-1", After: 0, Live: live},
+		HistoryRequest{
+			Selection: SessionSelection{},
+			ID:        "sf-1",
+			After:     0,
+			Live:      live,
+		},
 	)
 }
 
@@ -263,14 +279,28 @@ func startHistoryServer(t *testing.T, ctx context.Context, inspection *MockOpera
 // testEvent supplies a committed record to the transport.
 func testEvent(text string) state.HistoryEvent {
 	return state.HistoryEvent{
-		SessionID: "sf-1", Seq: 1, PromptNumber: 1, Kind: state.Output,
-		CreatedAt: time.UnixMilli(1).UTC(),
+		SessionID:    "sf-1",
+		Seq:          1,
+		PromptNumber: 1,
+		Kind:         state.Output,
+		CreatedAt:    time.UnixMilli(1).UTC(),
 		Facts: state.HistoryFacts{
-			Text: mo.Some(text), BackendID: mo.None[string](), Prompt: mo.None[string](),
-			OutputKind: mo.None[state.OutputKind](), ToolName: mo.None[string](), ToolCallID: mo.None[string](),
-			Failed: mo.None[bool](), Outcome: mo.None[state.Outcome](), Response: mo.None[string](),
-			Failure: mo.None[state.HistoryFailure](), Detail: mo.None[string](), PaneScreen: mo.None[string](),
-			HandlerID: mo.None[string](), InstalledVersion: mo.None[string](),
+			Text:             mo.Some(text),
+			BackendID:        mo.None[string](),
+			Prompt:           mo.None[string](),
+			OutputKind:       mo.None[state.OutputKind](),
+			ToolName:         mo.None[string](),
+			ToolCallID:       mo.None[string](),
+			ToolSubject:      mo.None[string](),
+			ToolArgs:         nil,
+			Failed:           mo.None[bool](),
+			Outcome:          mo.None[state.Outcome](),
+			Response:         mo.None[string](),
+			Failure:          mo.None[state.HistoryFailure](),
+			Detail:           mo.None[string](),
+			PaneScreen:       mo.None[string](),
+			HandlerID:        mo.None[string](),
+			InstalledVersion: mo.None[string](),
 		},
 	}
 }

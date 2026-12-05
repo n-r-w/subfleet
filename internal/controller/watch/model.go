@@ -19,6 +19,7 @@ const refreshInterval = 500 * time.Millisecond
 // model owns the terminal's selection, viewport and only active history subscription.
 type model struct {
 	project   string
+	palette   *Theme
 	width     int
 	height    int
 	focus     pane
@@ -78,7 +79,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		next = m.useEvents(msg)
 	}
 	if l, ok := m.layout(); ok && m.selection != nil {
-		m.selection.history.format(l.history.innerWidth(), l.history.bodyHeight(), m.expanded)
+		m.selection.history.format(l.history.innerWidth(), l.history.bodyHeight(), m.expanded, m.palette)
 	}
 	return m, next
 }
@@ -155,7 +156,13 @@ func (m *model) selectSession(id string) tea.Cmd {
 	if id == "" {
 		return nil
 	}
-	m.selection = &selection{id: id, stream: nil, cursor: 0, history: history{}, err: nil}
+	m.selection = &selection{
+		id:      id,
+		stream:  nil,
+		cursor:  0,
+		history: history{},
+		err:     nil,
+	}
 	return m.openSelected()
 }
 
@@ -175,16 +182,39 @@ func (m *model) selectedIndex() int {
 }
 
 // layout gives input and view one set of pane rectangles.
-func (m *model) layout() (layout, bool) { return measure(m.width, m.height, maxPairWidth(m.sessions)) }
+func (m *model) layout() (layout, bool) {
+	l, ok := measure(m.width, m.height, maxPairWidth(m.sessions))
+	if ok && m.selection != nil {
+		if m.selection.err != nil {
+			l.history.headers++ // Reserve a row for the error without replacing the task description.
+		}
+		if l.history.bodyHeight() > 1 {
+			l.history.headers++ // Leave at least one row for the transcript.
+		}
+	}
+	return l, ok
+}
 
 // newModel connects terminal actions to the two context-bound Operator operations.
-func newModel(ctx context.Context, client client, project string) *model {
+func newModel(ctx context.Context, client client, project string, colors *Theme) *model {
 	return &model{
-		project: project, width: 0, height: 0, focus: listPane, mouse: true, expanded: false,
-		loaded: false, sessions: nil, listError: nil, selection: nil,
+		project:   project,
+		palette:   colors,
+		width:     0,
+		height:    0,
+		focus:     listPane,
+		mouse:     true,
+		expanded:  false,
+		loaded:    false,
+		sessions:  nil,
+		listError: nil,
+		selection: nil,
 		refresh: func() tea.Msg {
 			sessions, err := client.list(ctx)
-			return collection{sessions: sessions, err: err}
+			return collection{
+				sessions: sessions,
+				err:      err,
+			}
 		},
 		subscribe: func(id string, after int64) *subscription { return client.subscribe(ctx, id, after) },
 	}

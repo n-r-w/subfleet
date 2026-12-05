@@ -49,7 +49,10 @@ func (s *protocol) submit(handleCtx, ctx context.Context, prompt string) error {
 		if err != nil {
 			return fmt.Errorf("allocate Codex steer client identity: %w", err)
 		}
-		delivery = steerDelivery{clientID: id.String(), prompt: prompt}
+		delivery = steerDelivery{
+			clientID: id.String(),
+			prompt:   prompt,
+		}
 	}
 	method, params := s.turnRequest(prompt, prior, delivery.clientID)
 	if err := s.publishBarrier(ctx, session.InputSent); err != nil {
@@ -71,7 +74,14 @@ func (s *protocol) submit(handleCtx, ctx context.Context, prompt string) error {
 		s.uncertain = commitErr
 		return commitErr
 	}
-	s.active = observedTurn{id: id, text: answerText{}, segment: 0, partitioned: false, terminalOnly: false, items: nil}
+	s.active = observedTurn{
+		id:           id,
+		text:         answerText{},
+		segment:      0,
+		partitioned:  false,
+		terminalOnly: false,
+		items:        nil,
+	}
 	s.seen[id] = struct{}{}
 	return s.flush(handleCtx, early.frames)
 }

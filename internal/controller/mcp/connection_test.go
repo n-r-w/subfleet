@@ -91,7 +91,10 @@ func TestConnectionBinding(t *testing.T) {
 			// Assert the tool sees the original pair and the session still accepts calls.
 			select {
 			case bound := <-bindings:
-				require.Equal(t, connection{caller: originalCaller, depth: originalDepth}, bound)
+				require.Equal(t, connection{
+					caller: originalCaller,
+					depth:  originalDepth,
+				}, bound)
 			default:
 				t.Fatal("tool call did not reach SDK middleware")
 			}

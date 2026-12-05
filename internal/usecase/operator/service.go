@@ -4,6 +4,7 @@ package operator
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/samber/mo"
 
 	controller "github.com/n-r-w/subfleet-go/internal/controller/http"
+	"github.com/n-r-w/subfleet-go/internal/domain/driver"
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
 	"github.com/n-r-w/subfleet-go/internal/usecase/daemon"
 )
@@ -24,12 +26,13 @@ const (
 
 // Service owns operator read policy and policy invalidation for live streams.
 type Service struct {
-	repo    SessionQueryRepository
-	source  SessionSource
-	dirs    ProjectDirResolver
-	callers CallerPolicy
-	mu      sync.Mutex
-	changed chan struct{}
+	repo     SessionQueryRepository
+	source   SessionSource
+	dirs     ProjectDirResolver
+	callers  CallerPolicy
+	launches map[driver.Kind]LaunchReader
+	mu       sync.Mutex
+	changed  chan struct{}
 }
 
 var (
@@ -38,14 +41,18 @@ var (
 )
 
 // New constructs the inspection use case.
-func New(repo SessionQueryRepository, source SessionSource, dirs ProjectDirResolver, callers CallerPolicy) *Service {
+func New(
+	repo SessionQueryRepository, source SessionSource, dirs ProjectDirResolver,
+	callers CallerPolicy, launches map[driver.Kind]LaunchReader,
+) *Service {
 	return &Service{
-		repo:    repo,
-		source:  source,
-		dirs:    dirs,
-		callers: callers,
-		mu:      sync.Mutex{},
-		changed: make(chan struct{}),
+		repo:     repo,
+		source:   source,
+		dirs:     dirs,
+		callers:  callers,
+		launches: launches,
+		mu:       sync.Mutex{},
+		changed:  make(chan struct{}),
 	}
 }
 
@@ -58,7 +65,11 @@ func (s *Service) ListSessions(
 	if err != nil {
 		return controller.SessionListing{}, err
 	}
-	query := ListQuery{Scope: scope, InactiveSince: time.Time{}, InactiveLimit: 0}
+	query := ListQuery{
+		Scope:         scope,
+		InactiveSince: time.Time{},
+		InactiveLimit: 0,
+	}
 	if len(scope.Roots) != 0 {
 		query.InactiveSince, query.InactiveLimit = time.Now().Add(-inactiveWindow), inactiveLimit
 	}
@@ -80,15 +91,46 @@ func (s *Service) ListSessions(
 			}
 			writeFault = fault.Failure
 		}
+		launch := s.inspectLaunch(ctx, row)
 		sessions = append(sessions, controller.SessionSummary{
-			View: view, Owner: row.Owner, Caller: row.Caller, Backend: row.Backend, Driver: row.Driver,
-			CWD: row.CWD, PhysicalCWD: row.PhysicalCWD, BackendID: row.BackendID, HandlerID: row.HandlerID,
-			InstalledVersion: row.InstalledVersion, PromptNumber: row.PromptNumber,
-			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, LastTurnAt: row.LastTurnAt,
-			WriteFault: writeFault, AttachHint: hints[view.ID],
+			View:             view,
+			Owner:            row.Owner,
+			Caller:           row.Caller,
+			Backend:          row.Backend,
+			BackendAgent:     mo.EmptyableToOption(launch.BackendAgent),
+			Model:            mo.EmptyableToOption(launch.Model),
+			Driver:           row.Driver,
+			CWD:              row.CWD,
+			PhysicalCWD:      row.PhysicalCWD,
+			BackendID:        row.BackendID,
+			HandlerID:        row.HandlerID,
+			InstalledVersion: row.InstalledVersion,
+			PromptNumber:     row.PromptNumber,
+			CreatedAt:        row.CreatedAt,
+			UpdatedAt:        row.UpdatedAt,
+			LastTurnAt:       row.LastTurnAt,
+			WriteFault:       writeFault,
+			AttachHint:       hints[view.ID],
 		})
 	}
-	return controller.SessionListing{Caller: caller, Sessions: sessions}, nil
+	return controller.SessionListing{
+		Caller:   caller,
+		Sessions: sessions,
+	}, nil
+}
+
+// inspectLaunch keeps optional launch facts independent of recorded diagnostics.
+func (s *Service) inspectLaunch(ctx context.Context, row *SessionRecord) LaunchSelection {
+	read, ok := s.launches[driver.Kind(row.Driver)]
+	if !ok {
+		return LaunchSelection{}
+	}
+	launch, err := read(row.Launch)
+	if err != nil {
+		slog.WarnContext(ctx, "cannot inspect saved launch selections", "session_id", row.View.ID, "error", err)
+		return LaunchSelection{}
+	}
+	return launch
 }
 
 // resolveScope binds the caller and resolves physical project roots.

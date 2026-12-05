@@ -65,9 +65,9 @@
     // Act by listing sessions under both physical project filters.
     {"id":"scope-a","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.a.response.cwd}}"]}}},
     // Assert that the original project lists the cold result and the second project lists only beta's session.
-    {"id":"check-scope-a","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope-a.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","orchestrator_id":"orch-1","local_session_id":"sf-1","cwd":"{{steps.alias.response.cwd}}","physical_cwd":"{{steps.a.response.cwd}}","response":"cold after warm"}]}}}},
+    {"id":"check-scope-a","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope-a.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","orchestrator_id":"orch-1","local_session_id":"sf-1","cwd":"{{steps.alias.response.cwd}}","physical_cwd":"{{steps.a.response.cwd}}","model":"fixture-model","response":"cold after warm"}]}}}},
     {"id":"scope-b","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.b.response.cwd}}"]}}},
-    {"id":"check-scope-b","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope-b.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-2","orchestrator_id":"orch-2","local_session_id":"sf-1","response":"beta"}]}}}},
+    {"id":"check-scope-b","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope-b.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-2","orchestrator_id":"orch-2","local_session_id":"sf-1","model":"fixture-model","response":"beta"}]}}}},
     {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND prompt_number=3 AND kind='turn_finished'"}},
     // Act by requesting the first session's history under both project filters.
     {"id":"history-a","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.a.response.cwd}}"],"after_seq":["{{steps.cursor.response.values.0}}"]}}},

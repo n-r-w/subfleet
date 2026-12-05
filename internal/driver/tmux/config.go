@@ -102,8 +102,12 @@ func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backe
 		backend.Bin = defaultBin
 	}
 	options := backendSettings{
-		Columns: columns, Rows: rows, AcknowledgmentTimeout: acknowledgmentTimeout,
-		PromptJitter: jitter, DataDir: defaultDataDir, AgentsDir: defaultAgentsDir,
+		Columns:               columns,
+		Rows:                  rows,
+		AcknowledgmentTimeout: acknowledgmentTimeout,
+		PromptJitter:          jitter,
+		DataDir:               defaultDataDir,
+		AgentsDir:             defaultAgentsDir,
 	}
 	if err := errors.Join(
 		fields.Read(columnsKey, &options.Columns),

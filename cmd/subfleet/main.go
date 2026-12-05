@@ -30,13 +30,10 @@ const (
 
 	// usage describes the implemented command line.
 	usage = "usage: subfleet serve [--config path] | subfleet mcp [--url daemon-url] | " +
-		"subfleet watch [--url daemon-url] [--caller label]"
+		"subfleet watch [--url daemon-url] [--caller label] | subfleet watch --" + listThemesFlag
 
 	// listening is the startup event emitted once the daemon is ready to accept connections.
 	listening = "subfleet listening"
-
-	// failed is the CLI failure event.
-	failed = "subfleet failed"
 )
 
 // main ties the selected mode to process signals and reports startup or runtime errors.
@@ -45,7 +42,7 @@ func main() {
 	err := run(ctx, os.Args[1:], os.Stderr)
 	cancel()
 	if err != nil {
-		slog.ErrorContext(ctx, failed, "error", err)
+		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
@@ -67,6 +64,19 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	}
 }
 
+// parseFlags reports whether the command should continue after parsing or printing help.
+func parseFlags(flags *flag.FlagSet, args []string, output io.Writer) (bool, error) {
+	// Let main print returned failures; only an explicit help request prints usage.
+	flags.SetOutput(io.Discard)
+	err := flags.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		flags.SetOutput(output)
+		flags.Usage()
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // runServe selects the daemon configuration in CLI, environment, then default order.
 func runServe(ctx context.Context, args []string, output io.Writer) error {
 	env, err := config.ReadEnvironment()
@@ -74,12 +84,8 @@ func runServe(ctx context.Context, args []string, output io.Writer) error {
 		return fmt.Errorf("load process configuration: %w", err)
 	}
 	flags := flag.NewFlagSet(serveCommand, flag.ContinueOnError)
-	flags.SetOutput(output)
 	path := flags.String(configFlag, env.ConfigPath, configFlagDescription)
-	if parseErr := flags.Parse(args); parseErr != nil {
-		if errors.Is(parseErr, flag.ErrHelp) {
-			return nil
-		}
+	if ok, parseErr := parseFlags(flags, args, output); !ok {
 		return parseErr
 	}
 	if flags.NArg() != 0 {

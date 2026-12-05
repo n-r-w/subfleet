@@ -27,5 +27,8 @@ func (s *Service) PostReload(
 	if warning != nil {
 		message = new(warning.Error())
 	}
-	return operator.PostReload200JSONResponse{Applied: true, Warning: message}, nil
+	return operator.PostReload200JSONResponse{
+		Applied: true,
+		Warning: message,
+	}, nil
 }

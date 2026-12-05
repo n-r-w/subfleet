@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet-go/tests/internal/harness"
 	"github.com/n-r-w/subfleet-go/tests/internal/mcp"
 	"github.com/n-r-w/subfleet-go/tests/internal/operator"
+	"github.com/n-r-w/subfleet-go/tests/internal/watch"
 )
 
 // fixtureConfigs contains configurations for test-owned executables.
@@ -34,11 +35,13 @@ var piFixture []byte
 
 // runtimeCase composes the isolated daemon, transports and fixtures for one case.
 type runtimeCase struct {
+	t           *testing.T
 	dir         string
 	daemon      *harness.Daemon
 	clients     *mcp.Clients
 	streams     *operator.Streams
-	watch       *watchTerminal
+	watch       *watch.Terminal
+	screen      watch.Screen
 	catalog     *catalog.Fixture
 	pi          *pi.Fixture
 	codex       *codex.Fixture
@@ -52,11 +55,13 @@ func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err, "resolve private case directory")
 	h := &runtimeCase{
+		t:           t,
 		dir:         dir,
 		daemon:      harness.New(t, dir, binary),
 		clients:     mcp.New(t),
 		streams:     operator.NewStreams(),
 		watch:       nil,
+		screen:      watch.Screen{},
 		catalog:     catalog.New(t, dir),
 		pi:          pi.New(t, dir, binary != ""),
 		codex:       codex.New(t, dir),
@@ -66,7 +71,7 @@ func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), harness.Timeout)
 		defer cancel()
 		defer h.clients.Close()
-		require.NoError(t, errors.Join(h.watch.Close(), h.streams.Close(), h.daemon.Drain(ctx)))
+		require.NoError(t, errors.Join(h.watch.Close(), h.screen.Close(ctx), h.streams.Close(), h.daemon.Drain(ctx)))
 	})
 	return h
 }

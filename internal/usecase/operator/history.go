@@ -46,7 +46,12 @@ func (s *Service) OpenHistory(ctx context.Context, req controller.HistoryRequest
 		service: s,
 		caller:  caller,
 		live:    req.Live,
-		cursor:  EventQuery{ID: req.ID, After: req.After, Upper: math.MaxInt64, Limit: historyPageSize},
+		cursor: EventQuery{
+			ID:    req.ID,
+			After: req.After,
+			Upper: math.MaxInt64,
+			Limit: historyPageSize,
+		},
 		scope:   scope,
 		wake:    wake,
 		policy:  policy,

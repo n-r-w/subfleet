@@ -112,14 +112,14 @@ func TestForwarding(t *testing.T) {
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
-				switch id.Raw() {
-				case "slow":
+				switch id {
+				case `"slow"`:
 					assert.JSONEq(t, `{"requestId":"slow","reason":"no longer needed"}`, string(req.Params))
 					close(canceled)
-				case int64(4):
+				case "4":
 					assert.JSONEq(t, `{"requestId":4}`, string(req.Params))
 				default:
-					t.Errorf("unexpected cancellation ID %v", id.Raw())
+					t.Errorf("unexpected cancellation ID %q", id)
 				}
 				w.WriteHeader(http.StatusAccepted)
 			default:
@@ -151,7 +151,11 @@ func TestForwarding(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	h := startBridge(t, Options{Endpoint: server.URL + "/custom", Caller: " worker ", Depth: " 2 "})
+	h := startBridge(t, Options{
+		Endpoint: server.URL + "/custom",
+		Caller:   " worker ",
+		Depth:    " 2 ",
+	})
 
 	// Act by sending the initialize call with a string ID.
 	h.send(t, initialize)
@@ -258,7 +262,12 @@ func startBridgeWithBudget(t *testing.T, options Options, budget, hostTimeout ti
 	t.Cleanup(func() { _ = conn.Close() })
 	done := make(chan error, 1)
 	go func() { done <- runWithControlBudget(ctx, options, transport, budget) }()
-	return bridgePeer{ctx: ctx, input: input, conn: conn, done: done}
+	return bridgePeer{
+		ctx:   ctx,
+		input: input,
+		conn:  conn,
+		done:  done,
+	}
 }
 
 // send writes one JSON-RPC frame from the host.

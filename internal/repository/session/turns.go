@@ -159,12 +159,18 @@ func commitUpdate(ctx context.Context, tx *sql.Tx, update session.TurnUpdate) er
 	ms := update.At.UnixMilli()
 	var started, last sql.NullInt64
 	if update.Event == state.TurnAccepted || update.Event == state.TurnSteered {
-		started = sql.NullInt64{Int64: update.StartedAt.UnixMilli(), Valid: true}
+		started = sql.NullInt64{
+			Int64: update.StartedAt.UnixMilli(),
+			Valid: true,
+		}
 		last = started
 	}
 	terminal := update.Event == state.TurnFinished || update.Event == state.SteeringFailed
 	if terminal {
-		last = sql.NullInt64{Int64: ms, Valid: true}
+		last = sql.NullInt64{
+			Int64: ms,
+			Valid: true,
+		}
 	}
 	result, updateErr := tx.ExecContext(
 		ctx,

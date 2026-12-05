@@ -37,7 +37,11 @@ func parsePaneIdentity(raw, name string) (paneIdentity, error) {
 	if err != nil || pid <= 1 || serverErr != nil || server <= 1 {
 		return paneIdentity{}, fmt.Errorf("invalid tmux creation process IDs for %q: %q", name, raw)
 	}
-	return paneIdentity{match: raw, id: fields[4], pid: pid}, nil
+	return paneIdentity{
+		match: raw,
+		id:    fields[4],
+		pid:   pid,
+	}, nil
 }
 
 // validTmuxID checks the ID of an explicitly identified tmux object.
@@ -83,7 +87,12 @@ func (t *terminal) readPane(ctx context.Context) (pane, error) {
 	if !matched || len(fields) != statusFields || (fields[0] != "0" && fields[0] != "1") {
 		return pane{}, fmt.Errorf("%w: %s", errOwnedPaneChanged, t.owned.id)
 	}
-	p := pane{pid: t.owned.pid, dead: fields[0] == "1", status: fields[1], signal: fields[2]}
+	p := pane{
+		pid:    t.owned.pid,
+		dead:   fields[0] == "1",
+		status: fields[1],
+		signal: fields[2],
+	}
 	if !p.dead && t.group == 0 {
 		if group, groupErr := syscall.Getpgid(p.pid); groupErr == nil && group == p.pid {
 			t.group = group

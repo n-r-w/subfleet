@@ -4,7 +4,6 @@ package operator
 
 import (
 	"bufio"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -16,7 +15,11 @@ func TestNextRejectsSplitFrame(t *testing.T) {
 	t.Parallel()
 	for _, input := range []string{"id: 7\n\ndata: {}\n\n", "data: {}\n\nid: 7\n\n"} {
 		// Arrange a reader with one event field per frame.
-		reader := stream{reader: bufio.NewReader(strings.NewReader(input)), body: nil, cancel: nil}
+		reader := stream{
+			reader: bufio.NewReader(strings.NewReader(input)),
+			body:   nil,
+			cancel: nil,
+		}
 
 		// Act by attempting to read an event.
 		frame, err := reader.next()
@@ -32,12 +35,16 @@ func TestNextSkipsCommentFrames(t *testing.T) {
 	t.Parallel()
 	// Arrange an empty frame and a comment-only frame before a complete event.
 	const input = "\n: keepalive\n\nid: 7\ndata: {\"seq\":7}\n\n"
-	reader := stream{reader: bufio.NewReader(strings.NewReader(input)), body: nil, cancel: nil}
+	reader := stream{
+		reader: bufio.NewReader(strings.NewReader(input)),
+		body:   nil,
+		cancel: nil,
+	}
 
 	// Act by reading the first event.
 	frame, err := reader.next()
 
 	// Assert the event retains its own ID and numeric data.
 	require.NoError(t, err)
-	require.Equal(t, map[string]any{"id": "7", "data": map[string]any{"seq": json.Number("7")}}, frame)
+	require.Equal(t, map[string]any{"id": "7", "data": map[string]any{"seq": float64(7)}}, frame)
 }

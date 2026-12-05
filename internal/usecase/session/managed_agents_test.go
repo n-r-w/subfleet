@@ -62,14 +62,23 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 			InstalledVersion: "",
 			ManagedAgent:     "",
 		}
-		selected := driver.AgentReference{Driver: driver.TmuxSession, Definition: "", Launch: string(prepared.Snapshot)}
+		selected := driver.AgentReference{
+			Driver:     driver.TmuxSession,
+			Definition: "",
+			Launch:     string(prepared.Snapshot),
+		}
 		if generated {
 			prepared.ManagedAgent = "selected definition"
 			selected.Definition = prepared.ManagedAgent
 		}
 		req := mcp.StartRequest{
-			Token: "owner-token", Caller: "reader", Agent: "worker", Depth: 0,
-			CWD: "/project", Description: "select a managed role", Prompt: "do the work",
+			Token:       "owner-token",
+			Caller:      "reader",
+			Agent:       "worker",
+			Depth:       0,
+			CWD:         "/project",
+			Description: "select a managed role",
+			Prompt:      "do the work",
 		}
 		prepareEntered, finishPrepare := make(chan struct{}), make(chan struct{})
 		writeEntered, finishWrite := make(chan struct{}, 1), make(chan struct{})

@@ -50,7 +50,10 @@ const (
 
 // WithCause associates a launch decision with its original diagnostic.
 func (reason LaunchRejectionReason) WithCause(cause error) error {
-	return launchRejectionError{reason: reason, cause: cause}
+	return launchRejectionError{
+		reason: reason,
+		cause:  cause,
+	}
 }
 
 // launchRejectionError carries an operator diagnostic and a separate launch decision.

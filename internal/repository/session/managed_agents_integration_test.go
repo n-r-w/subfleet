@@ -22,7 +22,10 @@ func TestSavedAgentReferences(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, repo.Close()) })
 	now := time.Now()
 	const tokenHash = "reference-fixture"
-	require.NoError(t, repo.CreateOrchestrator(ctx, session.NewOrchestrator{TokenHash: tokenHash, InitializedAt: now}))
+	require.NoError(t, repo.CreateOrchestrator(ctx, session.NewOrchestrator{
+		TokenHash:     tokenHash,
+		InitializedAt: now,
+	}))
 	owner, err := repo.OrchestratorID(ctx, tokenHash)
 	require.NoError(t, err)
 	generated := driver.AgentReference{
@@ -30,17 +33,32 @@ func TestSavedAgentReferences(t *testing.T) {
 		Definition: `{"definition":true}`,
 		Launch:     `{"launch":1}`,
 	}
-	native := driver.AgentReference{Driver: driver.TmuxSession, Definition: "", Launch: `{"launch":2}`}
-	other := driver.AgentReference{Driver: driver.PiRPC, Definition: "", Launch: `{"launch":3}`}
+	native := driver.AgentReference{
+		Driver:     driver.TmuxSession,
+		Definition: "",
+		Launch:     `{"launch":2}`,
+	}
+	other := driver.AgentReference{
+		Driver:     driver.PiRPC,
+		Definition: "",
+		Launch:     `{"launch":3}`,
+	}
 
 	// Act by committing actual session reservations, then reading each driver's saved bindings.
 	for _, binding := range []driver.AgentReference{generated, native, generated, other} {
 		_, err := repo.CreateSession(ctx, session.NewSession{
-			Owner: owner, CWD: "/project", PhysicalCWD: "/project", Description: "reserved launch",
-			Settings: session.LaunchSettings{}, CreatedAt: now,
+			Owner:       owner,
+			CWD:         "/project",
+			PhysicalCWD: "/project",
+			Description: "reserved launch",
+			Settings:    session.LaunchSettings{},
+			CreatedAt:   now,
 			Prepared: session.PreparedLaunch{
-				Driver: binding.Driver, Snapshot: []byte(binding.Launch), ManagedAgent: binding.Definition,
-				HandlerID: "", InstalledVersion: "",
+				Driver:           binding.Driver,
+				Snapshot:         []byte(binding.Launch),
+				ManagedAgent:     binding.Definition,
+				HandlerID:        "",
+				InstalledVersion: "",
 			},
 		})
 		require.NoError(t, err)

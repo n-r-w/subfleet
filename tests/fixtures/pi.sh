@@ -16,13 +16,14 @@ action=
 if [ -f before-ack ]; then IFS= read -r action < before-ack || exit 9; fi
 if [ "$action" = control-fork ]; then printf '%s\n' "$@" > fork-argv; fi
 # Capture only the nonsecret launch facts checked by the public cases.
-mode= native_id= session_dir= model= fork= persistent=true
+mode= native_id= session_dir= model= subagent= fork= persistent=true
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --mode) mode=${2-}; [ "$#" -lt 2 ] || shift ;;
     --session-id) native_id=${2-}; [ "$#" -lt 2 ] || shift ;;
     --session-dir) session_dir=${2-}; [ "$#" -lt 2 ] || shift ;;
     --model) model=${2-}; [ "$#" -lt 2 ] || shift ;;
+    --subagent) subagent=${2-}; [ "$#" -lt 2 ] || shift ;;
     --name) [ "$#" -lt 2 ] || shift ;;
     --fork) fork=${2-}; [ "$#" -lt 2 ] || shift ;;
     --) break ;;
@@ -30,7 +31,7 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
-printf '%s\n' "$mode" "$native_id" "$session_dir" "${SUBFLEET_CALLER-}" "${SUBFLEET_DEPTH-}" > launch
+printf '%s\n' "$mode" "$native_id" "$session_dir" "${SUBFLEET_CALLER-}" "${SUBFLEET_DEPTH-}" "$subagent" > launch
 if [ "$action" = control-fork ]; then
   transcript="$session_dir/$native_id.jsonl"
   if [ -n "$fork" ]; then
@@ -174,8 +175,12 @@ if [ -n "$action" ]; then
                     if [ "$message" = RECORDED_QUESTION ]; then
                       answer=ARCHIVED_REPLY
                       printf '%s\n' \
-                        '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"replay-first","name":"InspectNotes"},{"type":"toolCall","id":"replay-second","name":"CheckReport"}]}}' \
+                        '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"replay-first","name":"InspectNotes","arguments":{"command":"printf archived","label":"REPLAY_COMMAND_DETAIL"}},{"type":"toolCall","id":"replay-second","name":"CheckReport","arguments":{"path":"notes/report.md","options":{"include":false,"revision":17,"tags":["REPLAY_MCP_DETAIL",null]}}}]}}' \
                         '{"type":"message_end","message":{"role":"toolResult","toolCallId":"replay-second","isError":true}}' \
+                        '{"type":"message_end","message":{"role":"toolResult","toolCallId":"replay-first","isError":false}}'
+                    elif [ "$message" = LIVE_MARKER ]; then
+                      printf '%s\n' \
+                        '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"replay-first","name":"read","arguments":{"path":"notes/live.md","offset":12,"label":"LIVE_FILE_DETAIL"}}]}}' \
                         '{"type":"message_end","message":{"role":"toolResult","toolCallId":"replay-first","isError":false}}'
                     fi
                   fi

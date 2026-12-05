@@ -6,13 +6,13 @@ package operator
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
-	"strconv"
 
 	"github.com/n-r-w/subfleet-go/tests/internal/harness"
 	"github.com/n-r-w/subfleet-go/tests/internal/mcp"
@@ -26,7 +26,7 @@ type Request struct {
 	Query    url.Values        `json:"query"`
 	Host     string            `json:"host"`
 	Headers  map[string]string `json:"headers"`
-	Body     json.RawMessage   `json:"body"`
+	Body     jsontext.Value    `json:"body"`
 }
 
 // Call returns the public status, media type, body and optional MCP session header.
@@ -48,28 +48,23 @@ func Call(ctx context.Context, endpoint string, in Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var payload any = string(body)
-	if mediaType == "application/json" {
+	result := map[string]any{
+		"status":     resp.StatusCode,
+		"media_type": mediaType,
+		"body":       string(body),
+		"session_id": resp.Header.Get(mcp.SessionHeader),
+	}
+	switch mediaType {
+	case "application/json":
+		var payload any
 		if err := json.Unmarshal(body, &payload); err != nil {
 			return nil, err
 		}
-	}
-	result := map[string]any{
-		"status":     json.Number(strconv.Itoa(resp.StatusCode)),
-		"media_type": mediaType,
-		"body":       payload,
-		"session_id": resp.Header.Get(mcp.SessionHeader),
-	}
-	if mediaType == "application/x-ndjson" {
-		records := make([]any, 0)
-		decoder := json.NewDecoder(bytes.NewReader(body))
-		decoder.UseNumber()
-		for decoder.More() {
-			var record any
-			if err := decoder.Decode(&record); err != nil {
-				return nil, err
-			}
-			records = append(records, record)
+		result["body"] = payload
+	case "application/x-ndjson":
+		records, err := readRecords(body)
+		if err != nil {
+			return nil, err
 		}
 		result["body"] = records
 		transfer := make([]any, 0, len(resp.TransferEncoding))
@@ -79,6 +74,23 @@ func Call(ctx context.Context, endpoint string, in Request) (any, error) {
 		result["transfer_encoding"] = transfer
 	}
 	return result, nil
+}
+
+// readRecords decodes the JSONL records returned by a finite history request.
+func readRecords(body []byte) ([]any, error) {
+	records := make([]any, 0)
+	decoder := jsontext.NewDecoder(bytes.NewReader(body))
+	for {
+		var record any
+		err := json.UnmarshalDecode(decoder, &record)
+		if errors.Is(err, io.EOF) {
+			return records, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, record)
+	}
 }
 
 // open sends a real request and leaves body ownership with its caller.

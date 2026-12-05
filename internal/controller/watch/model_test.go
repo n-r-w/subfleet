@@ -27,7 +27,7 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 		newAnswer  = "RESUMED_ANSWER"
 	)
 	// Arrange a selection whose list summary knows about a newer event than the reader has applied.
-	model := newModel(t.Context(), client{}, "/project")
+	model := newModel(t.Context(), client{}, "/project", testWatchTheme(t))
 	model.Update(tea.WindowSizeMsg{Width: 120, Height: 25})
 	var cursors []int64
 	var stream *subscription
@@ -37,13 +37,22 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 		stream = newWatchTestStream(t)
 		return stream
 	}
-	list := collection{sessions: []operator.Session{watchTestSession(id, laterSeq)}, err: nil}
+	list := collection{
+		sessions: []operator.Session{watchTestSession(id, laterSeq)},
+		err:      nil,
+	}
 	read := model.useCollection(list)
 	require.NotNil(t, read)
 
 	// Act by applying a history batch that ends with an interrupted SSE frame.
-	stream.queue <- delivery{event: watchTestAnswer(id, appliedSeq, oldAnswer), err: nil}
-	stream.queue <- delivery{event: operator.HistoryEvent{}, err: io.ErrUnexpectedEOF}
+	stream.queue <- delivery{
+		event: watchTestAnswer(id, appliedSeq, oldAnswer),
+		err:   nil,
+	}
+	stream.queue <- delivery{
+		event: operator.HistoryEvent{},
+		err:   io.ErrUnexpectedEOF,
+	}
 	_, next := model.Update(read())
 
 	// Assert that the applied text survives and there is no immediate journal reopen.
@@ -52,7 +61,10 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 	require.Equal(t, []int64{0}, cursors)
 
 	// Act and assert: a failed list keeps the retained transcript without reopening history.
-	model.Update(collection{sessions: nil, err: io.ErrUnexpectedEOF})
+	model.Update(collection{
+		sessions: nil,
+		err:      io.ErrUnexpectedEOF,
+	})
 	require.Contains(t, ansi.Strip(model.View().Content), oldAnswer)
 	require.Equal(t, []int64{0}, cursors)
 
@@ -64,8 +76,14 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 	require.NotNil(t, read)
 
 	// Act by delivering a repeated frame followed by the new event.
-	stream.queue <- delivery{event: watchTestAnswer(id, appliedSeq, oldAnswer), err: nil}
-	stream.queue <- delivery{event: watchTestAnswer(id, laterSeq, newAnswer), err: nil}
+	stream.queue <- delivery{
+		event: watchTestAnswer(id, appliedSeq, oldAnswer),
+		err:   nil,
+	}
+	stream.queue <- delivery{
+		event: watchTestAnswer(id, laterSeq, newAnswer),
+		err:   nil,
+	}
 	model.Update(read())
 
 	// Assert that the visible history contains the previously applied and the new answer once each.
@@ -84,7 +102,7 @@ func TestWatchIgnoresQueuedHistoryAfterReselect(t *testing.T) {
 		newAnswer = "CURRENT_ANSWER"
 	)
 	// Arrange two listed sessions and a journal delivery already queued for the first selection.
-	model := newModel(t.Context(), client{}, "/project")
+	model := newModel(t.Context(), client{}, "/project", testWatchTheme(t))
 	model.Update(tea.WindowSizeMsg{Width: 120, Height: 25})
 	var stream *subscription
 	model.subscribe = func(string, int64) *subscription {
@@ -92,10 +110,14 @@ func TestWatchIgnoresQueuedHistoryAfterReselect(t *testing.T) {
 		return stream
 	}
 	oldRead := model.useCollection(collection{
-		sessions: []operator.Session{watchTestSession(id, 12), watchTestSession(other, 0)}, err: nil,
+		sessions: []operator.Session{watchTestSession(id, 12), watchTestSession(other, 0)},
+		err:      nil,
 	})
 	require.NotNil(t, oldRead)
-	stream.queue <- delivery{event: watchTestAnswer(id, 12, oldAnswer), err: nil}
+	stream.queue <- delivery{
+		event: watchTestAnswer(id, 12, oldAnswer),
+		err:   nil,
+	}
 
 	// Act by selecting the other row, returning to the first, and completing the obsolete command.
 	require.NotNil(t, model.move(listPane, 1))
@@ -108,7 +130,10 @@ func TestWatchIgnoresQueuedHistoryAfterReselect(t *testing.T) {
 	require.Nil(t, next)
 
 	// Act by delivering an earlier sequence from the new reader for the same global ID.
-	stream.queue <- delivery{event: watchTestAnswer(id, 7, newAnswer), err: nil}
+	stream.queue <- delivery{
+		event: watchTestAnswer(id, 7, newAnswer),
+		err:   nil,
+	}
 	model.Update(currentRead())
 
 	// Assert that the obsolete delivery did not advance the current reader's cursor.
@@ -122,28 +147,70 @@ func newWatchTestStream(t *testing.T) *subscription {
 	t.Helper()
 	_, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	return &subscription{cancel: cancel, queue: make(chan delivery, replayBatch)}
+	return &subscription{
+		cancel: cancel,
+		queue:  make(chan delivery, replayBatch),
+	}
 }
 
 // watchTestSession supplies a list row with the journal sequence last known to the list.
 func watchTestSession(id string, seq int64) operator.Session {
 	return operator.Session{
-		Agent: "worker", AttachHint: nil, Backend: "", BackendSessionId: nil, Caller: "", CreatedAt: time.Time{},
-		Cwd: "", Description: "", Driver: "", Failure: nil, HandlerId: nil, HasRuntime: false,
-		Id: id, InstalledVersion: nil, LastEventSeq: seq, LastTurnAt: nil, LocalSessionId: id,
-		OrchestratorId: "owner", Outcome: nil, PhysicalCwd: "", PromptNumber: 1, Response: nil,
-		Status: operator.Running, UpdatedAt: time.Time{}, WriteFault: nil,
+		Agent:            "worker",
+		AttachHint:       nil,
+		Backend:          "",
+		BackendSessionId: nil,
+		Caller:           "",
+		CreatedAt:        time.Time{},
+		Cwd:              "",
+		Description:      "",
+		Driver:           "",
+		Failure:          nil,
+		HandlerId:        nil,
+		HasRuntime:       false,
+		Id:               id,
+		InstalledVersion: nil,
+		LastEventSeq:     seq,
+		LastTurnAt:       nil,
+		LocalSessionId:   id,
+		BackendAgent:     nil,
+		Model:            nil,
+		OrchestratorId:   "owner",
+		Outcome:          nil,
+		PhysicalCwd:      "",
+		PromptNumber:     1,
+		Response:         nil,
+		Status:           operator.Running,
+		UpdatedAt:        time.Time{},
+		WriteFault:       nil,
 	}
 }
 
 // watchTestAnswer supplies a committed assistant text event for projection.
 func watchTestAnswer(id string, seq int64, answer string) operator.HistoryEvent {
 	return operator.HistoryEvent{
-		CreatedAt: time.Time{}, Kind: operator.Output, PromptNumber: 1, Seq: seq, SessionId: id,
+		CreatedAt:    time.Time{},
+		Kind:         operator.Output,
+		PromptNumber: 1,
+		Seq:          seq,
+		SessionId:    id,
 		Payload: operator.HistoryPayload{
-			BackendSessionId: nil, Prompt: nil, Kind: new(operator.Text), Text: new(answer), Tool: nil, ToolId: nil,
-			IsError: nil, Outcome: nil, Response: nil, Failure: nil, Detail: nil,
-			PaneScreen: nil, HandlerId: nil, InstalledVersion: nil,
+			BackendSessionId: nil,
+			Prompt:           nil,
+			Kind:             new(operator.Text),
+			Text:             new(answer),
+			Tool:             nil,
+			ToolId:           nil,
+			IsError:          nil,
+			Outcome:          nil,
+			Response:         nil,
+			Failure:          nil,
+			Detail:           nil,
+			PaneScreen:       nil,
+			HandlerId:        nil,
+			InstalledVersion: nil,
+			Subject:          nil,
+			Args:             nil,
 		},
 	}
 }

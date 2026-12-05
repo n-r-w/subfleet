@@ -55,10 +55,19 @@ func New(
 ) *Service {
 	mux := http.NewServeMux()
 	mux.Handle(mcpPath, mcp)
-	s := &Service{port: port, mux: mux, catalog: catalog, inspection: inspection, reloader: reloader}
+	s := &Service{
+		port:       port,
+		mux:        mux,
+		catalog:    catalog,
+		inspection: inspection,
+		reloader:   reloader,
+	}
 	mux.HandleFunc(historyPattern, s.serveHistory)
 	operator.HandlerWithOptions(operator.NewStrictHandler(s, nil), operator.StdHTTPServerOptions{
-		BaseURL: "", BaseRouter: mux, Middlewares: nil, ErrorHandlerFunc: writeBindingError,
+		BaseURL:          "",
+		BaseRouter:       mux,
+		Middlewares:      nil,
+		ErrorHandlerFunc: writeBindingError,
 	})
 	return s
 }

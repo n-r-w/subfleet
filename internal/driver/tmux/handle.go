@@ -48,7 +48,10 @@ var _ session.AgentHandle = (*handle)(nil)
 
 // AttachHint identifies the pane verified at launch or recovery.
 func (h *handle) AttachHint() state.AttachHint {
-	return state.AttachHint{SocketPath: h.terminal.endpoint, PaneID: h.terminal.owned.id}
+	return state.AttachHint{
+		SocketPath: h.terminal.endpoint,
+		PaneID:     h.terminal.owned.id,
+	}
 }
 
 // retainedRuntime names a resource from before spawn through prompt acknowledgment and release.
@@ -97,8 +100,11 @@ func newHandle(
 // runtimeEvent attaches the exact target and current input phase to a commit barrier.
 func (h *handle) runtimeEvent(kind session.DriverEventKind, pending bool) (session.DriverEvent, error) {
 	data, err := json.Marshal(retainedRuntime{
-		Target: h.terminal.name, LogPath: h.log, PaneIdentity: h.terminal.owned.match,
-		SocketPath: h.terminal.endpoint, InputPending: pending,
+		Target:       h.terminal.name,
+		LogPath:      h.log,
+		PaneIdentity: h.terminal.owned.match,
+		SocketPath:   h.terminal.endpoint,
+		InputPending: pending,
 	})
 	if err != nil {
 		return session.DriverEvent{}, err

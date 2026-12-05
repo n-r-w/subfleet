@@ -5,7 +5,7 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -30,7 +30,13 @@ type Clients struct {
 
 // New creates the client state for a case.
 func New(t *testing.T) *Clients {
-	return &Clients{t: t, clients: nil, progress: nil, pending: nil, stdioProbe: nil}
+	return &Clients{
+		t:          t,
+		clients:    nil,
+		progress:   nil,
+		pending:    nil,
+		stdioProbe: nil,
+	}
 }
 
 // HasPending reports whether a client call still needs to be observed.
@@ -91,7 +97,10 @@ func (h *Clients) Connect(ctx context.Context, endpoint string, in ConnectReques
 	client := mcp.NewClient(&mcp.Implementation{Name: "runtime-tests", Version: "1"}, h.progressOptions(in))
 	//nolint:exhaustruct_v5 // Use the SDK defaults for stream negotiation and retries.
 	transport := &mcp.StreamableClientTransport{Endpoint: endpoint + "/mcp", HTTPClient: &http.Client{
-		Transport: mcpTransport{ConnectRequest: in}, CheckRedirect: nil, Jar: nil, Timeout: 0,
+		Transport:     mcpTransport{ConnectRequest: in},
+		CheckRedirect: nil,
+		Jar:           nil,
+		Timeout:       0,
 	}}
 	limit, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
 	defer cancel()
@@ -147,7 +156,7 @@ func (h *Clients) Call(ctx context.Context, in toolRequest) (any, error) {
 // Check retries observable tool state using the case's exact expectation.
 func (h *Clients) Check(ctx context.Context, in struct {
 	toolRequest
-	Expected json.RawMessage `json:"expected"`
+	Expected jsontext.Value `json:"expected"`
 },
 ) (any, error) {
 	actual, err := h.Call(ctx, in.toolRequest)
@@ -207,11 +216,18 @@ func (h *Clients) Begin(_ context.Context, in toolRequest) (any, error) {
 	}
 	callCtx, cancel := context.WithCancel(h.t.Context())
 	done := make(chan callResult, 1)
-	h.pending[in.Client] = pendingCall{done: done, cancel: cancel}
+	h.pending[in.Client] = pendingCall{
+		done:   done,
+		cancel: cancel,
+	}
 	go func() {
 		defer cancel()
 		reply, err := invokeTool(callCtx, session, in)
-		done <- callResult{reply: reply, err: err, finishedAt: time.Now()}
+		done <- callResult{
+			reply:      reply,
+			err:        err,
+			finishedAt: time.Now(),
+		}
 	}()
 	return struct{}{}, nil
 }

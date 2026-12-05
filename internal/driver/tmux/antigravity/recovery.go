@@ -36,7 +36,12 @@ func (Profile) Restore(ctx context.Context, dataDir, id, saved string, active bo
 	if active {
 		// Idle after a recorded Escape cannot establish that the interrupted command stopped the turn.
 		accepted.Interrupted, accepted.TerminalBeforeInterrupt = false, false
-		return &observer{dataDir: dataDir, previousIDs: nil, log: log, checkpoint: accepted}, nil
+		return &observer{
+			dataDir:     dataDir,
+			previousIDs: nil,
+			log:         log,
+			checkpoint:  accepted,
+		}, nil
 	}
 	return nil, log.checkSettledTail(ctx, id)
 }

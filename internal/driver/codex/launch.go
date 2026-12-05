@@ -38,7 +38,11 @@ func (*Service) PrepareLaunch(
 		return session.PreparedLaunch{}, fmt.Errorf("encode Codex launch: %w", err)
 	}
 	saved := session.PreparedLaunch{
-		Driver: driver.CodexAppServer, HandlerID: "", InstalledVersion: "", Snapshot: data, ManagedAgent: "",
+		Driver:           driver.CodexAppServer,
+		HandlerID:        "",
+		InstalledVersion: "",
+		Snapshot:         data,
+		ManagedAgent:     "",
 	}
 	return snapshot.bind(ctx, saved, physicalCWD)
 }
@@ -67,8 +71,13 @@ func captureLaunch(settings session.LaunchSettings) (launchSnapshot, error) {
 		return launchSnapshot{}, fmt.Errorf("read Codex instructions: %w", err)
 	}
 	return launchSnapshot{
-		Executable: executable, ExtraArgs: settings.Backend.ExtraArgs, Env: env, Mode: options.Mode,
-		Model: role.Model, Effort: role.Thinking, Instructions: instructions,
+		Executable:   executable,
+		ExtraArgs:    settings.Backend.ExtraArgs,
+		Env:          env,
+		Mode:         options.Mode,
+		Model:        role.Model,
+		Effort:       role.Thinking,
+		Instructions: instructions,
 	}, nil
 }
 

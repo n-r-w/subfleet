@@ -32,5 +32,10 @@ func (*Service) CheckAvailability(ctx context.Context, backend config.Backend) c
 func compatibility() common.Compatibility {
 	const handler = "agent-settled-rpc"
 	const verified = "1.7.0"
-	return common.Compatibility{HandlerID: handler, Minimum: "", Verified: []string{verified}, Prefixes: nil}
+	return common.Compatibility{
+		HandlerID: handler,
+		Minimum:   "",
+		Verified:  []string{verified},
+		Prefixes:  nil,
+	}
 }

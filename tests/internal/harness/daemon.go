@@ -40,8 +40,16 @@ type Daemon struct {
 // New creates a daemon fixture without starting the server.
 func New(t *testing.T, dir, binary string) *Daemon {
 	return &Daemon{
-		dir: dir, t: t, binary: binary, baseURL: "", tmuxDir: "", cancel: nil, force: nil,
-		served: nil, unowned: nil, shutdownAt: time.Time{},
+		dir:        dir,
+		t:          t,
+		binary:     binary,
+		baseURL:    "",
+		tmuxDir:    "",
+		cancel:     nil,
+		force:      nil,
+		served:     nil,
+		unowned:    nil,
+		shutdownAt: time.Time{},
 	}
 }
 
@@ -64,9 +72,12 @@ func WriteConfig(dir, config string) error {
 	return os.WriteFile(filepath.Join(dir, configFile), []byte(config), 0o600)
 }
 
+// ConfigPath returns the case's private configuration path.
+func (h *Daemon) ConfigPath() string { return filepath.Join(h.dir, configFile) }
+
 // LoadConfig loads the daemon configuration for the case directory.
 func (h *Daemon) LoadConfig() (policy.Config, error) {
-	return app.LoadConfig(filepath.Join(h.dir, configFile))
+	return app.LoadConfig(h.ConfigPath())
 }
 
 // Start loads the case configuration and binds a real loopback listener.

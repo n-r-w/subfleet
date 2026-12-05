@@ -1,0 +1,25 @@
+// Watch uses a light canvas and keeps heading and Go syntax readable on both message cards.
+{
+  "name": "Watch renders light Markdown on both message cards",
+  "steps": [
+    // Arrange a private Pi session whose fixture answer echoes the prompt's Markdown.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"theme","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"server:","to":"watch: {theme: light}\nserver:"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Review Go markup","prompt":"Inspect Markdown\n\n## Go example\n\n```go\npackage main\n```"}}},
+    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"],"timeout_seconds":2}}},
+    // Act by launching sfw with the shared YAML and unfolding the two cards.
+    {"id":"open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","sfw":true}},
+    {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Inspect Markdown","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert a light canvas, the separate task and divider, and readable Markdown in each visible card.
+    {"id":"frame","kind":"await","handler":"CheckWatchScreen","request":{"layout":"wide","divider":"shown","description":"Review Go markup","heading":"orch-1: sf-1 · worker · fixture · idle","contains":["Go example","package main"],"absent":["## Go example","```"],"card_contrast":{"Go example":4.5,"package main":3},"foreground":{"main":"#2a2a2a"},"background":{"│Review Go markup":"#ffffff"}},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}}
+  ],
+  "assert":{"code":"OK","response_from_step":"exit","response":{}}
+}

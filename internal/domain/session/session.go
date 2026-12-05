@@ -100,9 +100,11 @@ const (
 
 // Progress represents a single normalized backend output record.
 type Progress struct {
-	Kind   OutputKind
-	Text   string
-	Tool   string
-	ToolID string
-	Failed bool
+	Kind    OutputKind
+	Text    string
+	Tool    string
+	ToolID  string
+	Subject string
+	Args    map[string]any // Args is nil when the call supplied no argument object.
+	Failed  bool
 }

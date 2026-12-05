@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -30,12 +29,8 @@ const (
 // runMCP serves protocol frames on stdout and leaves daemon state untouched.
 func runMCP(ctx context.Context, args []string, output io.Writer) error {
 	flags := flag.NewFlagSet(mcpCommand, flag.ContinueOnError)
-	flags.SetOutput(output)
 	endpoint := flags.String(urlFlag, config.DefaultDaemonURL(), urlFlagDescription)
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
+	if ok, err := parseFlags(flags, args, output); !ok {
 		return err
 	}
 	if flags.NArg() != 0 {
@@ -50,7 +45,11 @@ func runMCP(ctx context.Context, args []string, output io.Writer) error {
 	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout, MaxLineLength: 0}
 	return bridge.Run(
 		ctx,
-		bridge.Options{Endpoint: *endpoint, Caller: identity.Caller, Depth: identity.Depth},
+		bridge.Options{
+			Endpoint: *endpoint,
+			Caller:   identity.Caller,
+			Depth:    identity.Depth,
+		},
 		transport,
 	)
 }

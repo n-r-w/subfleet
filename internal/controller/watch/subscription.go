@@ -36,10 +36,16 @@ type received struct {
 // subscribe opens and incrementally reads the SSE history in a background goroutine.
 func (c client) subscribe(ctx context.Context, id string, after int64) *subscription {
 	ctx, cancel := context.WithCancel(ctx)
-	s := &subscription{cancel: cancel, queue: make(chan delivery, replayBatch)}
+	s := &subscription{
+		cancel: cancel,
+		queue:  make(chan delivery, replayBatch),
+	}
 	go func() {
 		defer close(s.queue)
-		_ = s.send(ctx, delivery{event: operator.HistoryEvent{}, err: c.readJournal(ctx, s, id, after)})
+		_ = s.send(ctx, delivery{
+			event: operator.HistoryEvent{},
+			err:   c.readJournal(ctx, s, id, after),
+		})
 	}()
 	return s
 }
@@ -57,7 +63,10 @@ func (c client) readJournal(ctx context.Context, target *subscription, id string
 		if readErr != nil {
 			return readErr
 		}
-		if !target.send(ctx, delivery{event: event, err: nil}) {
+		if !target.send(ctx, delivery{
+			event: event,
+			err:   nil,
+		}) {
 			return ctx.Err()
 		}
 	}
@@ -75,7 +84,11 @@ func (s *subscription) send(ctx context.Context, item delivery) bool {
 
 // receive waits for one event and drains a bounded batch of already-available events.
 func (s *subscription) receive() tea.Msg {
-	msg := received{stream: s, events: nil, err: nil}
+	msg := received{
+		stream: s,
+		events: nil,
+		err:    nil,
+	}
 	item, ok := <-s.queue
 	for {
 		if !ok {

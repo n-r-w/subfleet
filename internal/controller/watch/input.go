@@ -67,13 +67,16 @@ func (m *model) click(mouse tea.Mouse) tea.Cmd {
 	if !layout.list.contains(mouse.X, mouse.Y) {
 		return nil
 	}
+	m.focus = listPane
+	if mouse.X == layout.list.x || mouse.X == layout.list.x+layout.list.width-1 {
+		return nil
+	}
 	v := m.listRange(layout)
 	row := mouse.Y - layout.list.y - 1 - layout.list.headers
 	if row < 0 || row >= v.capacity*layout.itemRows {
 		return nil
 	}
 	if i := v.top + row/layout.itemRows; i < len(m.sessions) {
-		m.focus = listPane
 		return m.selectSession(m.sessions[i].Id)
 	}
 	return nil

@@ -18,6 +18,7 @@ const (
 	toolSucceeded   = "✓  %s"               // toolSucceeded marks a completed tool call.
 	toolFailed      = "×  %s failed"        // toolFailed marks a failed tool call.
 	toolFallback    = "Tool"                // toolFallback labels an unnamed tool.
+	stopDetail      = "stop"                // stopDetail is the journal reason for an ordinary explicit release.
 )
 
 // entryKind selects the presentation of a history entry.
@@ -32,65 +33,76 @@ const (
 
 // entry keeps its position when a tool result updates the corresponding call.
 type entry struct {
-	kind   entryKind
-	title  string
-	detail string
-	result string
-	tone   tone
+	kind       entryKind
+	title      string
+	settlement string
+	detail     string
+	result     string
+	args       []toolArgument
+	tone       tone
+}
+
+// toolCallKey identifies a pending row by the recorded prompt and native call ID.
+type toolCallKey struct {
+	prompt int64
+	id     string
 }
 
 // history stores projected events and bookmarks the top visible row when following is off.
 type history struct {
-	entries   []entry
-	rows      []historyRow
-	width     int
-	formatted int
-	turn      int64
-	answer    []string
-	calls     map[string]int
-	top       int
-	paused    bool
+	entries      []entry
+	rows         []historyRow
+	width        int
+	formatted    int
+	answerPrompt int64
+	answer       []string
+	promptRows   map[int64]int
+	queued       map[int64]string
+	calls        map[toolCallKey]int
+	top          int
+	paused       bool
 }
 
 // apply projects one committed event without using historical outcomes as current session status.
 func (h *history) apply(event *operator.HistoryEvent) {
 	payload := &event.Payload
-	if h.turn != event.PromptNumber {
-		h.turn = event.PromptNumber
-		h.answer = nil
-		clear(h.calls)
-	}
+	prompt := event.PromptNumber
 	switch event.Kind {
 	case operator.TurnAccepted, operator.TurnSteered:
-		h.append(
-			promptEntry,
-			fmt.Sprintf(promptHeading, event.PromptNumber),
-			mo.PointerToOption(payload.Prompt).OrEmpty(),
-			blue,
-		)
+		h.acceptPrompt(prompt, mo.PointerToOption(payload.Prompt).OrEmpty())
+	case operator.InputQueued:
+		if h.queued == nil {
+			h.queued = make(map[int64]string)
+		}
+		h.queued[prompt] = mo.PointerToOption(payload.Prompt).OrEmpty()
 	case operator.Output:
-		h.output(payload)
+		h.output(prompt, payload)
 	case operator.TurnFinished:
-		h.finish(payload)
+		h.finish(prompt, payload)
 	case operator.SessionCreated:
 		const label = "•  Session started"
 		h.append(plainEntry, label, "", muted)
 	case operator.SessionSuspended:
 		const label = "■  Session suspended"
-		h.append(plainEntry, label, mo.PointerToOption(payload.Detail).OrEmpty(), muted)
+		detail := mo.PointerToOption(payload.Detail).OrEmpty()
+		if detail == stopDetail {
+			detail = ""
+		}
+		h.append(plainEntry, label, detail, muted)
 	case operator.SubmissionFailed, operator.ObservationLost, operator.SteeringFailed,
-		operator.RuntimeCleanupBlocked, operator.RuntimeReleaseFailed:
+		operator.RuntimeCleanupBlocked, operator.RuntimeReleaseFailed, operator.ProcessExit:
 		const label = "×  %s"
-		h.append(plainEntry, fmt.Sprintf(label, eventLabel(event.Kind)), diagnostic(payload), red)
+		if event.Kind == operator.SteeringFailed {
+			delete(h.queued, prompt)
+		}
+		h.append(plainEntry, fmt.Sprintf(label, eventLabel(event.Kind)), diagnostic(payload), failure)
 	case operator.BackendSessionBound,
 		operator.InputSent,
-		operator.InputQueued,
 		operator.LaunchBound,
 		operator.RuntimeBound,
 		operator.RuntimeReleased,
 		operator.CheckpointSaved,
-		operator.InterruptIntent,
-		operator.ProcessExit:
+		operator.InterruptIntent:
 		// These records are internal lifecycle markers, not transcript content.
 	default:
 		const label = "•  Event: %s"
@@ -103,79 +115,158 @@ func (h *history) apply(event *operator.HistoryEvent) {
 	}
 }
 
+// acceptPrompt adds an acknowledged prompt and transfers answer ownership to it.
+func (h *history) acceptPrompt(prompt int64, text string) {
+	delete(h.queued, prompt)
+	h.answerPrompt, h.answer = prompt, nil
+	if h.promptRows == nil {
+		h.promptRows = make(map[int64]int)
+	}
+	h.promptRows[prompt] = len(h.entries)
+	h.append(promptEntry, fmt.Sprintf(promptHeading, prompt), text, accent)
+}
+
 // output groups the observed tool results with their calls and retains recorded text.
-func (h *history) output(p *operator.HistoryPayload) {
+func (h *history) output(prompt int64, p *operator.HistoryPayload) {
 	text := mo.PointerToOption(p.Text).OrEmpty()
 	switch mo.PointerToOption(p.Kind).OrEmpty() {
 	case operator.Text:
-		h.answer = append(h.answer, text)
-		h.append(answerEntry, answerHeading, text, violet)
+		if prompt == h.answerPrompt {
+			h.answer = append(h.answer, text)
+		}
+		h.append(answerEntry, answerHeading, text, assistant)
 	case operator.Thinking:
 		h.append(plainEntry, thinkingHeading, text, muted)
 	case operator.Diagnostic:
 		const label = "×  Error"
-		h.append(plainEntry, label, text, red)
+		h.append(plainEntry, label, text, failure)
 	case operator.ToolCall:
 		if id := mo.PointerToOption(p.ToolId).OrEmpty(); id != "" {
 			if h.calls == nil {
-				h.calls = make(map[string]int)
+				h.calls = make(map[toolCallKey]int)
 			}
-			h.calls[id] = len(h.entries)
+			h.calls[toolCallKey{
+				prompt: prompt,
+				id:     id,
+			}] = len(h.entries)
 		}
 		name := cmp.Or(singleLine(mo.PointerToOption(p.Tool).OrEmpty()), toolFallback)
-		h.append(toolEntry, fmt.Sprintf(toolWaiting, name), text, blue)
+		args := readToolArgs(p.Args)
+		detail := singleLine(mo.PointerToOption(p.Subject).OrEmpty())
+		if detail == "" {
+			detail = cmp.Or(summarizeToolArgs(args), text)
+		}
+		h.entries = append(h.entries, entry{
+			kind:       toolEntry,
+			title:      fmt.Sprintf(toolWaiting, name),
+			settlement: "",
+			detail:     clean(detail),
+			result:     "",
+			args:       args,
+			tone:       accent,
+		})
 	case operator.ToolResult:
-		h.setToolResult(p, text)
+		h.setToolResult(prompt, p, text)
 	}
 }
 
-// setToolResult updates the original row when a call ID matches this turn.
-func (h *history) setToolResult(p *operator.HistoryPayload, text string) {
-	format, color := toolSucceeded, green
-	if mo.PointerToOption(p.IsError).OrEmpty() {
-		format, color = toolFailed, red
+// setToolResult updates the original row when its prompt and call ID match the result.
+func (h *history) setToolResult(prompt int64, p *operator.HistoryPayload, text string) {
+	failed := mo.PointerToOption(p.IsError).OrEmpty()
+	format, color := toolSucceeded, success
+	if failed {
+		format, color = toolFailed, failure
 	}
-	id := mo.PointerToOption(p.ToolId).OrEmpty()
-	i, found := h.calls[id]
+	key := toolCallKey{
+		prompt: prompt,
+		id:     mo.PointerToOption(p.ToolId).OrEmpty(),
+	}
+	i, found := h.calls[key]
 	if !found {
 		name := cmp.Or(singleLine(mo.PointerToOption(p.Tool).OrEmpty()), toolFallback)
-		h.append(toolEntry, fmt.Sprintf(format, name), text, color)
+		h.append(toolEntry, fmt.Sprintf(format, name), "", color)
+		h.entries[len(h.entries)-1].setResult(p, text, failed)
 		return
 	}
-	delete(h.calls, id)
+	delete(h.calls, key)
 	call := &h.entries[i]
 	label := strings.TrimPrefix(call.title, "○  ")
-	call.title, call.tone, call.result = fmt.Sprintf(format, label), color, clean(text)
-	if call.detail == "" {
-		call.detail, call.result = call.result, ""
-	}
+	call.title, call.tone = fmt.Sprintf(format, label), color
+	call.setResult(p, text, failed)
 	h.width = 0
 }
 
+// setResult fills missing call facts and keeps failure text in the wrapped result body.
+func (e *entry) setResult(p *operator.HistoryPayload, text string, failed bool) {
+	subject := mo.PointerToOption(p.Subject).OrEmpty()
+	preview := singleLine(subject)
+	if len(e.args) == 0 {
+		e.args = readToolArgs(p.Args)
+	}
+	if e.detail == "" {
+		e.detail = cmp.Or(preview, summarizeToolArgs(e.args))
+	}
+	e.result = clean(text)
+	if failed {
+		return
+	}
+	if e.detail == "" {
+		e.detail, e.result = e.result, ""
+	} else if text == subject && e.detail == preview {
+		// The subject already displays this result, including as a typed argument when supplied.
+		e.result = ""
+	}
+}
+
 // finish preserves settlement errors and shows a final answer only when it was not already observed.
-func (h *history) finish(p *operator.HistoryPayload) {
+func (h *history) finish(prompt int64, p *operator.HistoryPayload) {
 	const (
 		failedHeading   = "×  Turn %d failed"
 		finishedHeading = "■  Turn %d %s"
 	)
 	outcome := mo.PointerToOption(p.Outcome).OrEmpty()
 	if outcome == operator.HistoryFailed {
-		h.append(plainEntry, fmt.Sprintf(failedHeading, h.turn), diagnostic(p), red)
+		h.append(plainEntry, fmt.Sprintf(failedHeading, prompt), diagnostic(p), failure)
 		return
 	}
-	observed := strings.Join(h.answer, "\n")
+	var observed string
+	if prompt == h.answerPrompt {
+		observed = strings.Join(h.answer, "\n")
+	}
 	if response := mo.PointerToOption(p.Response).
 		OrEmpty(); response != "" && response != observed &&
 		!strings.HasSuffix(observed, "\n"+response) {
-		h.append(answerEntry, answerHeading, response, violet)
+		h.append(answerEntry, answerHeading, response, assistant)
 	}
-	if outcome != operator.HistoryCompleted {
+	if outcome == operator.HistoryStopped {
+		h.stopPrompt(prompt, diagnostic(p))
+	} else if outcome != operator.HistoryCompleted {
 		h.append(
 			plainEntry,
-			fmt.Sprintf(finishedHeading, h.turn, cmp.Or(singleLine(string(outcome)), "finished")),
+			fmt.Sprintf(finishedHeading, prompt, cmp.Or(singleLine(string(outcome)), "finished")),
 			"",
-			amber,
+			activity,
 		)
+	}
+}
+
+// stopPrompt annotates an accepted prompt or displays the queued prompt that never started.
+func (h *history) stopPrompt(prompt int64, detail string) {
+	const (
+		interrupted = "interrupted"
+		canceled    = "canceled before start"
+		fault       = "×  Interrupt diagnostic · Turn %d"
+	)
+	if row, ok := h.promptRows[prompt]; ok {
+		h.entries[row].settlement = interrupted
+		h.width = 0
+	} else if text, queued := h.queued[prompt]; queued {
+		h.append(promptEntry, fmt.Sprintf(promptHeading, prompt), text, activity)
+		h.entries[len(h.entries)-1].settlement = canceled
+	}
+	delete(h.queued, prompt)
+	if detail != "" {
+		h.append(plainEntry, fmt.Sprintf(fault, prompt), detail, failure)
 	}
 }
 
@@ -189,7 +280,18 @@ func diagnostic(p *operator.HistoryPayload) string {
 
 // append adds one entry with terminal-safe text while preserving whitespace for Markdown and code.
 func (h *history) append(kind entryKind, title, detail string, color tone) {
-	h.entries = append(h.entries, entry{kind: kind, title: title, detail: clean(detail), result: "", tone: color})
+	h.entries = append(
+		h.entries,
+		entry{
+			kind:       kind,
+			title:      title,
+			settlement: "",
+			detail:     clean(detail),
+			result:     "",
+			args:       nil,
+			tone:       color,
+		},
+	)
 }
 
 // eventLabel turns an Operator event name into a readable diagnostic heading.

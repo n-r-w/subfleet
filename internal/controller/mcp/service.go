@@ -100,8 +100,14 @@ func New(catalog CatalogUsecase, delegation DelegationUsecase) *Service {
 		},
 	)
 	s := &Service{
-		catalog: catalog, delegation: delegation, server: server, transport: transport,
-		mu: sync.Mutex{}, closing: false, calls: make(map[*context.CancelFunc]struct{}), drain: sync.WaitGroup{},
+		catalog:    catalog,
+		delegation: delegation,
+		server:     server,
+		transport:  transport,
+		mu:         sync.Mutex{},
+		closing:    false,
+		calls:      make(map[*context.CancelFunc]struct{}),
+		drain:      sync.WaitGroup{},
 	}
 	server.AddReceivingMiddleware(presentSDKToolErrors)
 	//nolint:exhaustruct_v5 // The SDK derives input and output schemas and defaults optional tool metadata.
@@ -141,7 +147,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), connectionKey{}, connection{caller: caller, depth: depth}))
+		r = r.WithContext(context.WithValue(r.Context(), connectionKey{}, connection{
+			caller: caller,
+			depth:  depth,
+		}))
 	}
 	s.transport.ServeHTTP(w, r)
 }

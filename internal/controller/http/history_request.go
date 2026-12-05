@@ -57,8 +57,13 @@ func parseHistoryRequest(r *http.Request, live bool) (HistoryRequest, error) {
 		}
 	}
 	return HistoryRequest{
-		Selection: SessionSelection{Caller: caller, Projects: query[projectKey]},
-		ID:        r.PathValue(idKey), After: cursor, Live: live,
+		Selection: SessionSelection{
+			Caller:   caller,
+			Projects: query[projectKey],
+		},
+		ID:    r.PathValue(idKey),
+		After: cursor,
+		Live:  live,
 	}, nil
 }
 
@@ -150,6 +155,9 @@ func (p *preference) consider(media, offered string, quality float64) {
 		return
 	}
 	if specificity > p.specificity || specificity == p.specificity && quality > p.quality {
-		*p = preference{quality: quality, specificity: specificity}
+		*p = preference{
+			quality:     quality,
+			specificity: specificity,
+		}
 	}
 }

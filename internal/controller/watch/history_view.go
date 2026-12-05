@@ -2,91 +2,140 @@ package watch
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/n-r-w/subfleet-go/api/operator"
 )
 
+// historyHeaderRows reserves the identity and task description before any divider or diagnostic.
+const historyHeaderRows = 2
+
 // historyLines composes the heading, scroll range and visible transcript without changing the model.
 func (m *model) historyLines(b bounds) ([]string, viewRange) {
-	v := viewRange{top: 0, capacity: b.bodyHeight(), total: 0}
+	p := m.palette
+	v := viewRange{
+		top:      0,
+		capacity: b.bodyHeight(),
+		total:    0,
+	}
 	s := m.selection
 	i := m.selectedIndex()
 	if i < 0 || s == nil {
 		const label = " History"
 		rows := make([]string, b.headers, b.innerHeight())
-		rows[0] = tint(label, focusTone(m.focus == historyPane))
-		return append(rows, tint(emptyHistory, muted)), v
+		rows[0] = p.tint(label, focusTone(m.focus == historyPane))
+		return append(rows, p.tint(emptyHistory, muted)), v
 	}
 	v.top, v.total = s.history.top, len(s.history.rows)
-	rows := historyHeader(&m.sessions[i], b, m.focus == historyPane, v.below())
+	rows := p.historyHeader(&m.sessions[i], b, m.focus == historyPane, v.below())
+	fixed := historyHeaderRows
+	if s.err != nil {
+		fixed++
+	}
+	if b.headers > fixed {
+		rows = append(rows, p.tint(strings.Repeat("─", b.innerWidth()), divider))
+	}
 	if s.err != nil {
 		const unavailable = " × History unavailable: "
-		rows[b.headers-1] = tint(unavailable+diagnosticText(s.err), red)
+		rows = append(rows, p.tint(unavailable+diagnosticText(s.err), failure))
 	}
 	for _, row := range s.history.rows[v.top:min(v.top+v.capacity, v.total)] {
 		rows = append(rows, row.text)
 	}
 	if v.total == 0 && s.err == nil {
-		rows = append(rows, tint(pendingHistory, muted))
+		rows = append(rows, p.tint(pendingHistory, muted))
 	}
 	return rows, v
 }
 
-// historyHeader leaves a visible follow badge and state label even in narrow panes.
-func historyHeader(s *operator.Session, b bounds, focused bool, below int) []string {
-	const (
-		title    = " History: "
-		current  = " Current: "
-		role     = " Agent: "
-		follow   = "[FOLLOW]"
-		scrolled = "[SCROLL +%d]"
-	)
+// headerSeparator distinguishes fields without competing with their content.
+const headerSeparator = " · "
+
+// historyHeader reserves room for the badge and status before laying out identity and launch details.
+func (p *Theme) historyHeader(s *operator.Session, b bounds, focused bool, below int) []string {
+	const follow, scrolled, compactScroll = "[FOLLOW]", "[SCROLL +%d]", "[SCROLL]"
 	width := b.innerWidth()
-	badge, badgeTone := follow, green
+	status := singleLine(string(s.Status))
+	compact := compactPublicPair(s)
+	badge, badgeTone := follow, success
 	if below > 0 {
-		badge, badgeTone = fmt.Sprintf(scrolled, below), amber
-	}
-	beforeBadge := width - ansi.StringWidth(badge) - 1
-	stateLabel := tint(singleLine(string(s.Status)), stateTone(s.Status))
-	status := current + stateLabel
-	if ansi.StringWidth(status) > beforeBadge {
-		status = " " + stateLabel
-	}
-	stateWithBadge := pad(status, beforeBadge) + " " + tint(badge, badgeTone)
-	pair := publicPair(s, " / ")
-	name := title + pair
-	if ansi.StringWidth(name) > width {
-		name = title + publicPair(s, "/")
-		if ansi.StringWidth(name) > width {
-			name = publicPair(s, "/")
+		badge, badgeTone = fmt.Sprintf(scrolled, below), activity
+		if ansi.StringWidth(compact+" "+status+badge) > width {
+			badge = compactScroll
 		}
 	}
-	name = tint(name, focusTone(focused))
-	agent := singleLine(s.Agent)
-	details := role + agent
-	if ansi.StringWidth(details) > width {
-		details = " " + agent
+	badgeGap := " "
+	if ansi.StringWidth(compact+" "+status+badgeGap+badge) > width {
+		badgeGap = ""
 	}
-	if backend := backendLabel(s); ansi.StringWidth(details+backend) <= width {
-		details += backend
+	beforeBadge := width - ansi.StringWidth(badgeGap+badge)
+	pair := publicPair(s, ": ")
+	separator := headerSeparator
+	if ansi.StringWidth(pair+separator+status) > beforeBadge {
+		separator = " "
+		if ansi.StringWidth(pair+separator+status) > beforeBadge {
+			pair = compact
+			const minStateWidth = 3
+			status = fit(status, max(minStateWidth, beforeBadge-ansi.StringWidth(pair+separator)))
+		}
 	}
-	if desc := singleLine(s.Description); desc != "" && ansi.StringWidth(details)+3 < width {
-		details += " · " + desc
+	budget := beforeBadge - ansi.StringWidth(separator+status)
+	name := p.tint(fit(pair, budget), identifierTone(focused))
+	launch := p.headerLaunch(s, budget-ansi.StringWidth(name))
+	line := name + launch + p.tint(separator, muted) + p.tint(status, stateTone(s.Status))
+	return []string{
+		pad(line, beforeBadge) + badgeGap + p.tint(badge, badgeTone),
+		p.tint(singleLine(s.Description), textTone),
 	}
-	details = tint(details, muted)
-	if b.headers == compactHistoryHeaders {
-		return []string{name, stateWithBadge, details}
+}
+
+// compactPublicPair retains both owner-local numbers without their prefixes at minimum width.
+func compactPublicPair(s *operator.Session) string {
+	owner := strings.TrimPrefix(singleLine(s.OrchestratorId), "orch-")
+	local := strings.TrimPrefix(singleLine(s.LocalSessionId), "sf-")
+	return owner + ":" + local
+}
+
+// headerLaunch adds complete labels in priority order and omits selections that cannot fit in full.
+func (p *Theme) headerLaunch(s *operator.Session, budget int) string {
+	backend := singleLine(s.Backend)
+	var visible string
+	for _, field := range []struct {
+		label string
+		color tone
+	}{
+		{label: singleLine(s.Agent), color: textTone},
+		{label: backend, color: muted},
+	} {
+		if field.label == "" {
+			continue
+		}
+		if ansi.StringWidth(visible+headerSeparator+field.label) > budget {
+			return visible
+		}
+		visible += p.tint(headerSeparator, muted) + p.tint(field.label, field.color)
 	}
-	if heading := name + " ·" + status; ansi.StringWidth(heading) <= beforeBadge {
-		return []string{pad(heading, beforeBadge) + " " + tint(badge, badgeTone), details}
+	if backend == "" {
+		return visible
 	}
-	if heading := " " + tint(pair, focusTone(focused)) + " " + stateLabel; ansi.StringWidth(heading) <= beforeBadge {
-		return []string{pad(heading, beforeBadge) + " " + tint(badge, badgeTone), details}
+	var selections []string
+	for _, field := range []*string{s.BackendAgent, s.Model} {
+		if field == nil {
+			continue
+		}
+		if value := singleLine(*field); value != "" {
+			selections = append(selections, value)
+		}
 	}
-	if heading := name + " · " + tint(agent, muted); ansi.StringWidth(heading) <= width {
-		name = heading
+	if len(selections) == 0 {
+		return visible
 	}
-	return []string{name, stateWithBadge}
+	const format, separator = " [%s]", ", "
+	suffix := fmt.Sprintf(format, strings.Join(selections, separator))
+	if ansi.StringWidth(visible+suffix) <= budget {
+		return visible + p.tint(suffix, muted)
+	}
+	return visible
 }

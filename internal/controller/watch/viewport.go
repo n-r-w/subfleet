@@ -15,11 +15,11 @@ type historyRow struct {
 }
 
 // format updates the transcript layout and preserves an explicitly scrolled anchor.
-func (h *history) format(width, height int, expanded bool) {
+func (h *history) format(width, height int, expanded bool, colors *Theme) {
 	if h.width != width {
-		h.reflow(width, expanded)
+		h.reflow(width, expanded, colors)
 	} else if h.formatted < len(h.entries) {
-		h.addRows(expanded)
+		h.addRows(expanded, colors)
 	}
 	bottom := max(0, len(h.rows)-height)
 	if !h.paused || h.top >= bottom {
@@ -28,14 +28,14 @@ func (h *history) format(width, height int, expanded bool) {
 }
 
 // reflow rebuilds the lines and finds the closest position within the same entry.
-func (h *history) reflow(width int, expanded bool) {
+func (h *history) reflow(width int, expanded bool, colors *Theme) {
 	var anchor historyRow
 	anchored := h.paused && h.top < len(h.rows)
 	if anchored {
 		anchor = h.rows[h.top]
 	}
 	h.rows, h.formatted, h.width = h.rows[:0], 0, width
-	h.addRows(expanded)
+	h.addRows(expanded, colors)
 	if !anchored {
 		return
 	}
@@ -50,15 +50,19 @@ func (h *history) reflow(width int, expanded bool) {
 }
 
 // addRows renders only newly appended entries at the current width.
-func (h *history) addRows(expanded bool) {
+func (h *history) addRows(expanded bool, colors *Theme) {
 	var renderer *glamour.TermRenderer
 	for i := h.formatted; i < len(h.entries); i++ {
 		item := h.entries[i]
 		if renderer == nil && (item.kind == promptEntry || item.kind == answerEntry) {
-			renderer = makeMarkdown(h.width)
+			renderer = colors.makeMarkdown(h.width)
 		}
-		for offset, line := range item.render(h.width, expanded, renderer) {
-			h.rows = append(h.rows, historyRow{entry: i, offset: offset, text: line})
+		for offset, line := range item.render(h.width, expanded, renderer, colors) {
+			h.rows = append(h.rows, historyRow{
+				entry:  i,
+				offset: offset,
+				text:   line,
+			})
 		}
 	}
 	h.formatted = len(h.entries)
@@ -99,11 +103,10 @@ type bounds struct {
 }
 
 const (
-	borderCells           = 2 // borderCells reserves one cell on each side of a pane.
-	compactHistoryHeaders = 3 // compactHistoryHeaders put the title, state and details on separate rows.
-	oneLineItem           = 1 // oneLineItem puts identity, state and details on one row.
-	twoLineItem           = 2 // twoLineItem puts state and details below the identity.
-	threeLineItem         = 3 // threeLineItem puts the timestamp on its own row.
+	borderCells   = 2 // borderCells reserves one cell on each side of a pane.
+	oneLineItem   = 1 // oneLineItem puts identity, state and details on one row.
+	twoLineItem   = 2 // twoLineItem puts state and details below the identity.
+	threeLineItem = 3 // threeLineItem puts the timestamp on its own row.
 )
 
 // innerWidth reserves a border on each side.
@@ -134,10 +137,22 @@ func measure(width, height, pairWidth int) (layout, bool) {
 		return layout{}, false
 	}
 	const topAndFooter = 2
-	const standardHistoryHeaders, maxListWidth, wideListDivisor = 2, 58, 3
+	const maxListWidth, wideListDivisor = 58, 3
 	paneHeight := height - topAndFooter
-	list := bounds{x: 0, y: 1, width: width, height: paneHeight, headers: 1}
-	transcript := bounds{x: 0, y: 1, width: width, height: paneHeight, headers: standardHistoryHeaders}
+	list := bounds{
+		x:       0,
+		y:       1,
+		width:   width,
+		height:  paneHeight,
+		headers: 1,
+	}
+	transcript := bounds{
+		x:       0,
+		y:       1,
+		width:   width,
+		height:  paneHeight,
+		headers: historyHeaderRows,
+	}
 	if width >= wideWidth {
 		list.width = min(maxListWidth, width/wideListDivisor)
 		transcript.x = list.width + 1
@@ -158,10 +173,11 @@ func measure(width, height, pairWidth int) (layout, bool) {
 		transcript.y += list.height
 		transcript.height -= list.height
 	}
-	if transcript.width < 64 && transcript.height >= 6 {
-		transcript.headers = compactHistoryHeaders
-	}
-	return layout{list: list, history: transcript, itemRows: itemRows}, true
+	return layout{
+		list:     list,
+		history:  transcript,
+		itemRows: itemRows,
+	}, true
 }
 
 // listItemRows uses extra rows when identities leave too little room for state or description.
@@ -179,15 +195,15 @@ func listItemRows(width, pairWidth int) int {
 }
 
 // frame surrounds visible content and places a scrollbar on the right edge when needed.
-func (b bounds) frame(content []string, focused bool, visible viewRange) []string {
+func (b bounds) frame(content []string, focused bool, visible viewRange, colors *Theme) []string {
 	color := border
 	if focused {
-		color = blue
+		color = accent
 	}
 	width := b.innerWidth()
 	rule := strings.Repeat("─", width)
 	lines := make([]string, 0, b.height)
-	lines = append(lines, tint("╭"+rule+"╮", color))
+	lines = append(lines, colors.fill(colors.tint("╭"+rule+"╮", color), b.width, canvas))
 	track := b.bodyHeight()
 	overflow := visible.total - visible.capacity
 	var thumb, start int
@@ -196,15 +212,18 @@ func (b bounds) frame(content []string, focused bool, visible viewRange) []strin
 		start = b.headers + (visible.top*(track-thumb)+overflow/2)/overflow
 	}
 	for row := range b.innerHeight() {
-		right := tint("│", color)
+		right := colors.tint("│", color)
 		if row >= start && row < start+thumb {
-			right = tint("┃", textTone)
+			right = colors.tint("┃", textTone)
 		}
 		var line string
 		if row < len(content) {
 			line = content[row]
 		}
-		lines = append(lines, tint("│", color)+pad(line, width)+ansi.ResetStyle+right)
+		lines = append(
+			lines,
+			colors.fill(colors.tint("│", color)+pad(line, width)+ansi.ResetStyle+right, b.width, canvas),
+		)
 	}
-	return append(lines, tint("╰"+rule+"╯", color))
+	return append(lines, colors.fill(colors.tint("╰"+rule+"╯", color), b.width, canvas))
 }

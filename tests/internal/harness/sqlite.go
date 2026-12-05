@@ -7,7 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"net/url"
 	"path/filepath"
@@ -67,8 +67,8 @@ func (h *Daemon) ReadSQLite(ctx context.Context, in struct {
 
 // CheckSQLite lets a case wait for an ordered committed result rather than sleep for a write.
 func (h *Daemon) CheckSQLite(ctx context.Context, in struct {
-	SQL      string          `json:"sql"`
-	Expected json.RawMessage `json:"expected"`
+	SQL      string         `json:"sql"`
+	Expected jsontext.Value `json:"expected"`
 },
 ) (any, error) {
 	actual, err := h.ReadSQLite(ctx, struct {

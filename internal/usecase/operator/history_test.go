@@ -25,7 +25,7 @@ func TestSnapshotKeepsItsOpeningBoundary(t *testing.T) {
 	// Arrange a snapshot with more than one page and a later event that would be visible without the upper bound.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
-	svc := New(repo, nil, nil, nil)
+	svc := New(repo, nil, nil, nil, nil)
 	first := make([]state.HistoryEvent, historyPageSize)
 	for i := range first {
 		first[i] = historyEvent(int64(i + 1))
@@ -35,10 +35,18 @@ func TestSnapshotKeepsItsOpeningBoundary(t *testing.T) {
 	gomock.InOrder(
 		repo.EXPECT().FindHistoryBoundary(gomock.Any(), "sf-1", Scope{}).Return(mo.Some(int64(upper)), nil),
 		repo.EXPECT().
-			ReadEventPage(gomock.Any(), EventQuery{ID: "sf-1", After: 0, Upper: upper, Limit: historyPageSize}).
+			ReadEventPage(gomock.Any(), EventQuery{
+				ID:    "sf-1",
+				After: 0,
+				Upper: upper,
+				Limit: historyPageSize,
+			}).
 			Return(first, nil),
 		repo.EXPECT().ReadEventPage(gomock.Any(), EventQuery{
-			ID: "sf-1", After: historyPageSize, Upper: upper, Limit: historyPageSize,
+			ID:    "sf-1",
+			After: historyPageSize,
+			Upper: upper,
+			Limit: historyPageSize,
 		}).Return([]state.HistoryEvent{last}, nil),
 	)
 	stream, err := svc.OpenHistory(t.Context(), requestHistory(false))
@@ -70,10 +78,15 @@ func TestLiveHistoryRereadsAfterCommitRaces(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
-	svc := New(repo, source, nil, nil)
+	svc := New(repo, source, nil, nil, nil)
 	wake := make(chan struct{}, 1)
 	released := make(chan struct{})
-	cursor := EventQuery{ID: "sf-1", After: 1, Upper: math.MaxInt64, Limit: historyPageSize}
+	cursor := EventQuery{
+		ID:    "sf-1",
+		After: 1,
+		Upper: math.MaxInt64,
+		Limit: historyPageSize,
+	}
 	replayed := historyEvent(2)
 	third := historyEvent(3)
 	fourth := historyEvent(4)
@@ -120,7 +133,7 @@ func TestLiveHistoryRechecksBoundCaller(t *testing.T) {
 		repo := NewMockSessionQueryRepository(ctrl)
 		source := NewMockSessionSource(ctrl)
 		policy := NewMockCallerPolicy(ctrl)
-		svc := New(repo, source, nil, policy)
+		svc := New(repo, source, nil, policy, nil)
 		wake := make(chan struct{})
 		gone := errors.New("test caller removed")
 		gomock.InOrder(
@@ -163,9 +176,14 @@ func TestLiveHistoryDeniesBufferedReplayAfterScopeNarrows(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	policy := NewMockCallerPolicy(ctrl)
-	svc := New(repo, source, nil, policy)
+	svc := New(repo, source, nil, policy, nil)
 	first, second := historyEvent(1), historyEvent(2)
-	cursor := EventQuery{ID: first.SessionID, After: 0, Upper: math.MaxInt64, Limit: historyPageSize}
+	cursor := EventQuery{
+		ID:    first.SessionID,
+		After: 0,
+		Upper: math.MaxInt64,
+		Limit: historyPageSize,
+	}
 	gomock.InOrder(
 		policy.EXPECT().ResolveSessionCaller("requested").Return("bound", true, nil),
 		source.EXPECT().SubscribeHistory(first.SessionID).Return(make(<-chan struct{}), func() {}),
@@ -173,7 +191,8 @@ func TestLiveHistoryDeniesBufferedReplayAfterScopeNarrows(t *testing.T) {
 		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]state.HistoryEvent{first, second}, nil),
 		policy.EXPECT().CanViewAllSessions("bound").Return(false, nil),
 		repo.EXPECT().FindHistoryBoundary(gomock.Any(), first.SessionID, Scope{
-			Roots: nil, Caller: mo.Some("bound"),
+			Roots:  nil,
+			Caller: mo.Some("bound"),
 		}).Return(mo.None[int64](), nil),
 	)
 	request := requestHistory(true)

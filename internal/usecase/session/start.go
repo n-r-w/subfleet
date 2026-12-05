@@ -108,8 +108,13 @@ func (s *Service) prepareStart(
 	s.inFlight[ref]++
 	s.mu.Unlock()
 	return NewSession{
-		Owner: owner, CWD: req.CWD, PhysicalCWD: physical, Description: req.Description,
-		Settings: settings, Prepared: prepared, CreatedAt: time.Now(),
+		Owner:       owner,
+		CWD:         req.CWD,
+		PhysicalCWD: physical,
+		Description: req.Description,
+		Settings:    settings,
+		Prepared:    prepared,
+		CreatedAt:   time.Now(),
 	}, ref, nil
 }
 

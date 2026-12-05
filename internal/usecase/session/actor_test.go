@@ -115,7 +115,11 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	a.failJob(t.Context(), context.DeadlineExceeded)
 	a.applyEvent(
 		t.Context(),
-		NewSettlementEvent(epoch, Settlement{Response: "accepted answer", Failure: nil, Stopped: false}),
+		NewSettlementEvent(epoch, Settlement{
+			Response: "accepted answer",
+			Failure:  nil,
+			Stopped:  false,
+		}),
 	)
 	// Assert the accepted generation remains eligible to commit the result.
 	require.NoError(t, <-acceptance.Ack)

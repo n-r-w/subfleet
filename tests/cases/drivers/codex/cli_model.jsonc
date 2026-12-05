@@ -1,0 +1,36 @@
+// An explicit CLI model survives the launch and restart with no model in the RPCs.
+{
+  "name": "Codex Operator preserves a CLI-only model override",
+  "steps": [
+    // Arrange a private app-server with an unquoted qualified CLI model and no role model.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
+    {"id":"cli-selector","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"['-c', 'fixture=true']","to":"['--config', 'model=01-ai/yi-large']"}},
+    {"id":"remove-role-model","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    model: fixture-model\n","to":""}},
+    {"id":"project","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":"cli-model"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    // Act by running one turn and listing it through the Operator API.
+    {"id":"turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"CLI selection","prompt":"inspect"}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"],"timeout_seconds":2}}},
+    {"id":"check-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"inspect"}]}}}},
+    {"id":"live","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
+    // Assert that Operator reports the original CLI model and no native agent selection.
+    {"id":"check-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"worker","model":"01-ai/yi-large","backend_agent":{"$absent":true},"response":"inspect"}]}}}},
+    // Act by reopening with a different configured CLI model without continuing the session.
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+    {"id":"replace-selector","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"01-ai/yi-large","to":"changed-model"}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"reopened","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.project.response.cwd}}"]}}},
+    {"id":"check-project","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reopened.response.body.sessions.0.physical_cwd}}","expected":"{{steps.project.response.cwd}}"}},
+    {"id":"requests","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.project.response.cwd}}","await_release":true}},
+    // Assert that the read path did not relaunch the backend or change the result.
+    {"id":"check-requests","kind":"verify","handler":"Verify","request":{"actual":"{{steps.requests.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start"]}}},
+    // Act by opening watch on the recorded session after restart.
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"default"}},
+    // Assert that the model appears by itself beside the backend and the task stays on its own line.
+    {"id":"model-frame","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · fixture [01-ai/yi-large] · suspended","description":"CLI selection","contains":["[FOLLOW]"],"absent":["changed-model"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}}
+  ],
+  "assert":{"code":"OK","response_from_step":"reopened","response_mode":"partial","response":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"01-ai/yi-large","backend_agent":{"$absent":true},"has_runtime":false,"response":"inspect"}]}}}
+}

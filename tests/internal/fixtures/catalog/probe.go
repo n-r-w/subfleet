@@ -25,7 +25,13 @@ type Fixture struct {
 }
 
 // New prepares catalog fixture state for one case.
-func New(t *testing.T, dir string) *Fixture { return &Fixture{dir: dir, t: t, probe: nil} }
+func New(t *testing.T, dir string) *Fixture {
+	return &Fixture{
+		dir:   dir,
+		t:     t,
+		probe: nil,
+	}
+}
 
 // Install installs local version probes, including a tmux prerequisite that is never executed.
 func Install(dir string) error {
@@ -107,7 +113,11 @@ func (h *Fixture) InstallBlockingProbe() error {
 		return err
 	}
 	h.t.Cleanup(func() { _ = block.Close() })
-	h.probe = &probePipe{reader: bufio.NewReader(signal), signal: signal, keepOpen: keepOpen}
+	h.probe = &probePipe{
+		reader:   bufio.NewReader(signal),
+		signal:   signal,
+		keepOpen: keepOpen,
+	}
 	return os.WriteFile(filepath.Join(h.dir, "probe"), []byte(blockedProbe), 0o700)
 }
 

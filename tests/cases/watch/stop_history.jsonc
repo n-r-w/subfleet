@@ -1,0 +1,61 @@
+// Watch distinguishes a completed answer, interrupted work, and a queued prompt that never started.
+{
+  "name": "Watch distinguishes stopped request outcomes",
+  "steps": [
+    // Arrange a private Pi peer and open the monitor on its completed first turn.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"observer","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  restricted: {allowed_agents: []}","to":"  observer: {allowed_agents: [], can_view_all_sessions: true}"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Review history","prompt":"FIRST_QUESTION"}}},
+    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"completed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-FIRST_QUESTION"}]}}}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer"}},
+    {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Prompt · Turn 1","ANSWER-FIRST_QUESTION"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by stopping the idle session. Assert that the live frame keeps the answer and shows only the suspension.
+    {"id":"idle-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"idle-outcome","kind":"verify","handler":"Verify","request":{"actual":"{{steps.idle-stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
+    {"id":"idle-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Session suspended","ANSWER-FIRST_QUESTION"],"absent":["│   stop ","Turn 1 stopped","Turn 1 · interrupted"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by continuing with a held turn and queuing a follow-up that the peer never delivers.
+    {"id":"held","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"hold"}}},
+    {"id":"queued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"queue-hold"}}},
+    {"id":"running-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Prompt · Turn 2","hold"],"absent":["Prompt · Turn 3","queue-hold"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by stopping the active turn. Assert that the observed answer and abort diagnostic survive, and both prompts have distinct outcomes.
+    {"id":"active-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"active-outcome","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    {"id":"active-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Prompt · Turn 2 · interrupted","drained","provider canceled.","Prompt · Turn 3 · canceled before start","queue-hold"],"absent":["Turn 1 · interrupted","Turn 2 stopped","Turn 3 stopped","│   stop "]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Assert that the public replay still distinguishes the two stopped outcomes by prompt number.
+    {"id":"stopped-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND prompt_number=2 AND kind='turn_finished'"}},
+    {"id":"stopped-records","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.stopped-cursor.response.values.0}}"]}}},
+    {"id":"check-stopped-records","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped-records.response.body}}","mode":"partial","expected":[{"prompt_number":2,"kind":"turn_finished","payload":{"outcome":"stopped"}},{"prompt_number":3,"kind":"turn_finished","payload":{"outcome":"stopped"}}]}},
+    // Act by continuing again and replaying the selected history in a fresh watch process.
+    {"id":"continued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"NEXT_QUESTION"}}},
+    {"id":"live-continuation","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Prompt · Turn 4","ANSWER-NEXT_QUESTION"],"absent":["Turn 4 · interrupted","Turn 4 · canceled"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"continued-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"closed","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer"}},
+    // Assert that replay reconstructs the distinct annotations and subsequent answer.
+    {"id":"replay","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-FIRST_QUESTION","Session suspended","Prompt · Turn 2 · interrupted","drained","Prompt · Turn 3 · canceled before start","queue-hold","Prompt · Turn 4","ANSWER-NEXT_QUESTION"],"absent":["│   stop ","Turn 2 stopped","Turn 3 stopped"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by narrowing the replay to the minimum supported width. Assert that both prompt cards retain their full outcome and text.
+    {"id":"narrow","kind":"action","handler":"ResizeWatchScreen","request":{"columns":24,"rows":42}},
+    {"id":"narrow-replay","kind":"await","handler":"CheckWatchScreen","request":{"layout":"stacked","contains":["Prompt · Turn 2   │\n│ interrupted          │\n│ hold","Prompt · Turn 3   │\n│ canceled before start│\n│ queue-hold","drained"],"absent":["│   stop ","Turn 2 stopped","Turn 3 stopped"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by widening the monitor again. Assert that both annotations return to their prompt headings.
+    {"id":"widen","kind":"action","handler":"ResizeWatchScreen","request":{"columns":138,"rows":42}},
+    {"id":"wide-again","kind":"await","handler":"CheckWatchScreen","request":{"layout":"wide","contains":["Prompt · Turn 2 · interrupted","Prompt · Turn 3 · canceled before start","queue-hold"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Assert that the native peer was interrupted only when active and the journal retains the original event facts.
+    {"id":"native","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.project.response.cwd}}","inspect_commands":true}},
+    {"id":"check-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.native.response}}","expected":{"gone":false,"submissions":4,"aborts":1,"launches":3}}},
+    {"id":"journal","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind||':'||coalesce(json_extract(payload_json,'$.outcome'),json_extract(payload_json,'$.detail'),json_extract(payload_json,'$.prompt'),'-') FROM session_events WHERE session_id='sf-1' AND kind IN ('turn_accepted','input_queued','turn_steered','turn_finished','session_suspended') ORDER BY seq"}},
+    // Act by stopping a subsequent turn whose peer instead reports a real provider failure.
+    {"id":"failing","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"fail-on-abort"}}},
+    {"id":"stop-failing","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that the failure remains visible and is not relabeled as interruption.
+    {"id":"failed-outcome","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-failing.response}}","expected":{"is_error":false,"structured":{"outcome":"failed"}}}},
+    {"id":"failure-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Turn 5 failed","provider failed!","second line."],"absent":["Turn 5 · interrupted","Turn 5 stopped","│   stop "]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}}
+  ],
+  "assert":{"code":"OK","response_from_step":"journal","response":{"values":["1:turn_accepted:FIRST_QUESTION","1:turn_finished:completed","1:session_suspended:stop","2:turn_accepted:hold","3:input_queued:queue-hold","2:turn_finished:stopped","3:turn_finished:stopped","4:turn_accepted:NEXT_QUESTION","4:turn_finished:completed"]}}
+}

@@ -249,7 +249,10 @@ func TestCreateOrchestratorRollsBackCommit(t *testing.T) {
  CREATE TRIGGER reject_owner AFTER INSERT ON orchestrators
  BEGIN INSERT INTO commit_guard VALUES ('missing-owner'); END;`)
 	require.NoError(t, err)
-	owner := usecase.NewOrchestrator{TokenHash: "test-verifier", InitializedAt: time.Now()}
+	owner := usecase.NewOrchestrator{
+		TokenHash:     "test-verifier",
+		InitializedAt: time.Now(),
+	}
 
 	// Act by attempting a write, then remove the guard and retry the same verifier.
 	writeErr := repo.CreateOrchestrator(t.Context(), owner)

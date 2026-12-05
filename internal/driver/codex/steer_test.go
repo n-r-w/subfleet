@@ -15,7 +15,10 @@ func TestSteerDeliveryRequiresMatchingUserItem(t *testing.T) {
 	t.Parallel()
 	// Arrange the flat shape used by both supported releases and a lookalike replay.
 	const thread, turn = "thread", "turn"
-	delivery := steerDelivery{clientID: "unique", prompt: "same input"}
+	delivery := steerDelivery{
+		clientID: "unique",
+		prompt:   "same input",
+	}
 	const base = `{"threadId":"thread","turnId":"turn","item":{
 		"type":"userMessage","id":"item","clientId":"unique","startedAtMs":15,
 		"content":[{"type":"text","text":"same input","text_elements":[]}]}}`
@@ -39,7 +42,14 @@ func TestSteerDeliveryRequiresMatchingUserItem(t *testing.T) {
 			t.Parallel()
 			// Arrange the mutation for this evidence case.
 			params := jsontext.Value(strings.Replace(base, tc.old, tc.value, 1))
-			frame := envelope{Version: rpcVersion, ID: nil, Method: tc.method, Params: params, Result: nil, Error: nil}
+			frame := envelope{
+				Version: rpcVersion,
+				ID:      nil,
+				Method:  tc.method,
+				Params:  params,
+				Result:  nil,
+				Error:   nil,
+			}
 
 			// Act and assert that text, native identity and client input identity agree.
 			require.Equal(t, tc.want, delivery.matches(frame, thread, turn))
@@ -52,8 +62,15 @@ func TestAnswerSelectionPrefersExplicitFinal(t *testing.T) {
 	t.Parallel()
 	// Arrange an observed final answer and a loaded snapshot with commentary on both sides of legacy text.
 	turn := observedTurn{
-		id: "turn", text: answerText{final: " explicit ", unphased: "observed legacy"},
-		segment: 0, partitioned: false, terminalOnly: false, items: nil,
+		id: "turn",
+		text: answerText{
+			final:    " explicit ",
+			unphased: "observed legacy",
+		},
+		segment:      0,
+		partitioned:  false,
+		terminalOnly: false,
+		items:        nil,
 	}
 	terminal := nativeTurn{
 		ID:        turn.id,

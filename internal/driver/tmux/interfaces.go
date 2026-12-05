@@ -13,6 +13,7 @@ import (
 type Profile interface {
 	Compatibility() common.Compatibility
 	Arguments(LaunchContext) ([]string, error)
+	Selections(agent, model string, extraArgs []string) (selectedAgent, selectedModel string)
 	AgentNames(agent string, extraArgs []string) []string
 	Ready(screen, logPath string) (Readiness, error)
 	Identity(ctx context.Context, dataDir string, pid int) (string, error)

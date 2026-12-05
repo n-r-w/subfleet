@@ -1,0 +1,148 @@
+// Watch keeps an older passage in place while new history arrives, then follows when the reader returns to the bottom.
+{
+  "name": "Watch routes pane input and keeps the reading position during live updates",
+  "steps": [
+    // Arrange two sessions in one private project, with sufficient recorded Markdown to scroll.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"strict","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"port: 0","to":"port: 0, strict_callers: true"}},
+    {"id":"observer","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  restricted: {allowed_agents: []}","to":"  observer: {allowed_agents: [], can_view_all_sessions: true}"}},
+    {"id":"conflicting-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"description: Test role}","to":"description: Test role, model: fixture-role-model}"}},
+    {"id":"conflicting-backend","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"session_dir: native}","to":"session_dir: native, extra_args: [--model, fixture-override]}"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"older","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"short task","prompt":"OTHER_SESSION"}}},
+    {"id":"older-settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.older.response.structured.session_id}}"],"timeout_seconds":2}}},
+    // Arrange a split provider and model with a named agent for the next launch, leaving the prior snapshot intact.
+    {"id":"known-backend","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":", extra_args: [--model, fixture-override]","to":", extra_args: [--provider, fixture-provider]"}},
+    {"id":"known-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"model: fixture-role-model","to":"model: fixture-full-medium, use_agent: NamedReviewer"}},
+    {"id":"apply-model","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-model-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.apply-model.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"newer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"reading task","prompt":"Check formatting\n\n# Review Notes\n\n```go\nfunc demo() { println(42) }\n```\n\nFirst passage\n\nSecond passage\n\nThird passage\n\nFourth passage\n\nFifth passage\n\nSixth passage\n\nSeventh passage\n\nEighth passage\n\nNinth passage\n\n```sh\nprintf 'TERMINAL_CODE' # THEME_COMMENT\n```\n\nEnd of review"}}},
+    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.older.response.structured.session_id}}","{{steps.newer.response.structured.session_id}}"],"timeout_seconds":2}}},
+    // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
+    {"id":"tokyo-night-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"tokyo-night.yaml","content":"watch: {theme: tokyo-night}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
+    // Act by opening sfw as the observer and unfolding the selected prompt.
+    {"id":"tokyo-night-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer","config":"tokyo-night.yaml","sfw":true}},
+    {"id":"tokyo-night-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
+    {"id":"tokyo-night-ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Check formatting","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"tokyo-night-unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert the selected palette changes the canvas and fenced syntax in the current frame.
+    {"id":"tokyo-night-frame","kind":"await","handler":"CheckWatchScreen","request":{"layout":"wide","divider":"shown","first_history":"•  Session started","contains":["reading task","Review Notes","TERMINAL_CODE","[FOLLOW]"],"absent":["# Review Notes","```"],"foreground":{"TERMINAL_CODE":"#e0af68","Sessions (2)":"#7aa2f7"},"background":{"│reading task":"#1a1b26"}},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"tokyo-night-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"tokyo-night-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
+    {"id":"dracula-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"dracula.yaml","content":"watch: {theme: dracula}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
+    // Act by opening sfw as the observer and unfolding the selected prompt.
+    {"id":"dracula-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer","config":"dracula.yaml","sfw":true}},
+    {"id":"dracula-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
+    {"id":"dracula-ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Check formatting","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"dracula-unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert the selected palette changes the canvas and fenced syntax in the current frame.
+    {"id":"dracula-frame","kind":"await","handler":"CheckWatchScreen","request":{"layout":"wide","divider":"shown","first_history":"•  Session started","contains":["reading task","Review Notes","TERMINAL_CODE","[FOLLOW]"],"absent":["# Review Notes","```"],"foreground":{"TERMINAL_CODE":"#f1fa8c","Sessions (2)":"#ff79c6"},"background":{"│reading task":"#282a36"}},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"dracula-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"dracula-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
+    {"id":"nord-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"nord.yaml","content":"watch: {theme: nord}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
+    // Act by opening sfw as the observer and unfolding the selected prompt.
+    {"id":"nord-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer","config":"nord.yaml","sfw":true}},
+    {"id":"nord-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
+    {"id":"nord-ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Check formatting","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"nord-unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert the selected palette changes the canvas and fenced syntax in the current frame.
+    {"id":"nord-frame","kind":"await","handler":"CheckWatchScreen","request":{"layout":"wide","divider":"#4f545f","first_history":"•  Session started","contains":["reading task","Review Notes","TERMINAL_CODE","[FOLLOW]"],"absent":["# Review Notes","```"],"foreground":{"TERMINAL_CODE":"#a3be8c","THEME_COMMENT":"#9da6b8"},"background":{"│reading task":"#2e3440","▸":"#545962","THEME_COMMENT":"#494e59"}},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"nord-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"nord-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
+    {"id":"catppuccin-latte-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"catppuccin-latte.yaml","content":"watch: {theme: catppuccin-latte}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
+    // Act by opening sfw as the observer and unfolding the selected prompt.
+    {"id":"catppuccin-latte-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer","config":"catppuccin-latte.yaml","sfw":true}},
+    {"id":"catppuccin-latte-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
+    {"id":"catppuccin-latte-ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Check formatting","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"catppuccin-latte-unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert the selected palette changes the canvas and fenced syntax in the current frame.
+    {"id":"catppuccin-latte-frame","kind":"await","handler":"CheckWatchScreen","request":{"layout":"wide","divider":"#c9cace","first_history":"•  Session started","contains":["reading task","Review Notes","TERMINAL_CODE","[FOLLOW]"],"absent":["# Review Notes","```"],"foreground":{"TERMINAL_CODE":"#40a02b"},"background":{"│reading task":"#eff1f5","▸":"#c4c6c9"}},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"catppuccin-latte-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"catppuccin-latte-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
+    {"id":"bw-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"bw.yaml","content":"watch: {theme: bw}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
+    // Act by opening sfw as the observer and unfolding the selected prompt.
+    {"id":"bw-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer","config":"bw.yaml","sfw":true}},
+    {"id":"bw-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
+    {"id":"bw-ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Check formatting","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"bw-unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert the selected palette changes the canvas and fenced syntax in the current frame.
+    {"id":"bw-frame","kind":"await","handler":"CheckWatchScreen","request":{"layout":"wide","divider":"shown","first_history":"•  Session started","contains":["reading task","Review Notes","TERMINAL_CODE","[FOLLOW]"],"absent":["# Review Notes","```"],"foreground":{"TERMINAL_CODE":"#000000"},"background":{"│reading task":"#ffffff"}},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"bw-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"bw-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Act by opening watch as the observer and unfolding the recorded Markdown.
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer"}},
+    {"id":"wider","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
+    {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Sessions (2)","ANSWER-Check formatting"],"foreground":{"Sessions (2)":"ansi:14"}},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"show-markdown","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert that the newest session displays both original selectors and code beside the session list.
+    {"id":"wide","kind":"await","handler":"CheckWatchScreen","request":{"divider":"ansi:8","layout":"wide","heading":"orch-1: sf-2 · worker · fixture [NamedReviewer, fixture-provider/fixture-full-medium] · idle","description":"reading task","foreground":{"TERMINAL_CODE":"ansi:11","func demo":"ansi:14","println(":"ansi:15","42)":"ansi:11"},"card_contrast":{"func demo":3,"println(":3,"42)":3},"background":{"▸":"ansi:4","▸  Prompt":"ansi:4","●  Assistant":"ansi:8","│reading task":"ansi:0"},"contains":["Review Notes","TERMINAL_CODE","End of review","[FOLLOW]"],"absent":["# Review Notes","```","History:","Current:","Agent:"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"shorten","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":16}},
+    // Assert the shorter view has re-anchored at the live end before sending the scroll input.
+    {"id":"short-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["End of review","[FOLLOW]","q quit"],"absent":["Session started","Review Notes"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Act with a wheel-up report in history while the list still has keyboard focus. Assert that only history scrolls.
+    {"id":"wheel","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[<64;70;8M"}},
+    {"id":"wheel-scrolled","kind":"await","handler":"CheckWatchScreen","request":{"divider":"ansi:8","heading":"orch-1: sf-2 · worker · fixture [NamedReviewer, fixture-provider/fixture-full-medium] · idle","description":"reading task","contains":["[SCROLL +","TERMINAL_CODE"],"absent":["OTHER_SESSION"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"next-session","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[B"}},
+    // Assert that Down still selects a session in the list after wheel scrolling in history.
+    {"id":"other-session","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · fixture · idle","description":"short task","contains":["ANSWER-OTHER_SESSION","[FOLLOW]"],"absent":["TERMINAL_CODE","fixture-role-model","fixture-override"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by clicking history and then unused space below the wide list. Assert that the selected transcript stays open.
+    {"id":"blank-click","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[<0;70;8M\u001b[<0;5;12Mm"}},
+    {"id":"blank-keeps-selection","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Drag to select","ANSWER-OTHER_SESSION"],"absent":["TERMINAL_CODE"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Act with Up. Assert the list now owns keyboard input and selects the newer session.
+    {"id":"blank-up","kind":"action","handler":"KeyWatchScreen","request":{"key":"m\u001b[A"}},
+    {"id":"blank-focus","kind":"await","handler":"CheckWatchScreen","request":{"contains":["TERMINAL_CODE"],"absent":["OTHER_SESSION"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Act by clicking the list border beside the older session. Assert that only the session row itself selects a session.
+    {"id":"border-click","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[<0;70;8M\u001b[<0;1;6Mm"}},
+    {"id":"border-keeps-selection","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Drag to select","TERMINAL_CODE"],"absent":["OTHER_SESSION"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Act by restoring navigation and pressing Down. Assert that the border click gave the list focus before clicking the original row.
+    {"id":"border-down","kind":"action","handler":"KeyWatchScreen","request":{"key":"m\u001b[B"}},
+    {"id":"older-visible","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-OTHER_SESSION"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"select-row","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[<0;5;4M"}},
+    {"id":"original","kind":"await","handler":"CheckWatchScreen","request":{"contains":["TERMINAL_CODE","[FOLLOW]"],"absent":["OTHER_SESSION"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by focusing history, clicking a list row in text-selection mode, then clicking outside both panes in navigation mode.
+    // Assert with Up that the selected transcript still owns keyboard input.
+    {"id":"focus-history","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[<0;70;8Mm\u001b[<0;5;6Mm\u001b[<0;5;1M\u001b[A"}},
+    {"id":"before","kind":"await","handler":"CheckWatchScreen","request":{"divider":"ansi:8","contains":["[SCROLL +"],"anchor":"Eighth passage"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by committing another turn while paused. Assert that its rows stay below the same passage until follow resumes.
+    {"id":"next-turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.newer.response.structured.session_id}}","message":"NEW_PASSAGE"}}},
+    {"id":"after","kind":"await","handler":"CheckWatchScreen","request":{"divider":"ansi:8","contains":["[SCROLL +"],"absent":["NEW_PASSAGE"],"anchor":"Eighth passage","below_more_than":"{{steps.before.response.below}}"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"same-row","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response.row}}","expected":"{{steps.before.response.row}}"}},
+    // Act by stacking the panes. Assert that the selected passage survives the reflow while paused.
+    {"id":"stack","kind":"action","handler":"ResizeWatchScreen","request":{"columns":76,"rows":18}},
+    {"id":"stacked-paused","kind":"await","handler":"CheckWatchScreen","request":{"divider":"ansi:8","layout":"stacked","heading":"orch-1: sf-2 · worker · fixture · idle","description":"reading task","background":{"▸":"ansi:8"},"contains":["[SCROLL +","Eighth passage"],"absent":["NEW_PASSAGE"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Act by scrolling down with the retained history focus until the live answer comes into view.
+    {"id":"resume","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B"}},
+    {"id":"following","kind":"await","handler":"CheckWatchScreen","request":{"layout":"stacked","contains":["ANSWER-NEW_PASSAGE","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by resizing again, and assert that the compact view keeps the selected answer.
+    {"id":"compact","kind":"action","handler":"ResizeWatchScreen","request":{"columns":40,"rows":26}},
+    {"id":"compact-frame","kind":"await","handler":"CheckWatchScreen","request":{"divider":"ansi:8","layout":"stacked","heading":"orch-1: sf-2 · worker · idle","description":"reading task","contains":["ANSWER-NEW_PASSAGE","[FOLLOW]","p fold · m text"],"absent":["fixture-provider/fixture-full-medium"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by clicking the stacked list heading and pressing Down. Assert the older session opens.
+    {"id":"stacked-heading","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[<0;5;3M\u001b[B"}},
+    {"id":"heading-focus","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-OTHER_SESSION"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Act by returning to the newer session and focusing history. After widening, Tab must give input back to the list.
+    {"id":"restore-focus","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[A\u001b[<0;5;12M"}},
+    {"id":"restore-width","kind":"action","handler":"ResizeWatchScreen","request":{"columns":138,"rows":26}},
+    {"id":"focus-list","kind":"action","handler":"KeyWatchScreen","request":{"key":"\t\u001b[B"}},
+    {"id":"tab-selects","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-OTHER_SESSION"],"absent":["ANSWER-NEW_PASSAGE"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Act by sizing to the minimum supported width. Assert that both identity numbers, status and the right badge still fit.
+    {"id":"minimum","kind":"action","handler":"ResizeWatchScreen","request":{"columns":24,"rows":12}},
+    {"id":"minimum-frame","kind":"await","handler":"CheckWatchScreen","request":{"divider":"omitted","heading":"1:1 idle","description":"short task","contains":["[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"restore-after-minimum","kind":"action","handler":"ResizeWatchScreen","request":{"columns":138,"rows":26}},
+    // Act by listing the two sessions. Assert the known selector is complete and the conflicting selector is absent.
+    {"id":"model-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
+    {"id":"check-model-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.model-list.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-2","agent":"worker","backend_agent":"NamedReviewer","model":"fixture-provider/fixture-full-medium"},{"id":"sf-1","backend_agent":{"$absent":true},"model":{"$absent":true}}]}}}},
+    // Act by revoking the observer on the same daemon. Assert that the current frame no longer displays the session or its answer.
+    {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  observer: {allowed_agents: [], can_view_all_sessions: true}\n","to":""}},
+    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"denied","kind":"await","handler":"CheckWatchScreen","request":{"contains":["HTTP 403"],"absent":["ANSWER-OTHER_SESSION","reading task","short task"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}}
+  ],
+  "assert":{"code":"OK","response_from_step":"reload","response":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}
+}

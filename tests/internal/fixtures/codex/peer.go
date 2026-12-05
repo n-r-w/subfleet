@@ -65,7 +65,11 @@ func RunPeer(t *testing.T) {
 			require.Equal(t, dir, params["cwd"])
 			require.Equal(t, "never", params["approvalPolicy"])
 			require.Equal(t, "read-only", params["sandbox"])
-			require.Equal(t, "fixture-model", params["model"])
+			if string(scenario) == "cli-model" {
+				require.NotContains(t, params, "model")
+			} else {
+				require.Equal(t, "fixture-model", params["model"])
+			}
 			returned := thread
 			if method == "thread/resume" {
 				require.Equal(t, thread, params["threadId"])
@@ -86,6 +90,9 @@ func RunPeer(t *testing.T) {
 			require.Equal(t, dir, params["cwd"])
 			require.Equal(t, "never", params["approvalPolicy"])
 			require.Equal(t, "high", params["effort"])
+			if string(scenario) == "cli-model" {
+				require.NotContains(t, params, "model")
+			}
 			require.Equal(t, map[string]any{"type": "readOnly", "networkAccess": false}, params["sandboxPolicy"])
 			prompt = codexInput(t, params)
 			if prompt == "alpha" {
@@ -98,10 +105,14 @@ func RunPeer(t *testing.T) {
 			switch prompt {
 			case "hold", "refuse-steer", "wrong-steer", "exit-on-steer", "exit-on-stop", "lose-on-stop",
 				"stop-pending-delivery", "natural-pending-delivery", "fault-pending-delivery",
-				"correlate-before", "correlate-after", "no-correlation", "stale-summary", "internal-steer-error",
+				"correlate-before", "correlate-after", "no-correlation", "stale-summary", "internal-steer-error", "watch-tools",
 				"inactive-before-terminal", "terminal-before-refusal", "independent-refusal", "inactive-no-terminal":
 				if prompt == "correlate-before" {
 					codexItem(t, "item/started", thread, id, codexMessage("open-old", "", "final_answer"))
+				}
+				if prompt == "watch-tools" {
+					codexItem(t, "item/started", thread, id, watchCommand(dir))
+					codexItem(t, "item/started", thread, id, watchSearch(""))
 				}
 				codexTerminal(t, thread, id, "inProgress", "not a terminal response")
 				reply(map[string]any{"turn": map[string]any{"id": id}})

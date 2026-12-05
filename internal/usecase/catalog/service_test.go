@@ -29,9 +29,22 @@ func TestResolveInitialCaller(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			svc := New(config.Config{
-				Port: 0, StateDir: "", Backends: nil, Agents: nil, ManagedAgents: nil, ServerDriverSettings: nil,
-				MaxDepth: 0, IdleTTLSeconds: 0, LogLevel: "", LogMaxSizeMiB: 0, LogMaxArchives: 0,
-				Callers: config.Callers{Default: "primary", Strict: tc.strict, Policies: names},
+				Port:                 0,
+				StateDir:             "",
+				Backends:             nil,
+				Agents:               nil,
+				ManagedAgents:        nil,
+				ServerDriverSettings: nil,
+				MaxDepth:             0,
+				IdleTTLSeconds:       0,
+				LogLevel:             "",
+				LogMaxSizeMiB:        0,
+				LogMaxArchives:       0,
+				Callers: config.Callers{
+					Default:  "primary",
+					Strict:   tc.strict,
+					Policies: names,
+				},
 			}, nil)
 
 			// Act on the requested caller.
@@ -53,14 +66,26 @@ func TestBoundCallerDoesNotFallback(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a permissive default caller and an absent bound caller.
-	defaultCallers := config.Callers{Default: "primary", Strict: false, Policies: map[string]config.Caller{
-		"primary": {AllAgents: true, AllowedAgents: nil, CanViewAllSessions: false},
-	}}
+	defaultCallers := config.Callers{
+		Default: "primary",
+		Strict:  false,
+		Policies: map[string]config.Caller{
+			"primary": {AllAgents: true, AllowedAgents: nil, CanViewAllSessions: false},
+		},
+	}
 	svc := New(config.Config{
-		Port: 0, StateDir: "", Callers: defaultCallers, Backends: nil, Agents: nil,
+		Port:                 0,
+		StateDir:             "",
+		Callers:              defaultCallers,
+		Backends:             nil,
+		Agents:               nil,
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
-		MaxDepth:             0, IdleTTLSeconds: 0, LogLevel: "", LogMaxSizeMiB: 0, LogMaxArchives: 0,
+		MaxDepth:             0,
+		IdleTTLSeconds:       0,
+		LogLevel:             "",
+		LogMaxSizeMiB:        0,
+		LogMaxArchives:       0,
 	}, nil)
 
 	// Act on the bound caller rather than resolving a new connection.

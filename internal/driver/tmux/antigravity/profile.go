@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
 	"github.com/n-r-w/subfleet-go/internal/driver/tmux"
 )
 
@@ -22,6 +23,8 @@ const (
 	agentFlag    = "--agent"    // agentFlag selects the immutable role definition.
 	resumeFlag   = "--resume"   // resumeFlag selects the saved native conversation.
 	settingsFlag = "--settings" // settingsFlag passes the selected workspace.
+	effortFlag   = "--effort"   // effortFlag selects the reasoning effort.
+	modeFlag     = "--mode"     // modeFlag selects the native interaction mode.
 )
 
 // ValidateExtraArgs rejects options that would replace the interactive protocol or its selected role.
@@ -77,9 +80,9 @@ func (p Profile) Arguments(launch tmux.LaunchContext) ([]string, error) {
 	args := []string{permissions, settingsFlag, string(settings)}
 	for _, arg := range [][2]string{
 		{logFlag, launch.LogPath},
-		{"--model", launch.Model},
-		{"--effort", launch.Effort},
-		{"--mode", launch.Mode},
+		{common.ModelFlag, launch.Model},
+		{effortFlag, launch.Effort},
+		{modeFlag, launch.Mode},
 		{agentFlag, launch.Agent},
 		{resumeFlag, launch.BackendID},
 	} {
@@ -88,6 +91,38 @@ func (p Profile) Arguments(launch tmux.LaunchContext) ([]string, error) {
 		}
 	}
 	return append(args, launch.ExtraArgs...), nil
+}
+
+// Selections reads the explicit choices without choosing between conflicting occurrences.
+func (Profile) Selections(agent, model string, extraArgs []string) (selectedAgent, selectedModel string) {
+	var agents, models common.Selector
+	if agent != "" {
+		agents.Add(agent)
+	}
+	if model != "" {
+		models.Add(model)
+	}
+	for flag, operand := range common.Operands(extraArgs, classifySelectionOperand) {
+		switch flag {
+		case agentFlag:
+			agents.Add(operand.SelectorValue(true))
+		case common.ModelFlag:
+			models.Add(operand.SelectorValue(false))
+		}
+	}
+	return agents.Value(), models.Value()
+}
+
+// classifySelectionOperand recognizes Antigravity options that take literal values.
+func classifySelectionOperand(flag string) common.OperandMode {
+	const interactivePrompt, shortInteractivePrompt = "--prompt-interactive", "-i"
+	switch flag {
+	case agentFlag, common.ModelFlag, settingsFlag, resumeFlag, logFlag, effortFlag, modeFlag,
+		interactivePrompt, shortInteractivePrompt:
+		return common.LiteralOperand
+	default:
+		return common.NoOperand
+	}
 }
 
 // promptMarker identifies the native editor rather than model output alone.
@@ -110,16 +145,25 @@ func (Profile) Ready(screen, logPath string) (tmux.Readiness, error) {
 	usable := strings.Contains(screen, shortcuts) && promptMarker.MatchString(screen) &&
 		!startupOverlay.MatchString(screen)
 	if logPath == "" {
-		return tmux.Readiness{Ready: usable, WaitingFor: editor}, nil
+		return tmux.Readiness{
+			Ready:      usable,
+			WaitingFor: editor,
+		}, nil
 	}
 	refreshed, detail, err := loginEvidence(logPath)
 	if err != nil {
 		return tmux.Readiness{}, err
 	}
 	if !refreshed {
-		return tmux.Readiness{Ready: false, WaitingFor: detail}, nil
+		return tmux.Readiness{
+			Ready:      false,
+			WaitingFor: detail,
+		}, nil
 	}
-	return tmux.Readiness{Ready: usable, WaitingFor: editor}, nil
+	return tmux.Readiness{
+		Ready:      usable,
+		WaitingFor: editor,
+	}, nil
 }
 
 // launchDiagnostic recognizes native error or fatal log lines without including the whole pane or log.

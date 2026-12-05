@@ -1,4 +1,4 @@
-// Package config loads the startup configuration for the daemon.
+// Package config reads Subfleet's YAML configuration.
 package config
 
 import (
@@ -36,7 +36,7 @@ const (
 	maxPort = 65535
 )
 
-// Environment holds process configuration inputs used by serve.
+// Environment holds the process configuration path override.
 type Environment struct {
 	ConfigPath string `env:"SUBFLEET_CONFIG"`
 }
@@ -79,24 +79,23 @@ func Load(
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("resolve configuration path: %w", err)
 	}
-	file, err := os.Open(path) //nolint:gosec // The operator selects the configuration file.
-	if err != nil {
-		return policy.Config{}, fmt.Errorf("open configuration: %w", err)
+	doc := defaultDocument()
+	if readErr := readYAML(path, &doc); readErr != nil {
+		return policy.Config{}, readErr
 	}
-	doc, decodeErr := decode(file)
-	if err = errors.Join(decodeErr, file.Close()); err != nil {
-		return policy.Config{}, fmt.Errorf("read configuration %q: %w", path, err)
-	}
-	result, err := doc.validate(filepath.Dir(path), decoders{backends: backends, server: server})
+	result, err := doc.validate(filepath.Dir(path), decoders{
+		backends: backends,
+		server:   server,
+	})
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("validate configuration %q: %w", path, err)
 	}
 	return result, nil
 }
 
-// decode overlays YAML on the startup defaults and accepts exactly one document.
-func decode(r io.Reader) (document, error) {
-	doc := document{
+// defaultDocument holds the values to use when serve settings are omitted.
+func defaultDocument() document {
+	return document{
 		Server: server{
 			Host:           policy.Loopback,
 			Port:           yaml.Node{},
@@ -110,20 +109,38 @@ func decode(r io.Reader) (document, error) {
 			LogMaxArchives: yaml.Node{},
 			Extra:          nil,
 		},
-		Callers: nil, Backends: nil, Agents: nil,
+		Callers:  nil,
+		Backends: nil,
+		Agents:   nil,
 	}
+}
+
+// readYAML decodes a configuration file into the projection requested by its caller.
+func readYAML(path string, target any) error {
+	file, err := os.Open(path) //nolint:gosec // The operator selects the configuration file.
+	if err != nil {
+		return fmt.Errorf("open configuration: %w", err)
+	}
+	if readErr := errors.Join(decodeYAML(file, target), file.Close()); readErr != nil {
+		return fmt.Errorf("read configuration %q: %w", path, readErr)
+	}
+	return nil
+}
+
+// decodeYAML accepts exactly one YAML document.
+func decodeYAML(r io.Reader, target any) error {
 	dec := yaml.NewDecoder(r)
-	if err := dec.Decode(&doc); err != nil {
-		return document{}, err
+	if err := dec.Decode(target); err != nil {
+		return err
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		if err != nil {
-			return document{}, err
+			return err
 		}
-		return document{}, errors.New("expected one YAML document")
+		return errors.New("expected one YAML document")
 	}
-	return doc, nil
+	return nil
 }
 
 // validate resolves startup settings, installations, roles, and caller policies before startup.
@@ -144,7 +161,10 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	}
 	driverSettings := make(map[driver.Kind][]byte, len(adapters.server))
 	for kind, decoder := range adapters.server {
-		settings, decodeErr := decoder.DecodeServer(Fields{base: base, nodes: d.Server.Extra})
+		settings, decodeErr := decoder.DecodeServer(Fields{
+			base:  base,
+			nodes: d.Server.Extra,
+		})
 		if decodeErr != nil {
 			return policy.Config{}, fmt.Errorf("server: %w", decodeErr)
 		}
@@ -182,10 +202,18 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		return policy.Config{}, err
 	}
 	return policy.Config{
-		Port: port, StateDir: stateDir, Callers: callers, Backends: backends,
-		Agents: agents, ManagedAgents: nil, ServerDriverSettings: driverSettings,
-		MaxDepth: depth, IdleTTLSeconds: ttl,
-		LogLevel: d.Server.LogLevel, LogMaxSizeMiB: size, LogMaxArchives: archives,
+		Port:                 port,
+		StateDir:             stateDir,
+		Callers:              callers,
+		Backends:             backends,
+		Agents:               agents,
+		ManagedAgents:        nil,
+		ServerDriverSettings: driverSettings,
+		MaxDepth:             depth,
+		IdleTTLSeconds:       ttl,
+		LogLevel:             d.Server.LogLevel,
+		LogMaxSizeMiB:        size,
+		LogMaxArchives:       archives,
 	}, nil
 }
 

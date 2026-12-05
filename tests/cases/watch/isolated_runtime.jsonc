@@ -9,7 +9,8 @@
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
     {"id":"outside","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
-    {"id":"alias","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.project.response.cwd}}"}},
+    {"id":"checkout","kind":"prepare","handler":"PrepareWatchCheckout","request":{"root":"{{steps.project.response.cwd}}"}},
+    {"id":"alias","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.checkout.response.cwd}}"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     // Act by connecting over MCP stdio and recording one completed turn in each directory.
     {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"owner","caller":"default"}},
@@ -27,24 +28,35 @@
       {"session_id":"sf-1","seq":2,"prompt_number":1,"kind":"backend_session_bound","created_at":{"$rfc3339":true},"payload":{"backend_session_id":{"$not_empty":true},"is_error":false}},
       {"session_id":"sf-1","seq":3,"prompt_number":1,"kind":"input_sent","created_at":{"$rfc3339":true},"payload":{}},
       {"session_id":"sf-1","seq":4,"prompt_number":1,"kind":"turn_accepted","created_at":{"$rfc3339":true},"payload":{"prompt":"RECORDED_QUESTION","is_error":false}},
-      {"session_id":"sf-1","seq":5,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_call","tool":"InspectNotes","tool_id":"replay-first","is_error":false}},
-      {"session_id":"sf-1","seq":6,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_call","tool":"CheckReport","tool_id":"replay-second","is_error":false}},
+      {"session_id":"sf-1","seq":5,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_call","tool":"InspectNotes","tool_id":"replay-first","subject":"printf archived","args":{"command":"printf archived","label":"REPLAY_COMMAND_DETAIL"},"is_error":false}},
+      {"session_id":"sf-1","seq":6,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_call","tool":"CheckReport","tool_id":"replay-second","subject":"notes/report.md","args":{"path":"notes/report.md","options":{"include":false,"revision":17,"tags":["REPLAY_MCP_DETAIL",null]}},"is_error":false}},
       {"session_id":"sf-1","seq":7,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_result","tool_id":"replay-second","is_error":true}},
       {"session_id":"sf-1","seq":8,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_result","tool_id":"replay-first","is_error":false}},
       {"session_id":"sf-1","seq":9,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"text","text":"ARCHIVED_REPLY","is_error":false}},
       {"session_id":"sf-1","seq":10,"prompt_number":1,"kind":"turn_finished","created_at":{"$rfc3339":true},"payload":{"outcome":"completed","response":"ARCHIVED_REPLY","is_error":false}}
     ]}},
-    // Act by opening watch from the project alias as the observer.
+    // Act by opening watch through an alias of a nested directory in the project's checkout.
     {"id":"watch","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","caller":"observer"}},
-    {"id":"replay","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY","observe":["ARCHIVED_REPLY","Sessions (1)","foreign session","FOREIGN_MARKER","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","×  InspectNotes failed","✓  CheckReport","×  Tool failed","RECORDED_QUESTION"]}},
+    {"id":"replay","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY","observe":["ARCHIVED_REPLY","Sessions (1)","foreign session","FOREIGN_MARKER","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","×  InspectNotes failed","✓  CheckReport","×  Tool failed","RECORDED_QUESTION","printf archived","notes/report.md","REPLAY_MCP_DETAIL"]}},
     // Assert that the accumulated PTY output through the replay answer contains the prompt body
     // separately from its heading, with the correct tool labels and no unrelated project markers.
-    {"id":"replay-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"seen":["ARCHIVED_REPLY","Sessions (1)","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","RECORDED_QUESTION"]}}},
+    {"id":"replay-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"seen":["ARCHIVED_REPLY","Sessions (1)","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","RECORDED_QUESTION","printf archived","notes/report.md"]}}},
     // Act by sending another turn while watch is already following the open stream.
     {"id":"follow-up","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.recorded.response.structured.session_id}}","message":"LIVE_MARKER"}}},
-    {"id":"live","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-LIVE_MARKER","observe":["ANSWER-LIVE_MARKER","FOREIGN_MARKER"]}},
+    {"id":"live","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-LIVE_MARKER","observe":["ANSWER-LIVE_MARKER","FOREIGN_MARKER","✓  read","notes/live.md","LIVE_FILE_DETAIL"]}},
     // Assert that the live answer, not just its submitted prompt, arrives without unrelated history.
-    {"id":"live-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","expected":{"seen":["ANSWER-LIVE_MARKER"]}}},
+    {"id":"live-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","expected":{"seen":["ANSWER-LIVE_MARKER","✓  read","notes/live.md"]}}},
+    // Act by expanding the same monitor after the successful live call with a reused native ID.
+    {"id":"expand","kind":"action","handler":"ReadWatch","request":{"key":"p","until":"path: notes/live.md","observe":["label: LIVE_FILE_DETAIL","offset: 12","path: notes/live.md"]}},
+    // Assert the live call retains its full supplied arguments after its result.
+    {"id":"expanded-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.expand.response}}","expected":{"seen":["label: LIVE_FILE_DETAIL","offset: 12","path: notes/live.md"]}}},
+    // Act by switching to native terminal selection, then back to mouse navigation.
+    {"id":"select-text","kind":"action","handler":"ReadWatch","request":{"key":"m","until":"Drag to select"}},
+    // Assert that watch stays in the alternate screen but releases both mouse modes.
+    {"id":"selection-modes","kind":"await","handler":"CheckWatchModes","request":{"mouse":false},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"navigate","kind":"action","handler":"ReadWatch","request":{"key":"m","until":"m select text"}},
+    // Assert that returning to navigation re-enables reporting before the policy check.
+    {"id":"navigation-modes","kind":"await","handler":"CheckWatchModes","request":{"mouse":true},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by removing the observer and reloading the same daemon while its read is open.
     {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  observer: {allowed_agents: [], can_view_all_sessions: true}\n","to":""}},
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
@@ -52,11 +64,26 @@
     // Assert that the reload succeeded and the PTY output includes the policy denial.
     {"id":"reload-applied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"no-access","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"seen":["HTTP 403"]}}},
-    // Act by quitting the monitor, leaving daemon shutdown to the test harness.
+    // Act by quitting with q. Assert clean exit and restoration on the same, still-open PTY.
     {"id":"quit","kind":"action","handler":"CloseWatch","request":{}},
-    {"id":"health","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/health"}},
-    // Assert that watch exited successfully without stopping the private daemon.
-    {"id":"clean-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.quit.response}}","expected":{"clean_exit":true}}}
+    {"id":"clean-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.quit.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
+    // Arrange a fresh PTY for each client-directed signal without changing the daemon or closing a PTY to send the signal.
+    {"id":"open-int","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","caller":"default"}},
+    {"id":"ready-int","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY"}},
+    // Act with SIGINT and assert that terminal state is restored before the PTY closes.
+    {"id":"interrupt","kind":"action","handler":"CloseWatch","request":{"signal":"INT"}},
+    {"id":"restored-int","kind":"verify","handler":"Verify","request":{"actual":"{{steps.interrupt.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
+    {"id":"open-term","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","caller":"default"}},
+    {"id":"ready-term","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY"}},
+    // Act with SIGTERM and assert the same restoration.
+    {"id":"terminate","kind":"action","handler":"CloseWatch","request":{"signal":"TERM"}},
+    {"id":"restored-term","kind":"verify","handler":"Verify","request":{"actual":"{{steps.terminate.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
+    {"id":"open-hup","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","caller":"default"}},
+    {"id":"ready-hup","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY"}},
+    // Act with SIGHUP and assert the same restoration, without simulating terminal loss.
+    {"id":"hangup-signal","kind":"action","handler":"CloseWatch","request":{"signal":"HUP"}},
+    {"id":"restored-hup","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hangup-signal.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
+    {"id":"health","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/health"}}
   ],
   // Assert that the daemon still serves health after its watch client exits.
   "assert":{"code":"OK","response_from_step":"health","response_mode":"partial","response":{"status":200,"body":{"ok":true}}}

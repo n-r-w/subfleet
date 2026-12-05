@@ -21,12 +21,20 @@ const (
 
 // WithCause identifies the reason without altering the diagnostic or its chain.
 func (reason RejectionReason) WithCause(cause error) error {
-	return delegationRejectionError{reason: reason, diagnostic: "", cause: cause}
+	return delegationRejectionError{
+		reason:     reason,
+		diagnostic: "",
+		cause:      cause,
+	}
 }
 
 // WithDiagnostic identifies the reason when the use case has no underlying error.
 func (reason RejectionReason) WithDiagnostic(diagnostic string) error {
-	return delegationRejectionError{reason: reason, diagnostic: diagnostic, cause: nil}
+	return delegationRejectionError{
+		reason:     reason,
+		diagnostic: diagnostic,
+		cause:      nil,
+	}
 }
 
 // delegationRejectionError carries an operator diagnostic and a separate rejection reason.

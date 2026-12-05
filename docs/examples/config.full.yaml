@@ -1,7 +1,6 @@
-# Full Subfleet configuration reference. For a smaller starting point, use examples/config.yaml.
+# Full Subfleet configuration reference. For a smaller starting point, use config.yaml in this directory.
 # Path settings such as state_dir and instructions_file resolve from this file's directory.
 # Use ~/ for your home directory. Strings in env and extra_args are passed literally.
-# Keep any referenced instruction files with the configuration when you copy it.
 
 # Optional. Omit server to use its defaults.
 server:
@@ -29,6 +28,11 @@ server:
   log_max_size_mib: 10
   # Number of rotated logs to retain besides the active log. Positive integer; default: 3. Restart to change.
   log_max_archives: 3
+
+# Optional. Reopen sfw after changing this setting; no daemon reload is needed.
+watch:
+  # Monitor and Markdown theme. Default: terminal. Run sfw --list-themes for all available names.
+  theme: terminal
 
 # Name each CLI installation here. Several roles may use the same installation.
 backends:

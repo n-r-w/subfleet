@@ -63,7 +63,10 @@ func New(ctx context.Context, stateDir string) (*Service, error) {
 		return nil, fmt.Errorf("open SQLite writer: %w", err)
 	}
 	writer.SetMaxOpenConns(1)
-	s := &Service{writer: writer, reader: nil}
+	s := &Service{
+		writer: writer,
+		reader: nil,
+	}
 	if migrationErr := s.migrate(ctx); migrationErr != nil {
 		return nil, errors.Join(migrationErr, writer.Close())
 	}

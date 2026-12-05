@@ -4,7 +4,8 @@ package tests
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 
 	"github.com/n-r-w/itestkit"
@@ -29,7 +30,7 @@ func bindTo[C, R any](
 }
 
 // DecodeRequest decodes every operation's input strictly.
-func (step[R]) DecodeRequest(raw json.RawMessage) (any, error) {
+func (step[R]) DecodeRequest(raw jsontext.Value) (any, error) {
 	var request R
 	if err := itestkit.DecodeStrictJSON(raw, &request); err != nil {
 		return nil, err
@@ -38,7 +39,7 @@ func (step[R]) DecodeRequest(raw json.RawMessage) (any, error) {
 }
 
 // DecodeExpectedResponse keeps JSONC matchers available for every result type.
-func (step[R]) DecodeExpectedResponse(raw json.RawMessage) (any, error) {
+func (step[R]) DecodeExpectedResponse(raw jsontext.Value) (any, error) {
 	return itestkit.DecodeExpectedJSON(raw)
 }
 
@@ -47,14 +48,20 @@ func (s step[R]) Invoke(ctx context.Context, h *runtimeCase, request any) (any, 
 	return s(ctx, h, request.(R))
 }
 
-// NormalizeResponse receives the JSON-safe output of the operation.
-func (step[R]) NormalizeResponse(response any) (any, error) { return response, nil }
+// NormalizeResponse gives actual responses the same JSON representation as the kit's expected responses.
+func (step[R]) NormalizeResponse(response any) (any, error) {
+	raw, err := json.Marshal(response)
+	if err != nil {
+		return nil, err
+	}
+	return itestkit.DecodeExpectedJSON(raw)
+}
 
 // verify matches an intermediate response from another step using itestkit's JSON comparison.
 func verify(_ context.Context, _ *runtimeCase, in struct {
-	Actual   json.RawMessage `json:"actual"`
-	Expected json.RawMessage `json:"expected"`
-	Mode     string          `json:"mode"`
+	Actual   jsontext.Value `json:"actual"`
+	Expected jsontext.Value `json:"expected"`
+	Mode     string         `json:"mode"`
 },
 ) (any, error) {
 	actual, err := itestkit.DecodeExpectedJSON(in.Actual)

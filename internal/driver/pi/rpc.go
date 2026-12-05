@@ -155,8 +155,18 @@ func newRPCCall(kind, message, steering, source string) (*rpcCall, error) {
 		return nil, fmt.Errorf("allocate Pi %s ID: %w", kind, err)
 	}
 	return &rpcCall{
-		command: rpcCommand{Type: kind, ID: id.String(), Message: message, StreamingBehavior: steering},
-		reply:   make(chan error, 1), source: source, mu: sync.Mutex{}, drained: nil, unconfirmedAbort: nil, body: nil,
+		command: rpcCommand{
+			Type:              kind,
+			ID:                id.String(),
+			Message:           message,
+			StreamingBehavior: steering,
+		},
+		reply:            make(chan error, 1),
+		source:           source,
+		mu:               sync.Mutex{},
+		drained:          nil,
+		unconfirmedAbort: nil,
+		body:             nil,
 	}, nil
 }
 

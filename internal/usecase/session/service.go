@@ -79,7 +79,8 @@ func New(
 func (s *Service) Initialize(ctx context.Context) (mcp.Initialization, error) {
 	token := rand.Text()
 	if err := s.repo.CreateOrchestrator(ctx, NewOrchestrator{
-		TokenHash: tokenVerifier(token), InitializedAt: time.Now(),
+		TokenHash:     tokenVerifier(token),
+		InitializedAt: time.Now(),
 	}); err != nil {
 		return mcp.Initialization{}, fmt.Errorf("initialize orchestrator: %w", err)
 	}

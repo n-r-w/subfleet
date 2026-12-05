@@ -100,9 +100,18 @@ func captureLaunch(settings session.LaunchSettings, physical string) (launchSnap
 		agent = managed.Name
 	}
 	return launchSnapshot{
-		Profile: backend.Profile, Terminal: terminalPath, Socket: server.Socket, Executable: cli, Backend: options,
-		Env: env, ExtraArgs: backend.ExtraArgs, Model: role.Model, Effort: role.Thinking,
-		Mode: selection.Mode, Agent: agent, CWD: physical,
+		Profile:    backend.Profile,
+		Terminal:   terminalPath,
+		Socket:     server.Socket,
+		Executable: cli,
+		Backend:    options,
+		Env:        env,
+		ExtraArgs:  backend.ExtraArgs,
+		Model:      role.Model,
+		Effort:     role.Thinking,
+		Mode:       selection.Mode,
+		Agent:      agent,
+		CWD:        physical,
 	}, nil
 }
 

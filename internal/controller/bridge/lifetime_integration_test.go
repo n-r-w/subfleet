@@ -3,9 +3,9 @@
 package bridge
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -41,8 +41,12 @@ const (
 	firstProgress = `{"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1,"progressToken":"first"}}`
 
 	// heldString and heldNumber are simultaneous calls of different ID types.
-	heldString = `{"jsonrpc":"2.0","id":"held","method":"tools/call","params":{"name":"wait"}}`
-	heldNumber = `{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/call","params":{"name":"wait"}}`
+	heldString = `{"jsonrpc":"2.0","id":` + heldStringID + `,"method":"tools/call","params":{"name":"wait"}}`
+	heldNumber = `{"jsonrpc":"2.0","id":` + heldNumberID + `,"method":"tools/call","params":{"name":"wait"}}`
+
+	// heldStringID and heldNumberID are the exact JSON tokens expected on cancellation.
+	heldStringID = `"held"`
+	heldNumberID = `9007199254740993`
 )
 
 // TestDisconnectCancelsOutstandingCalls checks exact-ID cancellation before DELETE even when one notification fails.
@@ -51,7 +55,7 @@ func TestDisconnectCancelsOutstandingCalls(t *testing.T) {
 
 	// Arrange admitted calls that stay pending until their POST contexts close.
 	admitted := make(chan struct{}, 2)
-	cancels := make(chan jsonrpc.ID, 2)
+	cancels := make(chan string, 2)
 	answerCancels := make(chan struct{})
 	hungCancelClosed := make(chan struct{})
 	deleted := make(chan struct{}, 1)
@@ -81,7 +85,7 @@ func TestDisconnectCancelsOutstandingCalls(t *testing.T) {
 				cancels <- id
 				select {
 				case <-answerCancels:
-					if id.Raw() == "held" {
+					if id == heldStringID {
 						http.Error(w, "fixture refused notification", http.StatusServiceUnavailable)
 						return
 					}
@@ -93,7 +97,11 @@ func TestDisconnectCancelsOutstandingCalls(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	h := startBridgeWithBudget(t, Options{Endpoint: server.URL, Caller: "", Depth: ""},
+	h := startBridgeWithBudget(t, Options{
+		Endpoint: server.URL,
+		Caller:   "",
+		Depth:    "",
+	},
 		deadlineTestBudget, deadlineTestHostTimeout)
 	initializeLifetimePeer(t, h)
 	// Act by sending both calls and waiting for their admission.
@@ -104,11 +112,11 @@ func TestDisconnectCancelsOutstandingCalls(t *testing.T) {
 
 	// Act by closing stdin without sending any cancellation, then withholding both notification replies.
 	require.NoError(t, h.input.Close())
-	var ids []any
+	var ids []string
 	for range 2 {
 		select {
 		case id := <-cancels:
-			ids = append(ids, id.Raw())
+			ids = append(ids, id)
 		case <-deleted:
 			t.Fatal("DELETE arrived before both abandoned calls were canceled")
 		case <-h.ctx.Done():
@@ -116,7 +124,7 @@ func TestDisconnectCancelsOutstandingCalls(t *testing.T) {
 		}
 	}
 	// Assert that both cancellations reach HTTP concurrently and keep the original string and precise integer IDs.
-	require.ElementsMatch(t, []any{"held", int64(9007199254740993)}, ids)
+	require.ElementsMatch(t, []string{heldStringID, heldNumberID}, ids)
 	// Act by letting one cancellation fail with 503 while the other withholds its headers.
 	close(answerCancels)
 	// Assert that the hung cancellation is abandoned by the shared deadline.
@@ -179,7 +187,11 @@ func TestFirstWaitAfterGETAdmission(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	h := startBridge(t, Options{Endpoint: server.URL, Caller: "", Depth: ""})
+	h := startBridge(t, Options{
+		Endpoint: server.URL,
+		Caller:   "",
+		Depth:    "",
+	})
 	initializeLifetimePeer(t, h)
 	observe(t, h.ctx, getArrived)
 
@@ -253,11 +265,19 @@ func TestGETHeaderTimeout(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	live := startBridgeWithBudget(t, Options{Endpoint: server.URL, Caller: liveCaller, Depth: ""},
+	live := startBridgeWithBudget(t, Options{
+		Endpoint: server.URL,
+		Caller:   liveCaller,
+		Depth:    "",
+	},
 		deadlineTestBudget, deadlineTestHostTimeout)
 	initializeLifetimePeer(t, live)
 	observe(t, live.ctx, liveReady)
-	h := startBridgeWithBudget(t, Options{Endpoint: server.URL, Caller: "", Depth: ""},
+	h := startBridgeWithBudget(t, Options{
+		Endpoint: server.URL,
+		Caller:   "",
+		Depth:    "",
+	},
 		deadlineTestBudget, deadlineTestHostTimeout)
 	initializeLifetimePeer(t, h)
 	observe(t, h.ctx, started)
@@ -298,7 +318,11 @@ func TestGETAdmissionError(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	h := startBridge(t, Options{Endpoint: server.URL, Caller: "", Depth: ""})
+	h := startBridge(t, Options{
+		Endpoint: server.URL,
+		Caller:   "",
+		Depth:    "",
+	})
 	initializeLifetimePeer(t, h)
 
 	// Act by sending the first wait after the handshake.
@@ -348,26 +372,24 @@ func initializeLifetimePeer(t *testing.T, h bridgePeer) {
 	h.send(t, lifetimeInitialized)
 }
 
-// readCancelID validates the cancellation notification and decodes its exact ID.
-func readCancelID(t *testing.T, req *jsonrpc.Request) (jsonrpc.ID, bool) {
+// readCancelID extracts the cancellation's raw JSON ID for comparison with the fixture tokens.
+func readCancelID(t *testing.T, req *jsonrpc.Request) (string, bool) {
 	t.Helper()
 	if req.IsCall() || req.Method != cancelMethod {
 		t.Errorf("expected an MCP cancellation notification, got method %q with ID %v", req.Method, req.ID.Raw())
-		return jsonrpc.ID{}, false
+		return "", false
 	}
 	var params struct {
-		RequestID any `json:"requestId"`
+		RequestID jsontext.Value `json:"requestId"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(req.Params))
-	dec.UseNumber()
-	if err := dec.Decode(&params); err != nil {
+	if err := json.Unmarshal(req.Params, &params); err != nil {
 		t.Error(err)
-		return jsonrpc.ID{}, false
+		return "", false
 	}
-	id, err := jsonrpc.MakeID(params.RequestID)
-	if err != nil || !id.IsValid() {
-		t.Errorf("invalid cancellation ID %v: %v", params.RequestID, err)
-		return jsonrpc.ID{}, false
+	kind := params.RequestID.Kind()
+	if kind != jsontext.KindString && kind != jsontext.KindNumber {
+		t.Errorf("invalid cancellation ID %q", params.RequestID)
+		return "", false
 	}
-	return id, true
+	return string(params.RequestID), true
 }

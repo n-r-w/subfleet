@@ -17,8 +17,16 @@ func TestStartReplyCannotReuseTurnIdentity(t *testing.T) {
 	// Arrange a protocol that has previously observed one native turn.
 	const previous = "previous"
 	s := protocol{
-		handle: nil, plan: launchSnapshot{}, nextID: 0, thread: "", active: observedTurn{},
-		seen: map[string]struct{}{previous: {}}, uncertain: nil, loss: nil, draining: false, drained: nil,
+		handle:    nil,
+		plan:      launchSnapshot{},
+		nextID:    0,
+		thread:    "",
+		active:    observedTurn{},
+		seen:      map[string]struct{}{previous: {}},
+		uncertain: nil,
+		loss:      nil,
+		draining:  false,
+		drained:   nil,
 	}
 
 	// Act on a reused identity, a blank identity and a valid new identity.
@@ -38,7 +46,14 @@ func TestRPCRefusalKeepsData(t *testing.T) {
 	t.Parallel()
 	// Arrange a complete refusal and a contradictory response with both variants.
 	original := jsontext.Value(`{"code":-32000,"message":"wrong state!\nsecond line.","data":{"reason":"detail!"}}`)
-	refusal := envelope{Version: rpcVersion, ID: nil, Method: "", Params: nil, Result: nil, Error: original}
+	refusal := envelope{
+		Version: rpcVersion,
+		ID:      nil,
+		Method:  "",
+		Params:  nil,
+		Result:  nil,
+		Error:   original,
+	}
 	both := envelope{
 		Version: rpcVersion,
 		ID:      nil,

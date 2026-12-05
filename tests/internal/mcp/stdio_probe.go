@@ -4,7 +4,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,7 +11,6 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os/exec"
-	"strconv"
 	"testing"
 	"time"
 
@@ -38,7 +36,12 @@ func startStdioProbe(t *testing.T, endpoint string) (*stdioProbe, string, error)
 	if err != nil {
 		return nil, "", err
 	}
-	probe := &stdioProbe{command: nil, conn: nil, endpoint: endpoint, session: make(chan string, 1)}
+	probe := &stdioProbe{
+		command:  nil,
+		conn:     nil,
+		endpoint: endpoint,
+		session:  make(chan string, 1),
+	}
 	//nolint:exhaustruct_v5 // The standard reverse proxy defaults apply to all other behavior.
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(req *httputil.ProxyRequest) { req.SetURL(target) },
@@ -96,8 +99,8 @@ func (h *Clients) DisconnectStdio(ctx context.Context, in JoinRequest) (any, err
 		return nil, err
 	}
 	return map[string]any{
-		"exit_code":      json.Number(strconv.Itoa(state.ExitCode())),
-		"session_status": json.Number(strconv.Itoa(status)),
+		"exit_code":      state.ExitCode(),
+		"session_status": status,
 	}, nil
 }
 

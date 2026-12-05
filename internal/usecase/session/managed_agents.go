@@ -19,7 +19,11 @@ func (s *Service) acquireSelection(ctx context.Context) error {
 
 // agentReference captures the opaque binding from the launch reserved for this session.
 func (p PreparedLaunch) agentReference() driver.AgentReference {
-	return driver.AgentReference{Driver: p.Driver, Definition: p.ManagedAgent, Launch: string(p.Snapshot)}
+	return driver.AgentReference{
+		Driver:     p.Driver,
+		Definition: p.ManagedAgent,
+		Launch:     string(p.Snapshot),
+	}
 }
 
 // releaseSelection forgets an in-flight reference after its reservation is durable or rejected.

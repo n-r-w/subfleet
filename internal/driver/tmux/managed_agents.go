@@ -44,7 +44,10 @@ func (s *Service) Materialize(ctx context.Context, cfg config.Config) (map[strin
 			if physical, resolveErr := filepath.EvalSymlinks(d.Dir); resolveErr == nil {
 				path = filepath.Join(physical, filepath.Base(path))
 			}
-			s.installed[path] = installedDefinition{file: info, digest: sha256.Sum256([]byte(d.Content))}
+			s.installed[path] = installedDefinition{
+				file:   info,
+				digest: sha256.Sum256([]byte(d.Content)),
+			}
 		}
 		if writeErr != nil {
 			return nil, fmt.Errorf("materialize agents.%s: %w", name, writeErr)

@@ -57,8 +57,10 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 			require.Equal(t, candidate.PromptNumber, candidate.EventPromptNumber)
 			require.Equal(t, state.Failed, candidate.View.Outcome.OrEmpty())
 			require.Equal(t, state.FailureError{
-				Code: codeSteeringUnconfirmed, Message: steeringUnconfirmed + "\n" + closeErr.Error(),
-				Uncertain: true, MayHaveEffects: false,
+				Code:           codeSteeringUnconfirmed,
+				Message:        steeringUnconfirmed + "\n" + closeErr.Error(),
+				Uncertain:      true,
+				MayHaveEffects: false,
 			}, candidate.View.Failure.OrEmpty())
 			require.Empty(t, candidate.Detail)
 			require.True(t, candidate.StartedAt.IsZero())
@@ -69,7 +71,12 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 	// Act on the explicit stop and its worker result: interrupt succeeds but close reports a cause.
 	a.dispatch(t.Context(), nil, stop)
 	a.finishRelease(t.Context(), workerResult{
-		epoch: retiring, handle: nil, released: true, drained: nil, err: nil, closeErr: closeErr,
+		epoch:    retiring,
+		handle:   nil,
+		released: true,
+		drained:  nil,
+		err:      nil,
+		closeErr: closeErr,
 	})
 	// Assert the existing stop response retains the original close error and final outcome.
 	outcome, err := stop.wait(t.Context())

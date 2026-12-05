@@ -1,0 +1,86 @@
+//go:build integration
+
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+// TestCLIErrorOutput checks that diagnostics and explicit help use stderr without affecting protocol stdout.
+func TestCLIErrorOutput(t *testing.T) {
+	t.Parallel()
+	const separator = "--"
+	if i := slices.Index(os.Args, separator); i >= 0 {
+		os.Args = os.Args[i:]
+		main()
+		os.Exit(0)
+	}
+
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	runCLI := func(t *testing.T, args ...string) (string, string, error) {
+		t.Helper()
+		childArgs := append([]string{"-test.run=^TestCLIErrorOutput$", separator}, args...)
+		cmd := exec.CommandContext(t.Context(), exe, childArgs...)
+		if dir := os.Getenv("SUBFLEET_TEST_CLIENT_COVERDIR"); dir != "" && testing.CoverMode() != "" {
+			cmd.Env = append(cmd.Environ(), "GOCOVERDIR="+dir)
+		}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		return stdout.String(), stderr.String(), err
+	}
+
+	// Arrange a missing configuration whose path has literal quotes that must remain readable.
+	args := []string{serveCommand, "--config", filepath.Join(t.TempDir(), `missing "config".yaml`)}
+	cause := run(t.Context(), args, io.Discard)
+	require.Error(t, cause)
+
+	// Act through the CLI entry point in a child process so its exit status is observable.
+	stdout, stderr, err := runCLI(t, args...)
+
+	// Assert the failure is readable verbatim and cannot pollute protocol output.
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit)
+	require.Equal(t, 1, exit.ExitCode())
+	require.Empty(t, stdout)
+	require.Equal(t, cause.Error()+"\n", stderr)
+
+	// Arrange an invalid flag and both help aliases for every command.
+	for _, command := range []string{serveCommand, mcpCommand, watchCommand} {
+		for _, arg := range []string{"--not-an-option", "-h", "--help"} {
+			t.Run(command+"/"+arg, func(t *testing.T) {
+				t.Parallel()
+				// Act before starting the daemon or connecting a client.
+				stdout, stderr, err := runCLI(t, command, arg)
+
+				// Assert stdout stays empty and the invalid flag is reported exactly once.
+				require.Empty(t, stdout)
+				if arg == "--not-an-option" {
+					var exit *exec.ExitError
+					require.ErrorAs(t, err, &exit)
+					require.Equal(t, 1, exit.ExitCode())
+					require.Equal(t, "flag provided but not defined: -not-an-option\n", stderr)
+					return
+				}
+				// Assert explicit help succeeds and prints the command's flag usage.
+				require.NoError(t, err)
+				require.Equal(t, 1, strings.Count(stderr, "Usage of "+command+":\n"))
+				if command == serveCommand {
+					require.Contains(t, stderr, configFlagDescription)
+				} else {
+					require.Contains(t, stderr, urlFlagDescription)
+				}
+			})
+		}
+	}
+}

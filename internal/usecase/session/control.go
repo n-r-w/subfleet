@@ -35,7 +35,11 @@ type commandResult struct {
 
 // newCommand constructs a command that can complete after its caller disconnects.
 func newCommand(kind commandKind, prompt string) command {
-	return command{kind: kind, prompt: prompt, reply: make(chan commandResult, 1)}
+	return command{
+		kind:   kind,
+		prompt: prompt,
+		reply:  make(chan commandResult, 1),
+	}
 }
 
 // wait observes command completion without tying admitted backend work to the request context.
@@ -151,7 +155,10 @@ func (c command) finishColdStop(view state.View) error {
 	if !ok {
 		return fmt.Errorf("session %q has no owned handle", view.LocalID)
 	}
-	c.reply <- commandResult{outcome: outcome, err: nil}
+	c.reply <- commandResult{
+		outcome: outcome,
+		err:     nil,
+	}
 	return nil
 }
 
@@ -169,7 +176,10 @@ func (a *actor) loadCold(ctx context.Context) {
 	pending := a.pending
 	a.manager.mu.Unlock()
 	for _, cmd := range pending {
-		cmd.reply <- commandResult{outcome: "", err: fmt.Errorf("load owned session: %w", err)}
+		cmd.reply <- commandResult{
+			outcome: "",
+			err:     fmt.Errorf("load owned session: %w", err),
+		}
 	}
 	a.manager.actors.Done()
 }
@@ -202,7 +212,10 @@ func (a *actor) evict(shutdown bool) bool {
 		return false
 	}
 	for _, cmd := range a.pending {
-		cmd.reply <- commandResult{outcome: "", err: errClosing}
+		cmd.reply <- commandResult{
+			outcome: "",
+			err:     errClosing,
+		}
 	}
 	delete(a.manager.resident, a.view.ID)
 	return true

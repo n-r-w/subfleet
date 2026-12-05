@@ -40,7 +40,12 @@ type Compatibility struct {
 func ProbeVersion(ctx context.Context, backend config.Backend, rules Compatibility) catalog.Availability {
 	path, err := LookPath(backend.Bin, backend.Env)
 	if err != nil {
-		return catalog.Availability{Failure: err, Version: "", HandlerID: "", Warning: ""}
+		return catalog.Availability{
+			Failure:   err,
+			Version:   "",
+			HandlerID: "",
+			Warning:   "",
+		}
 	}
 	return ProbeExecutable(ctx, path, "", backend.Env, rules)
 }
@@ -54,7 +59,12 @@ func ProbeExecutable(
 ) catalog.Availability {
 	output, err := runVersion(ctx, path, cwd, env)
 	if err != nil {
-		return catalog.Availability{Failure: err, Version: "", HandlerID: "", Warning: ""}
+		return catalog.Availability{
+			Failure:   err,
+			Version:   "",
+			HandlerID: "",
+			Warning:   "",
+		}
 	}
 	result := rules.Select(output.versionText)
 	if result.Failure != nil && result.Version == "" {

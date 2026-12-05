@@ -23,7 +23,10 @@ func (s *Service) GetHealth(
 	for name, status := range statuses {
 		backends[name] = availabilityResponse(status)
 	}
-	return operator.GetHealth200JSONResponse{Ok: true, Backends: backends}, nil
+	return operator.GetHealth200JSONResponse{
+		Ok:       true,
+		Backends: backends,
+	}, nil
 }
 
 // GetAgents lists configured roles, showing failures rather than hiding unavailable roles.
@@ -44,17 +47,27 @@ func (s *Service) GetAgents(
 	for index := range view.Agents {
 		agents = append(agents, agentResponse(view.Agents[index]))
 	}
-	return operator.GetAgents200JSONResponse{Caller: view.Caller.ToPointer(), Agents: agents}, nil
+	return operator.GetAgents200JSONResponse{
+		Caller: view.Caller.ToPointer(),
+		Agents: agents,
+	}, nil
 }
 
 // agentResponse projects one role and its prerequisite outcome to the wire contract.
 func agentResponse(agent Agent) operator.Agent {
 	status := availabilityResponse(agent.Availability)
 	return operator.Agent{
-		Name: agent.Name, Description: agent.Description, Backend: agent.Backend, Driver: string(agent.Driver),
-		Model: mo.EmptyableToOption(agent.Model).ToPointer(), Tags: append([]string{}, agent.Tags...),
-		Available: status.Available, HandlerId: status.HandlerId, InstalledVersion: status.InstalledVersion,
-		Reason: status.Reason, Warning: status.Warning,
+		Name:             agent.Name,
+		Description:      agent.Description,
+		Backend:          agent.Backend,
+		Driver:           string(agent.Driver),
+		Model:            mo.EmptyableToOption(agent.Model).ToPointer(),
+		Tags:             append([]string{}, agent.Tags...),
+		Available:        status.Available,
+		HandlerId:        status.HandlerId,
+		InstalledVersion: status.InstalledVersion,
+		Reason:           status.Reason,
+		Warning:          status.Warning,
 	}
 }
 
@@ -65,8 +78,10 @@ func availabilityResponse(status catalog.Availability) operator.Availability {
 		reason = new(status.Failure.Error())
 	}
 	return operator.Availability{
-		Available: status.Failure == nil, HandlerId: mo.EmptyableToOption(status.HandlerID).ToPointer(),
-		InstalledVersion: mo.EmptyableToOption(status.Version).ToPointer(), Reason: reason,
-		Warning: mo.EmptyableToOption(status.Warning).ToPointer(),
+		Available:        status.Failure == nil,
+		HandlerId:        mo.EmptyableToOption(status.HandlerID).ToPointer(),
+		InstalledVersion: mo.EmptyableToOption(status.Version).ToPointer(),
+		Reason:           reason,
+		Warning:          mo.EmptyableToOption(status.Warning).ToPointer(),
 	}
 }

@@ -6,31 +6,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"strings"
-	"sync"
-
-	"github.com/charmbracelet/x/ansi"
-	"github.com/creack/pty"
+	"syscall"
 
 	"github.com/n-r-w/subfleet-go/tests/internal/harness"
+	"github.com/n-r-w/subfleet-go/tests/internal/watch"
 )
-
-// watchTerminal keeps one process attached to a test-owned pseudoterminal.
-type watchTerminal struct {
-	cmd    *exec.Cmd
-	pty    *os.File
-	mu     sync.Mutex
-	output strings.Builder
-	change chan struct{}
-	done   chan error
-}
 
 // watchLauncher executes watch against the same isolated daemon as the case's MCP client.
 func watchLauncher(
-	binary func() (clientExecutable, error),
+	binary func() (harness.ClientExecutable, error),
 ) func(context.Context, *runtimeCase, watchRequest) (any, error) {
 	return func(ctx context.Context, h *runtimeCase, in watchRequest) (any, error) {
 		if h.watch != nil || h.daemon.Endpoint() == "" {
@@ -40,23 +26,22 @@ func watchLauncher(
 		if err != nil {
 			return nil, err
 		}
-		const watch, urlFlag, callerFlag = "watch", "--url", "--caller"
-		cmd := exec.CommandContext(ctx, client.path, watch, urlFlag, h.daemon.Endpoint(), callerFlag, in.Caller)
-		cmd.Dir = in.CWD
-		const raceEnv = "GORACE"
-		cmd.Env = append(cmd.Environ(), "TERM=xterm-256color", raceEnv+"="+os.Getenv(raceEnv)+" atexit_sleep_ms=0")
-		cmd.Env = append(cmd.Env, client.env...)
-		terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 27, Cols: 130, X: 0, Y: 0})
-		if err != nil {
-			return nil, err
-		}
-		h.watch = &watchTerminal{
-			cmd: cmd, pty: terminal, mu: sync.Mutex{}, output: strings.Builder{},
-			change: make(chan struct{}, 1), done: make(chan error, 1),
-		}
-		go h.watch.capture()
-		return struct{}{}, nil
+		h.watch, err = watch.StartTerminal(ctx, client, h.daemon.Endpoint(), in.CWD, in.Caller, h.daemon.ConfigPath())
+		return struct{}{}, err
 	}
+}
+
+// prepareWatchCheckout gives watch a nested directory whose project root must be discovered through Git.
+func prepareWatchCheckout(ctx context.Context, _ *runtimeCase, in struct {
+	Root string `json:"root"`
+},
+) (any, error) {
+	if err := watch.InitCheckout(ctx, in.Root); err != nil {
+		return nil, err
+	}
+	const nestedPrefix = "nested-"
+	cwd, err := os.MkdirTemp(in.Root, nestedPrefix)
+	return map[string]string{"cwd": cwd}, err
 }
 
 // watchRequest chooses the checkout and caller for a PTY launch.
@@ -65,95 +50,118 @@ type watchRequest struct {
 	Caller string `json:"caller"`
 }
 
-// capture records all bytes until the monitor exits and signals on new output.
-func (w *watchTerminal) capture() {
-	_, _ = io.Copy(w, w.pty)
-	w.done <- w.cmd.Wait()
-	close(w.change)
-}
-
-// Write records a PTY chunk, waking a case waiting for rendered output.
-func (w *watchTerminal) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	n, err := w.output.Write(p)
-	select {
-	case w.change <- struct{}{}:
-	default:
+// checkTerminalModes compares the observed switches with the case expectations.
+func checkTerminalModes(w *watch.Terminal, alternate, mouse bool) error {
+	alt, tracking, sgr := w.Modes()
+	if alt != alternate || tracking != mouse || sgr != mouse {
+		return fmt.Errorf(
+			"watch terminal modes: alternate=%t tracking=%t SGR=%t; want alternate=%t tracking and SGR=%t",
+			alt,
+			tracking,
+			sgr,
+			alternate,
+			mouse,
+		)
 	}
-	return n, err
+	return nil
 }
 
-// transcript returns visible terminal text for matching short markers across writes.
-func (w *watchTerminal) transcript() string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return ansi.Strip(w.output.String())
-}
-
-// readWatch waits for a new observable marker and reports which named markers have appeared.
-func readWatch(ctx context.Context, h *runtimeCase, in struct {
-	Until   string   `json:"until"`
-	Observe []string `json:"observe"`
+// checkWatchModes observes normal navigation or native selection without closing the PTY.
+func checkWatchModes(_ context.Context, h *runtimeCase, in struct {
+	Mouse bool `json:"mouse"`
 },
 ) (any, error) {
 	if h.watch == nil {
 		return nil, errors.New("no open watch terminal")
 	}
-	ctx, cancel := context.WithTimeout(ctx, harness.Timeout)
-	defer cancel()
-	for {
-		text := h.watch.transcript()
-		if strings.Contains(text, in.Until) {
-			seen := make([]string, 0, len(in.Observe))
-			for _, marker := range in.Observe {
-				if strings.Contains(text, marker) {
-					seen = append(seen, marker)
-				}
-			}
-			return map[string]any{"seen": seen}, nil
-		}
-		select {
-		case _, ok := <-h.watch.change:
-			if !ok {
-				return nil, fmt.Errorf("watch exited before %q: %s", in.Until, h.watch.transcript())
-			}
-		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for watch marker %q: %w\n%s", in.Until, ctx.Err(), text)
-		}
-	}
+	return struct{}{}, checkTerminalModes(h.watch, true, in.Mouse)
 }
 
-// closeWatch quits through the terminal, then checks the watch process's exit status.
-func closeWatch(ctx context.Context, h *runtimeCase, _ struct{}) (any, error) {
+// readWatch optionally types a key, then reports which markers have appeared in the PTY output.
+func readWatch(ctx context.Context, h *runtimeCase, in struct {
+	Until   string   `json:"until"`
+	Observe []string `json:"observe"`
+	Key     string   `json:"key"`
+},
+) (any, error) {
 	if h.watch == nil {
 		return nil, errors.New("no open watch terminal")
 	}
-	const quit = "q"
-	if _, err := io.WriteString(h.watch.pty, quit); err != nil {
+	if in.Key != "" {
+		if err := h.watch.Send(in.Key); err != nil {
+			return nil, err
+		}
+	}
+	text, err := h.watch.WaitForText(ctx, in.Until)
+	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, harness.Timeout)
-	defer cancel()
-	select {
-	case err := <-h.watch.done:
-		closeErr := h.watch.pty.Close()
-		h.watch = nil
-		return map[string]any{"clean_exit": err == nil}, errors.Join(err, closeErr)
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	seen := make([]string, 0, len(in.Observe))
+	for _, marker := range in.Observe {
+		if strings.Contains(text, marker) {
+			seen = append(seen, marker)
+		}
+	}
+	return map[string]any{"seen": seen}, nil
+}
+
+// closeWatch exits the client and checks restoration before closing the terminal master.
+func closeWatch(ctx context.Context, h *runtimeCase, in struct {
+	Signal string `json:"signal"`
+},
+) (any, error) {
+	w := h.watch
+	if w == nil {
+		return nil, errors.New("no open watch terminal")
+	}
+	initial, active, err := w.Settings()
+	if err != nil {
+		return nil, err
+	}
+	if *active == *initial {
+		return nil, errors.New("watch did not change the original terminal settings")
+	}
+	if err := checkTerminalModes(w, true, true); err != nil {
+		return nil, err
+	}
+	if err := requestWatchExit(w, in.Signal); err != nil {
+		return nil, err
+	}
+	processErr, waitErr := w.WaitForExit(ctx)
+	if waitErr != nil {
+		return nil, waitErr
+	}
+	h.watch = nil
+	restoredErr := checkRestored(w)
+	return map[string]any{"clean_exit": processErr == nil, "terminal_restored": restoredErr == nil},
+		errors.Join(processErr, restoredErr, w.Release())
+}
+
+// requestWatchExit translates the case request into terminal input or a process signal.
+func requestWatchExit(w *watch.Terminal, signal string) error {
+	const quit, interrupt, terminate, hangup = "q", "INT", "TERM", "HUP"
+	switch signal {
+	case "":
+		return w.Send(quit)
+	case interrupt:
+		return w.Signal(syscall.SIGINT)
+	case terminate:
+		return w.Signal(syscall.SIGTERM)
+	case hangup:
+		return w.Signal(syscall.SIGHUP)
+	default:
+		return fmt.Errorf("unknown watch exit signal %q", signal)
 	}
 }
 
-// Close reaps a test-owned watch process after an unsuccessful or incomplete case.
-func (w *watchTerminal) Close() error {
-	if w == nil {
-		return nil
-	}
-	if err := w.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+// checkRestored verifies terminal settings after the child exits, with the original PTY master open.
+func checkRestored(w *watch.Terminal) error {
+	initial, current, err := w.Settings()
+	if err != nil {
 		return err
 	}
-	closeErr := w.pty.Close()
-	<-w.done
-	return closeErr
+	if *current != *initial {
+		return fmt.Errorf("watch did not restore terminal settings: got %+v, want %+v", current, initial)
+	}
+	return checkTerminalModes(w, false, false)
 }

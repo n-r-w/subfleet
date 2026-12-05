@@ -130,7 +130,12 @@ func TestWaitPreservesReadErrors(t *testing.T) {
 			// Act on the owned batch.
 			_, err := svc.Wait(
 				ctx,
-				mcp.WaitRequest{Token: "token", LocalIDs: []string{"sf-1"}, Any: false, Timeout: time.Second},
+				mcp.WaitRequest{
+					Token:    "token",
+					LocalIDs: []string{"sf-1"},
+					Any:      false,
+					Timeout:  time.Second,
+				},
 				nil,
 			)
 			// Assert the specific caller or storage error is preserved.
@@ -184,7 +189,12 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 	// Act through both owner-facing reads.
 	result, err := svc.Wait(
 		t.Context(),
-		mcp.WaitRequest{Token: "token", LocalIDs: []string{"sf-1"}, Any: false, Timeout: time.Second},
+		mcp.WaitRequest{
+			Token:    "token",
+			LocalIDs: []string{"sf-1"},
+			Any:      false,
+			Timeout:  time.Second,
+		},
 		nil,
 	)
 	require.NoError(t, err)
@@ -202,16 +212,28 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	repo := NewMockSessionRepository(gomock.NewController(t))
 	svc := New(repo, nil, nil, nil)
 	running := state.View{
-		ID: "sf-7", LocalID: "sf-1", Agent: "worker", Description: "test", Status: state.Running, LastSeq: 6,
-		HasRuntime: false,
-		Outcome:    mo.None[state.Outcome](), Response: mo.None[string](), Failure: mo.None[state.FailureError](),
+		ID:          "sf-7",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "test",
+		Status:      state.Running,
+		LastSeq:     6,
+		HasRuntime:  false,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
 	}
 	settled := running
 	settled.Status = state.Idle
 	settled.LastSeq++
 	settled.Outcome = mo.Some(state.Failed)
 	settled.Failure = mo.Some(
-		state.FailureError{Code: "turn_failed", Message: "original failure", Uncertain: false, MayHaveEffects: false},
+		state.FailureError{
+			Code:           "turn_failed",
+			Message:        "original failure",
+			Uncertain:      false,
+			MayHaveEffects: false,
+		},
 	)
 	fault := settled
 	fault.Status = state.Error
@@ -238,7 +260,12 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	// Act through wait with both notifications arriving during the first read.
 	result, err := svc.Wait(
 		t.Context(),
-		mcp.WaitRequest{Token: "token", LocalIDs: []string{"sf-1"}, Any: false, Timeout: time.Second},
+		mcp.WaitRequest{
+			Token:    "token",
+			LocalIDs: []string{"sf-1"},
+			Any:      false,
+			Timeout:  time.Second,
+		},
 		nil,
 	)
 	// Assert the subscribed wake led to the committed result, not the later session diagnostic.

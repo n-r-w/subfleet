@@ -9,7 +9,7 @@
     // Act by listing sessions as the limited caller.
     {"id": "list", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions", "raw_query": "caller=limited"}},
     // Assert that only the visible global session appears, with its saved failure but no token hash.
-    {"id": "check-list", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.list.response}}", "mode": "partial", "expected": {"status": 200, "body": {"caller": "limited", "sessions": [{"id": "sf-2", "local_session_id": "sf-1", "orchestrator_id": "orch-2", "outcome": "failed", "response": "first line\nsecond line", "failure": {"code": "turn_failed", "message": "original: detail!", "uncertain": false}, "token_hash": {"$absent": true}}]}}}},
+    {"id": "check-list", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.list.response}}", "mode": "partial", "expected": {"status": 200, "body": {"caller": "limited", "sessions": [{"id": "sf-2", "local_session_id": "sf-1", "orchestrator_id": "orch-2", "model": {"$absent": true}, "outcome": "failed", "response": "first line\nsecond line", "failure": {"code": "turn_failed", "message": "original: detail!", "uncertain": false}, "token_hash": {"$absent": true}}]}}}},
     // Act by opening the hidden session's history by its global ID.
     {"id": "denied", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions/sf-1/events", "raw_query": "caller=limited", "headers": {"Accept": "text/event-stream"}}},
     // Assert that the caller receives a JSON not-found response.

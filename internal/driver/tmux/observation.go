@@ -105,7 +105,11 @@ func (h *handle) sample(ctx context.Context, interrupted bool, sink observationS
 	if settled || sample.Checkpoint != h.checkpoint || len(sample.Progress) != 0 {
 		event := session.NewBarrierEvent(session.CheckpointSaved, h.epoch)
 		if settled {
-			terminal := session.Settlement{Response: result.Response, Failure: result.Failure, Stopped: result.Stopped}
+			terminal := session.Settlement{
+				Response: result.Response,
+				Failure:  result.Failure,
+				Stopped:  result.Stopped,
+			}
 			event = session.NewSettlementEvent(h.epoch, terminal)
 		}
 		event.ProgressBatch = sample.Progress

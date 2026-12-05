@@ -66,7 +66,10 @@ func TestAdmittedReloadRepliesDuringShutdown(t *testing.T) {
 	require.NoError(t, err)
 	id := createReloadHistory(t, ctx, service, dir)
 	history, err := client.GetSessionEvents(ctx, id, &operator.GetSessionEventsParams{
-		Caller: nil, Project: nil, AfterSeq: new(int64(1)), LastEventID: nil,
+		Caller:      nil,
+		Project:     nil,
+		AfterSeq:    new(int64(1)),
+		LastEventID: nil,
 	}, func(_ context.Context, r *http.Request) error {
 		r.Header.Set("Accept", "text/event-stream")
 		return nil
@@ -142,18 +145,35 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	const hash = "reload-fixture"
 	require.NoError(
 		t,
-		service.repo.CreateOrchestrator(ctx, session.NewOrchestrator{TokenHash: hash, InitializedAt: now}),
+		service.repo.CreateOrchestrator(ctx, session.NewOrchestrator{
+			TokenHash:     hash,
+			InitializedAt: now,
+		}),
 	)
 	owner, err := service.repo.OrchestratorID(ctx, hash)
 	require.NoError(t, err)
 	launch, err := service.repo.CreateSession(ctx, session.NewSession{
-		Owner: owner, CWD: dir, PhysicalCWD: dir, Description: "stream at the committed tail", CreatedAt: now,
+		Owner:       owner,
+		CWD:         dir,
+		PhysicalCWD: dir,
+		Description: "stream at the committed tail",
+		CreatedAt:   now,
 		Settings: session.LaunchSettings{
-			Caller: "default", Agent: "worker", Depth: 1, IdleTTLSeconds: 60,
-			Role: config.Agent{}, Backend: config.Backend{}, ServerSettings: nil, ManagedAgent: "",
+			Caller:         "default",
+			Agent:          "worker",
+			Depth:          1,
+			IdleTTLSeconds: 60,
+			Role:           config.Agent{},
+			Backend:        config.Backend{},
+			ServerSettings: nil,
+			ManagedAgent:   "",
 		},
 		Prepared: session.PreparedLaunch{
-			Driver: driver.PiRPC, HandlerID: "", InstalledVersion: "", Snapshot: []byte("{}"), ManagedAgent: "",
+			Driver:           driver.PiRPC,
+			HandlerID:        "",
+			InstalledVersion: "",
+			Snapshot:         []byte("{}"),
+			ManagedAgent:     "",
 		},
 	})
 	require.NoError(t, err)

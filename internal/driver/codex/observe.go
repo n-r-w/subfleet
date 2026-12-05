@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
 	"github.com/n-r-w/subfleet-go/internal/usecase/session"
 )
 
@@ -142,7 +143,15 @@ func (n notification) diagnostic() state.Progress {
 		const retrying = "Retrying: "
 		message = retrying + message
 	}
-	return state.Progress{Kind: state.Diagnostic, Text: message, Tool: "", ToolID: "", Failed: false}
+	return state.Progress{
+		Kind:    state.Diagnostic,
+		Text:    message,
+		Tool:    "",
+		ToolID:  "",
+		Subject: "",
+		Args:    nil,
+		Failed:  false,
+	}
 }
 
 // recordItem keeps a late completion on the prompt that observed its start and ignores repeats.
@@ -166,7 +175,10 @@ func (t *observedTurn) recordItem(item nativeItem, start bool) (progress state.P
 		if t.items == nil {
 			t.items = make(map[string]itemObservation)
 		}
-		t.items[item.ID] = itemObservation{segment: owner, completed: !start}
+		t.items[item.ID] = itemObservation{
+			segment:   owner,
+			completed: !start,
+		}
 	}
 	if !start && owner == t.segment {
 		t.text.record(item)
@@ -203,26 +215,29 @@ func (s *protocol) settle(ctx context.Context, turn nativeTurn) error {
 
 // fileChange identifies an affected path for progress display.
 type fileChange struct {
-	Path string `json:"path"`
+	Path string         `json:"path"`
+	Kind jsontext.Value `json:"kind"`
 }
 
 // nativeItem contains the observable portion of a Codex thread item.
 type nativeItem struct {
-	Type     string       `json:"type"`
-	ID       string       `json:"id"`
-	Text     string       `json:"text"`
-	Phase    string       `json:"phase"`
-	Summary  []string     `json:"summary"`
-	Content  []string     `json:"content"`
-	Command  string       `json:"command"`
-	Output   string       `json:"aggregatedOutput"`
-	Status   string       `json:"status"`
-	ExitCode int          `json:"exitCode"`
-	Changes  []fileChange `json:"changes"`
-	Server   string       `json:"server"`
-	Tool     string       `json:"tool"`
-	Query    string       `json:"query"`
-	Error    turnError    `json:"error"`
+	Type      string         `json:"type"`
+	ID        string         `json:"id"`
+	Text      string         `json:"text"`
+	Phase     string         `json:"phase"`
+	Summary   []string       `json:"summary"`
+	Content   []string       `json:"content"`
+	Command   string         `json:"command"`
+	CWD       *string        `json:"cwd"`
+	Output    string         `json:"aggregatedOutput"`
+	Status    string         `json:"status"`
+	ExitCode  int            `json:"exitCode"`
+	Changes   []fileChange   `json:"changes"`
+	Server    string         `json:"server"`
+	Tool      string         `json:"tool"`
+	Arguments jsontext.Value `json:"arguments"`
+	Query     string         `json:"query"`
+	Error     turnError      `json:"error"`
 }
 
 // progress translates native items without assigning a turn outcome to tool or assistant progress.
@@ -231,11 +246,27 @@ func (i nativeItem) progress(start bool) state.Progress {
 	switch i.Type {
 	case agentMessage:
 		if !start && i.Text != "" {
-			return state.Progress{Kind: state.Text, Text: i.Text, Tool: "", ToolID: "", Failed: false}
+			return state.Progress{
+				Kind:    state.Text,
+				Text:    i.Text,
+				Tool:    "",
+				ToolID:  "",
+				Subject: "",
+				Args:    nil,
+				Failed:  false,
+			}
 		}
 	case reasoning:
 		if text := strings.Join(append(slices.Clone(i.Summary), i.Content...), "\n"); !start && text != "" {
-			return state.Progress{Kind: state.Thinking, Text: text, Tool: "", ToolID: "", Failed: false}
+			return state.Progress{
+				Kind:    state.Thinking,
+				Text:    text,
+				Tool:    "",
+				ToolID:  "",
+				Subject: "",
+				Args:    nil,
+				Failed:  false,
+			}
 		}
 	default:
 		return i.toolProgress(start)
@@ -255,7 +286,9 @@ func (i nativeItem) toolProgress(start bool) state.Progress {
 	switch i.Type {
 	case commandTool:
 		p.Tool, p.Text = i.Type, i.Command
-		if !start {
+		if start {
+			p.Subject, p.Args = i.Command, i.commandArguments()
+		} else {
 			p.Text = i.commandResult()
 		}
 	case fileTool:
@@ -264,13 +297,24 @@ func (i nativeItem) toolProgress(start bool) state.Progress {
 			paths = append(paths, change.Path)
 		}
 		p.Tool, p.Text = i.Type, strings.Join(paths, ", ")
+		if start {
+			p.Subject, p.Args = p.Text, map[string]any{"changes": i.changeArguments()}
+		}
 	case mcpTool:
 		p.Tool, p.Text = i.Tool, i.Error.message()
 		if i.Server != "" {
 			p.Tool = i.Server + "/" + i.Tool
 		}
+		if start {
+			p.Args = common.ToolArguments(i.Arguments)
+			p.Subject = common.DefaultToolSubject(p.Args)
+		}
 	case searchTool:
 		p.Tool, p.Text = i.Type, i.Query
+		// A standalone search can first supply its query on completion.
+		if i.Query != "" {
+			p.Subject, p.Args = i.Query, map[string]any{"query": i.Query}
+		}
 	default:
 		return p
 	}
@@ -280,6 +324,31 @@ func (i nativeItem) toolProgress(start bool) state.Progress {
 		p.Failed = i.Status == failed || i.Status == declined || i.ExitCode != 0 || i.Error.message() != ""
 	}
 	return p
+}
+
+// commandArguments preserves the command and its working directory when reported.
+func (i nativeItem) commandArguments() map[string]any {
+	args := map[string]any{"command": i.Command}
+	if i.CWD != nil {
+		args["cwd"] = *i.CWD
+	}
+	return args
+}
+
+// changeArguments describes the affected paths and operations without copying diff output.
+func (i nativeItem) changeArguments() []map[string]any {
+	changes := make([]map[string]any, 0, len(i.Changes))
+	for _, change := range i.Changes {
+		args := map[string]any{"path": change.Path}
+		if len(change.Kind) != 0 {
+			var kind any
+			if err := json.Unmarshal(change.Kind, &kind); err == nil {
+				args["kind"] = kind
+			}
+		}
+		changes = append(changes, args)
+	}
+	return changes
 }
 
 // commandResult keeps command output alongside a nonzero exit status.

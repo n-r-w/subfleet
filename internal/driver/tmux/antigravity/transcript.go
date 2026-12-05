@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	state "github.com/n-r-w/subfleet-go/internal/domain/session"
+	"github.com/n-r-w/subfleet-go/internal/driver/common"
 )
 
 const (
@@ -41,7 +42,8 @@ type recordBody struct {
 	Error    jsontext.Value `json:"error"`
 	Status   string         `json:"status"`
 	Calls    []struct {
-		Name string `json:"name"`
+		Name string         `json:"name"`
+		Args jsontext.Value `json:"args"`
 	} `json:"tool_calls"`
 }
 
@@ -67,7 +69,12 @@ func newTranscript(dataDir, id string) (transcript, error) {
 	}
 	const log = "transcript_full.jsonl"
 	path := filepath.Join(dataDir, brainDir, id, ".system_generated", "logs", log)
-	return transcript{path: path, file: nil, offset: 0, size: 0}, nil
+	return transcript{
+		path:   path,
+		file:   nil,
+		offset: 0,
+		size:   0,
+	}, nil
 }
 
 // baseline skips existing native records and refuses a missing or shortened accepted journal.
@@ -205,7 +212,13 @@ func (c *checkpoint) applyRecord(r recordBody, at int64, progress *[]state.Progr
 		id := c.Calls[0]
 		c.Calls = c.Calls[1:]
 		*progress = append(*progress, state.Progress{
-			Kind: state.ToolResult, Text: diagnosticText(r.Error), Tool: "", ToolID: id, Failed: r.Status == failed,
+			Kind:    state.ToolResult,
+			Text:    diagnosticText(r.Error),
+			Tool:    "",
+			ToolID:  id,
+			Subject: "",
+			Args:    nil,
+			Failed:  r.Status == failed,
 		})
 	case r.Type == systemError && r.Source == system:
 		c.TerminalBeforeInterrupt = false
@@ -219,7 +232,15 @@ func (c *checkpoint) applyRecord(r recordBody, at int64, progress *[]state.Progr
 		}
 		*progress = append(
 			*progress,
-			state.Progress{Kind: state.Diagnostic, Text: c.Error, Tool: "", ToolID: "", Failed: false},
+			state.Progress{
+				Kind:    state.Diagnostic,
+				Text:    c.Error,
+				Tool:    "",
+				ToolID:  "",
+				Subject: "",
+				Args:    nil,
+				Failed:  false,
+			},
 		)
 		return true, nil
 	}
@@ -239,19 +260,47 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]state.Prog
 	if r.Thinking != "" {
 		*progress = append(
 			*progress,
-			state.Progress{Kind: state.Thinking, Text: r.Thinking, Tool: "", ToolID: "", Failed: false},
+			state.Progress{
+				Kind:    state.Thinking,
+				Text:    r.Thinking,
+				Tool:    "",
+				ToolID:  "",
+				Subject: "",
+				Args:    nil,
+				Failed:  false,
+			},
 		)
 	}
 	for i, call := range r.Calls {
 		id := strconv.FormatInt(at, 10) + ":" + strconv.Itoa(i)
 		c.Calls = append(c.Calls, id)
-		*progress = append(
-			*progress,
-			state.Progress{Kind: state.ToolCall, Text: "", Tool: call.Name, ToolID: id, Failed: false},
+		args := common.ToolArguments(call.Args)
+		subject := common.ToolSubject(args,
+			"CommandLine", "command", "Path", "file_path", "path", "symbol_query", "query", "url", "ToolName",
 		)
+		*progress = append(*progress, state.Progress{
+			Kind:    state.ToolCall,
+			Text:    "",
+			Tool:    call.Name,
+			ToolID:  id,
+			Subject: subject,
+			Args:    args,
+			Failed:  false,
+		})
 	}
 	if text != "" {
-		*progress = append(*progress, state.Progress{Kind: state.Text, Text: text, Tool: "", ToolID: "", Failed: false})
+		*progress = append(
+			*progress,
+			state.Progress{
+				Kind:    state.Text,
+				Text:    text,
+				Tool:    "",
+				ToolID:  "",
+				Subject: "",
+				Args:    nil,
+				Failed:  false,
+			},
+		)
 		if len(r.Calls) == 0 && strings.TrimSpace(text) != "" {
 			c.Answer = text
 		}

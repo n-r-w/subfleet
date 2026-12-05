@@ -37,7 +37,14 @@ func (a *actor) releaseHandle(ctx context.Context, jobs chan<- func() workerResu
 	interrupt := a.release.reason == releaseStop && a.view.Outcome.IsNone()
 	a.busy = true
 	jobs <- func() workerResult {
-		result := workerResult{epoch: epoch, handle: nil, released: true, drained: nil, err: nil, closeErr: nil}
+		result := workerResult{
+			epoch:    epoch,
+			handle:   nil,
+			released: true,
+			drained:  nil,
+			err:      nil,
+			closeErr: nil,
+		}
 		if interrupt && handle != nil {
 			drainCtx, stop := context.WithTimeout(ctx, releaseTimeout)
 			result.drained, result.err = handle.Interrupt(drainCtx)
@@ -63,7 +70,10 @@ func releaseSavedResource(ctx context.Context, adapter Driver, prepared Prepared
 	}
 	limit, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 	defer cancel()
-	return driver.ReleaseResource(limit, RetainedResource{Launch: prepared, Runtime: runtime})
+	return driver.ReleaseResource(limit, RetainedResource{
+		Launch:  prepared,
+		Runtime: runtime,
+	})
 }
 
 // finishRelease applies the drain before suspending and never replaces an existing outcome.
@@ -101,7 +111,10 @@ func (a *actor) finishRelease(ctx context.Context, result workerResult) {
 		a.manager.mu.Unlock()
 	}
 	if request.reply != nil {
-		request.reply <- commandResult{outcome: a.view.Outcome.OrEmpty(), err: err}
+		request.reply <- commandResult{
+			outcome: a.view.Outcome.OrEmpty(),
+			err:     err,
+		}
 	}
 }
 

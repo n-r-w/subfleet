@@ -14,11 +14,11 @@ import (
 	"github.com/n-r-w/subfleet-go/internal/usecase/operator"
 )
 
-// Operator queries read only the safe projection and committed event payloads.
+// Operator queries read committed summaries, saved launch facts, and event payloads.
 const (
 	operatorColumns = viewColumns + `, s.orchestrator_id,s.caller_id,s.backend,s.driver,s.cwd,s.physical_cwd,
  coalesce(s.backend_session_id,''),s.handler_id,s.installed_version,s.prompt_number,
- s.created_at_ms,s.updated_at_ms,s.last_turn_at_ms`
+ s.created_at_ms,s.updated_at_ms,s.last_turn_at_ms,s.driver_launch_json,coalesce(s.managed_agent_json,'')<>''`
 	activeStatuses   = `('` + string(state.Starting) + `','` + string(state.Running) + `')`
 	listOrder        = ` ORDER BY s.last_turn_at_ms DESC,s.updated_at_ms DESC,s.rowid DESC`
 	projectSelection = `WITH visible AS (
@@ -98,7 +98,7 @@ func scanOperatorSession(rows *sql.Rows) (operator.SessionRecord, error) {
 	var last sql.NullInt64
 	view, err := scanView(rows, &record.Owner, &record.Caller, &record.Backend, &record.Driver,
 		&record.CWD, &record.PhysicalCWD, &record.BackendID, &record.HandlerID, &record.InstalledVersion,
-		&record.PromptNumber, &created, &updated, &last)
+		&record.PromptNumber, &created, &updated, &last, &record.Launch.Snapshot, &record.Launch.HasManagedAgent)
 	if err != nil {
 		return operator.SessionRecord{}, err
 	}

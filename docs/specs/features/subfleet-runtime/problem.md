@@ -6,12 +6,12 @@ See [the glossary](../../../terms.md) for host agent, orchestrator, subagent, se
 
 ## Context
 
-The developer already runs the TypeScript edition locally. This problem concerns someone choosing the Go edition, not an outage in the existing installation.
+A local developer wants to delegate coding tasks from a host agent and inspect them from a terminal.
 
 ## Observed problem
 
-- PRM.01: A host agent cannot delegate work through the Go edition. An orchestrator needs a session to ask a subagent a question, follow up on its response, or pick up the result after reconnecting. The developer cannot start the Go daemon to accept that first connection.
-- PRM.02: A developer cannot inspect delegated work through the Go edition. When looking for the progress of a task in the current project, the developer has no Go monitor to open, whether the task is still running or has already finished.
+- PRM.01: A host agent cannot delegate work through Subfleet. An orchestrator needs a session to ask a subagent a question, follow up on its response, or pick up the result after reconnecting. The developer cannot start the daemon to accept that first connection.
+- PRM.02: A developer cannot inspect delegated work through Subfleet. When looking for the progress of a task in the current project, the developer has no monitor to open, whether the task is still running or has already finished.
 
 ## Affected audience
 
@@ -23,23 +23,23 @@ At revision `6c8e849`, `git ls-files '*.go'` returned no paths. The project buil
 
 ## Impact
 
-High for use of the Go edition: neither the developer nor the host agent can use it for an actual session. This does not imply any loss of TypeScript session data.
+Neither the developer nor the host agent can use Subfleet for a session.
 
-## Current state
+## Baseline state
 
-The Go repository describes the runtime, but does not produce an executable. The TypeScript daemon remains separate and in use.
+At the revision above, the repository described the runtime but did not produce an executable.
 
 ## Desired state
 
-A developer can use the Go edition for a delegation from its first prompt through inspection of its result, including after a daemon restart.
+A developer can use Subfleet for a delegation from its first prompt through inspection of its result, including after a daemon restart.
 
 ## Problem boundary
 
-The problem concerns work started through the Go edition. Viewing or migrating sessions created by the TypeScript daemon is outside this boundary.
+The problem concerns work started through Subfleet. Importing sessions or migrating pre-existing state is outside scope.
 
 ## Assumptions
 
-None about defects in the running TypeScript daemon.
+None.
 
 ## Open questions
 

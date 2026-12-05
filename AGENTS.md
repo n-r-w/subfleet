@@ -2,7 +2,7 @@
 
 ## Goal
 
-`subfleet` is a local MCP daemon for managing heterogeneous CLI coding subagents.
+`subfleet` is a local MCP daemon for managing heterogeneous CLI coding subagents. Describe and test Subfleet as a standalone product.
 
 ## Language
 1. All documentation and code comments must be written in English.
@@ -45,7 +45,7 @@ Do not duplicate information. Instead, provide links to existing documents.
 5. `github.com/cenkalti/backoff/v7` for retry strategies
 6. `github.com/samber/lo` for slices/maps/strings/channels/functions (if no standard library functions available)
 7. `github.com/samber/mo` and `mo.Option` for optional fields instead of pointers or empty values.
-8. `encoding/json/v2`
+8. `encoding/json/v2` and `encoding/json/jsontext`; do not import `encoding/json` (v1) in project Go code, tests, or fixtures.
 9. `typespec.io` and `github.com/oapi-codegen/oapi-codegen/v2` for type specifications and code generation
 10. `github.com/modelcontextprotocol/go-sdk` for MCP server implementation
 11. `github.com/n-r-w/itestkit` for end-to-end tests
@@ -65,6 +65,7 @@ Do not duplicate information. Instead, provide links to existing documents.
 1. Clean Architecture
 2. Interfaces and their contract types belong to the consuming package.
 3. Low coupling, high cohesion.
+4. Keep backend-specific behavior in the driver. Use cases must not hardcode backend names in decisions or diagnostics. Model optional capabilities separately instead of requiring them from every driver.
 
 ### Modules
 ```text
@@ -112,11 +113,13 @@ Prefer the Go standard library, existing project dependencies, or an established
 5. Any test that combines production components or exercises a production adapter against a real filesystem, network, process, or terminal must use `//go:build integration` and run through `task check`.
 6. All non integration tests must use `//go:build !integration` and run through `task test`.
 7. Never test mutable content (like prompts), only logic.
-8. Never test logs.
+8. Do not test incidental logs. Test log output only when its format is an explicit requirement.
 9. Investigate causes of flaky tests.
 10. Integration tests must not slow down `task check`. Before completing changes, compare the wall time of `task check` with its time before the changes, and remove or justify any growth above 10%. Integration tests wait for events through signals, not fixed sleeps.
 
 ### End-to-end tests
+Keep end-to-end suite wiring and assertions in the `tests/` root and test infrastructure in `tests/internal/`.
+
 Use `itestkit` to test Subfleet through its public API. External dependencies may be replaced with mocks or test processes, depending on what the scenario needs to verify. Neither `task itest` nor `task check` sends requests to real LLMs or requires provider API keys. Tests that call a real model run separately and only when explicitly requested.
 
 End-to-end tests and package tests may cover the same behavior. Keep the assertions that establish the outcome of an end-to-end scenario, including its persisted effects. Do not remove or weaken an end-to-end assertion because a package test already checks it.

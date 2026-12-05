@@ -25,7 +25,10 @@ func (d document) resolveBackends(base string, adapters decoders) (map[string]po
 		if !validName(name) {
 			return nil, fmt.Errorf("invalid backend name %q", name)
 		}
-		backend, err := resolveBackend(Fields{base: base, nodes: nodes}, adapters)
+		backend, err := resolveBackend(Fields{
+			base:  base,
+			nodes: nodes,
+		}, adapters)
 		if err != nil {
 			return nil, fmt.Errorf("backends.%s: %w", name, err)
 		}
@@ -98,7 +101,10 @@ func (d document) resolveAgents(
 		if !validName(name) {
 			return nil, fmt.Errorf("invalid agent name %q", name)
 		}
-		fields := Fields{base: base, nodes: nodes}
+		fields := Fields{
+			base:  base,
+			nodes: nodes,
+		}
 		agent, err := readAgent(fields)
 		if err != nil {
 			return nil, fmt.Errorf("agents.%s: %w", name, err)
@@ -186,7 +192,11 @@ func checkInstructions(path string) error {
 func (d document) resolveCallers(agents map[string]policy.Agent) (policy.Callers, error) {
 	policies := make(map[string]policy.Caller, len(d.Callers))
 	if d.Callers == nil {
-		policies[defaultCaller] = policy.Caller{AllAgents: false, AllowedAgents: nil, CanViewAllSessions: false}
+		policies[defaultCaller] = policy.Caller{
+			AllAgents:          false,
+			AllowedAgents:      nil,
+			CanViewAllSessions: false,
+		}
 	}
 	for name, nodes := range d.Callers {
 		if !validName(name) {
@@ -204,7 +214,11 @@ func (d document) resolveCallers(agents map[string]policy.Agent) (policy.Callers
 			d.Server.DefaultCaller,
 		)
 	}
-	return policy.Callers{Default: d.Server.DefaultCaller, Strict: d.Server.StrictCallers, Policies: policies}, nil
+	return policy.Callers{
+		Default:  d.Server.DefaultCaller,
+		Strict:   d.Server.StrictCallers,
+		Policies: policies,
+	}, nil
 }
 
 // resolveCaller interprets a wildcard or a list of role names.
@@ -214,7 +228,10 @@ func resolveCaller(nodes map[string]yaml.Node, agents map[string]policy.Agent) (
 		viewAllKey = "can_view_all_sessions"
 		wildcard   = "*"
 	)
-	fields := Fields{base: "", nodes: nodes}
+	fields := Fields{
+		base:  "",
+		nodes: nodes,
+	}
 	var caller policy.Caller
 	if err := fields.Read(viewAllKey, &caller.CanViewAllSessions); err != nil {
 		return policy.Caller{}, err

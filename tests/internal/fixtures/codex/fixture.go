@@ -22,7 +22,12 @@ type Fixture struct {
 }
 
 // New prepares the paths without installing the peer.
-func New(t *testing.T, dir string) *Fixture { return &Fixture{t: t, dir: dir} }
+func New(t *testing.T, dir string) *Fixture {
+	return &Fixture{
+		t:   t,
+		dir: dir,
+	}
+}
 
 // Install installs an executable that can only run the test-owned app-server peer.
 func (h *Fixture) Install(_ context.Context, _ struct{}) (any, error) {
@@ -50,7 +55,14 @@ if [ "$#" = 1 ] && [ "$1" = --version ]; then
   fi
   exec /bin/cat "$CODEX_HOME/version"
 fi
-[ "$#" = 4 ] && [ "$1" = -c ] && [ "$2" = fixture=true ] && [ "$3" = app-server ] && [ "$4" = --stdio ]
+[ "$#" = 4 ] && [ "$3" = app-server ] && [ "$4" = --stdio ] || exit 1
+if [ -f scenario ] && [ "$(/bin/cat scenario)" = cli-model ]; then
+  [ "$1" = --config ]
+  [ "$2" = 'model=01-ai/yi-large' ]
+else
+  [ "$1" = -c ]
+  [ "$2" = fixture=true ]
+fi
 [ "$SUBFLEET_CALLER" = worker ] && [ "$SUBFLEET_DEPTH" = 1 ] && [ -n "$SUBFLEET_SESSION_ID" ]
 printf '%%s\n' "$$" >> codex-pids
 GORACE=atexit_sleep_ms=0 CODEX_FIXTURE_PEER=1 exec %s -test.run='^TestCodexFixturePeer$'
