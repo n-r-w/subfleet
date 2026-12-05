@@ -35,7 +35,7 @@ func TestUnknownSessionReinitializesAndPreservesStream(t *testing.T) {
 	initCount := 0
 	initializedCount := 0
 	waitAttempts := 0
-	var emitProgress chan struct{}
+	emitProgress := make(chan struct{}, 1)
 	firstStreamReady := make(chan struct{})
 	firstStreamRelease := make(chan struct{})
 	secondStreamReady := make(chan struct{})
@@ -65,13 +65,9 @@ func TestUnknownSessionReinitializesAndPreservesStream(t *testing.T) {
 				}
 				return
 			}
-			mu.Lock()
-			emitProgress = make(chan struct{}, 1)
-			progressCh := emitProgress
-			mu.Unlock()
 			close(secondStreamReady)
 			select {
-			case <-progressCh:
+			case <-emitProgress:
 				_, _ = fmt.Fprintf(w, "data: %s\n\n", progressFrame)
 				_ = http.NewResponseController(w).Flush()
 				<-r.Context().Done()
@@ -121,10 +117,12 @@ func TestUnknownSessionReinitializesAndPreservesStream(t *testing.T) {
 			case "tools/call":
 				mu.Lock()
 				waitAttempts++
-				progressCh := emitProgress
 				mu.Unlock()
 				assert.Equal(t, "session-2", sessionID)
-				progressCh <- struct{}{}
+				select {
+				case emitProgress <- struct{}{}:
+				case <-r.Context().Done():
+				}
 				select {
 				case <-canceled:
 					w.Header().Set("Content-Type", "application/json")
