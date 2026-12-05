@@ -48,7 +48,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 
 - `cmd/subfleet`:
   - Purpose: minimal CLI entry point dispatching `serve`, `mcp`, and `watch`, loading CLI/process env vars (`SUBFLEET_CONFIG`, `SUBFLEET_CALLER`, `SUBFLEET_DEPTH`) via `caarlos0/env/v11`.
-  - Dependencies: `internal/app`, `internal/config`.
+  - Project dependencies: `internal/app`, `internal/config`, `internal/domain/config`, `internal/controller/bridge` and `internal/controller/watch`.
 - `internal/app`:
   - Purpose: composition root wiring concrete implementations across all layers: first wires stateless driver config decoders (`NewConfigDecoder`) into `internal/config` to parse the initial YAML and learn `server.state_dir`, then constructs runtime drivers (`driver/tmux.New` with `<state_dir>/tmux-logs` and `map[driver.ProfileKind]Profile`, `driver/pi.New`, `driver/codex.New`), passes maps (`map[driver.Kind]Driver`, `map[driver.Kind]AvailabilityChecker`) directly into use-case constructors with no wrapper types in `internal/app`, configures `internal/infra/logging` with a shared `*slog.LevelVar` injected directly into `usecase/daemon`, mounts the concrete MCP handler into `controller/http` after session restore, and orchestrates the 4-phase graceful shutdown sequence.
   - Interfaces: none (uses concrete types only).
@@ -56,7 +56,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: loads and validates reloadable YAML daemon configuration and CLI/process env vars (`caarlos0/env/v11`), owns the mapping from authored YAML backend `type` (`pi`, `codex`, `antigravity`) to the typed `(driver.Kind, driver.ProfileKind)` values defined by `internal/domain/driver`, uses `ServerConfigDecoder` for driver-owned server settings (such as `server.tmux_socket`), uses `DriverConfigDecoder` for backend and role settings, resolves YAML-relative `instructions_file` paths, and supplies the same validated `internal/domain/config` snapshot on startup and reload. Driver settings are carried as opaque JSON bytes.
   - Contracts: YAML config file, process environment variables (`SUBFLEET_CONFIG`, `SUBFLEET_CALLER`, `SUBFLEET_DEPTH`).
 - `internal/domain`:
-  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`config`, `identity`, `session`, `catalog`, `driver`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/session`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
+  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`config`, `session`, `catalog`, `driver`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/session`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
 - `internal/usecase/daemon`:
   - Purpose: orchestrates serialized configuration reload, atomic managed-agent materialization and guarded pruning through the terminal driver, dynamic log-level updates via `*slog.LevelVar`, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
   - Consumes: `SessionLifecycle`, `OperatorLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
@@ -210,8 +210,7 @@ flowchart TD
   - config/ - new; YAML and process env loader, common validation, and `DriverConfigDecoder` contract
   - domain/ - new; pure domain models, value objects, and domain errors (zero serialization tags)
     - config/ - new; immutable runtime configuration model (`ServerConfig.DriverSettings`, backend/agent settings as opaque `[]byte`)
-    - identity/ - new; sf-N, orch-N, and token hash value objects
-    - session/ - new; session status, turns, settlements, failure facts, and persisted `SessionEvent` discriminated struct
+    - session/ - session status, turns, settlements, failure facts, and committed `HistoryEvent` records
     - catalog/ - new; caller policy, agent descriptors, availability states
     - driver/ - new; driver kind, profile kind, version binding, managed agent snapshot, process exit, opaque driver state value objects
   - usecase/ - new; business scenarios and consumer-owned dependency interfaces
