@@ -8,11 +8,16 @@ Subfleet is a local MCP daemon that lets you configure your coding subagents onc
 
 Requirements:
 
-- Linux or macOS
-- [Go](https://go.dev/dl/) 1.27.4 or newer
+- Linux or macOS (`amd64` or `arm64`)
 - At least one backend CLI installed and configured with model access: `pi`, `agy` (with `tmux`), or `codex`
 
-Build from source:
+Download a prebuilt archive from [GitHub Releases](https://github.com/n-r-w/subfleet/releases) and extract `subfleet` and `sfw` into a directory on your `PATH` (for example, `~/.local/bin`):
+
+```sh
+tar -xzf subfleet_<version>_<os>_<arch>.tar.gz -C ~/.local/bin
+```
+
+Or build from source (requires [Go](https://go.dev/dl/) 1.27.4 or newer):
 
 ```sh
 git clone https://github.com/n-r-w/subfleet.git &&
@@ -21,7 +26,7 @@ git clone https://github.com/n-r-w/subfleet.git &&
   install -m 755 ./scripts/sfw ./bin/sfw
 ```
 
-Add the absolute path of `./bin` to your `PATH` so you can run `subfleet` and `sfw` from any project directory.
+Add the directory containing `subfleet` and `sfw` to your `PATH` so you can run them from any project directory.
 
 > If you prefer not to edit `PATH`, run `subfleet` and `sfw` by their absolute paths. `sfw` automatically finds the `subfleet` binary next to it.
 
