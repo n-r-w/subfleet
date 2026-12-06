@@ -61,3 +61,19 @@ This document records implementation-level decisions made within the confirmed b
 
 - **Context**: Code-quality assessment of `UNT.02` raised two optional test-style findings in `internal/config/catalog_test.go` (`FND.01`: narrowing `.AnyTimes()` to `.Times(1)` on the mock decoder; `FND.02`: collapsing blank-profile table rows).
 - **Decision**: Rejected both optional findings as low-impact test polish that would require another edit/verification cycle without improving coverage or catching any defect.
+
+## DEC.11: Steering delivery boundary and turn-output retention in `UNT.03`
+
+- **Context**: Behavior assessment of `UNT.03` raised `FND.11` / `QST.01` (whether a steer RPC completing with `end_turn` before a `usage_update` step boundary confirms steering delivery) and `QST.02` (unbounded turn-output accumulation across multiple 16 MiB frames).
+- **Decision**:
+  1. Keep `usage_update` as the step boundary for `SteeringDelivered` in `UNT.03` (`generic` disables concurrent steering); validate early steer-reply semantics against Antigravity's protocol behavior in `UNT.04`.
+  2. Keep the 16 MiB per-frame bound (`MaxRPCFrame`) without adding a separate total turn-output cap or truncation policy, matching `internal/driver/codex` and `internal/driver/pi`.
+
+## DEC.12: Round 2 `UNT.03` behavior-assessment dispositions
+
+- **Context**: Round 2 behavior assessment of `UNT.03` raised five items: `systemPrompt` JSON shape, symlinked `cwd`, `WriteFrame` ignoring `os.ErrNoDeadline`, `session/set_config_option` value-type / missing options, and stalled-resume / stderr E2E assertions.
+- **Decision**:
+  1. **Accepted & fixed**: Updated standard ACP v1 `systemPrompt` to the exact specification schema `{"mode":"append","content":[{"type":"text","text":"..."}]}` (verified against `agentclientprotocol.com/protocol/v1/session-setup`), removed `os.ErrNoDeadline` suppression in `WriteFrame` (matching `internal/driver/codex`) with finite deadlines on all writes, treated empty `configOptions: []` as absent for legacy fallback, and added stalled `session/resume` + Operator stderr assertions in `stalled_recovery.jsonc`.
+  2. **Rejected (verified against primary sources)**:
+     - Symlinked `cwd` on `session/new`: `internal/usecase/session/start.go` (`prepareStart`) already canonicalizes `req.CWD` via `s.dirs.ResolveWorkingDirectory` into `LaunchRequest.PhysicalCWD` before calling any driver (matching `pi`, `codex`, and `tmux`).
+     - `type` field on `session/set_config_option` and unadvertised optional selectors: per `agentclientprotocol.com/protocol/v1/session-config-options`, `type` is only sent for `boolean` config options (not `select` options like `model`, `thought_level`, `mode`), and skipping unadvertised optional controls matches `FRQ.02` ("where supported") and ACP graceful degradation.
