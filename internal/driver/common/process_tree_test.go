@@ -1,6 +1,6 @@
 //go:build !integration
 
-package tmux
+package common
 
 import (
 	"testing"
@@ -13,6 +13,7 @@ func TestParseProcStat(t *testing.T) {
 	t.Parallel()
 
 	// Arrange normal, tricky comm-with-parens, zombie, and malformed stat strings.
+	// Act and Assert PPID, PGID, and zombie state extraction.
 	ppid, pgid, zombie, ok := parseProcStat("4242 (agy (worker) v1) S 1000 4242 4242 0 -1\n")
 	require.True(t, ok)
 	require.Equal(t, 1000, ppid)
@@ -69,15 +70,15 @@ func TestParseDarwinPSOutput(t *testing.T) {
 	}, procs)
 }
 
-// TestSelectOwnedTargets verifies dual-signal ownership, ancestor/server exclusion, and safe PGID selection.
+// TestSelectOwnedTargets verifies dual-signal ownership, ancestor/excluded-PID exclusion, and safe PGID selection.
 func TestSelectOwnedTargets(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a process snapshot containing:
 	// - Subfleet daemon (PID 50, parent 10, PGID 50)
-	// - tmux server (PID 100, parent 1, PGID 100)
-	// - Live pane leader (PID 200, parent 100, PGID 200)
-	// - Env-scrubbed child of pane leader (PID 201, parent 200, PGID 201, matched=false)
+	// - Excluded server (PID 100, parent 1, PGID 100)
+	// - Live leader (PID 200, parent 100, PGID 200)
+	// - Env-scrubbed child of leader (PID 201, parent 200, PGID 201, matched=false)
 	// - Detached reparented child carrying launch marker (PID 300, parent 1, PGID 300, matched=true)
 	// - Grandchild of detached child without marker (PID 301, parent 300, PGID 300, matched=false)
 	// - Owned process sharing PGID 50 with Subfleet (PID 302, parent 300, PGID 50, matched=true)
@@ -96,14 +97,14 @@ func TestSelectOwnedTargets(t *testing.T) {
 		{pid: 900, ppid: 1, pgid: 900, matched: false, zombie: false},
 	}
 
-	// Act with a live pane leader (SCN.09).
-	pgids, pids := selectOwnedTargets(procs, 200, 50, 100)
+	// Act with a live leader and an excluded server PID.
+	pgids, pids := selectOwnedTargets(procs, 200, 50, []int{100})
 
 	// Assert owned PGIDs signal as groups, shared-PGID 302 signals individually, and excluded/zombies stay untouched.
 	require.Equal(t, []int{200, 201, 300}, pgids)
 	require.Equal(t, []int{302}, pids)
 
-	// Act with an exited pane leader (liveLeader == 0, SCN.10) where 200 is gone and 201 was env-scrubbed.
+	// Act with an exited leader (liveLeader == 0) where 200 is gone and 201 was env-scrubbed.
 	exitedProcs := []processInfo{
 		{pid: 10, ppid: 1, pgid: 10, matched: false, zombie: false},
 		{pid: 50, ppid: 10, pgid: 50, matched: false, zombie: false},
@@ -112,9 +113,16 @@ func TestSelectOwnedTargets(t *testing.T) {
 		{pid: 301, ppid: 300, pgid: 300, matched: false, zombie: false},
 		{pid: 900, ppid: 1, pgid: 900, matched: false, zombie: false},
 	}
-	deadPGIDs, deadPIDs := selectOwnedTargets(exitedProcs, 0, 50, 100)
+	deadPGIDs, deadPIDs := selectOwnedTargets(exitedProcs, 0, 50, []int{100})
 
 	// Assert detached marker-matched descendant and its child are discovered without touching server or unrelated process.
 	require.Equal(t, []int{300}, deadPGIDs)
 	require.Empty(t, deadPIDs)
+
+	// Act with no excluded PIDs (stdio process case).
+	stdioPGIDs, stdioPIDs := selectOwnedTargets(exitedProcs, 0, 50, nil)
+
+	// Assert detached marker-matched descendant and its child are discovered with no excluded PIDs.
+	require.Equal(t, []int{300}, stdioPGIDs)
+	require.Empty(t, stdioPIDs)
 }

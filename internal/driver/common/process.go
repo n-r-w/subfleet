@@ -2,33 +2,56 @@ package common
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
 
 const (
-	terminateGrace = 500 * time.Millisecond // terminateGrace bounds graceful group exit.
-	exitDrain      = time.Second            // exitDrain bounds pipe drain and exit diagnostics.
+	terminateGrace        = 500 * time.Millisecond // terminateGrace bounds graceful group exit.
+	exitDrain             = time.Second            // exitDrain bounds pipe drain and exit diagnostics.
+	descendantReapTimeout = 2 * time.Second        // descendantReapTimeout bounds opt-in launch-marker teardown.
+	descendantReapGrace   = 100 * time.Millisecond // descendantReapGrace bounds SIGTERM grace for detached children.
+
+	// processLaunchMarkerEnv tags opt-in stdio process trees for descendant teardown.
+	processLaunchMarkerEnv = "SUBFLEET_PROCESS_LAUNCH"
 )
+
+// processOptions configures optional behaviors on StartProcess.
+type processOptions struct {
+	launchMarkerTeardown bool
+}
+
+// ProcessOption customizes StartProcess behavior.
+type ProcessOption func(*processOptions)
+
+// WithLaunchMarkerTeardown enables OS-aware launch-marker descendant cleanup during process reap.
+func WithLaunchMarkerTeardown() ProcessOption {
+	return func(opts *processOptions) {
+		opts.launchMarkerTeardown = true
+	}
+}
 
 // Process owns an independent POSIX process group and its stdio pipes.
 type Process struct {
-	Input      *os.File
-	Output     *os.File
-	LaunchedAt time.Time
-	process    *os.Process
-	name       string
-	protocol   string
-	exited     chan struct{}
-	done       chan struct{}
-	exitErr    error
-	cleanupErr error
+	Input        *os.File
+	Output       *os.File
+	LaunchedAt   time.Time
+	process      *os.Process
+	name         string
+	protocol     string
+	launchMarker string
+	exited       chan struct{}
+	done         chan struct{}
+	exitErr      error
+	cleanupErr   error
 }
 
 // ProcessExitError wraps the diagnostics of a reaped leader.
@@ -57,9 +80,16 @@ func StartProcess(
 	args []string,
 	overrides map[string]string,
 	env []string,
+	opts ...ProcessOption,
 ) (*Process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	var cfg processOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
 	}
 	tail, err := NewDiagnosticTail()
 	if err != nil {
@@ -87,6 +117,11 @@ func StartProcess(
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
 	cmd.Env = append(cmd.Env, env...)
+	var launchMarker string
+	if cfg.launchMarkerTeardown {
+		launchMarker = strings.ToLower(rand.Text())
+		cmd.Env = append(cmd.Env, processLaunchMarkerEnv+"="+launchMarker)
+	}
 	//nolint:exhaustruct_v5 // The process inherits all OS attributes except its process group.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
@@ -98,16 +133,17 @@ func StartProcess(
 			send.Close(), read.Close(), diagnostics.Close())
 	}
 	p := &Process{
-		Input:      send,
-		Output:     read,
-		LaunchedAt: launchedAt,
-		process:    cmd.Process,
-		name:       name,
-		protocol:   protocol,
-		exited:     make(chan struct{}),
-		done:       make(chan struct{}),
-		exitErr:    nil,
-		cleanupErr: nil,
+		Input:        send,
+		Output:       read,
+		LaunchedAt:   launchedAt,
+		process:      cmd.Process,
+		name:         name,
+		protocol:     protocol,
+		launchMarker: launchMarker,
+		exited:       make(chan struct{}),
+		done:         make(chan struct{}),
+		exitErr:      nil,
+		cleanupErr:   nil,
 	}
 	stderrDone := make(chan stderrResult, 1)
 	go func() {
@@ -117,7 +153,7 @@ func StartProcess(
 			err:  readErr,
 		}
 	}()
-	go p.reap(cmd, diagnostics, stderrDone)
+	go p.reap(context.WithoutCancel(ctx), cmd, diagnostics, stderrDone)
 	return p, pipeErr
 }
 
@@ -128,7 +164,7 @@ type stderrResult struct {
 }
 
 // reap observes the leader independently of descendants that retain its diagnostics pipe.
-func (p *Process) reap(cmd *exec.Cmd, diagnostics *os.File, stderrDone <-chan stderrResult) {
+func (p *Process) reap(ctx context.Context, cmd *exec.Cmd, diagnostics *os.File, stderrDone <-chan stderrResult) {
 	defer close(p.done)
 	err := cmd.Wait()
 	close(p.exited)
@@ -136,6 +172,18 @@ func (p *Process) reap(cmd *exec.Cmd, diagnostics *os.File, stderrDone <-chan st
 		err = fmt.Errorf("exit status %d", cmd.ProcessState.ExitCode())
 	}
 	groupErr := p.signalGroup(syscall.SIGKILL)
+	var reapErr error
+	if p.launchMarker != "" {
+		reapCtx, cancel := context.WithTimeout(ctx, descendantReapTimeout)
+		reapErr = ReapLaunchDescendants(reapCtx, ReapOptions{
+			EnvName:      processLaunchMarkerEnv,
+			EnvValue:     p.launchMarker,
+			LiveLeader:   0,
+			ExcludedPIDs: nil,
+			Grace:        descendantReapGrace,
+		})
+		cancel()
+	}
 	deadlineErr := diagnostics.SetReadDeadline(time.Now().Add(exitDrain))
 	if deadlineErr != nil {
 		deadlineErr = errors.Join(deadlineErr, diagnostics.Close())
@@ -145,7 +193,7 @@ func (p *Process) reap(cmd *exec.Cmd, diagnostics *os.File, stderrDone <-chan st
 	if deadlineErr == nil {
 		closeErr = diagnostics.Close()
 	}
-	p.cleanupErr = errors.Join(groupErr, deadlineErr, closeErr)
+	p.cleanupErr = errors.Join(groupErr, reapErr, deadlineErr, closeErr)
 	p.exitErr = fmt.Errorf("backend %s %s process exited: %w", p.name, p.protocol, errors.Join(err, p.cleanupErr))
 	if stderr.text != "" {
 		p.exitErr = fmt.Errorf("%w\n%s", p.exitErr, stderr.text)

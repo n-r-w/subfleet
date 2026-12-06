@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	commandTimeout = 2 * time.Second        // commandTimeout bounds each tmux client.
-	groupGrace     = 100 * time.Millisecond // groupGrace gives the pane process time to exit once signaled.
-	pasteGrace     = 80 * time.Millisecond  // pasteGrace lets the editor consume bracketed paste before Enter.
+	commandTimeout  = 2 * time.Second        // commandTimeout bounds each tmux client.
+	groupGrace      = 100 * time.Millisecond // groupGrace gives the pane process time to exit once signaled.
+	pasteGrace      = 80 * time.Millisecond  // pasteGrace lets the editor consume bracketed paste before Enter.
+	launchMarkerEnv = "SUBFLEET_TMUX_LAUNCH" // launchMarkerEnv tags every spawned terminal process tree.
 )
 
 // terminal addresses one owned pane on a specifically selected tmux server.
@@ -199,6 +200,21 @@ func (t *terminal) close(ctx context.Context) error {
 		killErr = nil
 	}
 	return errors.Join(reapErr, bufferErr, killErr)
+}
+
+// reapDescendants delegates terminal process-tree teardown to the shared common reaper.
+func (t *terminal) reapDescendants(ctx context.Context, liveLeader int) error {
+	var envValue string
+	if savedTarget.MatchString(t.name) {
+		envValue = t.name
+	}
+	return common.ReapLaunchDescendants(ctx, common.ReapOptions{
+		EnvName:      launchMarkerEnv,
+		EnvValue:     envValue,
+		LiveLeader:   liveLeader,
+		ExcludedPIDs: []int{t.owned.server},
+		Grace:        groupGrace,
+	})
 }
 
 // missingTarget distinguishes an already released resource from a failed tmux invocation.

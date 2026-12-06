@@ -142,8 +142,8 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 	expectedHash := sha256.Sum256([]byte(expectedUnsigned))
 	require.Equal(t, fmt.Sprintf("subfleet-worker-role-%x", expectedHash[:4]), d.Name)
 	require.Equal(t, ".toml", d.Extension)
-	require.True(t, strings.HasSuffix(d.path(), ".toml"))
-	content, err := os.ReadFile(d.path())
+	require.True(t, strings.HasSuffix(d.Path(), ".toml"))
+	content, err := os.ReadFile(d.Path())
 	require.NoError(t, err)
 	require.Equal(t, "name = "+d.Name+"\nbody = Be concise.\n", string(content))
 
@@ -189,7 +189,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		CWD:       f.dir,
 	})
 	require.NoError(t, err)
-	require.NoError(t, os.Remove(d.path()))
+	require.NoError(t, os.Remove(d.Path()))
 	events := make(chan session.DriverEvent, 8)
 	drainCtx, stopDrain := context.WithCancel(t.Context())
 	defer stopDrain()
@@ -212,7 +212,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 	}, events)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = coldHandle.Close() })
-	restoredContent, err := os.ReadFile(d.path())
+	restoredContent, err := os.ReadFile(d.Path())
 	require.NoError(t, err)
 	require.Equal(t, d.Content, string(restoredContent))
 
@@ -237,8 +237,8 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 	delete(cfg.Agents, "Orphan Role")
 	cfg.ManagedAgents = map[string]string{"Worker Role": rawDef}
 	require.NoError(t, svc.Prune(t.Context(), cfg, nil))
-	_, err = os.Stat(d.path())
+	_, err = os.Stat(d.Path())
 	require.NoError(t, err)
-	_, err = os.Stat(orphan.path())
+	_, err = os.Stat(orphan.Path())
 	require.ErrorIs(t, err, os.ErrNotExist)
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/driver/common"
 )
 
 // referencedPaths interprets current terminal roles and the terminal driver's selected and saved bindings.
@@ -73,7 +74,7 @@ func (s *Service) retainNative(
 		return fmt.Errorf("terminal profile %q has no compatibility routes in retained agent selection", kind)
 	}
 	ext := profile.DefinitionExtension()
-	if !validExtension(ext) {
+	if !common.ValidDefinitionExtension(ext) {
 		return fmt.Errorf("invalid terminal definition extension %q in retained agent selection", ext)
 	}
 	if !filepath.IsAbs(dir) {
@@ -93,6 +94,6 @@ func addGeneratedPath(paths map[string]struct{}, data string) error {
 	if err != nil {
 		return err
 	}
-	paths[d.path()] = struct{}{}
+	paths[d.Path()] = struct{}{}
 	return nil
 }
