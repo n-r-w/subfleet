@@ -23,7 +23,7 @@ backends:
   pi-review: {type: pi, session_dir: sessions/review}
   pi-build: {type: pi, session_dir: sessions/build}
   codex-review: {type: codex}
-  terminal: {type: antigravity, tmux_rows: 37, data_dir: terminal/data, agents_dir: terminal/agents}
+  terminal: {type: tmux, profile: antigravity, tmux_rows: 37, data_dir: terminal/data, agents_dir: terminal/agents}
 agents:
   review: {backend: codex-review, description: Review, mode: read-only}
   terminal-review: {backend: terminal, description: Terminal review, use_agent: fixture-reviewer}
@@ -75,6 +75,27 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 	// Arrange invalid instance, caller, role, and driver-specific fields.
 	cases := []struct{ name, config, want string }{
 		{"unknown backend type", "backends: {pi: {type: unknown}}", "unsupported backend type"},
+		{
+			"legacy flat antigravity type",
+			"backends: {example: {type: antigravity}}",
+			`unsupported backend type "antigravity"`,
+		},
+		{"tmux missing profile", "backends: {example: {type: tmux}}", `backend type "tmux" requires profile`},
+		{
+			"tmux unknown profile",
+			"backends: {example: {type: tmux, profile: unknown}}",
+			`unknown terminal profile "unknown"`,
+		},
+		{
+			"pi with profile",
+			"backends: {example: {type: pi, profile: generic}}",
+			`backend type "pi" does not support profile`,
+		},
+		{
+			"codex with profile",
+			"backends: {example: {type: codex, profile: antigravity}}",
+			`backend type "codex" does not support profile`,
+		},
 		{"explicit empty binary", "backends: {example: {type: pi, bin: ''}}", "bin must not be blank"},
 		{
 			"process home override",
@@ -90,12 +111,12 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 		},
 		{
 			"Antigravity batch option without a role",
-			"backends: {example: {type: antigravity, bin: ./offline, extra_args: [--headless]}}",
+			"backends: {example: {type: tmux, profile: antigravity, bin: ./offline, extra_args: [--headless]}}",
 			`extra_args cannot override the Antigravity terminal launch: "--headless"`,
 		},
 		{
 			"Antigravity override of configured native agent",
-			"backends: {example: {type: antigravity, extra_args: [--agent=override]}}\n" +
+			"backends: {example: {type: tmux, profile: antigravity, extra_args: [--agent=override]}}\n" +
 				"agents: {reviewer: {backend: example, description: Review, use_agent: native}}",
 			`extra_args cannot override the Antigravity role agent: "--agent=override"`,
 		},
@@ -107,12 +128,12 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 		{"wrong driver option", "backends: {example: {type: pi, codex_home: cli}}", `unsupported setting "codex_home"`},
 		{
 			"invalid terminal dimension",
-			"backends: {example: {type: antigravity, tmux_rows: 0}}",
+			"backends: {example: {type: tmux, profile: antigravity, tmux_rows: 0}}",
 			"tmux_cols and tmux_rows must be positive",
 		},
 		{
 			"nonfinite terminal timeout",
-			"backends: {example: {type: antigravity, acknowledgment_timeout_seconds: .inf}}",
+			"backends: {example: {type: tmux, profile: antigravity, acknowledgment_timeout_seconds: .inf}}",
 			"acknowledgment_timeout_seconds must be finite and positive",
 		},
 		{

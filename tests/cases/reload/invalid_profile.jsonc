@@ -1,0 +1,20 @@
+// Reject an unknown tmux profile on reload without affecting the active caller.
+{
+  "name": "Reload rejects invalid tmux profile and retains bound policy",
+  "steps": [
+    // Arrange an active terminal worker and a candidate that changes the tmux profile to an unknown value.
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner","headers":{"X-Subfleet-Caller":"default"}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"invalid","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    profile: antigravity","to":"    profile: unknown"}},
+    // Act by submitting the unknown tmux profile to reload.
+    {"id":"reject","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that the error identifies the unknown terminal profile.
+    {"id":"check-reject","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject.response}}","expected":{"status":400,"body":{"error":{"$matches":"unknown terminal profile \"unknown\""}},"media_type":"application/json","session_id":""}}},
+    // Act by listing agents from the already-bound connection after the rejection.
+    {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}}
+  ],
+  // Assert that the original worker is still visible after the failed reload.
+  "assert": {"code":"OK","response_from_step":"active","response":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}
+}

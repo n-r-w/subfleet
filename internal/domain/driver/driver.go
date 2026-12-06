@@ -11,10 +11,16 @@ const (
 	CodexAppServer Kind = "codex_app_server"
 	// TmuxSession identifies terminal-backed conversations.
 	TmuxSession Kind = "tmux_session"
+	// ACP identifies the stdio Agent Client Protocol.
+	ACP Kind = "acp"
 )
 
 // ProfileKind identifies CLI-specific behavior within a driver.
 type ProfileKind string
 
-// Antigravity identifies the Antigravity terminal profile.
-const Antigravity ProfileKind = "antigravity"
+const (
+	// Generic identifies the baseline profile for standard CLIs.
+	Generic ProfileKind = "generic"
+	// Antigravity identifies the Antigravity CLI profile.
+	Antigravity ProfileKind = "antigravity"
+)

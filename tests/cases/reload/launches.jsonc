@@ -21,7 +21,7 @@
     {"id":"rebind-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: renamed"}},
     {"id":"second-installation","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:","to":"\n  spare: {<<: *current, tmux_cols: 240}\nagents:"}},
     {"id":"use-physical-path","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: mirror","to":"agents_dir: definitions"}},
-    {"id":"future-size","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    type: antigravity","to":"    type: antigravity\n    tmux_cols: 220"}},
+    {"id":"future-size","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    profile: antigravity","to":"    profile: antigravity\n    tmux_cols: 220"}},
     {"id":"defaults","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"port: 0, state_dir: state","to":"port: 0, state_dir: not-active, idle_ttl_seconds: 900, log_max_size_mib: 1"}},
     {"id":"future-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"description: Test role","to":"description: Future role"}},
     {"id":"allow-spare","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"allowed_agents: [worker]","to":"allowed_agents: [worker, alternate]"}},
