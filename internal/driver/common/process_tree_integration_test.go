@@ -88,6 +88,7 @@ func runTrapSIGTERM() {
 	_, _ = fmt.Fprintln(os.Stdout, "ready")
 	for {
 		<-ch
+		_, _ = fmt.Fprintln(os.Stdout, "sigterm")
 	}
 }
 
@@ -190,17 +191,25 @@ func TestReapLaunchDescendantsSendsSIGKILLWhenOuterContextExpires(t *testing.T) 
 	require.True(t, scanner.Scan())
 	require.Equal(t, "ready", scanner.Text())
 
-	// Act with an outer context that expires before the SIGTERM grace period completes.
-	outerCtx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	// Act by canceling the outer context as soon as SIGTERM is delivered during the grace window.
+	outerCtx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	reapErr := ReapLaunchDescendants(outerCtx, ReapOptions{
-		EnvName:      processLaunchMarkerEnv,
-		EnvValue:     markerVal,
-		LiveLeader:   cmd.Process.Pid,
-		ExcludedPIDs: nil,
-		Grace:        250 * time.Millisecond,
-	})
-	require.NoError(t, reapErr)
+	reapDone := make(chan error, 1)
+	go func() {
+		reapDone <- ReapLaunchDescendants(outerCtx, ReapOptions{
+			EnvName:      processLaunchMarkerEnv,
+			EnvValue:     markerVal,
+			LiveLeader:   cmd.Process.Pid,
+			ExcludedPIDs: nil,
+			Grace:        5 * time.Second,
+		})
+	}()
+
+	require.True(t, scanner.Scan())
+	require.Equal(t, "sigterm", scanner.Text())
+	cancel()
+
+	require.NoError(t, <-reapDone)
 
 	// Assert the SIGTERM-ignoring process was still SIGKILLed and exited.
 	select {
