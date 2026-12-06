@@ -37,26 +37,30 @@ func TestHistoryStopsDeliveredSteering(t *testing.T) {
 	finished.Payload.Outcome, finished.Payload.Detail = new(operator.HistoryFailed), new("provider failed")
 	replay.apply(&finished)
 	applyHistoryRecord(&replay, 3, operator.SessionSuspended, new("idle_ttl"))
+	applyHistoryRecord(&replay, 3, operator.SessionSuspended, new("daemon_shutdown"))
+	applyHistoryRecord(&replay, 3, operator.SessionSuspended, new("backend_detached"))
 	applyHistoryRecord(&replay, 3, operator.SessionSuspended, new("stop: original drain fault"))
 	applyHistoryRecord(&replay, 3, operator.RuntimeCleanupBlocked, new("retained pane could not close"))
 	applyHistoryRecord(&replay, 3, operator.ProcessExit, new("backend exited with status 24"))
 	replay.format(80, 40, false, testWatchTheme(t))
 
-	// Assert that only the delivered prompt is interrupted, and both the partial answer and diagnostics survive.
+	// Assert that only the delivered prompt is interrupted, routine release codes stay hidden, and diagnostics survive.
 	visible := visibleHistory(replay.rows)
 	require.Contains(t, visible, "Prompt · Turn 2 · interrupted")
 	require.NotContains(t, visible, "Turn 1 · interrupted")
 	require.NotContains(t, visible, "canceled before start")
 	require.NotContains(t, visible, "Turn 2 stopped")
 	require.Equal(t, 1, strings.Count(visible, "Steering request"))
-	require.Equal(t, 3, strings.Count(visible, "Session suspended"))
+	require.Equal(t, 5, strings.Count(visible, "Session suspended"))
 	for _, text := range []string{
 		"Original request", "Partial answer", "original interrupt fault", "Turn 3 failed", "provider failed",
-		"idle_ttl", "original drain fault", "retained pane could not close", "backend exited with status 24",
+		"backend_detached", "original drain fault", "retained pane could not close", "backend exited with status 24",
 	} {
 		require.Contains(t, visible, text)
 	}
-	require.NotContains(t, visible, "\n   stop\n")
+	for _, hidden := range []string{"\n   stop\n", "idle_ttl", "daemon_shutdown"} {
+		require.NotContains(t, visible, hidden)
+	}
 }
 
 // TestHistoryKeepsAnswerAcrossQueuedInput preserves the prior answer when a queued follow-up was not delivered.

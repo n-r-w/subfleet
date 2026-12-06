@@ -11,14 +11,16 @@ import (
 )
 
 const (
-	promptHeading   = "▸  Prompt · Turn %d" // promptHeading labels the recorded prompt and its turn.
-	answerHeading   = "●  Assistant"        // answerHeading labels Markdown output.
-	thinkingHeading = "∴  Thinking"         // thinkingHeading labels backend reasoning.
-	toolWaiting     = "○  %s"               // toolWaiting marks a tool without a recorded result.
-	toolSucceeded   = "✓  %s"               // toolSucceeded marks a completed tool call.
-	toolFailed      = "×  %s failed"        // toolFailed marks a failed tool call.
-	toolFallback    = "Tool"                // toolFallback labels an unnamed tool.
-	stopDetail      = "stop"                // stopDetail is the journal reason for an ordinary explicit release.
+	promptHeading        = "▸  Prompt · Turn %d" // promptHeading labels the recorded prompt and its turn.
+	answerHeading        = "●  Assistant"        // answerHeading labels Markdown output.
+	thinkingHeading      = "∴  Thinking"         // thinkingHeading labels backend reasoning.
+	toolWaiting          = "○  %s"               // toolWaiting marks a tool without a recorded result.
+	toolSucceeded        = "✓  %s"               // toolSucceeded marks a completed tool call.
+	toolFailed           = "×  %s failed"        // toolFailed marks a failed tool call.
+	toolFallback         = "Tool"                // toolFallback labels an unnamed tool.
+	stopDetail           = "stop"                // stopDetail is the journal reason for an ordinary explicit release.
+	idleTTLDetail        = "idle_ttl"            // idleTTLDetail is the journal reason for an idle-timeout release.
+	daemonShutdownDetail = "daemon_shutdown"     // daemonShutdownDetail is the journal reason for daemon shutdown.
 )
 
 // entryKind selects the presentation of a history entry.
@@ -84,11 +86,7 @@ func (h *history) apply(event *operator.HistoryEvent) {
 		h.append(plainEntry, label, "", muted)
 	case operator.SessionSuspended:
 		const label = "■  Session suspended"
-		detail := mo.PointerToOption(payload.Detail).OrEmpty()
-		if detail == stopDetail {
-			detail = ""
-		}
-		h.append(plainEntry, label, detail, muted)
+		h.append(plainEntry, label, formatSuspendedDetail(mo.PointerToOption(payload.Detail).OrEmpty()), muted)
 	case operator.SubmissionFailed, operator.ObservationLost, operator.SteeringFailed,
 		operator.RuntimeCleanupBlocked, operator.RuntimeReleaseFailed, operator.ProcessExit:
 		const label = "×  %s"
@@ -267,6 +265,16 @@ func (h *history) stopPrompt(prompt int64, detail string) {
 	delete(h.queued, prompt)
 	if detail != "" {
 		h.append(plainEntry, fmt.Sprintf(fault, prompt), detail, failure)
+	}
+}
+
+// formatSuspendedDetail hides routine release reasons while keeping faulted detachments and close errors.
+func formatSuspendedDetail(detail string) string {
+	switch detail {
+	case stopDetail, idleTTLDetail, daemonShutdownDetail:
+		return ""
+	default:
+		return detail
 	}
 }
 
