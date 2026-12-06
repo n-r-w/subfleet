@@ -44,6 +44,10 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	v2.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	v2.EXPECT().Arguments(gomock.Any()).Return([]string{"--v2"}, nil).AnyTimes()
 	v2.EXPECT().Identity(gomock.Any(), gomock.Any(), gomock.Any()).Return("conv-1", nil).AnyTimes()
+	v2.EXPECT().Ready(gomock.Any(), "").Return(Readiness{
+		Ready:      true,
+		WaitingFor: "",
+	}, nil).AnyTimes()
 	v2.EXPECT().Restore(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 		func(context.Context, string, string, string, bool) (Observer, error) {
 			v2RestoreCalls.Add(1)

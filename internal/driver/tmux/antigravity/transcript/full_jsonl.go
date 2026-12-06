@@ -40,13 +40,14 @@ type Transcript struct {
 
 // RecordBody retains untyped diagnostic values without converting their contents.
 type RecordBody struct {
-	Type     string         `json:"type"`
-	Source   string         `json:"source"`
-	Thinking string         `json:"thinking"`
-	Content  jsontext.Value `json:"content"`
-	Error    jsontext.Value `json:"error"`
-	Status   string         `json:"status"`
-	Calls    []struct {
+	StepIndex *int64         `json:"step_index"`
+	Type      string         `json:"type"`
+	Source    string         `json:"source"`
+	Thinking  string         `json:"thinking"`
+	Content   jsontext.Value `json:"content"`
+	Error     jsontext.Value `json:"error"`
+	Status    string         `json:"status"`
+	Calls     []struct {
 		Name string         `json:"name"`
 		Args jsontext.Value `json:"args"`
 	} `json:"tool_calls"`

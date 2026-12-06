@@ -81,8 +81,8 @@ func walPresent(path string) (bool, error) {
 	return fileExists(path + "-shm")
 }
 
-// querySummary reads one exact conversation from the native database using the installed SQLite driver.
-func querySummary(ctx context.Context, path, id string, live bool) (_ Summary, _ bool, err error) {
+// openReadOnly opens an existing SQLite database without creating files or mutating journals.
+func openReadOnly(path string, live bool) (*sql.DB, error) {
 	const readOnly, immutable = "mode=ro&_pragma=busy_timeout(500)", "&immutable=1"
 	query := readOnly
 	if !live {
@@ -94,7 +94,12 @@ func querySummary(ctx context.Context, path, id string, live bool) (_ Summary, _
 		Path:     path,
 		RawQuery: query,
 	}
-	db, err := sql.Open("sqlite", dsn.String())
+	return sql.Open("sqlite", dsn.String())
+}
+
+// querySummary reads one exact conversation from the native database using the installed SQLite driver.
+func querySummary(ctx context.Context, path, id string, live bool) (_ Summary, _ bool, err error) {
+	db, err := openReadOnly(path, live)
 	if err != nil {
 		return Summary{}, false, fmt.Errorf("open Antigravity conversation summary: %w", err)
 	}

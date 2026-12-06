@@ -91,8 +91,12 @@ func (o *Observer) Acknowledge(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	accepted := false
+	var ackStep *int64
 	if err := o.log.Scan(func(r transcript.RecordBody, _ int64) bool {
 		accepted = r.Type == transcript.UserInput && r.Source == transcript.Explicit
+		if accepted {
+			ackStep = r.StepIndex
+		}
 		return !accepted
 	}); err != nil {
 		return "", err
@@ -100,6 +104,7 @@ func (o *Observer) Acknowledge(ctx context.Context, id string) (string, error) {
 	if !accepted {
 		return "", nil
 	}
+	o.checkpoint.recordStep(ackStep)
 	return o.encodeCheckpoint()
 }
 
@@ -124,15 +129,43 @@ func (o *Observer) Observe(ctx context.Context, interrupted bool) (tmux.Observat
 		return sample, summaryErr
 	}
 	if found && (row.Idle() || o.checkpoint.Killed) {
-		terminal, drainErr := o.readProgress(&sample.Progress)
-		if drainErr != nil {
-			return tmux.Observation{}, drainErr
+		if settleErr := o.observeIdle(ctx, row, &sample); settleErr != nil {
+			return tmux.Observation{}, settleErr
 		}
-		sample.Idle = row.Idle() && o.log.Offset() == o.log.Size() && !terminal
-		sample.Result = o.checkpoint.settle(sample.Idle)
 	}
 	sample.Checkpoint, err = o.encodeCheckpoint()
 	return sample, err
+}
+
+// observeIdle drains attributable records, checks native database terminal errors, and computes settlement.
+func (o *Observer) observeIdle(ctx context.Context, row status.Summary, sample *tmux.Observation) error {
+	terminal, drainErr := o.readProgress(&sample.Progress)
+	if drainErr != nil {
+		return drainErr
+	}
+	drainedIdle := !o.checkpoint.Killed && row.Idle() && o.log.Offset() == o.log.Size() && !terminal
+	if o.shouldCheckTerminalDBError(drainedIdle) {
+		termErr, hasErr, readErr := status.ReadTerminalError(
+			ctx, o.dataDir, o.checkpoint.ID, *o.checkpoint.LastStep,
+		)
+		if readErr != nil {
+			return readErr
+		}
+		if hasErr {
+			o.checkpoint.applyTerminalError(termErr, &sample.Progress)
+		}
+	}
+	sample.Idle = drainedIdle
+	sample.Result = o.checkpoint.settle(sample.Idle)
+	return nil
+}
+
+// shouldCheckTerminalDBError reports whether an idle turn without an answer may have a terminal DB-only error.
+func (o *Observer) shouldCheckTerminalDBError(drainedIdle bool) bool {
+	if !drainedIdle || o.checkpoint.Answer != "" || o.checkpoint.LastStep == nil {
+		return false
+	}
+	return !o.checkpoint.Interrupted || o.checkpoint.TerminalBeforeInterrupt
 }
 
 // readProgress rejects a second explicit input that the handle cannot attribute to this turn.

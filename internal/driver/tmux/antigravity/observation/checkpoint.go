@@ -23,6 +23,7 @@ type checkpoint struct {
 	Offset                  int64                     `json:"offset"`
 	Size                    int64                     `json:"size"`
 	Summary                 mo.Option[status.Summary] `json:"summary"`
+	LastStep                *int64                    `json:"last_step_index,omitempty"`
 	Progressed              bool                      `json:"progressed"`
 	Killed                  bool                      `json:"killed"`
 	Interrupted             bool                      `json:"interrupted"`
@@ -30,6 +31,37 @@ type checkpoint struct {
 	Answer                  string                    `json:"answer,omitempty"`
 	Error                   string                    `json:"error,omitempty"`
 	Calls                   []string                  `json:"pending_calls,omitempty"`
+}
+
+// recordStep advances the highest attributed native step index observed for this turn.
+func (c *checkpoint) recordStep(step *int64) {
+	if step == nil {
+		return
+	}
+	if c.LastStep == nil || *step > *c.LastStep {
+		value := *step
+		c.LastStep = &value
+	}
+}
+
+// applyTerminalError records a terminal native conversation database error omitted from the JSONL transcript.
+func (c *checkpoint) applyTerminalError(detail status.TerminalError, progress *[]state.Progress) {
+	c.TerminalBeforeInterrupt = false
+	c.Error = detail.Message
+	step := detail.StepIndex
+	c.recordStep(&step)
+	*progress = append(
+		*progress,
+		state.Progress{
+			Kind:    state.Diagnostic,
+			Text:    detail.Message,
+			Tool:    "",
+			ToolID:  "",
+			Subject: "",
+			Args:    nil,
+			Failed:  false,
+		},
+	)
 }
 
 // observeSummary records only progress after the pre-input sample and rejects regressing evidence.
@@ -97,6 +129,7 @@ func (c *checkpoint) settle(idle bool) mo.Option[tmux.Result] {
 func (c *checkpoint) applyRecord(r transcript.RecordBody, at int64, progress *[]state.Progress) (bool, error) {
 	const model, system, done, failed = "MODEL", "SYSTEM", "DONE", "ERROR"
 	const planner, generic, systemError = "PLANNER_RESPONSE", "GENERIC", "ERROR_MESSAGE"
+	c.recordStep(r.StepIndex)
 	switch {
 	case r.Type == planner && r.Source == model:
 		return c.applyPlanner(r, at, progress)
@@ -113,20 +146,20 @@ func (c *checkpoint) applyRecord(r transcript.RecordBody, at int64, progress *[]
 			Failed:  r.Status == failed,
 		})
 	case r.Type == systemError && r.Source == system:
-		c.TerminalBeforeInterrupt = false
-		c.Error = transcript.DiagnosticText(r.Error)
-		if c.Error == "" {
-			c.Error = transcript.DiagnosticText(r.Content)
+		const retryAPIErrorPrefix = "API error (attempt "
+		detail := transcript.DiagnosticText(r.Error)
+		if detail == "" {
+			detail = transcript.DiagnosticText(r.Content)
 		}
-		if c.Error == "" {
+		if detail == "" {
 			const missingMessage = "Antigravity reported an error without a message"
-			c.Error = missingMessage
+			detail = missingMessage
 		}
 		*progress = append(
 			*progress,
 			state.Progress{
 				Kind:    state.Diagnostic,
-				Text:    c.Error,
+				Text:    detail,
 				Tool:    "",
 				ToolID:  "",
 				Subject: "",
@@ -134,6 +167,11 @@ func (c *checkpoint) applyRecord(r transcript.RecordBody, at int64, progress *[]
 				Failed:  false,
 			},
 		)
+		if strings.HasPrefix(detail, retryAPIErrorPrefix) {
+			return false, nil
+		}
+		c.TerminalBeforeInterrupt = false
+		c.Error = detail
 		return true, nil
 	}
 	return false, nil

@@ -47,7 +47,7 @@ func (h *handle) pollHandle(ctx context.Context) bool {
 	}
 	p, paneErr := h.terminal.readPane(ctx)
 	if paneErr == nil {
-		if _, err := h.sample(ctx, h.interruptSent, h.publishObservation); err != nil {
+		if _, err := h.sample(ctx, h.interruptSent, p.dead, h.publishObservation); err != nil {
 			return false
 		}
 		if p.dead {
@@ -88,13 +88,35 @@ func (e reportedLossError) Error() string { return e.cause.Error() }
 // Unwrap preserves the observation and process errors.
 func (e reportedLossError) Unwrap() error { return e.cause }
 
+// paneReady reports whether the visible terminal editor is currently ready to accept input.
+func (h *handle) paneReady(ctx context.Context) (bool, error) {
+	screen, err := h.terminal.capture(ctx)
+	if err != nil {
+		return false, err
+	}
+	ready, err := h.profile.Ready(screen, "")
+	if err != nil {
+		return false, err
+	}
+	return ready.Ready, nil
+}
+
 // sample publishes one complete observation before advancing its checkpoint or clearing the active turn.
-func (h *handle) sample(ctx context.Context, interrupted bool, sink observationSink) (bool, error) {
+func (h *handle) sample(ctx context.Context, interrupted, paneDead bool, sink observationSink) (bool, error) {
 	if h.active == nil {
 		return false, nil
 	}
 	sample, observeErr := h.active.Observe(ctx, interrupted)
 	result, settled := sample.Result.Get()
+	if observeErr == nil && sample.Idle && !paneDead {
+		ready, readyErr := h.paneReady(ctx)
+		if readyErr != nil {
+			observeErr = readyErr
+		} else if !ready {
+			sample.Idle = false
+			settled = false
+		}
+	}
 	if observeErr != nil {
 		// Keep confirmed progress and observation loss together if a cursor cannot be saved.
 		_, paneErr := h.terminal.livePane(ctx)

@@ -46,7 +46,7 @@ func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
 // interruptActive drains a natural result first, then waits for idle evidence after sending an interrupt key.
 func (h *handle) interruptActive(ctx context.Context, sink observationSink) error {
 	if !h.interruptSent {
-		if _, err := h.sample(ctx, false, sink); err != nil || h.active == nil {
+		if _, err := h.sample(ctx, false, false, sink); err != nil || h.active == nil {
 			return err
 		}
 		if err := h.sendInterrupt(ctx); err != nil {
@@ -57,7 +57,7 @@ func (h *handle) interruptActive(ctx context.Context, sink observationSink) erro
 		return nil
 	}
 	for {
-		idle, sampleErr := h.sample(ctx, true, sink)
+		idle, sampleErr := h.sample(ctx, true, false, sink)
 		if sampleErr != nil {
 			return sampleErr
 		}
@@ -106,15 +106,21 @@ func (h *handle) sendInterrupt(ctx context.Context) error {
 	return h.terminal.key(ctx, key)
 }
 
-// waitIdle confirms the identified conversation is not busy before adding a follow-up.
+// waitIdle confirms the identified conversation and terminal editor are idle before adding a follow-up.
 func (h *handle) waitIdle(ctx context.Context) error {
 	for {
 		if _, err := h.terminal.livePane(ctx); err != nil {
 			return err
 		}
 		idle, err := h.profile.Idle(ctx, h.settings.DataDir, h.id)
-		if err != nil || idle {
+		if err != nil {
 			return err
+		}
+		if idle {
+			ready, readyErr := h.paneReady(ctx)
+			if readyErr != nil || ready {
+				return readyErr
+			}
 		}
 		if waitErr := pause(ctx, pollInterval); waitErr != nil {
 			return fmt.Errorf("conversation %q did not become idle before terminal input: %w", h.id, waitErr)

@@ -125,7 +125,7 @@ func (h *handle) observeInterrupted(
 			result.PaneScreen, result.Exited = loss.PaneScreen, loss.Kind == session.ProcessExit
 			return result, loss.Cause
 		}
-		idle, err := h.sample(ctx, false, collect)
+		idle, err := h.sample(ctx, false, false, collect)
 		if err != nil || h.active == nil {
 			return result, err
 		}

@@ -4,6 +4,7 @@ package tmux
 
 import (
 	"context"
+	"errors"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/common"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
@@ -138,4 +140,187 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 	require.Equal(t, int32(1), identityCalls.Load())
 	require.ErrorContains(t, ackErr, "no CustomTerm input acknowledgment")
 	require.ErrorIs(t, ackErr, context.Canceled)
+}
+
+// TestSampleAndWaitIdleRequireReadyPane defers idle settlement and follow-up readiness until the pane editor is ready.
+func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a tmux handle whose profile toggles pane readiness independently of native idle evidence.
+	f := newFakeTmuxFixture(t)
+	ctrl := gomock.NewController(t)
+	var paneReady atomic.Bool
+	var flipOnSecondReady atomic.Bool
+	var readyChecks atomic.Int32
+
+	prof := NewMockProfile(ctrl)
+	prof.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	prof.EXPECT().Arguments(gomock.Any()).Return([]string{"--v2"}, nil).AnyTimes()
+	prof.EXPECT().Ready(gomock.Any(), "").DoAndReturn(func(string, string) (Readiness, error) {
+		if flipOnSecondReady.Load() && readyChecks.Add(1) >= 2 {
+			paneReady.Store(true)
+		}
+		return Readiness{
+			Ready:      paneReady.Load(),
+			WaitingFor: "waiting for editor",
+		}, nil
+	}).AnyTimes()
+	prof.EXPECT().Idle(gomock.Any(), gomock.Any(), "conv-idle").DoAndReturn(
+		func(context.Context, string, string) (bool, error) {
+			return true, nil
+		},
+	).AnyTimes()
+
+	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+		{Since: "2.0.0", HandlerID: "v2-term", Verified: []string{"2.0.0"}, Operations: prof},
+	})
+	require.NoError(t, err)
+	svc := New(f.logsDir, map[driver.ProfileKind]ProfileRegistration{
+		testProfileKind: {
+			Label:            "CustomTerm",
+			DefaultBin:       f.fakeCLI,
+			DefaultDataDir:   f.dir,
+			DefaultAgentsDir: f.dir,
+			Compatibility:    table,
+		},
+	})
+	require.NoError(t, os.WriteFile(f.versionFile, []byte("2.0.0\n"), 0o600))
+	prepared, err := svc.PrepareLaunch(t.Context(), f.launchSettings(nil), f.dir)
+	require.NoError(t, err)
+
+	events := make(chan session.DriverEvent, 16)
+	drainCtx, stopDrain := context.WithCancel(t.Context())
+	defer stopDrain()
+	drainEvents(drainCtx, t, events)
+
+	rawHandle, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+		ID:          "sf-ready",
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       1,
+		PhysicalCWD: f.dir,
+		BackendID:   "conv-idle",
+		Observation: "",
+	}, events)
+	require.NoError(t, err)
+	h := rawHandle.(*handle)
+	t.Cleanup(func() { _ = h.Close() })
+
+	obs := NewMockObserver(ctrl)
+	gomock.InOrder(
+		obs.EXPECT().Observe(gomock.Any(), false).Return(Observation{
+			Progress: []state.Progress{{
+				Kind:    state.Diagnostic,
+				Text:    "API error (attempt 1): HTTP 503",
+				Tool:    "",
+				ToolID:  "",
+				Subject: "",
+				Args:    nil,
+				Failed:  false,
+			}},
+			Result: mo.Some(Result{
+				Response: "",
+				Failure:  errors.New("API error (attempt 1): HTTP 503"),
+				Stopped:  false,
+			}),
+			Checkpoint: "cp-retry",
+			Idle:       true,
+		}, nil),
+		obs.EXPECT().Observe(gomock.Any(), false).Return(Observation{
+			Progress: nil,
+			Result: mo.Some(Result{
+				Response: "recovered answer",
+				Failure:  nil,
+				Stopped:  false,
+			}),
+			Checkpoint: "cp-done",
+			Idle:       true,
+		}, nil),
+	)
+	h.mu.Lock()
+	h.active = obs
+	h.mu.Unlock()
+
+	var emitted []session.DriverEvent
+	collect := func(_ context.Context, batch []session.DriverEvent) error {
+		emitted = append(emitted, batch...)
+		return nil
+	}
+
+	// Act by sampling while native idle reports a failure candidate but the pane editor is still busy.
+	idle, err := h.sample(t.Context(), false, false, collect)
+
+	// Assert progress and checkpoint are published without settling the turn.
+	require.NoError(t, err)
+	require.False(t, idle)
+	require.NotNil(t, h.active)
+	require.Len(t, emitted, 1)
+	require.Equal(t, session.CheckpointSaved, emitted[0].Kind)
+	require.Len(t, emitted[0].ProgressBatch, 1)
+	require.Equal(t, "cp-retry", h.checkpoint)
+
+	// Act by marking the pane ready and sampling the recovered answer.
+	paneReady.Store(true)
+	idle, err = h.sample(t.Context(), false, false, collect)
+
+	// Assert the turn now settles with the recovered answer.
+	require.NoError(t, err)
+	require.True(t, idle)
+	require.Nil(t, h.active)
+	require.Len(t, emitted, 2)
+	require.Equal(t, session.TurnSettled, emitted[1].Kind)
+	gotRes, ok := emitted[1].Result.Get()
+	require.True(t, ok)
+	require.Equal(t, "recovered answer", gotRes.Response)
+
+	// Act by sampling a dead pane whose native evidence already has a settled answer while the screen is not ready.
+	deadObs := NewMockObserver(ctrl)
+	deadObs.EXPECT().Observe(gomock.Any(), false).Return(Observation{
+		Progress: nil,
+		Result: mo.Some(Result{
+			Response: "answer before exit",
+			Failure:  nil,
+			Stopped:  false,
+		}),
+		Checkpoint: "cp-dead",
+		Idle:       true,
+	}, nil)
+	h.mu.Lock()
+	h.active = deadObs
+	h.mu.Unlock()
+	paneReady.Store(false)
+	idle, err = h.sample(t.Context(), false, true, collect)
+
+	// Assert the durable answer is preserved rather than discarded by the dead pane's screen state.
+	require.NoError(t, err)
+	require.True(t, idle)
+	require.Nil(t, h.active)
+	require.Len(t, emitted, 3)
+	require.Equal(t, session.TurnSettled, emitted[2].Kind)
+	deadRes, ok := emitted[2].Result.Get()
+	require.True(t, ok)
+	require.Equal(t, "answer before exit", deadRes.Response)
+
+	// Act by waiting for idle while the pane is busy until the second readiness check turns ready.
+	paneReady.Store(false)
+	flipOnSecondReady.Store(true)
+	require.NoError(t, h.waitIdle(t.Context()))
+	require.GreaterOrEqual(t, readyChecks.Load(), int32(2))
+
+	// Act by calling waitReady on a cold-resumed handle (known h.id, h.ready == false) to verify startup log gating.
+	var observedStartupLog string
+	prof.EXPECT().Ready(gomock.Any(), h.log).DoAndReturn(func(_ string, logPath string) (Readiness, error) {
+		observedStartupLog = logPath
+		return Readiness{
+			Ready:      true,
+			WaitingFor: "",
+		}, nil
+	}).Times(1)
+	h.ready = false
+	_, err = h.waitReady(t.Context())
+
+	// Assert cold resume passes the launch log path so startup blockers and login evidence are still checked.
+	require.NoError(t, err)
+	require.Equal(t, h.log, observedStartupLog)
+	require.True(t, h.ready)
 }

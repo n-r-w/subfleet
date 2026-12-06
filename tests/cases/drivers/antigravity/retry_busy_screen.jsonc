@@ -1,0 +1,34 @@
+// Defer settlement during a retryable API error and stale SQLite idle while the Antigravity footer remains active.
+{
+  "name": "Antigravity keeps a retrying turn running while the footer shows esc to cancel",
+  "steps": [
+    // Arrange a private Antigravity fixture with controllable terminal capture and a held active turn.
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"hold"}}},
+    {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    // Act by showing an active esc-to-cancel footer while recording a retryable HTTP 503 error and stale SQLite idle.
+    {"id":"busy-screen","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"busy-screen"}},
+    {"id":"retry-error","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"retry-error"}},
+    {"id":"stale-idle","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},
+    {"id":"observed-diagnostic","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT coalesce(json_extract(observation_json,'$.summary.status'),'')||':'||(SELECT count(*) FROM session_events WHERE session_id='sf-1' AND kind='output' AND json_extract(payload_json,'$.kind')='diagnostic') FROM sessions WHERE id='sf-1'","expected":{"values":["CASCADE_RUN_STATUS_IDLE:1"]}},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"still-running","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.25}}},
+    // Assert that wait times out and no turn_finished event was committed while the footer remained active.
+    {"id":"check-still-running","kind":"verify","handler":"Verify","request":{"actual":"{{steps.still-running.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
+    {"id":"no-settlement","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||(SELECT count(*) FROM turn_results) FROM sessions WHERE id='sf-1'"}},
+    {"id":"check-no-settlement","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-settlement.response}}","expected":{"values":["running:0"]}}},
+    // Act by writing the recovered answer and exposing an idle footer below model output quoting startup phrases.
+    {"id":"answer","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
+    {"id":"idle-screen","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"quoted-startup-idle"}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that the session now settles as completed with the recovered answer.
+    {"id":"settled-db","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||outcome FROM sessions WHERE id='sf-1'"}},
+    {"id":"check-settled-db","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled-db.response}}","expected":{"values":["idle:completed"]}}}
+  ],
+  // Assert that wait returns the recovered answer rather than the earlier retryable error.
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"controlled answer"}]}}}
+}

@@ -15,24 +15,27 @@ var promptMarker = regexp.MustCompile(`(?m)(?:^|[\s│┃])>(?:[ \t]|$)`)
 // startupOverlay identifies prompt-like screens that cannot accept input yet.
 var startupOverlay = regexp.MustCompile(`(?i)Signing in\.{3}|esc to dismiss`)
 
+// activeTurnFooter identifies an active Antigravity turn footer below the editor prompt.
+var activeTurnFooter = regexp.MustCompile(`(?i)esc to cancel`)
+
 // launchBlocker identifies native startup errors that require intervention rather than waiting.
 var launchBlocker = regexp.MustCompile(`(?i)Agent Not Found|Do you trust the contents of this project\?`)
 
-// CheckReady checks the visible editor and the startup refresh marker for new panes.
+// CheckReady checks the visible editor footer and, during startup, startup blockers, overlays, and login refresh.
 func CheckReady(screen, logPath string) (tmux.Readiness, error) {
-	for line := range strings.SplitSeq(screen, "\n") {
-		if launchBlocker.MatchString(line) {
-			return tmux.Readiness{}, fmt.Errorf("blocked Antigravity startup: %s", line)
-		}
-	}
 	const shortcuts, editor = "? for shortcuts", "waiting for the Antigravity editor"
-	usable := strings.Contains(screen, shortcuts) && promptMarker.MatchString(screen) &&
-		!startupOverlay.MatchString(screen)
+	footer, hasPrompt := editorFooter(screen)
+	usable := hasPrompt && strings.Contains(footer, shortcuts) && !activeTurnFooter.MatchString(footer)
 	if logPath == "" {
 		return tmux.Readiness{
 			Ready:      usable,
 			WaitingFor: editor,
 		}, nil
+	}
+	for line := range strings.SplitSeq(screen, "\n") {
+		if launchBlocker.MatchString(line) {
+			return tmux.Readiness{}, fmt.Errorf("blocked Antigravity startup: %s", line)
+		}
 	}
 	refreshed, detail, err := loginEvidence(logPath)
 	if err != nil {
@@ -45,7 +48,21 @@ func CheckReady(screen, logPath string) (tmux.Readiness, error) {
 		}, nil
 	}
 	return tmux.Readiness{
-		Ready:      usable,
+		Ready:      usable && !startupOverlay.MatchString(screen),
 		WaitingFor: editor,
 	}, nil
+}
+
+// editorFooter extracts the visible lines below the last editor prompt line.
+func editorFooter(screen string) (string, bool) {
+	matches := promptMarker.FindAllStringIndex(screen, -1)
+	if len(matches) == 0 {
+		return "", false
+	}
+	tail := screen[matches[len(matches)-1][1]:]
+	_, footer, found := strings.Cut(tail, "\n")
+	if !found {
+		return "", true
+	}
+	return footer, true
 }

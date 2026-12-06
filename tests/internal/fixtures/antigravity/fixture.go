@@ -7,6 +7,8 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"database/sql"
+	"encoding/binary"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -188,6 +190,10 @@ if [ -f "$fixture/tmux-fault" ]; then
     enter:*send-keys*Enter*) printf 'Private enter failure: retained cause!\n' >&2; exit 42 ;;
     inspect:*display-message*) printf 'Private pane inspection refused!\n' >&2; exit 42 ;;
     not-ready:*capture-pane*) printf 'Fixture terminal is waiting\n'; exit 0 ;;
+    busy-screen:*capture-pane*) printf 'Model mentions ? for shortcuts in output.\n>\nesc to cancel\n'; exit 0 ;;
+    quoted-startup-idle:*capture-pane*)
+      printf 'The error message was Agent Not Found.\nSee Signing in... or esc to dismiss.\n>\n? for shortcuts\n'
+      exit 0 ;;
     summary-after-verify:*pane_dead_status*)
       # The first inspection precedes checkpoint validation; the next precedes the interrupted sample.
       summary="$fixture/native/conversation_summaries.db"
@@ -370,6 +376,20 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 	switch in.Action {
 	case "ack":
 		return nil, appendAgyRecord(path, agyInputRecord)
+	case "ack-step":
+		const record = `{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT",` +
+			`"content":"native UI normalized input"}` + "\n"
+		return nil, appendAgyRecord(path, record)
+	case "retry-error":
+		const record = `{"step_index":1,"type":"ERROR_MESSAGE","source":"SYSTEM","status":"DONE",` +
+			`"error":"API error (attempt 1): transport error (Unavailable, HTTP 503): ` +
+			`The service is currently unavailable."}` + "\n"
+		return nil, appendAgyRecord(path, record)
+	case "terminal-db-error":
+		return nil, writeAgyTerminalDBError(
+			ctx, h.dir, in.ID, 1,
+			"agent executor error: generating and executing: Service Unavailable",
+		)
 	case "partial":
 		return nil, appendAgyRecord(path, strings.TrimSuffix(agyInputRecord, "\n"))
 	case "newline":
@@ -487,4 +507,42 @@ func (h *Fixture) Release(ctx context.Context, in struct {
 		return nil, os.WriteFile(filepath.Join(h.dir, agyRoleFile), []byte("Changed source file.\n"), 0o600)
 	}
 	return struct{}{}, nil
+}
+
+// writeAgyTerminalDBError writes one terminal step_type=17 row to the synthetic conversation SQLite database.
+func writeAgyTerminalDBError(ctx context.Context, root, id string, idx int64, message string) (err error) {
+	dir := filepath.Join(root, agyNativeDir, "conversations")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, id+".db")+"?_pragma=busy_timeout(1000)")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	const schema = `PRAGMA journal_mode=WAL;
+ CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)`
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		return err
+	}
+	var body []byte
+	body = binary.AppendUvarint(body, 2<<3|2)
+	body = binary.AppendUvarint(body, uint64(len(message)))
+	body = append(body, message...)
+	var errMsg []byte
+	errMsg = binary.AppendUvarint(errMsg, 3<<3|2)
+	errMsg = binary.AppendUvarint(errMsg, uint64(len(body)))
+	errMsg = append(errMsg, body...)
+	errMsg = binary.AppendUvarint(errMsg, 5<<3|0)
+	errMsg = binary.AppendUvarint(errMsg, 1)
+	var payload []byte
+	payload = binary.AppendUvarint(payload, 24<<3|2)
+	payload = binary.AppendUvarint(payload, uint64(len(errMsg)))
+	payload = append(payload, errMsg...)
+	_, err = db.ExecContext(
+		ctx,
+		`INSERT OR REPLACE INTO steps (idx, step_type, status, step_payload) VALUES (?, 17, 3, ?)`,
+		idx, payload,
+	)
+	return err
 }
