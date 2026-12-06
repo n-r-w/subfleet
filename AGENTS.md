@@ -117,6 +117,7 @@ Prefer the Go standard library, existing project dependencies, or an established
 8. Do not test incidental logs. Test log output only when its format is an explicit requirement.
 9. Investigate causes of flaky tests.
 10. Integration tests must not slow down `task check`. Before completing changes, compare the wall time of `task check` with its time before the changes, and remove or justify any growth above 10%. Integration tests wait for events through signals, not fixed sleeps.
+11. Never invoke the real `agy` CLI in interactive or runtime modes against the user's shared `~/.gemini/antigravity-cli` state directory during exploration or automated checks; only non-interactive `--help` and `--version` invocations are safe without explicit isolation.
 
 ### End-to-end tests
 Keep end-to-end suite wiring and assertions in the `tests/` root and test infrastructure in `tests/internal/`.
