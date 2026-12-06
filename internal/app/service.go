@@ -16,6 +16,7 @@ import (
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/driver/acp"
 	"github.com/n-r-w/subfleet/internal/driver/codex"
 	"github.com/n-r-w/subfleet/internal/driver/pi"
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
@@ -52,8 +53,12 @@ type Service struct {
 
 // New initializes state and starts listening, ready for one call to Serve.
 func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level *slog.LevelVar) (*Service, error) {
-	const terminalLogDir = "tmux-logs"
+	const (
+		terminalLogDir = "tmux-logs"
+		acpLogDir      = "acp-logs"
+	)
 	terminal := tmux.New(filepath.Join(cfg.StateDir, terminalLogDir), terminalProfiles())
+	acpDriver := acp.New(filepath.Join(cfg.StateDir, acpLogDir), acpProfiles())
 	repo, err := repository.New(ctx, cfg.StateDir)
 	if err != nil {
 		return nil, fmt.Errorf("initialize daemon state: %w", err)
@@ -63,20 +68,28 @@ func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("listen on %s: %w", addr, err), repo.Close())
 	}
+	if sweepErr := acpDriver.SweepStaleLogs(ctx); sweepErr != nil {
+		return nil, errors.Join(fmt.Errorf("sweep stale ACP logs: %w", sweepErr), listener.Close(), repo.Close())
+	}
 	piAdapter, codexAdapter := pi.New(), codex.New()
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{
-		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: terminal,
+		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
+		driver.TmuxSession: terminal, driver.ACP: acpDriver,
 	})
 	dirs := projectdir.New()
 	sessions := session.New(repo, dirs, agents, map[driver.Kind]session.Driver{
-		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter, driver.TmuxSession: terminal,
+		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
+		driver.TmuxSession: terminal, driver.ACP: acpDriver,
 	})
 	inspection := operator.New(repo, sessions, dirs, agents, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
-		driver.TmuxSession: terminal.SavedSelections,
+		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	})
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, inspection, sessions,
-		map[driver.Kind]daemon.ManagedAgentManager{driver.TmuxSession: terminal}, level)
+		map[driver.Kind]daemon.ManagedAgentManager{
+			driver.TmuxSession: terminal,
+			driver.ACP:         acpDriver,
+		}, level)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), listener.Close(), repo.Close())
 	}

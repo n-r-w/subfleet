@@ -10,8 +10,11 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+
+	"github.com/armon/circbuf"
 )
 
 const (
@@ -39,6 +42,26 @@ func WithLaunchMarkerTeardown() ProcessOption {
 	}
 }
 
+// syncedTail guards a bounded stderr ring buffer for concurrent live reads and pipe copies.
+type syncedTail struct {
+	mu  sync.Mutex
+	buf *circbuf.Buffer
+}
+
+// Write appends stderr bytes to the bounded ring buffer under lock.
+func (s *syncedTail) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+
+// Text returns a snapshot of the bounded stderr tail safe for concurrent callers.
+func (s *syncedTail) Text() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return StderrText(s.buf)
+}
+
 // Process owns an independent POSIX process group and its stdio pipes.
 type Process struct {
 	Input        *os.File
@@ -48,10 +71,19 @@ type Process struct {
 	name         string
 	protocol     string
 	launchMarker string
+	stderr       *syncedTail
 	exited       chan struct{}
 	done         chan struct{}
 	exitErr      error
 	cleanupErr   error
+}
+
+// Stderr returns a snapshot of the process's live bounded stderr tail.
+func (p *Process) Stderr() string {
+	if p == nil || p.stderr == nil {
+		return ""
+	}
+	return p.stderr.Text()
 }
 
 // ProcessExitError wraps the diagnostics of a reaped leader.
@@ -91,9 +123,13 @@ func StartProcess(
 			opt(&cfg)
 		}
 	}
-	tail, err := NewDiagnosticTail()
+	tailBuf, err := NewDiagnosticTail()
 	if err != nil {
 		return nil, fmt.Errorf("prepare %s stderr: %w", name, err)
+	}
+	tail := &syncedTail{
+		mu:  sync.Mutex{},
+		buf: tailBuf,
 	}
 	stdin, send, err := os.Pipe()
 	if err != nil {
@@ -140,6 +176,7 @@ func StartProcess(
 		name:         name,
 		protocol:     protocol,
 		launchMarker: launchMarker,
+		stderr:       tail,
 		exited:       make(chan struct{}),
 		done:         make(chan struct{}),
 		exitErr:      nil,
@@ -149,7 +186,7 @@ func StartProcess(
 	go func() {
 		_, readErr := io.Copy(tail, diagnostics)
 		stderrDone <- stderrResult{
-			text: StderrText(tail),
+			text: tail.Text(),
 			err:  readErr,
 		}
 	}()

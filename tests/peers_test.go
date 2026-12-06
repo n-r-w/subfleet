@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/n-r-w/subfleet/tests/internal/fixtures/acp"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/antigravity"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
 )
@@ -44,4 +45,22 @@ func TestAntigravityFixtureChild(t *testing.T) {
 	}
 	t.Parallel()
 	antigravity.RunChild(t)
+}
+
+// TestACPFixturePeer dispatches the private standard ACP peer subprocess.
+func TestACPFixturePeer(t *testing.T) {
+	if os.Getenv(acp.PeerDispatchEnv) != "1" {
+		t.Skip("subprocess entry point")
+	}
+	t.Parallel()
+	acp.RunPeer(t)
+}
+
+// TestACPFixtureChild dispatches the detached child used to observe ACP process-tree teardown.
+func TestACPFixtureChild(t *testing.T) {
+	if os.Getenv(acp.ChildDispatchEnv) != "1" {
+		t.Skip("subprocess entry point")
+	}
+	t.Parallel()
+	acp.RunChild(t)
 }

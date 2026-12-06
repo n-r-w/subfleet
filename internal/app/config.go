@@ -6,6 +6,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/config"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/driver/acp"
+	acpgeneric "github.com/n-r-w/subfleet/internal/driver/acp/generic"
 	"github.com/n-r-w/subfleet/internal/driver/codex"
 	"github.com/n-r-w/subfleet/internal/driver/pi"
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
@@ -19,6 +21,7 @@ func LoadConfig(path string) (policy.Config, error) {
 		driver.PiRPC:          pi.NewConfigDecoder(),
 		driver.CodexAppServer: codex.NewConfigDecoder(),
 		driver.TmuxSession:    terminal,
+		driver.ACP:            acp.NewConfigDecoder(acpProfiles()),
 	}, map[driver.Kind]config.ServerConfigDecoder{driver.TmuxSession: terminal})
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("load daemon configuration: %w", err)
@@ -30,5 +33,12 @@ func LoadConfig(path string) (policy.Config, error) {
 func terminalProfiles() map[driver.ProfileKind]tmux.ProfileRegistration {
 	return map[driver.ProfileKind]tmux.ProfileRegistration{
 		driver.Antigravity: antigravity.Registration(),
+	}
+}
+
+// acpProfiles returns the shared ACP profile registrations wired into config and runtime.
+func acpProfiles() map[driver.ProfileKind]acp.ProfileRegistration {
+	return map[driver.ProfileKind]acp.ProfileRegistration{
+		driver.Generic: acpgeneric.Registration(),
 	}
 }

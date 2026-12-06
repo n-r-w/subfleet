@@ -1,0 +1,42 @@
+// Verify type: acp with omitted profile and explicit profile: generic, plus reload rejection of invalid ACP options.
+{
+  "name": "ACP generic configuration acceptance and reload rejection",
+  "steps": [
+    // Arrange valid ACP generic configuration (both omitted profile and explicit profile: generic) and start the daemon.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_generic"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareACP","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    // Act by listing available subagents on the initial valid configuration.
+    {"id":"discover","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    // Assert both omitted-profile and explicit-profile generic ACP roles are exposed.
+    {"id":"check-discover","kind":"verify","handler":"Verify","request":{"actual":"{{steps.discover.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"explicit_worker","description":"Explicit generic ACP worker"},{"name":"worker","description":"Standard ACP worker"}]}}}},
+    // Act by attempting to reload invalid generic ACP configurations (tools, use_agent, agents_dir, missing bin, unknown profile).
+    {"id":"rewrite-tools","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\ncallers:\n  default: {allowed_agents: [worker]}\nbackends:\n  b: {type: acp, bin: ./acp-fixture}\nagents:\n  worker: {backend: b, description: Bad, tools: [bash]}\n"}},
+    {"id":"reload-tools","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert tools on generic ACP is rejected with 400 and a clear error message.
+    {"id":"check-reload-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-tools.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"does not support tools or exclude_tools"}}}}},
+    {"id":"rewrite-use-agent","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\ncallers:\n  default: {allowed_agents: [worker]}\nbackends:\n  b: {type: acp, bin: ./acp-fixture}\nagents:\n  worker: {backend: b, description: Bad, use_agent: custom}\n"}},
+    {"id":"reload-use-agent","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert use_agent on generic ACP is rejected with 400 and names the unknown key.
+    {"id":"check-reload-use-agent","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-use-agent.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"use_agent"}}}}},
+    {"id":"rewrite-agents-dir","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\ncallers:\n  default: {allowed_agents: [worker]}\nbackends:\n  b: {type: acp, bin: ./acp-fixture, agents_dir: /tmp}\nagents:\n  worker: {backend: b, description: Bad}\n"}},
+    {"id":"reload-agents-dir","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert agents_dir on generic ACP is rejected with 400 and names the unknown key.
+    {"id":"check-reload-agents-dir","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-agents-dir.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"agents_dir"}}}}},
+    {"id":"rewrite-missing-bin","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\ncallers:\n  default: {allowed_agents: [worker]}\nbackends:\n  b: {type: acp}\nagents:\n  worker: {backend: b, description: Bad}\n"}},
+    {"id":"reload-missing-bin","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert missing bin on generic ACP is rejected with 400 and names bin.
+    {"id":"check-reload-missing-bin","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-missing-bin.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"requires non-empty bin"}}}}},
+    {"id":"rewrite-unknown-profile","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\ncallers:\n  default: {allowed_agents: [worker]}\nbackends:\n  b: {type: acp, profile: bogus, bin: ./acp-fixture}\nagents:\n  worker: {backend: b, description: Bad}\n"}},
+    {"id":"reload-unknown-profile","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert unknown profile on ACP is rejected with 400 and identifies the unknown profile.
+    {"id":"check-reload-unknown-profile","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-unknown-profile.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"unknown ACP profile \"bogus\""}}}}},
+    // Act by re-listing subagents to verify the previously active valid configuration remained intact.
+    {"id":"discover-after","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
+  ],
+  // Assert the active configuration stayed unchanged after all rejected reloads.
+  "assert": {"code":"OK","response_from_step":"discover-after","response":{"is_error":false,"structured":{"subagents":[{"name":"explicit_worker","description":"Explicit generic ACP worker"},{"name":"worker","description":"Standard ACP worker"}]}}}
+}

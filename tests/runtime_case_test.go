@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/tests/internal/fixtures/acp"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/antigravity"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/catalog"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
@@ -46,6 +47,7 @@ type runtimeCase struct {
 	pi          *pi.Fixture
 	codex       *codex.Fixture
 	antigravity *antigravity.Fixture
+	acp         *acp.Fixture
 }
 
 // newRuntimeCase prepares isolated paths and registers fallback cleanup.
@@ -66,6 +68,7 @@ func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 		pi:          pi.New(t, dir, binary != ""),
 		codex:       codex.New(t, dir),
 		antigravity: antigravity.New(t, dir),
+		acp:         acp.New(dir),
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), harness.Timeout)
@@ -143,7 +146,7 @@ func prepare(_ context.Context, h *runtimeCase, in prepareRequest) (any, error) 
 		if err := h.catalog.InstallBlockingProbe(); err != nil {
 			return nil, err
 		}
-	case "pi", "codex": // Driver-specific steps install the executable separately.
+	case "pi", "codex", "acp_generic": // Driver-specific steps install the executable separately.
 	default:
 		return nil, fmt.Errorf("unknown external fixture %q", in.Fixture)
 	}

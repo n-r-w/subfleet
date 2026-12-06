@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/itestkit"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/tests/internal/fixtures/acp"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/antigravity"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/catalog"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
@@ -89,6 +90,7 @@ func TestRuntimeCases(t *testing.T) {
 	piFixture := func(h *runtimeCase) *pi.Fixture { return h.pi }
 	codexFixture := func(h *runtimeCase) *codex.Fixture { return h.codex }
 	agyFixture := func(h *runtimeCase) *antigravity.Fixture { return h.antigravity }
+	acpFixture := func(h *runtimeCase) *acp.Fixture { return h.acp }
 	binary := harness.ClientBinary(t, *harness.BuiltDaemon)
 	registry := itestkit.NewMapRegistry(map[string]itestkit.Handler[*runtimeCase]{
 		"Prepare":                 bind(prepare),
@@ -166,6 +168,9 @@ func TestRuntimeCases(t *testing.T) {
 		"PiGate":                     bindTo(piFixture, (*pi.Fixture).Gate),
 		"ReleasePi":                  bindTo(piFixture, (*pi.Fixture).Release),
 		"ObservePi":                  bindTo(piFixture, (*pi.Fixture).Observe),
+		"PrepareACP":                 bindTo(acpFixture, (*acp.Fixture).Install),
+		"ACPWorkdir":                 bindTo(acpFixture, (*acp.Fixture).Workdir),
+		"ObserveACP":                 bindTo(acpFixture, (*acp.Fixture).Observe),
 		"StartUnowned":               bindTo(daemon, (*harness.Daemon).StartUnowned),
 		"CheckUnowned":               bindTo(daemon, (*harness.Daemon).CheckUnowned),
 	})
