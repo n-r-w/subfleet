@@ -51,3 +51,8 @@ This document records implementation-level decisions made within the confirmed b
 
 - **Context**: `prd.md` lists `QST.01` and `QST.02` in Open Questions, both of which were resolved via isolated live probes on `agy 1.5.25` and documented as closed in `solution.md`.
 - **Decision**: Keep `prd.md` unchanged per the validated-documents boundary in `target-picture.md` and follow the resolved answers recorded in `solution.md`.
+
+## DEC.09: Launch-marker process-tree teardown boundary (accepted limitation)
+
+- **Context**: Behavior assessment of `UNT.01` (`FND.01`) noted that a detached child process that both creates a new POSIX session/process group AND explicitly strips/replaces its entire inherited environment (removing the launch marker) can survive `common.Process.Close()` without error.
+- **Decision**: Reject adding an OS-specific out-of-band containment mechanism (such as cgroups or job wrappers) and accept the launch-marker boundary established in `solution.md` Section 5. Standard POSIX child processes (child MCP servers, shell commands) inherit their parent environment and are terminated cleanly by `-pgid` and launch-marker descendant sweeping; adding cross-platform kernel containment for env-scrubbing detached daemons would exceed scope and overengineer a local developer tool.

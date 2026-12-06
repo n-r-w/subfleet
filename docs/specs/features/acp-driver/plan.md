@@ -36,7 +36,7 @@ No backward compatibility. See `docs/specs/features/acp-driver/solution.md` (Sec
 
 | Unit | Kind | Performer | Status |
 | --- | --- | --- | --- |
-| `UNT.01` | Structural preparation | `developer-regular` | Pending |
+| `UNT.01` | Structural preparation | `developer-regular` | Done (`3b4c1fc`) |
 | `UNT.02` | Vertical slice | `developer-regular` | Pending |
 | `UNT.03` | Vertical slice | `developer-complex` | Pending |
 | `UNT.04` | Vertical slice | `developer-complex` | Pending |
