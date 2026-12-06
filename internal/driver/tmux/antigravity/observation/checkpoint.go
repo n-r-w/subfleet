@@ -64,7 +64,7 @@ func (c *checkpoint) applyTerminalError(detail status.TerminalError, progress *[
 	)
 }
 
-// observeSummary records only progress after the pre-input sample and rejects regressing evidence.
+// observeSummary records progress from the shared native summary table and rejects a missing previously known row.
 func (c *checkpoint) observeSummary(row status.Summary, found bool) error {
 	prior, known := c.Summary.Get()
 	if !found {
@@ -73,16 +73,11 @@ func (c *checkpoint) observeSummary(row status.Summary, found bool) error {
 		}
 		return nil
 	}
-	if known && row.StepCount < prior.StepCount {
-		return fmt.Errorf(
-			"native Antigravity conversation %q step count shrank from %d to %d",
-			c.ID,
-			prior.StepCount,
-			row.StepCount,
-		)
-	}
 	c.Progressed = c.Progressed || !known || row.StepCount > prior.StepCount || row.Busy() && !prior.Busy()
 	c.Killed = c.Killed || row.Killed > 0 && prior.Killed == 0
+	if known && row.StepCount < prior.StepCount {
+		row.StepCount = prior.StepCount
+	}
 	c.Summary = mo.Some(row)
 	return nil
 }

@@ -205,3 +205,59 @@ func TestObserveRetryableTranscriptErrorIsDiagnosticOnly(t *testing.T) {
 	require.False(t, sample.Result.IsPresent())
 	require.False(t, afterRestart.Result.IsPresent())
 }
+
+// TestObserveAllowsSummaryStepCountRegression tolerates Antigravity summary reconciliation resetting step_count to 0.
+func TestObserveAllowsSummaryStepCountRegression(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an acknowledged turn that first observes a running summary with step_count=5.
+	const id = "e2bc2189"
+	data := t.TempDir()
+	log := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(log), 0o700))
+
+	obs, err := Begin(t.Context(), data, id, "")
+	require.NoError(t, err)
+	const inputRecord = `{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"audit"}` + "\n"
+	require.NoError(t, os.WriteFile(log, []byte(inputRecord), 0o600))
+	ack, err := obs.Acknowledge(t.Context(), id)
+	require.NoError(t, err)
+	require.NotEmpty(t, ack)
+
+	seedSummaryDB(t, data, id, "CASCADE_RUN_STATUS_RUNNING", 1, 5)
+	runningSample, err := obs.Observe(t.Context(), false)
+	require.NoError(t, err)
+	require.False(t, runningSample.Idle)
+
+	// Act by overwriting conversation_summaries.db with a partial reconciled row whose step_count is 0.
+	seedSummaryDB(t, data, id, "CASCADE_RUN_STATUS_IDLE", 0, 0)
+	regressedSample, err := obs.Observe(t.Context(), false)
+
+	// Assert observation succeeds without failing the turn and retains the high-water step_count in the checkpoint.
+	require.NoError(t, err)
+	require.False(t, regressedSample.Result.IsPresent())
+	var saved checkpoint
+	require.NoError(t, json.Unmarshal([]byte(regressedSample.Checkpoint), &saved))
+	summary, ok := saved.Summary.Get()
+	require.True(t, ok)
+	require.Equal(t, int64(5), summary.StepCount)
+
+	// Act by appending the final answer while the summary row remains at step_count=0 and idle.
+	const answerRecord = `{"step_index":1,"type":"PLANNER_RESPONSE","source":"MODEL","content":"audit complete"}` + "\n"
+	file, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = file.WriteString(answerRecord)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	_, err = obs.Observe(t.Context(), false)
+	require.NoError(t, err)
+	finalSample, err := obs.Observe(t.Context(), false)
+
+	// Assert the turn still settles cleanly as completed once the answer is drained.
+	require.NoError(t, err)
+	require.True(t, finalSample.Idle)
+	res, settled := finalSample.Result.Get()
+	require.True(t, settled)
+	require.NoError(t, res.Failure)
+	require.Equal(t, "audit complete", res.Response)
+}
