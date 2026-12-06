@@ -38,6 +38,9 @@ type ToolCallPayload struct {
 // ToolNormalizer allows a profile to normalize vendor-specific tool payloads.
 type ToolNormalizer func(ToolCallPayload) ToolCallPayload
 
+// ToolResultNormalizer allows a profile to normalize structured rawOutput values before formatting ToolResult.Text.
+type ToolResultNormalizer func(jsontext.Value) string
+
 // BlockFilter inspects a coalesced text or thinking block and returns whether to emit it.
 type BlockFilter func(kind state.OutputKind, text string) (filtered string, keep bool)
 
@@ -60,27 +63,34 @@ type toolState struct {
 
 // Coalescer buffers contiguous streaming chunks and tracks active tool metadata for one turn.
 type Coalescer struct {
-	normalize  ToolNormalizer
-	filter     BlockFilter
-	ignore     UpdateFilter
-	bufKind    state.OutputKind
-	buf        strings.Builder
-	answers    []string
-	rawAnswers []string
-	tools      map[string]*toolState
+	normalize       ToolNormalizer
+	normalizeResult ToolResultNormalizer
+	filter          BlockFilter
+	ignore          UpdateFilter
+	bufKind         state.OutputKind
+	buf             strings.Builder
+	answers         []string
+	rawAnswers      []string
+	tools           map[string]*toolState
 }
 
 // NewCoalescer creates a turn-scoped streaming update coalescer.
-func NewCoalescer(normalize ToolNormalizer, filter BlockFilter, ignore UpdateFilter) *Coalescer {
+func NewCoalescer(
+	normalize ToolNormalizer,
+	normalizeResult ToolResultNormalizer,
+	filter BlockFilter,
+	ignore UpdateFilter,
+) *Coalescer {
 	return &Coalescer{
-		normalize:  normalize,
-		filter:     filter,
-		ignore:     ignore,
-		bufKind:    "",
-		buf:        strings.Builder{},
-		answers:    nil,
-		rawAnswers: nil,
-		tools:      make(map[string]*toolState),
+		normalize:       normalize,
+		normalizeResult: normalizeResult,
+		filter:          filter,
+		ignore:          ignore,
+		bufKind:         "",
+		buf:             strings.Builder{},
+		answers:         nil,
+		rawAnswers:      nil,
+		tools:           make(map[string]*toolState),
 	}
 }
 
@@ -324,12 +334,22 @@ func (c *Coalescer) mergeToolState(toolID, name string, rawOutput, content jsont
 		st.name = name
 	}
 	if len(rawOutput) != 0 && rawOutput.Kind() != jsontext.KindNull {
-		st.rawOutput = extractJSONText(rawOutput)
+		st.rawOutput = c.formatRawOutput(rawOutput)
 	}
 	if len(content) != 0 && content.Kind() != jsontext.KindNull {
 		st.contentOutput = extractContentText(content)
 	}
 	return st
+}
+
+// formatRawOutput applies an optional profile result normalizer before falling back to extractJSONText.
+func (c *Coalescer) formatRawOutput(rawOutput jsontext.Value) string {
+	if c.normalizeResult != nil {
+		if normalized := c.normalizeResult(rawOutput); normalized != "" {
+			return normalized
+		}
+	}
+	return extractJSONText(rawOutput)
 }
 
 // isTerminalStatus reports whether an ACP tool call status represents completion or failure.

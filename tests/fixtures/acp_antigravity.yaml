@@ -1,0 +1,37 @@
+server: {port: 0, state_dir: state, max_depth: 2}
+callers:
+  default: {allowed_agents: [instructed, restricted, native_agent, override_env]}
+backends:
+  agy_acp:
+    type: acp
+    profile: antigravity
+    agents_dir: ${fixture_dir}/agents
+    env:
+      PATH: ${fixture_dir}/no-tmux-bin
+  agy_acp_override:
+    type: acp
+    profile: antigravity
+    agents_dir: ${fixture_dir}/agents
+    env:
+      PATH: ${fixture_dir}/no-tmux-bin
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'false'
+agents:
+  instructed:
+    backend: agy_acp
+    description: Instructed Antigravity ACP worker
+    model: agy-model-1
+    thinking: high
+    mode: accept-edits
+    instructions: 'Follow Antigravity ACP instructions.'
+  restricted:
+    backend: agy_acp
+    description: Tool-restricted Antigravity ACP worker
+    tools: [read_file]
+    instructions: 'Stay read-only.'
+  native_agent:
+    backend: agy_acp
+    description: Native agent Antigravity ACP worker
+    use_agent: reviewer
+  override_env:
+    backend: agy_acp_override
+    description: Override auto-update env worker

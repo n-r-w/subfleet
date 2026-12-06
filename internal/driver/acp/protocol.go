@@ -88,6 +88,7 @@ func newProtocol(
 ) *protocol {
 	coalescer := updates.NewCoalescer(
 		profile.NormalizeToolCall,
+		profile.NormalizeToolResult,
 		profile.FilterBlock,
 		profile.IgnoreUpdate,
 	)
@@ -137,10 +138,10 @@ func (p *protocol) allocID() int64 {
 }
 
 // resolveInstructionDelivery chooses between profile _meta delivery, standard ACP systemPrompt, or fallback.
-func (p *protocol) resolveInstructionDelivery() (
+func (p *protocol) resolveInstructionDelivery(resuming bool) (
 	systemPrompt *handshake.SystemPromptAppend, meta any, native bool,
 ) {
-	meta = p.profile.SessionMeta(p.caps, p.snapshot)
+	meta = p.profile.SessionMeta(p.caps, p.snapshot, resuming)
 	if p.profile.SupportsNativeInstructions(p.caps, p.snapshot) {
 		return nil, meta, true
 	}
@@ -160,7 +161,7 @@ func (p *protocol) confirmResume(cmdCtx context.Context, savedID string) error {
 	}
 	sessionCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
 	defer cancel()
-	sysPrompt, meta, _ := p.resolveInstructionDelivery()
+	sysPrompt, meta, _ := p.resolveInstructionDelivery(true)
 	res, err := handshake.ResumeSession(
 		sessionCtx,
 		p.call,
@@ -226,7 +227,7 @@ func (p *protocol) openNewSession(cmdCtx context.Context) error {
 	}
 	sessionCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
 	defer cancel()
-	sysPrompt, meta, nativePrompt := p.resolveInstructionDelivery()
+	sysPrompt, meta, nativePrompt := p.resolveInstructionDelivery(false)
 	res, err := handshake.OpenSession(sessionCtx, p.call, p.handle.request.PhysicalCWD, sysPrompt, meta)
 	if err != nil {
 		return err

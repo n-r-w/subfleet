@@ -157,7 +157,7 @@ func (*profile) SupportsNativeInstructions(caps handshake.AgentCapabilities, sna
 }
 
 // SessionMeta returns _meta.systemPrompt.append when advertised and instructions are configured.
-func (p *profile) SessionMeta(caps handshake.AgentCapabilities, snapshot acp.LaunchSnapshot) any {
+func (p *profile) SessionMeta(caps handshake.AgentCapabilities, snapshot acp.LaunchSnapshot, _ bool) any {
 	if !p.SupportsNativeInstructions(caps, snapshot) {
 		return nil
 	}
@@ -210,6 +210,11 @@ func (*profile) ResolvePermission(req requests.PermissionRequest) requests.Permi
 // NormalizeToolCall returns standard ACP tool-call payloads unchanged.
 func (*profile) NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload {
 	return payload
+}
+
+// NormalizeToolResult leaves standard ACP tool result payloads unchanged.
+func (*profile) NormalizeToolResult(_ jsontext.Value) string {
+	return ""
 }
 
 // FilterBlock passes all coalesced text and thinking blocks through unchanged.

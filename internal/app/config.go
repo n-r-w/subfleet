@@ -7,6 +7,7 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
+	acpantigravity "github.com/n-r-w/subfleet/internal/driver/acp/antigravity"
 	acpgeneric "github.com/n-r-w/subfleet/internal/driver/acp/generic"
 	"github.com/n-r-w/subfleet/internal/driver/codex"
 	"github.com/n-r-w/subfleet/internal/driver/pi"
@@ -39,6 +40,7 @@ func terminalProfiles() map[driver.ProfileKind]tmux.ProfileRegistration {
 // acpProfiles returns the shared ACP profile registrations wired into config and runtime.
 func acpProfiles() map[driver.ProfileKind]acp.ProfileRegistration {
 	return map[driver.ProfileKind]acp.ProfileRegistration{
-		driver.Generic: acpgeneric.Registration(),
+		driver.Generic:     acpgeneric.Registration(),
+		driver.Antigravity: acpantigravity.Registration(),
 	}
 }

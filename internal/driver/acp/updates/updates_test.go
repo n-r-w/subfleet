@@ -24,6 +24,7 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 			}
 			return p
 		},
+		nil,
 		func(kind state.OutputKind, text string) (string, bool) {
 			if kind == state.Text && text == "skip-me" {
 				return "", false
@@ -107,7 +108,7 @@ func TestCoalescerInitialTerminalToolCallAndPartialPatches(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a coalescer.
-	c := updates.NewCoalescer(nil, nil, nil)
+	c := updates.NewCoalescer(nil, nil, nil, nil)
 
 	// Act: initial tool_call already has status=completed and rawOutput.
 	immediateJSON := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-imm",` +
@@ -164,4 +165,43 @@ func TestCoalescerInitialTerminalToolCallAndPartialPatches(t *testing.T) {
 	require.Equal(t, state.ToolResult, evKeep.Outputs[0].Kind)
 	require.Equal(t, "matched-line", evKeep.Outputs[0].Text)
 	require.False(t, evKeep.Outputs[0].Failed)
+}
+
+// TestCoalescerToolResultNormalizer verifies structured rawOutput normalization on initial and update completions.
+func TestCoalescerToolResultNormalizer(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a coalescer with a result normalizer that formats JSON objects and leaves strings untouched.
+	norm := func(raw jsontext.Value) string {
+		if raw.Kind() != jsontext.KindBeginObject {
+			return ""
+		}
+		return "normalized-obj:" + string(raw)
+	}
+	c := updates.NewCoalescer(nil, norm, nil, nil)
+
+	// Act: terminal initial tool_call with structured object rawOutput.
+	initObj := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-obj-1",` +
+		`"title":"run","status":"completed","rawOutput":{"combinedOutput":"ok","exitCode":0}}}`
+	ev1 := c.Handle(jsontext.Value(initObj), true)
+
+	// Assert normalized structured output is emitted on immediate terminal tool_call.
+	require.Len(t, ev1.Outputs, 2)
+	require.Equal(t, `normalized-obj:{"combinedOutput":"ok","exitCode":0}`, ev1.Outputs[1].Text)
+
+	// Act: terminal tool_call_update with structured object rawOutput and plain string fallback.
+	call2 := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-obj-2","title":"run"}}`
+	require.Len(t, c.Handle(jsontext.Value(call2), true).Outputs, 1)
+	updObj := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-obj-2",` +
+		`"status":"completed","rawOutput":{"combined_output":"done","exit_code":1}}}`
+	ev2 := c.Handle(jsontext.Value(updObj), true)
+	require.Len(t, ev2.Outputs, 1)
+	require.Equal(t, `normalized-obj:{"combined_output":"done","exit_code":1}`, ev2.Outputs[0].Text)
+
+	// Act: plain string rawOutput bypasses object normalizer and stays unchanged.
+	plainCall := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-str",` +
+		`"title":"read","status":"completed","rawOutput":"plain text"}}`
+	ev3 := c.Handle(jsontext.Value(plainCall), true)
+	require.Len(t, ev3.Outputs, 2)
+	require.Equal(t, "plain text", ev3.Outputs[1].Text)
 }

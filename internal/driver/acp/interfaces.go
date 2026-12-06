@@ -100,12 +100,13 @@ type Profile interface {
 	LaunchArgs(ctx LaunchContext) ([]string, error)
 	ClientCapabilities() handshake.ClientCapabilities
 	SupportsNativeInstructions(caps handshake.AgentCapabilities, snapshot LaunchSnapshot) bool
-	SessionMeta(caps handshake.AgentCapabilities, snapshot LaunchSnapshot) any
+	SessionMeta(caps handshake.AgentCapabilities, snapshot LaunchSnapshot, resuming bool) any
 	SupportsSteering(caps handshake.AgentCapabilities) bool
 	PreferResume() bool
 	ReapplyOptionsOnResume() bool
 	ResolvePermission(req requests.PermissionRequest) requests.PermissionDecision
 	NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload
+	NormalizeToolResult(raw jsontext.Value) string
 	FilterBlock(kind state.OutputKind, text string) (string, bool)
 	IgnoreUpdate(sessionID, updateKind string, raw jsontext.Value) bool
 	ClassifyTurn(in submission.TurnInput, logPath string, logOffset int64) submission.TurnOutcome

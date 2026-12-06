@@ -70,7 +70,8 @@ func TestGenericProfileBehavior(t *testing.T) {
 	}
 	noNativeCaps := handshake.AgentCapabilities{}
 	require.False(t, p.SupportsNativeInstructions(noNativeCaps, snap))
-	require.Nil(t, p.SessionMeta(noNativeCaps, snap))
+	require.Nil(t, p.SessionMeta(noNativeCaps, snap, false))
+	require.Nil(t, p.SessionMeta(noNativeCaps, snap, true))
 
 	nativeCaps := handshake.AgentCapabilities{
 		LoadSession:        false,
@@ -79,7 +80,8 @@ func TestGenericProfileBehavior(t *testing.T) {
 		Meta:               jsontext.Value(`{"systemPrompt":{"append":true}}`),
 	}
 	require.True(t, p.SupportsNativeInstructions(nativeCaps, snap))
-	require.NotNil(t, p.SessionMeta(nativeCaps, snap))
+	require.NotNil(t, p.SessionMeta(nativeCaps, snap, false))
+	require.NotNil(t, p.SessionMeta(nativeCaps, snap, true))
 
 	// Assert permission resolution prefers allow_once, falls back to allow_always, else empty (canceled).
 	dec1 := p.ResolvePermission(requests.PermissionRequest{

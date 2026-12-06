@@ -32,7 +32,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 		Instructions:     "be concise",
 		NativePrompt:     false,
 		FirstPromptSent:  false,
-		Coalescer:        updates.NewCoalescer(nil, nil, nil),
+		Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
 		Classify:         submission.StandardClassify,
 		BeforeTurn:       nil,
 		NextID:           func() int64 { nextID++; return nextID },
@@ -78,7 +78,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		Instructions:     "",
 		NativePrompt:     true,
 		FirstPromptSent:  false,
-		Coalescer:        updates.NewCoalescer(nil, nil, nil),
+		Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
 		Classify:         submission.StandardClassify,
 		BeforeTurn:       nil,
 		NextID:           func() int64 { nextID++; return nextID },
@@ -147,7 +147,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 		Instructions:     "",
 		NativePrompt:     true,
 		FirstPromptSent:  true,
-		Coalescer:        updates.NewCoalescer(nil, nil, nil),
+		Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
 		Classify: func(in submission.TurnInput) submission.TurnOutcome {
 			out := submission.StandardClassify(in)
 			out.Diagnostics = []string{"turn1-diag"}

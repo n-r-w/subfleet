@@ -196,6 +196,20 @@ func (mr *MockProfileMockRecorder) NormalizeToolCall(payload any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NormalizeToolCall", reflect.TypeOf((*MockProfile)(nil).NormalizeToolCall), payload)
 }
 
+// NormalizeToolResult mocks base method.
+func (m *MockProfile) NormalizeToolResult(raw jsontext.Value) string {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NormalizeToolResult", raw)
+	ret0, _ := ret[0].(string)
+	return ret0
+}
+
+// NormalizeToolResult indicates an expected call of NormalizeToolResult.
+func (mr *MockProfileMockRecorder) NormalizeToolResult(raw any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NormalizeToolResult", reflect.TypeOf((*MockProfile)(nil).NormalizeToolResult), raw)
+}
+
 // PreferResume mocks base method.
 func (m *MockProfile) PreferResume() bool {
 	m.ctrl.T.Helper()
@@ -253,17 +267,17 @@ func (mr *MockProfileMockRecorder) SavedSelections(snapshot any) *gomock.Call {
 }
 
 // SessionMeta mocks base method.
-func (m *MockProfile) SessionMeta(caps handshake.AgentCapabilities, snapshot LaunchSnapshot) any {
+func (m *MockProfile) SessionMeta(caps handshake.AgentCapabilities, snapshot LaunchSnapshot, resuming bool) any {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SessionMeta", caps, snapshot)
+	ret := m.ctrl.Call(m, "SessionMeta", caps, snapshot, resuming)
 	ret0, _ := ret[0].(any)
 	return ret0
 }
 
 // SessionMeta indicates an expected call of SessionMeta.
-func (mr *MockProfileMockRecorder) SessionMeta(caps, snapshot any) *gomock.Call {
+func (mr *MockProfileMockRecorder) SessionMeta(caps, snapshot, resuming any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SessionMeta", reflect.TypeOf((*MockProfile)(nil).SessionMeta), caps, snapshot)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SessionMeta", reflect.TypeOf((*MockProfile)(nil).SessionMeta), caps, snapshot, resuming)
 }
 
 // SupportsNativeInstructions mocks base method.

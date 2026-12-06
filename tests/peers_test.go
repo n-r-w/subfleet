@@ -64,3 +64,12 @@ func TestACPFixtureChild(t *testing.T) {
 	t.Parallel()
 	acp.RunChild(t)
 }
+
+// TestACPAntigravityFixturePeer dispatches the controlled Antigravity ACP peer subprocess.
+func TestACPAntigravityFixturePeer(t *testing.T) {
+	if os.Getenv(acp.AntigravityPeerDispatchEnv) != "1" {
+		t.Skip("subprocess entry point")
+	}
+	t.Parallel()
+	acp.RunAntigravityPeer(t)
+}

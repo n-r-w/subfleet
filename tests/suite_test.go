@@ -169,8 +169,12 @@ func TestRuntimeCases(t *testing.T) {
 		"ReleasePi":                  bindTo(piFixture, (*pi.Fixture).Release),
 		"ObservePi":                  bindTo(piFixture, (*pi.Fixture).Observe),
 		"PrepareACP":                 bindTo(acpFixture, (*acp.Fixture).Install),
+		"PrepareAntigravityACP":      bindTo(acpFixture, (*acp.Fixture).InstallAntigravity),
 		"ACPWorkdir":                 bindTo(acpFixture, (*acp.Fixture).Workdir),
 		"ObserveACP":                 bindTo(acpFixture, (*acp.Fixture).Observe),
+		"ObserveAntigravityACP":      bindTo(acpFixture, (*acp.Fixture).ObserveAntigravity),
+		"SeedACPStaleLog":            bindTo(acpFixture, (*acp.Fixture).SeedStaleLog),
+		"CheckACPLogsDir":            bindTo(acpFixture, (*acp.Fixture).CheckLogsDir),
 		"StartUnowned":               bindTo(daemon, (*harness.Daemon).StartUnowned),
 		"CheckUnowned":               bindTo(daemon, (*harness.Daemon).CheckUnowned),
 	})

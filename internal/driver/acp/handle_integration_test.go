@@ -63,13 +63,14 @@ func newBaselineMockProfile(t *testing.T) *MockProfile {
 	p.EXPECT().LaunchArgs(gomock.Any()).Return(nil, nil).AnyTimes()
 	p.EXPECT().ClientCapabilities().Return(handshake.HeadlessCapabilities()).AnyTimes()
 	p.EXPECT().SupportsNativeInstructions(gomock.Any(), gomock.Any()).Return(false).AnyTimes()
-	p.EXPECT().SessionMeta(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	p.EXPECT().SessionMeta(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	p.EXPECT().SupportsSteering(gomock.Any()).Return(false).AnyTimes()
 	p.EXPECT().PreferResume().Return(false).AnyTimes()
 	p.EXPECT().ReapplyOptionsOnResume().Return(false).AnyTimes()
 	p.EXPECT().NormalizeToolCall(gomock.Any()).DoAndReturn(
 		func(in updates.ToolCallPayload) updates.ToolCallPayload { return in },
 	).AnyTimes()
+	p.EXPECT().NormalizeToolResult(gomock.Any()).Return("").AnyTimes()
 	p.EXPECT().FilterBlock(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ state.OutputKind, text string) (string, bool) { return text, true },
 	).AnyTimes()

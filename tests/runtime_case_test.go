@@ -146,7 +146,7 @@ func prepare(_ context.Context, h *runtimeCase, in prepareRequest) (any, error) 
 		if err := h.catalog.InstallBlockingProbe(); err != nil {
 			return nil, err
 		}
-	case "pi", "codex", "acp_generic": // Driver-specific steps install the executable separately.
+	case "pi", "codex", "acp_generic", "acp_antigravity": // Driver-specific steps install the executable separately.
 	default:
 		return nil, fmt.Errorf("unknown external fixture %q", in.Fixture)
 	}

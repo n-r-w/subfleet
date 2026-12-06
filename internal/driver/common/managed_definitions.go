@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/samber/mo"
 )
@@ -149,18 +150,22 @@ type installedDefinition struct {
 
 // ManagedDefinitionStore tracks exclusively created managed definitions for safe pruning.
 type ManagedDefinitionStore struct {
+	mu        sync.Mutex
 	installed map[string]installedDefinition
 }
 
 // NewManagedDefinitionStore constructs an empty store for tracking daemon-installed managed definitions.
 func NewManagedDefinitionStore() *ManagedDefinitionStore {
 	return &ManagedDefinitionStore{
+		mu:        sync.Mutex{},
 		installed: make(map[string]installedDefinition),
 	}
 }
 
 // Empty reports whether the store currently tracks zero daemon-installed definitions.
 func (s *ManagedDefinitionStore) Empty() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return len(s.installed) == 0
 }
 
@@ -170,14 +175,19 @@ func (s *ManagedDefinitionStore) Record(d ManagedDefinition, info os.FileInfo) {
 	if physical, resolveErr := filepath.EvalSymlinks(d.Dir); resolveErr == nil {
 		path = filepath.Join(physical, filepath.Base(path))
 	}
-	s.installed[path] = installedDefinition{
+	entry := installedDefinition{
 		file:   info,
 		digest: sha256.Sum256([]byte(d.Content)),
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.installed[path] = entry
 }
 
 // Prune removes only unchanged files installed by this daemon that are no longer in referencedPaths.
 func (s *ManagedDefinitionStore) Prune(ctx context.Context, referencedPaths map[string]struct{}) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if len(s.installed) == 0 {
 		return nil
 	}

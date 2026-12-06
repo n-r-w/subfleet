@@ -1,0 +1,65 @@
+package launch
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const (
+	logDirPerm    os.FileMode = 0o700
+	logFilePerm   os.FileMode = 0o600
+	logFilePrefix             = "antigravity-"
+	logFileSuffix             = "-*.log"
+)
+
+// PrepareLogFile creates a private per-launch diagnostic log file under logsDir and returns its cleanup hook.
+func PrepareLogFile(logsDir, sessionID string) (logPath string, cleanup func() error, err error) {
+	if strings.TrimSpace(logsDir) == "" {
+		return "", nil, errors.New("antigravity ACP diagnostic log directory must not be empty")
+	}
+	if err = os.MkdirAll(logsDir, logDirPerm); err != nil {
+		return "", nil, fmt.Errorf("create Antigravity ACP log directory %q: %w", logsDir, err)
+	}
+	stem := sanitizeStem(sessionID)
+	pattern := logFilePrefix + stem + logFileSuffix
+	file, err := os.CreateTemp(logsDir, pattern)
+	if err != nil {
+		return "", nil, fmt.Errorf("create Antigravity ACP log file in %q: %w", logsDir, err)
+	}
+	logPath = file.Name()
+	if chmodErr := file.Chmod(logFilePerm); chmodErr != nil {
+		_ = file.Close()
+		_ = os.Remove(logPath)
+		return "", nil, fmt.Errorf("set Antigravity ACP log file mode %q: %w", logPath, chmodErr)
+	}
+	if closeErr := file.Close(); closeErr != nil {
+		_ = os.Remove(logPath)
+		return "", nil, fmt.Errorf("close Antigravity ACP log file %q: %w", logPath, closeErr)
+	}
+	cleanPath := filepath.Clean(logPath)
+	cleanup = func() error {
+		if removeErr := os.Remove(cleanPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			return fmt.Errorf("remove Antigravity ACP log file %q: %w", cleanPath, removeErr)
+		}
+		return nil
+	}
+	return cleanPath, cleanup, nil
+}
+
+// sanitizeStem reduces sessionID to safe filename characters for diagnostic log names.
+func sanitizeStem(sessionID string) string {
+	var b strings.Builder
+	for _, r := range sessionID {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "session"
+	}
+	return b.String()
+}
