@@ -4,7 +4,10 @@ package tests
 
 import (
 	"embed"
+	"flag"
 	"fmt"
+	"log/slog"
+	"os"
 	"testing"
 
 	"github.com/n-r-w/itestkit"
@@ -61,14 +64,24 @@ func (status) Success() string { return caseOK }
 // FromError does not reinterpret harness errors as expected API outcomes.
 func (status) FromError(error) (string, string, bool) { return "", "", false }
 
+// TestMain registers test-only SQLite functions and silences in-process daemon logs before parallel tests run.
+func TestMain(m *testing.M) {
+	flag.Parse()
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	if *harness.BuiltDaemon == "" {
+		if err := pi.RegisterIntentCheck(); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "register Pi intent SQLite function: %v\n", err)
+			os.Exit(1)
+		}
+	}
+	os.Exit(m.Run())
+}
+
 // TestRuntimeCases exercises the runtime through its public APIs and test-owned external fixtures.
 func TestRuntimeCases(t *testing.T) {
 	t.Parallel()
 
 	// Arrange the embedded cases and the reusable operations they can call.
-	if *harness.BuiltDaemon == "" {
-		require.NoError(t, pi.RegisterIntentCheck())
-	}
 	daemon := func(h *runtimeCase) *harness.Daemon { return h.daemon }
 	clients := func(h *runtimeCase) *mcp.Clients { return h.clients }
 	history := func(h *runtimeCase) *operator.Streams { return h.streams }
