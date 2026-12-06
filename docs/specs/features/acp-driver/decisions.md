@@ -56,3 +56,8 @@ This document records implementation-level decisions made within the confirmed b
 
 - **Context**: Behavior assessment of `UNT.01` (`FND.01`) noted that a detached child process that both creates a new POSIX session/process group AND explicitly strips/replaces its entire inherited environment (removing the launch marker) can survive `common.Process.Close()` without error.
 - **Decision**: Reject adding an OS-specific out-of-band containment mechanism (such as cgroups or job wrappers) and accept the launch-marker boundary established in `solution.md` Section 5. Standard POSIX child processes (child MCP servers, shell commands) inherit their parent environment and are terminated cleanly by `-pgid` and launch-marker descendant sweeping; adding cross-platform kernel containment for env-scrubbing detached daemons would exceed scope and overengineer a local developer tool.
+
+## DEC.10: Rejected optional test-polish findings in `UNT.02`
+
+- **Context**: Code-quality assessment of `UNT.02` raised two optional test-style findings in `internal/config/catalog_test.go` (`FND.01`: narrowing `.AnyTimes()` to `.Times(1)` on the mock decoder; `FND.02`: collapsing blank-profile table rows).
+- **Decision**: Rejected both optional findings as low-impact test polish that would require another edit/verification cycle without improving coverage or catching any defect.
