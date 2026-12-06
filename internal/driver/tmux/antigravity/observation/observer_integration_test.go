@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/tmux"
 )
 
 // TestAcknowledgmentWaitsForCompleteRecord observes a flushed but unterminated native input record.
@@ -23,7 +24,11 @@ func TestAcknowledgmentWaitsForCompleteRecord(t *testing.T) {
 	data := t.TempDir()
 	log := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(log), 0o700))
-	observer, err := Begin(t.Context(), data, id, "")
+	observer, err := Begin(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        "",
+	}, "")
 	require.NoError(t, err)
 	file, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
@@ -117,7 +122,11 @@ func TestObserveSettlesTerminalConversationDBError(t *testing.T) {
 	log := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(log), 0o700))
 
-	obs, err := Begin(t.Context(), data, id, "")
+	obs, err := Begin(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        "",
+	}, "")
 	require.NoError(t, err)
 	const inputRecord = `{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"ping"}` + "\n"
 	require.NoError(t, os.WriteFile(log, []byte(inputRecord), 0o600))
@@ -134,18 +143,23 @@ func TestObserveSettlesTerminalConversationDBError(t *testing.T) {
 	second, err := obs.Observe(t.Context(), false)
 	require.NoError(t, err)
 
-	// Assert the terminal error settles as a failure and emits one diagnostic progress entry.
+	// Assert the terminal error settles as a failure and attaches one diagnostic to settlement-only progress.
 	require.True(t, first.Idle)
 	res, ok := first.Result.Get()
 	require.True(t, ok)
 	require.EqualError(t, res.Failure, errText)
-	require.Len(t, first.Progress, 1)
-	require.Equal(t, state.Diagnostic, first.Progress[0].Kind)
-	require.Equal(t, errText, first.Progress[0].Text)
+	require.Empty(t, first.Progress)
+	require.Len(t, res.Progress, 1)
+	require.Equal(t, state.Diagnostic, res.Progress[0].Kind)
+	require.Equal(t, errText, res.Progress[0].Text)
 	require.Empty(t, second.Progress)
 
 	// Arrange a second turn starting at step 2 after the prior turn's step 1 error.
-	nextObs, err := Begin(t.Context(), data, id, first.Checkpoint)
+	nextObs, err := Begin(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        "",
+	}, first.Checkpoint)
 	require.NoError(t, err)
 	const secondInput = `{"step_index":2,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"retry"}` + "\n"
 	file, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0o600)
@@ -174,7 +188,11 @@ func TestObserveRetryableTranscriptErrorIsDiagnosticOnly(t *testing.T) {
 	log := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(log), 0o700))
 
-	obs, err := Begin(t.Context(), data, id, "")
+	obs, err := Begin(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        "",
+	}, "")
 	require.NoError(t, err)
 	const inputRecord = `{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"analyze"}` + "\n"
 	require.NoError(t, os.WriteFile(log, []byte(inputRecord), 0o600))
@@ -194,7 +212,11 @@ func TestObserveRetryableTranscriptErrorIsDiagnosticOnly(t *testing.T) {
 	// Act by observing the stale-idle turn and restoring it as an interrupted active observer.
 	sample, err := obs.Observe(t.Context(), false)
 	require.NoError(t, err)
-	restored, err := Restore(t.Context(), data, id, sample.Checkpoint, true)
+	restored, err := Restore(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        "",
+	}, sample.Checkpoint, true)
 	require.NoError(t, err)
 	afterRestart, err := restored.Observe(t.Context(), false)
 	require.NoError(t, err)
@@ -216,7 +238,11 @@ func TestObserveAllowsSummaryStepCountRegression(t *testing.T) {
 	log := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(log), 0o700))
 
-	obs, err := Begin(t.Context(), data, id, "")
+	obs, err := Begin(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        "",
+	}, "")
 	require.NoError(t, err)
 	const inputRecord = `{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"audit"}` + "\n"
 	require.NoError(t, os.WriteFile(log, []byte(inputRecord), 0o600))
@@ -260,4 +286,200 @@ func TestObserveAllowsSummaryStepCountRegression(t *testing.T) {
 	require.True(t, settled)
 	require.NoError(t, res.Failure)
 	require.Equal(t, "audit complete", res.Response)
+}
+
+// TestObservePartialTextOverriddenByNewerTerminalDBError verifies SCN.04 settles as failed without partial text.
+func TestObservePartialTextOverriddenByNewerTerminalDBError(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a turn that emits partial assistant text at step 1 and then a DB-only terminal error at step 2.
+	const id = "ab12cd34"
+	const errText = "RESOURCE_EXHAUSTED: quota exceeded"
+	data := t.TempDir()
+	transcriptPath := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(transcriptPath), 0o700))
+
+	obs, err := Begin(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        "",
+	}, "")
+	require.NoError(t, err)
+	const records = `{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"write report"}` + "\n" +
+		`{"step_index":1,"type":"PLANNER_RESPONSE","source":"MODEL","content":"Partial draft..."}` + "\n"
+	require.NoError(t, os.WriteFile(transcriptPath, []byte(records), 0o600))
+	_, err = obs.Acknowledge(t.Context(), id)
+	require.NoError(t, err)
+	seedSummaryDB(t, data, id, "CASCADE_RUN_STATUS_IDLE", 0, 3)
+	seedTerminalErrorStep(t, data, id, 2, true, errText)
+
+	// Act by observing the idle conversation with partial text and a newer DB terminal error.
+	settledSample, err := obs.Observe(t.Context(), false)
+	require.NoError(t, err)
+
+	// Assert the newer DB terminal error overrides partial assistant text and settles as failed with empty response.
+	require.True(t, settledSample.Idle)
+	res, ok := settledSample.Result.Get()
+	require.True(t, ok)
+	require.Empty(t, res.Response)
+	require.EqualError(t, res.Failure, errText)
+	require.False(t, res.NonResumable)
+	require.Len(t, res.Progress, 1)
+	require.Equal(t, state.Diagnostic, res.Progress[0].Kind)
+	require.Equal(t, errText, res.Progress[0].Text)
+}
+
+// seedRichErrorStep writes a CortexErrorDetails protobuf row with full_error, details, and structured_error_parts.
+func seedRichErrorStep(t *testing.T, dataDir, id string, idx int64, fullErr, details, partURL string) {
+	t.Helper()
+	dir := filepath.Join(dataDir, "conversations")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	db, err := sql.Open("sqlite", filepath.Join(dir, id+".db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	const schema = `PRAGMA journal_mode=WAL;
+ CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)`
+	_, err = db.ExecContext(t.Context(), schema)
+	require.NoError(t, err)
+
+	var body []byte
+	if fullErr != "" {
+		body = binary.AppendUvarint(body, 3<<3|2)
+		body = binary.AppendUvarint(body, uint64(len(fullErr)))
+		body = append(body, fullErr...)
+	}
+	if details != "" {
+		body = binary.AppendUvarint(body, 5<<3|2)
+		body = binary.AppendUvarint(body, uint64(len(details)))
+		body = append(body, details...)
+	}
+	if partURL != "" {
+		var part []byte
+		part = binary.AppendUvarint(part, 4<<3|2)
+		part = binary.AppendUvarint(part, uint64(len(partURL)))
+		part = append(part, partURL...)
+		body = binary.AppendUvarint(body, 8<<3|2)
+		body = binary.AppendUvarint(body, uint64(len(part)))
+		body = append(body, part...)
+	}
+	var errMsg []byte
+	errMsg = binary.AppendUvarint(errMsg, 3<<3|2)
+	errMsg = binary.AppendUvarint(errMsg, uint64(len(body)))
+	errMsg = append(errMsg, body...)
+	errMsg = binary.AppendUvarint(errMsg, 5<<3|0)
+	errMsg = binary.AppendUvarint(errMsg, 1)
+	var payload []byte
+	payload = binary.AppendUvarint(payload, 24<<3|2)
+	payload = binary.AppendUvarint(payload, uint64(len(errMsg)))
+	payload = append(payload, errMsg...)
+
+	_, err = db.ExecContext(
+		t.Context(),
+		`INSERT OR REPLACE INTO steps (idx, step_type, status, step_payload) VALUES (?, 17, 3, ?)`,
+		idx, payload,
+	)
+	require.NoError(t, err)
+}
+
+// TestObserveEnrichesValidationURLAndPoisonedLogTail verifies DB enrichment, Killed finalization, and log isolation.
+func TestObserveEnrichesValidationURLAndPoisonedLogTail(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a conversation with a private launch log holding a stale pre-turn validation_url.
+	const id = "f00d1234"
+	const staleURL = "https://accounts.google.com/stale-prior-turn"
+	const verifyURL = "https://accounts.google.com/verify?session=live"
+	data := t.TempDir()
+	launchLog := filepath.Join(data, "sf-launch.log")
+	require.NoError(t, os.WriteFile(
+		launchLog,
+		[]byte(`{"reason":"VALIDATION_REQUIRED","validation_url":"`+staleURL+`"}`+"\n"),
+		0o600,
+	))
+	transcriptPath := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(transcriptPath), 0o700))
+
+	// Act (Turn 1): terse JSONL ERROR_MESSAGE at step 1 followed by non-error step 2 in DB, enriched from ErrorStep.
+	obs1, err := Begin(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        launchLog,
+	}, "")
+	require.NoError(t, err)
+	const turn1Records = `{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"hello"}` + "\n" +
+		`{"step_index":1,"type":"ERROR_MESSAGE","source":"SYSTEM","status":"DONE",` +
+		`"error":"Account verification required"}` + "\n"
+	require.NoError(t, os.WriteFile(transcriptPath, []byte(turn1Records), 0o600))
+	_, err = obs1.Acknowledge(t.Context(), id)
+	require.NoError(t, err)
+	seedSummaryDB(t, data, id, "CASCADE_RUN_STATUS_IDLE", 0, 3)
+	seedRichErrorStep(t, data, id, 1, "VALIDATION_REQUIRED: verify your account", "", verifyURL)
+	db, err := sql.Open("sqlite", filepath.Join(data, "conversations", id+".db"))
+	require.NoError(t, err)
+	_, err = db.ExecContext(
+		t.Context(),
+		`INSERT INTO steps (idx, step_type, status, step_payload) VALUES (2, 20, 3, NULL)`,
+	)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	settledTurn1, err := obs1.Observe(t.Context(), false)
+	require.NoError(t, err)
+	require.Empty(t, settledTurn1.Progress)
+
+	// Assert Turn 1 remains resumable, carries the DB verification URL, and ignores the stale pre-turn log URL.
+	res1, ok := settledTurn1.Result.Get()
+	require.True(t, ok)
+	require.False(t, res1.NonResumable)
+	require.ErrorContains(t, res1.Failure, "Account verification required")
+	require.ErrorContains(t, res1.Failure, "VALIDATION_REQUIRED")
+	require.ErrorContains(t, res1.Failure, "Verification URL: "+verifyURL)
+	require.NotContains(t, res1.Failure.Error(), staleURL)
+	require.Len(t, res1.Progress, 1)
+	require.Equal(t, state.Diagnostic, res1.Progress[0].Kind)
+	require.Equal(t, res1.Failure.Error(), res1.Progress[0].Text)
+
+	// Act (Turn 2): poisoned-session error written to launch log after Turn 2 Begin while marked killed.
+	obs2, err := Begin(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        launchLog,
+	}, settledTurn1.Checkpoint)
+	require.NoError(t, err)
+	f, err := os.OpenFile(transcriptPath, os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f.WriteString(`{"step_index":3,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"continue"}` + "\n")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	_, err = obs2.Acknowledge(t.Context(), id)
+	require.NoError(t, err)
+
+	lf, err := os.OpenFile(launchLog, os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = lf.WriteString("ERROR executor: INVALID_THINKING_SIGNATURE detected on turn 2\n")
+	require.NoError(t, err)
+	require.NoError(t, lf.Close())
+
+	summaryDB, err := sql.Open("sqlite", filepath.Join(data, "conversation_summaries.db"))
+	require.NoError(t, err)
+	_, err = summaryDB.ExecContext(
+		t.Context(),
+		`UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_RUNNING', killed=1 WHERE conversation_id=?`,
+		id,
+	)
+	require.NoError(t, err)
+	require.NoError(t, summaryDB.Close())
+
+	killedSample, err := obs2.Observe(t.Context(), false)
+	require.NoError(t, err)
+
+	// Assert Killed path runs unified failure finalization, marks NonResumable, and ignores the stale URL.
+	res2, ok := killedSample.Result.Get()
+	require.True(t, ok)
+	require.True(t, res2.NonResumable)
+	require.ErrorContains(t, res2.Failure, "INVALID_THINKING_SIGNATURE")
+	require.ErrorContains(t, res2.Failure, "cannot be resumed")
+	require.NotContains(t, res2.Failure.Error(), staleURL)
+	require.Len(t, res2.Progress, 1)
+	require.Equal(t, state.Diagnostic, res2.Progress[0].Kind)
 }

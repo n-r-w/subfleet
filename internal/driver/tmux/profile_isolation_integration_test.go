@@ -54,6 +54,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 			DefaultBin:       "toml-bin",
 			DefaultDataDir:   t.TempDir(),
 			DefaultAgentsDir: agentsDir,
+			DefaultEnv:       nil,
 			Compatibility:    table,
 		},
 	})
@@ -162,6 +163,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 			DefaultBin:       f.fakeCLI,
 			DefaultDataDir:   f.dir,
 			DefaultAgentsDir: agentsDir,
+			DefaultEnv:       nil,
 			Compatibility:    launchTable,
 		},
 	})

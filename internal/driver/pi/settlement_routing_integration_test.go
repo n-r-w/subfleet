@@ -57,9 +57,10 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			Settle: func(*bool) submission.SettlementResult {
 				return submission.SettlementResult{
 					Settlement: session.Settlement{
-						Response: fmt.Sprintf("settled-%d-%d-%d", inst, resets, obs),
-						Failure:  nil,
-						Stopped:  false,
+						Response:     fmt.Sprintf("settled-%d-%d-%d", inst, resets, obs),
+						Failure:      nil,
+						Stopped:      false,
+						NonResumable: false,
 					},
 					Aborted:    false,
 					HasFailure: false,

@@ -20,8 +20,8 @@ const ChildDispatchEnv = "AGY_FIXTURE_CHILD"
 // agyChildSignal is the child's record of group termination.
 const agyChildSignal = "child-term"
 
-// startAgyChild adds a child in the pane group and keeps the peer available to reap it.
-func startAgyChild(t *testing.T) {
+// startAgyChild adds a child in the pane group or a detached PGID and keeps the peer available to reap it.
+func startAgyChild(t *testing.T, detached bool) {
 	t.Helper()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP)
@@ -30,6 +30,10 @@ func startAgyChild(t *testing.T) {
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestAntigravityFixtureChild$")
 	cmd.Env = append(cmd.Environ(), ChildDispatchEnv+"=1")
+	if detached {
+		//nolint:exhaustruct_v5 // Only Setsid is needed to isolate the child into a separate session and PGID.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	}
 	pipe, err := cmd.StdoutPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
@@ -46,6 +50,25 @@ func startAgyChild(t *testing.T) {
 		_ = cmd.Wait()
 		os.Exit(0)
 	}()
+}
+
+// startAgyDetachedOrphan spawns a detached session/PGID child designed to outlive its exiting pane leader.
+func startAgyDetachedOrphan(t *testing.T) {
+	t.Helper()
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	//nolint:noctx // Detached orphan intentionally outlives the exiting peer so Subfleet teardown must reap it.
+	cmd := exec.Command(exe, "-test.run=^TestAntigravityFixtureChild$")
+	cmd.Env = append(cmd.Environ(), ChildDispatchEnv+"=1")
+	//nolint:exhaustruct_v5 // Only Setsid is needed to isolate the child into a separate session and PGID.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	pipe, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	ready, err := bufio.NewReader(pipe).ReadString('\n')
+	require.NoError(t, err)
+	require.Equal(t, "ready\n", ready)
+	require.NoError(t, appendAgyRecord("pids", fmt.Sprintln(cmd.Process.Pid)))
 }
 
 // RunChild records receipt of SIGTERM independently of its PTY parent.

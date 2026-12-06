@@ -32,8 +32,8 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	v1.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	v1.EXPECT().Arguments(gomock.Any()).Return([]string{"--v1"}, nil).AnyTimes()
 	v1.EXPECT().Identity(gomock.Any(), gomock.Any(), gomock.Any()).Return("conv-1", nil).AnyTimes()
-	v1.EXPECT().Restore(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(context.Context, string, string, string, bool) (Observer, error) {
+	v1.EXPECT().Restore(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(context.Context, ObservationContext, string, bool) (Observer, error) {
 			v1RestoreCalls.Add(1)
 			var obs Observer
 			return obs, nil
@@ -48,16 +48,18 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 		Ready:      true,
 		WaitingFor: "",
 	}, nil).AnyTimes()
-	v2.EXPECT().Restore(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(context.Context, string, string, string, bool) (Observer, error) {
+	v2.EXPECT().Restore(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(context.Context, ObservationContext, string, bool) (Observer, error) {
 			v2RestoreCalls.Add(1)
 			obs := NewMockObserver(ctrl)
 			obs.EXPECT().Observe(gomock.Any(), false).Return(Observation{
 				Progress: nil,
 				Result: mo.Some(Result{
-					Response: "",
-					Failure:  nil,
-					Stopped:  true,
+					Response:     "",
+					Failure:      nil,
+					Stopped:      true,
+					NonResumable: false,
+					Progress:     nil,
 				}),
 				Checkpoint: "",
 				Idle:       true,
@@ -78,6 +80,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 			DefaultBin:       f.fakeCLI,
 			DefaultDataDir:   f.dir,
 			DefaultAgentsDir: f.dir,
+			DefaultEnv:       nil,
 			Compatibility:    table,
 		},
 		"empty": {
@@ -85,6 +88,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 			DefaultBin:       f.fakeCLI,
 			DefaultDataDir:   f.dir,
 			DefaultAgentsDir: f.dir,
+			DefaultEnv:       nil,
 			Compatibility:    emptyTable,
 		},
 	})

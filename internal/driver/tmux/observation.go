@@ -3,6 +3,7 @@ package tmux
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/usecase/session"
@@ -126,15 +127,20 @@ func (h *handle) sample(ctx context.Context, interrupted, paneDead bool, sink ob
 	}
 	if settled || sample.Checkpoint != h.checkpoint || len(sample.Progress) != 0 {
 		event := session.NewBarrierEvent(session.CheckpointSaved, h.epoch)
+		batch := sample.Progress
 		if settled {
 			terminal := session.Settlement{
-				Response: result.Response,
-				Failure:  result.Failure,
-				Stopped:  result.Stopped,
+				Response:     result.Response,
+				Failure:      result.Failure,
+				Stopped:      result.Stopped,
+				NonResumable: result.NonResumable,
 			}
 			event = session.NewSettlementEvent(h.epoch, terminal)
+			if len(result.Progress) != 0 {
+				batch = append(slices.Clone(sample.Progress), result.Progress...)
+			}
 		}
-		event.ProgressBatch = sample.Progress
+		event.ProgressBatch = batch
 		event.DriverState.Observation = sample.Checkpoint
 		if publishErr := sink(ctx, []session.DriverEvent{event}); publishErr != nil {
 			return false, publishErr

@@ -255,10 +255,15 @@ func (a *actor) settle(ctx context.Context, ev DriverEvent) error {
 		update.View.Outcome = mo.Some(state.Completed)
 		update.View.Response = mo.Some(result.Response)
 	default:
+		code := codeTurn
+		if result.NonResumable {
+			code = codeCorrupted
+			update.View.Status = state.Error
+		}
 		update.View.Outcome = mo.Some(state.Failed)
 		update.View.Failure = mo.Some(
 			state.FailureError{
-				Code:           codeTurn,
+				Code:           code,
 				Message:        result.Failure.Error(),
 				Uncertain:      false,
 				MayHaveEffects: false,
@@ -266,14 +271,39 @@ func (a *actor) settle(ctx context.Context, ev DriverEvent) error {
 		)
 	}
 	if a.queued {
-		return a.finishQueued(ctx, update, result.Failure)
+		err := a.finishQueued(ctx, update, result.Failure)
+		if err == nil && result.Failure != nil {
+			a.logSettledFailure(ctx, update.View)
+		}
+		return err
 	}
 	if err := a.commitObservation(ctx, ev.ProgressBatch, update); err != nil {
 		return err
 	}
-	a.idleSince = update.At
-	slog.InfoContext(ctx, sessionSettled, "session_id", a.view.ID, "outcome", a.view.Outcome.OrEmpty())
+	if update.View.Status == state.Error {
+		a.detach()
+	} else {
+		a.idleSince = update.At
+	}
+	if result.Failure != nil {
+		a.logSettledFailure(ctx, a.view)
+	} else {
+		slog.InfoContext(ctx, sessionSettled, "session_id", a.view.ID, "outcome", a.view.Outcome.OrEmpty())
+	}
 	return nil
+}
+
+// logSettledFailure emits the operator warning log for a committed failed turn.
+func (a *actor) logSettledFailure(ctx context.Context, view state.View) {
+	failure := view.Failure.OrEmpty()
+	slog.WarnContext(
+		ctx,
+		sessionFailed,
+		"session_id", view.ID,
+		"code", failure.Code,
+		"status", view.Status,
+		"error", failure.Message,
+	)
 }
 
 // backendLoss fails unfinished work but never overwrites a committed terminal response.

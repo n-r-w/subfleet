@@ -35,6 +35,7 @@ func TestRegistrationAndDefinitionRendering(t *testing.T) {
 	require.Equal(t, "agy", reg.DefaultBin)
 	require.Equal(t, "~/.gemini/antigravity-cli", reg.DefaultDataDir)
 	require.Equal(t, "~/.gemini/config/agents", reg.DefaultAgentsDir)
+	require.Equal(t, map[string]string{"AGY_CLI_DISABLE_AUTO_UPDATE": "true"}, reg.DefaultEnv)
 	require.NoError(t, avail.Failure)
 	require.Empty(t, avail.Warning)
 	require.Equal(t, "interactive-transcript-sqlite", avail.HandlerID)

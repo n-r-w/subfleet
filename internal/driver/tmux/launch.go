@@ -41,7 +41,11 @@ func (s *Service) PrepareLaunch(
 	settings session.LaunchSettings,
 	physicalCWD string,
 ) (session.PreparedLaunch, error) {
-	snapshot, err := captureLaunch(settings, physicalCWD)
+	reg, ok := s.profiles[settings.Backend.Profile]
+	if !ok {
+		return session.PreparedLaunch{}, fmt.Errorf("unknown terminal profile %q", settings.Backend.Profile)
+	}
+	snapshot, err := captureLaunch(settings, reg.DefaultEnv, physicalCWD)
 	if err != nil {
 		return session.PreparedLaunch{}, err
 	}
@@ -60,7 +64,11 @@ func (s *Service) PrepareLaunch(
 }
 
 // captureLaunch freezes the selected server, installation and role settings.
-func captureLaunch(settings session.LaunchSettings, physical string) (launchSnapshot, error) {
+func captureLaunch(
+	settings session.LaunchSettings,
+	defaults map[string]string,
+	physical string,
+) (launchSnapshot, error) {
 	server, err := decodeServer(settings.ServerSettings)
 	if err != nil {
 		return launchSnapshot{}, fmt.Errorf("decode selected terminal server: %w", err)
@@ -74,7 +82,7 @@ func captureLaunch(settings session.LaunchSettings, physical string) (launchSnap
 	if decodeErr := json.Unmarshal(role.Settings, &selection); decodeErr != nil {
 		return launchSnapshot{}, fmt.Errorf("decode terminal role: %w", decodeErr)
 	}
-	env := terminalEnv(backend.Env)
+	env := terminalEnv(defaults, backend.Env)
 	terminalPath, err := common.LookPath(executable, env)
 	if err != nil {
 		return launchSnapshot{}, err
@@ -115,14 +123,14 @@ func captureLaunch(settings session.LaunchSettings, physical string) (launchSnap
 	}, nil
 }
 
-// terminalEnv captures the effective PATH separately from the tmux server's inherited environment.
-func terminalEnv(authored map[string]string) map[string]string {
-	if _, ok := authored[pathEnv]; ok {
-		return authored
-	}
-	env := make(map[string]string, len(authored)+1)
+// terminalEnv merges profile defaults beneath operator entries and falls back to the host PATH.
+func terminalEnv(defaults, authored map[string]string) map[string]string {
+	env := make(map[string]string, len(defaults)+len(authored)+1)
+	maps.Copy(env, defaults)
 	maps.Copy(env, authored)
-	env[pathEnv] = os.Getenv(pathEnv)
+	if _, ok := env[pathEnv]; !ok {
+		env[pathEnv] = os.Getenv(pathEnv)
+	}
 	return env
 }
 

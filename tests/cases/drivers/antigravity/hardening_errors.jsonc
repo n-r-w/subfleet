@@ -1,0 +1,57 @@
+// Partial text with newer DB error fails cleanly, VALIDATION_REQUIRED exposes its URL to operators only, and poisoned sessions become non-resumable.
+{
+  "name": "Antigravity settles partial-text DB errors, exposes verification URLs, and locks poisoned sessions",
+  "steps": [
+    // Arrange a gated Antigravity peer so native records carry explicit step indices.
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    // Act (Turn 1): emit partial assistant text at step 1, then a newer terminal DB error at step 2.
+    {"id":"start","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"errors","prompt":"gate"}}},
+    {"id":"peer1","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"run1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"running"}},
+    {"id":"ack1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"ack-step"}},
+    {"id":"accepted1","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    {"id":"partial1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"partial-answer-step"}},
+    {"id":"db-err1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"terminal-db-error-step2"}},
+    {"id":"idle1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"idle"}},
+    {"id":"wait1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert Turn 1 settles as failed without returning partial text over MCP while remaining resumable.
+    {"id":"check-wait1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait1.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
+    {"id":"op1","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
+    {"id":"check-op1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.op1.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","status":"idle","outcome":"failed","failure":{"code":"turn_failed","message":"RESOURCE_EXHAUSTED: quota exceeded after partial text"}}]}}}},
+    // Act (Turn 2): fail with VALIDATION_REQUIRED and a verification URL in CortexErrorDetails.
+    {"id":"send2","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"gate"}}},
+    {"id":"peer2","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"run2","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"running"}},
+    {"id":"ack2","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"ack-step3"}},
+    {"id":"accepted2","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    {"id":"db-err2","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"validation-db-error-step4"}},
+    {"id":"idle2","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"idle"}},
+    {"id":"wait2","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert MCP omits internal diagnostics while Operator API preserves VALIDATION_REQUIRED and the verification URL.
+    {"id":"check-wait2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait2.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
+    {"id":"op2","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
+    {"id":"check-op2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.op2.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","status":"idle","outcome":"failed","failure":{"code":"turn_failed","message":{"$matches":"VALIDATION_REQUIRED[\\s\\S]*Verification URL: https://accounts\\.google\\.com/verify\\?e2e=1"}}}]}}}},
+    // Act (Turn 3): fail with a poisoned-session error (INVALID_THINKING_SIGNATURE).
+    {"id":"send3","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"gate"}}},
+    {"id":"peer3","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":3},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"run3","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"running"}},
+    {"id":"ack3","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"ack-step5"}},
+    {"id":"accepted3","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    {"id":"poison3","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"poisoned-error-step6"}},
+    {"id":"idle3","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"idle"}},
+    {"id":"wait3","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert poisoned settlement transitions to error with session_corrupted, releases the pane, keeps MCP clean, and rejects send.
+    {"id":"check-wait3","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait3.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
+    {"id":"mcp-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"check-mcp-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.mcp-status.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"errors","status":"error","outcome":"failed"}]}}}},
+    {"id":"op3","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
+    {"id":"check-op3","kind":"verify","handler":"Verify","request":{"actual":"{{steps.op3.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","status":"error","outcome":"failed","failure":{"code":"session_corrupted","message":{"$matches":"INVALID_THINKING_SIGNATURE[\\s\\S]*cannot be resumed"}}}]}}}},
+    {"id":"pane-released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"rejected-send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"retry poisoned"}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"rejected-send","response":{"is_error":true,"structured":{"error":"This session cannot continue."}}}
+}

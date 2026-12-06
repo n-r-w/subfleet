@@ -17,6 +17,7 @@ type ProfileRegistration struct {
 	DefaultBin       string
 	DefaultDataDir   string
 	DefaultAgentsDir string
+	DefaultEnv       map[string]string
 	Compatibility    common.Compatibility[Profile]
 }
 
@@ -31,8 +32,8 @@ type Profile interface {
 	Ready(screen, logPath string) (Readiness, error)
 	Identity(ctx context.Context, dataDir string, pid int) (string, error)
 	Idle(ctx context.Context, dataDir, id string) (bool, error)
-	Begin(ctx context.Context, dataDir, id, previous string) (Observer, error)
-	Restore(ctx context.Context, dataDir, id, saved string, active bool) (Observer, error)
+	Begin(ctx context.Context, obs ObservationContext, previous string) (Observer, error)
+	Restore(ctx context.Context, obs ObservationContext, saved string, active bool) (Observer, error)
 	ValidatePrompt(prompt string) error
 	InterruptKey() string
 }
@@ -59,6 +60,13 @@ type LaunchContext struct {
 	ExtraArgs                  []string
 }
 
+// ObservationContext carries profile-agnostic paths and identity for starting or restoring observation.
+type ObservationContext struct {
+	DataDir        string
+	ConversationID string
+	LogPath        string
+}
+
 // Observer tracks native evidence for one submission, from baseline through settlement.
 type Observer interface {
 	Acknowledge(ctx context.Context, id string) (checkpoint string, err error)
@@ -75,7 +83,9 @@ type Observation struct {
 
 // Result is the profile's interpretation of native terminal evidence.
 type Result struct {
-	Response string
-	Failure  error
-	Stopped  bool
+	Response     string
+	Failure      error
+	Stopped      bool
+	NonResumable bool
+	Progress     []state.Progress // Progress carries settlement-only entries committed once settlement is confirmed.
 }

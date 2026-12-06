@@ -44,7 +44,11 @@ func (h *handle) Submit(ctx context.Context, prompt string, followUp bool) (fail
 	if h.id != "" && id != h.id {
 		return fmt.Errorf("pane no longer identifies conversation %q (observed %q)", h.id, id)
 	}
-	observer, err := h.profile.Begin(ctx, h.settings.DataDir, id, h.checkpoint)
+	observer, err := h.profile.Begin(ctx, ObservationContext{
+		DataDir:        h.settings.DataDir,
+		ConversationID: id,
+		LogPath:        h.log,
+	}, h.checkpoint)
 	if err != nil {
 		return err
 	}

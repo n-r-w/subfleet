@@ -3,14 +3,19 @@
 package session
 
 import (
+	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"log/slog"
 	"testing"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
@@ -116,9 +121,10 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	a.applyEvent(
 		t.Context(),
 		NewSettlementEvent(epoch, Settlement{
-			Response: "accepted answer",
-			Failure:  nil,
-			Stopped:  false,
+			Response:     "accepted answer",
+			Failure:      nil,
+			Stopped:      false,
+			NonResumable: false,
 		}),
 	)
 	// Assert the accepted generation remains eligible to commit the result.
@@ -328,6 +334,110 @@ func TestLossSeparatesActiveTurnAndPendingCandidate(t *testing.T) {
 	require.ErrorAs(t, (<-reply).err, &sendFault)
 	require.True(t, sendFault.Uncertain)
 	require.False(t, a.view.Failure.OrEmpty().Uncertain)
+}
+
+// TestNonResumableSettlementTransitionsToErrorAndDetaches verifies poisoned settlement detaches and blocks send.
+func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
+	t.Parallel()
+	// Arrange a running actor with a live handle and attach hint.
+	a, repo, _ := newFaultActor(t, state.View{
+		ID:          "sf-12",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "poisoned",
+		Status:      state.Running,
+		LastSeq:     4,
+		HasRuntime:  true,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	})
+	ctrl := gomock.NewController(t)
+	a.handle = NewMockAgentHandle(ctrl)
+	a.adapter = NewMockDriver(ctrl)
+	a.manager.setAttachHint(a.view.ID, state.AttachHint{
+		SocketPath: "/tmp/sock",
+		PaneID:     "%1",
+	})
+	oldEpoch := a.epoch
+	cause := errors.New("conversation state corrupted\nThis session cannot be resumed.")
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
+		failure := u.View.Failure.OrEmpty()
+		return u.Event == state.TurnFinished &&
+			u.View.Status == state.Error &&
+			u.View.Outcome.OrEmpty() == state.Failed &&
+			failure.Code == codeCorrupted &&
+			failure.Message == cause.Error()
+	})).Return(nil)
+
+	// Act by applying a non-resumable TurnSettled failure event.
+	a.applyEvent(t.Context(), NewSettlementEvent(oldEpoch, Settlement{
+		Response:     "",
+		Failure:      cause,
+		Stopped:      false,
+		NonResumable: true,
+	}))
+
+	// Assert status is error, handle is detached for release, attach hint is cleared, and follow-up send is rejected.
+	require.Equal(t, state.Error, a.view.Status)
+	require.Equal(t, codeCorrupted, a.view.Failure.OrEmpty().Code)
+	require.NotEqual(t, oldEpoch, a.epoch)
+	require.NotNil(t, a.release)
+	require.Equal(t, releaseFailure, a.release.reason)
+	require.Empty(t, a.manager.hints[a.view.ID])
+	sendErr := a.canSubmit(sendCommand)
+	require.Equal(
+		t,
+		mcp.SessionNotResumable.WithCause(
+			fmt.Errorf("session %q cannot be resumed: %w", "sf-1", a.view.Failure.OrEmpty()),
+		),
+		sendErr,
+	)
+}
+
+// TestSettledTurnFailureLogsStructuredCause verifies settled failures emit the required daemon warning log fields.
+//
+//nolint:paralleltest // Replaces the process-wide slog default logger for the duration of the test.
+func TestSettledTurnFailureLogsStructuredCause(t *testing.T) {
+	// Arrange a JSON slog default logger to verify the required daemon warning log fields.
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	a, repo, _ := newFaultActor(t, state.View{
+		ID:          "sf-15",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "verify",
+		Status:      state.Running,
+		LastSeq:     4,
+		HasRuntime:  false,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	})
+	cause := errors.New("backend verification required\nVerification URL: https://example.com/verify")
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(nil)
+
+	// Act by settling a resumable failed turn.
+	a.applyEvent(t.Context(), NewSettlementEvent(a.epoch, Settlement{
+		Response:     "",
+		Failure:      cause,
+		Stopped:      false,
+		NonResumable: false,
+	}))
+
+	// Assert status remains idle with turn_failed and daemon warning log includes session_id, code, status, and error.
+	require.Equal(t, state.Idle, a.view.Status)
+	require.Nil(t, a.release)
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
+	require.Equal(t, "WARN", entry["level"])
+	require.Equal(t, "sf-15", entry["session_id"])
+	require.Equal(t, codeTurn, entry["code"])
+	require.Equal(t, string(state.Idle), entry["status"])
+	require.Equal(t, cause.Error(), entry["error"])
 }
 
 // newFaultActor prepares a single-turn actor without a process, transport or real storage.

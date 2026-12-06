@@ -1,0 +1,297 @@
+//go:build !integration
+
+package observation
+
+import (
+	"encoding/json/jsontext"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
+)
+
+// TestStepIndexedToolTrackingAndBackgroundLifecycle verifies SCN.07 and SCN.08 correlation rules.
+func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a checkpoint that receives a backgrounded command followed by out-of-order foreground calls.
+	var c checkpoint
+	var progress []state.Progress
+
+	// Act by emitting a single run_command at step 36 that transitions to background at step 37.
+	_, err := c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(36)),
+		Type:      "PLANNER_RESPONSE",
+		Source:    "MODEL",
+		Thinking:  "",
+		Content:   nil,
+		Error:     nil,
+		Status:    "DONE",
+		Calls: []struct {
+			Name string         `json:"name"`
+			Args jsontext.Value `json:"args"`
+		}{
+			{Name: "run_command", Args: jsontext.Value(`{"CommandLine":"sleep 30"}`)},
+		},
+	}, 100, &progress)
+	require.NoError(t, err)
+
+	_, err = c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(37)),
+		Type:      "GENERIC",
+		Source:    "MODEL",
+		Thinking:  "",
+		Content: jsontext.Value(
+			`"Tool is running as a background task with task id: conv-1/task-37\nLogs: /tmp/t.log"`,
+		),
+		Error:  nil,
+		Status: "RUNNING",
+		Calls:  nil,
+	}, 200, &progress)
+	require.NoError(t, err)
+
+	// Assert the backgrounded call left PendingCalls, entered BackgroundTasks, and emitted no premature ToolResult.
+	require.Empty(t, c.PendingCalls)
+	require.Len(t, c.BackgroundTasks, 1)
+	require.Equal(t, "conv-1/task-37", c.BackgroundTasks[0].TaskID)
+	require.Equal(t, "100:0", c.BackgroundTasks[0].ToolID)
+	require.Len(t, progress, 1)
+	require.Equal(t, state.ToolCall, progress[0].Kind)
+
+	// Act by emitting two parallel foreground calls at step 38 whose GENERIC records arrive out of order (40 before 39).
+	progress = nil
+	_, err = c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(38)),
+		Type:      "PLANNER_RESPONSE",
+		Source:    "MODEL",
+		Thinking:  "",
+		Content:   nil,
+		Error:     nil,
+		Status:    "DONE",
+		Calls: []struct {
+			Name string         `json:"name"`
+			Args jsontext.Value `json:"args"`
+		}{
+			{Name: "read_file", Args: jsontext.Value(`{"Path":"exists.go"}`)},
+			{Name: "read_file", Args: jsontext.Value(`{"Path":"missing.go"}`)},
+			{Name: "run_command", Args: jsontext.Value(`{"CommandLine":"halted"}`)},
+		},
+	}, 300, &progress)
+	require.NoError(t, err)
+
+	_, err = c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(40)),
+		Type:      "GENERIC",
+		Source:    "MODEL",
+		Thinking:  "",
+		Content:   nil,
+		Error:     jsontext.Value(`"file does not exist"`),
+		Status:    "ERROR",
+		Calls:     nil,
+	}, 400, &progress)
+	require.NoError(t, err)
+
+	_, err = c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(39)),
+		Type:      "GENERIC",
+		Source:    "MODEL",
+		Thinking:  "",
+		Content:   jsontext.Value(`"package ok"`),
+		Error:     nil,
+		Status:    "DONE",
+		Calls:     nil,
+	}, 500, &progress)
+	require.NoError(t, err)
+
+	_, err = c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(41)),
+		Type:      "GENERIC",
+		Source:    "MODEL",
+		Thinking:  "",
+		Content:   nil,
+		Error:     nil,
+		Status:    "CANCELED",
+		Calls:     nil,
+	}, 600, &progress)
+	require.NoError(t, err)
+
+	// Assert each ToolResult pairs to its exact step-indexed tool_id and CANCELED falls back to status text.
+	var results []state.Progress
+	for _, p := range progress {
+		if p.Kind == state.ToolResult {
+			results = append(results, p)
+		}
+	}
+	require.Len(t, results, 3)
+	require.Equal(t, "300:1", results[0].ToolID)
+	require.True(t, results[0].Failed)
+	require.Equal(t, "file does not exist", results[0].Text)
+	require.Equal(t, "300:0", results[1].ToolID)
+	require.False(t, results[1].Failed)
+	require.Equal(t, "300:2", results[2].ToolID)
+	require.True(t, results[2].Failed)
+	require.Equal(t, "CANCELED", results[2].Text)
+	require.Empty(t, c.PendingCalls)
+
+	// Act by delivering a "still running" SYSTEM_MESSAGE notice (must not close) followed by a failed completion notice.
+	progress = nil
+	_, err = c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(42)),
+		Type:      "SYSTEM_MESSAGE",
+		Source:    "SYSTEM",
+		Thinking:  "",
+		Content: jsontext.Value(
+			`"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-06T18:00:00Z sender=conv-1/task-37 ` +
+				`priority=MESSAGE_PRIORITY_HIGH content=Task id \"conv-1/task-37\" is still running.\n</SYSTEM_MESSAGE>"`,
+		),
+		Error:  nil,
+		Status: "DONE",
+		Calls:  nil,
+	}, 700, &progress)
+	require.NoError(t, err)
+	require.Empty(t, progress)
+	require.Len(t, c.BackgroundTasks, 1)
+
+	_, err = c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(43)),
+		Type:      "SYSTEM_MESSAGE",
+		Source:    "SYSTEM",
+		Thinking:  "",
+		Content: jsontext.Value(
+			`"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-06T18:01:00Z sender=conv-1/task-37 ` +
+				`priority=MESSAGE_PRIORITY_HIGH content=Task id \"conv-1/task-37\" finished with result:\n` +
+				`Command exited with code 2.\n</SYSTEM_MESSAGE>"`,
+		),
+		Error:  nil,
+		Status: "DONE",
+		Calls:  nil,
+	}, 800, &progress)
+	require.NoError(t, err)
+
+	// Assert the background task is closed with Failed=true and exit-code text.
+	require.Empty(t, c.BackgroundTasks)
+	require.Len(t, progress, 1)
+	require.Equal(t, state.ToolResult, progress[0].Kind)
+	require.Equal(t, "100:0", progress[0].ToolID)
+	require.True(t, progress[0].Failed)
+	require.Contains(t, progress[0].Text, "code 2")
+}
+
+// TestBackgroundTaskKillBulkStopAndSettlementClosing verifies manage_task kill, bulk stop, and settlement closing.
+func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
+	t.Parallel()
+
+	// Arrange two active background tasks and one unresolved foreground call.
+	var c checkpoint
+	var progress []state.Progress
+	c.BackgroundTasks = []backgroundTask{
+		{TaskID: "conv-1/task-10", ToolID: "10:0"},
+		{TaskID: "conv-1/task-11", ToolID: "11:0"},
+	}
+
+	// Act by emitting manage_task(Action=kill, TaskId=task-10) and its DONE record.
+	_, err := c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(20)),
+		Type:      "PLANNER_RESPONSE",
+		Source:    "MODEL",
+		Thinking:  "",
+		Content:   nil,
+		Error:     nil,
+		Status:    "DONE",
+		Calls: []struct {
+			Name string         `json:"name"`
+			Args jsontext.Value `json:"args"`
+		}{
+			{Name: "manage_task", Args: jsontext.Value(`{"Action":"kill","TaskId":"task-10"}`)},
+		},
+	}, 1000, &progress)
+	require.NoError(t, err)
+
+	_, err = c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(21)),
+		Type:      "GENERIC",
+		Source:    "MODEL",
+		Thinking:  "",
+		Content:   jsontext.Value(`"killed"`),
+		Error:     nil,
+		Status:    "DONE",
+		Calls:     nil,
+	}, 1100, &progress)
+	require.NoError(t, err)
+
+	// Assert task-10 closed by suffix match while task-11 stays active.
+	require.Len(t, c.BackgroundTasks, 1)
+	require.Equal(t, "conv-1/task-11", c.BackgroundTasks[0].TaskID)
+	var toolResults []string
+	for _, p := range progress {
+		if p.Kind == state.ToolResult {
+			toolResults = append(toolResults, p.ToolID)
+		}
+	}
+	require.Equal(t, []string{"1000:0", "10:0"}, toolResults)
+
+	// Act by interrupting without summary Progressed while task-11 is still in BackgroundTasks.
+	c.PendingCalls = []pendingCall{{ToolID: "99:0", Tool: "read_file", StepIndex: new(int64(50)), KillTaskID: ""}}
+	c.Interrupted = true
+	res, ok := c.settle(true).Get()
+
+	// Assert active background tasks count as interrupted progress and emit closing ToolResult without mutating state.
+	require.True(t, ok)
+	require.True(t, res.Stopped)
+	require.Len(t, res.Progress, 1)
+	require.Equal(t, state.ToolResult, res.Progress[0].Kind)
+	require.Equal(t, "11:0", res.Progress[0].ToolID)
+	require.False(t, res.Progress[0].Failed)
+	require.Len(t, c.BackgroundTasks, 1)
+
+	// Act by receiving a bulk tasks-stopped SYSTEM_MESSAGE.
+	progress = nil
+	_, err = c.applyRecord(transcript.RecordBody{
+		StepIndex: new(int64(22)),
+		Type:      "SYSTEM_MESSAGE",
+		Source:    "SYSTEM",
+		Thinking:  "",
+		Content: jsontext.Value(
+			`"[Message] timestamp=2026-12-06T18:02:00Z sender=system priority=MESSAGE_PRIORITY_HIGH ` +
+				`content=[Notice] All your subagents and background tasks have been stopped."`,
+		),
+		Error:  nil,
+		Status: "DONE",
+		Calls:  nil,
+	}, 1200, &progress)
+	require.NoError(t, err)
+
+	// Assert the bulk stop closes all remaining background tasks.
+	require.Empty(t, c.BackgroundTasks)
+	require.Len(t, progress, 1)
+	require.Equal(t, "11:0", progress[0].ToolID)
+}
+
+// TestFailureClassificationAndFormatting verifies poisoned-session and VALIDATION_REQUIRED formatting rules.
+func TestFailureClassificationAndFormatting(t *testing.T) {
+	t.Parallel()
+
+	// Arrange representative poisoned-session and account-verification cases.
+	poisonedMsg, poisonedNonRes := formatFailureDiagnostic(
+		"Agent execution terminated: INVALID_THINKING_SIGNATURE",
+		[]string{"Agent execution terminated: INVALID_THINKING_SIGNATURE"},
+		"",
+		"",
+	)
+	require.True(t, poisonedNonRes)
+	require.Contains(t, poisonedMsg, "INVALID_THINKING_SIGNATURE")
+	require.Contains(t, poisonedMsg, "cannot be resumed")
+
+	verifyMsg, verifyNonRes := formatFailureDiagnostic(
+		"Request failed: VALIDATION_REQUIRED",
+		[]string{"Request failed: VALIDATION_REQUIRED"},
+		"https://accounts.google.com/verify?t=1",
+		"",
+	)
+	require.False(t, verifyNonRes)
+	require.Contains(t, verifyMsg, "Request failed: VALIDATION_REQUIRED")
+	require.Contains(t, verifyMsg, "Verification URL: https://accounts.google.com/verify?t=1")
+	require.NotContains(t, verifyMsg, "cannot be resumed")
+}

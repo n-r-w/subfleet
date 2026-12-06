@@ -1,0 +1,25 @@
+// Backgrounded tool calls preserve exact foreground tool_result attribution and close via SYSTEM_MESSAGE or turn settlement.
+{
+  "name": "Antigravity tracks backgrounded tool calls without desynchronizing subsequent tool results",
+  "steps": [
+    // Arrange an active gated Antigravity turn.
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"start","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"bg tools","prompt":"gate"}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"running","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"running"}},
+    {"id":"ack","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack-step"}},
+    {"id":"accepted","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    // Act by emitting a backgrounded run_command, foreground read_file success and failure, a second backgrounded command, a SYSTEM_MESSAGE completion, and final answer.
+    {"id":"scenario","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"bg-tool-scenario"}},
+    {"id":"idle","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},
+    {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert every tool_call has a matching tool_result on its exact tool_id, with the error attributed to missing.go rather than shifted onto exists.go.
+    {"id":"paired","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT coalesce(c.subject,'')||':'||coalesce(r.is_error,0)||':'||coalesce(r.text,'') FROM (SELECT json_extract(payload_json,'$.tool_id') AS tid, json_extract(payload_json,'$.tool_subject') AS subject, seq FROM session_events WHERE session_id='sf-1' AND kind='output' AND json_extract(payload_json,'$.kind')='tool_call') c JOIN (SELECT json_extract(payload_json,'$.tool_id') AS tid, json_extract(payload_json,'$.is_error') AS is_error, json_extract(payload_json,'$.text') AS text FROM session_events WHERE session_id='sf-1' AND kind='output' AND json_extract(payload_json,'$.kind')='tool_result') r ON c.tid=r.tid ORDER BY c.seq"}},
+    {"id":"check-paired","kind":"verify","handler":"Verify","request":{"actual":"{{steps.paired.response}}","expected":{"values":["long-build:0:","exists.go:0:","missing.go:1:file does not exist","bg-tail:0:Tool remained in background when the turn settled."]}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"wait","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"tools done"}]}}}
+}

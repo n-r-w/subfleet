@@ -59,6 +59,9 @@ func (a *actor) finishQueued(ctx context.Context, prior TurnUpdate, cause error)
 func (prior TurnUpdate) queuedFailure(cause error) TurnUpdate {
 	next := prior.followedBy(state.SteeringFailed)
 	next.View.Status = state.Suspended
+	if prior.View.Status == state.Error {
+		next.View.Status = state.Error
+	}
 	next.View.Outcome = mo.Some(state.Failed)
 	next.View.Response = mo.None[string]()
 	next.View.Failure = mo.Some(state.FailureError{

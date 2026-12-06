@@ -1,0 +1,24 @@
+// Teardown terminates detached PGID child processes both while the pane leader is live and after the pane leader has exited.
+{
+  "name": "Antigravity teardown terminates detached child process groups for live and exited panes",
+  "steps": [
+    // Arrange a private Antigravity backend with an unrelated tmux session running on the same server.
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"proj-live","kind":"prepare","handler":"AntigravityProject","request":{}},
+    // Act (SCN.09): start a live pane that spawns a detached child in a separate session/PGID, then stop the session.
+    {"id":"start-live","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.proj-live.response.cwd}}","description":"detached live","prompt":"hold detached"}}},
+    {"id":"stop-live","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert the live leader and its detached PGID child both exited while the unrelated tmux session survived.
+    {"id":"live-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.proj-live.response.cwd}}","sessions":1,"gone":true,"child_signaled":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    // Act (SCN.10): start a second session whose pane leader spawns a detached PGID orphan and immediately exits.
+    {"id":"proj-dead","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"start-dead","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.proj-dead.response.cwd}}","description":"detached dead","prompt":"exit with detached"}}},
+    {"id":"wait-dead","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"],"timeout_seconds":3}}},
+    // Assert teardown after pane leader exit terminated the surviving detached PGID child while preserving the unrelated tmux session.
+    {"id":"dead-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.proj-dead.response.cwd}}","sessions":1,"gone":true,"child_signaled":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}}
+  ],
+  "assert":{"code":"OK","response_from_step":"wait-dead","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"failed"}]}}}
+}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 const (
@@ -20,9 +19,10 @@ var errOwnedPaneChanged = errors.New("owned tmux pane is missing or has changed"
 
 // paneIdentity binds the original tmux server, session, window, pane and process returned at launch.
 type paneIdentity struct {
-	match string
-	id    string
-	pid   int
+	match  string
+	id     string
+	pid    int
+	server int
 }
 
 // parsePaneIdentity validates creation-time format expansion before it can address or signal a resource.
@@ -38,9 +38,10 @@ func parsePaneIdentity(raw, name string) (paneIdentity, error) {
 		return paneIdentity{}, fmt.Errorf("invalid tmux creation process IDs for %q: %q", name, raw)
 	}
 	return paneIdentity{
-		match: raw,
-		id:    fields[4],
-		pid:   pid,
+		match:  raw,
+		id:     fields[4],
+		pid:    pid,
+		server: server,
 	}, nil
 }
 
@@ -99,11 +100,6 @@ func (t *terminal) readPane(ctx context.Context) (pane, error) {
 		dead:   fields[0] == "1",
 		status: fields[1],
 		signal: fields[2],
-	}
-	if !p.dead && t.group == 0 {
-		if group, groupErr := syscall.Getpgid(p.pid); groupErr == nil && group == p.pid {
-			t.group = group
-		}
 	}
 	return p, nil
 }

@@ -70,18 +70,18 @@ func (mr *MockProfileMockRecorder) Arguments(arg0 any) *gomock.Call {
 }
 
 // Begin mocks base method.
-func (m *MockProfile) Begin(ctx context.Context, dataDir, id, previous string) (Observer, error) {
+func (m *MockProfile) Begin(ctx context.Context, obs ObservationContext, previous string) (Observer, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Begin", ctx, dataDir, id, previous)
+	ret := m.ctrl.Call(m, "Begin", ctx, obs, previous)
 	ret0, _ := ret[0].(Observer)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Begin indicates an expected call of Begin.
-func (mr *MockProfileMockRecorder) Begin(ctx, dataDir, id, previous any) *gomock.Call {
+func (mr *MockProfileMockRecorder) Begin(ctx, obs, previous any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Begin", reflect.TypeOf((*MockProfile)(nil).Begin), ctx, dataDir, id, previous)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Begin", reflect.TypeOf((*MockProfile)(nil).Begin), ctx, obs, previous)
 }
 
 // DefinitionExtension mocks base method.
@@ -173,18 +173,18 @@ func (mr *MockProfileMockRecorder) RenderDefinition(arg0 any) *gomock.Call {
 }
 
 // Restore mocks base method.
-func (m *MockProfile) Restore(ctx context.Context, dataDir, id, saved string, active bool) (Observer, error) {
+func (m *MockProfile) Restore(ctx context.Context, obs ObservationContext, saved string, active bool) (Observer, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Restore", ctx, dataDir, id, saved, active)
+	ret := m.ctrl.Call(m, "Restore", ctx, obs, saved, active)
 	ret0, _ := ret[0].(Observer)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Restore indicates an expected call of Restore.
-func (mr *MockProfileMockRecorder) Restore(ctx, dataDir, id, saved, active any) *gomock.Call {
+func (mr *MockProfileMockRecorder) Restore(ctx, obs, saved, active any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Restore", reflect.TypeOf((*MockProfile)(nil).Restore), ctx, dataDir, id, saved, active)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Restore", reflect.TypeOf((*MockProfile)(nil).Restore), ctx, obs, saved, active)
 }
 
 // Selections mocks base method.

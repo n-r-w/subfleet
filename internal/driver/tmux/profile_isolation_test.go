@@ -51,6 +51,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 			DefaultBin:       "custom-bin",
 			DefaultDataDir:   "/tmp/custom-data",
 			DefaultAgentsDir: "/tmp/custom-agents",
+			DefaultEnv:       nil,
 			Compatibility:    table,
 		},
 		"empty-routes": {
@@ -58,6 +59,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 			DefaultBin:       "empty-bin",
 			DefaultDataDir:   "/tmp/empty-data",
 			DefaultAgentsDir: "/tmp/empty-agents",
+			DefaultEnv:       nil,
 			Compatibility:    emptyTable,
 		},
 	})
@@ -156,6 +158,7 @@ func TestProfileLabelsAndSelections(t *testing.T) {
 			DefaultBin:       "",
 			DefaultDataDir:   "",
 			DefaultAgentsDir: "",
+			DefaultEnv:       nil,
 			Compatibility:    table,
 		},
 		"empty-routes": {
@@ -163,6 +166,7 @@ func TestProfileLabelsAndSelections(t *testing.T) {
 			DefaultBin:       "",
 			DefaultDataDir:   "",
 			DefaultAgentsDir: "",
+			DefaultEnv:       nil,
 			Compatibility:    emptyTable,
 		},
 	})
@@ -235,4 +239,43 @@ func TestProfileLabelsAndSelections(t *testing.T) {
 		HasManagedAgent: false,
 	})
 	require.ErrorContains(t, err, `terminal profile "empty-routes" has no compatibility routes`)
+}
+
+// TestTerminalEnvPrecedence verifies profile defaults, operator overrides including empty values, and PATH fallback.
+func TestTerminalEnvPrecedence(t *testing.T) {
+	t.Parallel()
+	// Arrange profile defaults and operator-authored overrides including an explicit empty override.
+	defaults := map[string]string{
+		"PROFILE_ONLY": "default-a",
+		"OVERRIDDEN":   "default-b",
+		"CLEARED":      "default-c",
+		"PATH":         "/profile/bin",
+	}
+	authored := map[string]string{
+		"OVERRIDDEN":    "operator-b",
+		"CLEARED":       "",
+		"OPERATOR_ONLY": "operator-d",
+	}
+
+	// Act by merging profile defaults beneath operator-authored entries.
+	merged := terminalEnv(defaults, authored)
+
+	// Assert strict precedence and immutability of inputs.
+	require.Equal(t, map[string]string{
+		"PROFILE_ONLY":  "default-a",
+		"OVERRIDDEN":    "operator-b",
+		"CLEARED":       "",
+		"OPERATOR_ONLY": "operator-d",
+		"PATH":          "/profile/bin",
+	}, merged)
+	require.Equal(t, "default-b", defaults["OVERRIDDEN"])
+	require.NotContains(t, authored, "PROFILE_ONLY")
+
+	// Act by merging when neither defaults nor authored defines PATH.
+	fallback := terminalEnv(map[string]string{"K": "v"}, nil)
+
+	// Assert host PATH fallback is populated alongside profile defaults.
+	require.Equal(t, "v", fallback["K"])
+	_, hasPath := fallback[pathEnv]
+	require.True(t, hasPath)
 }

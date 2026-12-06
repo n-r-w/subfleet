@@ -54,7 +54,8 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 			Warning:   "",
 		}
 	}
-	if _, err := common.LookPath(executable, terminalEnv(backend.Env)); err != nil {
+	env := terminalEnv(reg.DefaultEnv, backend.Env)
+	if _, err := common.LookPath(executable, env); err != nil {
 		return catalog.Availability{
 			Failure:   err,
 			Version:   "",
@@ -62,6 +63,7 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 			Warning:   "",
 		}
 	}
+	backend.Env = env
 	return common.ProbeVersion(ctx, backend, reg.Compatibility)
 }
 

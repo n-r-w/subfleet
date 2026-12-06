@@ -72,9 +72,10 @@ func (h *handle) interruptActive(ctx context.Context, sink observationSink) erro
 				return err
 			}
 			event := session.NewSettlementEvent(h.epoch, session.Settlement{
-				Response: "",
-				Failure:  nil,
-				Stopped:  true,
+				Response:     "",
+				Failure:      nil,
+				Stopped:      true,
+				NonResumable: false,
 			})
 			if err := sink(ctx, []session.DriverEvent{event}); err != nil {
 				return err

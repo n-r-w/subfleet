@@ -113,3 +113,44 @@ func TestCanSubmitRejectsQueuedSteeringWithNeutralWording(t *testing.T) {
 	)
 	require.NotContains(t, err.Error(), "Pi")
 }
+
+// TestQueuedSettlementPreservesNonResumableErrorStatus keeps error status when a non-resumable turn settles queued.
+func TestQueuedSettlementPreservesNonResumableErrorStatus(t *testing.T) {
+	t.Parallel()
+	// Arrange a running actor with a queued steering input.
+	a, repo, _ := newFaultActor(t, state.View{
+		ID:          "sf-19",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "queued-poisoned",
+		Status:      state.Running,
+		LastSeq:     5,
+		HasRuntime:  false,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	})
+	a.queued = true
+	cause := errors.New("conversation state corrupted")
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, prior TurnUpdate, following ...TurnUpdate) error {
+			require.Len(t, following, 1)
+			require.Equal(t, state.Error, prior.View.Status)
+			require.Equal(t, codeCorrupted, prior.View.Failure.OrEmpty().Code)
+			require.Equal(t, state.Error, following[0].View.Status)
+			return nil
+		},
+	)
+
+	// Act by settling the active turn as non-resumable while a follow-up is queued.
+	a.applyEvent(t.Context(), NewSettlementEvent(a.epoch, Settlement{
+		Response:     "",
+		Failure:      cause,
+		Stopped:      false,
+		NonResumable: true,
+	}))
+
+	// Assert the committed session status stays error rather than downgrading to suspended.
+	require.Equal(t, state.Error, a.view.Status)
+	require.False(t, a.queued)
+}

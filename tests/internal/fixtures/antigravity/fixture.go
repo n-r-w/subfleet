@@ -339,8 +339,9 @@ func agyTranscript(root, id string) string {
 
 // Evidence reads input actually delivered to the PTY and the launch's native identity.
 func (*Fixture) Evidence(_ context.Context, in struct {
-	CWD    string `json:"cwd"`
-	Inputs int    `json:"inputs"`
+	CWD        string `json:"cwd"`
+	Inputs     int    `json:"inputs"`
+	IncludeEnv bool   `json:"include_env"`
 },
 ) (any, error) {
 	raw, err := os.ReadFile(filepath.Join(in.CWD, "inputs"))
@@ -363,7 +364,15 @@ func (*Fixture) Evidence(_ context.Context, in struct {
 		return nil, fmt.Errorf("observed %d terminal inputs, want at least %d", len(inputs), in.Inputs)
 	}
 	id, err := os.ReadFile(filepath.Join(in.CWD, "conversation"))
-	return map[string]any{"inputs": inputs, "id": string(id)}, err
+	result := map[string]any{"inputs": inputs, "id": string(id)}
+	if in.IncludeEnv {
+		envData, envErr := os.ReadFile(filepath.Join(in.CWD, "auto-update-env"))
+		if envErr != nil {
+			return nil, envErr
+		}
+		result["auto_update_env"] = string(envData)
+	}
+	return result, err
 }
 
 // Native changes only the synthetic conversation's backend evidence.
@@ -390,6 +399,61 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 			ctx, h.dir, in.ID, 1,
 			"agent executor error: generating and executing: Service Unavailable",
 		)
+	case "partial-answer-step":
+		const record = `{"step_index":1,"type":"PLANNER_RESPONSE","source":"MODEL",` +
+			`"content":"Partial draft before error"}` + "\n"
+		return nil, appendAgyRecord(path, record)
+	case "terminal-db-error-step2":
+		return nil, writeAgyTerminalDBError(
+			ctx, h.dir, in.ID, 2,
+			"RESOURCE_EXHAUSTED: quota exceeded after partial text",
+		)
+	case "ack-step3":
+		const record = `{"step_index":3,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"turn 2"}` + "\n"
+		return nil, appendAgyRecord(path, record)
+	case "validation-db-error-step4":
+		return nil, writeAgyRichDBError(
+			ctx, h.dir, in.ID, 4,
+			"VALIDATION_REQUIRED: please verify your account",
+			"https://accounts.google.com/verify?e2e=1",
+		)
+	case "ack-step5":
+		const record = `{"step_index":5,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"turn 3"}` + "\n"
+		return nil, appendAgyRecord(path, record)
+	case "poisoned-error-step6":
+		const record = `{"step_index":6,"type":"ERROR_MESSAGE","source":"SYSTEM","status":"DONE",` +
+			`"error":"INVALID_THINKING_SIGNATURE: corrupted thought signature"}` + "\n"
+		return nil, appendAgyRecord(path, record)
+	case "bg-tool-scenario":
+		records := "" +
+			`{"step_index":1,"type":"PLANNER_RESPONSE","source":"MODEL",` +
+			`"tool_calls":[{"name":"run_command","args":{"CommandLine":"long-build"}}]}` + "\n" +
+			fmt.Sprintf(
+				`{"step_index":2,"type":"GENERIC","source":"MODEL","status":"RUNNING",`+
+					`"content":"Tool is running as a background task with task id: %s/task-2"}`,
+				in.ID,
+			) + "\n" +
+			`{"step_index":3,"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[` +
+			`{"name":"read_file","args":{"Path":"exists.go"}},` +
+			`{"name":"read_file","args":{"Path":"missing.go"}},` +
+			`{"name":"run_command","args":{"CommandLine":"bg-tail"}}]}` + "\n" +
+			`{"step_index":4,"type":"GENERIC","source":"MODEL","status":"DONE","content":"ok"}` + "\n" +
+			`{"step_index":5,"type":"GENERIC","source":"MODEL","status":"ERROR","error":"file does not exist"}` + "\n" +
+			fmt.Sprintf(
+				`{"step_index":6,"type":"GENERIC","source":"MODEL","status":"RUNNING",`+
+					`"content":"Tool is running as a background task with task id: %s/task-6"}`,
+				in.ID,
+			) + "\n" +
+			fmt.Sprintf(
+				`{"step_index":7,"type":"SYSTEM_MESSAGE","source":"SYSTEM","status":"DONE",`+
+					`"content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-06T18:00:00Z sender=%s/task-2 `+
+					`priority=MESSAGE_PRIORITY_HIGH content=Task id \"%s/task-2\" finished with result:\n`+
+					`Command exited with code 0.\n</SYSTEM_MESSAGE>"}`,
+				in.ID,
+				in.ID,
+			) + "\n" +
+			`{"step_index":8,"type":"PLANNER_RESPONSE","source":"MODEL","content":"tools done"}` + "\n"
+		return nil, appendAgyRecord(path, records)
 	case "partial":
 		return nil, appendAgyRecord(path, strings.TrimSuffix(agyInputRecord, "\n"))
 	case "newline":
@@ -529,6 +593,52 @@ func writeAgyTerminalDBError(ctx context.Context, root, id string, idx int64, me
 	body = binary.AppendUvarint(body, 2<<3|2)
 	body = binary.AppendUvarint(body, uint64(len(message)))
 	body = append(body, message...)
+	var errMsg []byte
+	errMsg = binary.AppendUvarint(errMsg, 3<<3|2)
+	errMsg = binary.AppendUvarint(errMsg, uint64(len(body)))
+	errMsg = append(errMsg, body...)
+	errMsg = binary.AppendUvarint(errMsg, 5<<3|0)
+	errMsg = binary.AppendUvarint(errMsg, 1)
+	var payload []byte
+	payload = binary.AppendUvarint(payload, 24<<3|2)
+	payload = binary.AppendUvarint(payload, uint64(len(errMsg)))
+	payload = append(payload, errMsg...)
+	_, err = db.ExecContext(
+		ctx,
+		`INSERT OR REPLACE INTO steps (idx, step_type, status, step_payload) VALUES (?, 17, 3, ?)`,
+		idx, payload,
+	)
+	return err
+}
+
+// writeAgyRichDBError writes one terminal step_type=17 row with full_error and structured_error_parts URL.
+func writeAgyRichDBError(ctx context.Context, root, id string, idx int64, fullErr, partURL string) (err error) {
+	dir := filepath.Join(root, agyNativeDir, "conversations")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, id+".db")+"?_pragma=busy_timeout(1000)")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	const schema = `PRAGMA journal_mode=WAL;
+ CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)`
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		return err
+	}
+	var body []byte
+	body = binary.AppendUvarint(body, 3<<3|2)
+	body = binary.AppendUvarint(body, uint64(len(fullErr)))
+	body = append(body, fullErr...)
+	var part []byte
+	part = binary.AppendUvarint(part, 4<<3|2)
+	part = binary.AppendUvarint(part, uint64(len(partURL)))
+	part = append(part, partURL...)
+	body = binary.AppendUvarint(body, 8<<3|2)
+	body = binary.AppendUvarint(body, uint64(len(part)))
+	body = append(body, part...)
+
 	var errMsg []byte
 	errMsg = binary.AppendUvarint(errMsg, 3<<3|2)
 	errMsg = binary.AppendUvarint(errMsg, uint64(len(body)))

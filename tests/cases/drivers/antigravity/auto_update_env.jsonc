@@ -1,0 +1,30 @@
+// Interactive Antigravity launches disable background self-updates by default and honor explicit operator overrides.
+{
+  "name": "Antigravity disables background auto-update by default and honors operator override",
+  "steps": [
+    // Arrange a private Antigravity backend without an explicit auto-update environment override.
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"proj-default","kind":"prepare","handler":"AntigravityProject","request":{}},
+    // Act by starting a session with default backend env.
+    {"id":"start-default","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.proj-default.response.cwd}}","description":"default env","prompt":"ok"}}},
+    {"id":"wait-default","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"env-default","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.proj-default.response.cwd}}","inputs":1,"include_env":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    // Assert the spawned CLI process received AGY_CLI_DISABLE_AUTO_UPDATE=true by default.
+    {"id":"check-default","kind":"verify","handler":"Verify","request":{"actual":"{{steps.env-default.response}}","mode":"partial","expected":{"auto_update_env":"true"}}},
+    // Arrange an explicit operator override in backend env and reload the daemon configuration.
+    {"id":"override-cfg","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"env: {","to":"env: {AGY_CLI_DISABLE_AUTO_UPDATE: \"false\", "}},
+    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","mode":"partial","expected":{"status":200}}},
+    {"id":"proj-override","kind":"prepare","handler":"AntigravityProject","request":{}},
+    // Act by starting a second session under the overridden backend config.
+    {"id":"start-override","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.proj-override.response.cwd}}","description":"override env","prompt":"ok"}}},
+    {"id":"wait-override","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"],"timeout_seconds":2}}},
+    {"id":"env-override","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.proj-override.response.cwd}}","inputs":1,"include_env":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    // Assert the spawned CLI process received the operator override instead of the profile default.
+    {"id":"check-override","kind":"verify","handler":"Verify","request":{"actual":"{{steps.env-override.response}}","mode":"partial","expected":{"auto_update_env":"false"}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"wait-override","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"ok"}]}}}
+}

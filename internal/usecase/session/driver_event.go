@@ -36,9 +36,10 @@ var ErrStaleHandle = errors.New("stale session handle")
 
 // Settlement is the outcome produced by the backend's terminal observation.
 type Settlement struct {
-	Response string
-	Failure  error
-	Stopped  bool
+	Response     string
+	Failure      error
+	Stopped      bool
+	NonResumable bool
 }
 
 // DriverState carries opaque JSON updates; an explicitly empty runtime removes the retained resource.

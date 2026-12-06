@@ -66,6 +66,7 @@ func RunPeer(t *testing.T) {
 		require.NoError(t, statErr)
 	}
 	require.NoError(t, os.WriteFile("conversation", []byte(id), 0o600))
+	require.NoError(t, os.WriteFile("auto-update-env", []byte(os.Getenv("AGY_CLI_DISABLE_AUTO_UPDATE")), 0o600))
 	require.NoError(t, appendAgyRecord("pids", fmt.Sprintln(os.Getpid())))
 	stty := exec.CommandContext(t.Context(), "/bin/stty", "-icanon", "-echo", "min", "1", "time", "0", "-icrnl")
 	stty.Stdin = os.Stdin
@@ -136,7 +137,16 @@ func RunPeer(t *testing.T) {
 				os.Exit(43)
 			}
 			if prompt == "hold child" {
-				startAgyChild(t)
+				startAgyChild(t, false)
+			}
+			if prompt == "hold detached" {
+				startAgyChild(t, true)
+			}
+			if prompt == "exit with detached" {
+				startAgyDetachedOrphan(t)
+				require.NoError(t, updateAgySummary(t.Context(), root, id, agyRunning, 0))
+				require.NoError(t, appendAgyRecord(path, agyInputRecord))
+				os.Exit(0)
 			}
 			unchanged := strings.HasPrefix(prompt, "unchanged ")
 			if !unchanged {
@@ -146,7 +156,7 @@ func RunPeer(t *testing.T) {
 				require.NoError(t, appendAgyRecord(path, agyInputRecord))
 			}
 			switch prompt {
-			case "hold", "hold child", "hold interrupt":
+			case "hold", "hold child", "hold detached", "hold interrupt":
 			case "drain answer":
 				record := agyInputRecord + agyAnswer("answer racing stop")
 				require.NoError(t, appendAgyRecord(path, record))

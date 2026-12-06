@@ -96,8 +96,11 @@ func TestReadTerminalError(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, TerminalError{
-		StepIndex: 1,
-		Message:   expectedErr,
+		StepIndex:       1,
+		Message:         expectedErr,
+		ValidationURL:   "",
+		Details:         "",
+		RPCErrorDetails: "",
 	}, got)
 
 	// Act by querying after step 1 so a later turn cannot attribute the prior error.
@@ -125,4 +128,38 @@ func TestReadTerminalError(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, found)
 	require.Empty(t, got.Message)
+}
+
+// TestReadErrorStepEnrichesErrorEvenWhenLaterNonErrorStepExists verifies inclusive error-step lookup from ErrorStep.
+func TestReadErrorStepEnrichesErrorEvenWhenLaterNonErrorStepExists(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a conversation with a step_type=17 error at step 4 followed by a non-error step at step 5.
+	dataDir := t.TempDir()
+	const convID = "conv-enrich"
+	const richMsg = "VALIDATION_REQUIRED: please verify your account"
+	seedConversationDB(t, dataDir, convID, []struct {
+		idx      int64
+		stepType int
+		status   int
+		payload  []byte
+	}{
+		{idx: 3, stepType: 14, status: 3, payload: nil},
+		{idx: 4, stepType: 17, status: 3, payload: encodeTestTerminalError(true, richMsg)},
+		{idx: 5, stepType: 20, status: 3, payload: nil},
+	})
+
+	// Act by looking up the error step inclusively from step 4.
+	got, found, err := ReadErrorStep(t.Context(), dataDir, convID, 4)
+
+	// Assert step 4 is returned despite the newer non-error step 5, while ReadTerminalError after step 3 sees step 5.
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, int64(4), got.StepIndex)
+	require.Equal(t, richMsg, got.Message)
+
+	latest, latestFound, err := ReadTerminalError(t.Context(), dataDir, convID, 3)
+	require.NoError(t, err)
+	require.False(t, latestFound)
+	require.Empty(t, latest.Message)
 }

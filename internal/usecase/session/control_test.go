@@ -130,9 +130,10 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		closeErr: nil,
 		drained: []DriverEvent{
 			NewSettlementEvent(oldEpoch, Settlement{
-				Response: "old answer",
-				Failure:  nil,
-				Stopped:  false,
+				Response:     "old answer",
+				Failure:      nil,
+				Stopped:      false,
+				NonResumable: false,
 			}),
 			NewOutputEvent(a.saved.Request.Epoch, progress),
 		},
@@ -181,9 +182,10 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 	a.applyEvent(
 		t.Context(),
 		NewSettlementEvent(retiring, Settlement{
-			Response: "natural answer",
-			Failure:  nil,
-			Stopped:  false,
+			Response:     "natural answer",
+			Failure:      nil,
+			Stopped:      false,
+			NonResumable: false,
 		}),
 	)
 	late := NewBarrierEvent(InputSent, retiring)
@@ -228,9 +230,10 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 	terminal := NewSettlementEvent(
 		a.saved.Request.Epoch,
 		Settlement{
-			Response: "natural answer",
-			Failure:  nil,
-			Stopped:  false,
+			Response:     "natural answer",
+			Failure:      nil,
+			Stopped:      false,
+			NonResumable: false,
 		},
 	)
 	terminal.Cause = refusal
@@ -355,14 +358,16 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 	late := NewBarrierEvent(TurnAccepted, oldEpoch)
 	a.applyEvent(t.Context(), late)
 	a.applyEvent(t.Context(), NewSettlementEvent(oldEpoch, Settlement{
-		Response: "stale",
-		Failure:  nil,
-		Stopped:  false,
+		Response:     "stale",
+		Failure:      nil,
+		Stopped:      false,
+		NonResumable: false,
 	}))
 	a.applyEvent(t.Context(), NewSettlementEvent(a.epoch, Settlement{
-		Response: "second",
-		Failure:  nil,
-		Stopped:  false,
+		Response:     "second",
+		Failure:      nil,
+		Stopped:      false,
+		NonResumable: false,
 	}))
 	// Assert only the new handle can acknowledge and settle the new prompt.
 	require.NoError(t, <-accepted.Ack)

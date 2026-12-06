@@ -202,6 +202,14 @@ func (a *actor) canSubmit(kind commandKind) error {
 	if a.adapter == nil {
 		return fmt.Errorf("no driver for saved launch %q", a.saved.Prepared.Driver)
 	}
+	if kind != startCommand && a.view.Status == state.Error {
+		if cause, ok := a.view.Failure.Get(); ok {
+			return mcp.SessionNotResumable.WithCause(
+				fmt.Errorf("session %q cannot be resumed: %w", a.view.LocalID, cause),
+			)
+		}
+		return mcp.SessionNotResumable.WithCause(fmt.Errorf("session %q is in error state", a.view.LocalID))
+	}
 	if kind == startCommand || a.handle != nil {
 		return nil
 	}

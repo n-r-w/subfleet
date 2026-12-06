@@ -16,21 +16,37 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
 )
 
+const (
+	recordSourceModel  = "MODEL"            // recordSourceModel marks model-emitted transcript records.
+	recordSourceSystem = "SYSTEM"           // recordSourceSystem marks runtime-emitted transcript records.
+	recordTypePlanner  = "PLANNER_RESPONSE" // recordTypePlanner carries model text, thinking, and tool calls.
+	recordTypeGeneric  = "GENERIC"          // recordTypeGeneric carries per-tool execution status.
+	recordTypeSysMsg   = "SYSTEM_MESSAGE"   // recordTypeSysMsg carries asynchronous background task notifications.
+	recordTypeSysError = "ERROR_MESSAGE"    // recordTypeSysError carries system-level turn errors.
+
+	retryAPIErrorPrefix = "API error (attempt "
+	missingErrorMessage = "Antigravity reported an error without a message"
+	killedDefaultDetail = "Antigravity marked the conversation as killed"
+)
+
 // checkpoint is the durable native evidence belonging to the accepted turn.
 type checkpoint struct {
 	ID                      string                    `json:"conversation_id"`
 	Transcript              string                    `json:"transcript_identity"`
 	Offset                  int64                     `json:"offset"`
 	Size                    int64                     `json:"size"`
+	LogOffset               int64                     `json:"log_offset,omitempty"`
 	Summary                 mo.Option[status.Summary] `json:"summary"`
 	LastStep                *int64                    `json:"last_step_index,omitempty"`
+	ErrorStep               *int64                    `json:"error_step_index,omitempty"`
 	Progressed              bool                      `json:"progressed"`
 	Killed                  bool                      `json:"killed"`
 	Interrupted             bool                      `json:"interrupted"`
 	TerminalBeforeInterrupt bool                      `json:"terminal_before_interrupt,omitempty"`
 	Answer                  string                    `json:"answer,omitempty"`
 	Error                   string                    `json:"error,omitempty"`
-	Calls                   []string                  `json:"pending_calls,omitempty"`
+	PendingCalls            []pendingCall             `json:"pending_calls,omitempty"`
+	BackgroundTasks         []backgroundTask          `json:"background_tasks,omitempty"`
 }
 
 // recordStep advances the highest attributed native step index observed for this turn.
@@ -44,24 +60,14 @@ func (c *checkpoint) recordStep(step *int64) {
 	}
 }
 
-// applyTerminalError records a terminal native conversation database error omitted from the JSONL transcript.
-func (c *checkpoint) applyTerminalError(detail status.TerminalError, progress *[]state.Progress) {
+// applyTerminalError records a terminal native conversation database error, overriding any partial answer.
+func (c *checkpoint) applyTerminalError(detail status.TerminalError) {
 	c.TerminalBeforeInterrupt = false
+	c.Answer = ""
 	c.Error = detail.Message
 	step := detail.StepIndex
+	c.ErrorStep = &step
 	c.recordStep(&step)
-	*progress = append(
-		*progress,
-		state.Progress{
-			Kind:    state.Diagnostic,
-			Text:    detail.Message,
-			Tool:    "",
-			ToolID:  "",
-			Subject: "",
-			Args:    nil,
-			Failed:  false,
-		},
-	)
 }
 
 // observeSummary records progress from the shared native summary table and rejects a missing previously known row.
@@ -82,97 +88,70 @@ func (c *checkpoint) observeSummary(row status.Summary, found bool) error {
 	return nil
 }
 
-// settle separates native failure and interruption from a confirmed answer.
+// settle separates native failure and interruption from a confirmed answer without mutating checkpoint state.
 func (c *checkpoint) settle(idle bool) mo.Option[tmux.Result] {
 	if c.Killed {
 		detail := c.Error
 		if detail == "" {
-			detail = "Antigravity marked the conversation as killed"
+			detail = killedDefaultDetail
 		}
 		return mo.Some(tmux.Result{
-			Failure:  errors.New(detail),
-			Response: "",
-			Stopped:  false,
+			Failure:      errors.New(detail),
+			Response:     "",
+			Stopped:      false,
+			NonResumable: false,
+			Progress:     c.closingBackgroundProgress(),
 		})
 	}
 	if !idle {
 		return mo.None[tmux.Result]()
 	}
 	if c.Interrupted && !c.TerminalBeforeInterrupt {
+		hasProgress := c.Progressed || len(c.BackgroundTasks) > 0
 		return mo.TupleToOption(tmux.Result{
-			Failure:  nil,
-			Response: "",
-			Stopped:  true,
-		}, c.Progressed)
+			Failure:      nil,
+			Response:     "",
+			Stopped:      true,
+			NonResumable: false,
+			Progress:     c.closingBackgroundProgress(),
+		}, hasProgress)
 	}
 	// The attributed terminal record and a fresh full-idle sample are sufficient for natural settlement.
 	if c.Error != "" {
 		return mo.Some(tmux.Result{
-			Failure:  errors.New(c.Error),
-			Response: "",
-			Stopped:  false,
+			Failure:      errors.New(c.Error),
+			Response:     "",
+			Stopped:      false,
+			NonResumable: false,
+			Progress:     c.closingBackgroundProgress(),
 		})
 	}
 	return mo.TupleToOption(tmux.Result{
-		Failure:  nil,
-		Response: c.Answer,
-		Stopped:  false,
+		Failure:      nil,
+		Response:     c.Answer,
+		Stopped:      false,
+		NonResumable: false,
+		Progress:     c.closingBackgroundProgress(),
 	}, c.Answer != "")
 }
 
 // applyRecord normalizes only records after the acknowledged input and keeps the latest candidate answer.
 func (c *checkpoint) applyRecord(r transcript.RecordBody, at int64, progress *[]state.Progress) (bool, error) {
-	const model, system, done, failed = "MODEL", "SYSTEM", "DONE", "ERROR"
-	const planner, generic, systemError = "PLANNER_RESPONSE", "GENERIC", "ERROR_MESSAGE"
 	c.recordStep(r.StepIndex)
 	switch {
-	case r.Type == planner && r.Source == model:
+	case r.Type == recordTypePlanner && r.Source == recordSourceModel:
 		return c.applyPlanner(r, at, progress)
-	case r.Type == generic && r.Source == model && len(c.Calls) != 0 && (r.Status == done || r.Status == failed):
-		id := c.Calls[0]
-		c.Calls = c.Calls[1:]
-		*progress = append(*progress, state.Progress{
-			Kind:    state.ToolResult,
-			Text:    transcript.DiagnosticText(r.Error),
-			Tool:    "",
-			ToolID:  id,
-			Subject: "",
-			Args:    nil,
-			Failed:  r.Status == failed,
-		})
-	case r.Type == systemError && r.Source == system:
-		const retryAPIErrorPrefix = "API error (attempt "
-		detail := transcript.DiagnosticText(r.Error)
-		if detail == "" {
-			detail = transcript.DiagnosticText(r.Content)
-		}
-		if detail == "" {
-			const missingMessage = "Antigravity reported an error without a message"
-			detail = missingMessage
-		}
-		*progress = append(
-			*progress,
-			state.Progress{
-				Kind:    state.Diagnostic,
-				Text:    detail,
-				Tool:    "",
-				ToolID:  "",
-				Subject: "",
-				Args:    nil,
-				Failed:  false,
-			},
-		)
-		if strings.HasPrefix(detail, retryAPIErrorPrefix) {
-			return false, nil
-		}
-		c.TerminalBeforeInterrupt = false
-		c.Error = detail
-		return true, nil
+	case r.Type == recordTypeGeneric && r.Source == recordSourceModel:
+		c.applyGeneric(r, progress)
+	case r.Type == recordTypeSysMsg && r.Source == recordSourceSystem:
+		c.applySystemMessage(r, progress)
+	case r.Type == recordTypeSysError && r.Source == recordSourceSystem:
+		return c.applySystemError(r, progress), nil
 	}
 	return false, nil
 }
 
-// applyPlanner decodes text strictly and treats a tool request as progress rather than an answer.
+// applyPlanner decodes text strictly and records step-indexed pending tool calls.
 func (c *checkpoint) applyPlanner(r transcript.RecordBody, at int64, progress *[]state.Progress) (bool, error) {
 	var text string
 	if len(r.Content) != 0 {
@@ -181,7 +160,7 @@ func (c *checkpoint) applyPlanner(r transcript.RecordBody, at int64, progress *[
 		}
 	}
 	c.TerminalBeforeInterrupt = false
-	c.Answer, c.Error = "", ""
+	c.Answer, c.Error, c.ErrorStep = "", "", nil
 	if r.Thinking != "" {
 		*progress = append(
 			*progress,
@@ -198,8 +177,24 @@ func (c *checkpoint) applyPlanner(r transcript.RecordBody, at int64, progress *[
 	}
 	for i, call := range r.Calls {
 		id := strconv.FormatInt(at, 10) + ":" + strconv.Itoa(i)
-		c.Calls = append(c.Calls, id)
 		args := common.ToolArguments(call.Args)
+		var expectedStep *int64
+		if r.StepIndex != nil {
+			step := *r.StepIndex + 1 + int64(i)
+			expectedStep = &step
+		}
+		var killTaskID string
+		if call.Name == manageTaskToolName {
+			if action, _ := args[manageTaskActionKey].(string); action == manageTaskKillAction {
+				killTaskID, _ = args[manageTaskIDKey].(string)
+			}
+		}
+		c.PendingCalls = append(c.PendingCalls, pendingCall{
+			ToolID:     id,
+			Tool:       call.Name,
+			StepIndex:  expectedStep,
+			KillTaskID: killTaskID,
+		})
 		subject := common.ToolSubject(args,
 			"CommandLine", "command", "Path", "file_path", "path", "symbol_query", "query", "url", "ToolName",
 		)
@@ -231,4 +226,40 @@ func (c *checkpoint) applyPlanner(r transcript.RecordBody, at int64, progress *[
 		}
 	}
 	return c.Answer != "", nil
+}
+
+// applySystemError emits retry notices immediately and records terminal errors for settlement finalization.
+func (c *checkpoint) applySystemError(r transcript.RecordBody, progress *[]state.Progress) bool {
+	detail := transcript.DiagnosticText(r.Error)
+	if detail == "" {
+		detail = transcript.DiagnosticText(r.Content)
+	}
+	if detail == "" {
+		detail = missingErrorMessage
+	}
+	if strings.HasPrefix(detail, retryAPIErrorPrefix) {
+		*progress = append(
+			*progress,
+			state.Progress{
+				Kind:    state.Diagnostic,
+				Text:    detail,
+				Tool:    "",
+				ToolID:  "",
+				Subject: "",
+				Args:    nil,
+				Failed:  false,
+			},
+		)
+		return false
+	}
+	c.TerminalBeforeInterrupt = false
+	c.Answer = ""
+	c.Error = detail
+	if r.StepIndex != nil {
+		step := *r.StepIndex
+		c.ErrorStep = &step
+	} else {
+		c.ErrorStep = nil
+	}
+	return true
 }

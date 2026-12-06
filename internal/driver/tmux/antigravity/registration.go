@@ -15,10 +15,12 @@ import (
 )
 
 const (
-	profileLabel     = "Antigravity"               // profileLabel names Antigravity in operator diagnostics.
-	defaultBin       = "agy"                       // defaultBin names the Antigravity CLI executable.
-	defaultDataDir   = "~/.gemini/antigravity-cli" // defaultDataDir holds Antigravity's transcripts and presence locks.
-	defaultAgentsDir = "~/.gemini/config/agents"   // defaultAgentsDir holds Antigravity's managed agent definitions.
+	profileLabel           = "Antigravity"                 // profileLabel names Antigravity in operator diagnostics.
+	defaultBin             = "agy"                         // defaultBin names the Antigravity CLI executable.
+	defaultDataDir         = "~/.gemini/antigravity-cli"   // defaultDataDir holds transcripts and presence locks.
+	defaultAgentsDir       = "~/.gemini/config/agents"     // defaultAgentsDir holds managed agent definitions.
+	disableAutoUpdateEnv   = "AGY_CLI_DISABLE_AUTO_UPDATE" // disableAutoUpdateEnv suppresses background CLI self-updates.
+	disableAutoUpdateValue = "true"                        // disableAutoUpdateValue is the exact value Antigravity checks.
 )
 
 // Registration returns Antigravity's terminal profile defaults, label, and version-routing table.
@@ -28,7 +30,10 @@ func Registration() tmux.ProfileRegistration {
 		DefaultBin:       defaultBin,
 		DefaultDataDir:   defaultDataDir,
 		DefaultAgentsDir: defaultAgentsDir,
-		Compatibility:    compatibility(),
+		DefaultEnv: map[string]string{
+			disableAutoUpdateEnv: disableAutoUpdateValue,
+		},
+		Compatibility: compatibility(),
 	}
 }
 
@@ -43,10 +48,12 @@ type profile struct {
 	ready               func(screen, logPath string) (tmux.Readiness, error)
 	identity            func(ctx context.Context, dataDir string, pid int) (string, error)
 	idle                func(ctx context.Context, dataDir, id string) (bool, error)
-	begin               func(ctx context.Context, dataDir, id, previous string) (tmux.Observer, error)
-	restore             func(ctx context.Context, dataDir, id, saved string, active bool) (tmux.Observer, error)
-	validatePrompt      func(prompt string) error
-	interruptKey        func() string
+	begin               func(ctx context.Context, obs tmux.ObservationContext, previous string) (tmux.Observer, error)
+	restore             func(
+		ctx context.Context, obs tmux.ObservationContext, saved string, active bool,
+	) (tmux.Observer, error)
+	validatePrompt func(prompt string) error
+	interruptKey   func() string
 }
 
 var _ tmux.Profile = profile{}
@@ -116,13 +123,18 @@ func (p profile) Idle(ctx context.Context, dataDir, id string) (bool, error) {
 }
 
 // Begin delegates observation start to the route's operation.
-func (p profile) Begin(ctx context.Context, dataDir, id, previous string) (tmux.Observer, error) {
-	return p.begin(ctx, dataDir, id, previous)
+func (p profile) Begin(ctx context.Context, obs tmux.ObservationContext, previous string) (tmux.Observer, error) {
+	return p.begin(ctx, obs, previous)
 }
 
 // Restore delegates observation restoration to the route's operation.
-func (p profile) Restore(ctx context.Context, dataDir, id, saved string, active bool) (tmux.Observer, error) {
-	return p.restore(ctx, dataDir, id, saved, active)
+func (p profile) Restore(
+	ctx context.Context,
+	obs tmux.ObservationContext,
+	saved string,
+	active bool,
+) (tmux.Observer, error) {
+	return p.restore(ctx, obs, saved, active)
 }
 
 // ValidatePrompt delegates prompt validation to the route's operation.

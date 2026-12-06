@@ -17,9 +17,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
 )
 
-// Observer jointly interprets an append-only transcript and the exact native status row.
+// Observer jointly interprets an append-only transcript, SQLite status tables, and turn-scoped launch logs.
 type Observer struct {
 	dataDir     string
+	logPath     string
 	previousIDs map[string]struct{}
 	log         transcript.Transcript
 	checkpoint  checkpoint
@@ -27,16 +28,19 @@ type Observer struct {
 
 var _ tmux.Observer = (*Observer)(nil)
 
-// Begin captures a transcript and summary baseline before the driver can paste a prompt.
-func Begin(ctx context.Context, dataDir, id, previous string) (tmux.Observer, error) {
+// Begin captures a transcript, summary, and launch-log baseline before the driver can paste a prompt.
+func Begin(ctx context.Context, obs tmux.ObservationContext, previous string) (tmux.Observer, error) {
 	o := &Observer{
-		dataDir:     dataDir,
+		dataDir:     obs.DataDir,
+		logPath:     obs.LogPath,
 		previousIDs: nil,
 		log:         transcript.Transcript{},
 		checkpoint:  checkpoint{},
 	}
+	o.checkpoint.LogOffset = launchLogOffset(obs.LogPath)
+	id := obs.ConversationID
 	if id == "" {
-		entries, err := os.ReadDir(filepath.Join(dataDir, transcript.BrainDir))
+		entries, err := os.ReadDir(filepath.Join(obs.DataDir, transcript.BrainDir))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("capture prior Antigravity conversations: %w", err)
 		}
@@ -57,14 +61,14 @@ func Begin(ctx context.Context, dataDir, id, previous string) (tmux.Observer, er
 		}
 		minimum = saved.Size
 	}
-	log, err := transcript.Open(dataDir, id)
+	log, err := transcript.Open(obs.DataDir, id)
 	if err != nil {
 		return nil, err
 	}
 	if baseErr := log.Baseline(minimum); baseErr != nil {
 		return nil, baseErr
 	}
-	row, found, err := status.ReadSummary(ctx, dataDir, id)
+	row, found, err := status.ReadSummary(ctx, obs.DataDir, id)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +148,7 @@ func (o *Observer) observeIdle(ctx context.Context, row status.Summary, sample *
 		return drainErr
 	}
 	drainedIdle := !o.checkpoint.Killed && row.Idle() && o.log.Offset() == o.log.Size() && !terminal
+	dbErr := mo.None[status.TerminalError]()
 	if o.shouldCheckTerminalDBError(drainedIdle) {
 		termErr, hasErr, readErr := status.ReadTerminalError(
 			ctx, o.dataDir, o.checkpoint.ID, *o.checkpoint.LastStep,
@@ -152,17 +157,25 @@ func (o *Observer) observeIdle(ctx context.Context, row status.Summary, sample *
 			return readErr
 		}
 		if hasErr {
-			o.checkpoint.applyTerminalError(termErr, &sample.Progress)
+			o.checkpoint.applyTerminalError(termErr)
+			dbErr = mo.Some(termErr)
 		}
 	}
 	sample.Idle = drainedIdle
-	sample.Result = o.checkpoint.settle(sample.Idle)
+	candidate := o.checkpoint.settle(sample.Idle)
+	if res, settled := candidate.Get(); settled && res.Failure != nil {
+		if err := o.finalizeFailure(ctx, &res, dbErr); err != nil {
+			return err
+		}
+		candidate = mo.Some(res)
+	}
+	sample.Result = candidate
 	return nil
 }
 
-// shouldCheckTerminalDBError reports whether an idle turn without an answer may have a terminal DB-only error.
+// shouldCheckTerminalDBError reports whether a drained idle turn should check for a newer terminal DB error.
 func (o *Observer) shouldCheckTerminalDBError(drainedIdle bool) bool {
-	if !drainedIdle || o.checkpoint.Answer != "" || o.checkpoint.LastStep == nil {
+	if !drainedIdle || o.checkpoint.LastStep == nil {
 		return false
 	}
 	return !o.checkpoint.Interrupted || o.checkpoint.TerminalBeforeInterrupt

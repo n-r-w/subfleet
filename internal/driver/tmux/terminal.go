@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/driver/common"
@@ -28,7 +27,6 @@ type terminal struct {
 	label                   string
 	endpoint                string
 	owned                   paneIdentity
-	group                   int
 }
 
 // run executes a socket-scoped tmux command without loading user configuration.
@@ -71,6 +69,7 @@ func (t *terminal) create(
 	argv []string,
 ) error {
 	const launchWindow, spawn, options, retain = "subfleet-launch", "new-session", "set-option", "remain-on-exit"
+	const setEnv, targetFlag = "set-environment", "-t"
 	prefix := []string{
 		spawn,
 		"-d",
@@ -88,8 +87,12 @@ func (t *terminal) create(
 		"-y",
 		strconv.Itoa(snapshot.Backend.Rows),
 	}
-	metadata := common.AgentEnv(req.Agent, req.ID, req.Depth)
-	end := []string{";", options, "-w", "-t", "=" + t.name + ":=" + launchWindow, retain, "on"}
+	metadata := append(common.AgentEnv(req.Agent, req.ID, req.Depth), launchMarkerEnv+"="+t.name)
+	// Remove the launch marker from the tmux session environment after spawn so unrelated later panes do not inherit it.
+	end := []string{
+		";", options, "-w", targetFlag, "=" + t.name + ":=" + launchWindow, retain, "on",
+		";", setEnv, targetFlag, "=" + t.name, "-u", launchMarkerEnv,
+	}
 	cli := []string{"--", snapshot.Executable}
 	const envArgs = 2
 	count := len(prefix) + envArgs*(len(snapshot.Env)+len(metadata)) + len(cli) + len(argv) + len(end)
@@ -168,19 +171,24 @@ func (t *terminal) submit(ctx context.Context, prompt string) error {
 	return t.key(ctx, enter)
 }
 
-// close releases the original pane and buffer, leaving any later panes alone.
+// close releases the original pane, buffer, and all session-owned descendants, leaving any later panes alone.
 func (t *terminal) close(ctx context.Context) error {
 	if t.owned.id == "" {
 		return fmt.Errorf("cannot release terminal launch %q: %w", t.name, errOwnedPaneChanged)
 	}
-	if _, err := t.readPane(ctx); err != nil {
-		if missingTarget(err) || errors.Is(err, errOwnedPaneChanged) {
-			return nil
+	p, paneErr := t.readPane(ctx)
+	if paneErr != nil {
+		if missingTarget(paneErr) || errors.Is(paneErr, errOwnedPaneChanged) {
+			return t.reapDescendants(ctx, 0)
 		}
-		return err
+		return paneErr
+	}
+	var liveLeader int
+	if !p.dead {
+		liveLeader = p.pid
 	}
 	const deleteBuffer, killPane = "delete-buffer", "kill-pane"
-	groupErr := t.releaseGroup(ctx)
+	reapErr := t.reapDescendants(ctx, liveLeader)
 	_, bufferErr := t.run(ctx, "", deleteBuffer, "-b", t.name)
 	if bufferErr != nil && (missingTarget(bufferErr) || strings.Contains(bufferErr.Error(), "no buffer ") ||
 		strings.Contains(bufferErr.Error(), "unknown buffer: ")) {
@@ -190,7 +198,7 @@ func (t *terminal) close(ctx context.Context) error {
 	if killErr != nil && (missingTarget(killErr) || errors.Is(killErr, errOwnedPaneChanged)) {
 		killErr = nil
 	}
-	return errors.Join(groupErr, bufferErr, killErr)
+	return errors.Join(reapErr, bufferErr, killErr)
 }
 
 // missingTarget distinguishes an already released resource from a failed tmux invocation.
@@ -199,68 +207,4 @@ func missingTarget(err error) bool {
 	return strings.Contains(text, "no server running on ") || strings.Contains(text, "can't find session:") ||
 		strings.Contains(text, "can't find pane:") ||
 		(strings.Contains(text, "error connecting to ") && strings.Contains(text, "(No such file or directory)"))
-}
-
-// releaseGroup verifies the original pane before signaling the process group bound to it.
-func (t *terminal) releaseGroup(ctx context.Context) error {
-	p, err := t.readPane(ctx)
-	if err != nil {
-		if errors.Is(err, errOwnedPaneChanged) || missingTarget(err) {
-			return nil
-		}
-		return err
-	}
-	// A retained dead pane records an old PID; it no longer proves ownership of that numeric process group.
-	if p.dead || t.group == 0 {
-		return nil
-	}
-	group, groupErr := syscall.Getpgid(p.pid)
-	if errors.Is(groupErr, syscall.ESRCH) {
-		return nil
-	}
-	if groupErr != nil {
-		return fmt.Errorf("verify terminal process group %d: %w", t.group, groupErr)
-	}
-	if group != t.group {
-		return fmt.Errorf("terminal process %d changed groups from %d to %d", p.pid, t.group, group)
-	}
-	return reapGroup(ctx, group)
-}
-
-// reapGroup terminates the confirmed pane group and its descendants while tmux can still reap its leader.
-func reapGroup(ctx context.Context, group int) error {
-	if err := syscall.Kill(-group, syscall.SIGTERM); err != nil {
-		if errors.Is(err, syscall.ESRCH) {
-			return nil
-		}
-		return fmt.Errorf("terminate terminal process group %d: %w", group, err)
-	}
-	if err := awaitGroupExit(ctx, group); !errors.Is(err, context.DeadlineExceeded) {
-		return err
-	}
-	if err := syscall.Kill(-group, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-		return fmt.Errorf("kill terminal process group %d: %w", group, err)
-	}
-	if err := awaitGroupExit(ctx, group); err != nil {
-		return fmt.Errorf("terminal process group %d did not exit: %w", group, err)
-	}
-	return nil
-}
-
-// awaitGroupExit lets the terminal server reap an exited leader before the next signal or cleanup.
-func awaitGroupExit(ctx context.Context, group int) error {
-	ctx, cancel := context.WithTimeout(ctx, groupGrace)
-	defer cancel()
-	const interval = 10 * time.Millisecond
-	for {
-		switch err := syscall.Kill(-group, 0); {
-		case errors.Is(err, syscall.ESRCH):
-			return nil
-		case err != nil:
-			return fmt.Errorf("inspect terminal process group %d: %w", group, err)
-		}
-		if err := pause(ctx, interval); err != nil {
-			return err
-		}
-	}
 }

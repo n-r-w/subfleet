@@ -61,6 +61,7 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 			DefaultBin:       f.fakeCLI,
 			DefaultDataDir:   f.dir,
 			DefaultAgentsDir: f.dir,
+			DefaultEnv:       nil,
 			Compatibility:    table,
 		},
 	})
@@ -181,6 +182,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 			DefaultBin:       f.fakeCLI,
 			DefaultDataDir:   f.dir,
 			DefaultAgentsDir: f.dir,
+			DefaultEnv:       nil,
 			Compatibility:    table,
 		},
 	})
@@ -219,9 +221,19 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 				Failed:  false,
 			}},
 			Result: mo.Some(Result{
-				Response: "",
-				Failure:  errors.New("API error (attempt 1): HTTP 503"),
-				Stopped:  false,
+				Response:     "",
+				Failure:      errors.New("API error (attempt 1): HTTP 503"),
+				Stopped:      false,
+				NonResumable: false,
+				Progress: []state.Progress{{
+					Kind:    state.ToolResult,
+					Text:    "settled while busy",
+					Tool:    "",
+					ToolID:  "bg-1",
+					Subject: "",
+					Args:    nil,
+					Failed:  false,
+				}},
 			}),
 			Checkpoint: "cp-retry",
 			Idle:       true,
@@ -229,9 +241,19 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 		obs.EXPECT().Observe(gomock.Any(), false).Return(Observation{
 			Progress: nil,
 			Result: mo.Some(Result{
-				Response: "recovered answer",
-				Failure:  nil,
-				Stopped:  false,
+				Response:     "recovered answer",
+				Failure:      nil,
+				Stopped:      false,
+				NonResumable: false,
+				Progress: []state.Progress{{
+					Kind:    state.ToolResult,
+					Text:    "closed on settlement",
+					Tool:    "",
+					ToolID:  "bg-1",
+					Subject: "",
+					Args:    nil,
+					Failed:  false,
+				}},
 			}),
 			Checkpoint: "cp-done",
 			Idle:       true,
@@ -263,24 +285,29 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	paneReady.Store(true)
 	idle, err = h.sample(t.Context(), false, false, collect)
 
-	// Assert the turn now settles with the recovered answer.
+	// Assert the turn now settles with the recovered answer and commits settlement-only progress atomically.
 	require.NoError(t, err)
 	require.True(t, idle)
 	require.Nil(t, h.active)
 	require.Len(t, emitted, 2)
 	require.Equal(t, session.TurnSettled, emitted[1].Kind)
+	require.Len(t, emitted[1].ProgressBatch, 1)
+	require.Equal(t, state.ToolResult, emitted[1].ProgressBatch[0].Kind)
+	require.Equal(t, "bg-1", emitted[1].ProgressBatch[0].ToolID)
 	gotRes, ok := emitted[1].Result.Get()
 	require.True(t, ok)
 	require.Equal(t, "recovered answer", gotRes.Response)
 
-	// Act by sampling a dead pane whose native evidence already has a settled answer while the screen is not ready.
+	// Act by sampling a dead pane whose native evidence already has a non-resumable failure while screen is not ready.
 	deadObs := NewMockObserver(ctrl)
 	deadObs.EXPECT().Observe(gomock.Any(), false).Return(Observation{
 		Progress: nil,
 		Result: mo.Some(Result{
-			Response: "answer before exit",
-			Failure:  nil,
-			Stopped:  false,
+			Response:     "answer before exit",
+			Failure:      nil,
+			Stopped:      false,
+			NonResumable: true,
+			Progress:     nil,
 		}),
 		Checkpoint: "cp-dead",
 		Idle:       true,
@@ -291,7 +318,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	paneReady.Store(false)
 	idle, err = h.sample(t.Context(), false, true, collect)
 
-	// Assert the durable answer is preserved rather than discarded by the dead pane's screen state.
+	// Assert the durable answer and NonResumable flag are preserved rather than discarded by the dead pane's screen state.
 	require.NoError(t, err)
 	require.True(t, idle)
 	require.Nil(t, h.active)
@@ -300,6 +327,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	deadRes, ok := emitted[2].Result.Get()
 	require.True(t, ok)
 	require.Equal(t, "answer before exit", deadRes.Response)
+	require.True(t, deadRes.NonResumable)
 
 	// Act by waiting for idle while the pane is busy until the second readiness check turns ready.
 	paneReady.Store(false)

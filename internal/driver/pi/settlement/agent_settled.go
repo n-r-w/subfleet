@@ -86,9 +86,10 @@ func (o *Observation) Settle(flag *bool) Result {
 	}
 	return Result{
 		Settlement: session.Settlement{
-			Response: o.text,
-			Failure:  failure,
-			Stopped:  false,
+			Response:     o.text,
+			Failure:      failure,
+			Stopped:      false,
+			NonResumable: false,
 		},
 		Aborted:    aborted,
 		HasFailure: o.failure != nil,

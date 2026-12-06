@@ -23,6 +23,7 @@ const (
 	codeRefused       = "prompt_refused"                         // codeRefused classifies a known backend refusal.
 	codeExit          = "backend_exited"                         // codeExit classifies exit without a settlement.
 	codeTurn          = "turn_failed"                            // codeTurn classifies a backend-reported failed turn.
+	codeCorrupted     = "session_corrupted"                      // codeCorrupted marks a non-resumable failure.
 	sessionFailed     = "turn failed"                            // sessionFailed logs a failed turn safely.
 	codeShutdown      = "daemon_shutdown"                        // codeShutdown classifies a turn interrupted by shutdown.
 )

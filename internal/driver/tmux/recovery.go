@@ -197,7 +197,11 @@ func (h *handle) restoreObservation(ctx context.Context, p pane, active bool) er
 	if id == "" || id != h.id {
 		return fmt.Errorf("saved terminal conversation %q does not match owned pane conversation %q", h.id, id)
 	}
-	h.active, err = h.profile.Restore(ctx, h.settings.DataDir, id, h.checkpoint, active)
+	h.active, err = h.profile.Restore(ctx, ObservationContext{
+		DataDir:        h.settings.DataDir,
+		ConversationID: id,
+		LogPath:        h.log,
+	}, h.checkpoint, active)
 	if err != nil {
 		return err
 	}

@@ -319,6 +319,7 @@ func TestTwoRouteTmuxProbingAndValidation(t *testing.T) {
 			DefaultBin:       f.fakeCLI,
 			DefaultDataDir:   f.dir,
 			DefaultAgentsDir: f.dir,
+			DefaultEnv:       nil,
 			Compatibility:    table,
 		},
 	})
@@ -404,4 +405,101 @@ func TestTwoRouteTmuxProbingAndValidation(t *testing.T) {
 	deadState, err := os.ReadFile(f.paneDeadFile)
 	require.NoError(t, err)
 	require.Equal(t, "1", string(deadState))
+}
+
+// TestProfileDefaultEnvMergedIntoProbeAndLaunch verifies DefaultEnv reaches probe and launch with overrides.
+func TestProfileDefaultEnvMergedIntoProbeAndLaunch(t *testing.T) {
+	t.Parallel()
+	// Arrange a fake CLI that records the PROFILE_FLAG env var seen during --version probing.
+	f := newFakeTmuxFixture(t)
+	probeEnvFile := filepath.Join(f.dir, "probe-env")
+	cliScript := fmt.Sprintf(
+		"#!/bin/sh\nprintf '%%s\\n' \"${PROFILE_FLAG-unset}\" > %q\ncat %q\n",
+		probeEnvFile,
+		f.versionFile,
+	)
+	require.NoError(t, os.WriteFile(f.fakeCLI, []byte(cliScript), 0o700))
+
+	ctrl := gomock.NewController(t)
+	prof := NewMockProfile(ctrl)
+	prof.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	prof.EXPECT().Arguments(gomock.Any()).Return([]string{"--run"}, nil).AnyTimes()
+	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+		{Since: "1.0.0", HandlerID: "v1-term", Verified: []string{"1.0.0"}, Operations: prof},
+	})
+	require.NoError(t, err)
+
+	svc := New(f.logsDir, map[driver.ProfileKind]ProfileRegistration{
+		testProfileKind: {
+			Label:            "CustomTerm",
+			DefaultBin:       f.fakeCLI,
+			DefaultDataDir:   f.dir,
+			DefaultAgentsDir: f.dir,
+			DefaultEnv:       map[string]string{"PROFILE_FLAG": "true"},
+			Compatibility:    table,
+		},
+	})
+
+	// Act by probing availability and preparing launch without an operator override.
+	defaultSettings := f.launchSettings(nil)
+	avail := svc.CheckAvailability(t.Context(), defaultSettings.Backend)
+	require.NoError(t, avail.Failure)
+	seenProbe, err := os.ReadFile(probeEnvFile)
+	require.NoError(t, err)
+	require.Equal(t, "true", strings.TrimSpace(string(seenProbe)))
+
+	preparedDefault, err := svc.PrepareLaunch(t.Context(), defaultSettings, f.dir)
+	require.NoError(t, err)
+	var defaultSnap launchSnapshot
+	require.NoError(t, json.Unmarshal(preparedDefault.Snapshot, &defaultSnap))
+	require.Equal(t, "true", defaultSnap.Env["PROFILE_FLAG"])
+
+	// Act by overriding PROFILE_FLAG explicitly in backend.Env (including empty string) and preparing launch.
+	overrideSettings := f.launchSettings(nil)
+	overrideSettings.Backend.Env = map[string]string{
+		"PATH":         defaultSettings.Backend.Env["PATH"],
+		"PROFILE_FLAG": "false",
+	}
+	availOverride := svc.CheckAvailability(t.Context(), overrideSettings.Backend)
+	require.NoError(t, availOverride.Failure)
+	seenOverride, err := os.ReadFile(probeEnvFile)
+	require.NoError(t, err)
+	require.Equal(t, "false", strings.TrimSpace(string(seenOverride)))
+
+	preparedOverride, err := svc.PrepareLaunch(t.Context(), overrideSettings, f.dir)
+	require.NoError(t, err)
+	var overrideSnap launchSnapshot
+	require.NoError(t, json.Unmarshal(preparedOverride.Snapshot, &overrideSnap))
+	require.Equal(t, "false", overrideSnap.Env["PROFILE_FLAG"])
+
+	// Assert Launch passes both snapshot Env and the SUBFLEET_TMUX_LAUNCH marker to tmux new-session.
+	events := make(chan session.DriverEvent, 16)
+	drainCtx, stopDrain := context.WithCancel(t.Context())
+	defer stopDrain()
+	drainEvents(drainCtx, t, events)
+
+	h, err := svc.Launch(t.Context(), preparedDefault, session.LaunchRequest{
+		ID:          "sf-env",
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       1,
+		PhysicalCWD: f.dir,
+		BackendID:   "",
+		Observation: "",
+	}, events)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = h.Close() })
+
+	argvData, err := os.ReadFile(f.argvFile)
+	require.NoError(t, err)
+	tokens := strings.Split(strings.TrimSpace(string(argvData)), "\n")
+	require.Contains(t, tokens, "PROFILE_FLAG=true")
+	var hasLaunchMarker bool
+	for _, tok := range tokens {
+		if strings.HasPrefix(tok, launchMarkerEnv+"=sf-") {
+			hasLaunchMarker = true
+			break
+		}
+	}
+	require.True(t, hasLaunchMarker)
 }

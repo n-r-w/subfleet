@@ -22,7 +22,11 @@ func TestRestoreSettledReturnsNilObserver(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(logPath), 0o700))
 
 	prof := defaultProfile()
-	obs, err := prof.Begin(t.Context(), data, id, "")
+	obs, err := prof.Begin(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        "",
+	}, "")
 	require.NoError(t, err)
 	const record = `{"type":"USER_INPUT","source":"USER_EXPLICIT","content":"hi"}` + "\n"
 	require.NoError(t, os.WriteFile(logPath, []byte(record), 0o600))
@@ -31,7 +35,11 @@ func TestRestoreSettledReturnsNilObserver(t *testing.T) {
 	require.NotEmpty(t, saved)
 
 	// Act by restoring in settled mode (active=false).
-	restored, err := prof.Restore(t.Context(), data, id, saved, false)
+	restored, err := prof.Restore(t.Context(), tmux.ObservationContext{
+		DataDir:        data,
+		ConversationID: id,
+		LogPath:        "",
+	}, saved, false)
 
 	// Assert that no error occurred and the returned tmux.Observer interface is an untyped nil.
 	require.NoError(t, err)

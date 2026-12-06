@@ -82,7 +82,6 @@ func newHandle(
 			label:    label,
 			endpoint: "",
 			owned:    paneIdentity{},
-			group:    0,
 		},
 		profile:       profile,
 		settings:      saved.Backend,
