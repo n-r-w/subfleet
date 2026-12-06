@@ -77,3 +77,19 @@ This document records implementation-level decisions made within the confirmed b
   2. **Rejected (verified against primary sources)**:
      - Symlinked `cwd` on `session/new`: `internal/usecase/session/start.go` (`prepareStart`) already canonicalizes `req.CWD` via `s.dirs.ResolveWorkingDirectory` into `LaunchRequest.PhysicalCWD` before calling any driver (matching `pi`, `codex`, and `tmux`).
      - `type` field on `session/set_config_option` and unadvertised optional selectors: per `agentclientprotocol.com/protocol/v1/session-config-options`, `type` is only sent for `boolean` config options (not `select` options like `model`, `thought_level`, `mode`), and skipping unadvertised optional controls matches `FRQ.02` ("where supported") and ACP graceful degradation.
+
+## DEC.13: `UNT.04` behavior-assessment dispositions and accepted boundaries
+
+- **Context**: Behavior assessment of `UNT.04` raised `FND.01`-`FND.08`, two rare risks (`common.ManagedDefinitionStore` map race and retry notice without separator), and three open questions (`QST.01` `agents_dir` vs `--gemini-dir`, `QST.02` early steer reply before `usage_update` and steer log cutoff, `QST.03` `session/resume` omitting reasoning option).
+- **Decision**:
+  1. **Accepted & fixed**: Applied `FND.01`-`FND.08` and added `sync.Mutex` synchronization to `common.ManagedDefinitionStore` (`Record`, `Empty`, `Prune`) to eliminate concurrent cold-launch restore data races.
+  2. **Accepted boundaries (no live real-`agy` runtime probe per `target-picture.md` boundaries)**:
+     - `agents_dir` continues to default to `~/.gemini/config/agents` independently of `--gemini-dir`, matching `solution.md` Section 2 and `tmux/antigravity`.
+     - Concurrent steering continues to transfer turn ownership on `usage_update` (keeping the turn log offset stable across steering without discarding early log bytes) per `DEC.11` and `docs/artefacts/antigravity-acp-drivers-analysis.md` line 122.
+     - `session/resume` option re-application continues to use standard category/ID lookup (`DEC.12`), matching `agy 1.5.25`'s advertised `category: "thought_level"`.
+     - A retry notice concatenated directly into the same text chunk without a newline or step boundary is accepted without blanket substring stripping of ordinary assistant chunks.
+
+## DEC.14: Rejected optional JSONC duplication finding in `UNT.04`
+
+- **Context**: Code-quality assessment of `UNT.04` raised optional finding `FND.03` noting that four Antigravity JSONC cases repeat expected payload values in both a `Verify` step and `assert.response`.
+- **Decision**: Rejected as low-impact test-style polish that keeps the `itestkit` case assertions explicit and self-contained.
