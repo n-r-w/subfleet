@@ -93,3 +93,10 @@ This document records implementation-level decisions made within the confirmed b
 
 - **Context**: Code-quality assessment of `UNT.04` raised optional finding `FND.03` noting that four Antigravity JSONC cases repeat expected payload values in both a `Verify` step and `assert.response`.
 - **Decision**: Rejected as low-impact test-style polish that keeps the `itestkit` case assertions explicit and self-contained.
+
+## DEC.15: `UNT.04` follow-up (`ae5f0f0`) assessment dispositions
+
+- **Context**: Round 2 verification of `UNT.04` follow-up fixes (`ae5f0f0`) confirmed all five strongly recommended findings (`FND.02`, `FND.05`, `FND.06`, `FND.07`, `FND.09`) resolved and noted two remaining minor test-scope items in `FND.08` (idle-TTL expiration with private log cleanup, and isolating daemon `PATH` in addition to backend `PATH`); follow-up `code-quality` raised two optional items (`FilterBlock` test helper and one JSONC `Verify` payload repetition).
+- **Decision**:
+  1. Accepted the two minor `FND.08` test-scope notes without adding further harness complexity: idle-TTL expiration closes through the same `releaseHandle` -> `handle.Close()` path already proven by stop/shutdown tests, and `internal/driver/acp` never imports `internal/driver/tmux` or invokes `tmux`.
+  2. Rejected both optional follow-up code-quality findings as low-impact test-style polish.
