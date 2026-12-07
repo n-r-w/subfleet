@@ -1,4 +1,4 @@
-package tmux
+package common
 
 import (
 	"bytes"
@@ -14,11 +14,22 @@ import (
 )
 
 const (
-	// launchMarkerEnv tags every spawned terminal process tree with its unique launch target name.
-	launchMarkerEnv = "SUBFLEET_TMUX_LAUNCH"
 	// reapPollInterval spaces liveness checks while waiting for signaled descendants to exit.
 	reapPollInterval = 10 * time.Millisecond
+	// defaultReapGrace bounds the SIGTERM grace wait when callers do not specify one.
+	defaultReapGrace = 250 * time.Millisecond
+	// killFallbackTimeout bounds the SIGKILL sweep when the caller context expires during SIGTERM grace.
+	killFallbackTimeout = 2 * time.Second
 )
+
+// ReapOptions configures launch-marker process-tree discovery and termination.
+type ReapOptions struct {
+	EnvName      string
+	EnvValue     string
+	LiveLeader   int
+	ExcludedPIDs []int
+	Grace        time.Duration
+}
 
 // processInfo holds same-UID process metadata and launch-marker ownership for teardown discovery.
 type processInfo struct {
@@ -27,6 +38,63 @@ type processInfo struct {
 	pgid    int
 	matched bool
 	zombie  bool
+}
+
+// ReapLaunchDescendants discovers and terminates owned descendants across detached PTYs and process groups.
+func ReapLaunchDescendants(ctx context.Context, opts ReapOptions) error {
+	var marker string
+	if opts.EnvName != "" && opts.EnvValue != "" {
+		marker = opts.EnvName + "=" + opts.EnvValue
+	}
+	if opts.LiveLeader <= 1 && marker == "" {
+		return nil
+	}
+	grace := opts.Grace
+	if grace <= 0 {
+		grace = defaultReapGrace
+	}
+	selfPID := os.Getpid()
+	procs, err := scanOwnedProcesses(ctx, marker)
+	if err != nil {
+		return err
+	}
+	pgids, pids := selectOwnedTargets(procs, opts.LiveLeader, selfPID, opts.ExcludedPIDs)
+	if len(pgids) == 0 && len(pids) == 0 {
+		return nil
+	}
+	// Wake job-control stopped descendants before SIGTERM so they can exit cleanly.
+	_ = signalTargets(pgids, pids, syscall.SIGCONT)
+	if termErr := signalTargets(pgids, pids, syscall.SIGTERM); termErr != nil {
+		return termErr
+	}
+	if waitErr := awaitTargetsExit(ctx, grace, pgids, pids); waitErr != nil &&
+		!errors.Is(waitErr, context.DeadlineExceeded) &&
+		!errors.Is(waitErr, context.Canceled) {
+		return waitErr
+	}
+
+	// Ensure SIGKILL always runs on surviving owned targets even if ctx expired during the SIGTERM grace wait.
+	return killSurvivingTargets(ctx, marker, opts, selfPID)
+}
+
+// killSurvivingTargets re-scans and SIGKILLs any owned targets that survived SIGTERM.
+func killSurvivingTargets(ctx context.Context, marker string, opts ReapOptions, selfPID int) error {
+	killCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), killFallbackTimeout)
+	defer cancel()
+
+	// Re-scan once to catch surviving or newly forked owned descendants before SIGKILL.
+	procs, err := scanOwnedProcesses(killCtx, marker)
+	if err != nil {
+		return err
+	}
+	pgids, pids := selectOwnedTargets(procs, opts.LiveLeader, selfPID, opts.ExcludedPIDs)
+	if len(pgids) == 0 && len(pids) == 0 {
+		return nil
+	}
+	if killErr := signalTargets(pgids, pids, syscall.SIGKILL); killErr != nil {
+		return killErr
+	}
+	return awaitKilledTargets(killCtx, marker, opts.LiveLeader, selfPID, opts.ExcludedPIDs, pgids, pids)
 }
 
 // parseProcStat extracts PPID, PGID, and zombie state from one Linux /proc/<pid>/stat line.
@@ -62,7 +130,7 @@ func environHasExactEntry(environ, target []byte) bool {
 }
 
 // selectOwnedTargets computes safe owned process groups and remaining individual PIDs to signal.
-func selectOwnedTargets(procs []processInfo, liveLeader, selfPID, serverPID int) (pgids, pids []int) {
+func selectOwnedTargets(procs []processInfo, liveLeader, selfPID int, excludedPIDs []int) (pgids, pids []int) {
 	byPID := make(map[int]processInfo, len(procs))
 	children := make(map[int][]int, len(procs))
 	pgidMembers := make(map[int][]processInfo, len(procs))
@@ -74,7 +142,7 @@ func selectOwnedTargets(procs []processInfo, liveLeader, selfPID, serverPID int)
 		}
 	}
 
-	excluded := buildExcludedPIDs(byPID, selfPID, serverPID, liveLeader)
+	excluded := buildExcludedPIDs(byPID, selfPID, excludedPIDs, liveLeader)
 	excludedPGIDs := make(map[int]struct{}, len(excluded))
 	for pid := range excluded {
 		excludedPGIDs[pid] = struct{}{}
@@ -127,8 +195,8 @@ func partitionOwnedTargets(
 	return pgids, pids
 }
 
-// buildExcludedPIDs marks Subfleet itself, all of its ancestors, and the tmux server PID as off-limits.
-func buildExcludedPIDs(byPID map[int]processInfo, selfPID, serverPID, liveLeader int) map[int]struct{} {
+// buildExcludedPIDs marks Subfleet itself, all of its ancestors, and caller-excluded PIDs as off-limits.
+func buildExcludedPIDs(byPID map[int]processInfo, selfPID int, excludedPIDs []int, liveLeader int) map[int]struct{} {
 	excluded := make(map[int]struct{})
 	for cur := selfPID; cur > 1; {
 		if _, seen := excluded[cur]; seen {
@@ -141,13 +209,15 @@ func buildExcludedPIDs(byPID map[int]processInfo, selfPID, serverPID, liveLeader
 		}
 		cur = info.ppid
 	}
-	if serverPID > 1 && serverPID != liveLeader {
-		excluded[serverPID] = struct{}{}
+	for _, pid := range excludedPIDs {
+		if pid > 1 && pid != liveLeader {
+			excluded[pid] = struct{}{}
+		}
 	}
 	return excluded
 }
 
-// collectOwnedPIDs combines live pane-leader ancestry and launch-marker matches with transitive PPID descendants.
+// collectOwnedPIDs combines live leader ancestry and launch-marker matches with transitive PPID descendants.
 func collectOwnedPIDs(
 	procs []processInfo,
 	children map[int][]int,
@@ -188,7 +258,7 @@ func collectOwnedPIDs(
 	return owned
 }
 
-// isSafeOwnedPGID verifies that signaling -pgid cannot reach Subfleet, the tmux server, or unrelated processes.
+// isSafeOwnedPGID verifies that signaling -pgid cannot reach Subfleet, excluded PIDs, or unrelated processes.
 func isSafeOwnedPGID(
 	pgid int,
 	owned map[int]struct{},
@@ -227,55 +297,12 @@ func isSafeOwnedPGID(
 	return leaderOwned || allLiveOwned
 }
 
-// reapDescendants discovers and terminates all session-owned descendants across detached PTYs and process groups.
-func (t *terminal) reapDescendants(ctx context.Context, liveLeader int) error {
-	var marker string
-	if savedTarget.MatchString(t.name) {
-		marker = launchMarkerEnv + "=" + t.name
-	}
-	if liveLeader <= 1 && marker == "" {
-		return nil
-	}
-	selfPID := os.Getpid()
-	procs, err := scanOwnedProcesses(ctx, marker)
-	if err != nil {
-		return err
-	}
-	pgids, pids := selectOwnedTargets(procs, liveLeader, selfPID, t.owned.server)
-	if len(pgids) == 0 && len(pids) == 0 {
-		return nil
-	}
-	// Wake job-control stopped descendants before SIGTERM so they can exit cleanly.
-	_ = signalTargets(pgids, pids, syscall.SIGCONT)
-	if termErr := signalTargets(pgids, pids, syscall.SIGTERM); termErr != nil {
-		return termErr
-	}
-	if waitErr := awaitTargetsExit(ctx, groupGrace, pgids, pids); waitErr != nil &&
-		!errors.Is(waitErr, context.DeadlineExceeded) {
-		return waitErr
-	}
-
-	// Re-scan once to catch surviving or newly forked owned descendants before SIGKILL.
-	procs, err = scanOwnedProcesses(ctx, marker)
-	if err != nil {
-		return err
-	}
-	pgids, pids = selectOwnedTargets(procs, liveLeader, selfPID, t.owned.server)
-	if len(pgids) == 0 && len(pids) == 0 {
-		return nil
-	}
-	if killErr := signalTargets(pgids, pids, syscall.SIGKILL); killErr != nil {
-		return killErr
-	}
-	return t.awaitKilledTargets(ctx, marker, liveLeader, selfPID, pgids, pids)
-}
-
 // awaitKilledTargets waits until all SIGKILLed targets report ESRCH or no live owned descendants remain.
-func (t *terminal) awaitKilledTargets(
+func awaitKilledTargets(
 	ctx context.Context,
 	marker string,
 	liveLeader, selfPID int,
-	pgids, pids []int,
+	excludedPIDs, pgids, pids []int,
 ) error {
 	for {
 		dead, checkErr := allTargetsDead(pgids, pids)
@@ -287,13 +314,13 @@ func (t *terminal) awaitKilledTargets(
 		}
 		// Zombies report alive to kill(pid, 0) until reaped; re-scan to avoid waiting on defunct entries.
 		if rescan, scanErr := scanOwnedProcesses(ctx, marker); scanErr == nil {
-			remPGIDs, remPIDs := selectOwnedTargets(rescan, liveLeader, selfPID, t.owned.server)
+			remPGIDs, remPIDs := selectOwnedTargets(rescan, liveLeader, selfPID, excludedPIDs)
 			if len(remPGIDs) == 0 && len(remPIDs) == 0 {
 				return nil
 			}
 		}
 		if waitErr := pause(ctx, reapPollInterval); waitErr != nil {
-			return fmt.Errorf("terminal descendants (pgids %v, pids %v) did not exit: %w", pgids, pids, waitErr)
+			return fmt.Errorf("process descendants (pgids %v, pids %v) did not exit: %w", pgids, pids, waitErr)
 		}
 	}
 }
@@ -302,12 +329,12 @@ func (t *terminal) awaitKilledTargets(
 func signalTargets(pgids, pids []int, sig syscall.Signal) error {
 	for _, g := range pgids {
 		if err := syscall.Kill(-g, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
-			return fmt.Errorf("signal terminal process group %d with %s: %w", g, sig, err)
+			return fmt.Errorf("signal process group %d with %s: %w", g, sig, err)
 		}
 	}
 	for _, pid := range pids {
 		if err := syscall.Kill(pid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
-			return fmt.Errorf("signal terminal process %d with %s: %w", pid, sig, err)
+			return fmt.Errorf("signal process %d with %s: %w", pid, sig, err)
 		}
 	}
 	return nil
@@ -336,7 +363,7 @@ func allTargetsDead(pgids, pids []int) (bool, error) {
 			continue
 		}
 		if err != nil {
-			return false, fmt.Errorf("inspect terminal process group %d: %w", g, err)
+			return false, fmt.Errorf("inspect process group %d: %w", g, err)
 		}
 		return false, nil
 	}
@@ -346,9 +373,21 @@ func allTargetsDead(pgids, pids []int) (bool, error) {
 			continue
 		}
 		if err != nil {
-			return false, fmt.Errorf("inspect terminal process %d: %w", pid, err)
+			return false, fmt.Errorf("inspect process %d: %w", pid, err)
 		}
 		return false, nil
 	}
 	return true, nil
+}
+
+// pause waits for the next poll or for context cancellation.
+func pause(ctx context.Context, interval time.Duration) error {
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }

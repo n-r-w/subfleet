@@ -3,7 +3,8 @@ callers:
   default: {allowed_agents: [worker]}
 backends:
   fixture:
-    type: antigravity
+    type: tmux
+    profile: antigravity
     bin: ./agy-fixture
     data_dir: native
     agents_dir: definitions

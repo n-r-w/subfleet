@@ -1,0 +1,89 @@
+// Full generic ACP session lifecycle without tmux (probing, options, permissions, coalesced progress, refusal, interrupt, resume, load replay suppression).
+{
+  "name": "ACP generic full session lifecycle",
+  "steps": [
+    // Arrange generic ACP daemon and four scenario workspaces: standard, native-prompt, load-replay, and hold-and-cancel.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_generic"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareACP","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"wd-std","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"standard"}},
+    {"id":"wd-native","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"native-prompt"}},
+    {"id":"wd-load","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"load-replay"}},
+    {"id":"wd-cancel","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"hold-and-cancel"}},
+
+    // Act: Start standard generic ACP session (first-prompt instructions, model/thinking/mode, permissions, coalesced progress).
+    {"id":"start-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-std.response.cwd}}","description":"std","prompt":"hello acp"}}},
+    {"id":"wait-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-std.response.structured.session_id}}"],"timeout_seconds":5}}},
+    // Assert completed response matches coalesced assistant text.
+    {"id":"check-wait-std","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-std.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"reply: hello acp"}]}}}},
+
+    // Act: Inspect Operator HTTP API session list and events for coalesced thinking, tool_call, tool_result, and text.
+    {"id":"http-sessions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-std.response.cwd}}"]}}},
+    // Assert Operator HTTP shows saved model and completed response.
+    {"id":"check-http-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-sessions.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"acp-model-1","response":"reply: hello acp"}]}}}},
+    {"id":"std-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='turn_finished' ORDER BY seq DESC LIMIT 1"}},
+    {"id":"http-events-std","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.wd-std.response.cwd}}"],"after_seq":["{{steps.std-cursor.response.values.0}}"]}}},
+    {"id":"check-http-events-std","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-events-std.response}}","mode":"partial","expected":{"status":200,"body":[{"session_id":"sf-1","prompt_number":1,"kind":"turn_finished","payload":{"outcome":"completed","response":"reply: hello acp"}}]}}},
+    {"id":"sql-outputs","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.kind')||':'||COALESCE(NULLIF(json_extract(payload_json,'$.text'),''),json_extract(payload_json,'$.tool_subject'),'') FROM session_events WHERE session_id='sf-1' AND kind='output' ORDER BY seq"}},
+    // Assert coalesced thinking, tool_call with subject, tool_result, and coalesced text (no idle noise).
+    {"id":"check-sql-outputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-outputs.response}}","expected":{"values":["thinking:plan ready","tool_call:echo ok","tool_result:ok","text:reply: hello acp"]}}},
+
+    // Act: Render the completed ACP session through the real watch TUI harness.
+    {"id":"watch-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.wd-std.response.cwd}}","caller":"default"}},
+    // Assert watch renders the coalesced ACP answer and terminal tool result cleanly.
+    {"id":"watch-check","kind":"await","handler":"CheckWatchScreen","request":{"contains":["bash · echo ok","reply: hello acp"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"watch-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"watch-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+
+    // Act: Start native-prompt session where peer advertises standard ACP sessionCapabilities.systemPrompt.
+    {"id":"start-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"explicit_worker","cwd":"{{steps.wd-native.response.cwd}}","description":"native","prompt":"native turn"}}},
+    {"id":"wait-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-native.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-wait-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-native.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"reply: native turn"}]}}}},
+
+    // Act: Start hold-and-cancel session, verify overlapping send returns RefusalError while active, then stop via Interrupt.
+    {"id":"start-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-cancel.response.cwd}}","description":"cancel","prompt":"hold"}}},
+    {"id":"overlap-send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-cancel.response.structured.session_id}}","message":"overlap"}}},
+    // Assert overlapping send on generic ACP is rejected cleanly.
+    {"id":"check-overlap-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.overlap-send.response}}","mode":"partial","expected":{"is_error":true}}},
+    {"id":"stop-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-cancel.response.structured.session_id}}"}}},
+    // Assert Interrupt settles the turn cleanly as stopped.
+    {"id":"check-stop-cancel","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-cancel.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+
+    // Act: Start load-replay session (supports only session/load), complete turn 1, stop daemon, restart, and send cold follow-up.
+    {"id":"start-load","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-load.response.cwd}}","description":"load","prompt":"turn1"}}},
+    {"id":"wait-load-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-load.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-wait-load-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-load-1.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"completed","response":"reply: turn1"}]}}}},
+
+    // Restart daemon to test cold session/resume (sf-1) and cold session/load with replay suppression (sf-4).
+    {"id":"stop-daemon-1","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart-daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+
+    // Act: Cold follow-up on sf-1 uses session/resume.
+    {"id":"resume-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"after resume"}}},
+    {"id":"wait-resume-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":5}}},
+    {"id":"check-wait-resume-std","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-resume-std.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"reply: after resume"}]}}}},
+
+    // Act: Cold follow-up on sf-4 uses session/load and must suppress REPLAYED_HISTORY_MUST_NOT_APPEAR.
+    {"id":"resume-load","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-4","message":"after load"}}},
+    {"id":"wait-resume-load","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-4"],"timeout_seconds":5}}},
+    {"id":"check-wait-resume-load","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-resume-load.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"completed","response":"reply: after load"}]}}}},
+
+    {"id":"sql-replayed","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT COUNT(*) FROM session_events WHERE session_id='sf-4' AND payload_json LIKE '%REPLAYED_HISTORY_MUST_NOT_APPEAR%'"}},
+    // Assert zero replayed history messages were persisted during session/load.
+    {"id":"check-sql-replayed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-replayed.response}}","expected":{"values":["0"]}}},
+
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+
+    // Assert peer protocol traces: options applied, permissions allowed, unknown RPC rejected, native meta vs first-prompt instructions, resume vs load, and all processes exited.
+    {"id":"obs-std","kind":"verify","handler":"ObserveACP","request":{"cwd":"{{steps.wd-std.response.cwd}}","await_release":true}},
+    {"id":"check-obs-std","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-std.response}}","expected":{"gone":true,"children_gone":true,"requests":["initialize","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt","initialize","session/resume","session/prompt"],"meta":["opt-model=acp-model-1","opt-think=high","opt-mode=custom-mode","first_prompt_instructions","unknown_rpc_rejected","permission_allowed","unknown_rpc_rejected","permission_allowed"]}}},
+    {"id":"obs-native","kind":"verify","handler":"ObserveACP","request":{"cwd":"{{steps.wd-native.response.cwd}}","await_release":true}},
+    {"id":"check-obs-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-native.response}}","expected":{"gone":true,"children_gone":true,"requests":["initialize","session/new","session/prompt"],"meta":["native_system_prompt_received","unknown_rpc_rejected","permission_allowed"]}}},
+    {"id":"obs-load","kind":"verify","handler":"ObserveACP","request":{"cwd":"{{steps.wd-load.response.cwd}}","await_release":true}},
+    {"id":"check-obs-load","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-load.response}}","mode":"partial","expected":{"gone":true,"requests":["initialize","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt","initialize","session/load","session/prompt"]}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"wait-resume-load","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"completed","response":"reply: after load"}]}}}
+}

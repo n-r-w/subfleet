@@ -1,0 +1,451 @@
+// Package updates parses ACP session/update notifications and coalesces streaming chunks.
+package updates
+
+import (
+	"cmp"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"strings"
+
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+)
+
+// ACP session/update discriminator values.
+const (
+	KindAgentMessageChunk = "agent_message_chunk"
+	KindAgentThoughtChunk = "agent_thought_chunk"
+	KindToolCall          = "tool_call"
+	KindToolCallUpdate    = "tool_call_update"
+	KindUsageUpdate       = "usage_update"
+)
+
+// ACP tool_call / tool_call_update terminal status values.
+const (
+	StatusCompleted = "completed"
+	StatusFailed    = "failed"
+)
+
+// ToolCallPayload holds decoded tool_call fields for optional profile normalization.
+type ToolCallPayload struct {
+	ToolID  string
+	Tool    string
+	Subject string
+	Args    map[string]any
+	Raw     jsontext.Value
+}
+
+// ToolNormalizer allows a profile to normalize vendor-specific tool payloads.
+type ToolNormalizer func(ToolCallPayload) ToolCallPayload
+
+// ToolResultNormalizer allows a profile to normalize structured rawOutput values before formatting ToolResult.Text.
+type ToolResultNormalizer func(jsontext.Value) string
+
+// BlockFilter inspects a coalesced text or thinking block and returns whether to emit it.
+type BlockFilter func(kind state.OutputKind, text string) (filtered string, keep bool)
+
+// BlockFilterFactory constructs a fresh turn-scoped BlockFilter on initialization and turn reset.
+type BlockFilterFactory func() BlockFilter
+
+// UpdateFilter reports whether an incoming session/update should be ignored.
+type UpdateFilter func(sessionID, updateKind string, raw jsontext.Value) bool
+
+// Event summarizes the outputs and control signals derived from one session/update frame.
+type Event struct {
+	Outputs      []state.Progress
+	StepBoundary bool
+}
+
+// toolState tracks merged per-call metadata and whether a terminal ToolResult was already emitted.
+type toolState struct {
+	name          string
+	subject       string
+	rawOutput     string
+	contentOutput string
+	settled       bool
+}
+
+// Coalescer buffers contiguous streaming chunks and tracks active tool metadata for one turn.
+type Coalescer struct {
+	normalize       ToolNormalizer
+	normalizeResult ToolResultNormalizer
+	newFilter       BlockFilterFactory
+	filter          BlockFilter
+	ignore          UpdateFilter
+	bufKind         state.OutputKind
+	buf             strings.Builder
+	answers         []string
+	rawAnswers      []string
+	tools           map[string]*toolState
+}
+
+// NewCoalescer creates a turn-scoped streaming update coalescer.
+func NewCoalescer(
+	normalize ToolNormalizer,
+	normalizeResult ToolResultNormalizer,
+	newFilter BlockFilterFactory,
+	ignore UpdateFilter,
+) *Coalescer {
+	var filter BlockFilter
+	if newFilter != nil {
+		filter = newFilter()
+	}
+	return &Coalescer{
+		normalize:       normalize,
+		normalizeResult: normalizeResult,
+		newFilter:       newFilter,
+		filter:          filter,
+		ignore:          ignore,
+		bufKind:         "",
+		buf:             strings.Builder{},
+		answers:         nil,
+		rawAnswers:      nil,
+		tools:           make(map[string]*toolState),
+	}
+}
+
+// Reset clears turn-scoped buffers, filter state, and accumulated response text for a new turn.
+func (c *Coalescer) Reset() {
+	c.bufKind = ""
+	c.buf.Reset()
+	c.answers = nil
+	c.rawAnswers = nil
+	clear(c.tools)
+	if c.newFilter != nil {
+		c.filter = c.newFilter()
+	} else {
+		c.filter = nil
+	}
+}
+
+// AccumulatedText returns all emitted assistant text blocks joined by newlines.
+func (c *Coalescer) AccumulatedText() string {
+	return strings.Join(c.answers, "\n")
+}
+
+// RawAssistantText returns all assistant text blocks before filtering, joined by newlines.
+func (c *Coalescer) RawAssistantText() string {
+	return strings.Join(c.rawAnswers, "\n")
+}
+
+// Flush emits any buffered text or thinking block and resets the active buffer.
+func (c *Coalescer) Flush() []state.Progress {
+	if c.bufKind == "" || c.buf.Len() == 0 {
+		c.bufKind = ""
+		c.buf.Reset()
+		return nil
+	}
+	kind := c.bufKind
+	text := c.buf.String()
+	c.bufKind = ""
+	c.buf.Reset()
+	if kind == state.Text {
+		c.rawAnswers = append(c.rawAnswers, text)
+	}
+	if c.filter != nil {
+		filtered, keep := c.filter(kind, text)
+		if !keep {
+			return nil
+		}
+		text = filtered
+	}
+	if kind == state.Text {
+		c.answers = append(c.answers, text)
+	}
+	return []state.Progress{{
+		Kind:    kind,
+		Text:    text,
+		Tool:    "",
+		ToolID:  "",
+		Subject: "",
+		Args:    nil,
+		Failed:  false,
+	}}
+}
+
+// sessionUpdateParams is the wire envelope of ACP session/update notifications.
+type sessionUpdateParams struct {
+	SessionID string         `json:"sessionId"`
+	Update    jsontext.Value `json:"update"`
+}
+
+// updateBody extracts the common fields of ACP session/update variants.
+type updateBody struct {
+	SessionUpdate string         `json:"sessionUpdate"`
+	Content       jsontext.Value `json:"content"`
+	ToolCallID    string         `json:"toolCallId"`
+	Title         string         `json:"title"`
+	Kind          string         `json:"kind"`
+	Status        string         `json:"status"`
+	RawInput      jsontext.Value `json:"rawInput"`
+	RawOutput     jsontext.Value `json:"rawOutput"`
+}
+
+// textContent represents an ACP content block carrying text.
+type textContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// Handle processes one session/update notification payload.
+func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
+	if !active {
+		return Event{
+			Outputs:      nil,
+			StepBoundary: false,
+		}
+	}
+	var params sessionUpdateParams
+	if err := json.Unmarshal(raw, &params); err != nil || len(params.Update) == 0 {
+		return Event{
+			Outputs:      nil,
+			StepBoundary: false,
+		}
+	}
+	var body updateBody
+	if err := json.Unmarshal(params.Update, &body); err != nil {
+		return Event{
+			Outputs:      nil,
+			StepBoundary: false,
+		}
+	}
+	if c.ignore != nil && c.ignore(params.SessionID, body.SessionUpdate, params.Update) {
+		return Event{
+			Outputs:      nil,
+			StepBoundary: false,
+		}
+	}
+	switch body.SessionUpdate {
+	case KindAgentMessageChunk:
+		return Event{
+			Outputs:      c.appendChunk(state.Text, extractTextContent(body.Content)),
+			StepBoundary: false,
+		}
+	case KindAgentThoughtChunk:
+		return Event{
+			Outputs:      c.appendChunk(state.Thinking, extractTextContent(body.Content)),
+			StepBoundary: false,
+		}
+	case KindToolCall:
+		return Event{
+			Outputs:      c.handleToolCall(body, params.Update),
+			StepBoundary: false,
+		}
+	case KindToolCallUpdate:
+		return Event{
+			Outputs:      c.handleToolCallUpdate(body, params.Update),
+			StepBoundary: false,
+		}
+	case KindUsageUpdate:
+		return Event{
+			Outputs:      c.Flush(),
+			StepBoundary: true,
+		}
+	default:
+		return Event{
+			Outputs:      nil,
+			StepBoundary: false,
+		}
+	}
+}
+
+// appendChunk appends text to the active buffer, flushing first on kind transitions.
+func (c *Coalescer) appendChunk(kind state.OutputKind, text string) []state.Progress {
+	if text == "" {
+		return nil
+	}
+	var flushed []state.Progress
+	if c.bufKind != "" && c.bufKind != kind {
+		flushed = c.Flush()
+	}
+	c.bufKind = kind
+	c.buf.WriteString(text)
+	return flushed
+}
+
+// handleToolCall flushes buffered prose, emits ToolCall, and emits ToolResult if already terminal.
+func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []state.Progress {
+	out := c.Flush()
+	toolName := body.Title
+	if toolName == "" {
+		toolName = body.Kind
+	}
+	payload := ToolCallPayload{
+		ToolID:  body.ToolCallID,
+		Tool:    toolName,
+		Subject: "",
+		Args:    common.ToolArguments(body.RawInput),
+		Raw:     raw,
+	}
+	if c.normalize != nil {
+		payload = c.normalize(payload)
+	}
+	if payload.Subject == "" {
+		payload.Subject = common.DefaultToolSubject(payload.Args)
+	}
+	st := c.mergeToolState(payload.ToolID, payload.Tool, payload.Subject, body.RawOutput, body.Content)
+	out = append(out, state.Progress{
+		Kind:    state.ToolCall,
+		Text:    "",
+		Tool:    payload.Tool,
+		ToolID:  payload.ToolID,
+		Subject: payload.Subject,
+		Args:    payload.Args,
+		Failed:  false,
+	})
+	if isTerminalStatus(body.Status) && !st.settled {
+		st.settled = true
+		out = append(out, state.Progress{
+			Kind:    state.ToolResult,
+			Text:    cmp.Or(st.rawOutput, st.contentOutput),
+			Tool:    st.name,
+			ToolID:  payload.ToolID,
+			Subject: "",
+			Args:    nil,
+			Failed:  body.Status == StatusFailed,
+		})
+	}
+	return out
+}
+
+// handleToolCallUpdate merges partial patches and emits one ToolResult when a terminal status arrives.
+func (c *Coalescer) handleToolCallUpdate(body updateBody, raw jsontext.Value) []state.Progress {
+	patchName := body.Title
+	if patchName == "" {
+		patchName = body.Kind
+	}
+	existingSubject := ""
+	if existing, ok := c.tools[body.ToolCallID]; ok {
+		existingSubject = existing.subject
+	}
+	if c.normalize != nil && patchName != "" {
+		normalized := c.normalize(ToolCallPayload{
+			ToolID:  body.ToolCallID,
+			Tool:    patchName,
+			Subject: existingSubject,
+			Args:    nil,
+			Raw:     raw,
+		})
+		patchName = normalized.Tool
+	}
+	st := c.mergeToolState(body.ToolCallID, patchName, "", body.RawOutput, body.Content)
+	if !isTerminalStatus(body.Status) || st.settled {
+		return nil
+	}
+	st.settled = true
+	out := c.Flush()
+	return append(out, state.Progress{
+		Kind:    state.ToolResult,
+		Text:    cmp.Or(st.rawOutput, st.contentOutput),
+		Tool:    st.name,
+		ToolID:  body.ToolCallID,
+		Subject: "",
+		Args:    nil,
+		Failed:  body.Status == StatusFailed,
+	})
+}
+
+// mergeToolState applies non-empty name, subject, and output patches to the tracked state for one toolCallId.
+func (c *Coalescer) mergeToolState(toolID, name, subject string, rawOutput, content jsontext.Value) *toolState {
+	st, ok := c.tools[toolID]
+	if !ok {
+		st = &toolState{
+			name:          "",
+			subject:       "",
+			rawOutput:     "",
+			contentOutput: "",
+			settled:       false,
+		}
+		if toolID != "" {
+			c.tools[toolID] = st
+		}
+	}
+	if name != "" {
+		st.name = name
+	}
+	if subject != "" {
+		st.subject = subject
+	}
+	if len(rawOutput) != 0 && rawOutput.Kind() != jsontext.KindNull {
+		st.rawOutput = c.formatRawOutput(rawOutput)
+	}
+	if len(content) != 0 && content.Kind() != jsontext.KindNull {
+		st.contentOutput = extractContentText(content)
+	}
+	return st
+}
+
+// formatRawOutput applies an optional profile result normalizer before falling back to extractJSONText.
+func (c *Coalescer) formatRawOutput(rawOutput jsontext.Value) string {
+	if c.normalizeResult != nil {
+		if normalized := c.normalizeResult(rawOutput); normalized != "" {
+			return normalized
+		}
+	}
+	return extractJSONText(rawOutput)
+}
+
+// isTerminalStatus reports whether an ACP tool call status represents completion or failure.
+func isTerminalStatus(status string) bool {
+	return status == StatusCompleted || status == StatusFailed
+}
+
+// extractTextContent reads text from an ACP content block object.
+func extractTextContent(raw jsontext.Value) string {
+	if len(raw) == 0 || raw.Kind() != jsontext.KindBeginObject {
+		return ""
+	}
+	var block textContent
+	if err := json.Unmarshal(raw, &block); err != nil {
+		return ""
+	}
+	return block.Text
+}
+
+// extractJSONText returns a string value directly or the raw JSON text for structured values.
+func extractJSONText(raw jsontext.Value) string {
+	if len(raw) == 0 || raw.Kind() == jsontext.KindNull {
+		return ""
+	}
+	if raw.Kind() == jsontext.KindString {
+		var s string
+		if err := json.Unmarshal(raw, &s); err == nil {
+			return s
+		}
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// extractContentText joins text from an ACP tool_call_update content array or object.
+func extractContentText(raw jsontext.Value) string {
+	if len(raw) == 0 || raw.Kind() == jsontext.KindNull {
+		return ""
+	}
+	if raw.Kind() == jsontext.KindBeginObject {
+		return extractTextContent(raw)
+	}
+	if raw.Kind() != jsontext.KindBeginArray {
+		return ""
+	}
+	type contentWrapper struct {
+		Type    string         `json:"type"`
+		Text    string         `json:"text"`
+		Content jsontext.Value `json:"content"`
+	}
+	var items []contentWrapper
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return ""
+	}
+	parts := make([]string, 0, len(items))
+	for _, item := range items {
+		switch {
+		case item.Text != "":
+			parts = append(parts, item.Text)
+		case len(item.Content) != 0:
+			if nested := extractTextContent(item.Content); nested != "" {
+				parts = append(parts, nested)
+			}
+		}
+	}
+	return strings.Join(parts, "\n")
+}

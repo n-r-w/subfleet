@@ -2,12 +2,9 @@ package tmux
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json/v2"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
@@ -50,16 +47,9 @@ func (s *Service) Materialize(ctx context.Context, cfg config.Config) (map[strin
 		if err != nil {
 			return nil, fmt.Errorf("encode agents.%s managed definition: %w", name, err)
 		}
-		installed, writeErr := d.materialize()
+		installed, writeErr := d.Materialize()
 		if info, created := installed.Get(); created {
-			path := d.path()
-			if physical, resolveErr := filepath.EvalSymlinks(d.Dir); resolveErr == nil {
-				path = filepath.Join(physical, filepath.Base(path))
-			}
-			s.installed[path] = installedDefinition{
-				file:   info,
-				digest: sha256.Sum256([]byte(d.Content)),
-			}
+			s.installed.Record(d, info)
 		}
 		if writeErr != nil {
 			return nil, fmt.Errorf("materialize agents.%s: %w", name, writeErr)
@@ -76,10 +66,4 @@ func agentDirectory(backend config.Backend) (string, error) {
 		return "", fmt.Errorf("decode terminal backend: %w", err)
 	}
 	return options.AgentsDir, nil
-}
-
-// installedDefinition proves the daemon installed this file with exactly these bytes.
-type installedDefinition struct {
-	file   os.FileInfo
-	digest [sha256.Size]byte
 }

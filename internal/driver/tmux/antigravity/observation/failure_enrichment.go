@@ -3,21 +3,17 @@ package observation
 import (
 	"context"
 	"errors"
-	"io"
-	"os"
 	"strings"
 
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/common"
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/status"
 )
 
 const (
-	// maxLaunchLogTailBytes bounds the turn-scoped private launch log read on failure.
-	maxLaunchLogTailBytes = 256 << 10
-
 	validationRequiredMarker = "VALIDATION_REQUIRED"
 	validationRequiredNotice = "Account verification required (VALIDATION_REQUIRED)."
 	verificationURLPrefix    = "Verification URL: "
@@ -28,18 +24,6 @@ const (
 	poisonedCorruptedThought  = "corrupted thought signature"
 	poisonedFailedRebuild     = "failed to rebuild agent"
 )
-
-// launchLogOffset returns the current byte size of path or zero when the file does not exist yet.
-func launchLogOffset(path string) int64 {
-	if path == "" {
-		return 0
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0
-	}
-	return info.Size()
-}
 
 // finalizeFailure enriches a failed settlement from conversation SQLite and turn-scoped launch logs.
 func (o *Observer) finalizeFailure(
@@ -70,7 +54,7 @@ func (o *Observer) finalizeFailure(
 
 	var logTail string
 	if o.logPath != "" && (!matchesPoisoned(sources...) || validationURL == "") {
-		logTail = readLaunchLogTail(o.logPath, o.checkpoint.LogOffset)
+		logTail = common.ReadLogTail(o.logPath, o.checkpoint.LogOffset, 0)
 		if logTail != "" {
 			sources = append(sources, logTail)
 			if validationURL == "" {
@@ -185,33 +169,4 @@ func matchesValidationRequired(texts ...string) bool {
 		}
 	}
 	return false
-}
-
-// readLaunchLogTail performs one bounded read of bytes written to path after offset.
-func readLaunchLogTail(path string, offset int64) string {
-	//nolint:gosec // Path is the daemon-owned private per-launch log file created by tmux.Service.
-	file, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer func() { _ = file.Close() }()
-
-	info, err := file.Stat()
-	if err != nil {
-		return ""
-	}
-	size := info.Size()
-	if size <= offset {
-		return ""
-	}
-	start := offset
-	if size-start > maxLaunchLogTailBytes {
-		start = size - maxLaunchLogTailBytes
-	}
-	buf := make([]byte, size-start)
-	n, err := file.ReadAt(buf, start)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return ""
-	}
-	return string(buf[:n])
 }

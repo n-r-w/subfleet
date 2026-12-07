@@ -1,0 +1,33 @@
+// Verify detached child subprocesses spawned by an ACP peer are terminated cleanly on session stop (before daemon shutdown) AND on daemon shutdown.
+{
+  "name": "ACP detached child process-tree teardown",
+  "steps": [
+    // Arrange generic ACP daemon and two workspaces whose peers spawn detached child processes.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_generic"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareACP","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"wd-stop","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"spawn-child"}},
+    {"id":"wd-shutdown","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"spawn-child"}},
+
+    // Act 1: Run a turn that spawns a detached child, then stop ONLY the session (daemon stays running).
+    {"id":"start-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-stop.response.cwd}}","description":"spawn-stop","prompt":"go1"}}},
+    {"id":"wait-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-1.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-wait-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-1.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"child spawned"}]}}}},
+    {"id":"release-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-1.response.structured.session_id}}"}}},
+
+    // Assert 1: Both peer and detached child are terminated right after session stop, BEFORE daemon shutdown.
+    {"id":"obs-stop","kind":"await","handler":"ObserveACP","request":{"cwd":"{{steps.wd-stop.response.cwd}}","await_release":true,"check_children":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}},
+    {"id":"check-obs-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-stop.response}}","expected":{"gone":true,"children_gone":true,"requests":["initialize","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt"],"meta":["opt-model=acp-model-1","opt-think=high","opt-mode=custom-mode","first_prompt_instructions"]}}},
+
+    // Act 2: Start a second session with a detached child and keep it warm until daemon shutdown.
+    {"id":"start-2","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-shutdown.response.cwd}}","description":"spawn-shutdown","prompt":"go2"}}},
+    {"id":"wait-2","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-2.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+
+    // Assert 2: Daemon shutdown terminates the warm peer and its detached child cleanly.
+    {"id":"obs-shutdown","kind":"await","handler":"ObserveACP","request":{"cwd":"{{steps.wd-shutdown.response.cwd}}","await_release":true,"check_children":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}}
+  ],
+  "assert": {"code":"OK","response_from_step":"obs-shutdown","response":{"gone":true,"children_gone":true,"requests":["initialize","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt"],"meta":["opt-model=acp-model-1","opt-think=high","opt-mode=custom-mode","first_prompt_instructions"]}}
+}

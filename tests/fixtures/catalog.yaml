@@ -4,12 +4,12 @@ backends:
   other: {type: pi, bin: pi, env: {PATH: "${fixture_dir}", RELEASE: '1.8.0', MARKERS: "${fixture_dir}"}}
   old: {type: codex, bin: ./codex, codex_home: cli, env: {CODEX_HOME: wrong, EXPECTED_HOME: "${fixture_dir}/cli", RELEASE: '0.135.0'}}
   current: {type: codex, bin: ./codex, env: {CODEX_HOME: "${fixture_dir}/cli", EXPECTED_HOME: "${fixture_dir}/cli", RELEASE: '0.172.0'}}
-  terminal: {type: antigravity, bin: ./agy, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
-  terminal-colon: {type: antigravity, bin: ./agy-colon, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
-  no-tmux: {type: antigravity, bin: ./agy, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}/cli"}}
+  terminal: {type: tmux, profile: antigravity, bin: ./agy, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
+  terminal-colon: {type: tmux, profile: antigravity, bin: ./agy-colon, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
+  no-tmux: {type: tmux, profile: antigravity, bin: ./agy, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}/cli"}}
   absent: {type: pi, bin: ./absent}
   broken: {type: pi, bin: ./broken}
-  malformed: {type: antigravity, bin: ./malformed, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
+  malformed: {type: tmux, profile: antigravity, bin: ./malformed, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
 agents:
   private: {backend: good, description: Private}
   reviewer: {backend: other, description: Review}

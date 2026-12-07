@@ -1,0 +1,61 @@
+// Antigravity ACP safe capabilities, interaction_* non-approval cancellation with Diagnostic, agy.security.warning avoidance, retry notice filtering, hidden end_turn failures, validation_url recovery from private --log-file, and poisoned non-resumable sessions.
+{
+  "name": "ACP Antigravity permissions, hidden errors, and poisoned sessions",
+  "steps": [
+    // Arrange Antigravity ACP daemon without tmux and five scenario workspaces.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"wd-perm","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"permissions"}},
+    {"id":"wd-retry","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"retry-ok"}},
+    {"id":"wd-quota","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"quota-error"}},
+    {"id":"wd-verify","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"verification-required"}},
+    {"id":"wd-poison","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"poisoned"}},
+
+    // Act: Run permissions scenario (interaction_* canceled with persisted Diagnostic; agy.security.warning skipped).
+    {"id":"start-perm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-perm.response.cwd}}","description":"perm","prompt":"ask"}}},
+    {"id":"wait-perm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-perm.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-wait-perm","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-perm.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"permissions ok"}]}}}},
+    {"id":"sql-perm-diag","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-1' AND kind='output' AND json_extract(payload_json,'$.kind')='diagnostic'"}},
+    {"id":"check-perm-diag","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-perm-diag.response}}","expected":{"values":[{"$matches":"Confirm production deploy\\?"}]}}},
+
+    // Act: Run retry-ok scenario (retry notice suppressed, turn completes cleanly).
+    {"id":"start-retry","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-retry.response.cwd}}","description":"retry","prompt":"go"}}},
+    {"id":"wait-retry","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-retry.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-wait-retry","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-retry.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"recovered answer"}]}}}},
+    {"id":"sql-retry-text","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-2' AND kind='output' AND json_extract(payload_json,'$.kind')='text'"}},
+    {"id":"check-retry-text","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-retry-text.response}}","expected":{"values":["recovered answer"]}}},
+
+    // Act: Run quota-error scenario (hidden end_turn failure settles as failed with persisted Diagnostic).
+    {"id":"start-quota","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-quota.response.cwd}}","description":"quota","prompt":"go"}}},
+    {"id":"wait-quota","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-quota.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-wait-quota","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-quota.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"failed"}]}}}},
+    {"id":"sql-quota-diag","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-3' AND kind='output' AND json_extract(payload_json,'$.kind')='diagnostic'"}},
+    {"id":"check-quota-diag","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-quota-diag.response}}","expected":{"values":[{"$matches":"Individual quota reached"}]}}},
+
+    // Act: Run verification-required scenario (validation_url recovered from private --log-file tail).
+    {"id":"start-verify","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-verify.response.cwd}}","description":"verify","prompt":"go"}}},
+    {"id":"wait-verify","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-verify.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-wait-verify","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-verify.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"failed"}]}}}},
+    {"id":"sql-verify-diag","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-4' AND kind='output' AND json_extract(payload_json,'$.kind')='diagnostic'"}},
+    {"id":"check-verify-diag","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-verify-diag.response}}","expected":{"values":[{"$matches":"Verification URL: https://accounts.google.com/verify\\?code=abc&s=1"}]}}},
+
+    // Act: Run poisoned scenario (INVALID_THINKING_SIGNATURE marks session non-resumable; subsequent send rejected).
+    {"id":"start-poison","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-poison.response.cwd}}","description":"poison","prompt":"go"}}},
+    {"id":"wait-poison","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-poison.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-wait-poison","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-poison.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-5","outcome":"failed"}]}}}},
+    {"id":"http-poison","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-poison.response.cwd}}"]}}},
+    {"id":"check-http-poison","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-poison.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-5","status":"error"}]}}}},
+    {"id":"send-poison","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-5","message":"retry poisoned"}}},
+    {"id":"check-send-poison","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-poison.response}}","mode":"partial","expected":{"is_error":true}}},
+
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+
+    // Assert peer observed headless caps, interaction_* cancellation, and agy.security.warning skip.
+    {"id":"obs-perm","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-perm.response.cwd}}","await_release":true}},
+    {"id":"check-obs-perm","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-perm.response}}","mode":"partial","expected":{"gone":true,"meta":["headless_caps_ok","agy_meta_append","no_std_system_prompt","model=agy-model-1","thinking_level=high","mode=accept-edits","interaction_canceled","warning_skipped"]}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"wait-perm","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"permissions ok"}]}}}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/common"
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/status"
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
@@ -37,7 +38,7 @@ func Begin(ctx context.Context, obs tmux.ObservationContext, previous string) (t
 		log:         transcript.Transcript{},
 		checkpoint:  checkpoint{},
 	}
-	o.checkpoint.LogOffset = launchLogOffset(obs.LogPath)
+	o.checkpoint.LogOffset = common.LogOffset(obs.LogPath)
 	id := obs.ConversationID
 	if id == "" {
 		entries, err := os.ReadDir(filepath.Join(obs.DataDir, transcript.BrainDir))

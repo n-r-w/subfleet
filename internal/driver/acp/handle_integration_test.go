@@ -1,0 +1,453 @@
+//go:build integration
+
+package acp
+
+import (
+	"context"
+	"encoding/json/v2"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
+	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
+)
+
+// newBaselineMockProfile configures a mockgen-backed Profile with standard ACP defaults for handle integration tests.
+func newBaselineMockProfile(t *testing.T) *MockProfile {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	p := NewMockProfile(ctrl)
+	p.EXPECT().CheckAvailability(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, bin string, env map[string]string) catalog.Availability {
+			if _, err := common.LookPath(bin, env); err != nil {
+				return catalog.Availability{
+					Version:   "",
+					HandlerID: "",
+					Failure:   err,
+					Warning:   "",
+				}
+			}
+			return catalog.Availability{
+				Version:   "",
+				HandlerID: "standard-acp",
+				Failure:   nil,
+				Warning:   "",
+			}
+		},
+	).AnyTimes()
+	p.EXPECT().BindLaunch(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, bin, _ string, env map[string]string, _ []string) (Binding, error) {
+			if _, err := common.LookPath(bin, env); err != nil {
+				return Binding{}, err
+			}
+			return Binding{
+				HandlerID:        "standard-acp",
+				InstalledVersion: "",
+			}, nil
+		},
+	).AnyTimes()
+	p.EXPECT().ValidateBinding(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	p.EXPECT().LaunchArgs(gomock.Any()).Return(nil, nil).AnyTimes()
+	p.EXPECT().ClientCapabilities().Return(handshake.HeadlessCapabilities()).AnyTimes()
+	p.EXPECT().SupportsNativeInstructions(gomock.Any(), gomock.Any()).Return(false).AnyTimes()
+	p.EXPECT().SessionMeta(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	p.EXPECT().SupportsSteering(gomock.Any()).Return(false).AnyTimes()
+	p.EXPECT().PreferResume().Return(false).AnyTimes()
+	p.EXPECT().ReapplyOptionsOnResume().Return(false).AnyTimes()
+	p.EXPECT().NormalizeToolCall(gomock.Any()).DoAndReturn(
+		func(in updates.ToolCallPayload) updates.ToolCallPayload { return in },
+	).AnyTimes()
+	p.EXPECT().NormalizeToolResult(gomock.Any()).Return("").AnyTimes()
+	p.EXPECT().NewBlockFilter().Return(func(_ state.OutputKind, text string) (string, bool) {
+		return text, true
+	}).AnyTimes()
+	p.EXPECT().IgnoreUpdate(gomock.Any(), gomock.Any(), gomock.Any()).Return(false).AnyTimes()
+	p.EXPECT().ClassifyTurn(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(in submission.TurnInput, _ string, _ int64) submission.TurnOutcome {
+			return submission.StandardClassify(in)
+		},
+	).AnyTimes()
+	return p
+}
+
+// TestStalledHandshakeTimeoutStderrAndIdempotentClose verifies timeout stderr attachment and idempotent Close().
+func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a stalling shell peer that writes a non-JSON banner, live stderr diagnostics, and blocks.
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "stall-acp")
+	script := "#!/bin/sh\necho 'not-json-banner'\necho 'live-stderr-diagnostic' >&2\nexec sleep 30\n"
+	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+
+	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
+	})
+	svc.timeouts = timeouts{
+		Handshake: 120 * time.Millisecond,
+		Session:   120 * time.Millisecond,
+		Cancel:    120 * time.Millisecond,
+	}
+
+	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
+		Caller:         "host",
+		Agent:          "worker",
+		Depth:          1,
+		IdleTTLSeconds: 0,
+		Role: policy.Agent{
+			Backend:          "std",
+			Description:      "worker",
+			Model:            "",
+			Thinking:         "",
+			Instructions:     "",
+			InstructionsFile: "",
+			Tools:            nil,
+			ExcludeTools:     nil,
+			Tags:             nil,
+			IdleTTLSeconds:   0,
+			Settings:         nil,
+		},
+		Backend: policy.Backend{
+			Driver:    driver.ACP,
+			Profile:   driver.Generic,
+			Bin:       bin,
+			ExtraArgs: nil,
+			Env:       nil,
+			Settings:  nil,
+		},
+		ServerSettings: nil,
+		ManagedAgent:   "",
+	}, dir)
+	require.NoError(t, err)
+
+	events := make(chan session.DriverEvent, 16)
+	h, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+		ID:          "sess-stall",
+		PhysicalCWD: dir,
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       1,
+		BackendID:   "",
+		Observation: "",
+	}, events)
+	require.NoError(t, err)
+
+	// Act: Submit triggers lazy initialize which must fail within the bounded timeout with live stderr.
+	start := time.Now()
+	submitErr := h.Submit(t.Context(), "hello", false)
+	elapsed := time.Since(start)
+
+	// Assert bounded timeout error preserves live stderr diagnostics and Close() is idempotent.
+	require.Error(t, submitErr)
+	require.Contains(t, submitErr.Error(), "initialize")
+	require.Contains(t, submitErr.Error(), "live-stderr-diagnostic")
+	require.Less(t, elapsed, 2*time.Second)
+
+	require.NoError(t, h.Close())
+	require.NoError(t, h.Close(), "repeated Close() must be idempotent")
+}
+
+// TestBackendPATHResolutionOnLaunchAndResume verifies binary lookup via backend PATH on launch and resume.
+func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a binary only on backend PATH (not on daemon PATH).
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "custom-bin")
+	require.NoError(t, os.Mkdir(binDir, 0o700))
+	binName := "acp-only-on-backend-path"
+	script := "#!/bin/sh\necho 'started-from-backend-path' >&2\nexec sleep 30\n"
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, binName), []byte(script), 0o700))
+
+	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
+	})
+	svc.timeouts = timeouts{
+		Handshake: 100 * time.Millisecond,
+		Session:   100 * time.Millisecond,
+		Cancel:    100 * time.Millisecond,
+	}
+
+	env := map[string]string{"PATH": binDir + string(os.PathListSeparator) + os.Getenv("PATH")}
+	avail := svc.CheckAvailability(t.Context(), policy.Backend{
+		Driver:    driver.ACP,
+		Profile:   driver.Generic,
+		Bin:       binName,
+		ExtraArgs: nil,
+		Env:       env,
+		Settings:  nil,
+	})
+	require.NoError(t, avail.Failure)
+
+	// Act: PrepareLaunch, Launch, and PrepareResume + cold Launch using only backend PATH.
+	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
+		Caller:         "host",
+		Agent:          "worker",
+		Depth:          1,
+		IdleTTLSeconds: 0,
+		Role: policy.Agent{
+			Backend:          "std",
+			Description:      "worker",
+			Model:            "",
+			Thinking:         "",
+			Instructions:     "",
+			InstructionsFile: "",
+			Tools:            nil,
+			ExcludeTools:     nil,
+			Tags:             nil,
+			IdleTTLSeconds:   0,
+			Settings:         nil,
+		},
+		Backend: policy.Backend{
+			Driver:    driver.ACP,
+			Profile:   driver.Generic,
+			Bin:       binName,
+			ExtraArgs: nil,
+			Env:       env,
+			Settings:  nil,
+		},
+		ServerSettings: nil,
+		ManagedAgent:   "",
+	}, dir)
+	require.NoError(t, err)
+
+	events := make(chan session.DriverEvent, 16)
+	h1, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+		ID:          "sess-path-1",
+		PhysicalCWD: dir,
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       1,
+		BackendID:   "",
+		Observation: "",
+	}, events)
+	require.NoError(t, err)
+	require.NoError(t, h1.Close())
+
+	resumed, err := svc.PrepareResume(t.Context(), prepared, dir)
+	require.NoError(t, err)
+	h2, err := svc.Launch(t.Context(), resumed, session.LaunchRequest{
+		ID:          "sess-path-1",
+		PhysicalCWD: dir,
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       2,
+		BackendID:   "s1",
+		Observation: "",
+	}, events)
+	require.NoError(t, err)
+	require.NoError(t, h2.Close())
+}
+
+// TestFlushBeforeProcessExitAndCancelDrain verifies buffered chunks flush before terminal stream loss.
+func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a peer that completes initialize/session/new, emits one text chunk, then exits abruptly.
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "abrupt-exit-acp")
+	chunkLine := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-abrupt",` +
+		`"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"partial-before-crash"}}}}`
+	script := "#!/bin/sh\n" +
+		"IFS= read -r _\n" +
+		`printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n'` + "\n" +
+		"IFS= read -r _\n" +
+		`printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s-abrupt"}}\n'` + "\n" +
+		"IFS= read -r _\n" +
+		"printf '" + chunkLine + `\n'` + "\n" +
+		"exit 1\n"
+	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+
+	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
+	})
+	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
+		Caller:         "host",
+		Agent:          "worker",
+		Depth:          1,
+		IdleTTLSeconds: 0,
+		Role: policy.Agent{
+			Backend:          "std",
+			Description:      "worker",
+			Model:            "",
+			Thinking:         "",
+			Instructions:     "",
+			InstructionsFile: "",
+			Tools:            nil,
+			ExcludeTools:     nil,
+			Tags:             nil,
+			IdleTTLSeconds:   0,
+			Settings:         nil,
+		},
+		Backend: policy.Backend{
+			Driver:    driver.ACP,
+			Profile:   driver.Generic,
+			Bin:       bin,
+			ExtraArgs: nil,
+			Env:       nil,
+			Settings:  nil,
+		},
+		ServerSettings: nil,
+		ManagedAgent:   "",
+	}, dir)
+	require.NoError(t, err)
+
+	events := make(chan session.DriverEvent, 16)
+	h, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+		ID:          "sess-abrupt",
+		PhysicalCWD: dir,
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       1,
+		BackendID:   "",
+		Observation: "",
+	}, events)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = h.Close() })
+
+	// Acknowledge barrier events asynchronously while collecting emitted events.
+	var collected []session.DriverEvent
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for ev := range events {
+			collected = append(collected, ev)
+			if ev.Ack != nil {
+				ev.Ack <- nil
+			}
+			if ev.Kind == session.ProcessExit || ev.Kind == session.ObservationLost {
+				return
+			}
+		}
+	}()
+
+	// Act: Submit prompt; peer streams one chunk then crashes.
+	require.NoError(t, h.Submit(t.Context(), "go", false))
+	<-done
+
+	// Assert partial-before-crash Output was flushed before ProcessExit.
+	var foundOutput, foundExit bool
+	for _, ev := range collected {
+		if ev.Kind == session.Output && ev.Progress.IsPresent() &&
+			ev.Progress.MustGet().Kind == state.Text &&
+			strings.Contains(ev.Progress.MustGet().Text, "partial-before-crash") {
+			foundOutput = true
+		}
+		if ev.Kind == session.ProcessExit {
+			require.True(t, foundOutput, "buffered output must be flushed before ProcessExit")
+			foundExit = true
+		}
+	}
+	require.True(t, foundExit)
+}
+
+// TestManagedDefinitionRestoreOnColdLaunch verifies recreating a removed managed definition on Launch.
+func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a saved PreparedLaunch carrying a captured managed definition whose file was deleted from disk.
+	dir := t.TempDir()
+	agentsDir := filepath.Join(dir, "agents")
+	bin := filepath.Join(dir, "noop-acp")
+	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 5\n"), 0o700))
+
+	def := common.ManagedDefinition{
+		Name:      "subfleet-acp-worker-a1b2c3d4",
+		Extension: ".md",
+		Dir:       agentsDir,
+		Content:   "---\nname: subfleet-acp-worker-a1b2c3d4\n---\nbody\n",
+	}
+	encodedDef, err := json.Marshal(def)
+	require.NoError(t, err)
+
+	snapBytes, err := json.Marshal(LaunchSnapshot{
+		Profile:         driver.Generic,
+		Executable:      bin,
+		ExtraArgs:       nil,
+		Env:             nil,
+		Model:           "",
+		Thinking:        "",
+		Mode:            "",
+		Instructions:    "",
+		ManagedAgent:    def.Name,
+		BackendSettings: nil,
+		RoleSettings:    nil,
+	})
+	require.NoError(t, err)
+
+	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
+	})
+
+	prepared := session.PreparedLaunch{
+		Driver:           driver.ACP,
+		HandlerID:        "standard-acp",
+		InstalledVersion: "",
+		Snapshot:         snapBytes,
+		ManagedAgent:     string(encodedDef),
+	}
+
+	// Assert ValidateSaved does not mutate disk.
+	require.NoError(t, svc.ValidateSaved(prepared))
+	_, statErr := os.Stat(def.Path())
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+
+	// Act: Launch recreates the missing managed definition file atomically.
+	h, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+		ID:          "sess-restore-def",
+		PhysicalCWD: dir,
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       1,
+		BackendID:   "s1",
+		Observation: "",
+	}, make(chan session.DriverEvent, 8))
+	require.NoError(t, err)
+	require.NoError(t, h.Close())
+
+	// Assert file was recreated on disk with exact content.
+	got, err := os.ReadFile(def.Path())
+	require.NoError(t, err)
+	require.Equal(t, def.Content, string(got))
+
+	// Act: Launch with a mismatched managed definition name fails.
+	badSnap, err := json.Marshal(LaunchSnapshot{
+		Profile:         driver.Generic,
+		Executable:      bin,
+		ExtraArgs:       nil,
+		Env:             nil,
+		Model:           "",
+		Thinking:        "",
+		Mode:            "",
+		Instructions:    "",
+		ManagedAgent:    "subfleet-acp-other-00000000",
+		BackendSettings: nil,
+		RoleSettings:    nil,
+	})
+	require.NoError(t, err)
+	prepared.Snapshot = badSnap
+	_, err = svc.Launch(t.Context(), prepared, session.LaunchRequest{
+		ID:          "sess-bad-def",
+		PhysicalCWD: dir,
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       1,
+		BackendID:   "s1",
+		Observation: "",
+	}, make(chan session.DriverEvent, 8))
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "does not match")
+}

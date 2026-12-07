@@ -40,41 +40,34 @@ func (d document) resolveBackends(base string, adapters decoders) (map[string]po
 // resolveBackend validates the installation and delegates the driver-specific settings.
 func resolveBackend(fields Fields, adapters decoders) (policy.Backend, error) {
 	const (
-		piType          = "pi"
-		codexType       = "codex"
-		antigravityType = "antigravity"
-		typeKey         = "type"
-		binKey          = "bin"
-		extraArgsKey    = "extra_args"
-		envKey          = "env"
-		homeEnv         = "HOME"
+		binKey       = "bin"
+		extraArgsKey = "extra_args"
+		envKey       = "env"
+		homeEnv      = "HOME"
 	)
-	var authoredType string
-	if err := fields.Read(typeKey, &authoredType); err != nil {
+	kind, profile, err := resolveDriverAndProfile(fields)
+	if err != nil {
 		return policy.Backend{}, err
 	}
-	var backend policy.Backend
-	switch authoredType {
-	case piType:
-		backend.Driver = driver.PiRPC
-	case codexType:
-		backend.Driver = driver.CodexAppServer
-	case antigravityType:
-		backend.Driver, backend.Profile = driver.TmuxSession, driver.Antigravity
-	default:
-		return policy.Backend{}, fmt.Errorf("unsupported backend type %q", authoredType)
+	backend := policy.Backend{
+		Driver:    kind,
+		Profile:   profile,
+		Bin:       "",
+		ExtraArgs: nil,
+		Env:       nil,
+		Settings:  nil,
 	}
-	if err := errors.Join(
+	if readErr := errors.Join(
 		fields.ReadNonempty(binKey, &backend.Bin),
 		fields.Read(extraArgsKey, &backend.ExtraArgs),
 		fields.Read(envKey, &backend.Env),
-	); err != nil {
-		return policy.Backend{}, err
+	); readErr != nil {
+		return policy.Backend{}, readErr
 	}
 	if strings.ContainsRune(backend.Bin, '/') {
-		path, err := resolvePath(backend.Bin, fields.base)
-		if err != nil {
-			return policy.Backend{}, fmt.Errorf("resolve bin: %w", err)
+		path, pathErr := resolvePath(backend.Bin, fields.base)
+		if pathErr != nil {
+			return policy.Backend{}, fmt.Errorf("resolve bin: %w", pathErr)
 		}
 		backend.Bin = path
 	}
@@ -88,6 +81,51 @@ func resolveBackend(fields Fields, adapters decoders) (policy.Backend, error) {
 		return policy.Backend{}, fmt.Errorf("no configuration decoder for %q", backend.Driver)
 	}
 	return decoder.DecodeBackend(fields, backend)
+}
+
+// resolveDriverAndProfile maps authored backend type and profile fields to internal kinds.
+func resolveDriverAndProfile(fields Fields) (driver.Kind, driver.ProfileKind, error) {
+	const (
+		piType     = "pi"
+		codexType  = "codex"
+		tmuxType   = "tmux"
+		acpType    = "acp"
+		typeKey    = "type"
+		profileKey = "profile"
+	)
+	var authoredType string
+	if err := fields.Read(typeKey, &authoredType); err != nil {
+		return "", "", err
+	}
+	var profile string
+	_, hasProfile := fields.nodes[profileKey]
+	if err := fields.ReadNonempty(profileKey, &profile); err != nil {
+		return "", "", err
+	}
+	switch authoredType {
+	case piType:
+		if hasProfile {
+			return "", "", fmt.Errorf("backend type %q does not support profile", authoredType)
+		}
+		return driver.PiRPC, "", nil
+	case codexType:
+		if hasProfile {
+			return "", "", fmt.Errorf("backend type %q does not support profile", authoredType)
+		}
+		return driver.CodexAppServer, "", nil
+	case tmuxType:
+		if !hasProfile {
+			return "", "", fmt.Errorf("backend type %q requires profile", authoredType)
+		}
+		return driver.TmuxSession, driver.ProfileKind(profile), nil
+	case acpType:
+		if hasProfile {
+			return driver.ACP, driver.ProfileKind(profile), nil
+		}
+		return driver.ACP, driver.Generic, nil
+	default:
+		return "", "", fmt.Errorf("unsupported backend type %q", authoredType)
+	}
 }
 
 // resolveAgents checks each role against its selected installation.

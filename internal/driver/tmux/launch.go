@@ -255,7 +255,7 @@ func (s *Service) Launch(
 	if mkdirErr := os.MkdirAll(s.logsDir, privateDirectory); mkdirErr != nil {
 		return nil, fmt.Errorf("prepare terminal logs: %w", mkdirErr)
 	}
-	if _, writeErr := managed.materialize(); writeErr != nil {
+	if _, writeErr := managed.Materialize(); writeErr != nil {
 		return nil, writeErr
 	}
 	h := newHandle(snapshot, s.profileLabel(snapshot.Profile), profile, name, path, req, events)

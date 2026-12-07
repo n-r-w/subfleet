@@ -1,0 +1,209 @@
+//go:build !integration
+
+package updates_test
+
+import (
+	"encoding/json/jsontext"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
+)
+
+// TestCoalescerBlockTransitionsAndTools verifies chunk coalescing, tool normalization, and idle filtering.
+func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a coalescer with a custom tool normalizer and retry-notice block filter.
+	c := updates.NewCoalescer(
+		func(p updates.ToolCallPayload) updates.ToolCallPayload {
+			if cmd, ok := p.Args["CommandLine"].(string); ok {
+				p.Args["command"] = cmd
+			}
+			return p
+		},
+		nil,
+		func() updates.BlockFilter {
+			return func(kind state.OutputKind, text string) (string, bool) {
+				if kind == state.Text && text == "skip-me" {
+					return "", false
+				}
+				return text, true
+			}
+		},
+		nil,
+	)
+
+	// Act: idle unsolicited updates are ignored.
+	idleEv := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"idle"}}}`,
+	), false)
+	require.Empty(t, idleEv.Outputs)
+
+	// Act: contiguous thinking chunks coalesce until text arrives.
+	ev1 := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"step "}}}`,
+	), true)
+	ev2 := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"one"}}}`,
+	), true)
+	require.Empty(t, ev1.Outputs)
+	require.Empty(t, ev2.Outputs)
+
+	// Act: text chunk flushes thinking block.
+	ev3 := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"skip-me"}}}`,
+	), true)
+	require.Len(t, ev3.Outputs, 1)
+	require.Equal(t, state.Thinking, ev3.Outputs[0].Kind)
+	require.Equal(t, "step one", ev3.Outputs[0].Text)
+
+	// Act: tool_call flushes filtered text (dropped) and emits normalized ToolCall with Subject.
+	toolCallJSON := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1",` +
+		`"title":"run_command","rawInput":{"CommandLine":"ls -la"}}}`
+	ev4 := c.Handle(jsontext.Value(toolCallJSON), true)
+	require.Len(t, ev4.Outputs, 1)
+	require.Equal(t, state.ToolCall, ev4.Outputs[0].Kind)
+	require.Equal(t, "run_command", ev4.Outputs[0].Tool)
+	require.Equal(t, "tc-1", ev4.Outputs[0].ToolID)
+	require.Equal(t, "ls -la", ev4.Outputs[0].Subject)
+
+	// Act: in_progress tool_call_update emits nothing; completed emits ToolResult with tracked tool name.
+	ev5 := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-1","status":"in_progress"}}`,
+	), true)
+	require.Empty(t, ev5.Outputs)
+
+	toolResultJSON := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-1",` +
+		`"status":"completed","rawOutput":"ok"}}`
+	ev6 := c.Handle(jsontext.Value(toolResultJSON), true)
+	require.Len(t, ev6.Outputs, 1)
+	require.Equal(t, state.ToolResult, ev6.Outputs[0].Kind)
+	require.Equal(t, "run_command", ev6.Outputs[0].Tool)
+	require.Equal(t, "ok", ev6.Outputs[0].Text)
+	require.False(t, ev6.Outputs[0].Failed)
+
+	// Act: text chunks followed by usage_update flush and signal StepBoundary.
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hello "}}}`,
+	), true)
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"world"}}}`,
+	), true)
+	ev7 := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"usage_update"}}`,
+	), true)
+
+	// Assert coalesced text and accumulated response.
+	require.True(t, ev7.StepBoundary)
+	require.Len(t, ev7.Outputs, 1)
+	require.Equal(t, state.Text, ev7.Outputs[0].Kind)
+	require.Equal(t, "Hello world", ev7.Outputs[0].Text)
+	require.Equal(t, "Hello world", c.AccumulatedText())
+	require.Equal(t, "skip-me\nHello world", c.RawAssistantText())
+}
+
+// TestCoalescerInitialTerminalToolCallAndPartialPatches verifies tool call terminal status and patch merging.
+func TestCoalescerInitialTerminalToolCallAndPartialPatches(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a coalescer.
+	c := updates.NewCoalescer(nil, nil, nil, nil)
+
+	// Act: initial tool_call already has status=completed and rawOutput.
+	immediateJSON := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-imm",` +
+		`"title":"read_file","status":"completed","rawInput":{"path":"a.go"},"rawOutput":"file-body"}}`
+	ev1 := c.Handle(jsontext.Value(immediateJSON), true)
+
+	// Assert both ToolCall and ToolResult are emitted immediately.
+	require.Len(t, ev1.Outputs, 2)
+	require.Equal(t, state.ToolCall, ev1.Outputs[0].Kind)
+	require.Equal(t, "a.go", ev1.Outputs[0].Subject)
+	require.Equal(t, state.ToolResult, ev1.Outputs[1].Kind)
+	require.Equal(t, "read_file", ev1.Outputs[1].Tool)
+	require.Equal(t, "file-body", ev1.Outputs[1].Text)
+	require.False(t, ev1.Outputs[1].Failed)
+
+	// Act: duplicate terminal tool_call_update for already-settled tc-imm emits nothing.
+	dupJSON := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-imm",` +
+		`"status":"completed","rawOutput":"ignored"}}`
+	require.Empty(t, c.Handle(jsontext.Value(dupJSON), true).Outputs)
+
+	// Act: non-terminal tool_call -> intermediate output patch -> status-only failed completion.
+	call2 := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-patch","title":"bash"}}`
+	require.Len(t, c.Handle(jsontext.Value(call2), true).Outputs, 1)
+
+	patchOut := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-patch",` +
+		`"status":"in_progress","rawOutput":"stderr: boom"}}`
+	require.Empty(t, c.Handle(jsontext.Value(patchOut), true).Outputs)
+
+	statusOnly := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-patch",` +
+		`"status":"failed"}}`
+	evFail := c.Handle(jsontext.Value(statusOnly), true)
+
+	// Assert failed ToolResult carries the merged output from the earlier patch.
+	require.Len(t, evFail.Outputs, 1)
+	require.Equal(t, state.ToolResult, evFail.Outputs[0].Kind)
+	require.Equal(t, "bash", evFail.Outputs[0].Tool)
+	require.Equal(t, "stderr: boom", evFail.Outputs[0].Text)
+	require.True(t, evFail.Outputs[0].Failed)
+
+	// Act: rawOutput recorded earlier must not be erased by a later content-only update (e.g. content: []).
+	call3 := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-keep","title":"grep"}}`
+	require.Len(t, c.Handle(jsontext.Value(call3), true).Outputs, 1)
+
+	patchRaw := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-keep",` +
+		`"status":"in_progress","rawOutput":"matched-line"}}`
+	require.Empty(t, c.Handle(jsontext.Value(patchRaw), true).Outputs)
+
+	patchContentOnly := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-keep",` +
+		`"status":"completed","content":[]}}`
+	evKeep := c.Handle(jsontext.Value(patchContentOnly), true)
+
+	// Assert preserved rawOutput is emitted on completion.
+	require.Len(t, evKeep.Outputs, 1)
+	require.Equal(t, state.ToolResult, evKeep.Outputs[0].Kind)
+	require.Equal(t, "matched-line", evKeep.Outputs[0].Text)
+	require.False(t, evKeep.Outputs[0].Failed)
+}
+
+// TestCoalescerToolResultNormalizer verifies structured rawOutput normalization on initial and update completions.
+func TestCoalescerToolResultNormalizer(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a coalescer with a result normalizer that formats JSON objects and leaves strings untouched.
+	norm := func(raw jsontext.Value) string {
+		if raw.Kind() != jsontext.KindBeginObject {
+			return ""
+		}
+		return "normalized-obj:" + string(raw)
+	}
+	c := updates.NewCoalescer(nil, norm, nil, nil)
+
+	// Act: terminal initial tool_call with structured object rawOutput.
+	initObj := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-obj-1",` +
+		`"title":"run","status":"completed","rawOutput":{"combinedOutput":"ok","exitCode":0}}}`
+	ev1 := c.Handle(jsontext.Value(initObj), true)
+
+	// Assert normalized structured output is emitted on immediate terminal tool_call.
+	require.Len(t, ev1.Outputs, 2)
+	require.Equal(t, `normalized-obj:{"combinedOutput":"ok","exitCode":0}`, ev1.Outputs[1].Text)
+
+	// Act: terminal tool_call_update with structured object rawOutput and plain string fallback.
+	call2 := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-obj-2","title":"run"}}`
+	require.Len(t, c.Handle(jsontext.Value(call2), true).Outputs, 1)
+	updObj := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-obj-2",` +
+		`"status":"completed","rawOutput":{"combined_output":"done","exit_code":1}}}`
+	ev2 := c.Handle(jsontext.Value(updObj), true)
+	require.Len(t, ev2.Outputs, 1)
+	require.Equal(t, `normalized-obj:{"combined_output":"done","exit_code":1}`, ev2.Outputs[0].Text)
+
+	// Act: plain string rawOutput bypasses object normalizer and stays unchanged.
+	plainCall := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-str",` +
+		`"title":"read","status":"completed","rawOutput":"plain text"}}`
+	ev3 := c.Handle(jsontext.Value(plainCall), true)
+	require.Len(t, ev3.Outputs, 2)
+	require.Equal(t, "plain text", ev3.Outputs[1].Text)
+}

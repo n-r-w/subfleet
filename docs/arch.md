@@ -3,7 +3,7 @@
 ## Architectural Goals and Constraints
 
 - Provide a single local Go binary (`subfleet`) supporting three modes: loopback daemon (`serve`), MCP stdio-to-HTTP bridge (`mcp`), and interactive terminal monitor (`watch`).
-- Decouple business rules from transports (HTTP, MCP, TUI), storage (SQLite), logging infrastructure, and backend CLIs (`pi_rpc`, `codex_app_server`, `tmux_session` with `antigravity` profile) using Clean Architecture.
+- Decouple business rules from transports (HTTP, MCP, TUI), storage (SQLite), logging infrastructure, and backend CLIs (`pi_rpc`, `codex_app_server`, `acp` with `generic`/`antigravity` profiles, `tmux_session` with `antigravity` profile) using Clean Architecture.
 - Enforce strict consumer-owned interfaces and compile-time implementation assertions (`ifaceguard`) with zero import cycles. Go interfaces are strictly behavioral ports (Dependency Inversion); multi-variant data structures use concrete discriminated structs, never sealed interfaces.
 - Guarantee atomic durability and forward-compatible storage evolution in SQLite so adding new fields, drivers, or event kinds does not break existing local databases.
 - Support future expansion of the Operator HTTP API (for example, a Web UI and richer management endpoints) through a versioned (`/api/v1/...`) strict OpenAPI contract while keeping streaming endpoints clean and unbuffered.
@@ -26,7 +26,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Local host agents (IDEs, CLI coding agents) connecting over MCP Streamable HTTP (`/mcp`) or `subfleet mcp` stdio bridge.
   - Human operators inspecting sessions, reloading configuration, or running `subfleet watch` over the loopback Operator HTTP API (`/health`, `/api/v1/...`).
 - **Neighbor systems**:
-  - Backend CLI executables (`pi`, `codex`, `antigravity` via `tmux`) launched as detached POSIX process groups.
+  - Backend CLI executables (`pi`, `codex`, ACP CLIs such as `agy` or standard ACP binaries, and `antigravity` via `tmux`) launched as detached POSIX process groups.
   - Local filesystem for YAML configuration, rotating structured logs, managed agent definition files, and the SQLite database file in `state_dir`.
 
 ## Solution Overview
@@ -50,10 +50,10 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: minimal CLI entry point dispatching `serve`, `mcp`, and `watch`, loading CLI/process env vars (`SUBFLEET_CONFIG`, `SUBFLEET_CALLER`, `SUBFLEET_DEPTH`) via `caarlos0/env/v11`.
   - Project dependencies: `internal/app`, `internal/config`, `internal/domain/config`, `internal/controller/bridge` and `internal/controller/watch`.
 - `internal/app`:
-  - Purpose: composition root wiring concrete implementations across all layers: first wires stateless driver config decoders (`NewConfigDecoder`) into `internal/config` to parse the initial YAML and learn `server.state_dir`, then constructs runtime drivers (`driver/tmux.New` with `<state_dir>/tmux-logs` and the shared `map[driver.ProfileKind]tmux.ProfileRegistration` from `antigravity.Registration()`, `driver/pi.New`, `driver/codex.New`), passes maps (`map[driver.Kind]Driver`, `map[driver.Kind]AvailabilityChecker`) directly into use-case constructors with no wrapper types in `internal/app`, configures `internal/infra/logging` with a shared `*slog.LevelVar` injected directly into `usecase/daemon`, mounts the concrete MCP handler into `controller/http` after session restore, and orchestrates the 4-phase graceful shutdown sequence.
+  - Purpose: composition root wiring concrete implementations across all layers: first wires stateless driver config decoders (`NewConfigDecoder`) into `internal/config` to parse the initial YAML and learn `server.state_dir`, then constructs runtime drivers (`driver/tmux.New` with `<state_dir>/tmux-logs` and `terminalProfiles()`, `driver/acp.New` with `<state_dir>/acp-logs` and `acpProfiles()`, `driver/pi.New`, `driver/codex.New`), invokes `acpDriver.SweepStaleLogs(ctx)` after `repository.New` and loopback `listen` succeed (so a second daemon failing to bind the port cannot delete live log files), passes maps (`map[driver.Kind]Driver`, `map[driver.Kind]AvailabilityChecker`, `map[driver.Kind]daemon.ManagedAgentManager`) directly into use-case constructors with no wrapper types in `internal/app`, configures `internal/infra/logging` with a shared `*slog.LevelVar` injected directly into `usecase/daemon`, mounts the concrete MCP handler into `controller/http` after session restore, and orchestrates the 4-phase graceful shutdown sequence.
   - Interfaces: none (uses concrete types only).
 - `internal/config`:
-  - Purpose: loads and validates reloadable YAML daemon configuration and CLI/process env vars (`caarlos0/env/v11`), owns the mapping from authored YAML backend `type` (`pi`, `codex`, `antigravity`) to the typed `(driver.Kind, driver.ProfileKind)` values defined by `internal/domain/driver`, uses `ServerConfigDecoder` for driver-owned server settings (such as `server.tmux_socket`), uses `DriverConfigDecoder` for backend and role settings, resolves YAML-relative `instructions_file` paths, and supplies the same validated `internal/domain/config` snapshot on startup and reload. Driver settings are carried as opaque JSON bytes.
+  - Purpose: loads and validates reloadable YAML daemon configuration and CLI/process env vars (`caarlos0/env/v11`), owns the two-level mapping from authored YAML backend `type` (`pi`, `codex`, `tmux`, `acp`) and `profile` (`tmux` requires an explicit `profile`; `acp` defaults `profile` to `generic` when omitted and supports `antigravity`; `pi` and `codex` reject `profile`) to the typed `(driver.Kind, driver.ProfileKind)` values defined by `internal/domain/driver`, uses `ServerConfigDecoder` for driver-owned server settings (such as `server.tmux_socket`), uses `DriverConfigDecoder` for backend and role settings, resolves YAML-relative `instructions_file` paths, and supplies the same validated `internal/domain/config` snapshot on startup and reload. Driver settings are carried as opaque JSON bytes.
   - Contracts: YAML config file, process environment variables (`SUBFLEET_CONFIG`, `SUBFLEET_CALLER`, `SUBFLEET_DEPTH`).
 - `internal/domain`:
   - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`config`, `session`, `catalog`, `driver`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/session`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
@@ -88,7 +88,9 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/infra/logging`:
   - Purpose: stateful I/O observability adapter using `slog.NewJSONHandler` with the `gopkg.in/natefinch/lumberjack.v2` rotating file writer in `state_dir` (stripping raw terminal screen snapshots from JSONL logs) plus optional foreground stderr output, controlled via a shared `*slog.LevelVar` wired by `internal/app`.
 - `internal/driver`:
-  - Purpose: backend-specific adapters (`pi`, `codex`, `tmux` + `tmux/antigravity`) and shared OS/stream primitives (`common`: `Compatibility[T]` semantic-version routing table, detached POSIX process groups, bounded stderr capture, LF/CRLF scanning, executable lookup). Each driver exposes a stateless `NewConfigDecoder(...)` (wired before YAML parsing, validating `extra_args` via its default route) alongside its runtime `New(...)` constructor, and owns its CLI version compatibility table mapping version boundaries to typed operation sets, stable `handler_id` bindings, and `ValidateSaved` restore validator (tolerating unknown JSON fields for forward compatibility). `driver/tmux` owns `HandleEpoch` stamping, `DriverEvent` emission, profile-agnostic managed-agent materialization/pruning, and per-launch runtime log files in its injected `<state_dir>/tmux-logs` directory (passed to `driver/tmux/antigravity` via `Profile` launch context for `--log-file` readiness and removed by the driver on handle close or retained-resource release), while `driver/tmux/antigravity` supplies its `ProfileRegistration` (defaults, display label, version routes, `.md` definition rendering, and pure profile observations without importing `internal/usecase/session`). Only `driver/tmux` implements `usecase/daemon.ManagedAgentManager`.
+  - Purpose: backend-specific adapters (`pi`, `codex`, `acp` + `acp/generic` + `acp/antigravity`, `tmux` + `tmux/antigravity`) and shared OS/stream primitives (`common`: `Compatibility[T]` semantic-version routing table, detached POSIX process groups, opt-in launch-marker process-tree teardown on `common.StartProcess`, bounded stderr capture, LF/CRLF scanning, executable lookup, bounded offset log-tail reader, and atomic symlink-safe `ManagedDefinitionStore` parameterized by filename prefix). Each driver exposes a stateless `NewConfigDecoder(...)` (wired before YAML parsing, validating `extra_args` via its default route) alongside its runtime `New(...)` constructor, and owns its CLI version compatibility table (or unversioned executable probe for `acp/generic`) mapping version boundaries to typed operation sets, stable `handler_id` bindings, and `ValidateSaved` restore validator (tolerating unknown JSON fields for forward compatibility).
+  - `driver/acp` owns the reusable stdio JSON-RPC 2.0 ACP transport, framing, handshake, session acquisition/resumption, non-blocking submission/steering, bounded cancellation, `<state_dir>/acp-logs` post-bind startup sweep, and the consumer-owned `Profile` contract (`generic` and `antigravity`) with optional capability boundaries (`ManagedDefinitionProfile` using the disjoint `subfleet-acp-<role>-<hash>.md` prefix, and `DiagnosticLogProfile` for per-launch private log creation and handle-close cleanup).
+  - `driver/tmux` owns `HandleEpoch` stamping, `DriverEvent` emission, managed-agent materialization/pruning (`subfleet-<role>-<hash>.md`), and per-launch runtime log files in its injected `<state_dir>/tmux-logs` directory (passed to `driver/tmux/antigravity` via `Profile` launch context for `--log-file` readiness and removed by the driver on handle close or retained-resource release), while `driver/tmux/antigravity` supplies its `ProfileRegistration` (defaults, display label, version routes, `.md` definition rendering, and pure profile observations without importing `internal/usecase/session`). Both `driver/tmux` and `driver/acp` implement `usecase/daemon.ManagedAgentManager`.
 - `internal/utils`:
   - Purpose: stateless leaf helpers (importing only standard library or `internal/domain/*`, never `usecase/*` or `controller/*`); created only when a genuine shared helper is needed.
 
@@ -108,7 +110,7 @@ flowchart TD
     Operator["`**Operator / Watch**
     HTTP and TUI`"]
     CLIs["`**Backend CLIs**
-    pi, codex, tmux/antigravity`"]
+    pi, codex, acp, tmux/antigravity`"]
     DB[("`**SQLite WAL**
     state_dir/subfleet.db`")]
     Logs[("`**Log Files / stderr**
@@ -147,7 +149,7 @@ flowchart TD
         Logging["`**infra/logging**
         rotating slog JSONL`"]
         Drivers["`**driver/**
-        pi, codex, tmux`"]
+        pi, codex, acp, tmux`"]
     end
 
     Host -->|MCP stdio| Bridge
@@ -180,7 +182,7 @@ flowchart TD
 
     Repo -->|Writer + Reader WAL| DB
     Logging -->|rotating JSONL / stderr| Logs
-    Drivers -->|stdio / tmux| CLIs
+    Drivers -->|stdio / acp / tmux| CLIs
 ```
 
 ## Overengineering and Overspecification Considerations
@@ -190,7 +192,7 @@ flowchart TD
   - Dual-pool SQLite WAL (`writer` `SetMaxOpenConns(1)` + `reader` `query_only=1`) with embedded transactional Goose migrations and split launch/driver JSON columns: justified to eliminate `SQLITE_BUSY` write-upgrade failures, enforce per-connection `foreign_keys`, allow concurrent SSE/operator reads, keep cold managed-agent references queryable without violating driver opacity, and guarantee forward-compatible schema evolution.
   - Split `oapi-codegen` passes (full spec for `types`/`client`; `exclude-tags: [streaming]` for `strict-server`): justified by future Operator API growth (Web UI, management endpoints) paired with unbuffered SSE/JSONL streaming on the same `http.ServeMux`.
   - Direct injection of stdlib `*slog.LevelVar` into `usecase/daemon`, direct `map[driver.Kind]...` wiring in `internal/app`, and direct `map[driver.ProfileKind]ProfileRegistration` injection into `driver/tmux`: eliminates wrapper interfaces and registry boilerplate.
-  - `ManagedAgentManager` implemented only by `driver/tmux`: avoids no-op boilerplate on `driver/pi` and `driver/codex`.
+  - `ManagedAgentManager` implemented only by `driver/tmux` and `driver/acp` (with optional `ManagedDefinitionProfile` on ACP profiles): avoids no-op boilerplate on `driver/pi`, `driver/codex`, and `driver/acp/generic`.
   - No distributed locks, message brokers, write-behind event caches, multi-tier write-fault fallback journals, or remote auth are included because `subfleet` is a local single-daemon developer tool.
 - **Overspecification boundaries left to implementers**:
   - Exact SQLite table DDL, column lengths, and secondary index definitions inside `internal/repository/session/migrations/`.
@@ -230,9 +232,12 @@ flowchart TD
   - infra/ - new; infrastructure I/O adapters
     - logging/ - new; rotating JSONL `slog.Handler` (stripping screen snapshots) and stderr foreground output
   - driver/ - new; backend CLI wrappers
-    - common/ - new; CLI version routing (`Compatibility[T]`), POSIX process groups, bounded stderr, line scanning, executable lookup
+    - common/ - new; CLI version routing (`Compatibility[T]`), POSIX process groups, opt-in launch-marker process-tree teardown, bounded stderr, line scanning, executable lookup, bounded offset log-tail reader, and atomic `ManagedDefinitionStore`
     - pi/ - new; pi_rpc driver orchestration, config decoder, and per-operation algorithm subpackages (`framing/`, `launch/`, `settlement/`, `submission/`)
     - codex/ - new; codex_app_server driver orchestration, config decoder, and per-operation algorithm subpackages (`framing/`, `launch/`, `requests/`, `session/`, `settlement/`, `submission/`)
+    - acp/ - new; reusable stdio JSON-RPC 2.0 ACP driver, managed-agent manager, config decoder, `Profile` / `ManagedDefinitionProfile` / `DiagnosticLogProfile` contracts, and per-operation subpackages (`framing/`, `handshake/`, `requests/`, `submission/`, `updates/`)
+      - generic/ - new; baseline standard ACP profile (`Registration()`, `LookPath` probing, no CLI-specific flags or managed files)
+      - antigravity/ - new; dedicated Antigravity ACP profile (`Registration()`, version table, private `--log-file` lifecycle, and per-operation subpackages `agents/`, `launch/`, `outcome/`, `permissions/`, `tools/`)
     - tmux/ - new; tmux_session driver, managed-agent manager, config decoder, and `Profile` / `ProfileRegistration` contracts
       - antigravity/ - new; Antigravity profile registration (no `usecase/session` import), version table, and per-operation algorithm subpackages (`agents/`, `control/`, `discovery/`, `launch/`, `observation/`, `readiness/`, `status/`, `transcript/`)
   - utils/ - new; stateless leaf helpers (only if needed; no I/O or usecase/controller imports)
@@ -272,7 +277,7 @@ Interfaces and their command/response types are owned by the consuming package a
   - Consumer: `controller/http`; Providers: `usecase/daemon`, `usecase/catalog`, `usecase/operator`.
 - `usecase/daemon.SessionLifecycle` (atomic sweep of managed definitions for a driver kind, with a prune callback that receives retained references, `BeginShutdown`, `Close`), `OperatorLifecycle` (`PolicyChanged`), `CatalogLifecycle` (`Publish`), `ManagedAgentManager` (wired as `map[driver.Kind]ManagedAgentManager` in `internal/app`), `ConfigLoader`:
   - Location: `internal/usecase/daemon/interfaces.go`
-  - Consumer: `usecase/daemon`; Providers: `usecase/session`, `usecase/operator`, `usecase/catalog`, `driver/tmux`, `internal/config`.
+  - Consumer: `usecase/daemon`; Providers: `usecase/session`, `usecase/operator`, `usecase/catalog`, `driver/tmux`, `driver/acp`, `internal/config`.
   - Note: `usecase/daemon` receives concrete `*slog.LevelVar` directly in its constructor (no custom logging interface).
 - `usecase/operator.SessionSource` (manager-owned non-blocking coalescing wakeup subscriptions + in-memory live overlay carrying `AttachHint` and active write-fault states), `SessionQueryRepository` (unscoped listings, SQL project watch queries, keyset-paginated event history reads), `ProjectDirResolver`, `CallerPolicy` (initial caller resolution plus non-fallback bound-caller visibility recheck for open SSE streams on `PolicyChanged`):
   - Location: `internal/usecase/operator/interfaces.go`
@@ -285,7 +290,10 @@ Interfaces and their command/response types are owned by the consuming package a
   - Consumer: `usecase/catalog`; Providers: `driver/*` (wired directly as `map[driver.Kind]AvailabilityChecker` in `internal/app`).
 - `internal/config.DriverConfigDecoder`:
   - Location: `internal/config/interfaces.go`
-  - Consumer: `internal/config`; Providers: `driver/pi`, `driver/codex`, `driver/tmux`.
+  - Consumer: `internal/config`; Providers: `driver/pi`, `driver/codex`, `driver/acp`, `driver/tmux`.
+- `driver/acp.Profile` (plus optional `ManagedDefinitionProfile` and `DiagnosticLogProfile`):
+  - Location: `internal/driver/acp/interfaces.go`
+  - Consumer: `driver/acp`; Providers: `driver/acp/generic`, `driver/acp/antigravity` (wired as `map[driver.ProfileKind]ProfileRegistration` in `internal/app`).
 - `driver/tmux.Profile`:
   - Location: `internal/driver/tmux/interfaces.go`
   - Consumer: `driver/tmux`; Provider: `driver/tmux/antigravity` (wired as `map[driver.ProfileKind]ProfileRegistration` in `internal/app`).
@@ -347,7 +355,7 @@ Interfaces and their command/response types are owned by the consuming package a
 - **Daemon configuration** (loaded from reloadable YAML file via `internal/config` into `internal/domain/config`):
   - `server`: `host` (`127.0.0.1`), `port` (default `7337`), `state_dir`, `idle_ttl_seconds`, `max_depth`, `default_caller`, `strict_callers`, `log_level`, `log_max_size_mib` (positive integer, default `10`), `log_max_archives` (positive integer, default `3`), plus driver-owned server fields (`server.tmux_socket` validated by `driver/tmux` even when no tmux backend is configured).
   - `callers`: per-caller `allowed_agents` (`*` or list) and `can_view_all_sessions`.
-  - `backends`: driver kind, executable `bin`, `extra_args`, `env`, and driver-specific backend settings validated by `DriverConfigDecoder` and carried as opaque JSON bytes.
+  - `backends`: driver `type`, optional `profile`, executable `bin`, `extra_args`, `env`, and driver/profile-specific backend settings validated by `DriverConfigDecoder` and carried as opaque JSON bytes.
   - `agents`: role definitions binding a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, and driver-specific per-agent options validated against the selected backend and carried as opaque JSON bytes.
 - **Restore validation**: persisted `launch_settings_json`, `driver_launch_json`, and `runtime_json` are validated on startup via `Driver.ValidateSaved` without applying YAML-only defaults or path normalization, tolerating unknown JSON fields to preserve forward compatibility.
 - **Reload behavior**: listener address, `state_dir`, and log rotation limits remain fixed after startup; `POST /api/v1/reload` reads the startup YAML path and updates discovery, caller policies, managed agents, the log level and settings for new launches, including the tmux socket. Existing conversations keep their saved launch settings. A request accepted before shutdown finishes independently of the connection. The `200` response with `{"applied":true}` confirms that the candidate was published, even if a later reload has already superseded it; if the sweep fails, the same response also includes `warning` with the original error, independently of log level. The daemon logs that error at warning severity under the active threshold. Validation and materialization failures return `400` with the original error and leave the active snapshot unchanged. A valid local reload request dispatched after admission closes returns `503` with a JSON error.

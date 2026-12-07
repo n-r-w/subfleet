@@ -1,6 +1,6 @@
 //go:build darwin || !integration
 
-package tmux
+package common
 
 import (
 	"slices"

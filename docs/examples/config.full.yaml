@@ -37,17 +37,23 @@ watch:
 # Name each CLI installation here. Several roles may use the same installation.
 backends:
   pi:
-    # Required for every backend: pi, antigravity, or codex.
+    # Required for every backend: pi, codex, acp, or tmux.
+    # pi and codex reject profile; tmux requires profile; acp defaults profile to generic.
     type: pi
     # Bare executable names use env.PATH if set, otherwise the daemon's PATH. A bin containing /
-    # is a path. Default executable names: pi, agy, codex respectively.
+    # is a path. Default executable names: pi, codex, agy (antigravity profile); generic acp
+    # requires an explicit bin.
     bin: pi
     # Pi only: directory for conversation files. Omit to use Pi's own setting.
     session_dir: ~/.local/state/subfleet/pi-sessions
     # Optional on every backend. One argument per item, not a shell command. Default: [].
-    # Pi: do not override --mode or --session-id. Antigravity: do not request headless, print or
-    # resume mode, or override settings or the log file. Codex: do not override the transport,
-    # sandbox, approval policy or profile, including with -c policy overrides.
+    # Pi: do not override --mode or --session-id.
+    # ACP Antigravity: do not pass --stdio, --log-file, --cli_log_file, --resume, --mode,
+    # --settings, --worker, --process-per-session, --help, -h, --login, or conflicting --agent.
+    # tmux Antigravity: do not request headless, print or resume mode, or override settings or
+    # the log file.
+    # Codex: do not override the transport, sandbox, approval policy or profile, including with
+    # -c policy overrides.
     extra_args: []
     # Optional on every backend. String overrides for the CLI environment; default: {} (inherit).
     # Quote numeric-looking values. HOME cannot be overridden here. Subfleet supplies SUBFLEET_CALLER,
@@ -55,7 +61,29 @@ backends:
     env:
       NO_COLOR: '1'
   antigravity:
-    type: antigravity
+    # Recommended Antigravity mode (runs over stdio ACP without tmux).
+    type: acp
+    profile: antigravity
+    bin: agy
+    # Where Subfleet writes managed agent definitions when a role sets tools or exclude_tools.
+    # Default: ~/.gemini/config/agents. (data_dir is not accepted on ACP Antigravity.)
+    agents_dir: ~/.gemini/config/agents
+    extra_args: []
+    # Subfleet sets AGY_CLI_DISABLE_AUTO_UPDATE=true by default on ACP Antigravity; override here if needed.
+    env: {}
+  acp_generic:
+    # Standard ACP-compatible CLI without a dedicated profile (profile: generic or omit profile).
+    type: acp
+    profile: generic
+    # Required for generic ACP (no default binary name).
+    bin: my-acp-cli
+    # Passed verbatim to the ACP CLI.
+    extra_args: []
+    env: {}
+  antigravity_tmux:
+    # Optional interactive terminal mode via tmux (for terminal attachment or cross-restart adoption).
+    type: tmux
+    profile: antigravity
     bin: agy
     # Directory that Antigravity already uses for conversations. This does not move its data.
     # Default: ~/.gemini/antigravity-cli.
@@ -97,7 +125,9 @@ agents:
     # not a snapshot of the file contents.
     # Codex captures inline text followed by file contents on session creation and reuses that
     # text on resume, without rereading the file.
-    # Antigravity builds its managed definition at startup or reload; on resume a managed
+    # Antigravity ACP delivers instruction-only roles natively; roles with tools or exclude_tools
+    # build a managed definition at startup or reload and reuse it on resume.
+    # Antigravity tmux builds its managed definition at startup or reload; on resume a managed
     # session uses its saved definition.
     instructions: Review the requested code without editing it.
     instructions_file: prompts/code-review.md
@@ -117,9 +147,12 @@ agents:
   coder:
     backend: antigravity
     description: Implements changes and runs tests.
-    # Optional operating mode supported by your installed Antigravity CLI. If omitted, the CLI chooses.
+    # Optional operating mode. ACP Antigravity supports: default, accept-edits, auto, plan.
+    # If omitted, the CLI chooses.
     mode: auto
-    # These settings create a managed definition with the inline text followed by the file content.
+    # On ACP Antigravity, instructions and instructions_file without tools/exclude_tools are sent
+    # natively without creating a managed .md file. Adding tools or exclude_tools writes a
+    # managed definition in agents_dir with inline text followed by the file content.
     instructions: Make the requested change and run the relevant tests.
     instructions_file: prompts/completion-report.md
     # With exclusions alone, Subfleet filters the default Antigravity tools. With both lists,
@@ -130,6 +163,13 @@ agents:
     # Alternative: select an existing Antigravity agent. Remove instructions, instructions_file,
     # tools and exclude_tools before enabling use_agent.
     # use_agent: team-coder
+  acp_helper:
+    backend: acp_generic
+    description: Delegates tasks to a standard ACP-compatible CLI.
+    # Optional opaque mode string forwarded to standard ACP mode controls.
+    # mode: default
+    # Generic ACP roles do not accept tools, exclude_tools, or use_agent.
+    instructions: Complete the requested task and report concrete findings.
   reviewer:
     backend: codex
     description: Audits changes in a read-only Codex sandbox.

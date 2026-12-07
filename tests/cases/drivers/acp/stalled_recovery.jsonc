@@ -1,0 +1,63 @@
+// Verify bounded recovery, preserved stderr diagnostics in Operator API, and peer death BEFORE daemon shutdown when an ACP peer stalls on cancel, initialize, session/new, or session/resume.
+{
+  "name": "ACP stalled cancel bounded recovery",
+  "steps": [
+    // Arrange generic ACP daemon and workspaces whose peers stall on cancel, initialize, session/new, and session/resume.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_generic"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareACP","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"wd-cancel","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-cancel"}},
+    {"id":"wd-init","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-init"}},
+    {"id":"wd-open","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-open"}},
+    {"id":"wd-resume","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-resume"}},
+
+    // Act 1: Start a turn that stalls on cancel, then call stop (triggers bounded cancel drain + handle.Close()).
+    {"id":"start-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-cancel.response.cwd}}","description":"stall-cancel","prompt":"hang"}}},
+    {"id":"stop-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-cancel.response.structured.session_id}}"}}},
+    // Assert 1: Peer is dead BEFORE daemon shutdown and Operator API preserves the stderr diagnostic.
+    {"id":"obs-cancel","kind":"await","handler":"ObserveACP","request":{"cwd":"{{steps.wd-cancel.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}},
+    {"id":"check-obs-cancel","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-cancel.response}}","expected":{"gone":true,"children_gone":true,"requests":["initialize","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt","session/cancel"],"meta":["opt-model=acp-model-1","opt-think=high","opt-mode=custom-mode","first_prompt_instructions"]}}},
+    {"id":"http-cancel","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-cancel.response.cwd}}"]}}},
+    {"id":"check-http-cancel","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-cancel.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","failure":{"message":{"$matches":"peer stalled on cancel"}}}]}}}},
+
+    // Act 2: Begin a start that stalls during initialize, wait until peer receives initialize, then stop sf-2.
+    {"id":"start-init","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-init.response.cwd}}","description":"stall-init","prompt":"hang-init"}}},
+    {"id":"wait-init-peer","kind":"await","handler":"ObserveACP","request":{"cwd":"{{steps.wd-init.response.cwd}}","await_method":"initialize"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"stop-init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-2"}}},
+    {"id":"finish-init","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    // Assert 2: Stalled initialize peer is terminated BEFORE daemon shutdown.
+    {"id":"obs-init","kind":"await","handler":"ObserveACP","request":{"cwd":"{{steps.wd-init.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}},
+    {"id":"check-obs-init","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-init.response}}","mode":"partial","expected":{"gone":true,"children_gone":true}}},
+
+    // Act 3: Begin a start that stalls during session/new, wait until peer receives session/new, then stop sf-3.
+    {"id":"start-open","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-open.response.cwd}}","description":"stall-open","prompt":"hang-open"}}},
+    {"id":"wait-open-peer","kind":"await","handler":"ObserveACP","request":{"cwd":"{{steps.wd-open.response.cwd}}","await_method":"session/new"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"stop-open","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-3"}}},
+    {"id":"finish-open","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    // Assert 3: Stalled session/new peer is terminated BEFORE daemon shutdown.
+    {"id":"obs-open","kind":"await","handler":"ObserveACP","request":{"cwd":"{{steps.wd-open.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}},
+    {"id":"check-obs-open","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-open.response}}","expected":{"gone":true,"children_gone":true,"requests":["initialize","session/new"],"meta":[]}}},
+
+    // Act 4: Complete turn 1 in wd-resume, restart daemon, then send cold follow-up that stalls in session/resume.
+    {"id":"start-resume-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-resume.response.cwd}}","description":"stall-resume","prompt":"turn1"}}},
+    {"id":"wait-resume-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-resume-1.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-resume-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-resume-1.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"completed","response":"reply: turn1"}]}}}},
+    {"id":"stop-daemon-mid","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart-daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"send-resume-stall","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-4","message":"cold-stall"}}},
+    {"id":"wait-resume-peer","kind":"await","handler":"ObserveACP","request":{"cwd":"{{steps.wd-resume.response.cwd}}","await_method":"session/resume"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"stop-resume-stall","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-4"}}},
+    {"id":"finish-resume-stall","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    // Assert 4: Stalled session/resume peer is terminated BEFORE daemon shutdown and Operator HTTP events expose the stderr diagnostic.
+    {"id":"obs-resume","kind":"await","handler":"ObserveACP","request":{"cwd":"{{steps.wd-resume.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}},
+    {"id":"resume-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-4' AND kind='submission_failed' ORDER BY seq DESC LIMIT 1"}},
+    {"id":"http-resume-events","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-4/events","query":{"project":["{{steps.wd-resume.response.cwd}}"],"after_seq":["{{steps.resume-cursor.response.values.0}}"]}}},
+    {"id":"check-http-resume-events","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-resume-events.response}}","mode":"partial","expected":{"status":200,"body":[{"session_id":"sf-4","kind":"submission_failed","payload":{"failure":{"message":{"$matches":"upstream unreachable during session/resume"}}}}]}}},
+
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
+  ],
+  "assert": {"code":"OK","response_from_step":"obs-resume","response":{"gone":true,"children_gone":true,"requests":["initialize","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt","initialize","session/resume"],"meta":["opt-model=acp-model-1","opt-think=high","opt-mode=custom-mode","first_prompt_instructions","unknown_rpc_rejected","permission_allowed"]}}
+}

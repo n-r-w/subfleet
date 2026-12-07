@@ -1,0 +1,434 @@
+//go:build integration
+
+package acp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
+)
+
+const (
+	// AntigravityPeerDispatchEnv enables the Antigravity ACP peer entry point inside the test binary.
+	AntigravityPeerDispatchEnv = "ACP_ANTIGRAVITY_FIXTURE_PEER"
+
+	agyArgsFile    = "acp-args"
+	agyEnvFile     = "acp-env"
+	agyLogPathFile = "acp-log-paths"
+	agyProbeEnvLog = "probe-env.log"
+)
+
+// RunAntigravityPeer executes a controlled Antigravity ACP JSON-RPC 2.0 peer on stdin/stdout.
+func RunAntigravityPeer(t *testing.T) {
+	t.Helper()
+	scenarioBytes, _ := os.ReadFile(scenarioFile)
+	scenario := strings.TrimSpace(string(scenarioBytes))
+	logPath := os.Getenv("ACP_AGY_LOG_FILE")
+	if logPath != "" {
+		recordLine(agyLogPathFile, logPath)
+	}
+
+	var writeMu sync.Mutex
+	plainStdout := struct{ io.Writer }{Writer: os.Stdout}
+	send := func(msg any) {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_ = framing.WriteFrame(t.Context(), plainStdout, msg)
+	}
+
+	cancelCh := make(chan struct{}, 2)
+	permReplyCh := make(chan framing.Envelope, 4)
+	steerCh := make(chan agyPromptReq, 2)
+	var activePromptMu sync.Mutex
+	activePrompt := false
+
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(nil, framing.MaxRPCFrame)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var env framing.Envelope
+		if err := json.Unmarshal(line, &env); err != nil {
+			continue
+		}
+		if env.IsResponse() {
+			select {
+			case permReplyCh <- env:
+			default:
+			}
+			continue
+		}
+		if env.Method == framing.MethodSessionCancel {
+			recordLine(requestsFile, framing.MethodSessionCancel)
+			if scenario == "stall-cancel" {
+				_, _ = fmt.Fprintln(os.Stderr, "antigravity peer stalled on cancel")
+				continue
+			}
+			select {
+			case cancelCh <- struct{}{}:
+			default:
+			}
+			continue
+		}
+		recordLine(requestsFile, env.Method)
+		switch env.Method {
+		case framing.MethodInitialize:
+			if scenario == "stall-init" {
+				_, _ = fmt.Fprintln(os.Stderr, "antigravity peer stalled on initialize")
+				select {}
+			}
+			handleAgyInitialize(send, env.ID, env.Params, scenario)
+		case framing.MethodSessionNew:
+			handleAgySessionNew(send, env.ID, env.Params)
+		case framing.MethodSessionResume:
+			if scenario == "stall-resume" {
+				_, _ = fmt.Fprintln(os.Stderr, "antigravity peer stalled on resume")
+				select {}
+			}
+			handleAgySessionResume(send, env.ID, env.Params)
+		case framing.MethodSessionSetConfigOpt:
+			handleSetConfigOpt(send, env.ID, env.Params)
+		case framing.MethodSessionPrompt:
+			req := agyPromptReq{
+				id:     env.ID,
+				params: env.Params,
+			}
+			activePromptMu.Lock()
+			if activePrompt && scenario == "steer" {
+				activePromptMu.Unlock()
+				steerCh <- req
+				continue
+			}
+			activePrompt = true
+			activePromptMu.Unlock()
+			go func(r agyPromptReq) {
+				defer func() {
+					activePromptMu.Lock()
+					activePrompt = false
+					activePromptMu.Unlock()
+				}()
+				handleAgyPrompt(t.Context(), send, r, scenario, logPath, cancelCh, permReplyCh, steerCh)
+			}(req)
+		}
+	}
+}
+
+// agyPromptReq holds one incoming ACP session/prompt JSON-RPC request for scenario handling.
+type agyPromptReq struct {
+	id     jsontext.Value
+	params jsontext.Value
+}
+
+// handleAgyInitialize checks headless clientCapabilities and advertises Antigravity systemPrompt.append.
+func handleAgyInitialize(send func(any), id, params jsontext.Value, scenario string) {
+	var body struct {
+		ClientCapabilities struct {
+			FS struct {
+				ReadTextFile  bool `json:"readTextFile"`
+				WriteTextFile bool `json:"writeTextFile"`
+			} `json:"fs"`
+			Terminal bool `json:"terminal"`
+		} `json:"clientCapabilities"`
+	}
+	if err := json.Unmarshal(params, &body); err == nil {
+		if !body.ClientCapabilities.FS.ReadTextFile &&
+			!body.ClientCapabilities.FS.WriteTextFile &&
+			!body.ClientCapabilities.Terminal {
+			recordLine(metaFile, "headless_caps_ok")
+		}
+	}
+	agentCaps := map[string]any{
+		"loadSession": true,
+		"sessionCapabilities": map[string]any{
+			"resume": map[string]any{},
+		},
+	}
+	if scenario != "no-meta-append" {
+		agentCaps["_meta"] = map[string]any{
+			"antigravity": map[string]any{
+				"systemPrompt": map[string]any{
+					"append": true,
+				},
+			},
+		}
+	}
+	send(framing.ResultResponse{
+		Version: framing.RPCVersion,
+		ID:      id,
+		Result: map[string]any{
+			"protocolVersion":   framing.ProtocolVersion,
+			"agentCapabilities": agentCaps,
+		},
+	})
+}
+
+// handleAgySessionNew records Antigravity _meta.antigravity.systemPrompt.append and returns configOptions.
+func handleAgySessionNew(send func(any), id, params jsontext.Value) {
+	var body struct {
+		SystemPrompt jsontext.Value `json:"systemPrompt"`
+		Meta         struct {
+			Antigravity struct {
+				SystemPrompt struct {
+					Append string `json:"append"`
+				} `json:"systemPrompt"`
+			} `json:"antigravity"`
+		} `json:"_meta"`
+	}
+	if err := json.Unmarshal(params, &body); err == nil {
+		if body.Meta.Antigravity.SystemPrompt.Append != "" {
+			recordLine(metaFile, "agy_meta_append")
+		} else {
+			recordLine(metaFile, "no_agy_meta_append")
+		}
+		if len(body.SystemPrompt) == 0 || body.SystemPrompt.Kind() == jsontext.KindNull {
+			recordLine(metaFile, "no_std_system_prompt")
+		}
+	}
+	send(framing.ResultResponse{
+		Version: framing.RPCVersion,
+		ID:      id,
+		Result: map[string]any{
+			"sessionId":     "agy-sess-1",
+			"configOptions": agyConfigOptions(),
+		},
+	})
+}
+
+// handleAgySessionResume records whether _meta was omitted on resume and returns configOptions for re-application.
+func handleAgySessionResume(send func(any), id, params jsontext.Value) {
+	var body struct {
+		Meta jsontext.Value `json:"_meta"`
+	}
+	if err := json.Unmarshal(params, &body); err == nil {
+		if len(body.Meta) == 0 || body.Meta.Kind() == jsontext.KindNull {
+			recordLine(metaFile, "no_meta_on_resume")
+		} else {
+			recordLine(metaFile, "meta_sent_on_resume")
+		}
+	}
+	send(framing.ResultResponse{
+		Version: framing.RPCVersion,
+		ID:      id,
+		Result: map[string]any{
+			"sessionId":     "agy-sess-1",
+			"configOptions": agyConfigOptions(),
+		},
+	})
+}
+
+// agyConfigOptions returns Antigravity's advertised model, thinking_level (category thought_level), and mode options.
+func agyConfigOptions() []map[string]any {
+	return []map[string]any{
+		{"id": "model", "category": "model", "currentValue": "default-model"},
+		{"id": "thinking_level", "category": "thought_level", "currentValue": "low"},
+		{"id": "mode", "category": "mode", "currentValue": "default"},
+	}
+}
+
+// handleAgyPrompt executes one Antigravity ACP prompt scenario.
+func handleAgyPrompt(
+	ctx context.Context,
+	send func(any),
+	req agyPromptReq,
+	scenario, logPath string,
+	cancelCh <-chan struct{},
+	permReplyCh <-chan framing.Envelope,
+	steerCh <-chan agyPromptReq,
+) {
+	promptText := extractPromptText(req.params)
+	switch scenario {
+	case "hold-and-cancel", "stall-cancel":
+		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "working")
+		select {
+		case <-cancelCh:
+			sendEndTurn(send, req.id, submission.StopReasonCancelled)
+		case <-ctx.Done():
+		}
+	case "spawn-child-hold":
+		spawnDetachedChild(ctx)
+		recordLine(requestsFile, "child_spawned")
+		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "child running")
+		select {
+		case <-cancelCh:
+			sendEndTurn(send, req.id, submission.StopReasonCancelled)
+		case <-ctx.Done():
+		}
+	case "steer":
+		handleAgySteerPrompt(ctx, send, req, steerCh)
+	case "permissions":
+		handleAgyPermissionsPrompt(ctx, send, req.id, permReplyCh)
+	case "retry-ok":
+		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "⚠ Model produced invalid output.")
+		sendUsageUpdate(send, "agy-sess-1")
+		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "recovered answer")
+		sendEndTurn(send, req.id, submission.StopReasonEndTurn)
+	case "quota-error":
+		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "⚠ Individual quota reached for this model.")
+		sendEndTurn(send, req.id, submission.StopReasonEndTurn)
+	case "verification-required":
+		if logPath != "" {
+			f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o600)
+			if err == nil {
+				_, _ = f.WriteString(
+					`{"error":"VALIDATION_REQUIRED",` +
+						`"validation_url":"https:\/\/accounts.google.com\/verify?code=abc\u0026s=1"}` + "\n",
+				)
+				_ = f.Close()
+			}
+		}
+		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "⚠ Verification Required")
+		sendEndTurn(send, req.id, submission.StopReasonEndTurn)
+	case "poisoned":
+		sendAgyChunk(
+			send,
+			"agy-sess-1",
+			"agent_message_chunk",
+			"⚠ INVALID_ARGUMENT (code 400): INVALID_THINKING_SIGNATURE",
+		)
+		sendEndTurn(send, req.id, submission.StopReasonEndTurn)
+	default:
+		handleAgyLifecyclePrompt(send, req.id, promptText)
+	}
+}
+
+// handleAgyLifecyclePrompt emits normalized mixed-case tool calls, coalesced text, and idle background noise.
+func handleAgyLifecyclePrompt(send func(any), id jsontext.Value, promptText string) {
+	sendAgyChunk(send, "agy-sess-1", "agent_thought_chunk", "thinking ")
+	sendAgyChunk(send, "agy-sess-1", "agent_thought_chunk", "step")
+	send(framing.Notification{
+		Version: framing.RPCVersion,
+		Method:  framing.MethodSessionUpdate,
+		Params: map[string]any{
+			"sessionId": "agy-sess-1",
+			"update": map[string]any{
+				"sessionUpdate": "tool_call",
+				"toolCallId":    "agy-tc-1",
+				"title":         "run_command",
+				"kind":          "execute",
+				"status":        "in_progress",
+				"rawInput": map[string]any{
+					"CommandLine":      "echo agy-ok",
+					"WorkingDirectory": "/repo",
+				},
+			},
+		},
+	})
+	send(framing.Notification{
+		Version: framing.RPCVersion,
+		Method:  framing.MethodSessionUpdate,
+		Params: map[string]any{
+			"sessionId": "agy-sess-1",
+			"update": map[string]any{
+				"sessionUpdate": "tool_call_update",
+				"toolCallId":    "agy-tc-1",
+				"status":        "completed",
+				"rawOutput": map[string]any{
+					"combinedOutput": "agy-ok",
+					"exitCode":       0,
+				},
+			},
+		},
+	})
+	sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "agy: ")
+	sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", promptText)
+	sendEndTurn(send, id, submission.StopReasonEndTurn)
+
+	// Emit unsolicited idle updates and vendor child_update after settlement; both must be ignored.
+	sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "IDLE_NOISE_MUST_BE_IGNORED")
+	send(framing.Notification{
+		Version: framing.RPCVersion,
+		Method:  "antigravity/session/child_update",
+		Params: map[string]any{
+			"rootSessionId":  "agy-sess-1",
+			"childSessionId": "child-1",
+			"state":          "running",
+		},
+	})
+}
+
+// handleAgySteerPrompt waits for a concurrent steer prompt, emits usage_update, and settles the steered prompt.
+func handleAgySteerPrompt(
+	ctx context.Context, send func(any), first agyPromptReq, steerCh <-chan agyPromptReq,
+) {
+	sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "pre-steer")
+	select {
+	case steered := <-steerCh:
+		sendUsageUpdate(send, "agy-sess-1")
+		sendEndTurn(send, first.id, submission.StopReasonEndTurn)
+		steerText := extractPromptText(steered.params)
+		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "steered: "+steerText)
+		sendEndTurn(send, steered.id, submission.StopReasonEndTurn)
+	case <-ctx.Done():
+	}
+}
+
+// sendAgyChunk emits one ACP session/update text or thought chunk for sessionID.
+func sendAgyChunk(send func(any), sessionID, updateKind, text string) {
+	send(framing.Notification{
+		Version: framing.RPCVersion,
+		Method:  framing.MethodSessionUpdate,
+		Params: map[string]any{
+			"sessionId": sessionID,
+			"update": map[string]any{
+				"sessionUpdate": updateKind,
+				"content": map[string]any{
+					"type": "text",
+					"text": text,
+				},
+			},
+		},
+	})
+}
+
+// extractPromptText extracts the last text block from a session/prompt request.
+func extractPromptText(params jsontext.Value) string {
+	var body struct {
+		Prompt []struct {
+			Text string `json:"text"`
+		} `json:"prompt"`
+	}
+	if err := json.Unmarshal(params, &body); err != nil || len(body.Prompt) == 0 {
+		return ""
+	}
+	if len(body.Prompt) > 1 && strings.Contains(body.Prompt[0].Text, "<system_instructions>") {
+		recordLine(metaFile, "first_prompt_instructions")
+	}
+	return body.Prompt[len(body.Prompt)-1].Text
+}
+
+// sendUsageUpdate emits an ACP usage_update step boundary notification.
+func sendUsageUpdate(send func(any), sessionID string) {
+	send(framing.Notification{
+		Version: framing.RPCVersion,
+		Method:  framing.MethodSessionUpdate,
+		Params: map[string]any{
+			"sessionId": sessionID,
+			"update": map[string]any{
+				"sessionUpdate": "usage_update",
+			},
+		},
+	})
+}
+
+// sendEndTurn sends a session/prompt JSON-RPC result with stopReason.
+func sendEndTurn(send func(any), id jsontext.Value, stopReason string) {
+	send(framing.ResultResponse{
+		Version: framing.RPCVersion,
+		ID:      id,
+		Result: map[string]any{
+			"stopReason": stopReason,
+		},
+	})
+}

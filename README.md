@@ -1,6 +1,6 @@
 # Subfleet
 
-Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, or Codex) and use them from any MCP-compatible coding agent. It also includes `sfw`, a terminal monitor for watching live subagent sessions.
+Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any MCP-compatible coding agent. It also includes `sfw`, a terminal monitor for watching live subagent sessions.
 
 ![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
 
@@ -9,7 +9,7 @@ Subfleet is a local MCP daemon that lets you configure your coding subagents onc
 Requirements:
 
 - Linux or macOS (`amd64` or `arm64`)
-- At least one backend CLI installed and configured with model access: `pi`, `agy` (with `tmux`), or `codex`
+- At least one backend CLI installed and configured with model access: `pi`, `agy` (recommended over ACP without `tmux`, or via `tmux`), `codex`, or any ACP-compatible CLI
 
 Download a prebuilt archive from [GitHub Releases](https://github.com/n-r-w/subfleet/releases) and extract `subfleet` and `sfw` into a directory on your `PATH` (for example, `~/.local/bin`):
 
@@ -38,7 +38,7 @@ Create `~/.config/subfleet/config.yaml`:
 mkdir -p ~/.config/subfleet
 ```
 
-Here is a minimal configuration with one backend (`pi`) and one role (`analyst`). Replace `pi` with `antigravity` or `codex` if you installed a different CLI:
+Here is a minimal configuration with one backend (`pi`) and one role (`analyst`). Replace `backends` with `codex` or a two-level `type` + `profile` entry (`type: acp` with `profile: antigravity` for Antigravity, `type: acp` with `profile: generic` or omitted `profile` for any standard ACP-compatible CLI, or `type: tmux` with `profile: antigravity`):
 
 ```yaml
 backends:
@@ -57,7 +57,7 @@ callers:
     allowed_agents: [analyst]
 ```
 
-For a multi-backend starting point (`pi`, `antigravity`, and `codex`), copy [docs/examples/config.yaml](docs/examples/config.yaml) and keep only the backends you have installed. For every available option and default, see [docs/examples/config.full.yaml](docs/examples/config.full.yaml) and the [Configuration guide](docs/operation.md#configuration).
+For a multi-backend starting point (`pi`, `acp` for Antigravity, and `codex`), copy [docs/examples/config.yaml](docs/examples/config.yaml) and keep only the backends you have installed. For every available option and default, see [docs/examples/config.full.yaml](docs/examples/config.full.yaml) and the [Configuration guide](docs/operation.md#configuration).
 
 ## Run the daemon
 
@@ -192,7 +192,7 @@ Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--cal
 
 ## Next steps
 
-- [Configuration](docs/operation.md#configuration) - set up Pi, Antigravity, and Codex roles, read-only modes, and caller policies
+- [Configuration](docs/operation.md#configuration) - set up Pi, Antigravity, Codex, and ACP roles, read-only modes, and caller policies
 - [Monitor sessions in the terminal](docs/operation.md#monitor-sessions-in-the-terminal) - navigation controls and color themes
 - [Reload configuration and logs](docs/operation.md#reload-configuration-and-logs) - apply config changes live and inspect logs
 - [Run as a background service](docs/operation.md#run-as-a-background-service) - autostart with `systemd` (Linux) or `launchd` (macOS)

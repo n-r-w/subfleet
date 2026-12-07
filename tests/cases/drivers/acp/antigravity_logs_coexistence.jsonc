@@ -1,0 +1,49 @@
+// Antigravity ACP private diagnostic log cleanup on close, stale log sweep on daemon startup, and managed .md coexistence with tmux Antigravity.
+{
+  "name": "ACP Antigravity private logs and tmux managed-agent coexistence",
+  "steps": [
+    // Arrange a stale log file in state/acp-logs before daemon startup and a config combining ACP and tmux Antigravity sharing agents_dir.
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
+    {"id":"seed-stale","kind":"prepare","handler":"SeedACPStaleLog","request":{"name":"stale-previous-daemon.log"}},
+    {"id":"cfg-both","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\ncallers:\n  default: {allowed_agents: [acp_restricted, tmux_restricted]}\nbackends:\n  agy_acp:\n    type: acp\n    profile: antigravity\n    bin: ./no-tmux-bin/agy\n    agents_dir: agents\n    env:\n      PATH: /nonexistent\n  agy_tmux:\n    type: tmux\n    profile: antigravity\n    agents_dir: agents\n    data_dir: data\nagents:\n  acp_restricted:\n    backend: agy_acp\n    description: ACP restricted\n    tools: [read_file]\n  tmux_restricted:\n    backend: agy_tmux\n    description: tmux restricted\n    tools: [read_file]\n"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+
+    // Assert startup swept stale-previous-daemon.log from state/acp-logs.
+    {"id":"logs-after-start","kind":"verify","handler":"CheckACPLogsDir","request":{}},
+    {"id":"check-logs-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.logs-after-start.response}}","expected":{"files":[]}}},
+
+    // Assert both disjoint managed .md definitions (subfleet-acp-... and subfleet-...) exist in the shared agents_dir.
+    {"id":"agents-both","kind":"verify","handler":"ReadReloadFiles","request":{"path":"agents"}},
+    {"id":"check-agents-both","kind":"verify","handler":"Verify","request":{"actual":"{{steps.agents-both.response}}","expected":{"files":[{"$matches":"^subfleet-acp-acp-restricted-.*\\.md$"},{"$matches":"^subfleet-tmux-restricted-.*\\.md$"}]}}},
+
+    // Act: Reload removing acp_restricted while keeping tmux_restricted; ACP prune must not delete tmux's file.
+    {"id":"cfg-tmux-only","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\ncallers:\n  default: {allowed_agents: [tmux_restricted]}\nbackends:\n  agy_tmux:\n    type: tmux\n    profile: antigravity\n    agents_dir: agents\n    data_dir: data\nagents:\n  tmux_restricted:\n    backend: agy_tmux\n    description: tmux restricted\n    tools: [read_file]\n"}},
+    {"id":"reload-tmux-only","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-reload-tmux-only","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-tmux-only.response}}","mode":"partial","expected":{"status":200}}},
+    {"id":"agents-tmux-only","kind":"verify","handler":"ReadReloadFiles","request":{"path":"agents"}},
+    {"id":"check-agents-tmux-only","kind":"verify","handler":"Verify","request":{"actual":"{{steps.agents-tmux-only.response}}","expected":{"files":[{"$matches":"^subfleet-tmux-restricted-.*\\.md$"}]}}},
+
+    // Act: Reload restoring acp_restricted and removing tmux_restricted; tmux prune must not delete ACP's file.
+    {"id":"cfg-acp-only","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\ncallers:\n  default: {allowed_agents: [acp_restricted]}\nbackends:\n  agy_acp:\n    type: acp\n    profile: antigravity\n    bin: ./no-tmux-bin/agy\n    agents_dir: agents\n    env:\n      PATH: /nonexistent\nagents:\n  acp_restricted:\n    backend: agy_acp\n    description: ACP restricted\n    tools: [read_file]\n"}},
+    {"id":"reload-acp-only","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-reload-acp-only","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-acp-only.response}}","mode":"partial","expected":{"status":200}}},
+    {"id":"agents-acp-only","kind":"verify","handler":"ReadReloadFiles","request":{"path":"agents"}},
+    {"id":"check-agents-acp-only","kind":"verify","handler":"Verify","request":{"actual":"{{steps.agents-acp-only.response}}","expected":{"files":[{"$matches":"^subfleet-acp-acp-restricted-.*\\.md$"}]}}},
+
+    // Act: Run one Antigravity ACP session and verify private --log-file was created under state/acp-logs and removed on close.
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"wd-log","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
+    {"id":"start-log","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"acp_restricted","cwd":"{{steps.wd-log.response.cwd}}","description":"log","prompt":"hello"}}},
+    {"id":"wait-log","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-log.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-wait-log","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-log.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: hello"}]}}}},
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+
+    // Assert peer saw a private log file under state/acp-logs and handle close deleted it.
+    {"id":"obs-log","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-log.response.cwd}}","await_release":true}},
+    {"id":"check-obs-log","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-log.response}}","mode":"partial","expected":{"gone":true,"log_paths":[{"$matches":"state/acp-logs/antigravity-"}]}}},
+    {"id":"logs-after-close","kind":"verify","handler":"CheckACPLogsDir","request":{}},
+    {"id":"check-logs-close","kind":"verify","handler":"Verify","request":{"actual":"{{steps.logs-after-close.response}}","expected":{"files":[]}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"logs-after-close","response":{"files":[]}}
+}

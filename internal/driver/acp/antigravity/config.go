@@ -1,0 +1,262 @@
+package antigravity
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/n-r-w/subfleet/internal/config"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/driver/acp"
+	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
+)
+
+const (
+	defaultBin        = "agy"
+	defaultGeminiDir  = ".gemini"
+	defaultConfigDir  = "config"
+	defaultAgentsName = "agents"
+
+	agentsDirKey = "agents_dir"
+	useAgentKey  = "use_agent"
+	modeKey      = "mode"
+
+	agentFlag    = "--agent"
+	endOptionsOp = "--"
+)
+
+// isForbiddenExtraFlag reports whether flag conflicts with ACP transport or is TUI-only.
+func isForbiddenExtraFlag(flag string) bool {
+	switch flag {
+	case "--stdio",
+		"--log-file",
+		"--cli_log_file",
+		"--resume",
+		"--mode",
+		"--settings",
+		"--worker",
+		"--process-per-session",
+		"--help",
+		"-h",
+		"--login",
+		"--model",
+		"--effort",
+		"--print",
+		"--conversation",
+		"--prompt",
+		"-p",
+		"--prompt-interactive",
+		"-i",
+		"-r",
+		"--continue",
+		"-c":
+		return true
+	default:
+		return false
+	}
+}
+
+// allowedModes returns the ACP mode values accepted by Antigravity CLI.
+func allowedModes() []string {
+	return []string{"default", "accept-edits", "auto", "plan"}
+}
+
+// backendSettings stores decoded Antigravity ACP backend configuration in LaunchSnapshot.
+type backendSettings struct {
+	AgentsDir string `json:"agents_dir"`
+}
+
+// roleSettings stores decoded Antigravity ACP role configuration in LaunchSnapshot.
+type roleSettings struct {
+	UseAgent string `json:"use_agent,omitempty"`
+}
+
+// DecodeBackend validates Antigravity ACP backend settings and resolves defaults.
+func (*profile) DecodeBackend(fields config.Fields, backend policy.Backend) (acp.BackendConfig, error) {
+	var agentsDir string
+	if err := errors.Join(
+		fields.ReadPath(agentsDirKey, &agentsDir),
+		fields.CheckEmpty(),
+	); err != nil {
+		return acp.BackendConfig{}, err
+	}
+	if err := validateExtraArgs(backend.ExtraArgs); err != nil {
+		return acp.BackendConfig{}, err
+	}
+	if agentsDir == "" {
+		defaultDir, err := defaultAgentsDir()
+		if err != nil {
+			return acp.BackendConfig{}, err
+		}
+		agentsDir = defaultDir
+	}
+	bin := backend.Bin
+	if bin == "" {
+		bin = defaultBin
+	}
+	encoded, err := json.Marshal(backendSettings{AgentsDir: agentsDir})
+	if err != nil {
+		return acp.BackendConfig{}, fmt.Errorf("encode Antigravity ACP backend settings: %w", err)
+	}
+	return acp.BackendConfig{
+		Bin:      bin,
+		Settings: encoded,
+	}, nil
+}
+
+// DecodeAgent validates Antigravity ACP role settings, mode allowlist, and agent-selection conflicts.
+func (*profile) DecodeAgent(
+	fields config.Fields, agent policy.Agent, backend policy.Backend,
+) (mode string, settings []byte, err error) {
+	var useAgent string
+	if readErr := errors.Join(
+		fields.ReadNonempty(useAgentKey, &useAgent),
+		fields.ReadNonempty(modeKey, &mode),
+		fields.CheckEmpty(),
+	); readErr != nil {
+		return "", nil, readErr
+	}
+	hasManagedTools := agent.Tools != nil || agent.ExcludeTools != nil
+	if useAgent != "" && (agent.Instructions != "" || agent.InstructionsFile != "" || hasManagedTools) {
+		return "", nil, errors.New(
+			"use_agent cannot be combined with instructions, instructions_file, tools, or exclude_tools",
+		)
+	}
+	if mode != "" && !slices.Contains(allowedModes(), mode) {
+		return "", nil, fmt.Errorf(
+			"unsupported Antigravity ACP mode %q (allowed: %s)",
+			mode,
+			strings.Join(allowedModes(), ", "),
+		)
+	}
+	if (useAgent != "" || hasManagedTools) && hasFlag(backend.ExtraArgs, agentFlag) {
+		return "", nil, errors.New(
+			"extra_args --agent conflicts with role agent selection (use_agent or tools/exclude_tools)",
+		)
+	}
+	if useAgent != "" {
+		settings, err = json.Marshal(roleSettings{UseAgent: useAgent})
+		if err != nil {
+			return "", nil, fmt.Errorf("encode Antigravity ACP role settings: %w", err)
+		}
+	}
+	return mode, settings, nil
+}
+
+// SavedSelections extracts original backend agent and model selections from a persisted snapshot without I/O.
+func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) operator.LaunchSelection {
+	backendAgent := ""
+	if snapshot.ManagedAgent == "" {
+		opts := decodeRoleSettings(snapshot.RoleSettings)
+		backendAgent = opts.UseAgent
+		if backendAgent == "" {
+			backendAgent = extractFlagSelector(snapshot.ExtraArgs, agentFlag)
+		}
+	}
+	return operator.LaunchSelection{
+		BackendAgent: backendAgent,
+		Model:        snapshot.Model,
+	}
+}
+
+// NeedsManagedDefinition reports whether the role requires a materialized Antigravity .md agent definition.
+func (*profile) NeedsManagedDefinition(agent policy.Agent) bool {
+	return agent.Tools != nil || agent.ExcludeTools != nil
+}
+
+// AgentsDir returns the resolved Antigravity agents directory from opaque backend settings.
+func (*profile) AgentsDir(raw []byte) (string, error) {
+	if len(raw) == 0 {
+		return "", errors.New("missing Antigravity ACP backend settings")
+	}
+	var cfg backendSettings
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return "", fmt.Errorf("decode Antigravity ACP backend settings: %w", err)
+	}
+	if cfg.AgentsDir == "" {
+		return "", errors.New("antigravity ACP backend settings have empty agents_dir")
+	}
+	return cfg.AgentsDir, nil
+}
+
+// AgentNames returns native Antigravity agent names referenced by role settings or extra_args.
+func (*profile) AgentNames(rawRole []byte, extraArgs []string) []string {
+	var names []string
+	if useAgent := decodeRoleSettings(rawRole).UseAgent; useAgent != "" {
+		names = append(names, useAgent)
+	}
+	if argAgent := extractFlagSelector(extraArgs, agentFlag); argAgent != "" && !slices.Contains(names, argAgent) {
+		names = append(names, argAgent)
+	}
+	return names
+}
+
+// defaultAgentsDir resolves "~/.gemini/config/agents" using the current user's home directory.
+func defaultAgentsDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve default Antigravity agents_dir: %w", err)
+	}
+	return filepath.Join(home, defaultGeminiDir, defaultConfigDir, defaultAgentsName), nil
+}
+
+// validateExtraArgs rejects transport-conflicting and TUI-only flags in backend extra_args.
+func validateExtraArgs(extraArgs []string) error {
+	for _, arg := range extraArgs {
+		if arg == endOptionsOp {
+			return nil
+		}
+		flag, _, _ := strings.Cut(arg, "=")
+		if isForbiddenExtraFlag(flag) {
+			return fmt.Errorf("extra_args flag %q is not allowed for Antigravity ACP", flag)
+		}
+	}
+	return nil
+}
+
+// hasFlag reports whether extraArgs contains flag before the "--" option delimiter.
+func hasFlag(extraArgs []string, target string) bool {
+	for _, arg := range extraArgs {
+		if arg == endOptionsOp {
+			return false
+		}
+		flag, _, _ := strings.Cut(arg, "=")
+		if flag == target {
+			return true
+		}
+	}
+	return false
+}
+
+// extractFlagSelector parses an unambiguous flag value from extraArgs using common.Operands.
+func extractFlagSelector(extraArgs []string, target string) string {
+	var sel common.Selector
+	for flag, op := range common.Operands(extraArgs, func(f string) common.OperandMode {
+		if f == target {
+			return common.NonFlagOperand
+		}
+		return common.NoOperand
+	}) {
+		if flag == target {
+			sel.Add(op.SelectorValue(true))
+		}
+	}
+	return sel.Value()
+}
+
+// decodeRoleSettings unmarshals optional opaque Antigravity role settings.
+func decodeRoleSettings(raw []byte) roleSettings {
+	if len(raw) == 0 {
+		return roleSettings{UseAgent: ""}
+	}
+	var opts roleSettings
+	if err := json.Unmarshal(raw, &opts); err != nil {
+		return roleSettings{UseAgent: ""}
+	}
+	return opts
+}

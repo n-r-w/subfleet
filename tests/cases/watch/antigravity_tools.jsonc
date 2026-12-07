@@ -4,7 +4,7 @@
   "steps": [
     // Arrange a private terminal backend and a monitor attached to its accepted, still-running session.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
-    {"id":"label-backend","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  fixture:\n    type: antigravity","to":"  antigravity:\n    type: antigravity"}},
+    {"id":"label-backend","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  fixture:\n    type: tmux","to":"  antigravity:\n    type: tmux"}},
     {"id":"bind-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: antigravity"}},
     {"id":"theme","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"server:","to":"watch: {theme: terminal}\nserver:"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},

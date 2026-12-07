@@ -1,0 +1,202 @@
+//go:build !integration
+
+package submission_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
+	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
+)
+
+// TestSubmitFirstPromptAndRefusalWithoutSteering verifies first-prompt instructions and RefusalError when active.
+func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a submission state without steering support and with standing instructions.
+	var buf bytes.Buffer
+	var emitted []session.DriverEvent
+	var nextID int64
+	st := submission.State{
+		Epoch:            1,
+		SupportsSteering: false,
+		Instructions:     "be concise",
+		NativePrompt:     false,
+		FirstPromptSent:  false,
+		Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
+		Classify:         submission.StandardClassify,
+		BeforeTurn:       nil,
+		NextID:           func() int64 { nextID++; return nextID },
+		Write:            &buf,
+		Emit: func(_ context.Context, ev session.DriverEvent) error {
+			emitted = append(emitted, ev)
+			return nil
+		},
+	}
+
+	// Act by submitting the first prompt.
+	require.NoError(t, st.Submit(t.Context(), "s1", "hello"))
+
+	// Assert InputSent and TurnAccepted were emitted and <system_instructions> was prepended.
+	require.True(t, st.Active())
+	require.Len(t, emitted, 2)
+	require.Equal(t, session.InputSent, emitted[0].Kind)
+	require.Equal(t, session.TurnAccepted, emitted[1].Kind)
+	require.Contains(t, buf.String(), "<system_instructions>\\nbe concise\\n</system_instructions>")
+
+	// Act by submitting an overlapping prompt while active without steering.
+	err := st.Submit(t.Context(), "s1", "overlap")
+
+	// Assert RefusalError is returned and SubmissionRejected was emitted while turn stays active.
+	require.Error(t, err)
+	_, isRefusal := errors.AsType[session.RefusalError](err)
+	require.True(t, isRefusal)
+	require.True(t, st.Active())
+	require.Equal(t, session.SubmissionRejected, emitted[len(emitted)-1].Kind)
+}
+
+// TestConcurrentSteeringLifecycle verifies SteeringQueued, SteeringDelivered, retired pre-steer RPC, and settlement.
+func TestConcurrentSteeringLifecycle(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a submission state with steering enabled.
+	var buf bytes.Buffer
+	var emitted []session.DriverEvent
+	var nextID int64
+	st := submission.State{
+		Epoch:            2,
+		SupportsSteering: true,
+		Instructions:     "",
+		NativePrompt:     true,
+		FirstPromptSent:  false,
+		Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
+		Classify:         submission.StandardClassify,
+		BeforeTurn:       nil,
+		NextID:           func() int64 { nextID++; return nextID },
+		Write:            &buf,
+		Emit: func(_ context.Context, ev session.DriverEvent) error {
+			emitted = append(emitted, ev)
+			return nil
+		},
+	}
+
+	// Act: submit turn 1 (id=1), queue steer (id=2), deliver on step boundary, retire id=1, settle id=2.
+	require.NoError(t, st.Submit(t.Context(), "s1", "turn1"))
+	require.NoError(t, st.Submit(t.Context(), "s1", "steer2"))
+	require.NoError(t, st.HandleStepBoundary(t.Context()))
+
+	handled, err := st.HandleResponse(t.Context(), framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("1"),
+		Method:  "",
+		Params:  nil,
+		Result:  jsontext.Value(`{"stopReason":"` + submission.StopReasonCancelled + `"}`),
+		Error:   nil,
+	})
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.True(t, st.Active(), "superseded pre-steer RPC must not settle the steered turn")
+
+	handled, err = st.HandleResponse(t.Context(), framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("2"),
+		Method:  "",
+		Params:  nil,
+		Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+		Error:   nil,
+	})
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.False(t, st.Active())
+
+	// Assert exact event sequence.
+	kinds := make([]session.DriverEventKind, 0, len(emitted))
+	for _, ev := range emitted {
+		kinds = append(kinds, ev.Kind)
+	}
+	require.Equal(t, []session.DriverEventKind{
+		session.InputSent,
+		session.TurnAccepted,
+		session.InputSent,
+		session.SteeringQueued,
+		session.SteeringDelivered,
+		session.TurnSettled,
+	}, kinds)
+}
+
+// TestAsyncSteerErrorBeforeDelivery verifies diagnostic emission on async steer rejection while Turn 1 completes.
+func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an active turn (id=1) with a queued steer (id=2).
+	var buf bytes.Buffer
+	var emitted []session.DriverEvent
+	var nextID int64
+	st := submission.State{
+		Epoch:            3,
+		SupportsSteering: true,
+		Instructions:     "",
+		NativePrompt:     true,
+		FirstPromptSent:  true,
+		Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
+		Classify: func(in submission.TurnInput) submission.TurnOutcome {
+			out := submission.StandardClassify(in)
+			out.Diagnostics = []string{"turn1-diag"}
+			return out
+		},
+		BeforeTurn: nil,
+		NextID:     func() int64 { nextID++; return nextID },
+		Write:      &buf,
+		Emit: func(_ context.Context, ev session.DriverEvent) error {
+			emitted = append(emitted, ev)
+			return nil
+		},
+	}
+
+	require.NoError(t, st.Submit(t.Context(), "s1", "turn1"))
+	require.NoError(t, st.Submit(t.Context(), "s1", "steer2"))
+
+	// Act: steer RPC (id=2) fails asynchronously before SteeringDelivered.
+	handled, err := st.HandleResponse(t.Context(), framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("2"),
+		Method:  "",
+		Params:  nil,
+		Result:  nil,
+		Error:   jsontext.Value(`{"code":-32000,"message":"steer rejected"}`),
+	})
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.True(t, st.Active(), "original turn must remain active")
+
+	// Act: step boundary after cleared steer does not emit SteeringDelivered, then Turn 1 completes.
+	require.NoError(t, st.HandleStepBoundary(t.Context()))
+	handled, err = st.HandleResponse(t.Context(), framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("1"),
+		Method:  "",
+		Params:  nil,
+		Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+		Error:   nil,
+	})
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.False(t, st.Active())
+
+	// Assert Diagnostic for steer error was emitted, Turn 1 pre-settlement Diagnostic was emitted before TurnSettled.
+	require.Equal(t, session.Output, emitted[len(emitted)-3].Kind)
+	require.Equal(t, state.Diagnostic, emitted[len(emitted)-3].Progress.MustGet().Kind)
+	require.Contains(t, emitted[len(emitted)-3].Progress.MustGet().Text, "steer rejected")
+	require.Equal(t, session.Output, emitted[len(emitted)-2].Kind)
+	require.Equal(t, "turn1-diag", emitted[len(emitted)-2].Progress.MustGet().Text)
+	require.Equal(t, session.TurnSettled, emitted[len(emitted)-1].Kind)
+}

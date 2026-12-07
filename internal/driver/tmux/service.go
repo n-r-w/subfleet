@@ -18,7 +18,7 @@ import (
 type Service struct {
 	logsDir   string
 	profiles  map[driver.ProfileKind]ProfileRegistration
-	installed map[string]installedDefinition // Only the serialized configuration lifecycle changes this set.
+	installed *common.ManagedDefinitionStore // Only the serialized configuration lifecycle changes this set.
 }
 
 var (
@@ -39,7 +39,7 @@ func New(logsDir string, profiles map[driver.ProfileKind]ProfileRegistration) *S
 	return &Service{
 		logsDir:   logsDir,
 		profiles:  profiles,
-		installed: make(map[string]installedDefinition),
+		installed: common.NewManagedDefinitionStore(),
 	}
 }
 

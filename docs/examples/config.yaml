@@ -6,7 +6,8 @@ backends:
     type: pi
     bin: pi
   antigravity:
-    type: antigravity
+    type: acp
+    profile: antigravity
     bin: agy
   codex:
     type: codex
