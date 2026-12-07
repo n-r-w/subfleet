@@ -217,9 +217,11 @@ func (*profile) NormalizeToolResult(_ jsontext.Value) string {
 	return ""
 }
 
-// FilterBlock passes all coalesced text and thinking blocks through unchanged.
-func (*profile) FilterBlock(_ state.OutputKind, text string) (string, bool) {
-	return text, true
+// NewBlockFilter returns a pass-through block filter for standard ACP sessions.
+func (*profile) NewBlockFilter() updates.BlockFilter {
+	return func(_ state.OutputKind, text string) (string, bool) {
+		return text, true
+	}
 }
 
 // IgnoreUpdate accepts all standard ACP session updates while active.

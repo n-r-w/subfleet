@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
 )
 
@@ -110,4 +111,32 @@ func TestNormalizeResult(t *testing.T) {
 	require.JSONEq(t, `{"exit_code":2,"output":"hello world"}`, NormalizeResult(camel))
 	require.JSONEq(t, `{"exit_code":0,"output":"ok"}`, NormalizeResult(snake))
 	require.Empty(t, NormalizeResult(plain))
+}
+
+// TestCoalescerPreservesNormalizedExecuteToolOnUpdate verifies repeated command titles on updates keep Tool="execute".
+func TestCoalescerPreservesNormalizedExecuteToolOnUpdate(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a real coalescer wired with Antigravity's tool call and tool result normalizers.
+	c := updates.NewCoalescer(Normalize, NormalizeResult, nil, nil)
+
+	// Act: initial execute tool_call uses command line as title, followed by terminal update repeating it.
+	initCall := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-exec",` +
+		`"title":"echo ok","kind":"execute","status":"in_progress","rawInput":{"CommandLine":"echo ok"}}}`
+	ev1 := c.Handle(jsontext.Value(initCall), true)
+
+	termUpdate := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-exec",` +
+		`"title":"echo ok","kind":"execute","status":"completed","rawOutput":{"combinedOutput":"ok","exitCode":0}}}`
+	ev2 := c.Handle(jsontext.Value(termUpdate), true)
+
+	// Assert both ToolCall and ToolResult keep Tool="execute", Subject="echo ok", and normalized JSON output.
+	require.Len(t, ev1.Outputs, 1)
+	require.Equal(t, state.ToolCall, ev1.Outputs[0].Kind)
+	require.Equal(t, "execute", ev1.Outputs[0].Tool)
+	require.Equal(t, "echo ok", ev1.Outputs[0].Subject)
+
+	require.Len(t, ev2.Outputs, 1)
+	require.Equal(t, state.ToolResult, ev2.Outputs[0].Kind)
+	require.Equal(t, "execute", ev2.Outputs[0].Tool)
+	require.JSONEq(t, `{"exit_code":0,"output":"ok"}`, ev2.Outputs[0].Text)
 }

@@ -19,7 +19,7 @@
     {"id":"discover","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id":"check-discover","kind":"verify","handler":"Verify","request":{"actual":"{{steps.discover.response}}","mode":"partial","expected":{"is_error":false,"structured":{"subagents":[{"name":"instructed"},{"name":"native_agent"},{"name":"override_env"},{"name":"restricted"}]}}}},
 
-    // Act: Verify reload rejects invalid Antigravity ACP settings (data_dir, yolo mode, --help, -h, --login).
+    // Act: Verify reload rejects invalid Antigravity ACP settings (data_dir, yolo mode, --help, -h, --login, --model).
     {"id":"rw-datadir","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\ncallers:\n  default: {allowed_agents: [w]}\nbackends:\n  b: {type: acp, profile: antigravity, data_dir: ./data}\nagents:\n  w: {backend: b, description: Bad}\n"}},
     {"id":"rel-datadir","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"chk-datadir","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rel-datadir.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"data_dir"}}}}},
@@ -40,6 +40,10 @@
     {"id":"rel-login","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"chk-login","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rel-login.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"--login"}}}}},
 
+    {"id":"rw-model","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\ncallers:\n  default: {allowed_agents: [w]}\nbackends:\n  b: {type: acp, profile: antigravity, extra_args: [\"--model\", \"x\"]}\nagents:\n  w: {backend: b, description: Bad}\n"}},
+    {"id":"rel-model","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"chk-model","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rel-model.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"--model"}}}}},
+
     // Assert previously active Antigravity configuration stayed intact after all rejected reloads.
     {"id":"discover-after-reject","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id":"check-discover-after-reject","kind":"verify","handler":"Verify","request":{"actual":"{{steps.discover-after-reject.response}}","mode":"partial","expected":{"is_error":false,"structured":{"subagents":[{"name":"instructed"},{"name":"native_agent"},{"name":"override_env"},{"name":"restricted"}]}}}},
@@ -52,9 +56,9 @@
     {"id":"wait-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-life.response.structured.session_id}}"],"timeout_seconds":5}}},
     {"id":"check-wait-life","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-life.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: hello agy"}]}}}},
 
-    // Assert normalized tool_call subject (CommandLine -> command), coalesced progress, and zero idle noise persisted.
+    // Assert normalized tool_call subject (CommandLine -> command), normalized structured tool_result, coalesced progress, and zero idle noise persisted.
     {"id":"sql-outputs","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.kind')||':'||COALESCE(NULLIF(json_extract(payload_json,'$.text'),''),json_extract(payload_json,'$.tool_subject'),'') FROM session_events WHERE session_id='sf-1' AND kind='output' ORDER BY seq"}},
-    {"id":"check-sql-outputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-outputs.response}}","expected":{"values":["thinking:thinking step","tool_call:echo agy-ok","tool_result:agy-ok","text:agy: hello agy"]}}},
+    {"id":"check-sql-outputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-outputs.response}}","expected":{"values":["thinking:thinking step","tool_call:echo agy-ok","tool_result:{\"exit_code\":0,\"output\":\"agy-ok\"}","text:agy: hello agy"]}}},
 
     // Act: Render Antigravity ACP session through real watch TUI and inspect Operator HTTP API.
     {"id":"http-sessions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-life.response.cwd}}"]}}},

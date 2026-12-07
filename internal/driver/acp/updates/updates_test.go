@@ -25,11 +25,13 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 			return p
 		},
 		nil,
-		func(kind state.OutputKind, text string) (string, bool) {
-			if kind == state.Text && text == "skip-me" {
-				return "", false
+		func() updates.BlockFilter {
+			return func(kind state.OutputKind, text string) (string, bool) {
+				if kind == state.Text && text == "skip-me" {
+					return "", false
+				}
+				return text, true
 			}
-			return text, true
 		},
 		nil,
 	)

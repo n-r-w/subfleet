@@ -89,7 +89,7 @@ func newProtocol(
 	coalescer := updates.NewCoalescer(
 		profile.NormalizeToolCall,
 		profile.NormalizeToolResult,
-		profile.FilterBlock,
+		profile.NewBlockFilter,
 		profile.IgnoreUpdate,
 	)
 	p := &protocol{

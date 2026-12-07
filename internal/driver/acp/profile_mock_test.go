@@ -17,7 +17,6 @@ import (
 	config "github.com/n-r-w/subfleet/internal/config"
 	catalog "github.com/n-r-w/subfleet/internal/domain/catalog"
 	config0 "github.com/n-r-w/subfleet/internal/domain/config"
-	session "github.com/n-r-w/subfleet/internal/domain/session"
 	handshake "github.com/n-r-w/subfleet/internal/driver/acp/handshake"
 	requests "github.com/n-r-w/subfleet/internal/driver/acp/requests"
 	submission "github.com/n-r-w/subfleet/internal/driver/acp/submission"
@@ -138,21 +137,6 @@ func (mr *MockProfileMockRecorder) DecodeBackend(fields, backend any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecodeBackend", reflect.TypeOf((*MockProfile)(nil).DecodeBackend), fields, backend)
 }
 
-// FilterBlock mocks base method.
-func (m *MockProfile) FilterBlock(kind session.OutputKind, text string) (string, bool) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FilterBlock", kind, text)
-	ret0, _ := ret[0].(string)
-	ret1, _ := ret[1].(bool)
-	return ret0, ret1
-}
-
-// FilterBlock indicates an expected call of FilterBlock.
-func (mr *MockProfileMockRecorder) FilterBlock(kind, text any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FilterBlock", reflect.TypeOf((*MockProfile)(nil).FilterBlock), kind, text)
-}
-
 // IgnoreUpdate mocks base method.
 func (m *MockProfile) IgnoreUpdate(sessionID, updateKind string, raw jsontext.Value) bool {
 	m.ctrl.T.Helper()
@@ -180,6 +164,20 @@ func (m *MockProfile) LaunchArgs(ctx LaunchContext) ([]string, error) {
 func (mr *MockProfileMockRecorder) LaunchArgs(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LaunchArgs", reflect.TypeOf((*MockProfile)(nil).LaunchArgs), ctx)
+}
+
+// NewBlockFilter mocks base method.
+func (m *MockProfile) NewBlockFilter() updates.BlockFilter {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NewBlockFilter")
+	ret0, _ := ret[0].(updates.BlockFilter)
+	return ret0
+}
+
+// NewBlockFilter indicates an expected call of NewBlockFilter.
+func (mr *MockProfileMockRecorder) NewBlockFilter() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewBlockFilter", reflect.TypeOf((*MockProfile)(nil).NewBlockFilter))
 }
 
 // NormalizeToolCall mocks base method.

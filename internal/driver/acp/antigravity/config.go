@@ -43,7 +43,18 @@ func isForbiddenExtraFlag(flag string) bool {
 		"--process-per-session",
 		"--help",
 		"-h",
-		"--login":
+		"--login",
+		"--model",
+		"--effort",
+		"--print",
+		"--conversation",
+		"--prompt",
+		"-p",
+		"--prompt-interactive",
+		"-i",
+		"-r",
+		"--continue",
+		"-c":
 		return true
 	default:
 		return false
@@ -147,13 +158,9 @@ func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) operator.LaunchSele
 			backendAgent = extractFlagSelector(snapshot.ExtraArgs, agentFlag)
 		}
 	}
-	model := snapshot.Model
-	if model == "" {
-		model = extractFlagSelector(snapshot.ExtraArgs, common.ModelFlag)
-	}
 	return operator.LaunchSelection{
 		BackendAgent: backendAgent,
-		Model:        model,
+		Model:        snapshot.Model,
 	}
 }
 

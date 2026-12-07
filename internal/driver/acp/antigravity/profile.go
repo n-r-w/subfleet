@@ -8,7 +8,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
 	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/agents"
 	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/launch"
@@ -200,9 +199,9 @@ func (*profile) NormalizeToolResult(raw jsontext.Value) string {
 	return tools.NormalizeResult(raw)
 }
 
-// FilterBlock suppresses Antigravity internal retry notices and raw upstream error notices from text progress.
-func (*profile) FilterBlock(kind state.OutputKind, text string) (string, bool) {
-	return outcome.FilterBlock(kind, text)
+// NewBlockFilter returns a turn-scoped filter suppressing Antigravity retry and failure notices outside code fences.
+func (*profile) NewBlockFilter() updates.BlockFilter {
+	return outcome.NewBlockFilter()
 }
 
 // IgnoreUpdate accepts standard active updates; idle and non-session/update frames are dropped by core ACP.

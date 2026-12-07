@@ -319,6 +319,50 @@ func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 	require.Contains(t, outEmptyPoison.Failure.Error(), "Failed to rebuild agent")
 	require.Len(t, outEmptyPoison.Diagnostics, 1)
 
+	// Act: retry-only filtered turn (AccumulatedText == "") with a poisoned log entry settles as failed + NonResumable.
+	outRetryPoison := reg.Profile.ClassifyTurn(submission.TurnInput{
+		StopReason:       submission.StopReasonEndTurn,
+		RPCError:         nil,
+		AccumulatedText:  "",
+		RawAssistantText: "⚠ Model produced invalid output.",
+	}, logPath, offset4)
+	require.Error(t, outRetryPoison.Failure)
+	require.True(t, outRetryPoison.NonResumable)
+	require.Contains(t, outRetryPoison.Failure.Error(), "Failed to rebuild agent")
+	require.Len(t, outRetryPoison.Diagnostics, 1)
+
+	// Control: retry notice followed by real answer still settles as completed even with a poisoned log line.
+	outRetryOK := reg.Profile.ClassifyTurn(submission.TurnInput{
+		StopReason:       submission.StopReasonEndTurn,
+		RPCError:         nil,
+		AccumulatedText:  "recovered answer",
+		RawAssistantText: "⚠ Model produced invalid output.\nrecovered answer",
+	}, logPath, offset4)
+	require.NoError(t, outRetryOK.Failure)
+	require.False(t, outRetryOK.NonResumable)
+	require.Equal(t, "recovered answer", outRetryOK.Response)
+
+	// Act: log tail has an earlier unrelated validation_url and a later VALIDATION_REQUIRED record with its own URL.
+	offset5 := dlp.LogOffset(logPath)
+	f5, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f5.WriteString(
+		`{"info":"unrelated","validation_url":"https://accounts.google.com/wrong-earlier"}` + "\n" +
+			`{"error":"VALIDATION_REQUIRED","validation_url":"https://accounts.google.com/right-later"}` + "\n",
+	)
+	require.NoError(t, err)
+	require.NoError(t, f5.Close())
+
+	outCorrelated := reg.Profile.ClassifyTurn(submission.TurnInput{
+		StopReason:       submission.StopReasonEndTurn,
+		RPCError:         nil,
+		AccumulatedText:  "",
+		RawAssistantText: "⚠ Verification Required",
+	}, logPath, offset5)
+	require.Error(t, outCorrelated.Failure)
+	require.Contains(t, outCorrelated.Failure.Error(), "Verification URL: https://accounts.google.com/right-later")
+	require.NotContains(t, outCorrelated.Failure.Error(), "wrong-earlier")
+
 	// Act by invoking cleanup and assert the private log file is removed idempotently.
 	require.NoError(t, cleanup())
 	_, statErr := os.Stat(logPath)

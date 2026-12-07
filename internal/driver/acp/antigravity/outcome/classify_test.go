@@ -247,3 +247,73 @@ func TestExtractValidationURL(t *testing.T) {
 		})
 	}
 }
+
+// TestFencedCodeBlocksPreserveWarningExamples verifies fenced warning lines are neither stripped nor misclassified.
+func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a standalone warning vs the same warning inside a fenced code block split across two flushes.
+	standalone := "⚠ Failed to rebuild agent: trajectory corrupted"
+	standaloneRes := Classify(submission.TurnInput{
+		StopReason:       submission.StopReasonEndTurn,
+		RPCError:         nil,
+		AccumulatedText:  "",
+		RawAssistantText: standalone,
+	}, "", 0)
+	require.Error(t, standaloneRes.Failure)
+	require.True(t, standaloneRes.NonResumable)
+
+	// Act: stream a fenced code block split across two FilterBlock flushes within one turn.
+	turnFilter := NewBlockFilter()
+	part1, keep1 := turnFilter(state.Text, "Example:\n```text")
+	part2, keep2 := turnFilter(state.Text, standalone+"\n```")
+
+	// Assert both parts are preserved verbatim and the completed turn settles without failure.
+	require.True(t, keep1)
+	require.True(t, keep2)
+	require.Equal(t, "Example:\n```text", part1)
+	require.Equal(t, standalone+"\n```", part2)
+
+	combined := part1 + "\n" + part2
+	fencedRes := Classify(submission.TurnInput{
+		StopReason:       submission.StopReasonEndTurn,
+		RPCError:         nil,
+		AccumulatedText:  combined,
+		RawAssistantText: combined,
+	}, "", 0)
+	require.NoError(t, fencedRes.Failure)
+	require.False(t, fencedRes.NonResumable)
+	require.Equal(t, combined, fencedRes.Response)
+
+	// Assert tilde fences also protect warning examples and a fresh turn filter does not inherit open fences.
+	tildeBlock := "~~~\n⚠ Individual quota reached\n~~~"
+	keptTilde, okTilde := FilterBlock(state.Text, tildeBlock)
+	require.True(t, okTilde)
+	require.Equal(t, tildeBlock, keptTilde)
+	tildeRes := Classify(submission.TurnInput{
+		StopReason:       submission.StopReasonEndTurn,
+		RPCError:         nil,
+		AccumulatedText:  tildeBlock,
+		RawAssistantText: tildeBlock,
+	}, "", 0)
+	require.NoError(t, tildeRes.Failure)
+}
+
+// TestRPCErrorIgnoresExplanatoryAssistantProse verifies prose terms do not trigger poison or verification enrichment.
+func TestRPCErrorIgnoresExplanatoryAssistantProse(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an RPC timeout after assistant prose mentioning INVALID_THINKING_SIGNATURE and verification required.
+	prose := "If you see INVALID_THINKING_SIGNATURE or verification required, start a fresh session."
+	res := Classify(submission.TurnInput{
+		StopReason:       "",
+		RPCError:         errors.New("request timed out"),
+		AccumulatedText:  prose,
+		RawAssistantText: prose,
+	}, "", 0)
+
+	// Assert the timeout fails without NonResumable or verification URL enrichment.
+	require.Error(t, res.Failure)
+	require.Equal(t, "request timed out", res.Failure.Error())
+	require.False(t, res.NonResumable)
+}

@@ -1,16 +1,19 @@
-// Antigravity ACP detached child teardown, stalled cancel recovery with preserved stderr and pre-shutdown private log cleanup, and absent _meta first-prompt instruction fallback without tmux.
+// Antigravity ACP detached child teardown (on stop and daemon shutdown), stalled initialize/cancel/resume recovery with preserved stderr and pre-shutdown private log cleanup, and absent _meta first-prompt instruction fallback without tmux.
 {
-  "name": "ACP Antigravity child teardown, stalled cancel recovery, and fallback instructions",
+  "name": "ACP Antigravity child teardown, stalled recovery, and fallback instructions",
   "steps": [
-    // Arrange Antigravity ACP daemon without tmux and three scenario workspaces.
+    // Arrange Antigravity ACP daemon without tmux and scenario workspaces.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
     {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"wd-child","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"spawn-child-hold"}},
-    {"id":"wd-stall","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-cancel"}},
+    {"id":"wd-stall-cancel","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-cancel"}},
+    {"id":"wd-stall-init","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-init"}},
+    {"id":"wd-stall-resume","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-resume"}},
     {"id":"wd-fallback","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"no-meta-append"}},
+    {"id":"wd-shutdown-child","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"spawn-child-hold"}},
 
     // Act 1: Start a turn that spawns a detached child, then stop it to release the handle BEFORE daemon shutdown.
     {"id":"start-child","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-child.response.cwd}}","description":"child","prompt":"spawn"}}},
@@ -23,27 +26,67 @@
     {"id":"check-logs-child","kind":"verify","handler":"Verify","request":{"actual":"{{steps.logs-after-child.response}}","expected":{"files":[]}}},
 
     // Act 2: Start a turn that stalls on session/cancel, then stop it BEFORE daemon shutdown.
-    {"id":"start-stall","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-stall.response.cwd}}","description":"stall","prompt":"hang"}}},
-    {"id":"await-stall-prompt","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-stall.response.cwd}}","await_method":"session/prompt"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"start-stall","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-stall-cancel.response.cwd}}","description":"stall","prompt":"hang"}}},
+    {"id":"await-stall-prompt","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-stall-cancel.response.cwd}}","await_method":"session/prompt"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"stop-stall","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-stall.response.structured.session_id}}"}}},
     // Assert 2: Stalled peer is terminated, stderr diagnostic is preserved in Operator HTTP, and private --log-file is removed BEFORE daemon shutdown.
-    {"id":"obs-stall","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-stall.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}},
+    {"id":"obs-stall","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-stall-cancel.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}},
     {"id":"check-obs-stall","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-stall.response}}","mode":"partial","expected":{"gone":true}}},
-    {"id":"http-stall","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-stall.response.cwd}}"]}}},
+    {"id":"http-stall","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-stall-cancel.response.cwd}}"]}}},
     {"id":"check-http-stall","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-stall.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-2","failure":{"message":{"$matches":"antigravity peer stalled on cancel"}}}]}}}},
     {"id":"logs-after-stall","kind":"verify","handler":"CheckACPLogsDir","request":{}},
     {"id":"check-logs-stall","kind":"verify","handler":"Verify","request":{"actual":"{{steps.logs-after-stall.response}}","expected":{"files":[]}}},
 
-    // Act 3: Start instructed role against a peer that does NOT advertise _meta.antigravity.systemPrompt.append.
+    // Act 3: Begin a start that stalls during initialize, wait for initialize, then stop sf-3.
+    {"id":"start-init","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-stall-init.response.cwd}}","description":"stall-init","prompt":"hang-init"}}},
+    {"id":"wait-init-peer","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-stall-init.response.cwd}}","await_method":"initialize"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"stop-init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-3"}}},
+    {"id":"finish-init","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    // Assert 3: Stalled initialize peer is terminated and private --log-file is removed BEFORE daemon shutdown.
+    {"id":"obs-init","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-stall-init.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}},
+    {"id":"check-obs-init","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-init.response}}","mode":"partial","expected":{"gone":true}}},
+    {"id":"logs-after-init","kind":"verify","handler":"CheckACPLogsDir","request":{}},
+    {"id":"check-logs-init","kind":"verify","handler":"Verify","request":{"actual":"{{steps.logs-after-init.response}}","expected":{"files":[]}}},
+
+    // Act 4: Start a session that succeeds on turn 1, restart daemon, then stall on cold session/resume.
+    {"id":"start-resume-seed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-stall-resume.response.cwd}}","description":"stall-resume","prompt":"turn1"}}},
+    {"id":"wait-resume-seed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-resume-seed.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-resume-seed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-resume-seed.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"completed","response":"agy: turn1"}]}}}},
+
+    {"id":"stop-daemon-mid","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart-daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+
+    {"id":"begin-stall-resume","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-4","message":"resume-hang"}}},
+    {"id":"wait-resume-peer","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-stall-resume.response.cwd}}","await_method":"session/resume"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"stop-resume","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-4"}}},
+    {"id":"finish-resume","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    // Assert 4: Stalled session/resume peer is terminated, stderr preserved, and private --log-file removed BEFORE shutdown.
+    {"id":"obs-resume","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-stall-resume.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}},
+    {"id":"check-obs-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-resume.response}}","mode":"partial","expected":{"gone":true}}},
+    {"id":"resume-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-4' AND kind='submission_failed' ORDER BY seq DESC LIMIT 1"}},
+    {"id":"http-resume","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-4/events","query":{"project":["{{steps.wd-stall-resume.response.cwd}}"],"after_seq":["{{steps.resume-cursor.response.values.0}}"]}}},
+    {"id":"check-http-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-resume.response}}","mode":"partial","expected":{"status":200,"body":[{"session_id":"sf-4","kind":"submission_failed","payload":{"failure":{"message":{"$matches":"antigravity peer stalled on resume"}}}}]}}},
+    {"id":"logs-after-resume","kind":"verify","handler":"CheckACPLogsDir","request":{}},
+    {"id":"check-logs-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.logs-after-resume.response}}","expected":{"files":[]}}},
+
+    // Act 5: Start instructed role against a peer that omits _meta.antigravity.systemPrompt.append.
     {"id":"start-fallback","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-fallback.response.cwd}}","description":"fallback","prompt":"fallback hello"}}},
     {"id":"wait-fallback","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-fallback.response.structured.session_id}}"],"timeout_seconds":5}}},
-    {"id":"check-wait-fallback","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-fallback.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"agy: fallback hello"}]}}}},
+    {"id":"check-wait-fallback","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-fallback.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-5","outcome":"completed","response":"agy: fallback hello"}]}}}},
 
+    // Act 6: Leave an active Antigravity peer + detached child running across daemon shutdown.
+    {"id":"start-shutdown-child","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-shutdown-child.response.cwd}}","description":"shutdown-child","prompt":"spawn"}}},
+    {"id":"await-shutdown-child","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-shutdown-child.response.cwd}}","await_method":"child_spawned"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
 
-    // Assert 3: First session/prompt wire request carried <system_instructions> fallback and no _meta append.
+    // Assert 5 & 6: Fallback instructions arrived on first prompt, and daemon shutdown killed peer + detached child and removed private logs.
     {"id":"obs-fallback","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-fallback.response.cwd}}","await_release":true}},
-    {"id":"check-obs-fallback","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-fallback.response}}","mode":"partial","expected":{"gone":true,"meta":["headless_caps_ok","no_agy_meta_append","no_std_system_prompt","model=agy-model-1","thinking_level=high","mode=accept-edits","first_prompt_instructions"]}}}
+    {"id":"check-obs-fallback","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-fallback.response}}","mode":"partial","expected":{"gone":true,"meta":["headless_caps_ok","no_agy_meta_append","no_std_system_prompt","model=agy-model-1","thinking_level=high","mode=accept-edits","first_prompt_instructions"]}}},
+    {"id":"obs-shutdown-child","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-shutdown-child.response.cwd}}","await_release":true,"check_children":true},"retry":{"timeout_ms":3000,"interval_ms":25,"max_attempts":100}},
+    {"id":"check-obs-shutdown-child","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-shutdown-child.response}}","mode":"partial","expected":{"gone":true,"children_gone":true}}},
+    {"id":"logs-after-shutdown","kind":"verify","handler":"CheckACPLogsDir","request":{}},
+    {"id":"check-logs-shutdown","kind":"verify","handler":"Verify","request":{"actual":"{{steps.logs-after-shutdown.response}}","expected":{"files":[]}}}
   ],
-  "assert": {"code":"OK","response_from_step":"wait-fallback","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"agy: fallback hello"}]}}}
+  "assert": {"code":"OK","response_from_step":"wait-fallback","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-5","outcome":"completed","response":"agy: fallback hello"}]}}}
 }

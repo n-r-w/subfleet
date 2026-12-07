@@ -140,6 +140,19 @@ func TestExtraArgsValidation(t *testing.T) {
 		{"--help"},
 		{"-h"},
 		{"--login"},
+		{"--model", "gemini-2.5-pro"},
+		{"--model=gemini-2.5-pro"},
+		{"--effort", "high"},
+		{"--print"},
+		{"--conversation", "c1"},
+		{"--prompt", "hi"},
+		{"-p", "hi"},
+		{"-p=hi"},
+		{"--prompt-interactive", "hi"},
+		{"-i", "hi"},
+		{"-r", "c1"},
+		{"--continue"},
+		{"-c"},
 	}
 
 	// Act and assert each forbidden flag is rejected.
@@ -236,7 +249,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		Model:        "primary-model",
 	}, sel)
 
-	// Act and assert managed agent clears BackendAgent while --model from extra_args fills empty snapshot.Model.
+	// Act and assert managed agent clears BackendAgent and extra_args --model is not used as fallback.
 	sel = p.SavedSelections(acp.LaunchSnapshot{
 		Profile:         "antigravity",
 		Executable:      "agy",
@@ -252,7 +265,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 	})
 	require.Equal(t, operator.LaunchSelection{
 		BackendAgent: "",
-		Model:        "extra-model",
+		Model:        "",
 	}, sel)
 
 	// Act and assert --agent from extra_args is returned when neither managed nor use_agent is set.

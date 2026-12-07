@@ -71,9 +71,9 @@ func newBaselineMockProfile(t *testing.T) *MockProfile {
 		func(in updates.ToolCallPayload) updates.ToolCallPayload { return in },
 	).AnyTimes()
 	p.EXPECT().NormalizeToolResult(gomock.Any()).Return("").AnyTimes()
-	p.EXPECT().FilterBlock(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ state.OutputKind, text string) (string, bool) { return text, true },
-	).AnyTimes()
+	p.EXPECT().NewBlockFilter().Return(func(_ state.OutputKind, text string) (string, bool) {
+		return text, true
+	}).AnyTimes()
 	p.EXPECT().IgnoreUpdate(gomock.Any(), gomock.Any(), gomock.Any()).Return(false).AnyTimes()
 	p.EXPECT().ClassifyTurn(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 		func(in submission.TurnInput, _ string, _ int64) submission.TurnOutcome {

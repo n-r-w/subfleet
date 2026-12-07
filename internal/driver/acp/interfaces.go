@@ -10,7 +10,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
@@ -107,7 +106,7 @@ type Profile interface {
 	ResolvePermission(req requests.PermissionRequest) requests.PermissionDecision
 	NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload
 	NormalizeToolResult(raw jsontext.Value) string
-	FilterBlock(kind state.OutputKind, text string) (string, bool)
+	NewBlockFilter() updates.BlockFilter
 	IgnoreUpdate(sessionID, updateKind string, raw jsontext.Value) bool
 	ClassifyTurn(in submission.TurnInput, logPath string, logOffset int64) submission.TurnOutcome
 }

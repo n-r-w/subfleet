@@ -44,6 +44,9 @@ type ToolResultNormalizer func(jsontext.Value) string
 // BlockFilter inspects a coalesced text or thinking block and returns whether to emit it.
 type BlockFilter func(kind state.OutputKind, text string) (filtered string, keep bool)
 
+// BlockFilterFactory constructs a fresh turn-scoped BlockFilter on initialization and turn reset.
+type BlockFilterFactory func() BlockFilter
+
 // UpdateFilter reports whether an incoming session/update should be ignored.
 type UpdateFilter func(sessionID, updateKind string, raw jsontext.Value) bool
 
@@ -56,6 +59,7 @@ type Event struct {
 // toolState tracks merged per-call metadata and whether a terminal ToolResult was already emitted.
 type toolState struct {
 	name          string
+	subject       string
 	rawOutput     string
 	contentOutput string
 	settled       bool
@@ -65,6 +69,7 @@ type toolState struct {
 type Coalescer struct {
 	normalize       ToolNormalizer
 	normalizeResult ToolResultNormalizer
+	newFilter       BlockFilterFactory
 	filter          BlockFilter
 	ignore          UpdateFilter
 	bufKind         state.OutputKind
@@ -78,12 +83,17 @@ type Coalescer struct {
 func NewCoalescer(
 	normalize ToolNormalizer,
 	normalizeResult ToolResultNormalizer,
-	filter BlockFilter,
+	newFilter BlockFilterFactory,
 	ignore UpdateFilter,
 ) *Coalescer {
+	var filter BlockFilter
+	if newFilter != nil {
+		filter = newFilter()
+	}
 	return &Coalescer{
 		normalize:       normalize,
 		normalizeResult: normalizeResult,
+		newFilter:       newFilter,
 		filter:          filter,
 		ignore:          ignore,
 		bufKind:         "",
@@ -94,13 +104,18 @@ func NewCoalescer(
 	}
 }
 
-// Reset clears turn-scoped buffers and accumulated response text for a new turn.
+// Reset clears turn-scoped buffers, filter state, and accumulated response text for a new turn.
 func (c *Coalescer) Reset() {
 	c.bufKind = ""
 	c.buf.Reset()
 	c.answers = nil
 	c.rawAnswers = nil
 	clear(c.tools)
+	if c.newFilter != nil {
+		c.filter = c.newFilter()
+	} else {
+		c.filter = nil
+	}
 }
 
 // AccumulatedText returns all emitted assistant text blocks joined by newlines.
@@ -218,7 +233,7 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 		}
 	case KindToolCallUpdate:
 		return Event{
-			Outputs:      c.handleToolCallUpdate(body),
+			Outputs:      c.handleToolCallUpdate(body, params.Update),
 			StepBoundary: false,
 		}
 	case KindUsageUpdate:
@@ -268,7 +283,7 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []state.
 	if payload.Subject == "" {
 		payload.Subject = common.DefaultToolSubject(payload.Args)
 	}
-	st := c.mergeToolState(payload.ToolID, payload.Tool, body.RawOutput, body.Content)
+	st := c.mergeToolState(payload.ToolID, payload.Tool, payload.Subject, body.RawOutput, body.Content)
 	out = append(out, state.Progress{
 		Kind:    state.ToolCall,
 		Text:    "",
@@ -294,12 +309,26 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []state.
 }
 
 // handleToolCallUpdate merges partial patches and emits one ToolResult when a terminal status arrives.
-func (c *Coalescer) handleToolCallUpdate(body updateBody) []state.Progress {
+func (c *Coalescer) handleToolCallUpdate(body updateBody, raw jsontext.Value) []state.Progress {
 	patchName := body.Title
 	if patchName == "" {
 		patchName = body.Kind
 	}
-	st := c.mergeToolState(body.ToolCallID, patchName, body.RawOutput, body.Content)
+	existingSubject := ""
+	if existing, ok := c.tools[body.ToolCallID]; ok {
+		existingSubject = existing.subject
+	}
+	if c.normalize != nil && patchName != "" {
+		normalized := c.normalize(ToolCallPayload{
+			ToolID:  body.ToolCallID,
+			Tool:    patchName,
+			Subject: existingSubject,
+			Args:    nil,
+			Raw:     raw,
+		})
+		patchName = normalized.Tool
+	}
+	st := c.mergeToolState(body.ToolCallID, patchName, "", body.RawOutput, body.Content)
 	if !isTerminalStatus(body.Status) || st.settled {
 		return nil
 	}
@@ -316,12 +345,13 @@ func (c *Coalescer) handleToolCallUpdate(body updateBody) []state.Progress {
 	})
 }
 
-// mergeToolState applies non-empty name and output patches to the tracked state for one toolCallId.
-func (c *Coalescer) mergeToolState(toolID, name string, rawOutput, content jsontext.Value) *toolState {
+// mergeToolState applies non-empty name, subject, and output patches to the tracked state for one toolCallId.
+func (c *Coalescer) mergeToolState(toolID, name, subject string, rawOutput, content jsontext.Value) *toolState {
 	st, ok := c.tools[toolID]
 	if !ok {
 		st = &toolState{
 			name:          "",
+			subject:       "",
 			rawOutput:     "",
 			contentOutput: "",
 			settled:       false,
@@ -332,6 +362,9 @@ func (c *Coalescer) mergeToolState(toolID, name string, rawOutput, content jsont
 	}
 	if name != "" {
 		st.name = name
+	}
+	if subject != "" {
+		st.subject = subject
 	}
 	if len(rawOutput) != 0 && rawOutput.Kind() != jsontext.KindNull {
 		st.rawOutput = c.formatRawOutput(rawOutput)

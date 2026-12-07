@@ -85,10 +85,18 @@ func RunAntigravityPeer(t *testing.T) {
 		recordLine(requestsFile, env.Method)
 		switch env.Method {
 		case framing.MethodInitialize:
+			if scenario == "stall-init" {
+				_, _ = fmt.Fprintln(os.Stderr, "antigravity peer stalled on initialize")
+				select {}
+			}
 			handleAgyInitialize(send, env.ID, env.Params, scenario)
 		case framing.MethodSessionNew:
 			handleAgySessionNew(send, env.ID, env.Params)
 		case framing.MethodSessionResume:
+			if scenario == "stall-resume" {
+				_, _ = fmt.Fprintln(os.Stderr, "antigravity peer stalled on resume")
+				select {}
+			}
 			handleAgySessionResume(send, env.ID, env.Params)
 		case framing.MethodSessionSetConfigOpt:
 			handleSetConfigOpt(send, env.ID, env.Params)
@@ -326,7 +334,10 @@ func handleAgyLifecyclePrompt(send func(any), id jsontext.Value, promptText stri
 				"sessionUpdate": "tool_call_update",
 				"toolCallId":    "agy-tc-1",
 				"status":        "completed",
-				"rawOutput":     "agy-ok",
+				"rawOutput": map[string]any{
+					"combinedOutput": "agy-ok",
+					"exitCode":       0,
+				},
 			},
 		},
 	})
