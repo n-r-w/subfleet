@@ -5,9 +5,11 @@
 - **host agent**: Local AI client that connects to the daemon over MCP (directly via Streamable HTTP or through the stdio bridge) to delegate work.
 - **orchestrator**: Authenticated MCP client identity created by the `init` tool, identified publicly by an `orch-N` label and authorized by a bearer token.
 - **caller**: Local policy label (for example, from `X-Subfleet-Caller`, query parameter, or `SUBFLEET_CALLER`) that selects agent visibility and session viewing rules in a trusted local environment.
-- **backend**: Configured CLI installation (for example, `pi`, `codex`, or `antigravity`) bound to a driver kind, executable path, arguments, and environment.
+- **ACP (Agent Client Protocol)**: Standard JSON-RPC 2.0 protocol over `stdin`/`stdout` used by coding-agent CLIs to expose session creation, resumption, prompting, cancellation, structured progress updates, and permission requests.
+- **backend**: Configured CLI installation (for example, `pi`, `codex`, `acp`, or `tmux`) bound to a driver kind, optional profile, executable path, arguments, and environment.
 - **driver**: Internal adapter that translates session commands into backend-specific CLI or terminal operations and emits normalized driver events.
-- **profile**: CLI-specific strategy plugged into the `tmux_session` driver (for example, `antigravity`) to handle launch, readiness, discovery, and observation.
+- **profile**: CLI-specific strategy plugged into a multi-CLI driver (`tmux_session` or `acp`, for example `antigravity` or `generic`) to handle CLI-specific launch conventions, capabilities, instruction delivery, permissions, error classification, or observation.
+- **generic profile**: Built-in baseline ACP `profile` used when a `backend` connects an ACP-compatible CLI without a dedicated CLI-specific profile.
 - **subagent (agent / role)**: Configured delegation target combining a backend with role-specific settings such as description, model, instructions, tools, and idle TTL.
 - **session**: Durable conversation owned by one orchestrator, identified globally by `sf-N` and locally within its orchestrator by an owner-local `sf-N` ID.
 - **turn**: Single accepted prompt-response cycle inside a session, numbered sequentially (`prompt_number`).
@@ -18,5 +20,6 @@
 - **managed agent**: Backend-specific definition file (such as an Antigravity `.md` agent file) materialized by a driver from configuration and retained while referenced by active or recoverable sessions.
 - **adoption**: Reattaching to a surviving backend process after a daemon restart and continuing observation without resubmitting the prompt.
 - **resumption**: Starting a new backend process for an existing session using its saved backend conversation identifier and launch settings.
+- **poisoned session**: Saved conversation whose native state is permanently corrupted (for example, corrupted thought signature, leaked placeholder model key, or failed agent rebuild) and can no longer accept new turns, requiring a fresh session.
 - **watch**: Interactive terminal UI (`subfleet watch`) that displays live sessions and committed event history from the operator HTTP API.
 - **stdio bridge**: Local proxy command (`subfleet mcp`) that adapts MCP over standard input/output to the daemon's loopback Streamable HTTP `/mcp` endpoint.
