@@ -12,11 +12,14 @@ import (
 )
 
 const (
-	keyCommand    = "command"
-	keyWorkingDir = "working_dir"
-	keyOutput     = "output"
-	keyExitCode   = "exit_code"
-	kindExecute   = "execute"
+	keyCommand     = "command"
+	keyWorkingDir  = "working_dir"
+	keyOutput      = "output"
+	keyExitCode    = "exit_code"
+	keyToolSummary = "toolSummary"
+	kindExecute    = "execute"
+	kindOther      = "other"
+	runTitlePrefix = "Run "
 )
 
 // rawToolMeta extracts title and kind from a raw ACP tool_call update object for subject fallback.
@@ -25,7 +28,7 @@ type rawToolMeta struct {
 	Kind  string `json:"kind"`
 }
 
-// Normalize rewrites Antigravity mixed-case tool keys to lowercase snake_case and preserves title subject fallback.
+// Normalize rewrites Antigravity mixed-case tool keys to lowercase snake_case and resolves tool name and subject.
 func Normalize(payload updates.ToolCallPayload) updates.ToolCallPayload {
 	if len(payload.Args) > 0 {
 		payload.Args = normalizeArgs(payload.Args)
@@ -34,12 +37,34 @@ func Normalize(payload updates.ToolCallPayload) updates.ToolCallPayload {
 		payload.Subject = common.DefaultToolSubject(payload.Args)
 	}
 	title, kind := decodeRawToolMeta(payload.Raw)
+	if kind == kindOther {
+		return normalizeOther(payload, title)
+	}
+	return applyTitleFallback(payload, title, kind)
+}
+
+// normalizeOther preserves the tool name for kind="other" calls and falls back to toolSummary for Subject.
+func normalizeOther(payload updates.ToolCallPayload, title string) updates.ToolCallPayload {
+	if payload.Subject == "" {
+		payload.Subject = strings.TrimSpace(common.ToolSubject(payload.Args, keyToolSummary))
+	}
+	stripped := strings.TrimSpace(strings.TrimPrefix(title, runTitlePrefix))
+	if stripped != "" && payload.Tool == title {
+		payload.Tool = stripped
+	}
+	return payload
+}
+
+// applyTitleFallback promotes ACP title to Subject when missing and replaces command-line titles with kind.
+func applyTitleFallback(payload updates.ToolCallPayload, title, kind string) updates.ToolCallPayload {
 	if payload.Subject == "" && title != "" {
 		payload.Subject = title
 		if kind != "" && payload.Tool == title {
 			payload.Tool = kind
 		}
-	} else if kind == kindExecute && title != "" && payload.Tool == title &&
+		return payload
+	}
+	if kind == kindExecute && title != "" && payload.Tool == title &&
 		(strings.ContainsAny(title, " \t") || title == payload.Subject) {
 		payload.Tool = kind
 	}

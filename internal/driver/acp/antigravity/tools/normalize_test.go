@@ -96,6 +96,75 @@ func TestNormalize(t *testing.T) {
 	got = Normalize(cmdTitleWithArgs)
 	require.Equal(t, "execute", got.Tool)
 	require.Equal(t, "go test ./...", got.Subject)
+
+	// Arrange a read tool_call whose title carries the relative file path.
+	readCall := updates.ToolCallPayload{
+		ToolID:  "tc-5",
+		Tool:    "File docs/arch.md",
+		Subject: "",
+		Args: map[string]any{
+			"Path": "/repo/docs/arch.md",
+		},
+		Raw: jsontext.Value(`{"title":"File docs/arch.md","kind":"read"}`),
+	}
+
+	// Act and assert read keeps kind as Tool and title as Subject.
+	got = Normalize(readCall)
+	require.Equal(t, "read", got.Tool)
+	require.Equal(t, "File docs/arch.md", got.Subject)
+
+	// Arrange an MCP other tool_call with toolSummary and no default subject key.
+	mcpWithSummary := updates.ToolCallPayload{
+		ToolID:  "tc-6",
+		Tool:    "Run mcp_pi-workflows_workflow_transition",
+		Subject: "",
+		Args: map[string]any{
+			"stage_id":         "verify_implementation",
+			"completion_basis": "Completed updates.",
+			"toolSummary":      "Advance workflow to verify_implementation",
+		},
+		Raw: jsontext.Value(`{"title":"Run mcp_pi-workflows_workflow_transition","kind":"other"}`),
+	}
+
+	// Act and assert the tool name drops the Run prefix instead of becoming other and uses toolSummary as Subject.
+	got = Normalize(mcpWithSummary)
+	require.Equal(t, "mcp_pi-workflows_workflow_transition", got.Tool)
+	require.Equal(t, "Advance workflow to verify_implementation", got.Subject)
+
+	// Arrange an MCP other tool_call that has both a default subject key and toolSummary.
+	mcpWithPathAndSummary := updates.ToolCallPayload{
+		ToolID:  "tc-7",
+		Tool:    "Run mcp_asteria_get_symbols_overview",
+		Subject: "",
+		Args: map[string]any{
+			"file_path":   "docs/arch.md",
+			"toolSummary": "Inspect arch.md symbols",
+		},
+		Raw: jsontext.Value(`{"title":"Run mcp_asteria_get_symbols_overview","kind":"other"}`),
+	}
+
+	// Act and assert the default subject key takes precedence over toolSummary while stripping Run from Tool.
+	got = Normalize(mcpWithPathAndSummary)
+	require.Equal(t, "mcp_asteria_get_symbols_overview", got.Tool)
+	require.Equal(t, "docs/arch.md", got.Subject)
+
+	// Arrange an other tool_call without default subject keys or a non-empty toolSummary.
+	otherWithoutSummary := updates.ToolCallPayload{
+		ToolID:  "tc-8",
+		Tool:    "Run manage_task",
+		Subject: "",
+		Args: map[string]any{
+			"Action":      "status",
+			"TaskId":      "cmd-42",
+			"toolSummary": "   ",
+		},
+		Raw: jsontext.Value(`{"title":"Run manage_task","kind":"other"}`),
+	}
+
+	// Act and assert Subject stays empty so watch falls back to summarizing arguments while Tool keeps the tool name.
+	got = Normalize(otherWithoutSummary)
+	require.Equal(t, "manage_task", got.Tool)
+	require.Empty(t, got.Subject)
 }
 
 // TestNormalizeResult verifies structured rawOutput normalization preserves exit metadata while ignoring strings.
@@ -139,4 +208,35 @@ func TestCoalescerPreservesNormalizedExecuteToolOnUpdate(t *testing.T) {
 	require.Equal(t, state.ToolResult, ev2.Outputs[0].Kind)
 	require.Equal(t, "execute", ev2.Outputs[0].Tool)
 	require.JSONEq(t, `{"exit_code":0,"output":"ok"}`, ev2.Outputs[0].Text)
+}
+
+// TestCoalescerPreservesNormalizedOtherToolOnUpdate verifies MCP calls keep tool name and toolSummary subject.
+func TestCoalescerPreservesNormalizedOtherToolOnUpdate(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a real coalescer wired with Antigravity's tool call and tool result normalizers.
+	c := updates.NewCoalescer(Normalize, NormalizeResult, nil, nil)
+
+	// Act: initial MCP tool_call and terminal update repeat the Run-prefixed title with kind="other".
+	initCall := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-mcp",` +
+		`"title":"Run mcp_pi-workflows_workflow_transition","kind":"other","status":"in_progress",` +
+		`"rawInput":{"stage_id":"verify_implementation","toolSummary":"Advance workflow to verify_implementation"}}}`
+	ev1 := c.Handle(jsontext.Value(initCall), true)
+
+	termUpdate := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-mcp",` +
+		`"title":"Run mcp_pi-workflows_workflow_transition","kind":"other","status":"completed",` +
+		`"rawOutput":"stage activated"}}`
+	ev2 := c.Handle(jsontext.Value(termUpdate), true)
+
+	// Assert both ToolCall and ToolResult keep the stripped MCP tool name and ToolCall records toolSummary as Subject.
+	require.Len(t, ev1.Outputs, 1)
+	require.Equal(t, state.ToolCall, ev1.Outputs[0].Kind)
+	require.Equal(t, "mcp_pi-workflows_workflow_transition", ev1.Outputs[0].Tool)
+	require.Equal(t, "Advance workflow to verify_implementation", ev1.Outputs[0].Subject)
+	require.Equal(t, "verify_implementation", ev1.Outputs[0].Args["stage_id"])
+
+	require.Len(t, ev2.Outputs, 1)
+	require.Equal(t, state.ToolResult, ev2.Outputs[0].Kind)
+	require.Equal(t, "mcp_pi-workflows_workflow_transition", ev2.Outputs[0].Tool)
+	require.Equal(t, "stage activated", ev2.Outputs[0].Text)
 }
