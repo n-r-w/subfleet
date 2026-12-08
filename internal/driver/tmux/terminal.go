@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -20,6 +21,7 @@ const (
 	groupGrace      = 100 * time.Millisecond // groupGrace gives the pane process time to exit once signaled.
 	pasteGrace      = 80 * time.Millisecond  // pasteGrace lets the editor consume bracketed paste before Enter.
 	launchMarkerEnv = "SUBFLEET_TMUX_LAUNCH" // launchMarkerEnv tags every spawned terminal process tree.
+	tmuxPaneStarted = "tmux pane started"    // tmuxPaneStarted logs owned tmux pane creation at debug level.
 )
 
 // terminal addresses one owned pane on a specifically selected tmux server.
@@ -125,6 +127,17 @@ func (t *terminal) create(
 	parseErr = errors.Join(parseErr, validateEndpoint(endpoint, t.socket))
 	if parseErr == nil {
 		t.owned, t.endpoint = identity, endpoint
+		slog.DebugContext(
+			ctx,
+			tmuxPaneStarted,
+			"session_id", req.ID,
+			"agent", req.Agent,
+			"tmux_session", t.name,
+			"pane_id", identity.id,
+			"pid", identity.pid,
+			"executable", snapshot.Executable,
+			"cwd", snapshot.CWD,
+		)
 	}
 	if err != nil {
 		return err

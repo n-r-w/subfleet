@@ -102,6 +102,7 @@ func (a *actor) finishRelease(ctx context.Context, result workerResult) {
 		err = joinDistinct(err, a.commitRelease(ctx, request.reason, detail, result))
 	}
 	a.release = nil
+	a.logReleased(ctx, request.reason, err)
 	if request.reason == releaseShutdown {
 		a.replyStart(errors.Join(errClosing, err))
 	}

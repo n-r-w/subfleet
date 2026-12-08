@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 
@@ -12,6 +13,18 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+)
+
+const (
+	backendUnavailable = "backend unavailable"     // backendUnavailable logs a failed availability probe.
+	backendWarning     = "backend version warning" // backendWarning logs an unverified CLI version warning.
+	backendAvailable   = "backend available"       // backendAvailable logs a successful availability probe.
+	logKeyBackend      = "backend"
+	logKeyDriver       = "driver"
+	logKeyVersion      = "version"
+	logKeyHandler      = "handler"
+	logKeyWarning      = "warning"
+	logKeyError        = "error"
 )
 
 // ListSubagents probes only permitted roles and returns those currently available.
@@ -107,7 +120,7 @@ func (s *Service) check(ctx context.Context, backends map[string]config.Backend)
 		running.Go(func() {
 			checked <- checkedBackend{
 				name:         name,
-				availability: s.checkBackend(ctx, backend),
+				availability: s.checkBackend(ctx, name, backend),
 			}
 		})
 	}
@@ -127,15 +140,45 @@ type checkedBackend struct {
 }
 
 // checkBackend delegates one probe to the installation's driver.
-func (s *Service) checkBackend(ctx context.Context, backend config.Backend) catalog.Availability {
+func (s *Service) checkBackend(ctx context.Context, name string, backend config.Backend) catalog.Availability {
 	checker, ok := s.checkers[backend.Driver]
 	if !ok {
+		err := fmt.Errorf("no availability checker for driver %q", backend.Driver)
+		slog.LogAttrs(ctx, slog.LevelWarn, backendUnavailable,
+			slog.String(logKeyBackend, name),
+			slog.String(logKeyDriver, string(backend.Driver)),
+			slog.Any(logKeyError, err),
+		)
 		return catalog.Availability{
-			Failure:   fmt.Errorf("no availability checker for driver %q", backend.Driver),
+			Failure:   err,
 			Version:   "",
 			HandlerID: "",
 			Warning:   "",
 		}
 	}
-	return checker.CheckAvailability(ctx, backend)
+	avail := checker.CheckAvailability(ctx, backend)
+	switch {
+	case avail.Failure != nil:
+		slog.LogAttrs(ctx, slog.LevelWarn, backendUnavailable,
+			slog.String(logKeyBackend, name),
+			slog.String(logKeyDriver, string(backend.Driver)),
+			slog.Any(logKeyError, avail.Failure),
+		)
+	case avail.Warning != "":
+		slog.LogAttrs(ctx, slog.LevelWarn, backendWarning,
+			slog.String(logKeyBackend, name),
+			slog.String(logKeyDriver, string(backend.Driver)),
+			slog.String(logKeyVersion, avail.Version),
+			slog.String(logKeyHandler, avail.HandlerID),
+			slog.String(logKeyWarning, avail.Warning),
+		)
+	default:
+		slog.LogAttrs(ctx, slog.LevelDebug, backendAvailable,
+			slog.String(logKeyBackend, name),
+			slog.String(logKeyDriver, string(backend.Driver)),
+			slog.String(logKeyVersion, avail.Version),
+			slog.String(logKeyHandler, avail.HandlerID),
+		)
+	}
+	return avail
 }

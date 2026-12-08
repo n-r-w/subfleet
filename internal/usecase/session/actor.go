@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"time"
 
 	"github.com/samber/mo"
@@ -12,20 +11,15 @@ import (
 )
 
 const (
-	sessionReserved   = "session reserved"                       // sessionReserved logs launch reservation.
-	sessionAccepted   = "turn accepted"                          // sessionAccepted identifies a durable acknowledgment.
-	sessionSettled    = "turn settled"                           // sessionSettled identifies committed terminal state.
-	sessionWriteFault = "session write failed; backend detached" // sessionWriteFault identifies a live storage fault.
-	codeStorage       = "storage_write_failed"                   // codeStorage classifies a failed commit.
-	codeLaunch        = "launch_failed"                          // codeLaunch classifies failure before prompt write.
-	codeSubmission    = "submission_uncertain"                   // codeSubmission classifies unconfirmed input.
-	codeQueued        = "prompt_queued"                          // codeQueued classifies input queued on an existing run.
-	codeRefused       = "prompt_refused"                         // codeRefused classifies a known backend refusal.
-	codeExit          = "backend_exited"                         // codeExit classifies exit without a settlement.
-	codeTurn          = "turn_failed"                            // codeTurn classifies a backend-reported failed turn.
-	codeCorrupted     = "session_corrupted"                      // codeCorrupted marks a non-resumable failure.
-	sessionFailed     = "turn failed"                            // sessionFailed logs a failed turn safely.
-	codeShutdown      = "daemon_shutdown"                        // codeShutdown classifies a turn interrupted by shutdown.
+	codeStorage    = "storage_write_failed" // codeStorage classifies a failed commit.
+	codeLaunch     = "launch_failed"        // codeLaunch classifies failure before prompt write.
+	codeSubmission = "submission_uncertain" // codeSubmission classifies unconfirmed input.
+	codeQueued     = "prompt_queued"        // codeQueued classifies input queued on an existing run.
+	codeRefused    = "prompt_refused"       // codeRefused classifies a known backend refusal.
+	codeExit       = "backend_exited"       // codeExit classifies exit without a settlement.
+	codeTurn       = "turn_failed"          // codeTurn classifies a backend-reported failed turn.
+	codeCorrupted  = "session_corrupted"    // codeCorrupted marks a non-resumable failure.
+	codeShutdown   = "daemon_shutdown"      // codeShutdown classifies a turn interrupted by shutdown.
 )
 
 // RefusalError marks an explicit backend rejection as distinct from ambiguous delivery.
@@ -194,7 +188,7 @@ func (a *actor) commitFailure(ctx context.Context, update TurnUpdate, failure st
 // reportFailure delivers and logs a committed turn failure.
 func (a *actor) reportFailure(ctx context.Context, failure state.FailureError) {
 	a.replyStart(failure)
-	slog.WarnContext(ctx, sessionFailed, "session_id", a.view.ID, "code", failure.Code, "uncertain", failure.Uncertain)
+	a.logTurnFailure(ctx, failure)
 }
 
 // failedTurn creates a terminal transition without changing the last committed view.
@@ -284,9 +278,7 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 		a.view.Failure = mo.Some(failure)
 		a.manager.publishFault(a.view)
 		a.replyStart(reply)
-		slog.ErrorContext(ctx, sessionWriteFault,
-			"session_id", a.view.ID, "event", update.Event, "code", codeStorage, "error", cause,
-		)
+		a.logWriteFault(ctx, update.Event, cause)
 		return err
 	}
 	a.rememberDriverState(update)

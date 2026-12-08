@@ -3,8 +3,12 @@
 package mcp
 
 import (
+	"bytes"
+	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -67,4 +71,44 @@ func TestPresentSendErrorWithKnownEffects(t *testing.T) {
 	require.True(t, ok)
 	require.JSONEq(t, `{"error":"`+advice+`"}`, content.Text)
 	require.Equal(t, failure, result.GetError())
+}
+
+// TestReportToolFailureLogsContextWithoutToken verifies MCP error logs include safe call metadata and omit secrets.
+//
+//nolint:paralleltest // Replaces the process-wide slog default logger for the duration of the test.
+func TestReportToolFailureLogsContextWithoutToken(t *testing.T) {
+	// Arrange a JSON slog default logger and a bound connection with a secret token in the tool input.
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	const secretToken = "super-secret-bearer-token"
+	ctx := context.WithValue(t.Context(), connectionKey{}, connection{
+		caller: "pi",
+		depth:  2,
+	})
+	attrs := callLogAttrs(ctx, startInput{
+		Token:       secretToken,
+		Agent:       "reviewer",
+		CWD:         "/work/repo",
+		Description: "check diff",
+		Prompt:      "inspect changes",
+	})
+
+	// Act by logging the tool failure with the extracted safe attributes.
+	reportToolFailure(ctx, toolStart, errors.New("backend unavailable"), attrs...)
+
+	// Assert the warning includes caller, agent, cwd, description and error while excluding the token.
+	require.NotContains(t, buf.String(), secretToken)
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
+	require.Equal(t, "WARN", entry["level"])
+	require.Equal(t, toolStart, entry["tool"])
+	require.Equal(t, "pi", entry["caller"])
+	require.InDelta(t, float64(2), entry["depth"], 0)
+	require.Equal(t, "reviewer", entry["agent"])
+	require.Equal(t, "/work/repo", entry["cwd"])
+	require.Equal(t, "check diff", entry["description"])
+	require.Equal(t, "backend unavailable", entry["error"])
 }

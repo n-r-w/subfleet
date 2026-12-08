@@ -105,6 +105,15 @@ func runServe(ctx context.Context, args []string, output io.Writer) error {
 	if err != nil {
 		return errors.Join(err, closeLogging())
 	}
-	slog.InfoContext(ctx, listening, "address", daemon.Addr())
+	slog.InfoContext(
+		ctx,
+		listening,
+		"address", daemon.Addr(),
+		"config", configPath,
+		"state_dir", cfg.StateDir,
+		"log_level", cfg.LogLevel,
+		"backends", len(cfg.Backends),
+		"agents", len(cfg.Agents),
+	)
 	return errors.Join(daemon.Serve(ctx), closeLogging())
 }

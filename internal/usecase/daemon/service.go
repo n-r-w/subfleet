@@ -88,15 +88,29 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 	ctx = context.WithoutCancel(ctx)
 	s.serial.Lock()
 	defer s.serial.Unlock()
+	const (
+		configReloaded = "configuration reloaded"
+		reloadFailed   = "configuration reload failed"
+		cleanupWarning = "Configuration applied but managed definitions could not be pruned"
+	)
 	cfg, err := s.load()
 	if err != nil {
+		slog.WarnContext(ctx, reloadFailed, "error", err)
 		return nil, err
 	}
 	cfg.Port, cfg.StateDir = s.fixed.port, s.fixed.stateDir
 	cfg.LogMaxSizeMiB, cfg.LogMaxArchives = s.fixed.logSize, s.fixed.logArchives
 	if applyErr := s.apply(ctx, &cfg); applyErr != nil {
+		slog.WarnContext(ctx, reloadFailed, "error", applyErr)
 		return nil, applyErr
 	}
+	slog.InfoContext(
+		ctx,
+		configReloaded,
+		"log_level", cfg.LogLevel,
+		"backends", len(cfg.Backends),
+		"agents", len(cfg.Agents),
+	)
 
 	// The sweep combines the active config with selected and durable references.
 	var warnings []error
@@ -114,7 +128,6 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 	}
 	warning = errors.Join(warnings...)
 	if warning != nil {
-		const cleanupWarning = "Configuration applied but managed definitions could not be pruned"
 		slog.WarnContext(ctx, cleanupWarning, "error", warning)
 	}
 	return warning, nil

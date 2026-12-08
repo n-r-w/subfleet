@@ -10,13 +10,19 @@ import (
 )
 
 // launchColumns read the bound physical workspace, immutable settings and the latest handler binding.
-const launchColumns = `s.physical_cwd,s.agent,coalesce(s.backend_session_id,''),s.driver,coalesce(s.handler_id,''),
- coalesce(s.installed_version,''),s.driver_launch_json,s.launch_settings_json,s.prompt_number,
- coalesce(s.managed_agent_json,''),coalesce(s.observation_json,''),
+const launchColumns = `s.physical_cwd,s.agent,s.backend,s.caller_id,coalesce(s.backend_session_id,''),
+ s.driver,coalesce(s.handler_id,''),coalesce(s.installed_version,''),s.driver_launch_json,s.launch_settings_json,
+ s.prompt_number,coalesce(s.managed_agent_json,''),coalesce(s.observation_json,''),
  s.runtime_json IS NOT NULL AND coalesce((SELECT b.kind FROM session_events b
    WHERE b.session_id=s.id
-     AND b.kind IN ('` + string(state.RuntimeCleanupBlocked) + `','` + string(state.RuntimeBound) + `')
-   ORDER BY b.seq DESC LIMIT 1) = '` + string(state.RuntimeCleanupBlocked) + `',0)`
+     AND b.kind IN ('` + string(
+	state.RuntimeCleanupBlocked,
+) + `','` + string(
+	state.RuntimeBound,
+) + `')
+   ORDER BY b.seq DESC LIMIT 1) = '` + string(
+	state.RuntimeCleanupBlocked,
+) + `',0)`
 
 // selectLaunch reads the saved launch for an authorized global identity.
 const selectLaunch = `SELECT ` + launchColumns + `,coalesce(s.runtime_json,'') FROM sessions s WHERE s.id=?`
@@ -40,7 +46,7 @@ func (s *Service) ReadLaunch(ctx context.Context, id string) (session.SavedLaunc
 // launchFields matches the common launch columns used for continuation and restoration.
 func launchFields(saved *session.SavedLaunch, settingsJSON *[]byte) []any {
 	return []any{
-		&saved.Request.PhysicalCWD, &saved.Request.Agent, &saved.Request.BackendID,
+		&saved.Request.PhysicalCWD, &saved.Request.Agent, &saved.Backend, &saved.Caller, &saved.Request.BackendID,
 		&saved.Prepared.Driver, &saved.Prepared.HandlerID, &saved.Prepared.InstalledVersion,
 		&saved.Prepared.Snapshot, settingsJSON, &saved.PromptNumber,
 		&saved.Prepared.ManagedAgent, &saved.Request.Observation, &saved.CleanupBlocked,
@@ -55,5 +61,10 @@ func decodeLaunchSettings(saved *session.SavedLaunch, data []byte) error {
 	}
 	saved.Request.Depth = settings.Depth
 	saved.IdleTTLSeconds = settings.IdleTTLSeconds
+	saved.Model = settings.Model
+	saved.Thinking = settings.Thinking
+	if saved.Backend == "" {
+		saved.Backend = settings.Backend
+	}
 	return nil
 }

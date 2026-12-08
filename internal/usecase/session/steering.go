@@ -30,6 +30,7 @@ func (a *actor) acknowledgeSteering(ctx context.Context) error {
 	}
 	a.queued = true
 	a.replyStart(nil)
+	a.logTurnQueued(ctx, update.EventPromptNumber)
 	return nil
 }
 
@@ -42,6 +43,7 @@ func (a *actor) deliverSteering(ctx context.Context) error {
 		return err
 	}
 	a.queued, a.accepted = false, true
+	a.logTurnAccepted(ctx, turnKindSteer, true)
 	return nil
 }
 

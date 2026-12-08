@@ -9,13 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
@@ -417,6 +420,8 @@ func TestSettledTurnFailureLogsStructuredCause(t *testing.T) {
 		Response:    mo.None[string](),
 		Failure:     mo.None[state.FailureError](),
 	})
+	a.saved.Backend = "antigravity-acp"
+	a.startedAt = time.Now().Add(-2 * time.Second)
 	cause := errors.New("backend verification required\nVerification URL: https://example.com/verify")
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(nil)
 
@@ -428,16 +433,172 @@ func TestSettledTurnFailureLogsStructuredCause(t *testing.T) {
 		NonResumable: false,
 	}))
 
-	// Assert status remains idle with turn_failed and daemon warning log includes session_id, code, status, and error.
+	// Assert status remains idle with turn_failed and daemon warning log includes operator context.
 	require.Equal(t, state.Idle, a.view.Status)
 	require.Nil(t, a.release)
 	var entry map[string]any
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
 	require.Equal(t, "WARN", entry["level"])
 	require.Equal(t, "sf-15", entry["session_id"])
+	require.Equal(t, "worker", entry["agent"])
+	require.Equal(t, "antigravity-acp", entry["backend"])
+	require.InDelta(t, float64(1), entry["turn"], 0)
 	require.Equal(t, codeTurn, entry["code"])
 	require.Equal(t, string(state.Idle), entry["status"])
+	require.NotEmpty(t, entry["duration"])
 	require.Equal(t, cause.Error(), entry["error"])
+}
+
+// TestActorLifecycleLogsStructuredContext verifies start, accept, settle, failure and release emit operator context.
+//
+//nolint:paralleltest // Replaces the process-wide slog default logger for the duration of the test.
+func TestActorLifecycleLogsStructuredContext(t *testing.T) {
+	// Arrange a JSON slog default logger and an actor with complete launch metadata.
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	a, repo, _ := newFaultActor(t, state.View{
+		ID:          "sf-90",
+		LocalID:     "sf-1",
+		Agent:       "reviewer",
+		Description: "check auth diff",
+		Status:      state.Starting,
+		LastSeq:     1,
+		HasRuntime:  false,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	})
+	a.saved = SavedLaunch{
+		Request: LaunchRequest{
+			ID:          "sf-90",
+			PhysicalCWD: "/work/repo",
+			Agent:       "reviewer",
+			Depth:       1,
+			Epoch:       0,
+			BackendID:   "",
+			Observation: "",
+		},
+		Prepared: PreparedLaunch{
+			Driver:           driver.ACP,
+			HandlerID:        "antigravity-acp",
+			InstalledVersion: "1.5.25",
+			Snapshot:         nil,
+			ManagedAgent:     "",
+		},
+		Backend:        "antigravity-acp",
+		Caller:         "pi",
+		Model:          "gemini-2.5-pro",
+		Thinking:       "high",
+		IdleTTLSeconds: 300,
+		PromptNumber:   1,
+		CleanupBlocked: false,
+	}
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(nil).Times(3)
+
+	// Act through reservation, turn acceptance, settlement, failure reporting and release.
+	jobs := make(chan func() workerResult, 1)
+	a.submit(t.Context(), jobs, newCommand(startCommand, "hello"))
+	<-jobs
+	require.NoError(t, a.acceptTurn(t.Context(), DriverEvent{
+		Kind:          TurnAccepted,
+		HandleEpoch:   a.epoch,
+		BackendID:     mo.Some("backend-42"),
+		Progress:      mo.None[state.Progress](),
+		ProgressBatch: nil,
+		PriorTurns:    0,
+		Result:        mo.None[Settlement](),
+		Binding:       PreparedLaunch{},
+		DriverState:   DriverState{},
+		Cause:         nil,
+		PaneScreen:    "",
+		Ack:           nil,
+	}))
+	a.startedAt = time.Now().Add(-1500 * time.Millisecond)
+	require.NoError(t, a.settle(t.Context(), NewSettlementEvent(a.epoch, Settlement{
+		Response:     "done",
+		Failure:      nil,
+		Stopped:      false,
+		NonResumable: false,
+	})))
+	a.reportFailure(t.Context(), state.FailureError{
+		Code:           codeExit,
+		Message:        "backend exited with status 1",
+		Uncertain:      true,
+		MayHaveEffects: false,
+	})
+	a.release = &releaseRequest{
+		reason:     releaseIdle,
+		reply:      nil,
+		loss:       nil,
+		writeFault: nil,
+	}
+	a.finishRelease(t.Context(), workerResult{
+		epoch:    a.epoch,
+		handle:   nil,
+		released: true,
+		drained:  nil,
+		err:      nil,
+		closeErr: nil,
+	})
+
+	// Assert each log line contains the expected structured operator fields.
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	require.Len(t, lines, 5)
+	parse := func(line string) map[string]any {
+		var entry map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &entry))
+		return entry
+	}
+
+	reserved := parse(lines[0])
+	require.Equal(t, sessionReserved, reserved["msg"])
+	require.Equal(t, "sf-90", reserved["session_id"])
+	require.Equal(t, "reviewer", reserved["agent"])
+	require.Equal(t, "antigravity-acp", reserved["backend"])
+	require.Equal(t, string(driver.ACP), reserved["driver"])
+	require.Equal(t, "antigravity-acp", reserved["handler"])
+	require.Equal(t, "1.5.25", reserved["version"])
+	require.Equal(t, "gemini-2.5-pro", reserved["model"])
+	require.Equal(t, "high", reserved["thinking"])
+	require.Equal(t, "pi", reserved["caller"])
+	require.InDelta(t, float64(1), reserved["depth"], 0)
+	require.Equal(t, "/work/repo", reserved["cwd"])
+	require.Equal(t, "check auth diff", reserved["description"])
+
+	accepted := parse(lines[1])
+	require.Equal(t, sessionAccepted, accepted["msg"])
+	require.Equal(t, "reviewer", accepted["agent"])
+	require.Equal(t, "antigravity-acp", accepted["backend"])
+	require.InDelta(t, float64(1), accepted["turn"], 0)
+	require.Equal(t, "start", accepted["kind"])
+	require.Equal(t, "backend-42", accepted["backend_session_id"])
+
+	settled := parse(lines[2])
+	require.Equal(t, sessionSettled, settled["msg"])
+	require.Equal(t, "reviewer", settled["agent"])
+	require.Equal(t, "antigravity-acp", settled["backend"])
+	require.InDelta(t, float64(1), settled["turn"], 0)
+	require.Equal(t, string(state.Completed), settled["outcome"])
+	require.Equal(t, string(state.Idle), settled["status"])
+	require.NotEmpty(t, settled["duration"])
+
+	failed := parse(lines[3])
+	require.Equal(t, sessionFailed, failed["msg"])
+	require.Equal(t, "reviewer", failed["agent"])
+	require.Equal(t, "antigravity-acp", failed["backend"])
+	require.Equal(t, codeExit, failed["code"])
+	require.Equal(t, true, failed["uncertain"])
+	require.Equal(t, "backend exited with status 1", failed["error"])
+
+	released := parse(lines[4])
+	require.Equal(t, "session released", released["msg"])
+	require.Equal(t, "reviewer", released["agent"])
+	require.Equal(t, "antigravity-acp", released["backend"])
+	require.Equal(t, string(releaseIdle), released["reason"])
+	require.Equal(t, string(state.Suspended), released["status"])
 }
 
 // newFaultActor prepares a single-turn actor without a process, transport or real storage.

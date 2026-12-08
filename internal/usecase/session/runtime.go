@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
@@ -28,6 +27,7 @@ type actor struct {
 	release      *releaseRequest
 	idleSince    time.Time
 	prompt       string
+	turnKind     string
 	attempted    bool
 	accepted     bool
 	stopCanceled bool
@@ -55,6 +55,7 @@ func newActor(manager *Service, view state.View) *actor {
 		release:      nil,
 		idleSince:    time.Time{},
 		prompt:       "",
+		turnKind:     "",
 		attempted:    false,
 		accepted:     false,
 		stopCanceled: false,
@@ -227,6 +228,7 @@ func (a *actor) canSubmit(kind commandKind) error {
 // submit snapshots the next worker operation without giving it ownership of actor state.
 func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd command) {
 	var handleCtx context.Context
+	resuming := a.handle == nil && cmd.kind != startCommand
 	if a.handle == nil {
 		a.epoch = a.manager.epochs.Add(1)
 		handleCtx, a.cancelHandle = context.WithCancel(ctx)
@@ -238,9 +240,17 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 	a.attempted, a.accepted, a.stopCanceled = false, false, false
 	a.busy = true
 	handle, adapter, saved, events := a.handle, a.adapter, a.saved, a.events
-	if cmd.kind == startCommand {
-		slog.InfoContext(ctx, sessionReserved, "session_id", a.view.ID,
-			"handler", saved.Prepared.HandlerID, "version", saved.Prepared.InstalledVersion)
+	switch {
+	case cmd.kind == startCommand:
+		a.turnKind = turnKindStart
+		a.logReserved(ctx)
+	case resuming:
+		a.turnKind = turnKindResume
+		a.logResuming(ctx, a.saved.PromptNumber+1)
+	case a.view.Status == state.Running:
+		a.turnKind = turnKindSteer
+	default:
+		a.turnKind = turnKindSend
 	}
 	jobs <- func() workerResult {
 		return submitWork(handleCtx, submitCtx, handle, adapter, saved, cmd.prompt, events)

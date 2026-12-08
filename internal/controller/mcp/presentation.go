@@ -18,6 +18,30 @@ type errorOutput struct {
 	Error string `json:"error"`
 }
 
+const (
+	// toolCallLogged logs incoming MCP tool requests at debug level.
+	toolCallLogged = "MCP tool call"
+	// toolFailureLogged logs failed MCP tool calls with safe request context.
+	toolFailureLogged = "MCP tool call failed"
+
+	logKeyTool           = "tool"
+	logKeyCaller         = "caller"
+	logKeyDepth          = "depth"
+	logKeyAgent          = "agent"
+	logKeyCWD            = "cwd"
+	logKeyDescription    = "description"
+	logKeyPromptLen      = "prompt_len"
+	logKeyMessageLen     = "message_len"
+	logKeyLocalSessionID = "local_session_id"
+	logKeyLocalIDs       = "local_session_ids"
+	logKeyMode           = "mode"
+	logKeyTimeoutSeconds = "timeout_seconds"
+	logKeyError          = "error"
+
+	// callLogAttrCap preallocates typical MCP tool log attribute slices.
+	callLogAttrCap = 8
+)
+
 // addTool retains SDK validation and success serialization but handles application errors before SDK formatting.
 func addTool[In, Out any](
 	s *Service,
@@ -28,9 +52,11 @@ func addTool[In, Out any](
 		s.server,
 		tool,
 		func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+			attrs := callLogAttrs(ctx, in)
+			logToolCall(ctx, tool.Name, attrs)
 			out, err := run(ctx, req, in)
 			if err != nil {
-				return reportToolFailure(ctx, tool.Name, err), out, nil
+				return reportToolFailure(ctx, tool.Name, err, attrs...), out, nil
 			}
 			return nil, out, nil
 		},
@@ -68,10 +94,62 @@ func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
+// logToolCall emits a debug log entry for an incoming MCP tool invocation without secrets.
+func logToolCall(ctx context.Context, tool string, extra []slog.Attr) {
+	attrs := make([]slog.Attr, 0, 1+len(extra))
+	attrs = append(attrs, slog.String(logKeyTool, tool))
+	attrs = append(attrs, extra...)
+	slog.LogAttrs(ctx, slog.LevelDebug, toolCallLogged, attrs...)
+}
+
+// callLogAttrs extracts non-secret operator context from the connection and tool input.
+func callLogAttrs(ctx context.Context, in any) []slog.Attr {
+	attrs := make([]slog.Attr, 0, callLogAttrCap)
+	if bound, ok := ctx.Value(connectionKey{}).(connection); ok {
+		if bound.caller != "" {
+			attrs = append(attrs, slog.String(logKeyCaller, bound.caller))
+		}
+		attrs = append(attrs, slog.Int(logKeyDepth, bound.depth))
+	}
+	switch v := in.(type) {
+	case startInput:
+		attrs = append(attrs,
+			slog.String(logKeyAgent, v.Agent),
+			slog.String(logKeyCWD, v.CWD),
+			slog.String(logKeyDescription, v.Description),
+			slog.Int(logKeyPromptLen, len(v.Prompt)),
+		)
+	case sendInput:
+		attrs = append(attrs,
+			slog.String(logKeyLocalSessionID, v.ID),
+			slog.Int(logKeyMessageLen, len(v.Message)),
+		)
+	case controlInput:
+		attrs = append(attrs, slog.String(logKeyLocalSessionID, v.ID))
+	case statusInput:
+		if v.ID != nil {
+			attrs = append(attrs, slog.String(logKeyLocalSessionID, *v.ID))
+		}
+	case waitInput:
+		attrs = append(attrs, slog.Any(logKeyLocalIDs, v.IDs))
+		if v.Mode != nil {
+			attrs = append(attrs, slog.String(logKeyMode, *v.Mode))
+		}
+		if v.Seconds != nil {
+			attrs = append(attrs, slog.Float64(logKeyTimeoutSeconds, *v.Seconds))
+		}
+	}
+	return attrs
+}
+
 // reportToolFailure logs the diagnostic and presents only agent-relevant information.
-func reportToolFailure(ctx context.Context, tool string, cause error) *mcp.CallToolResult {
-	const failureLogged = "MCP tool call failed"
-	slog.WarnContext(ctx, failureLogged, "tool", tool, "error", cause)
+func reportToolFailure(ctx context.Context, tool string, cause error, extra ...slog.Attr) *mcp.CallToolResult {
+	const fixedFailureAttrs = 2
+	attrs := make([]slog.Attr, 0, fixedFailureAttrs+len(extra))
+	attrs = append(attrs, slog.String(logKeyTool, tool))
+	attrs = append(attrs, extra...)
+	attrs = append(attrs, slog.Any(logKeyError, cause))
+	slog.LogAttrs(ctx, slog.LevelWarn, toolFailureLogged, attrs...)
 	return presentToolError(toolErrorMessage(tool, cause), cause)
 }
 

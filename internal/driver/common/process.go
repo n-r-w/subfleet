@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strconv"
@@ -25,6 +26,22 @@ const (
 
 	// processLaunchMarkerEnv tags opt-in stdio process trees for descendant teardown.
 	processLaunchMarkerEnv = "SUBFLEET_PROCESS_LAUNCH"
+
+	agentCallerEnv    = "SUBFLEET_CALLER="     // agentCallerEnv passes the nested caller role name.
+	agentSessionIDEnv = "SUBFLEET_SESSION_ID=" // agentSessionIDEnv passes the global session ID.
+	agentDepthEnv     = "SUBFLEET_DEPTH="      // agentDepthEnv passes the current delegation depth.
+
+	processStarted = "backend process started" // processStarted logs child process creation at debug level.
+	processExited  = "backend process exited"  // processExited logs child process termination at debug level.
+
+	logKeySessionID  = "session_id"
+	logKeyDriver     = "driver"
+	logKeyProtocol   = "protocol"
+	logKeyPID        = "pid"
+	logKeyExecutable = "executable"
+	logKeyCWD        = "cwd"
+	logKeyExitCode   = "exit_code"
+	logKeyError      = "error"
 )
 
 // processOptions configures optional behaviors on StartProcess.
@@ -70,6 +87,7 @@ type Process struct {
 	process      *os.Process
 	name         string
 	protocol     string
+	sessionID    string
 	launchMarker string
 	stderr       *syncedTail
 	exited       chan struct{}
@@ -97,12 +115,17 @@ func (e ProcessExitError) Unwrap() error { return e.cause }
 
 // AgentEnv gives a child the daemon's nested caller, global session ID and launch depth.
 func AgentEnv(agent, id string, depth uint64) []string {
-	const (
-		caller    = "SUBFLEET_CALLER="
-		sessionID = "SUBFLEET_SESSION_ID="
-		level     = "SUBFLEET_DEPTH="
-	)
-	return []string{caller + agent, sessionID + id, level + strconv.FormatUint(depth, 10)}
+	return []string{agentCallerEnv + agent, agentSessionIDEnv + id, agentDepthEnv + strconv.FormatUint(depth, 10)}
+}
+
+// extractSessionID finds the global session ID injected via AgentEnv.
+func extractSessionID(env []string) string {
+	for _, entry := range env {
+		if id, ok := strings.CutPrefix(entry, agentSessionIDEnv); ok {
+			return id
+		}
+	}
+	return ""
 }
 
 // StartProcess launches the configured CLI with pipes owned independently of os/exec's wait.
@@ -168,6 +191,7 @@ func StartProcess(
 		return nil, errors.Join(fmt.Errorf("spawn %s %s: %w", name, protocol, startErr), pipeErr,
 			send.Close(), read.Close(), diagnostics.Close())
 	}
+	sessionID := extractSessionID(env)
 	p := &Process{
 		Input:        send,
 		Output:       read,
@@ -175,6 +199,7 @@ func StartProcess(
 		process:      cmd.Process,
 		name:         name,
 		protocol:     protocol,
+		sessionID:    sessionID,
 		launchMarker: launchMarker,
 		stderr:       tail,
 		exited:       make(chan struct{}),
@@ -182,6 +207,14 @@ func StartProcess(
 		exitErr:      nil,
 		cleanupErr:   nil,
 	}
+	slog.LogAttrs(ctx, slog.LevelDebug, processStarted,
+		slog.String(logKeySessionID, sessionID),
+		slog.String(logKeyDriver, name),
+		slog.String(logKeyProtocol, protocol),
+		slog.Int(logKeyPID, cmd.Process.Pid),
+		slog.String(logKeyExecutable, executable),
+		slog.String(logKeyCWD, cwd),
+	)
 	stderrDone := make(chan stderrResult, 1)
 	go func() {
 		_, readErr := io.Copy(tail, diagnostics)
@@ -238,6 +271,18 @@ func (p *Process) reap(ctx context.Context, cmd *exec.Cmd, diagnostics *os.File,
 	if stderr.err != nil {
 		p.exitErr = errors.Join(p.exitErr, fmt.Errorf("read %s stderr: %w", p.name, stderr.err))
 	}
+	exitCode := -1
+	if cmd.ProcessState != nil {
+		exitCode = cmd.ProcessState.ExitCode()
+	}
+	slog.LogAttrs(ctx, slog.LevelDebug, processExited,
+		slog.String(logKeySessionID, p.sessionID),
+		slog.String(logKeyDriver, p.name),
+		slog.String(logKeyProtocol, p.protocol),
+		slog.Int(logKeyPID, p.process.Pid),
+		slog.Int(logKeyExitCode, exitCode),
+		slog.Any(logKeyError, p.cleanupErr),
+	)
 }
 
 // ExitCause distinguishes a pipe read error from the diagnostics of a reaped leader.

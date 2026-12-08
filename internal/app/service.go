@@ -40,6 +40,11 @@ const (
 
 	// reloadReplyTimeout bounds the time a reload can spend writing its completed response.
 	reloadReplyTimeout = 2 * time.Second
+
+	// daemonShuttingDown logs the start of graceful daemon shutdown.
+	daemonShuttingDown = "subfleet shutting down"
+	// daemonStopped logs completion of daemon shutdown and resource cleanup.
+	daemonStopped = "subfleet stopped"
 )
 
 // Service owns the listener, MCP server and SQLite state for one daemon run.
@@ -137,6 +142,12 @@ func (s *Service) Serve(ctx context.Context) error {
 	case serveErr = <-served:
 		served = nil
 	}
+	shutdownCtx := context.WithoutCancel(ctx)
+	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+		slog.WarnContext(shutdownCtx, daemonShuttingDown, "error", serveErr)
+	} else {
+		slog.InfoContext(shutdownCtx, daemonShuttingDown)
+	}
 	s.daemon.BeginShutdown()
 	s.mcp.BeginShutdown()
 	cancelAdmission()
@@ -153,5 +164,11 @@ func (s *Service) Serve(ctx context.Context) error {
 
 	sessionErr := errors.Join(<-closingSessions, s.mcp.CloseSessions())
 	s.mcp.Drain()
-	return errors.Join(serveErr, shutdownErr, sessionErr, s.daemon.Close(ctx), s.repo.Close())
+	finalErr := errors.Join(serveErr, shutdownErr, sessionErr, s.daemon.Close(ctx), s.repo.Close())
+	if finalErr != nil {
+		slog.WarnContext(shutdownCtx, daemonStopped, "error", finalErr)
+	} else {
+		slog.InfoContext(shutdownCtx, daemonStopped)
+	}
+	return finalErr
 }

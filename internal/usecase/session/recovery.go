@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/samber/mo"
@@ -48,6 +49,13 @@ func (s *Service) Restore(ctx context.Context) error {
 	for _, attach := range activate {
 		attach()
 	}
+	if len(records) > 0 {
+		slog.LogAttrs(ctx, slog.LevelInfo, sessionRestoredAll,
+			slog.Int("total", len(records)),
+			slog.Int(logKeyReattached, len(activate)),
+			slog.Int("closed", len(records)-len(activate)),
+		)
+	}
 	return nil
 }
 
@@ -68,6 +76,7 @@ func (s *Service) restoreSession(ctx context.Context, record RecoveryRecord) (fu
 		return nil, ctx.Err()
 	}
 	if cause == nil && recovered.Activate != nil {
+		a.logRecovered(ctx, true, nil)
 		return func() { a.activateRecovered(context.WithoutCancel(ctx), recovered) }, nil
 	}
 	for i := range recovered.Observations {
@@ -88,8 +97,11 @@ func (s *Service) restoreSession(ctx context.Context, record RecoveryRecord) (fu
 		cleanupErr = releaseSavedResource(ctx, a.adapter, a.saved.Prepared, a.runtime)
 	}
 	if cleanupErr != nil || a.runtime != "" && (recovered.Handle != nil || recovered.Gone) {
-		return nil, a.commit(ctx, a.retainedReleaseUpdate(a.view.Status, cleanupErr))
+		if commitErr := a.commit(ctx, a.retainedReleaseUpdate(a.view.Status, cleanupErr)); commitErr != nil {
+			return nil, commitErr
+		}
 	}
+	a.logRecovered(ctx, false, errors.Join(cause, cleanupErr))
 	return nil, ctx.Err()
 }
 

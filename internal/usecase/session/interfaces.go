@@ -188,6 +188,10 @@ type LaunchRequest struct {
 type SavedLaunch struct {
 	Request        LaunchRequest
 	Prepared       PreparedLaunch
+	Backend        string
+	Caller         string
+	Model          string
+	Thinking       string
 	IdleTTLSeconds int
 	PromptNumber   int64
 	CleanupBlocked bool

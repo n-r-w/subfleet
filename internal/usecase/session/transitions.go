@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"log/slog"
 
 	"github.com/samber/mo"
 
@@ -97,6 +96,7 @@ func (a *actor) bindBackend(ctx context.Context, id string) error {
 		return err
 	}
 	a.saved.Request.BackendID = id
+	a.logBackendBound(ctx, id)
 	return nil
 }
 
@@ -178,6 +178,7 @@ func (a *actor) acceptTurn(ctx context.Context, ev DriverEvent) error {
 		return ErrStaleHandle
 	}
 	update := a.update(state.TurnAccepted).accepted(a.prompt)
+	steered := update.Event == state.TurnSteered
 	update.DriverState = ev.DriverState
 	update.BackendID = ev.BackendID.OrEmpty()
 	if err := a.commit(ctx, update); err != nil {
@@ -188,7 +189,7 @@ func (a *actor) acceptTurn(ctx context.Context, ev DriverEvent) error {
 	}
 	a.accepted = true
 	a.replyStart(nil)
-	slog.InfoContext(ctx, sessionAccepted, "session_id", a.view.ID)
+	a.logTurnAccepted(ctx, a.turnKind, steered)
 	return nil
 }
 
@@ -270,12 +271,17 @@ func (a *actor) settle(ctx context.Context, ev DriverEvent) error {
 			},
 		)
 	}
+	startedAt := a.startedAt
 	if a.queued {
 		err := a.finishQueued(ctx, update, result.Failure)
-		if err == nil && result.Failure != nil {
-			a.logSettledFailure(ctx, update.View)
+		if err != nil {
+			return err
 		}
-		return err
+		a.logSettledOutcome(ctx, update.View, result.Failure != nil, startedAt, update.At)
+		if queuedFailure, ok := a.view.Failure.Get(); ok {
+			a.logTurnFailure(ctx, queuedFailure)
+		}
+		return nil
 	}
 	if err := a.commitObservation(ctx, ev.ProgressBatch, update); err != nil {
 		return err
@@ -285,25 +291,8 @@ func (a *actor) settle(ctx context.Context, ev DriverEvent) error {
 	} else {
 		a.idleSince = update.At
 	}
-	if result.Failure != nil {
-		a.logSettledFailure(ctx, a.view)
-	} else {
-		slog.InfoContext(ctx, sessionSettled, "session_id", a.view.ID, "outcome", a.view.Outcome.OrEmpty())
-	}
+	a.logSettledOutcome(ctx, a.view, result.Failure != nil, startedAt, update.At)
 	return nil
-}
-
-// logSettledFailure emits the operator warning log for a committed failed turn.
-func (a *actor) logSettledFailure(ctx context.Context, view state.View) {
-	failure := view.Failure.OrEmpty()
-	slog.WarnContext(
-		ctx,
-		sessionFailed,
-		"session_id", view.ID,
-		"code", failure.Code,
-		"status", view.Status,
-		"error", failure.Message,
-	)
 }
 
 // backendLoss fails unfinished work but never overwrites a committed terminal response.
@@ -341,5 +330,9 @@ func (a *actor) backendLoss(ctx context.Context, code string, kind state.EventKi
 	update := a.update(kind)
 	update.Detail = cause.Error()
 	update.PaneScreen = ev.PaneScreen
-	return a.commit(ctx, update)
+	if err := a.commit(ctx, update); err != nil {
+		return err
+	}
+	a.logBackendLoss(ctx, kind, cause)
+	return nil
 }

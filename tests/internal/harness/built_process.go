@@ -98,9 +98,11 @@ func observeBinary(cmd *exec.Cmd, stderr io.Reader, ready chan<- string, done ch
 		line, readErr = reader.ReadString('\n')
 		diagnostics.WriteString(line)
 		if !reported {
-			if _, addr, ok := strings.Cut(line, "msg=\"subfleet listening\" address="); ok {
-				ready <- strings.TrimSpace(addr)
-				reported = true
+			if _, rest, ok := strings.Cut(line, "msg=\"subfleet listening\" address="); ok {
+				if addr, _, _ := strings.Cut(strings.TrimSpace(rest), " "); addr != "" {
+					ready <- addr
+					reported = true
+				}
 			}
 		}
 	}
