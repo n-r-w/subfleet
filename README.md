@@ -1,5 +1,8 @@
 # Subfleet
 
+> [!WARNING]
+> Subfleet is in early alpha. Configuration, APIs, and CLI behavior are under active development and may change in breaking ways between releases.
+
 Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any MCP-compatible coding agent. It also includes `sfw`, a terminal monitor for watching live subagent sessions.
 
 ![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
