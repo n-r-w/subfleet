@@ -35,19 +35,28 @@ type backendSettings struct {
 	ProfileSettings jsontext.Value       `json:",embed"`
 }
 
-// DecodeBackend decodes shared ACP settings and delegates the remaining keys to the profile.
+// DecodeBackend decodes profile-supported ACP startup settings and delegates remaining keys to the profile.
 func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
 	reg, err := d.lookupProfile(backend.Profile)
 	if err != nil {
 		return policy.Backend{}, err
 	}
-	retry, err := decodeStartupRetry(fields)
-	if err != nil {
-		return policy.Backend{}, err
+	_, supportsStartupRetry := reg.Profile.(ModelCatalogStartupProfile)
+	var retry startupRetrySettings
+	if supportsStartupRetry {
+		retry, err = decodeStartupRetry(fields)
+		if err != nil {
+			return policy.Backend{}, err
+		}
 	}
 	decoded, err := reg.Profile.DecodeBackend(fields, backend)
 	if err != nil {
 		return policy.Backend{}, err
+	}
+	backend.Bin = decoded.Bin
+	if !supportsStartupRetry {
+		backend.Settings = decoded.Settings
+		return backend, nil
 	}
 	encoded, err := json.Marshal(backendSettings{
 		StartupRetry:    retry,
@@ -56,7 +65,6 @@ func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backe
 	if err != nil {
 		return policy.Backend{}, fmt.Errorf("encode ACP backend settings: %w", err)
 	}
-	backend.Bin = decoded.Bin
 	backend.Settings = encoded
 	return backend, nil
 }
