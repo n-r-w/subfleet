@@ -74,9 +74,10 @@ func Registration() acp.ProfileRegistration {
 type profile struct{}
 
 var (
-	_ acp.Profile                  = (*profile)(nil)
-	_ acp.ManagedDefinitionProfile = (*profile)(nil)
-	_ acp.DiagnosticLogProfile     = (*profile)(nil)
+	_ acp.Profile                    = (*profile)(nil)
+	_ acp.ManagedDefinitionProfile   = (*profile)(nil)
+	_ acp.ModelCatalogStartupProfile = (*profile)(nil)
+	_ acp.DiagnosticLogProfile       = (*profile)(nil)
 )
 
 // CheckAvailability probes agy --version against the Antigravity ACP compatibility table.
@@ -227,6 +228,11 @@ func (*profile) RenderDefinition(input acp.DefinitionInput) (string, error) {
 // PrepareLogFile creates a private per-launch diagnostic log file under logsDir.
 func (*profile) PrepareLogFile(logsDir, sessionID string) (logPath string, cleanup func() error, err error) {
 	return launch.PrepareLogFile(logsDir, sessionID)
+}
+
+// ModelCatalogStartupError reports a TLS timeout while Antigravity loads its model configuration.
+func (*profile) ModelCatalogStartupError(logPath string, logOffset int64) error {
+	return outcome.ModelCatalogStartupError(logPath, logOffset)
 }
 
 // LogOffset returns the current byte size of the private diagnostic log file before a turn starts.

@@ -220,34 +220,91 @@ func isNonTransportRefusal(err error) bool {
 	return false
 }
 
-// openNewSession runs initialize, session/new, BackendSessionBound, and initial option controls.
+// openNewSession binds a backend session after applying its initial options.
 func (p *protocol) openNewSession(cmdCtx context.Context) error {
 	if err := p.initialize(cmdCtx); err != nil {
 		return err
 	}
-	sessionCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
-	defer cancel()
+	catalog, hasCatalog := p.profile.(ModelCatalogStartupProfile)
+	var retry startupRetrySettings
+	retryActive := false
+	if hasCatalog && p.snapshot.Model != "" {
+		var err error
+		retry, err = loadStartupRetry(p.snapshot.BackendSettings)
+		if err != nil {
+			return err
+		}
+		retryActive = retry.MaxAttempts > 1
+	}
 	sysPrompt, meta, nativePrompt := p.resolveInstructionDelivery(false)
-	res, err := handshake.OpenSession(sessionCtx, p.call, p.handle.request.PhysicalCWD, sysPrompt, meta)
+	var (
+		res handshake.SessionResult
+		err error
+	)
+	if retryActive {
+		res, err = p.openAndApplyWithRetry(cmdCtx, retry, catalog, sysPrompt, meta)
+	} else {
+		res, err = p.openAndApplyOnce(cmdCtx, sysPrompt, meta)
+	}
 	if err != nil {
 		return err
+	}
+	if emitErr := p.emit(cmdCtx, session.NewBackendBoundEvent(p.handle.request.Epoch, res.SessionID)); emitErr != nil {
+		return emitErr
 	}
 	p.sessionID = res.SessionID
 	p.sub.NativePrompt = nativePrompt
 	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)
-	if emitErr := p.emit(cmdCtx, session.NewBackendBoundEvent(p.handle.request.Epoch, p.sessionID)); emitErr != nil {
-		return emitErr
+	return nil
+}
+
+// openAndApplyOnce opens a session and applies initial options under a single session timeout.
+func (p *protocol) openAndApplyOnce(
+	cmdCtx context.Context, sysPrompt *handshake.SystemPromptAppend, meta any,
+) (handshake.SessionResult, error) {
+	sessionCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
+	defer cancel()
+	res, err := handshake.OpenSession(sessionCtx, p.call, p.handle.request.PhysicalCWD, sysPrompt, meta)
+	if err != nil {
+		return handshake.SessionResult{}, err
 	}
-	return handshake.ApplyOptions(
-		sessionCtx,
-		p.call,
-		p.sessionID,
-		res.ConfigOptions,
-		res.HasConfigOptions,
-		p.snapshot.Model,
-		p.snapshot.Thinking,
-		p.snapshot.Mode,
-	)
+	if applyErr := handshake.ApplyOptions(
+		sessionCtx, p.call, res.SessionID, res.ConfigOptions, res.HasConfigOptions,
+		p.snapshot.Model, p.snapshot.Thinking, p.snapshot.Mode,
+	); applyErr != nil {
+		return handshake.SessionResult{}, applyErr
+	}
+	return res, nil
+}
+
+// openAndApplyWithRetry retries transient catalog startup failures and applies initial options under startup timeout.
+func (p *protocol) openAndApplyWithRetry(
+	cmdCtx context.Context,
+	retry startupRetrySettings,
+	catalog ModelCatalogStartupProfile,
+	sysPrompt *handshake.SystemPromptAppend,
+	meta any,
+) (handshake.SessionResult, error) {
+	startupCtx, cancelStartup := context.WithTimeout(cmdCtx, seconds(retry.TimeoutSeconds))
+	defer cancelStartup()
+	open := func() (handshake.SessionResult, error) {
+		attemptCtx, cancelAttempt := context.WithTimeout(startupCtx, p.timeouts.Session)
+		defer cancelAttempt()
+		return handshake.OpenSession(attemptCtx, p.call, p.handle.request.PhysicalCWD, sysPrompt, meta)
+	}
+	res, err := p.openSessionBeforePrompt(startupCtx, retry, catalog, open)
+	if err != nil {
+		return handshake.SessionResult{}, err
+	}
+	optionCtx, cancelOption := context.WithTimeout(startupCtx, p.timeouts.Session)
+	defer cancelOption()
+	if applyErr := handshake.ApplyOptions(
+		optionCtx, p.call, res.SessionID, res.ConfigOptions, res.HasConfigOptions,
+		p.snapshot.Model, p.snapshot.Thinking, p.snapshot.Mode,
+	); applyErr != nil {
+		return handshake.SessionResult{}, applyErr
+	}
+	return res, nil
 }
 
 // initialize performs the bounded ACP initialize handshake once per subprocess.

@@ -5,6 +5,10 @@ backends:
   agy_acp:
     type: acp
     profile: antigravity
+    startup_retry_max_attempts: 2
+    startup_retry_initial_delay_seconds: 0.05
+    startup_retry_multiplier: 1
+    startup_retry_timeout_seconds: 5
     agents_dir: ${fixture_dir}/agents
     env:
       PATH: ${fixture_dir}/no-tmux-bin

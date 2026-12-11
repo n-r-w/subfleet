@@ -42,6 +42,14 @@ backends:
     profile: antigravity
     agents_dir: ./agents
     extra_args: ["--add-dir", "/tmp"]
+  agy_custom_retry:
+    type: acp
+    profile: antigravity
+    agents_dir: ./agents
+    startup_retry_max_attempts: 3
+    startup_retry_initial_delay_seconds: 0.25
+    startup_retry_multiplier: 1.5
+    startup_retry_timeout_seconds: 12.5
 agents:
   instructed:
     backend: agy_default
@@ -75,6 +83,9 @@ callers:
 	agentsDir, err := mdp.AgentsDir(cfg.Backends["agy_default"].Settings)
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(dir, "agents"), agentsDir)
+	customAgentsDir, err := mdp.AgentsDir(cfg.Backends["agy_custom_retry"].Settings)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(dir, "agents"), customAgentsDir)
 
 	// Act and assert invalid configurations are rejected cleanly.
 	invalidCases := []struct {
@@ -185,6 +196,58 @@ callers:
   default: {allowed_agents: [w]}
 `,
 			wantErr: "auto_edit",
+		},
+		{
+			name: "rejects startup_retry_max_attempts below 1",
+			yaml: `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  agy: {type: acp, profile: antigravity, startup_retry_max_attempts: 0}
+agents:
+  w: {backend: agy, description: w}
+callers:
+  default: {allowed_agents: [w]}
+`,
+			wantErr: "startup_retry_max_attempts",
+		},
+		{
+			name: "rejects non-positive startup_retry_initial_delay_seconds",
+			yaml: `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  agy: {type: acp, profile: antigravity, startup_retry_initial_delay_seconds: 0}
+agents:
+  w: {backend: agy, description: w}
+callers:
+  default: {allowed_agents: [w]}
+`,
+			wantErr: "startup_retry_initial_delay_seconds",
+		},
+		{
+			name: "rejects startup_retry_multiplier below 1",
+			yaml: `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  agy: {type: acp, profile: antigravity, startup_retry_multiplier: 0.5}
+agents:
+  w: {backend: agy, description: w}
+callers:
+  default: {allowed_agents: [w]}
+`,
+			wantErr: "startup_retry_multiplier",
+		},
+		{
+			name: "rejects non-positive startup_retry_timeout_seconds",
+			yaml: `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  agy: {type: acp, profile: antigravity, startup_retry_timeout_seconds: -1}
+agents:
+  w: {backend: agy, description: w}
+callers:
+  default: {allowed_agents: [w]}
+`,
+			wantErr: "startup_retry_timeout_seconds",
 		},
 	}
 

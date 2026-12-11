@@ -18,6 +18,7 @@ require (
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/armon/circbuf v0.0.0-20190214190532-5111143e8da2
 	github.com/caarlos0/env/v11 v11.4.2
+	github.com/cenkalti/backoff/v7 v7.0.3
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/creack/pty v1.1.24

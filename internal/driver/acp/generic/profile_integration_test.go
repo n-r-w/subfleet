@@ -55,11 +55,13 @@ callers:
 		driver.ACP: dec,
 	}, nil)
 
-	// Assert both backends and agent loaded cleanly.
+	// Assert both backends and agent loaded cleanly and generic backend settings stay nil.
 	require.NoError(t, err)
 	require.Equal(t, driver.Generic, cfg.Backends["std"].Profile)
 	require.Equal(t, driver.Generic, cfg.Backends["explicit"].Profile)
 	require.Equal(t, []string{"--acp", "--flag"}, cfg.Backends["std"].ExtraArgs)
+	require.Nil(t, cfg.Backends["std"].Settings)
+	require.Nil(t, cfg.Backends["explicit"].Settings)
 
 	// Arrange invalid YAML cases: missing bin, tools, exclude_tools, agents_dir, use_agent, data_dir, unknown profile.
 	invalidCases := map[string]string{
@@ -121,6 +123,42 @@ callers:
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: nonexistent, bin: /bin/true }
+agents:
+  w: { backend: std, description: d }
+callers:
+  default: { allowed_agents: [w] }
+`,
+		"startup_retry_max_attempts_rejected": `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  std: { type: acp, profile: generic, bin: /bin/true, startup_retry_max_attempts: 2 }
+agents:
+  w: { backend: std, description: d }
+callers:
+  default: { allowed_agents: [w] }
+`,
+		"startup_retry_initial_delay_rejected": `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  std: { type: acp, profile: generic, bin: /bin/true, startup_retry_initial_delay_seconds: 0.5 }
+agents:
+  w: { backend: std, description: d }
+callers:
+  default: { allowed_agents: [w] }
+`,
+		"startup_retry_multiplier_rejected": `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  std: { type: acp, profile: generic, bin: /bin/true, startup_retry_multiplier: 2 }
+agents:
+  w: { backend: std, description: d }
+callers:
+  default: { allowed_agents: [w] }
+`,
+		"startup_retry_timeout_rejected": `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  std: { type: acp, profile: generic, bin: /bin/true, startup_retry_timeout_seconds: 10 }
 agents:
   w: { backend: std, description: d }
 callers:

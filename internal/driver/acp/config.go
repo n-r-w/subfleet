@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"maps"
@@ -28,18 +29,43 @@ type agentSettings struct {
 	ProfileSettings []byte `json:"profile_settings,omitempty"`
 }
 
-// DecodeBackend resolves the ACP profile, decodes profile-specific backend keys, and stores opaque settings.
+// backendSettings stores shared startup settings alongside profile-specific backend settings.
+type backendSettings struct {
+	StartupRetry    startupRetrySettings `json:"startup_retry"`
+	ProfileSettings jsontext.Value       `json:",embed"`
+}
+
+// DecodeBackend decodes profile-supported ACP startup settings and delegates remaining keys to the profile.
 func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
 	reg, err := d.lookupProfile(backend.Profile)
 	if err != nil {
 		return policy.Backend{}, err
+	}
+	_, supportsStartupRetry := reg.Profile.(ModelCatalogStartupProfile)
+	var retry startupRetrySettings
+	if supportsStartupRetry {
+		retry, err = decodeStartupRetry(fields)
+		if err != nil {
+			return policy.Backend{}, err
+		}
 	}
 	decoded, err := reg.Profile.DecodeBackend(fields, backend)
 	if err != nil {
 		return policy.Backend{}, err
 	}
 	backend.Bin = decoded.Bin
-	backend.Settings = decoded.Settings
+	if !supportsStartupRetry {
+		backend.Settings = decoded.Settings
+		return backend, nil
+	}
+	encoded, err := json.Marshal(backendSettings{
+		StartupRetry:    retry,
+		ProfileSettings: jsontext.Value(decoded.Settings),
+	})
+	if err != nil {
+		return policy.Backend{}, fmt.Errorf("encode ACP backend settings: %w", err)
+	}
+	backend.Settings = encoded
 	return backend, nil
 }
 

@@ -18,7 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/driver/acp Profile,ManagedDefinitionProfile
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/driver/acp Profile,ManagedDefinitionProfile,ModelCatalogStartupProfile,DiagnosticLogProfile
 
 // ProfileRegistration binds an ACP profile's metadata, default environment, and strategy implementation.
 type ProfileRegistration struct {
@@ -119,6 +119,11 @@ type ManagedDefinitionProfile interface {
 	DefinitionExtension() string
 	RenderDefinition(input DefinitionInput) (string, error)
 	AgentNames(roleSettings []byte, extraArgs []string) []string
+}
+
+// ModelCatalogStartupProfile identifies temporary model catalog failures during session creation.
+type ModelCatalogStartupProfile interface {
+	ModelCatalogStartupError(logPath string, logOffset int64) error
 }
 
 // DiagnosticLogProfile is an optional capability implemented by ACP profiles that
