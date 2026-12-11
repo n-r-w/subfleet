@@ -14,19 +14,33 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/common"
 )
 
+// managedProfileMock composes mockgen-generated Profile and ManagedDefinitionProfile mocks.
+type managedProfileMock struct {
+	*MockProfile
+	*MockManagedDefinitionProfile
+}
+
 // TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates verifies empty-store Prune skips reference parsing
 // while non-empty-store Prune validates retained references after real Materialize.
 func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a Service with a mocked profile and an invalid retained launch reference.
+	// Arrange a Service with a mocked managed-definition profile and an invalid retained launch reference.
 	ctrl := gomock.NewController(t)
-	prof := NewMockProfile(ctrl)
-	prof.EXPECT().DefinitionExtension().Return(".md").AnyTimes()
-	prof.EXPECT().AgentNames(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	prof.EXPECT().RenderDefinition(gomock.Any()).DoAndReturn(func(in DefinitionInput) (string, error) {
-		return "name=" + in.Name + "\n" + in.Body, nil
-	}).AnyTimes()
+	agentsDir := t.TempDir()
+	prof := &managedProfileMock{
+		MockProfile:                  NewMockProfile(ctrl),
+		MockManagedDefinitionProfile: NewMockManagedDefinitionProfile(ctrl),
+	}
+	prof.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition(gomock.Any()).Return(true).AnyTimes()
+	prof.MockManagedDefinitionProfile.EXPECT().AgentsDir(gomock.Any()).Return(agentsDir, nil).AnyTimes()
+	prof.MockManagedDefinitionProfile.EXPECT().DefinitionExtension().Return(".md").AnyTimes()
+	prof.MockManagedDefinitionProfile.EXPECT().AgentNames(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	prof.MockManagedDefinitionProfile.EXPECT().RenderDefinition(gomock.Any()).DoAndReturn(
+		func(in DefinitionInput) (string, error) {
+			return "name=" + in.Name + "\n" + in.Body, nil
+		},
+	).AnyTimes()
 
 	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "h1", Verified: []string{"1.0.0"}, Operations: prof},
@@ -34,14 +48,11 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 	require.NoError(t, err)
 
 	const kind driver.ProfileKind = "test-prune"
-	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		kind: {
-			Label:            "TestPrune",
-			DefaultBin:       "test-bin",
-			DefaultDataDir:   t.TempDir(),
-			DefaultAgentsDir: t.TempDir(),
-			DefaultEnv:       nil,
-			Compatibility:    table,
+			Label:         "TestPrune",
+			DefaultEnv:    nil,
+			Compatibility: table,
 		},
 	})
 
@@ -60,13 +71,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 		Rows:                  24,
 		AcknowledgmentTimeout: 5,
 		PromptJitter:          0,
-		DataDir:               t.TempDir(),
-		AgentsDir:             t.TempDir(),
-	})
-	require.NoError(t, err)
-	agentSettingsBytes, err := json.Marshal(agentSettings{
-		UseAgent: "",
-		Mode:     "",
+		ProfileSettings:       []byte(`{}`),
 	})
 	require.NoError(t, err)
 	cfg := policy.Config{
@@ -100,7 +105,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 				ExcludeTools:     nil,
 				Tags:             nil,
 				IdleTTLSeconds:   0,
-				Settings:         agentSettingsBytes,
+				Settings:         nil,
 			},
 		},
 		ManagedAgents:        nil,

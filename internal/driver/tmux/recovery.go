@@ -5,9 +5,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"regexp"
 
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -16,7 +16,7 @@ var savedTarget = regexp.MustCompile(`^sf-[a-z2-7]{26}$`)
 
 // ValidateSaved checks the terminal snapshot and the saved native handler without a CLI probe.
 func (s *Service) ValidateSaved(saved session.PreparedLaunch) error {
-	snapshot, _, err := decodeLaunch(saved)
+	snapshot, managed, err := decodeLaunch(saved)
 	if err != nil {
 		return err
 	}
@@ -28,21 +28,21 @@ func (s *Service) ValidateSaved(saved session.PreparedLaunch) error {
 	if bindErr != nil {
 		return bindErr
 	}
-	if argErr := profile.ValidateExtraArgs(snapshot.ExtraArgs, snapshot.Agent != ""); argErr != nil {
-		return argErr
+	if dirErr := validateManagedDir(profile, snapshot, managed); dirErr != nil {
+		return dirErr
 	}
-	_, err = profile.Arguments(snapshot.nativeContext("", ""))
-	return err
+	return profile.ValidateLaunch(snapshot.launchContext(""))
 }
 
 // Recover checks the original pane, then resolves the saved profile before restoring observation.
 func (s *Service) Recover(
 	ctx context.Context, request session.RecoveryRequest, events chan<- session.DriverEvent,
 ) (session.RecoveredHandle, error) {
-	h, pending, snapshot, err := s.savedHandle(request.Resource)
+	saved, err := s.savedHandle(request.Resource)
 	if err != nil {
 		return session.RecoveredHandle{}, err
 	}
+	h := saved.handle
 	p, err := h.terminal.readPane(ctx)
 	if err != nil {
 		gone := missingTarget(err) || errors.Is(err, errOwnedPaneChanged)
@@ -76,12 +76,12 @@ func (s *Service) Recover(
 	if request.Operation == session.InspectRetained {
 		return result, nil
 	}
-	if pending {
+	if saved.inputPending {
 		return result, errors.New("saved terminal input is pending without a matching committed acknowledgment")
 	}
-	reg, ok := s.profiles[snapshot.Profile]
+	reg, ok := s.profiles[saved.snapshot.Profile]
 	if !ok {
-		return result, fmt.Errorf("unknown saved terminal profile %q", snapshot.Profile)
+		return result, fmt.Errorf("unknown saved terminal profile %q", saved.snapshot.Profile)
 	}
 	profile, bindErr := reg.Compatibility.ResolveBinding(
 		request.Resource.Launch.HandlerID,
@@ -90,7 +90,13 @@ func (s *Service) Recover(
 	if bindErr != nil {
 		return result, bindErr
 	}
-	h.profile = profile
+	sess, restoreErr := profile.RestoreSession(
+		h.terminal.name, saved.snapshot.launchContext(request.BackendID), saved.profileState,
+	)
+	if restoreErr != nil {
+		return result, restoreErr
+	}
+	h.session = sess
 	h.epoch, h.events, h.id, h.checkpoint = request.Epoch, events, request.BackendID, request.Checkpoint
 	if observeErr := h.restoreObservation(ctx, p, request.Operation != session.ReattachSettled); observeErr != nil {
 		return result, observeErr
@@ -147,65 +153,108 @@ func (h *handle) watchRecovered(ctx context.Context) {
 
 // ReleaseResource closes a verified retained pane without attaching a watcher or sending keys.
 func (s *Service) ReleaseResource(ctx context.Context, resource session.RetainedResource) error {
-	h, _, _, err := s.savedHandle(resource)
+	saved, err := s.savedHandle(resource)
 	if err != nil {
 		return err
 	}
-	return errors.Join(h.terminal.close(ctx), removeLaunchLog(h.log))
+	return errors.Join(saved.handle.terminal.close(ctx), saved.handle.closeProfileRuntime())
+}
+
+// recoveredTarget holds a decoded retained handle and its persisted runtime metadata.
+type recoveredTarget struct {
+	handle       *handle
+	inputPending bool
+	profileState []byte
+	snapshot     launchSnapshot
 }
 
 // savedHandle decodes the original target without using the currently configured terminal socket.
-func (s *Service) savedHandle(resource session.RetainedResource) (*handle, bool, launchSnapshot, error) {
+func (s *Service) savedHandle(resource session.RetainedResource) (recoveredTarget, error) {
 	snapshot, _, err := decodeLaunch(resource.Launch)
 	if err != nil {
-		return nil, false, launchSnapshot{}, err
+		return recoveredTarget{}, err
 	}
 	var runtime retainedRuntime
 	if decodeErr := json.Unmarshal([]byte(resource.Runtime), &runtime); decodeErr != nil {
-		return nil, false, launchSnapshot{}, fmt.Errorf("decode saved terminal resource: %w", decodeErr)
+		return recoveredTarget{}, fmt.Errorf("decode saved terminal resource: %w", decodeErr)
 	}
-	if !savedTarget.MatchString(runtime.Target) || runtime.LogPath != filepath.Join(s.logsDir, runtime.Target+".log") {
-		return nil, false, launchSnapshot{}, fmt.Errorf("invalid saved terminal resource for target %q", runtime.Target)
+	if !savedTarget.MatchString(runtime.Target) {
+		return recoveredTarget{}, fmt.Errorf(
+			"invalid saved terminal resource for target %q", runtime.Target,
+		)
+	}
+	releaseRuntime, err := s.validateAndBindRelease(snapshot.Profile, resource.Launch, runtime)
+	if err != nil {
+		return recoveredTarget{}, err
 	}
 	identity, err := parsePaneIdentity(runtime.PaneIdentity, runtime.Target)
 	if err != nil {
 		// A reservation committed before spawn is not proof of any created pane.
-		return nil, false, launchSnapshot{}, err
+		return recoveredTarget{}, err
 	}
 	if endpointErr := validateEndpoint(runtime.SocketPath, snapshot.Socket); endpointErr != nil {
-		return nil, false, launchSnapshot{}, endpointErr
+		return recoveredTarget{}, endpointErr
 	}
 	h := newHandle(
 		snapshot,
 		s.profileLabel(snapshot.Profile),
 		nil,
+		releaseRuntime,
 		runtime.Target,
-		runtime.LogPath,
 		session.LaunchRequest{},
 		nil,
 	)
 	h.terminal.owned, h.terminal.endpoint = identity, runtime.SocketPath
-	return h, runtime.InputPending, snapshot, nil
+	return recoveredTarget{
+		handle:       h,
+		inputPending: runtime.InputPending,
+		profileState: runtime.ProfileState,
+		snapshot:     snapshot,
+	}, nil
+}
+
+// validateAndBindRelease resolves the saved compatibility route (falling back to default for removed handlers),
+// validates persisted profile runtime state, and builds its release cleanup hook.
+func (s *Service) validateAndBindRelease(
+	kind driver.ProfileKind, launch session.PreparedLaunch, runtime retainedRuntime,
+) (func() error, error) {
+	noop := func() error { return nil }
+	reg, ok := s.profiles[kind]
+	if !ok {
+		return noop, nil
+	}
+	routeProfile, err := reg.Compatibility.ResolveBinding(launch.HandlerID, launch.InstalledVersion)
+	if err != nil {
+		var hasDefault bool
+		routeProfile, hasDefault = reg.Compatibility.Default()
+		if !hasDefault {
+			return noop, nil
+		}
+	}
+	if valErr := routeProfile.ValidateRuntime(runtime.Target, runtime.ProfileState); valErr != nil {
+		return nil, valErr
+	}
+	target := runtime.Target
+	stateCopy := runtime.ProfileState
+	return func() error {
+		return routeProfile.ReleaseRuntime(target, stateCopy)
+	}, nil
 }
 
 // restoreObservation binds a saved checkpoint only to the same native conversation.
 func (h *handle) restoreObservation(ctx context.Context, p pane, active bool) error {
-	id, err := h.profile.Identity(ctx, h.settings.DataDir, p.pid)
+	id, err := h.session.Identity(ctx, p.pid)
 	if err != nil {
 		return err
 	}
 	if id == "" || id != h.id {
 		return fmt.Errorf("saved terminal conversation %q does not match owned pane conversation %q", h.id, id)
 	}
-	h.active, err = h.profile.Restore(ctx, ObservationContext{
-		DataDir:        h.settings.DataDir,
-		ConversationID: id,
-		LogPath:        h.log,
-	}, h.checkpoint, active)
+	h.active, err = h.session.Restore(ctx, id, h.checkpoint, active)
 	if err != nil {
 		return err
 	}
-	// The accepted native conversation already passed startup readiness; don't read its launch log again.
+	// The accepted native conversation already passed startup readiness; skip initial startup checks.
 	h.ready = true
 	return nil
 }

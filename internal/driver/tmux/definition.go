@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/driver/common"
@@ -18,22 +19,20 @@ func decodeDefinition(data string) (definition, error) {
 	return common.DecodeManagedDefinition(managedDefinitionPrefix, data)
 }
 
-// definesAgent reports whether the role generates a native definition.
-func definesAgent(role config.Agent) bool {
-	return role.Instructions != "" || role.InstructionsFile != "" || role.Tools != nil || role.ExcludeTools != nil
-}
-
 // captureDefinition freezes the instructions and effective tools for a role using the profile's renderer.
-func captureDefinition(name, dir string, role config.Agent, profile Profile) (definition, error) {
-	ext := profile.DefinitionExtension()
+func captureDefinition(name, dir string, role config.Agent, mdp ManagedDefinitionProfile) (definition, error) {
+	ext := mdp.DefinitionExtension()
 	if !common.ValidDefinitionExtension(ext) {
 		return definition{}, fmt.Errorf("invalid terminal definition extension %q", ext)
+	}
+	if !filepath.IsAbs(dir) {
+		return definition{}, fmt.Errorf("invalid terminal managed definitions directory %q", dir)
 	}
 	body, err := common.ReadInstructions(role.Instructions, role.InstructionsFile)
 	if err != nil {
 		return definition{}, fmt.Errorf("read terminal instructions: %w", err)
 	}
-	unsigned, err := profile.RenderDefinition(DefinitionInput{
+	unsigned, err := mdp.RenderDefinition(DefinitionInput{
 		Name:         name,
 		Description:  role.Description,
 		Body:         body,
@@ -44,7 +43,7 @@ func captureDefinition(name, dir string, role config.Agent, profile Profile) (de
 		return definition{}, fmt.Errorf("render managed definition metadata: %w", err)
 	}
 	generatedName := common.ManagedDefinitionName(managedDefinitionPrefix, name, []byte(unsigned))
-	content, err := profile.RenderDefinition(DefinitionInput{
+	content, err := mdp.RenderDefinition(DefinitionInput{
 		Name:         generatedName,
 		Description:  role.Description,
 		Body:         body,

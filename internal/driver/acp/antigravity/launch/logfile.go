@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -47,6 +48,34 @@ func PrepareLogFile(logsDir, sessionID string) (logPath string, cleanup func() e
 		return nil
 	}
 	return cleanPath, cleanup, nil
+}
+
+// SweepStaleLogs removes leftover Antigravity diagnostic log files in logsDir from previous daemon runs.
+func SweepStaleLogs(ctx context.Context, logsDir string) error {
+	if strings.TrimSpace(logsDir) == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(logsDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("read Antigravity ACP log directory %q: %w", logsDir, err)
+	}
+	var errs []error
+	for _, entry := range entries {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if entry.IsDir() {
+			continue
+		}
+		path := filepath.Join(logsDir, entry.Name())
+		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			errs = append(errs, removeErr)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // sanitizeStem reduces sessionID to safe filename characters for diagnostic log names.

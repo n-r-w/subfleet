@@ -32,7 +32,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		MockProfile:                  NewMockProfile(ctrl),
 		MockManagedDefinitionProfile: NewMockManagedDefinitionProfile(ctrl),
 	}
-	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Antigravity: {
 			Label:      "mock-acp",
 			DefaultEnv: nil,
@@ -165,5 +165,5 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 	mockProf.MockManagedDefinitionProfile.EXPECT().DefinitionExtension().Return(".md")
 	_, err = svc.Materialize(t.Context(), cfg)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "invalid ACP agents_dir")
+	require.Contains(t, err.Error(), "invalid ACP managed definitions directory")
 }

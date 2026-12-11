@@ -55,12 +55,16 @@ agents:
 	require.NoError(t, json.Unmarshal(cfg.Agents["review"].Settings, &codex))
 	require.Equal(t, "read-only", codex.Mode)
 	var terminal struct {
-		Rows    int    `json:"tmux_rows"`
-		DataDir string `json:"data_dir"`
+		Rows            int    `json:"tmux_rows"`
+		ProfileSettings []byte `json:"profile_settings"`
 	}
 	require.NoError(t, json.Unmarshal(cfg.Backends["terminal"].Settings, &terminal))
 	require.Equal(t, 37, terminal.Rows)
-	require.Equal(t, filepath.Join(dir, "terminal", "data"), terminal.DataDir)
+	var terminalProfile struct {
+		DataDir string `json:"data_dir"`
+	}
+	require.NoError(t, json.Unmarshal(terminal.ProfileSettings, &terminalProfile))
+	require.Equal(t, filepath.Join(dir, "terminal", "data"), terminalProfile.DataDir)
 	var terminalRole struct {
 		UseAgent string `json:"use_agent"`
 	}

@@ -68,9 +68,8 @@ backends:
     # Where Subfleet writes managed agent definitions when a role sets tools or exclude_tools.
     # Default: ~/.gemini/config/agents. (data_dir is not accepted on ACP Antigravity.)
     agents_dir: ~/.gemini/config/agents
-    # Optional on ACP profiles that support startup retries (such as antigravity). Retries apply
-    # before the first prompt, only when the profile recognizes a temporary startup failure
-    # (for example, Antigravity's model catalog TLS timeout).
+    # Optional Antigravity ACP startup retry bounds applied before the first prompt
+    # when Antigravity's model catalog fails to load (for example, TLS handshake timeout).
     # Defaults are shown. Set max attempts to 1 to disable retrying.
     startup_retry_max_attempts: 4
     startup_retry_initial_delay_seconds: 2

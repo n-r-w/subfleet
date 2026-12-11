@@ -22,19 +22,21 @@ func TestGenericProfileBehavior(t *testing.T) {
 	reg := generic.Registration()
 	p := reg.Profile
 
-	// Assert generic does not implement optional managed-definition or diagnostic-log capabilities.
+	// Assert generic does not implement optional managed-definition, option-fallback, or startup-cleaner capabilities.
 	_, hasManaged := p.(acp.ManagedDefinitionProfile)
-	_, hasDiagLog := p.(acp.DiagnosticLogProfile)
+	_, hasOptionFallbacks := p.(acp.OptionFallbackProfile)
+	_, hasCleaner := p.(acp.StartupCleaner)
 	require.False(t, hasManaged)
-	require.False(t, hasDiagLog)
+	require.False(t, hasOptionFallbacks)
+	require.False(t, hasCleaner)
 
 	// Assert binding validation accepts standard-acp with empty version and rejects others.
 	require.NoError(t, p.ValidateBinding(generic.HandlerID, "", nil))
 	require.Error(t, p.ValidateBinding("other", "", nil))
 	require.Error(t, p.ValidateBinding(generic.HandlerID, "1.0.0", nil))
 
-	// Assert LaunchArgs forwards extra_args verbatim.
-	args, err := p.LaunchArgs(acp.LaunchContext{
+	// Assert PrepareSession returns a stateless session forwarding extra_args verbatim without SessionOpener.
+	sess, err := p.PrepareSession(acp.LaunchContext{
 		Snapshot: acp.LaunchSnapshot{
 			Profile:         "",
 			Executable:      "",
@@ -48,11 +50,16 @@ func TestGenericProfileBehavior(t *testing.T) {
 			BackendSettings: nil,
 			RoleSettings:    nil,
 		},
-		CWD:     "",
-		LogPath: "",
+		SessionID: "",
+		CWD:       "",
 	})
 	require.NoError(t, err)
+	_, hasOpener := sess.(acp.SessionOpener)
+	require.False(t, hasOpener)
+	args, err := sess.LaunchArgs()
+	require.NoError(t, err)
 	require.Equal(t, []string{"--stdio", "--custom"}, args)
+	require.NoError(t, sess.Close())
 
 	// Assert native system prompt detection and SessionMeta generation.
 	snap := acp.LaunchSnapshot{

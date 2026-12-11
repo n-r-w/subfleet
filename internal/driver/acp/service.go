@@ -6,8 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
+	"slices"
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
@@ -24,7 +23,6 @@ const managedDefinitionPrefix = "subfleet-acp-"
 
 // Service owns ACP probing, session launching, saved selection decoding, and managed-agent lifecycle.
 type Service struct {
-	logsDir   string
 	profiles  map[driver.ProfileKind]ProfileRegistration
 	installed *common.ManagedDefinitionStore
 	timeouts  timeouts
@@ -36,10 +34,9 @@ var (
 	_ daemon.ManagedAgentManager         = (*Service)(nil)
 )
 
-// New constructs an ACP driver service with the given diagnostic log directory and profile registry.
-func New(logsDir string, profiles map[driver.ProfileKind]ProfileRegistration) *Service {
+// New constructs an ACP driver service with the given profile registry.
+func New(profiles map[driver.ProfileKind]ProfileRegistration) *Service {
 	return &Service{
-		logsDir:   logsDir,
 		profiles:  maps.Clone(profiles),
 		installed: common.NewManagedDefinitionStore(),
 		timeouts:  defaultTimeouts(),
@@ -74,29 +71,20 @@ func (s *Service) SavedSelections(saved operator.SavedLaunch) (operator.LaunchSe
 	return reg.Profile.SavedSelections(snapshot), nil
 }
 
-// SweepStaleLogs removes leftover diagnostic files in logsDir from previous daemon runs.
-func (s *Service) SweepStaleLogs(ctx context.Context) error {
-	if s.logsDir == "" {
-		return nil
-	}
-	entries, err := os.ReadDir(s.logsDir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return fmt.Errorf("read ACP log directory %q: %w", s.logsDir, err)
-	}
+// SweepStaleArtifacts invokes startup cleanup hooks on registered profiles that implement StartupCleaner.
+func (s *Service) SweepStaleArtifacts(ctx context.Context) error {
 	var errs []error
-	for _, entry := range entries {
+	for _, kind := range slices.Sorted(maps.Keys(s.profiles)) {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		if entry.IsDir() {
+		reg := s.profiles[kind]
+		cleaner, ok := reg.Profile.(StartupCleaner)
+		if !ok {
 			continue
 		}
-		path := filepath.Join(s.logsDir, entry.Name())
-		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			errs = append(errs, removeErr)
+		if err := cleaner.CleanupStale(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("ACP profile %q startup cleanup: %w", kind, err))
 		}
 	}
 	return errors.Join(errs...)

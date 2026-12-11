@@ -62,8 +62,8 @@ func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level
 		terminalLogDir = "tmux-logs"
 		acpLogDir      = "acp-logs"
 	)
-	terminal := tmux.New(filepath.Join(cfg.StateDir, terminalLogDir), terminalProfiles())
-	acpDriver := acp.New(filepath.Join(cfg.StateDir, acpLogDir), acpProfiles())
+	terminal := tmux.New(terminalProfiles(filepath.Join(cfg.StateDir, terminalLogDir)))
+	acpDriver := acp.New(acpProfiles(filepath.Join(cfg.StateDir, acpLogDir)))
 	repo, err := repository.New(ctx, cfg.StateDir)
 	if err != nil {
 		return nil, fmt.Errorf("initialize daemon state: %w", err)
@@ -73,8 +73,8 @@ func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("listen on %s: %w", addr, err), repo.Close())
 	}
-	if sweepErr := acpDriver.SweepStaleLogs(ctx); sweepErr != nil {
-		return nil, errors.Join(fmt.Errorf("sweep stale ACP logs: %w", sweepErr), listener.Close(), repo.Close())
+	if sweepErr := acpDriver.SweepStaleArtifacts(ctx); sweepErr != nil {
+		return nil, errors.Join(fmt.Errorf("clean stale ACP artifacts: %w", sweepErr), listener.Close(), repo.Close())
 	}
 	piAdapter, codexAdapter := pi.New(), codex.New()
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{

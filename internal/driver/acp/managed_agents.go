@@ -78,7 +78,7 @@ func captureManagedDefinition(
 		return common.ManagedDefinition{}, fmt.Errorf("invalid ACP definition extension %q", ext)
 	}
 	if !filepath.IsAbs(dir) {
-		return common.ManagedDefinition{}, fmt.Errorf("invalid ACP agents_dir %q", dir)
+		return common.ManagedDefinition{}, fmt.Errorf("invalid ACP managed definitions directory %q", dir)
 	}
 	body, err := common.ReadInstructions(agent.Instructions, agent.InstructionsFile)
 	if err != nil {
@@ -195,7 +195,7 @@ func retainNativeNames(
 		return fmt.Errorf("invalid ACP definition extension %q", ext)
 	}
 	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("invalid ACP agents_dir %q", dir)
+		return fmt.Errorf("invalid ACP managed definitions directory %q", dir)
 	}
 	for _, name := range mdp.AgentNames(roleSettings, extraArgs) {
 		if filepath.IsLocal(name) && filepath.Base(name) == name {

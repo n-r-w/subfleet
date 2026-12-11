@@ -37,16 +37,12 @@ func (s *Service) referencedPaths(cfg config.Config, retained []driver.AgentRefe
 }
 
 // retainRole protects a native name without claiming ownership of it or materializing anything.
-func (s *Service) retainRole(paths map[string]struct{}, backend config.Backend, settings []byte) error {
-	var options agentSettings
-	if err := json.Unmarshal(settings, &options); err != nil {
-		return fmt.Errorf("decode terminal role: %w", err)
-	}
-	dir, err := agentDirectory(backend)
+func (s *Service) retainRole(paths map[string]struct{}, backend config.Backend, roleSettings []byte) error {
+	profileSettings, err := decodeProfileBackendSettings(backend.Settings)
 	if err != nil {
 		return err
 	}
-	return s.retainNative(paths, backend.Profile, dir, options.UseAgent, backend.ExtraArgs)
+	return s.retainNative(paths, backend.Profile, profileSettings, roleSettings, backend.ExtraArgs)
 }
 
 // retainLaunch reads the immutable native selection when there was no generated definition to save.
@@ -58,12 +54,12 @@ func (s *Service) retainLaunch(paths map[string]struct{}, ref driver.AgentRefere
 	if err := json.Unmarshal([]byte(ref.Launch), &launch); err != nil {
 		return fmt.Errorf("decode retained terminal selection: %w", err)
 	}
-	return s.retainNative(paths, launch.Profile, launch.Backend.AgentsDir, launch.Agent, launch.ExtraArgs)
+	return s.retainNative(paths, launch.Profile, launch.Backend.ProfileSettings, launch.RoleSettings, launch.ExtraArgs)
 }
 
 // retainNative keeps local file names separately from owned generated content.
 func (s *Service) retainNative(
-	paths map[string]struct{}, kind driver.ProfileKind, dir, agent string, args []string,
+	paths map[string]struct{}, kind driver.ProfileKind, backendSettings, roleSettings []byte, args []string,
 ) error {
 	reg, ok := s.profiles[kind]
 	if !ok {
@@ -73,14 +69,22 @@ func (s *Service) retainNative(
 	if !ok {
 		return fmt.Errorf("terminal profile %q has no compatibility routes in retained agent selection", kind)
 	}
-	ext := profile.DefinitionExtension()
+	mdp, ok := profile.(ManagedDefinitionProfile)
+	if !ok {
+		return nil
+	}
+	ext := mdp.DefinitionExtension()
 	if !common.ValidDefinitionExtension(ext) {
 		return fmt.Errorf("invalid terminal definition extension %q in retained agent selection", ext)
 	}
-	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("invalid terminal agents_dir %q in retained agent selection", dir)
+	dir, err := mdp.AgentsDir(backendSettings)
+	if err != nil {
+		return err
 	}
-	for _, name := range profile.AgentNames(agent, args) {
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("invalid terminal managed definitions directory %q in retained agent selection", dir)
+	}
+	for _, name := range mdp.AgentNames(roleSettings, args) {
 		if filepath.IsLocal(name) && filepath.Base(name) == name {
 			paths[filepath.Join(dir, name+ext)] = struct{}{}
 		}

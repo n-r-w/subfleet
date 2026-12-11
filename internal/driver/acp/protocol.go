@@ -22,9 +22,8 @@ type protocol struct {
 	handle         *handle
 	snapshot       LaunchSnapshot
 	profile        Profile
+	session        Session
 	timeouts       timeouts
-	logPath        string
-	logOffset      int64
 	nextID         int64
 	caps           handshake.AgentCapabilities
 	sessionID      string
@@ -41,11 +40,11 @@ func (h *handle) run(
 	ctx context.Context,
 	snapshot LaunchSnapshot,
 	profile Profile,
+	sess Session,
 	limits timeouts,
-	logPath string,
 ) {
 	defer close(h.done)
-	p := newProtocol(h, snapshot, profile, limits, logPath)
+	p := newProtocol(h, snapshot, profile, sess, limits)
 	for p.loss == nil && ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
@@ -83,22 +82,21 @@ func newProtocol(
 	h *handle,
 	snapshot LaunchSnapshot,
 	profile Profile,
+	sess Session,
 	limits timeouts,
-	logPath string,
 ) *protocol {
 	coalescer := updates.NewCoalescer(
 		profile.NormalizeToolCall,
 		profile.NormalizeToolResult,
-		profile.NewBlockFilter,
+		sess.NewBlockFilter,
 		profile.IgnoreUpdate,
 	)
 	p := &protocol{
 		handle:         h,
 		snapshot:       snapshot,
 		profile:        profile,
+		session:        sess,
 		timeouts:       limits,
-		logPath:        logPath,
-		logOffset:      0,
 		nextID:         0,
 		caps:           handshake.AgentCapabilities{},
 		sessionID:      "",
@@ -116,17 +114,11 @@ func newProtocol(
 		NativePrompt:     false,
 		FirstPromptSent:  false,
 		Coalescer:        coalescer,
-		Classify: func(in submission.TurnInput) submission.TurnOutcome {
-			return profile.ClassifyTurn(in, p.logPath, p.logOffset)
-		},
-		BeforeTurn: func() {
-			if dlp, ok := profile.(DiagnosticLogProfile); ok && p.logPath != "" {
-				p.logOffset = dlp.LogOffset(p.logPath)
-			}
-		},
-		NextID: p.allocID,
-		Write:  h.process.Input,
-		Emit:   p.emit,
+		Classify:         sess.ClassifyTurn,
+		BeforeTurn:       sess.BeforeTurn,
+		NextID:           p.allocID,
+		Write:            h.process.Input,
+		Emit:             p.emit,
 	}
 	return p
 }
@@ -189,6 +181,7 @@ func (p *protocol) confirmResume(cmdCtx context.Context, savedID string) error {
 			p.snapshot.Model,
 			p.snapshot.Thinking,
 			p.snapshot.Mode,
+			p.optionFallbacks(),
 		)
 	}
 	return nil
@@ -225,29 +218,36 @@ func (p *protocol) openNewSession(cmdCtx context.Context) error {
 	if err := p.initialize(cmdCtx); err != nil {
 		return err
 	}
-	catalog, hasCatalog := p.profile.(ModelCatalogStartupProfile)
-	var retry startupRetrySettings
-	retryActive := false
-	if hasCatalog && p.snapshot.Model != "" {
-		var err error
-		retry, err = loadStartupRetry(p.snapshot.BackendSettings)
+	sysPrompt, meta, nativePrompt := p.resolveInstructionDelivery(false)
+	open := func(ctx context.Context) (handshake.SessionResult, error) {
+		attemptCtx, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+		defer cancel()
+		return handshake.OpenSession(attemptCtx, p.call, p.handle.request.PhysicalCWD, sysPrompt, meta)
+	}
+	apply := func(ctx context.Context, res handshake.SessionResult) error {
+		optionCtx, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+		defer cancel()
+		return handshake.ApplyOptions(
+			optionCtx, p.call, res.SessionID, res.ConfigOptions, res.HasConfigOptions,
+			p.snapshot.Model, p.snapshot.Thinking, p.snapshot.Mode, p.optionFallbacks(),
+		)
+	}
+	var (
+		res     handshake.SessionResult
+		handled bool
+		err     error
+	)
+	if opener, ok := p.session.(SessionOpener); ok {
+		res, handled, err = opener.OpenSession(cmdCtx, open, apply)
 		if err != nil {
 			return err
 		}
-		retryActive = retry.MaxAttempts > 1
 	}
-	sysPrompt, meta, nativePrompt := p.resolveInstructionDelivery(false)
-	var (
-		res handshake.SessionResult
-		err error
-	)
-	if retryActive {
-		res, err = p.openAndApplyWithRetry(cmdCtx, retry, catalog, sysPrompt, meta)
-	} else {
-		res, err = p.openAndApplyOnce(cmdCtx, sysPrompt, meta)
-	}
-	if err != nil {
-		return err
+	if !handled {
+		res, err = p.openAndApplyOnce(cmdCtx, open, apply)
+		if err != nil {
+			return err
+		}
 	}
 	if emitErr := p.emit(cmdCtx, session.NewBackendBoundEvent(p.handle.request.Epoch, res.SessionID)); emitErr != nil {
 		return emitErr
@@ -260,51 +260,28 @@ func (p *protocol) openNewSession(cmdCtx context.Context) error {
 
 // openAndApplyOnce opens a session and applies initial options under a single session timeout.
 func (p *protocol) openAndApplyOnce(
-	cmdCtx context.Context, sysPrompt *handshake.SystemPromptAppend, meta any,
+	cmdCtx context.Context,
+	open func(context.Context) (handshake.SessionResult, error),
+	apply func(context.Context, handshake.SessionResult) error,
 ) (handshake.SessionResult, error) {
 	sessionCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
 	defer cancel()
-	res, err := handshake.OpenSession(sessionCtx, p.call, p.handle.request.PhysicalCWD, sysPrompt, meta)
+	res, err := open(sessionCtx)
 	if err != nil {
 		return handshake.SessionResult{}, err
 	}
-	if applyErr := handshake.ApplyOptions(
-		sessionCtx, p.call, res.SessionID, res.ConfigOptions, res.HasConfigOptions,
-		p.snapshot.Model, p.snapshot.Thinking, p.snapshot.Mode,
-	); applyErr != nil {
+	if applyErr := apply(sessionCtx, res); applyErr != nil {
 		return handshake.SessionResult{}, applyErr
 	}
 	return res, nil
 }
 
-// openAndApplyWithRetry retries transient catalog startup failures and applies initial options under startup timeout.
-func (p *protocol) openAndApplyWithRetry(
-	cmdCtx context.Context,
-	retry startupRetrySettings,
-	catalog ModelCatalogStartupProfile,
-	sysPrompt *handshake.SystemPromptAppend,
-	meta any,
-) (handshake.SessionResult, error) {
-	startupCtx, cancelStartup := context.WithTimeout(cmdCtx, seconds(retry.TimeoutSeconds))
-	defer cancelStartup()
-	open := func() (handshake.SessionResult, error) {
-		attemptCtx, cancelAttempt := context.WithTimeout(startupCtx, p.timeouts.Session)
-		defer cancelAttempt()
-		return handshake.OpenSession(attemptCtx, p.call, p.handle.request.PhysicalCWD, sysPrompt, meta)
+// optionFallbacks returns optional profile-defined configOption fallback IDs keyed by ACP category.
+func (p *protocol) optionFallbacks() map[string][]string {
+	if ofp, ok := p.profile.(OptionFallbackProfile); ok {
+		return ofp.OptionFallbackIDs()
 	}
-	res, err := p.openSessionBeforePrompt(startupCtx, retry, catalog, open)
-	if err != nil {
-		return handshake.SessionResult{}, err
-	}
-	optionCtx, cancelOption := context.WithTimeout(startupCtx, p.timeouts.Session)
-	defer cancelOption()
-	if applyErr := handshake.ApplyOptions(
-		optionCtx, p.call, res.SessionID, res.ConfigOptions, res.HasConfigOptions,
-		p.snapshot.Model, p.snapshot.Thinking, p.snapshot.Mode,
-	); applyErr != nil {
-		return handshake.SessionResult{}, applyErr
-	}
-	return res, nil
+	return nil
 }
 
 // initialize performs the bounded ACP initialize handshake once per subprocess.

@@ -43,21 +43,19 @@ func TestFilterBlockAndRetryNotice(t *testing.T) {
 
 	// Act by classifying a normal end_turn whose retained text has leading indentation.
 	resIndented := Classify(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  keptRetry,
-		RawAssistantText: withRetry,
-	}, "", 0)
+		StopReason:      submission.StopReasonEndTurn,
+		RPCError:        nil,
+		AccumulatedText: keptRetry,
+	}, withRetry, "", 0)
 	require.NoError(t, resIndented.Failure)
 	require.Equal(t, indented, resIndented.Response)
 
 	// Act by classifying a normal end_turn whose raw text included a retry notice.
 	res := Classify(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  "Final answer.",
-		RawAssistantText: "⚠ Model produced invalid output.\nFinal answer.",
-	}, "", 0)
+		StopReason:      submission.StopReasonEndTurn,
+		RPCError:        nil,
+		AccumulatedText: "Final answer.",
+	}, "⚠ Model produced invalid output.\nFinal answer.", "", 0)
 
 	// Assert the turn settles as completed with the filtered response and no failure.
 	require.NoError(t, res.Failure)
@@ -94,11 +92,10 @@ func TestClassifyUpstreamFailurePrefixes(t *testing.T) {
 			require.Empty(t, filtered)
 
 			res := Classify(submission.TurnInput{
-				StopReason:       submission.StopReasonEndTurn,
-				RPCError:         nil,
-				AccumulatedText:  "",
-				RawAssistantText: notice,
-			}, "", 0)
+				StopReason:      submission.StopReasonEndTurn,
+				RPCError:        nil,
+				AccumulatedText: "",
+			}, notice, "", 0)
 			require.Error(t, res.Failure)
 			require.Contains(t, res.Failure.Error(), notice)
 			require.Empty(t, res.Response)
@@ -115,71 +112,72 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 
 	// Arrange poisoned-session failures across notices and RPC errors.
 	cases := []struct {
-		name  string
-		input submission.TurnInput
+		name    string
+		input   submission.TurnInput
+		rawText string
 	}{
 		{
 			name: "INVALID_THINKING_SIGNATURE",
 			input: submission.TurnInput{
-				StopReason:       submission.StopReasonEndTurn,
-				RPCError:         nil,
-				AccumulatedText:  "",
-				RawAssistantText: "⚠ INVALID_ARGUMENT (code 400): INVALID_THINKING_SIGNATURE",
+				StopReason:      submission.StopReasonEndTurn,
+				RPCError:        nil,
+				AccumulatedText: "",
 			},
+			rawText: "⚠ INVALID_ARGUMENT (code 400): INVALID_THINKING_SIGNATURE",
 		},
 		{
 			name: "Corrupted thought signature case-insensitive",
 			input: submission.TurnInput{
-				StopReason:       submission.StopReasonEndTurn,
-				RPCError:         nil,
-				AccumulatedText:  "",
-				RawAssistantText: "⚠ agent executor error: corrupted THOUGHT signature detected",
+				StopReason:      submission.StopReasonEndTurn,
+				RPCError:        nil,
+				AccumulatedText: "",
 			},
+			rawText: "⚠ agent executor error: corrupted THOUGHT signature detected",
 		},
 		{
 			name: "MODEL_PLACEHOLDER_",
 			input: submission.TurnInput{
-				StopReason:       submission.StopReasonEndTurn,
-				RPCError:         nil,
-				AccumulatedText:  "",
-				RawAssistantText: "⚠ agent executor error: unsupported MODEL_PLACEHOLDER_M26",
+				StopReason:      submission.StopReasonEndTurn,
+				RPCError:        nil,
+				AccumulatedText: "",
 			},
+			rawText: "⚠ agent executor error: unsupported MODEL_PLACEHOLDER_M26",
 		},
 		{
 			name: "Failed to rebuild agent",
 			input: submission.TurnInput{
-				StopReason:       submission.StopReasonEndTurn,
-				RPCError:         nil,
-				AccumulatedText:  "",
-				RawAssistantText: "⚠ agent executor error: Failed to rebuild agent for trajectory",
+				StopReason:      submission.StopReasonEndTurn,
+				RPCError:        nil,
+				AccumulatedText: "",
 			},
+			rawText: "⚠ agent executor error: Failed to rebuild agent for trajectory",
 		},
 		{
 			name: "standalone warning Failed to rebuild agent",
 			input: submission.TurnInput{
-				StopReason:       submission.StopReasonEndTurn,
-				RPCError:         nil,
-				AccumulatedText:  "",
-				RawAssistantText: "⚠ Failed to rebuild agent: trajectory corrupted",
+				StopReason:      submission.StopReasonEndTurn,
+				RPCError:        nil,
+				AccumulatedText: "",
 			},
+			rawText: "⚠ Failed to rebuild agent: trajectory corrupted",
 		},
 		{
 			name: "standalone warning INVALID_THINKING_SIGNATURE",
 			input: submission.TurnInput{
-				StopReason:       submission.StopReasonEndTurn,
-				RPCError:         nil,
-				AccumulatedText:  "",
-				RawAssistantText: "⚠ INVALID_THINKING_SIGNATURE",
+				StopReason:      submission.StopReasonEndTurn,
+				RPCError:        nil,
+				AccumulatedText: "",
 			},
+			rawText: "⚠ INVALID_THINKING_SIGNATURE",
 		},
 		{
 			name: "post-rebuild Session not found",
 			input: submission.TurnInput{
-				StopReason:       "",
-				RPCError:         errors.New("Session not found after rebuild failure"),
-				AccumulatedText:  "",
-				RawAssistantText: "",
+				StopReason:      "",
+				RPCError:        errors.New("Session not found after rebuild failure"),
+				AccumulatedText: "",
 			},
+			rawText: "",
 		},
 	}
 
@@ -187,7 +185,7 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := Classify(tc.input, "", 0)
+			res := Classify(tc.input, tc.rawText, "", 0)
 			require.Error(t, res.Failure)
 			require.True(t, res.NonResumable)
 			require.Empty(t, res.Response)
@@ -202,11 +200,10 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, prose, kept)
 	normalRes := Classify(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  prose,
-		RawAssistantText: prose,
-	}, "", 0)
+		StopReason:      submission.StopReasonEndTurn,
+		RPCError:        nil,
+		AccumulatedText: prose,
+	}, prose, "", 0)
 	require.NoError(t, normalRes.Failure)
 	require.False(t, normalRes.NonResumable)
 	require.Equal(t, prose, normalRes.Response)
@@ -255,11 +252,10 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 	// Arrange a standalone warning vs the same warning inside a fenced code block split across two flushes.
 	standalone := "⚠ Failed to rebuild agent: trajectory corrupted"
 	standaloneRes := Classify(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  "",
-		RawAssistantText: standalone,
-	}, "", 0)
+		StopReason:      submission.StopReasonEndTurn,
+		RPCError:        nil,
+		AccumulatedText: "",
+	}, standalone, "", 0)
 	require.Error(t, standaloneRes.Failure)
 	require.True(t, standaloneRes.NonResumable)
 
@@ -276,11 +272,10 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 
 	combined := part1 + "\n" + part2
 	fencedRes := Classify(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  combined,
-		RawAssistantText: combined,
-	}, "", 0)
+		StopReason:      submission.StopReasonEndTurn,
+		RPCError:        nil,
+		AccumulatedText: combined,
+	}, combined, "", 0)
 	require.NoError(t, fencedRes.Failure)
 	require.False(t, fencedRes.NonResumable)
 	require.Equal(t, combined, fencedRes.Response)
@@ -291,11 +286,10 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 	require.True(t, okTilde)
 	require.Equal(t, tildeBlock, keptTilde)
 	tildeRes := Classify(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  tildeBlock,
-		RawAssistantText: tildeBlock,
-	}, "", 0)
+		StopReason:      submission.StopReasonEndTurn,
+		RPCError:        nil,
+		AccumulatedText: tildeBlock,
+	}, tildeBlock, "", 0)
 	require.NoError(t, tildeRes.Failure)
 }
 
@@ -306,11 +300,10 @@ func TestRPCErrorIgnoresExplanatoryAssistantProse(t *testing.T) {
 	// Arrange an RPC timeout after assistant prose mentioning INVALID_THINKING_SIGNATURE and verification required.
 	prose := "If you see INVALID_THINKING_SIGNATURE or verification required, start a fresh session."
 	res := Classify(submission.TurnInput{
-		StopReason:       "",
-		RPCError:         errors.New("request timed out"),
-		AccumulatedText:  prose,
-		RawAssistantText: prose,
-	}, "", 0)
+		StopReason:      "",
+		RPCError:        errors.New("request timed out"),
+		AccumulatedText: prose,
+	}, prose, "", 0)
 
 	// Assert the timeout fails without NonResumable or verification URL enrichment.
 	require.Error(t, res.Failure)

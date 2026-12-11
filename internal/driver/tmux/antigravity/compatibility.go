@@ -6,7 +6,7 @@ import (
 )
 
 // compatibility returns the Antigravity version parser and supported route table.
-func compatibility() common.Compatibility[tmux.Profile] {
+func compatibility(logsDir string) common.Compatibility[tmux.Profile] {
 	const (
 		handler = "interactive-transcript-sqlite"
 		first   = "1.5.20"
@@ -30,7 +30,7 @@ func compatibility() common.Compatibility[tmux.Profile] {
 			Since:      first,
 			HandlerID:  handler,
 			Verified:   []string{first, second, third},
-			Operations: defaultProfile(),
+			Operations: defaultProfile(logsDir),
 		}},
 	)
 }

@@ -29,8 +29,15 @@ type Observer struct {
 
 var _ tmux.Observer = (*Observer)(nil)
 
+// Context carries Antigravity data and launch-log paths for starting or restoring observation.
+type Context struct {
+	DataDir        string
+	ConversationID string
+	LogPath        string
+}
+
 // Begin captures a transcript, summary, and launch-log baseline before the driver can paste a prompt.
-func Begin(ctx context.Context, obs tmux.ObservationContext, previous string) (tmux.Observer, error) {
+func Begin(ctx context.Context, obs Context, previous string) (tmux.Observer, error) {
 	o := &Observer{
 		dataDir:     obs.DataDir,
 		logPath:     obs.LogPath,

@@ -102,7 +102,6 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 	require.Equal(t, state.Text, ev7.Outputs[0].Kind)
 	require.Equal(t, "Hello world", ev7.Outputs[0].Text)
 	require.Equal(t, "Hello world", c.AccumulatedText())
-	require.Equal(t, "skip-me\nHello world", c.RawAssistantText())
 }
 
 // TestCoalescerInitialTerminalToolCallAndPartialPatches verifies tool call terminal status and patch merging.

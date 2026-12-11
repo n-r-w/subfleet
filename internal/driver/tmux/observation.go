@@ -95,7 +95,7 @@ func (h *handle) paneReady(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	ready, err := h.profile.Ready(screen, "")
+	ready, err := h.session.Ready(screen, false)
 	if err != nil {
 		return false, err
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
-// Materialize installs generated definitions and records only successful exclusive creations.
+// Materialize installs generated definitions for profiles supporting ManagedDefinitionProfile.
 func (s *Service) Materialize(ctx context.Context, cfg config.Config) (map[string]string, error) {
 	managed := make(map[string]string)
 	for _, name := range slices.Sorted(maps.Keys(cfg.Agents)) {
@@ -20,7 +20,7 @@ func (s *Service) Materialize(ctx context.Context, cfg config.Config) (map[strin
 		}
 		agent := cfg.Agents[name]
 		backend := cfg.Backends[agent.Backend]
-		if backend.Driver != driver.TmuxSession || !definesAgent(agent) {
+		if backend.Driver != driver.TmuxSession {
 			continue
 		}
 		reg, ok := s.profiles[backend.Profile]
@@ -35,11 +35,19 @@ func (s *Service) Materialize(ctx context.Context, cfg config.Config) (map[strin
 				backend.Profile,
 			)
 		}
-		dir, err := agentDirectory(backend)
+		mdp, ok := profile.(ManagedDefinitionProfile)
+		if !ok || !mdp.NeedsManagedDefinition(agent) {
+			continue
+		}
+		profileSettings, err := decodeProfileBackendSettings(backend.Settings)
 		if err != nil {
 			return nil, fmt.Errorf("backends.%s: %w", agent.Backend, err)
 		}
-		d, err := captureDefinition(name, dir, agent, profile)
+		dir, err := mdp.AgentsDir(profileSettings)
+		if err != nil {
+			return nil, fmt.Errorf("backends.%s: %w", agent.Backend, err)
+		}
+		d, err := captureDefinition(name, dir, agent, mdp)
 		if err != nil {
 			return nil, fmt.Errorf("agents.%s: %w", name, err)
 		}
@@ -59,11 +67,11 @@ func (s *Service) Materialize(ctx context.Context, cfg config.Config) (map[strin
 	return managed, nil
 }
 
-// agentDirectory reads the already validated directory for one terminal installation.
-func agentDirectory(backend config.Backend) (string, error) {
+// decodeProfileBackendSettings unmarshals backend settings and returns the opaque profile payload.
+func decodeProfileBackendSettings(raw []byte) ([]byte, error) {
 	var options backendSettings
-	if err := json.Unmarshal(backend.Settings, &options); err != nil {
-		return "", fmt.Errorf("decode terminal backend: %w", err)
+	if err := json.Unmarshal(raw, &options); err != nil {
+		return nil, fmt.Errorf("decode terminal backend: %w", err)
 	}
-	return options.AgentsDir, nil
+	return options.ProfileSettings, nil
 }

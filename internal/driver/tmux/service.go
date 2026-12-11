@@ -16,7 +16,6 @@ import (
 
 // Service owns terminal installations and selects their native profiles.
 type Service struct {
-	logsDir   string
 	profiles  map[driver.ProfileKind]ProfileRegistration
 	installed *common.ManagedDefinitionStore // Only the serialized configuration lifecycle changes this set.
 }
@@ -35,9 +34,8 @@ const (
 )
 
 // New constructs the adapter without accessing any tmux server.
-func New(logsDir string, profiles map[driver.ProfileKind]ProfileRegistration) *Service {
+func New(profiles map[driver.ProfileKind]ProfileRegistration) *Service {
 	return &Service{
-		logsDir:   logsDir,
 		profiles:  profiles,
 		installed: common.NewManagedDefinitionStore(),
 	}

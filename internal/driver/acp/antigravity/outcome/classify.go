@@ -156,8 +156,8 @@ func FilterBlock(kind state.OutputKind, text string) (string, bool) {
 }
 
 // Classify inspects Antigravity ACP turn signals and optional private log tail to produce a TurnOutcome.
-func Classify(in submission.TurnInput, logPath string, logOffset int64) submission.TurnOutcome {
-	notice := extractFailureNotice(in.RawAssistantText)
+func Classify(in submission.TurnInput, rawAssistantText, logPath string, logOffset int64) submission.TurnOutcome {
+	notice := extractFailureNotice(rawAssistantText)
 	if in.RPCError != nil {
 		return buildFailureOutcome(in.RPCError.Error(), notice, logPath, logOffset)
 	}

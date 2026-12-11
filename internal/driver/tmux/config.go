@@ -37,20 +37,13 @@ type serverSettings struct {
 	Socket string `json:"tmux_socket"`
 }
 
-// backendSettings stores driver and profile options for one terminal installation.
+// backendSettings stores shared tmux options alongside opaque profile backend settings.
 type backendSettings struct {
 	Columns               int     `json:"tmux_cols"`
 	Rows                  int     `json:"tmux_rows"`
 	AcknowledgmentTimeout float64 `json:"acknowledgment_timeout_seconds"`
 	PromptJitter          float64 `json:"prompt_jitter_seconds"`
-	DataDir               string  `json:"data_dir"`
-	AgentsDir             string  `json:"agents_dir"`
-}
-
-// agentSettings stores terminal profile role-specific CLI selections.
-type agentSettings struct {
-	UseAgent string `json:"use_agent"`
-	Mode     string `json:"mode"`
+	ProfileSettings       []byte  `json:"profile_settings,omitempty"`
 }
 
 // DecodeServer validates the tmux socket name without accessing any socket.
@@ -83,7 +76,7 @@ func (s serverSettings) validate() error {
 	return nil
 }
 
-// DecodeBackend validates one terminal installation and its profile settings.
+// DecodeBackend validates shared tmux backend fields and delegates remaining keys to the profile.
 func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
 	const (
 		columns               = 200
@@ -94,47 +87,41 @@ func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backe
 		rowsKey               = "tmux_rows"
 		ackTimeoutKey         = "acknowledgment_timeout_seconds"
 		jitterKey             = "prompt_jitter_seconds"
-		dataDirKey            = "data_dir"
-		agentsDirKey          = "agents_dir"
 	)
-	reg, profile, err := d.defaultProfile(backend.Profile)
+	profile, err := d.defaultProfile(backend.Profile)
 	if err != nil {
 		return policy.Backend{}, err
-	}
-	if backend.Bin == "" {
-		backend.Bin = reg.DefaultBin
 	}
 	options := backendSettings{
 		Columns:               columns,
 		Rows:                  rows,
 		AcknowledgmentTimeout: acknowledgmentTimeout,
 		PromptJitter:          jitter,
-		DataDir:               reg.DefaultDataDir,
-		AgentsDir:             reg.DefaultAgentsDir,
+		ProfileSettings:       nil,
 	}
 	if readErr := errors.Join(
 		fields.Read(columnsKey, &options.Columns),
 		fields.Read(rowsKey, &options.Rows),
 		fields.Read(ackTimeoutKey, &options.AcknowledgmentTimeout),
 		fields.Read(jitterKey, &options.PromptJitter),
-		fields.ReadPath(dataDirKey, &options.DataDir),
-		fields.ReadPath(agentsDirKey, &options.AgentsDir),
-		fields.CheckEmpty(),
 	); readErr != nil {
 		return policy.Backend{}, readErr
 	}
 	if valErr := options.validate(); valErr != nil {
 		return policy.Backend{}, valErr
 	}
-	if argsErr := profile.ValidateExtraArgs(backend.ExtraArgs, false); argsErr != nil {
-		return policy.Backend{}, argsErr
+	decoded, err := profile.DecodeBackend(fields, backend)
+	if err != nil {
+		return policy.Backend{}, err
 	}
+	backend.Bin = decoded.Bin
+	options.ProfileSettings = decoded.Settings
 	data, err := json.Marshal(options)
 	backend.Settings = data
 	return backend, err
 }
 
-// validate checks authored and saved terminal settings before they can reach a process.
+// validate checks authored and saved tmux settings before they can reach a process.
 func (options backendSettings) validate() error {
 	if options.Columns <= 0 || options.Rows <= 0 {
 		return errors.New("tmux_cols and tmux_rows must be positive")
@@ -145,9 +132,6 @@ func (options backendSettings) validate() error {
 	if options.PromptJitter < 0 || !validDuration(options.PromptJitter) {
 		return errors.New("prompt_jitter_seconds must be finite and nonnegative")
 	}
-	if options.DataDir == "" || options.AgentsDir == "" {
-		return errors.New("data_dir and agents_dir must not be empty")
-	}
 	return nil
 }
 
@@ -157,45 +141,24 @@ func validDuration(value float64) bool {
 	return value >= 0 && value < maxDuration
 }
 
-// DecodeAgent validates profile role options and mutually exclusive input sources.
+// DecodeAgent delegates terminal role option decoding and validation to the registered profile.
 func (d *ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent, backend policy.Backend) ([]byte, error) {
-	const (
-		useAgentKey = "use_agent"
-		modeKey     = "mode"
-	)
-	_, profile, err := d.defaultProfile(backend.Profile)
+	profile, err := d.defaultProfile(backend.Profile)
 	if err != nil {
 		return nil, err
 	}
-	var options agentSettings
-	if readErr := errors.Join(
-		fields.Read(useAgentKey, &options.UseAgent),
-		fields.Read(modeKey, &options.Mode),
-		fields.CheckEmpty(),
-	); readErr != nil {
-		return nil, readErr
-	}
-	generated := definesAgent(agent)
-	if options.UseAgent != "" && generated {
-		return nil, errors.New(
-			"use_agent cannot be combined with instructions, instructions_file, tools or exclude_tools",
-		)
-	}
-	if argsErr := profile.ValidateExtraArgs(backend.ExtraArgs, generated || options.UseAgent != ""); argsErr != nil {
-		return nil, argsErr
-	}
-	return json.Marshal(options)
+	return profile.DecodeAgent(fields, agent, backend)
 }
 
-// defaultProfile resolves the registered profile and its newest compatibility route for config validation.
-func (d *ConfigDecoder) defaultProfile(kind driver.ProfileKind) (ProfileRegistration, Profile, error) {
+// defaultProfile resolves the registered profile's newest compatibility route for config validation.
+func (d *ConfigDecoder) defaultProfile(kind driver.ProfileKind) (Profile, error) {
 	reg, ok := d.profiles[kind]
 	if !ok {
-		return ProfileRegistration{}, nil, fmt.Errorf("unknown terminal profile %q", kind)
+		return nil, fmt.Errorf("unknown terminal profile %q", kind)
 	}
 	profile, ok := reg.Compatibility.Default()
 	if !ok {
-		return ProfileRegistration{}, nil, fmt.Errorf("terminal profile %q has no compatibility routes", kind)
+		return nil, fmt.Errorf("terminal profile %q has no compatibility routes", kind)
 	}
-	return reg, profile, nil
+	return profile, nil
 }

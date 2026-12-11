@@ -24,12 +24,9 @@ func (s *Service) SavedSelections(saved operator.SavedLaunch) (operator.LaunchSe
 			snapshot.Profile,
 		)
 	}
-	agent, model := profile.Selections(snapshot.Agent, snapshot.Model, snapshot.ExtraArgs)
+	sel := profile.SavedSelections(snapshot.launchContext(""))
 	if saved.HasManagedAgent {
-		agent = ""
+		sel.BackendAgent = ""
 	}
-	return operator.LaunchSelection{
-		BackendAgent: agent,
-		Model:        model,
-	}, nil
+	return sel, nil
 }

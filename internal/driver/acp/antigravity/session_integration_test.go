@@ -1,0 +1,543 @@
+//go:build integration
+
+package antigravity
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/driver/acp"
+	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
+	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
+)
+
+// TestOpenNewSessionStartupRetryLifecycle verifies Antigravity's per-launch session retries transient model catalog
+// TLS timeouts, cancels waits on context timeout, skips retries when MaxAttempts == 1 or unrecognized, and emits
+// BackendSessionBound once after ApplyOptions succeeds.
+func TestOpenNewSessionStartupRetryLifecycle(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a reusable fake agy ACP script controlled by PEER_MODE:
+	// - "recover": 1st session/new writes a loadCodeAssist TLS timeout to --log-file and omits model; 2nd succeeds.
+	// - "missing-model": every session/new omits model without writing a catalog timeout log line.
+	// - "always-timeout": every session/new writes a loadCodeAssist TLS timeout and omits model.
+	// - "timeout-once": 1st session/new logs a catalog timeout and omits model; 2nd omits model without logging.
+	dir := t.TempDir()
+	peerBin := filepath.Join(dir, "fake-agy-startup")
+	peerScript := `#!/bin/sh
+log_file=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --log-file)
+      log_file="$2"
+      shift 2
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+new_count=0
+model_opts='[{"id":"model","category":"model","currentValue":"m1"}]'
+mode_opts='[{"id":"mode","category":"mode","currentValue":"default"}]'
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      new_count=$((new_count + 1))
+      if [ -n "${NEW_COUNT_FILE:-}" ]; then
+        printf '%s' "$new_count" > "$NEW_COUNT_FILE"
+      fi
+      if [ "$PEER_MODE" = "recover" ] && [ "$new_count" -ge 2 ]; then
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"sess-%s","configOptions":%s}}\n' \
+          "$id" "$new_count" "$model_opts"
+      else
+        if [ "$PEER_MODE" = "recover" ] || [ "$PEER_MODE" = "always-timeout" ] || \
+           ( [ "$PEER_MODE" = "timeout-once" ] && [ "$new_count" -eq 1 ] ); then
+          printf 'ERROR POST :loadCodeAssist failed: net/http: TLS handshake timeout\n' >> "$log_file"
+        fi
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"sess-%s","configOptions":%s}}\n' \
+          "$id" "$new_count" "$mode_opts"
+      fi
+      ;;
+    *'"method":"session/set_config_option"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[]}}\n' "$id"
+      ;;
+    *'"method":"session/prompt"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+      ;;
+  esac
+done
+`
+	require.NoError(t, os.WriteFile(peerBin, []byte(peerScript), 0o700))
+
+	encodeBackendSettings := func(t *testing.T, retry startupRetrySettings) []byte {
+		t.Helper()
+		raw, err := json.Marshal(backendSettings{
+			AgentsDir:    filepath.Join(dir, "agents"),
+			StartupRetry: retry,
+		})
+		require.NoError(t, err)
+		return raw
+	}
+
+	launchWithPeer := func(
+		t *testing.T,
+		mode string,
+		retry startupRetrySettings,
+	) (session.AgentHandle, <-chan session.DriverEvent) {
+		t.Helper()
+		snapBytes, err := json.Marshal(acp.LaunchSnapshot{
+			Profile:         driver.Antigravity,
+			Executable:      peerBin,
+			ExtraArgs:       nil,
+			Env:             map[string]string{"PEER_MODE": mode},
+			Model:           "m1",
+			Thinking:        "",
+			Mode:            "",
+			Instructions:    "",
+			ManagedAgent:    "",
+			BackendSettings: encodeBackendSettings(t, retry),
+			RoleSettings:    nil,
+		})
+		require.NoError(t, err)
+		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
+			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
+		})
+		events := make(chan session.DriverEvent, 16)
+		h, err := svc.Launch(t.Context(), session.PreparedLaunch{
+			Driver:           driver.ACP,
+			HandlerID:        HandlerID,
+			InstalledVersion: verifiedCLIVersion,
+			Snapshot:         snapBytes,
+			ManagedAgent:     "",
+		}, session.LaunchRequest{
+			ID:          "sess-startup",
+			PhysicalCWD: dir,
+			Agent:       "worker",
+			Depth:       1,
+			Epoch:       1,
+			BackendID:   "",
+			Observation: "",
+		}, events)
+		require.NoError(t, err)
+		return h, events
+	}
+
+	t.Run("recovers on second attempt and emits BackendBound once after ApplyOptions", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a peer whose first session/new hits a catalog TLS timeout and whose second succeeds.
+		h, events := launchWithPeer(t, "recover", startupRetrySettings{
+			MaxAttempts:         3,
+			InitialDelaySeconds: 0.01,
+			Multiplier:          1,
+			TimeoutSeconds:      5,
+		})
+		defer func() { _ = h.Close() }()
+
+		boundCh := make(chan string, 4)
+		settled := make(chan struct{})
+		doneReader := make(chan struct{})
+		go func() {
+			defer close(doneReader)
+			for ev := range events {
+				if ev.Ack != nil {
+					ev.Ack <- nil
+				}
+				switch ev.Kind {
+				case session.BackendSessionBound:
+					boundCh <- ev.BackendID.MustGet()
+				case session.TurnSettled:
+					close(settled)
+					return
+				case session.LaunchBound, session.RuntimeBound, session.CheckpointSaved,
+					session.InputSent, session.InterruptIntent, session.TurnAccepted,
+					session.SteeringQueued, session.SteeringDelivered, session.TurnConflict,
+					session.SubmissionRejected, session.Output, session.ProcessExit, session.ObservationLost:
+				}
+			}
+		}()
+
+		// Act: submit the first prompt, triggering startup retry recovery.
+		require.NoError(t, h.Submit(t.Context(), "hello", false))
+
+		// Assert BackendBound is emitted exactly once with the recovered session ID ("sess-2").
+		select {
+		case <-settled:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for turn completion")
+		}
+		<-doneReader
+		close(boundCh)
+		boundIDs := make([]string, 0, 1)
+		for id := range boundCh {
+			boundIDs = append(boundIDs, id)
+		}
+		require.Equal(t, []string{"sess-2"}, boundIDs)
+	})
+
+	t.Run("missing model option without catalog error fails in ApplyOptions without retrying", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a peer that omits model without logging a catalog TLS timeout.
+		h, events := launchWithPeer(t, "missing-model", startupRetrySettings{
+			MaxAttempts:         3,
+			InitialDelaySeconds: 0.01,
+			Multiplier:          1,
+			TimeoutSeconds:      5,
+		})
+		defer func() { _ = h.Close() }()
+
+		// Act: submit fails in ApplyOptions without retrying or binding a backend session.
+		err := h.Submit(t.Context(), "hello", false)
+
+		// Assert ApplyOptions rejects the missing model and no BackendBound event was emitted.
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "m1")
+		require.Empty(t, events)
+	})
+
+	t.Run("max attempts 1 skips retry loop and fails immediately without sleeping", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange MaxAttempts == 1 with a large initial delay that must never be slept.
+		h, events := launchWithPeer(t, "always-timeout", startupRetrySettings{
+			MaxAttempts:         1,
+			InitialDelaySeconds: 10,
+			Multiplier:          1,
+			TimeoutSeconds:      30,
+		})
+		defer func() { _ = h.Close() }()
+		start := time.Now()
+
+		// Act: submit runs once and fails immediately without sleeping.
+		err := h.Submit(t.Context(), "hello", false)
+
+		// Assert immediate failure without BackendBound.
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "m1")
+		require.Less(t, time.Since(start), 2*time.Second)
+		require.Empty(t, events)
+	})
+
+	t.Run("advances logOffset across attempts so stale attempt-1 timeout is ignored on attempt 2", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a peer that logs a catalog timeout only on attempt 1, then omits model without logging on attempt 2.
+		countFile := filepath.Join(t.TempDir(), "new-count")
+		snapBytes, err := json.Marshal(acp.LaunchSnapshot{
+			Profile:    driver.Antigravity,
+			Executable: peerBin,
+			ExtraArgs:  nil,
+			Env: map[string]string{
+				"PEER_MODE":      "timeout-once",
+				"NEW_COUNT_FILE": countFile,
+			},
+			Model:        "m1",
+			Thinking:     "",
+			Mode:         "",
+			Instructions: "",
+			ManagedAgent: "",
+			BackendSettings: encodeBackendSettings(t, startupRetrySettings{
+				MaxAttempts:         4,
+				InitialDelaySeconds: 0.01,
+				Multiplier:          1,
+				TimeoutSeconds:      5,
+			}),
+			RoleSettings: nil,
+		})
+		require.NoError(t, err)
+		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
+			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
+		})
+		events := make(chan session.DriverEvent, 8)
+		h, err := svc.Launch(t.Context(), session.PreparedLaunch{
+			Driver:           driver.ACP,
+			HandlerID:        HandlerID,
+			InstalledVersion: verifiedCLIVersion,
+			Snapshot:         snapBytes,
+			ManagedAgent:     "",
+		}, session.LaunchRequest{
+			ID:          "sess-offset-advance",
+			PhysicalCWD: dir,
+			Agent:       "worker",
+			Depth:       1,
+			Epoch:       1,
+			BackendID:   "",
+			Observation: "",
+		}, events)
+		require.NoError(t, err)
+		defer func() { _ = h.Close() }()
+
+		// Act: submit retries once after attempt 1's timeout, then stops on attempt 2 and fails in ApplyOptions.
+		err = h.Submit(t.Context(), "hello", false)
+
+		// Assert exactly 2 session/new calls ran (attempt 3 was never issued) and ApplyOptions rejected missing model.
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "m1")
+		gotCount, readErr := os.ReadFile(countFile)
+		require.NoError(t, readErr)
+		require.Equal(t, "2", string(gotCount))
+	})
+
+	t.Run("context timeout cancels backoff wait promptly", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a launchSession with a real log file and a long retry delay bounded by a short context deadline.
+		logsDir := filepath.Join(t.TempDir(), "acp-logs")
+		rawSess, err := Registration(logsDir).Profile.PrepareSession(acp.LaunchContext{
+			Snapshot:  acp.LaunchSnapshot{},
+			SessionID: "timeout-test",
+			CWD:       dir,
+		})
+		require.NoError(t, err)
+		defer func() { _ = rawSess.Close() }()
+		agySess, ok := rawSess.(*launchSession)
+		require.True(t, ok)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
+		defer cancel()
+		calls := 0
+		start := time.Now()
+
+		// Act: run openSessionBeforePrompt where attempt 1 logs a catalog timeout and sleeps for 5s.
+		_, err = agySess.openSessionBeforePrompt(ctx, startupRetrySettings{
+			MaxAttempts:         3,
+			InitialDelaySeconds: 5,
+			Multiplier:          1,
+			TimeoutSeconds:      10,
+		}, func(context.Context) (handshake.SessionResult, error) {
+			calls++
+			f, openErr := os.OpenFile(agySess.logPath, os.O_APPEND|os.O_WRONLY, 0o600)
+			require.NoError(t, openErr)
+			_, writeErr := f.WriteString("ERROR :loadCodeAssist: TLS handshake timeout\n")
+			require.NoError(t, writeErr)
+			require.NoError(t, f.Close())
+			return handshake.SessionResult{
+				SessionID:        "s1",
+				ConfigOptions:    nil,
+				HasConfigOptions: true,
+			}, nil
+		})
+
+		// Assert wait was canceled promptly by context deadline after attempt 1.
+		require.Equal(t, 1, calls)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Less(t, time.Since(start), time.Second)
+	})
+}
+
+// TestLaunchSessionRawTextResetsOnSteeringBoundary verifies Turn 1 notices do not poison a steered turn.
+func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an Antigravity launchSession wired through updates.Coalescer and submission.State.
+	logsDir := filepath.Join(t.TempDir(), "acp-logs")
+	sess, err := Registration(logsDir).Profile.PrepareSession(acp.LaunchContext{
+		Snapshot:  acp.LaunchSnapshot{},
+		SessionID: "steer-reset",
+		CWD:       t.TempDir(),
+	})
+	require.NoError(t, err)
+	defer func() { _ = sess.Close() }()
+
+	coalescer := updates.NewCoalescer(nil, nil, sess.NewBlockFilter, nil)
+	var nextID int64
+	var out bytes.Buffer
+	var settled []session.Settlement
+	st := submission.State{
+		Epoch:            1,
+		SupportsSteering: true,
+		Instructions:     "",
+		NativePrompt:     true,
+		FirstPromptSent:  false,
+		Coalescer:        coalescer,
+		Classify:         sess.ClassifyTurn,
+		BeforeTurn:       sess.BeforeTurn,
+		NextID: func() int64 {
+			nextID++
+			return nextID
+		},
+		Write: &out,
+		Emit: func(_ context.Context, ev session.DriverEvent) error {
+			if ev.Kind == session.TurnSettled {
+				if res, ok := ev.Result.Get(); ok {
+					settled = append(settled, res)
+				}
+			}
+			return nil
+		},
+	}
+
+	// Act: submit Turn 1, stream a suppressed failure notice, queue a steer, cross usage_update, then settle Turn 2.
+	require.NoError(t, st.Submit(t.Context(), "s1", "turn 1"))
+	coalescer.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
+			`"content":{"type":"text","text":"⚠ agent executor error: stale turn 1 notice"}}}`,
+	), st.Active())
+	require.NoError(t, st.Submit(t.Context(), "s1", "steered turn 2"))
+	evBoundary := coalescer.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"usage_update"}}`,
+	), st.Active())
+	require.True(t, evBoundary.StepBoundary)
+	require.NoError(t, st.HandleStepBoundary(t.Context()))
+
+	coalescer.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
+			`"content":{"type":"text","text":"clean steered answer"}}}`,
+	), st.Active())
+	_, err = st.HandleResponse(t.Context(), framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("2"),
+		Method:  "",
+		Params:  nil,
+		Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+		Error:   nil,
+	})
+	require.NoError(t, err)
+
+	// Assert Turn 2 settled cleanly with its own answer and without Turn 1's suppressed failure notice.
+	require.Len(t, settled, 1)
+	require.NoError(t, settled[0].Failure)
+	require.Equal(t, "clean steered answer", settled[0].Response)
+}
+
+// TestOptionFallbackThinkingIDOnOpenAndResume verifies thinking_level fallback applies when category is omitted.
+func TestOptionFallbackThinkingIDOnOpenAndResume(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a fake Antigravity ACP peer that advertises thinking_level without a category field.
+	dir := t.TempDir()
+	setOptsCapture := filepath.Join(dir, "set-options.log")
+	bin := filepath.Join(dir, "fake-agy-fallback-think")
+	const script = `#!/bin/sh
+think_opt='[{"id":"thinking_level","category":""}]'
+init_caps='{"sessionCapabilities":{"resume":{}}}'
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":%s}}\n' "$id" "$init_caps"
+      ;;
+    *'"method":"session/new"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"s-fallback","configOptions":%s}}\n' "$id" "$think_opt"
+      ;;
+    *'"method":"session/resume"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"s-fallback","configOptions":%s}}\n' "$id" "$think_opt"
+      ;;
+    *'"method":"session/set_config_option"'*)
+      printf '%s\n' "$line" >> "$SET_OPTS_CAPTURE"
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":%s}}\n' "$id" "$think_opt"
+      ;;
+    *'"method":"session/prompt"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+      ;;
+  esac
+done
+`
+	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+
+	backendRaw, err := json.Marshal(backendSettings{
+		AgentsDir:    filepath.Join(dir, "agents"),
+		StartupRetry: defaultStartupRetry(),
+	})
+	require.NoError(t, err)
+	snapBytes, err := json.Marshal(acp.LaunchSnapshot{
+		Profile:         driver.Antigravity,
+		Executable:      bin,
+		ExtraArgs:       nil,
+		Env:             map[string]string{"SET_OPTS_CAPTURE": setOptsCapture},
+		Model:           "",
+		Thinking:        "high",
+		Mode:            "",
+		Instructions:    "",
+		ManagedAgent:    "",
+		BackendSettings: backendRaw,
+		RoleSettings:    nil,
+	})
+	require.NoError(t, err)
+
+	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
+		driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
+	})
+	prepared := session.PreparedLaunch{
+		Driver:           driver.ACP,
+		HandlerID:        HandlerID,
+		InstalledVersion: verifiedCLIVersion,
+		Snapshot:         snapBytes,
+		ManagedAgent:     "",
+	}
+
+	// Act 1: openNewSession via first Submit.
+	events := make(chan session.DriverEvent, 16)
+	doneCh := make(chan struct{})
+	go func() {
+		defer close(doneCh)
+		for ev := range events {
+			if ev.Ack != nil {
+				ev.Ack <- nil
+			}
+			if ev.Kind == session.TurnSettled {
+				return
+			}
+		}
+	}()
+	h1, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+		ID:          "sess-open-think",
+		PhysicalCWD: dir,
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       1,
+		BackendID:   "",
+		Observation: "",
+	}, events)
+	require.NoError(t, err)
+	require.NoError(t, h1.Submit(t.Context(), "hi", false))
+	select {
+	case <-doneCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for openNewSession turn")
+	}
+	require.NoError(t, h1.Close())
+
+	// Act 2: confirmResume on a fresh handle.
+	resumeReq := session.LaunchRequest{
+		ID:          "sess-resume-think",
+		PhysicalCWD: dir,
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       2,
+		BackendID:   "s-fallback",
+		Observation: "",
+	}
+	h2, err := svc.Launch(t.Context(), prepared, resumeReq, make(chan session.DriverEvent, 8))
+	require.NoError(t, err)
+	require.NoError(t, h2.ConfirmResume(t.Context(), resumeReq))
+	require.NoError(t, h2.Close())
+
+	// Assert both openNewSession and confirmResume applied configId "thinking_level" with value "high".
+	captured, err := os.ReadFile(setOptsCapture)
+	require.NoError(t, err)
+	lines := bytes.Split(bytes.TrimSpace(captured), []byte("\n"))
+	require.Len(t, lines, 2)
+	for _, line := range lines {
+		require.Contains(t, string(line), `"configId":"thinking_level"`)
+		require.Contains(t, string(line), `"value":"high"`)
+	}
+}

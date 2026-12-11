@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -16,23 +17,20 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
-// privateDirectory limits runtime logs and managed definitions to the daemon user.
-const privateDirectory = 0o700
-
-// launchSnapshot freezes the terminal and native options selected for a conversation.
+// launchSnapshot freezes the terminal and opaque profile options selected for a conversation.
 type launchSnapshot struct {
-	Profile    driver.ProfileKind `json:"profile"`
-	Terminal   string             `json:"tmux_executable"`
-	Socket     string             `json:"socket"`
-	Executable string             `json:"executable"`
-	Backend    backendSettings    `json:"backend"`
-	Env        map[string]string  `json:"env"`
-	ExtraArgs  []string           `json:"extra_args"`
-	Model      string             `json:"model"`
-	Effort     string             `json:"effort"`
-	Mode       string             `json:"mode"`
-	Agent      string             `json:"agent"`
-	CWD        string             `json:"cwd"`
+	Profile      driver.ProfileKind `json:"profile"`
+	Terminal     string             `json:"tmux_executable"`
+	Socket       string             `json:"socket"`
+	Executable   string             `json:"executable"`
+	Backend      backendSettings    `json:"backend"`
+	Env          map[string]string  `json:"env"`
+	ExtraArgs    []string           `json:"extra_args"`
+	Model        string             `json:"model"`
+	Effort       string             `json:"effort"`
+	ManagedAgent string             `json:"managed_agent,omitempty"`
+	RoleSettings []byte             `json:"role_settings,omitempty"`
+	CWD          string             `json:"cwd"`
 }
 
 // PrepareLaunch binds the CLI handler and captures its immutable role and terminal configuration.
@@ -63,7 +61,7 @@ func (s *Service) PrepareLaunch(
 	return s.bind(ctx, prepared, snapshot)
 }
 
-// captureLaunch freezes the selected server, installation and role settings.
+// captureLaunch freezes the selected server, installation, and opaque profile settings.
 func captureLaunch(
 	settings session.LaunchSettings,
 	defaults map[string]string,
@@ -75,12 +73,8 @@ func captureLaunch(
 	}
 	backend, role := settings.Backend, settings.Role
 	var options backendSettings
-	var selection agentSettings
 	if decodeErr := json.Unmarshal(backend.Settings, &options); decodeErr != nil {
 		return launchSnapshot{}, fmt.Errorf("decode terminal backend: %w", decodeErr)
-	}
-	if decodeErr := json.Unmarshal(role.Settings, &selection); decodeErr != nil {
-		return launchSnapshot{}, fmt.Errorf("decode terminal role: %w", decodeErr)
 	}
 	env := terminalEnv(defaults, backend.Env)
 	terminalPath, err := common.LookPath(executable, env)
@@ -99,27 +93,27 @@ func captureLaunch(
 	if err != nil {
 		return launchSnapshot{}, fmt.Errorf("resolve tmux executable: %w", err)
 	}
-	agent := selection.UseAgent
+	managedAgent := ""
 	if settings.ManagedAgent != "" {
 		managed, decodeErr := decodeDefinition(settings.ManagedAgent)
 		if decodeErr != nil {
 			return launchSnapshot{}, decodeErr
 		}
-		agent = managed.Name
+		managedAgent = managed.Name
 	}
 	return launchSnapshot{
-		Profile:    backend.Profile,
-		Terminal:   terminalPath,
-		Socket:     server.Socket,
-		Executable: cli,
-		Backend:    options,
-		Env:        env,
-		ExtraArgs:  backend.ExtraArgs,
-		Model:      role.Model,
-		Effort:     role.Thinking,
-		Mode:       selection.Mode,
-		Agent:      agent,
-		CWD:        physical,
+		Profile:      backend.Profile,
+		Terminal:     terminalPath,
+		Socket:       server.Socket,
+		Executable:   cli,
+		Backend:      options,
+		Env:          env,
+		ExtraArgs:    slices.Clone(backend.ExtraArgs),
+		Model:        role.Model,
+		Effort:       role.Thinking,
+		ManagedAgent: managedAgent,
+		RoleSettings: slices.Clone(role.Settings),
+		CWD:          physical,
 	}, nil
 }
 
@@ -147,7 +141,7 @@ func (s *Service) PrepareResume(
 	return s.bind(ctx, saved, snapshot)
 }
 
-// bind verifies tmux, probes the terminal CLI, and validates arguments with the selected profile route.
+// bind verifies tmux, probes the terminal CLI, and validates launch selections with the selected profile route.
 func (s *Service) bind(
 	ctx context.Context,
 	saved session.PreparedLaunch,
@@ -164,26 +158,29 @@ func (s *Service) bind(
 	if binding.Failure != nil {
 		return session.PreparedLaunch{}, binding.Failure
 	}
-	if err := profile.ValidateExtraArgs(snapshot.ExtraArgs, snapshot.Agent != ""); err != nil {
-		return session.PreparedLaunch{}, err
+	if saved.ManagedAgent != "" {
+		managed, decodeErr := decodeDefinition(saved.ManagedAgent)
+		if decodeErr != nil {
+			return session.PreparedLaunch{}, decodeErr
+		}
+		if dirErr := validateManagedDir(profile, snapshot, managed); dirErr != nil {
+			return session.PreparedLaunch{}, dirErr
+		}
 	}
-	if _, err := profile.Arguments(snapshot.nativeContext("", "")); err != nil {
+	if err := profile.ValidateLaunch(snapshot.launchContext("")); err != nil {
 		return session.PreparedLaunch{}, err
 	}
 	saved.HandlerID, saved.InstalledVersion = binding.HandlerID, binding.Version
 	return saved, nil
 }
 
-// decodeLaunch checks saved runtime selections without applying YAML defaults.
+// decodeLaunch checks saved terminal selections without applying YAML defaults.
 func decodeLaunch(prepared session.PreparedLaunch) (launchSnapshot, definition, error) {
 	var snapshot launchSnapshot
 	if err := json.Unmarshal(prepared.Snapshot, &snapshot); err != nil {
 		return launchSnapshot{}, definition{}, fmt.Errorf("decode terminal launch snapshot: %w", err)
 	}
-	if !filepath.IsAbs(snapshot.Terminal) || !filepath.IsAbs(snapshot.Executable) ||
-		!filepath.IsAbs(
-			snapshot.Backend.DataDir,
-		) || !filepath.IsAbs(snapshot.Backend.AgentsDir) || !filepath.IsAbs(snapshot.CWD) {
+	if !filepath.IsAbs(snapshot.Terminal) || !filepath.IsAbs(snapshot.Executable) || !filepath.IsAbs(snapshot.CWD) {
 		return launchSnapshot{}, definition{}, errors.New(
 			"saved terminal launch contains a nonabsolute installation path",
 		)
@@ -204,7 +201,7 @@ func decodeLaunch(prepared session.PreparedLaunch) (launchSnapshot, definition, 
 		if err != nil {
 			return launchSnapshot{}, definition{}, err
 		}
-		if managed.Name != snapshot.Agent || managed.Dir != snapshot.Backend.AgentsDir {
+		if managed.Name != snapshot.ManagedAgent {
 			return launchSnapshot{}, definition{}, fmt.Errorf(
 				"saved terminal launch has an invalid managed definition %q", managed.Name,
 			)
@@ -213,17 +210,36 @@ func decodeLaunch(prepared session.PreparedLaunch) (launchSnapshot, definition, 
 	return snapshot, managed, nil
 }
 
-// nativeContext gives the profile only the options it needs to build argv.
-func (s launchSnapshot) nativeContext(log, id string) LaunchContext {
+// validateManagedDir checks a saved managed definition directory against the profile's configured agents directory.
+func validateManagedDir(profile Profile, snapshot launchSnapshot, managed definition) error {
+	if managed.Name == "" {
+		return nil
+	}
+	mdp, ok := profile.(ManagedDefinitionProfile)
+	if !ok {
+		return fmt.Errorf("terminal profile %q does not support managed definitions", snapshot.Profile)
+	}
+	dir, err := mdp.AgentsDir(snapshot.Backend.ProfileSettings)
+	if err != nil {
+		return err
+	}
+	if managed.Dir != dir {
+		return fmt.Errorf("saved terminal launch has an invalid managed definition %q", managed.Name)
+	}
+	return nil
+}
+
+// launchContext builds the immutable launch context passed to profile operations.
+func (s launchSnapshot) launchContext(backendID string) LaunchContext {
 	return LaunchContext{
-		CWD:       s.CWD,
-		LogPath:   log,
-		BackendID: id,
-		Model:     s.Model,
-		Effort:    s.Effort,
-		Mode:      s.Mode,
-		Agent:     s.Agent,
-		ExtraArgs: s.ExtraArgs,
+		CWD:             s.CWD,
+		BackendID:       backendID,
+		Model:           s.Model,
+		Effort:          s.Effort,
+		ManagedAgent:    s.ManagedAgent,
+		ExtraArgs:       slices.Clone(s.ExtraArgs),
+		BackendSettings: slices.Clone(s.Backend.ProfileSettings),
+		RoleSettings:    slices.Clone(s.RoleSettings),
 	}
 }
 
@@ -243,24 +259,28 @@ func (s *Service) Launch(
 	if err != nil {
 		return nil, err
 	}
-	if argErr := profile.ValidateExtraArgs(snapshot.ExtraArgs, snapshot.Agent != ""); argErr != nil {
-		return nil, argErr
+	if dirErr := validateManagedDir(profile, snapshot, managed); dirErr != nil {
+		return nil, dirErr
+	}
+	launchCtx := snapshot.launchContext(req.BackendID)
+	if valErr := profile.ValidateLaunch(launchCtx); valErr != nil {
+		return nil, valErr
 	}
 	name := "sf-" + strings.ToLower(rand.Text())
-	path := filepath.Join(s.logsDir, name+".log")
-	args, err := profile.Arguments(snapshot.nativeContext(path, req.BackendID))
+	sess, err := profile.PrepareSession(name, launchCtx)
 	if err != nil {
 		return nil, err
 	}
-	if mkdirErr := os.MkdirAll(s.logsDir, privateDirectory); mkdirErr != nil {
-		return nil, fmt.Errorf("prepare terminal logs: %w", mkdirErr)
+	args, err := sess.Arguments()
+	if err != nil {
+		return nil, errors.Join(err, sess.Close())
 	}
 	if _, writeErr := managed.Materialize(); writeErr != nil {
-		return nil, writeErr
+		return nil, errors.Join(writeErr, sess.Close())
 	}
-	h := newHandle(snapshot, s.profileLabel(snapshot.Profile), profile, name, path, req, events)
+	h := newHandle(snapshot, s.profileLabel(snapshot.Profile), sess, nil, name, req, events)
 	if bindErr := h.publishRuntime(ctx, session.RuntimeBound, false); bindErr != nil {
-		return nil, bindErr
+		return nil, errors.Join(bindErr, sess.Close())
 	}
 	if spawnErr := h.terminal.create(ctx, snapshot, req, args); spawnErr != nil {
 		return h, spawnErr

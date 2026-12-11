@@ -91,7 +91,7 @@ func (h *handle) interruptActive(ctx context.Context, sink observationSink) erro
 
 // sendInterrupt persists turn ownership before sending an interrupt key whose delivery could be uncertain.
 func (h *handle) sendInterrupt(ctx context.Context) error {
-	key := h.profile.InterruptKey()
+	key := h.session.InterruptKey()
 	if key == "" {
 		return errors.New("terminal profile returned an empty interrupt key")
 	}
@@ -113,7 +113,7 @@ func (h *handle) waitIdle(ctx context.Context) error {
 		if _, err := h.terminal.livePane(ctx); err != nil {
 			return err
 		}
-		idle, err := h.profile.Idle(ctx, h.settings.DataDir, h.id)
+		idle, err := h.session.Idle(ctx, h.id)
 		if err != nil {
 			return err
 		}

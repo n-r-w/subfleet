@@ -96,15 +96,20 @@ func TestRegistrationAndCapabilities(t *testing.T) {
 	t.Parallel()
 
 	// Arrange the registered Antigravity ACP profile.
-	reg := Registration()
+	reg := Registration("")
 	p := reg.Profile
 
 	// Assert default environment disables auto-update and optional capabilities are implemented.
 	require.Equal(t, "true", reg.DefaultEnv[disableAutoUpdateEnv])
 	_, hasManaged := p.(acp.ManagedDefinitionProfile)
-	_, hasDiagLog := p.(acp.DiagnosticLogProfile)
+	ofp, hasOptionFallbacks := p.(acp.OptionFallbackProfile)
+	_, hasCleaner := p.(acp.StartupCleaner)
 	require.True(t, hasManaged)
-	require.True(t, hasDiagLog)
+	require.True(t, hasOptionFallbacks)
+	require.True(t, hasCleaner)
+	require.Equal(t, map[string][]string{
+		handshake.CategoryThoughtLevel: {"thinking_level"},
+	}, ofp.OptionFallbackIDs())
 
 	// Assert headless client capabilities, steering, resume preference, and resume option re-application.
 	caps := p.ClientCapabilities()

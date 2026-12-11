@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"os"
 	"sync"
 	"time"
 
@@ -25,23 +24,23 @@ const (
 
 // handle serializes its terminal and native observations across the worker and poller.
 type handle struct {
-	mu            sync.Mutex
-	cancel        context.CancelFunc
-	terminal      terminal
-	profile       Profile
-	settings      backendSettings
-	log           string
-	epoch         uint64
-	events        chan<- session.DriverEvent
-	id            string
-	ready         bool
-	active        Observer
-	watchStart    chan struct{}
-	watchDone     chan struct{}
-	uncertain     bool
-	interruptSent bool
-	draining      bool
-	checkpoint    string
+	mu             sync.Mutex
+	cancel         context.CancelFunc
+	terminal       terminal
+	session        Session
+	releaseRuntime func() error
+	settings       backendSettings
+	epoch          uint64
+	events         chan<- session.DriverEvent
+	id             string
+	ready          bool
+	active         Observer
+	watchStart     chan struct{}
+	watchDone      chan struct{}
+	uncertain      bool
+	interruptSent  bool
+	draining       bool
+	checkpoint     string
 }
 
 var (
@@ -60,7 +59,7 @@ func (h *handle) AttachHint() state.AttachHint {
 // retainedRuntime names a resource from before spawn through prompt acknowledgment and release.
 type retainedRuntime struct {
 	Target       string `json:"target"`
-	LogPath      string `json:"log_path"`
+	ProfileState []byte `json:"profile_state,omitempty"`
 	PaneIdentity string `json:"pane_identity,omitempty"`
 	SocketPath   string `json:"socket_path,omitempty"`
 	InputPending bool   `json:"input_pending"`
@@ -68,8 +67,13 @@ type retainedRuntime struct {
 
 // newHandle constructs the owner before any process or pane is created.
 func newHandle(
-	saved launchSnapshot, label string, profile Profile, target, log string,
-	req session.LaunchRequest, events chan<- session.DriverEvent,
+	saved launchSnapshot,
+	label string,
+	sess Session,
+	releaseRuntime func() error,
+	target string,
+	req session.LaunchRequest,
+	events chan<- session.DriverEvent,
 ) *handle {
 	return &handle{
 		mu:     sync.Mutex{},
@@ -83,28 +87,36 @@ func newHandle(
 			endpoint: "",
 			owned:    paneIdentity{},
 		},
-		profile:       profile,
-		settings:      saved.Backend,
-		log:           log,
-		epoch:         req.Epoch,
-		events:        events,
-		id:            req.BackendID,
-		ready:         false,
-		active:        nil,
-		watchStart:    nil,
-		watchDone:     nil,
-		uncertain:     false,
-		interruptSent: false,
-		draining:      false,
-		checkpoint:    req.Observation,
+		session:        sess,
+		releaseRuntime: releaseRuntime,
+		settings:       saved.Backend,
+		epoch:          req.Epoch,
+		events:         events,
+		id:             req.BackendID,
+		ready:          false,
+		active:         nil,
+		watchStart:     nil,
+		watchDone:      nil,
+		uncertain:      false,
+		interruptSent:  false,
+		draining:       false,
+		checkpoint:     req.Observation,
 	}
 }
 
-// runtimeEvent attaches the exact target and current input phase to a commit barrier.
+// runtimeEvent attaches the exact target, opaque profile state, and current input phase to a commit barrier.
 func (h *handle) runtimeEvent(kind session.DriverEventKind, pending bool) (session.DriverEvent, error) {
+	var profileState []byte
+	if h.session != nil {
+		var err error
+		profileState, err = h.session.State()
+		if err != nil {
+			return session.DriverEvent{}, err
+		}
+	}
 	data, err := json.Marshal(retainedRuntime{
 		Target:       h.terminal.name,
-		LogPath:      h.log,
+		ProfileState: profileState,
 		PaneIdentity: h.terminal.owned.match,
 		SocketPath:   h.terminal.endpoint,
 		InputPending: pending,
@@ -139,7 +151,7 @@ func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) (
 		if err != nil {
 			return err
 		}
-		id, err := h.profile.Identity(limit, h.settings.DataDir, p.pid)
+		id, err := h.session.Identity(limit, p.pid)
 		if err != nil {
 			return err
 		}
@@ -163,13 +175,16 @@ func (h *handle) Close() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
-	return errors.Join(h.terminal.close(ctx), removeLaunchLog(h.log))
+	return errors.Join(h.terminal.close(ctx), h.closeProfileRuntime())
 }
 
-// removeLaunchLog removes the per-launch terminal log after diagnostics have been collected.
-func removeLaunchLog(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove terminal launch log: %w", err)
+// closeProfileRuntime releases the profile's per-launch runtime artifacts through the active session or saved hook.
+func (h *handle) closeProfileRuntime() error {
+	if h.session != nil {
+		return h.session.Close()
+	}
+	if h.releaseRuntime != nil {
+		return h.releaseRuntime()
 	}
 	return nil
 }

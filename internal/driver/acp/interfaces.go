@@ -18,7 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/driver/acp Profile,ManagedDefinitionProfile,ModelCatalogStartupProfile,DiagnosticLogProfile
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/driver/acp Profile,ManagedDefinitionProfile,Session
 
 // ProfileRegistration binds an ACP profile's metadata, default environment, and strategy implementation.
 type ProfileRegistration struct {
@@ -54,11 +54,11 @@ type LaunchSnapshot struct {
 	RoleSettings    []byte             `json:"role_settings,omitempty"`
 }
 
-// LaunchContext provides immutable launch parameters to a profile's CLI argument builder.
+// LaunchContext provides immutable launch parameters to a profile during launch preparation.
 type LaunchContext struct {
-	Snapshot LaunchSnapshot
-	CWD      string
-	LogPath  string
+	Snapshot  LaunchSnapshot
+	SessionID string
+	CWD       string
 }
 
 // DefinitionInput carries role metadata for profiles that render managed agent definition files.
@@ -86,7 +86,7 @@ func defaultTimeouts() timeouts {
 	}
 }
 
-// Profile adapts one ACP CLI's configuration, probing, launch arguments, and protocol nuances.
+// Profile adapts one ACP CLI's configuration, probing, launch session creation, and protocol policies.
 type Profile interface {
 	DecodeBackend(fields config.Fields, backend policy.Backend) (BackendConfig, error)
 	DecodeAgent(
@@ -96,7 +96,7 @@ type Profile interface {
 	CheckAvailability(ctx context.Context, bin string, env map[string]string) catalog.Availability
 	BindLaunch(ctx context.Context, bin, cwd string, env map[string]string, extraArgs []string) (Binding, error)
 	ValidateBinding(handlerID, installedVersion string, extraArgs []string) error
-	LaunchArgs(ctx LaunchContext) ([]string, error)
+	PrepareSession(ctx LaunchContext) (Session, error)
 	ClientCapabilities() handshake.ClientCapabilities
 	SupportsNativeInstructions(caps handshake.AgentCapabilities, snapshot LaunchSnapshot) bool
 	SessionMeta(caps handshake.AgentCapabilities, snapshot LaunchSnapshot, resuming bool) any
@@ -106,13 +106,29 @@ type Profile interface {
 	ResolvePermission(req requests.PermissionRequest) requests.PermissionDecision
 	NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload
 	NormalizeToolResult(raw jsontext.Value) string
-	NewBlockFilter() updates.BlockFilter
 	IgnoreUpdate(sessionID, updateKind string, raw jsontext.Value) bool
-	ClassifyTurn(in submission.TurnInput, logPath string, logOffset int64) submission.TurnOutcome
+}
+
+// Session owns per-launch profile resources, CLI arguments, turn filtering, and turn classification.
+type Session interface {
+	LaunchArgs() ([]string, error)
+	BeforeTurn()
+	NewBlockFilter() updates.BlockFilter
+	ClassifyTurn(in submission.TurnInput) submission.TurnOutcome
+	Close() error
+}
+
+// SessionOpener is an optional capability on Session that customizes opening a new session and applying options.
+type SessionOpener interface {
+	OpenSession(
+		ctx context.Context,
+		open func(context.Context) (handshake.SessionResult, error),
+		apply func(context.Context, handshake.SessionResult) error,
+	) (res handshake.SessionResult, handled bool, err error)
 }
 
 // ManagedDefinitionProfile is an optional capability implemented by ACP profiles that
-// materialize tool-restricted managed agent definition files on disk.
+// materialize managed agent definition files on disk.
 type ManagedDefinitionProfile interface {
 	NeedsManagedDefinition(agent policy.Agent) bool
 	AgentsDir(backendSettings []byte) (string, error)
@@ -121,14 +137,12 @@ type ManagedDefinitionProfile interface {
 	AgentNames(roleSettings []byte, extraArgs []string) []string
 }
 
-// ModelCatalogStartupProfile identifies temporary model catalog failures during session creation.
-type ModelCatalogStartupProfile interface {
-	ModelCatalogStartupError(logPath string, logOffset int64) error
+// OptionFallbackProfile supplies vendor-specific configOption fallback IDs keyed by standard ACP category.
+type OptionFallbackProfile interface {
+	OptionFallbackIDs() map[string][]string
 }
 
-// DiagnosticLogProfile is an optional capability implemented by ACP profiles that
-// attach a private per-launch diagnostic log file under logsDir.
-type DiagnosticLogProfile interface {
-	PrepareLogFile(logsDir, sessionID string) (logPath string, cleanup func() error, err error)
-	LogOffset(logPath string) int64
+// StartupCleaner removes stale profile-owned runtime artifacts on daemon startup.
+type StartupCleaner interface {
+	CleanupStale(ctx context.Context) error
 }

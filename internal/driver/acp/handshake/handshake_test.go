@@ -194,7 +194,10 @@ func TestApplyOptionsCategoryFirstAndLegacyFallback(t *testing.T) {
 		}
 		return jsontext.Value(`{}`), nil
 	}
-	require.NoError(t, handshake.ApplyOptions(t.Context(), refreshedRecord, "s1", opts, true, "claude", "high", "plan"))
+	require.NoError(
+		t,
+		handshake.ApplyOptions(t.Context(), refreshedRecord, "s1", opts, true, "claude", "high", "plan", nil),
+	)
 
 	// Assert refreshed thought_level ID was used and removed mode did not fall back to legacy session/set_mode.
 	require.Len(t, calls, 2)
@@ -216,7 +219,7 @@ func TestApplyOptionsCategoryFirstAndLegacyFallback(t *testing.T) {
 	}
 	require.NoError(
 		t,
-		handshake.ApplyOptions(t.Context(), emptyRefreshRecord, "s1", opts, true, "claude", "high", "plan"),
+		handshake.ApplyOptions(t.Context(), emptyRefreshRecord, "s1", opts, true, "claude", "high", "plan", nil),
 	)
 
 	// Assert empty configOptions: [] cleared stale thinking/mode options without legacy fallback.
@@ -224,9 +227,31 @@ func TestApplyOptionsCategoryFirstAndLegacyFallback(t *testing.T) {
 	require.Equal(t, framing.MethodSessionSetConfigOpt, calls[0].method)
 	require.Contains(t, calls[0].params, `"configId":"vendor-model-id"`)
 
+	// Act with custom profile fallback option IDs when category is omitted.
+	calls = nil
+	customOpts := []handshake.ConfigOption{
+		{ID: "custom_think", Category: "", CurrentValue: ""},
+	}
+	require.NoError(t, handshake.ApplyOptions(
+		t.Context(),
+		record,
+		"s1",
+		customOpts,
+		true,
+		"",
+		"high",
+		"",
+		map[string][]string{handshake.CategoryThoughtLevel: {"custom_think"}},
+	))
+
+	// Assert custom fallback ID matched when category was absent.
+	require.Len(t, calls, 1)
+	require.Equal(t, framing.MethodSessionSetConfigOpt, calls[0].method)
+	require.Contains(t, calls[0].params, `"configId":"custom_think"`)
+
 	// Act without configOptions to trigger legacy fallback.
 	calls = nil
-	require.NoError(t, handshake.ApplyOptions(t.Context(), record, "s1", nil, false, "gpt-5", "high", "auto"))
+	require.NoError(t, handshake.ApplyOptions(t.Context(), record, "s1", nil, false, "gpt-5", "high", "auto", nil))
 
 	// Assert legacy session/set_model and session/set_mode were used.
 	require.Len(t, calls, 2)
@@ -235,7 +260,7 @@ func TestApplyOptionsCategoryFirstAndLegacyFallback(t *testing.T) {
 
 	// Act when the agent advertises options, but none can select the requested model.
 	calls = nil
-	err := handshake.ApplyOptions(t.Context(), record, "s1", opts[1:], true, "gpt-5", "", "")
+	err := handshake.ApplyOptions(t.Context(), record, "s1", opts[1:], true, "gpt-5", "", "", nil)
 
 	// Assert the explicit model is not silently ignored.
 	require.ErrorContains(t, err, "gpt-5")

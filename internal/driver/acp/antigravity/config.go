@@ -4,10 +4,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/n-r-w/subfleet/internal/config"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
@@ -22,9 +24,13 @@ const (
 	defaultConfigDir  = "config"
 	defaultAgentsName = "agents"
 
-	agentsDirKey = "agents_dir"
-	useAgentKey  = "use_agent"
-	modeKey      = "mode"
+	agentsDirKey                = "agents_dir"
+	useAgentKey                 = "use_agent"
+	modeKey                     = "mode"
+	startupRetryMaxAttemptsKey  = "startup_retry_max_attempts"
+	startupRetryInitialDelayKey = "startup_retry_initial_delay_seconds"
+	startupRetryMultiplierKey   = "startup_retry_multiplier"
+	startupRetryTimeoutKey      = "startup_retry_timeout_seconds"
 
 	agentFlag    = "--agent"
 	endOptionsOp = "--"
@@ -66,9 +72,93 @@ func allowedModes() []string {
 	return []string{"default", "accept-edits", "auto", "plan"}
 }
 
+// startupRetrySettings limits retries before the first prompt when Antigravity's model catalog fails to load.
+type startupRetrySettings struct {
+	MaxAttempts         int     `json:"max_attempts"`
+	InitialDelaySeconds float64 `json:"initial_delay_seconds"`
+	Multiplier          float64 `json:"multiplier"`
+	TimeoutSeconds      float64 `json:"timeout_seconds"`
+}
+
+// defaultStartupRetry returns the default retry bounds for Antigravity ACP model catalog startup failures.
+func defaultStartupRetry() startupRetrySettings {
+	const (
+		attempts            = 4
+		initialDelaySeconds = 2
+		multiplier          = 2
+		timeoutSeconds      = 60
+	)
+	return startupRetrySettings{
+		MaxAttempts:         attempts,
+		InitialDelaySeconds: initialDelaySeconds,
+		Multiplier:          multiplier,
+		TimeoutSeconds:      timeoutSeconds,
+	}
+}
+
+// validate checks that retry attempt count, backoff multiplier, and durations are valid.
+func (s startupRetrySettings) validate() error {
+	switch {
+	case s.MaxAttempts < 1:
+		return fmt.Errorf("%s must be at least 1", startupRetryMaxAttemptsKey)
+	case !validPositiveDuration(s.InitialDelaySeconds):
+		return fmt.Errorf("%s must be finite, positive, and within duration limits", startupRetryInitialDelayKey)
+	case math.IsNaN(s.Multiplier) || math.IsInf(s.Multiplier, 0) || s.Multiplier < 1:
+		return fmt.Errorf("%s must be finite and at least 1", startupRetryMultiplierKey)
+	case !validPositiveDuration(s.TimeoutSeconds):
+		return fmt.Errorf("%s must be finite, positive, and within duration limits", startupRetryTimeoutKey)
+	default:
+		return nil
+	}
+}
+
+// seconds converts a configured seconds value to a time.Duration.
+func seconds(value float64) time.Duration {
+	return time.Duration(value * float64(time.Second))
+}
+
+// validPositiveDuration reports whether value is finite, fits in time.Duration, and produces a positive duration.
+func validPositiveDuration(value float64) bool {
+	const maxDuration = float64(math.MaxInt64) / float64(time.Second)
+	return !math.IsNaN(value) && !math.IsInf(value, 0) && value > 0 && value < maxDuration && seconds(value) > 0
+}
+
+// decodeStartupRetry consumes Antigravity's startup retry backend keys and validates their values.
+func decodeStartupRetry(fields config.Fields) (startupRetrySettings, error) {
+	opts := defaultStartupRetry()
+	if err := errors.Join(
+		fields.Read(startupRetryMaxAttemptsKey, &opts.MaxAttempts),
+		fields.Read(startupRetryInitialDelayKey, &opts.InitialDelaySeconds),
+		fields.Read(startupRetryMultiplierKey, &opts.Multiplier),
+		fields.Read(startupRetryTimeoutKey, &opts.TimeoutSeconds),
+	); err != nil {
+		return startupRetrySettings{}, err
+	}
+	if err := opts.validate(); err != nil {
+		return startupRetrySettings{}, err
+	}
+	return opts, nil
+}
+
+// loadStartupRetry reads and validates retry settings from saved Antigravity backend settings.
+func loadStartupRetry(raw []byte) (startupRetrySettings, error) {
+	if len(raw) == 0 {
+		return startupRetrySettings{}, errors.New("missing Antigravity ACP startup retry settings")
+	}
+	var settings backendSettings
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		return startupRetrySettings{}, fmt.Errorf("decode Antigravity ACP startup retry settings: %w", err)
+	}
+	if err := settings.StartupRetry.validate(); err != nil {
+		return startupRetrySettings{}, fmt.Errorf("invalid Antigravity ACP startup retry settings: %w", err)
+	}
+	return settings.StartupRetry, nil
+}
+
 // backendSettings stores decoded Antigravity ACP backend configuration in LaunchSnapshot.
 type backendSettings struct {
-	AgentsDir string `json:"agents_dir"`
+	AgentsDir    string               `json:"agents_dir"`
+	StartupRetry startupRetrySettings `json:"startup_retry"`
 }
 
 // roleSettings stores decoded Antigravity ACP role configuration in LaunchSnapshot.
@@ -79,7 +169,9 @@ type roleSettings struct {
 // DecodeBackend validates Antigravity ACP backend settings and resolves defaults.
 func (*profile) DecodeBackend(fields config.Fields, backend policy.Backend) (acp.BackendConfig, error) {
 	var agentsDir string
+	retry, retryErr := decodeStartupRetry(fields)
 	if err := errors.Join(
+		retryErr,
 		fields.ReadPath(agentsDirKey, &agentsDir),
 		fields.CheckEmpty(),
 	); err != nil {
@@ -99,7 +191,10 @@ func (*profile) DecodeBackend(fields config.Fields, backend policy.Backend) (acp
 	if bin == "" {
 		bin = defaultBin
 	}
-	encoded, err := json.Marshal(backendSettings{AgentsDir: agentsDir})
+	encoded, err := json.Marshal(backendSettings{
+		AgentsDir:    agentsDir,
+		StartupRetry: retry,
+	})
 	if err != nil {
 		return acp.BackendConfig{}, fmt.Errorf("encode Antigravity ACP backend settings: %w", err)
 	}

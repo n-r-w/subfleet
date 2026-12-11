@@ -11,7 +11,7 @@ import (
 )
 
 // Restore validates saved evidence and returns an observer for active or settled turns.
-func Restore(ctx context.Context, obs tmux.ObservationContext, saved string, active bool) (tmux.Observer, error) {
+func Restore(ctx context.Context, obs Context, saved string, active bool) (tmux.Observer, error) {
 	id := obs.ConversationID
 	var accepted checkpoint
 	if err := json.Unmarshal([]byte(saved), &accepted); err != nil {

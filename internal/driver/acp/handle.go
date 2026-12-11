@@ -15,19 +15,19 @@ import (
 
 // handle owns the ACP subprocess and its serialized two-goroutine protocol loop.
 type handle struct {
-	process    *common.Process
-	commands   chan command
-	frames     chan framing.Envelope
-	scanDone   chan struct{}
-	done       chan struct{}
-	cancel     context.CancelFunc
-	request    session.LaunchRequest
-	events     chan<- session.DriverEvent
-	logCleanup func() error
-	closeOnce  sync.Once
-	closeErr   error
-	scanErr    error // scanErr is published by closing frames.
-	endErr     error // endErr is published by closing done.
+	process   *common.Process
+	commands  chan command
+	frames    chan framing.Envelope
+	scanDone  chan struct{}
+	done      chan struct{}
+	cancel    context.CancelFunc
+	request   session.LaunchRequest
+	events    chan<- session.DriverEvent
+	session   Session
+	closeOnce sync.Once
+	closeErr  error
+	scanErr   error // scanErr is published by closing frames.
+	endErr    error // endErr is published by closing done.
 }
 
 var _ session.AgentHandle = (*handle)(nil)
@@ -63,28 +63,27 @@ func startHandle(
 	req session.LaunchRequest,
 	events chan<- session.DriverEvent,
 	profile Profile,
+	sess Session,
 	limits timeouts,
-	logPath string,
-	logCleanup func() error,
 ) *handle {
 	handleCtx, cancel := context.WithCancel(ctx)
 	h := &handle{
-		process:    process,
-		commands:   make(chan command),
-		frames:     make(chan framing.Envelope),
-		scanDone:   make(chan struct{}),
-		done:       make(chan struct{}),
-		cancel:     cancel,
-		request:    req,
-		events:     events,
-		logCleanup: logCleanup,
-		closeOnce:  sync.Once{},
-		closeErr:   nil,
-		scanErr:    nil,
-		endErr:     nil,
+		process:   process,
+		commands:  make(chan command),
+		frames:    make(chan framing.Envelope),
+		scanDone:  make(chan struct{}),
+		done:      make(chan struct{}),
+		cancel:    cancel,
+		request:   req,
+		events:    events,
+		session:   sess,
+		closeOnce: sync.Once{},
+		closeErr:  nil,
+		scanErr:   nil,
+		endErr:    nil,
 	}
 	go h.scan(handleCtx)
-	go h.run(handleCtx, snapshot, profile, limits, logPath)
+	go h.run(handleCtx, snapshot, profile, sess, limits)
 	return h
 }
 
@@ -111,7 +110,7 @@ func (h *handle) Close() error {
 		procErr := h.process.Close()
 		<-h.done
 		<-h.scanDone
-		h.closeErr = errors.Join(procErr, runCleanup(h.logCleanup))
+		h.closeErr = errors.Join(procErr, closeSession(h.session))
 	})
 	return h.closeErr
 }

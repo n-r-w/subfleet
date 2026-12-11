@@ -5,8 +5,8 @@ package tmux
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -27,29 +27,42 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	f := newFakeTmuxFixture(t)
 	ctrl := gomock.NewController(t)
 	var v1RestoreCalls, v2RestoreCalls atomic.Int32
+	var v1ValidateCalls, v1ReleaseCalls, v2ValidateCalls, v2ReleaseCalls atomic.Int32
 
-	v1 := NewMockProfile(ctrl)
-	v1.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	v1.EXPECT().Arguments(gomock.Any()).Return([]string{"--v1"}, nil).AnyTimes()
-	v1.EXPECT().Identity(gomock.Any(), gomock.Any(), gomock.Any()).Return("conv-1", nil).AnyTimes()
-	v1.EXPECT().Restore(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(context.Context, ObservationContext, string, bool) (Observer, error) {
+	v1Sess := NewMockSession(ctrl)
+	v1Sess.EXPECT().Identity(gomock.Any(), gomock.Any()).Return("conv-1", nil).AnyTimes()
+	v1Sess.EXPECT().Restore(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(context.Context, string, string, bool) (Observer, error) {
 			v1RestoreCalls.Add(1)
 			var obs Observer
 			return obs, nil
 		},
 	).AnyTimes()
+	v1Sess.EXPECT().Close().Return(nil).AnyTimes()
 
-	v2 := NewMockProfile(ctrl)
-	v2.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	v2.EXPECT().Arguments(gomock.Any()).Return([]string{"--v2"}, nil).AnyTimes()
-	v2.EXPECT().Identity(gomock.Any(), gomock.Any(), gomock.Any()).Return("conv-1", nil).AnyTimes()
-	v2.EXPECT().Ready(gomock.Any(), "").Return(Readiness{
+	v1 := NewMockProfile(ctrl)
+	v1.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).AnyTimes()
+	v1.EXPECT().ValidateRuntime(gomock.Any(), gomock.Any()).DoAndReturn(func(_ string, state []byte) error {
+		v1ValidateCalls.Add(1)
+		if string(state) == `"bad"` {
+			return errors.New("invalid v1 runtime state")
+		}
+		return nil
+	}).AnyTimes()
+	v1.EXPECT().ReleaseRuntime(gomock.Any(), gomock.Any()).DoAndReturn(func(string, []byte) error {
+		v1ReleaseCalls.Add(1)
+		return nil
+	}).AnyTimes()
+	v1.EXPECT().RestoreSession(gomock.Any(), gomock.Any(), gomock.Any()).Return(v1Sess, nil).AnyTimes()
+
+	v2Sess := NewMockSession(ctrl)
+	v2Sess.EXPECT().Identity(gomock.Any(), gomock.Any()).Return("conv-1", nil).AnyTimes()
+	v2Sess.EXPECT().Ready(gomock.Any(), false).Return(Readiness{
 		Ready:      true,
 		WaitingFor: "",
 	}, nil).AnyTimes()
-	v2.EXPECT().Restore(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(context.Context, ObservationContext, string, bool) (Observer, error) {
+	v2Sess.EXPECT().Restore(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(context.Context, string, string, bool) (Observer, error) {
 			v2RestoreCalls.Add(1)
 			obs := NewMockObserver(ctrl)
 			obs.EXPECT().Observe(gomock.Any(), false).Return(Observation{
@@ -67,6 +80,22 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 			return obs, nil
 		},
 	).AnyTimes()
+	v2Sess.EXPECT().Close().Return(nil).AnyTimes()
+
+	v2 := NewMockProfile(ctrl)
+	v2.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).AnyTimes()
+	v2.EXPECT().ValidateRuntime(gomock.Any(), gomock.Any()).DoAndReturn(func(_ string, state []byte) error {
+		v2ValidateCalls.Add(1)
+		if string(state) == `"bad"` {
+			return errors.New("invalid v2 runtime state")
+		}
+		return nil
+	}).AnyTimes()
+	v2.EXPECT().ReleaseRuntime(gomock.Any(), gomock.Any()).DoAndReturn(func(string, []byte) error {
+		v2ReleaseCalls.Add(1)
+		return nil
+	}).AnyTimes()
+	v2.EXPECT().RestoreSession(gomock.Any(), gomock.Any(), gomock.Any()).Return(v2Sess, nil).AnyTimes()
 
 	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "v1-term", Verified: []string{"1.0.0"}, Operations: v1},
@@ -74,22 +103,16 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	})
 	require.NoError(t, err)
 	var emptyTable common.Compatibility[Profile]
-	svc := New(f.logsDir, map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		testProfileKind: {
-			Label:            "CustomTerm",
-			DefaultBin:       f.fakeCLI,
-			DefaultDataDir:   f.dir,
-			DefaultAgentsDir: f.dir,
-			DefaultEnv:       nil,
-			Compatibility:    table,
+			Label:         "CustomTerm",
+			DefaultEnv:    nil,
+			Compatibility: table,
 		},
 		"empty": {
-			Label:            "Empty",
-			DefaultBin:       f.fakeCLI,
-			DefaultDataDir:   f.dir,
-			DefaultAgentsDir: f.dir,
-			DefaultEnv:       nil,
-			Compatibility:    emptyTable,
+			Label:         "Empty",
+			DefaultEnv:    nil,
+			Compatibility: emptyTable,
 		},
 	})
 
@@ -99,7 +122,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 
 	runtimeJSON, err := json.Marshal(retainedRuntime{
 		Target:       f.paneTarget,
-		LogPath:      filepath.Join(f.logsDir, f.paneTarget+".log"),
+		ProfileState: []byte(`{}`),
 		PaneIdentity: f.paneMatch,
 		SocketPath:   "/tmp/subfleet-test",
 		InputPending: false,
@@ -128,6 +151,38 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, recoveredV1.Handle)
 	require.Equal(t, int32(1), v1RestoreCalls.Load())
+	require.Equal(t, int32(1), v1ValidateCalls.Load())
+	require.Zero(t, v2ValidateCalls.Load())
+
+	// Act and Assert ReleaseResource for a v1-term retained resource invokes v1.ReleaseRuntime, not v2.
+	require.NoError(t, svc.ReleaseResource(t.Context(), session.RetainedResource{
+		Launch:  oldHandlerOnNewVer,
+		Runtime: string(runtimeJSON),
+	}))
+	require.Equal(t, int32(1), v1ReleaseCalls.Load())
+	require.Zero(t, v2ReleaseCalls.Load())
+	require.NoError(t, os.WriteFile(f.paneDeadFile, []byte("0"), 0o600))
+
+	// Act and Assert invalid ProfileState is rejected during savedHandle before pane inspection.
+	badStateJSON, err := json.Marshal(retainedRuntime{
+		Target:       f.paneTarget,
+		ProfileState: []byte(`"bad"`),
+		PaneIdentity: f.paneMatch,
+		SocketPath:   "/tmp/subfleet-test",
+		InputPending: false,
+	})
+	require.NoError(t, err)
+	_, err = svc.Recover(t.Context(), session.RecoveryRequest{
+		Operation:  session.InspectRetained,
+		Epoch:      0,
+		BackendID:  "",
+		Checkpoint: "",
+		Resource: session.RetainedResource{
+			Launch:  oldHandlerOnNewVer,
+			Runtime: string(badStateJSON),
+		},
+	}, nil)
+	require.ErrorContains(t, err, "invalid v1 runtime state")
 
 	// Act and Assert DrainInterrupted on v2 does not resend InterruptKey.
 	drainedV2, err := svc.Recover(t.Context(), session.RecoveryRequest{
@@ -178,6 +233,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 		Launch:  badLaunch,
 		Runtime: string(runtimeJSON),
 	}))
+	require.Equal(t, int32(1), v2ReleaseCalls.Load())
 
 	// Act and Assert dead pane formats diagnostic using registered profile label.
 	require.NoError(t, os.WriteFile(f.paneDeadFile, []byte("1"), 0o600))
@@ -245,16 +301,15 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 			Rows:                  24,
 			AcknowledgmentTimeout: 5,
 			PromptJitter:          0,
-			DataDir:               f.dir,
-			AgentsDir:             f.dir,
+			ProfileSettings:       nil,
 		},
-		Env:       f.env,
-		ExtraArgs: nil,
-		Model:     "",
-		Effort:    "",
-		Mode:      "",
-		Agent:     "",
-		CWD:       f.dir,
+		Env:          f.env,
+		ExtraArgs:    nil,
+		Model:        "",
+		Effort:       "",
+		ManagedAgent: "",
+		RoleSettings: nil,
+		CWD:          f.dir,
 	})
 	require.NoError(t, err)
 	require.ErrorContains(t, svc.ValidateSaved(unregLaunch), `unknown saved terminal profile "missing"`)

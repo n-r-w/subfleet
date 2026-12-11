@@ -29,12 +29,12 @@ func TestBuildArgs(t *testing.T) {
 			BackendSettings: nil,
 			RoleSettings:    nil,
 		},
-		CWD:     "/workspace",
-		LogPath: "/state/acp-logs/antigravity-sf-1.log",
+		SessionID: "sf-1",
+		CWD:       "/workspace",
 	}
 
 	// Act with no selected agent.
-	args, err := BuildArgs(ctx, "")
+	args, err := BuildArgs(ctx, "", "/state/acp-logs/antigravity-sf-1.log")
 
 	// Assert standard ACP flags and extra_args without --agent.
 	require.NoError(t, err)
@@ -49,7 +49,7 @@ func TestBuildArgs(t *testing.T) {
 	}, args)
 
 	// Act with a selected agent name.
-	argsWithAgent, err := BuildArgs(ctx, "subfleet-acp-worker-12345678")
+	argsWithAgent, err := BuildArgs(ctx, "subfleet-acp-worker-12345678", "/state/acp-logs/antigravity-sf-1.log")
 
 	// Assert --agent precedes extra_args.
 	require.NoError(t, err)
@@ -66,8 +66,7 @@ func TestBuildArgs(t *testing.T) {
 	}, argsWithAgent)
 
 	// Act with an empty log path.
-	ctx.LogPath = ""
-	_, err = BuildArgs(ctx, "")
+	_, err = BuildArgs(ctx, "", "")
 
 	// Assert missing private log path is rejected.
 	require.Error(t, err)

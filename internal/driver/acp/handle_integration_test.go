@@ -5,6 +5,7 @@ package acp
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,7 +61,21 @@ func newBaselineMockProfile(t *testing.T) *MockProfile {
 		},
 	).AnyTimes()
 	p.EXPECT().ValidateBinding(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	p.EXPECT().LaunchArgs(gomock.Any()).Return(nil, nil).AnyTimes()
+	p.EXPECT().PrepareSession(gomock.Any()).DoAndReturn(func(LaunchContext) (Session, error) {
+		sess := NewMockSession(ctrl)
+		sess.EXPECT().LaunchArgs().Return(nil, nil).AnyTimes()
+		sess.EXPECT().BeforeTurn().AnyTimes()
+		sess.EXPECT().NewBlockFilter().Return(func(_ state.OutputKind, text string) (string, bool) {
+			return text, true
+		}).AnyTimes()
+		sess.EXPECT().ClassifyTurn(gomock.Any()).DoAndReturn(
+			func(in submission.TurnInput) submission.TurnOutcome {
+				return submission.StandardClassify(in)
+			},
+		).AnyTimes()
+		sess.EXPECT().Close().Return(nil).AnyTimes()
+		return sess, nil
+	}).AnyTimes()
 	p.EXPECT().ClientCapabilities().Return(handshake.HeadlessCapabilities()).AnyTimes()
 	p.EXPECT().SupportsNativeInstructions(gomock.Any(), gomock.Any()).Return(false).AnyTimes()
 	p.EXPECT().SessionMeta(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -71,15 +86,7 @@ func newBaselineMockProfile(t *testing.T) *MockProfile {
 		func(in updates.ToolCallPayload) updates.ToolCallPayload { return in },
 	).AnyTimes()
 	p.EXPECT().NormalizeToolResult(gomock.Any()).Return("").AnyTimes()
-	p.EXPECT().NewBlockFilter().Return(func(_ state.OutputKind, text string) (string, bool) {
-		return text, true
-	}).AnyTimes()
 	p.EXPECT().IgnoreUpdate(gomock.Any(), gomock.Any(), gomock.Any()).Return(false).AnyTimes()
-	p.EXPECT().ClassifyTurn(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(in submission.TurnInput, _ string, _ int64) submission.TurnOutcome {
-			return submission.StandardClassify(in)
-		},
-	).AnyTimes()
 	return p
 }
 
@@ -93,7 +100,7 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 	script := "#!/bin/sh\necho 'not-json-banner'\necho 'live-stderr-diagnostic' >&2\nexec sleep 30\n"
 	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
 
-	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
 	})
 	svc.timeouts = timeouts{
@@ -172,7 +179,7 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 	script := "#!/bin/sh\necho 'started-from-backend-path' >&2\nexec sleep 30\n"
 	require.NoError(t, os.WriteFile(filepath.Join(binDir, binName), []byte(script), 0o700))
 
-	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
 	})
 	svc.timeouts = timeouts{
@@ -271,7 +278,7 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 		"exit 1\n"
 	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
 
-	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
 	})
 	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
@@ -388,7 +395,7 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
 	})
 
@@ -450,4 +457,96 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 	}, make(chan session.DriverEvent, 8))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "does not match")
+}
+
+// TestLaunchFailureClosesPreparedSession verifies Launch closes the session on LaunchArgs or spawn errors.
+func TestLaunchFailureClosesPreparedSession(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an executable binary so LookPath succeeds before LaunchArgs and StartProcess fail.
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "fake-bin")
+	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o700))
+
+	snapBytes, err := json.Marshal(LaunchSnapshot{
+		Profile:         driver.Generic,
+		Executable:      bin,
+		ExtraArgs:       nil,
+		Env:             nil,
+		Model:           "",
+		Thinking:        "",
+		Mode:            "",
+		Instructions:    "",
+		ManagedAgent:    "",
+		BackendSettings: nil,
+		RoleSettings:    nil,
+	})
+	require.NoError(t, err)
+	prepared := session.PreparedLaunch{
+		Driver:           driver.ACP,
+		HandlerID:        "standard-acp",
+		InstalledVersion: "",
+		Snapshot:         snapBytes,
+		ManagedAgent:     "",
+	}
+
+	t.Run("closes session when LaunchArgs fails", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a session whose LaunchArgs fails.
+		ctrl := gomock.NewController(t)
+		sess := NewMockSession(ctrl)
+		sess.EXPECT().LaunchArgs().Return(nil, errors.New("bad args"))
+		sess.EXPECT().Close().Return(nil).Times(1)
+		prof := NewMockProfile(ctrl)
+		prof.EXPECT().ValidateBinding(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+		prof.EXPECT().PrepareSession(gomock.Any()).Return(sess, nil)
+
+		svc := New(map[driver.ProfileKind]ProfileRegistration{
+			driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: prof},
+		})
+
+		// Act by launching with the failing session.
+		_, launchErr := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+			ID:          "sess-args-fail",
+			PhysicalCWD: dir,
+			Agent:       "worker",
+			Depth:       1,
+			Epoch:       1,
+			BackendID:   "",
+			Observation: "",
+		}, make(chan session.DriverEvent, 4))
+
+		// Assert Launch returns the error and closes the prepared session.
+		require.ErrorContains(t, launchErr, "bad args")
+	})
+
+	t.Run("closes session when StartProcess fails", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a session whose process spawn fails due to a missing working directory.
+		ctrl := gomock.NewController(t)
+		sess := NewMockSession(ctrl)
+		sess.EXPECT().LaunchArgs().Return(nil, nil)
+		sess.EXPECT().Close().Return(nil).Times(1)
+		prof := NewMockProfile(ctrl)
+		prof.EXPECT().ValidateBinding(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+		prof.EXPECT().PrepareSession(gomock.Any()).Return(sess, nil)
+
+		svc := New(map[driver.ProfileKind]ProfileRegistration{
+			driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: prof},
+		})
+
+		// Act by launching against a non-existent working directory.
+		_, launchErr := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+			ID:          "sess-spawn-fail",
+			PhysicalCWD: filepath.Join(dir, "missing-cwd"),
+			Agent:       "worker",
+			Depth:       1,
+			Epoch:       1,
+			BackendID:   "",
+			Observation: "",
+		}, make(chan session.DriverEvent, 4))
+
+		// Assert Launch returns the spawn error and closes the prepared session.
+		require.Error(t, launchErr)
+	})
 }

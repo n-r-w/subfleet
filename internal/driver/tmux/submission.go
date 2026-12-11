@@ -17,7 +17,7 @@ func (h *handle) Submit(ctx context.Context, prompt string, followUp bool) (fail
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	defer func() { failure = h.captureSubmissionExit(ctx, failure) }()
-	if err := h.profile.ValidatePrompt(prompt); err != nil {
+	if err := h.session.ValidatePrompt(prompt); err != nil {
 		return session.RefusalError{Cause: err}
 	}
 	if followUp {
@@ -37,18 +37,14 @@ func (h *handle) Submit(ctx context.Context, prompt string, followUp bool) (fail
 	if err != nil {
 		return err
 	}
-	id, err := h.profile.Identity(ctx, h.settings.DataDir, p.pid)
+	id, err := h.session.Identity(ctx, p.pid)
 	if err != nil {
 		return err
 	}
 	if h.id != "" && id != h.id {
 		return fmt.Errorf("pane no longer identifies conversation %q (observed %q)", h.id, id)
 	}
-	observer, err := h.profile.Begin(ctx, ObservationContext{
-		DataDir:        h.settings.DataDir,
-		ConversationID: id,
-		LogPath:        h.log,
-	}, h.checkpoint)
+	observer, err := h.session.Begin(ctx, id, h.checkpoint)
 	if err != nil {
 		return err
 	}
@@ -70,10 +66,7 @@ func (h *handle) Submit(ctx context.Context, prompt string, followUp bool) (fail
 func (h *handle) waitReady(ctx context.Context) (pane, error) {
 	ctx, cancel := context.WithTimeout(ctx, startupTimeout)
 	defer cancel()
-	log := h.log
-	if h.ready {
-		log = ""
-	}
+	initial := !h.ready
 	var waiting string
 	for {
 		p, err := h.terminal.livePane(ctx)
@@ -87,7 +80,7 @@ func (h *handle) waitReady(ctx context.Context) (pane, error) {
 		if err != nil {
 			return pane{}, err
 		}
-		ready, err := h.profile.Ready(screen, log)
+		ready, err := h.session.Ready(screen, initial)
 		if err != nil {
 			return pane{}, err
 		}
@@ -125,7 +118,7 @@ func (h *handle) awaitInput(ctx context.Context, observer Observer, id string) (
 			return "", "", err
 		}
 		if id == "" {
-			id, err = h.profile.Identity(ctx, h.settings.DataDir, p.pid)
+			id, err = h.session.Identity(ctx, p.pid)
 			if err != nil {
 				return "", "", err
 			}

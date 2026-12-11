@@ -138,17 +138,18 @@ func (s *Service) Launch(
 	if restoreErr := s.ensureManagedDefinition(prepared.ManagedAgent, snapshot.ManagedAgent); restoreErr != nil {
 		return nil, restoreErr
 	}
-	logPath, logCleanup, err := s.prepareDiagnosticLog(reg.Profile, req.ID)
+	launchCtx := LaunchContext{
+		Snapshot:  snapshot,
+		SessionID: req.ID,
+		CWD:       req.PhysicalCWD,
+	}
+	sess, err := reg.Profile.PrepareSession(launchCtx)
 	if err != nil {
 		return nil, err
 	}
-	args, err := reg.Profile.LaunchArgs(LaunchContext{
-		Snapshot: snapshot,
-		CWD:      req.PhysicalCWD,
-		LogPath:  logPath,
-	})
+	args, err := sess.LaunchArgs()
 	if err != nil {
-		return nil, errors.Join(err, runCleanup(logCleanup))
+		return nil, errors.Join(err, sess.Close())
 	}
 	label := reg.Label
 	if label == "" {
@@ -166,9 +167,9 @@ func (s *Service) Launch(
 		common.WithLaunchMarkerTeardown(),
 	)
 	if process == nil {
-		return nil, errors.Join(spawnErr, runCleanup(logCleanup))
+		return nil, errors.Join(spawnErr, sess.Close())
 	}
-	return startHandle(ctx, process, snapshot, req, events, reg.Profile, s.timeouts, logPath, logCleanup), spawnErr
+	return startHandle(ctx, process, snapshot, req, events, reg.Profile, sess, s.timeouts), spawnErr
 }
 
 // ensureManagedDefinition verifies or atomically recreates a captured managed definition before launch.
@@ -193,17 +194,6 @@ func (s *Service) ensureManagedDefinition(encoded, expectedName string) error {
 	return nil
 }
 
-// prepareDiagnosticLog prepares an optional per-launch diagnostic log file when supported by the profile.
-func (s *Service) prepareDiagnosticLog(
-	profile Profile, sessionID string,
-) (logPath string, cleanup func() error, err error) {
-	dlp, ok := profile.(DiagnosticLogProfile)
-	if !ok {
-		return "", nil, nil
-	}
-	return dlp.PrepareLogFile(s.logsDir, sessionID)
-}
-
 // decodeLaunchSnapshot unmarshals the persisted ACP launch snapshot bytes.
 func decodeLaunchSnapshot(raw []byte) (LaunchSnapshot, error) {
 	var snapshot LaunchSnapshot
@@ -216,10 +206,10 @@ func decodeLaunchSnapshot(raw []byte) (LaunchSnapshot, error) {
 	return snapshot, nil
 }
 
-// runCleanup executes an optional cleanup hook safely.
-func runCleanup(fn func() error) error {
-	if fn == nil {
+// closeSession closes a per-launch profile session safely.
+func closeSession(sess Session) error {
+	if sess == nil {
 		return nil
 	}
-	return fn()
+	return sess.Close()
 }

@@ -3,6 +3,10 @@ package antigravity
 
 import (
 	"context"
+	"encoding/json/v2"
+	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/agents"
@@ -24,23 +28,21 @@ const (
 )
 
 // Registration returns Antigravity's terminal profile defaults, label, and version-routing table.
-func Registration() tmux.ProfileRegistration {
+func Registration(logsDir string) tmux.ProfileRegistration {
 	return tmux.ProfileRegistration{
-		Label:            profileLabel,
-		DefaultBin:       defaultBin,
-		DefaultDataDir:   defaultDataDir,
-		DefaultAgentsDir: defaultAgentsDir,
+		Label: profileLabel,
 		DefaultEnv: map[string]string{
 			disableAutoUpdateEnv: disableAutoUpdateValue,
 		},
-		Compatibility: compatibility(),
+		Compatibility: compatibility(logsDir),
 	}
 }
 
 // profile implements tmux.Profile using composable per-version Antigravity operations.
 type profile struct {
+	logsDir             string
 	validateExtraArgs   func(args []string, agentSelected bool) error
-	arguments           func(tmux.LaunchContext) ([]string, error)
+	arguments           func(launch.ArgsInput) ([]string, error)
 	selections          func(agent, model string, extraArgs []string) (string, string)
 	agentNames          func(agent string, extraArgs []string) []string
 	definitionExtension func() string
@@ -48,19 +50,23 @@ type profile struct {
 	ready               func(screen, logPath string) (tmux.Readiness, error)
 	identity            func(ctx context.Context, dataDir string, pid int) (string, error)
 	idle                func(ctx context.Context, dataDir, id string) (bool, error)
-	begin               func(ctx context.Context, obs tmux.ObservationContext, previous string) (tmux.Observer, error)
+	begin               func(ctx context.Context, obs observation.Context, previous string) (tmux.Observer, error)
 	restore             func(
-		ctx context.Context, obs tmux.ObservationContext, saved string, active bool,
+		ctx context.Context, obs observation.Context, saved string, active bool,
 	) (tmux.Observer, error)
 	validatePrompt func(prompt string) error
 	interruptKey   func() string
 }
 
-var _ tmux.Profile = profile{}
+var (
+	_ tmux.Profile                  = profile{}
+	_ tmux.ManagedDefinitionProfile = profile{}
+)
 
 // defaultProfile returns the production Antigravity operation set.
-func defaultProfile() profile {
+func defaultProfile(logsDir string) profile {
 	return profile{
+		logsDir:             logsDir,
 		validateExtraArgs:   launch.ValidateExtraArgs,
 		arguments:           launch.BuildArguments,
 		selections:          launch.ExtractSelections,
@@ -77,26 +83,6 @@ func defaultProfile() profile {
 	}
 }
 
-// ValidateExtraArgs delegates extra-argument validation to the route's operation.
-func (p profile) ValidateExtraArgs(args []string, agentSelected bool) error {
-	return p.validateExtraArgs(args, agentSelected)
-}
-
-// Arguments delegates argv construction to the route's operation.
-func (p profile) Arguments(ctx tmux.LaunchContext) ([]string, error) {
-	return p.arguments(ctx)
-}
-
-// Selections delegates saved selection extraction to the route's operation.
-func (p profile) Selections(agent, model string, extraArgs []string) (selectedAgent, selectedModel string) {
-	return p.selections(agent, model, extraArgs)
-}
-
-// AgentNames delegates native agent name extraction to the route's operation.
-func (p profile) AgentNames(agent string, extraArgs []string) []string {
-	return p.agentNames(agent, extraArgs)
-}
-
 // DefinitionExtension delegates definition file suffix lookup to the route's operation.
 func (p profile) DefinitionExtension() string {
 	return p.definitionExtension()
@@ -107,42 +93,77 @@ func (p profile) RenderDefinition(input tmux.DefinitionInput) (string, error) {
 	return p.renderDefinition(input)
 }
 
-// Ready delegates readiness inspection to the route's operation.
-func (p profile) Ready(screen, logPath string) (tmux.Readiness, error) {
-	return p.ready(screen, logPath)
+// ValidateRuntime checks that persisted Antigravity runtime state names the expected launch log path.
+func (p profile) ValidateRuntime(target string, rawState []byte) error {
+	_, err := p.parseRuntimeLogPath(target, rawState)
+	return err
 }
 
-// Identity delegates native conversation discovery to the route's operation.
-func (p profile) Identity(ctx context.Context, dataDir string, pid int) (string, error) {
-	return p.identity(ctx, dataDir, pid)
+// ReleaseRuntime validates and deletes the persisted Antigravity launch log file.
+func (p profile) ReleaseRuntime(target string, rawState []byte) error {
+	logPath, err := p.parseRuntimeLogPath(target, rawState)
+	if err != nil {
+		return err
+	}
+	return removeLaunchLog(logPath)
 }
 
-// Idle delegates native idle inspection to the route's operation.
-func (p profile) Idle(ctx context.Context, dataDir, id string) (bool, error) {
-	return p.idle(ctx, dataDir, id)
+// PrepareSession creates the private launch log directory and constructs a per-launch Antigravity session.
+func (p profile) PrepareSession(target string, ctx tmux.LaunchContext) (tmux.Session, error) {
+	bOpts, err := decodeBackendSettings(ctx.BackendSettings)
+	if err != nil {
+		return nil, err
+	}
+	rOpts, err := decodeRoleSettings(ctx.RoleSettings)
+	if err != nil {
+		return nil, err
+	}
+	if mkdirErr := os.MkdirAll(p.logsDir, privateDirectory); mkdirErr != nil {
+		return nil, fmt.Errorf("prepare Antigravity terminal logs: %w", mkdirErr)
+	}
+	return &launchSession{
+		profile: p,
+		ctx:     ctx,
+		dataDir: bOpts.DataDir,
+		logPath: filepath.Join(p.logsDir, target+".log"),
+		mode:    rOpts.Mode,
+		agent:   resolveAgent(ctx.ManagedAgent, rOpts.UseAgent),
+	}, nil
 }
 
-// Begin delegates observation start to the route's operation.
-func (p profile) Begin(ctx context.Context, obs tmux.ObservationContext, previous string) (tmux.Observer, error) {
-	return p.begin(ctx, obs, previous)
+// RestoreSession validates saved Antigravity runtime state and constructs a recovered session.
+func (p profile) RestoreSession(target string, ctx tmux.LaunchContext, rawState []byte) (tmux.Session, error) {
+	logPath, err := p.parseRuntimeLogPath(target, rawState)
+	if err != nil {
+		return nil, err
+	}
+	bOpts, err := decodeBackendSettings(ctx.BackendSettings)
+	if err != nil {
+		return nil, err
+	}
+	rOpts, err := decodeRoleSettings(ctx.RoleSettings)
+	if err != nil {
+		return nil, err
+	}
+	return &launchSession{
+		profile: p,
+		ctx:     ctx,
+		dataDir: bOpts.DataDir,
+		logPath: logPath,
+		mode:    rOpts.Mode,
+		agent:   resolveAgent(ctx.ManagedAgent, rOpts.UseAgent),
+	}, nil
 }
 
-// Restore delegates observation restoration to the route's operation.
-func (p profile) Restore(
-	ctx context.Context,
-	obs tmux.ObservationContext,
-	saved string,
-	active bool,
-) (tmux.Observer, error) {
-	return p.restore(ctx, obs, saved, active)
-}
-
-// ValidatePrompt delegates prompt validation to the route's operation.
-func (p profile) ValidatePrompt(prompt string) error {
-	return p.validatePrompt(prompt)
-}
-
-// InterruptKey delegates interrupt key selection to the route's operation.
-func (p profile) InterruptKey() string {
-	return p.interruptKey()
+// parseRuntimeLogPath decodes and validates the persisted launch log path against p.logsDir.
+func (p profile) parseRuntimeLogPath(target string, rawState []byte) (string, error) {
+	var st runtimeState
+	if err := json.Unmarshal(rawState, &st); err != nil {
+		return "", fmt.Errorf("decode saved Antigravity terminal runtime state: %w", err)
+	}
+	expected := filepath.Join(p.logsDir, target+".log")
+	if st.LogPath != expected {
+		return "", fmt.Errorf("invalid saved Antigravity terminal resource for target %q", target)
+	}
+	return st.LogPath, nil
 }

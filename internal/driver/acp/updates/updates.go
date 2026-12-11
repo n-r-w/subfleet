@@ -75,7 +75,6 @@ type Coalescer struct {
 	bufKind         state.OutputKind
 	buf             strings.Builder
 	answers         []string
-	rawAnswers      []string
 	tools           map[string]*toolState
 }
 
@@ -99,7 +98,6 @@ func NewCoalescer(
 		bufKind:         "",
 		buf:             strings.Builder{},
 		answers:         nil,
-		rawAnswers:      nil,
 		tools:           make(map[string]*toolState),
 	}
 }
@@ -109,7 +107,6 @@ func (c *Coalescer) Reset() {
 	c.bufKind = ""
 	c.buf.Reset()
 	c.answers = nil
-	c.rawAnswers = nil
 	clear(c.tools)
 	if c.newFilter != nil {
 		c.filter = c.newFilter()
@@ -123,11 +120,6 @@ func (c *Coalescer) AccumulatedText() string {
 	return strings.Join(c.answers, "\n")
 }
 
-// RawAssistantText returns all assistant text blocks before filtering, joined by newlines.
-func (c *Coalescer) RawAssistantText() string {
-	return strings.Join(c.rawAnswers, "\n")
-}
-
 // Flush emits any buffered text or thinking block and resets the active buffer.
 func (c *Coalescer) Flush() []state.Progress {
 	if c.bufKind == "" || c.buf.Len() == 0 {
@@ -139,9 +131,6 @@ func (c *Coalescer) Flush() []state.Progress {
 	text := c.buf.String()
 	c.bufKind = ""
 	c.buf.Reset()
-	if kind == state.Text {
-		c.rawAnswers = append(c.rawAnswers, text)
-	}
 	if c.filter != nil {
 		filtered, keep := c.filter(kind, text)
 		if !keep {

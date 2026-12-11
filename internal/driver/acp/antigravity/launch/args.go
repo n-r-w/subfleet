@@ -17,8 +17,8 @@ const (
 )
 
 // BuildArgs constructs the CLI argument list for launching an Antigravity ACP subprocess.
-func BuildArgs(ctx acp.LaunchContext, selectedAgent string) ([]string, error) {
-	if ctx.LogPath == "" {
+func BuildArgs(ctx acp.LaunchContext, selectedAgent, logPath string) ([]string, error) {
+	if logPath == "" {
 		return nil, errors.New("antigravity ACP launch requires a private diagnostic log path")
 	}
 	args := make([]string, 0, baseArgCapacity+len(ctx.Snapshot.ExtraArgs))
@@ -27,7 +27,7 @@ func BuildArgs(ctx acp.LaunchContext, selectedAgent string) ([]string, error) {
 		skipPermsFlag,
 		disableTelemFlag,
 		logFileFlag,
-		ctx.LogPath,
+		logPath,
 	)
 	if selectedAgent != "" {
 		args = append(args, agentSelectionFlag, selectedAgent)

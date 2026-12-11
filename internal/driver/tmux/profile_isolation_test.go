@@ -18,23 +18,35 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
-// TestConfigDecoderUsesInjectedProfile verifies defaults, default-route validation, and missing profile errors.
+// TestConfigDecoderUsesInjectedProfile verifies defaults, default-route delegation, and missing profile errors.
 func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	t.Parallel()
-	// Arrange a custom profile registration with two routes where the newest route rejects --bad-v2.
+	// Arrange a custom profile registration with two routes where the newest route decodes and validates.
 	const kind driver.ProfileKind = "custom-term"
 	ctrl := gomock.NewController(t)
 	v1 := NewMockProfile(ctrl)
 	v2 := NewMockProfile(ctrl)
-	v2.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(args []string, agentSelected bool) error {
-			if slices.Contains(args, "--bad-v2") {
-				return errors.New("rejected by v2")
+	v2.EXPECT().DecodeBackend(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ config.Fields, b policy.Backend) (BackendConfig, error) {
+			if slices.Contains(b.ExtraArgs, "--bad-v2") {
+				return BackendConfig{}, errors.New("rejected by v2")
 			}
-			if agentSelected && slices.Contains(args, "--agent-override") {
-				return errors.New("agent override rejected")
+			bin := b.Bin
+			if bin == "" {
+				bin = "custom-bin"
 			}
-			return nil
+			return BackendConfig{
+				Bin:      bin,
+				Settings: []byte(`{"custom":"v2"}`),
+			}, nil
+		},
+	).AnyTimes()
+	v2.EXPECT().DecodeAgent(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ config.Fields, a policy.Agent, b policy.Backend) ([]byte, error) {
+			if a.Instructions != "" && slices.Contains(b.ExtraArgs, "--agent-override") {
+				return nil, errors.New("agent override rejected")
+			}
+			return []byte(`{"role":"ok"}`), nil
 		},
 	).AnyTimes()
 
@@ -47,24 +59,18 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	var emptyTable common.Compatibility[Profile]
 	decoder := NewConfigDecoder(map[driver.ProfileKind]ProfileRegistration{
 		kind: {
-			Label:            "CustomTerm",
-			DefaultBin:       "custom-bin",
-			DefaultDataDir:   "/tmp/custom-data",
-			DefaultAgentsDir: "/tmp/custom-agents",
-			DefaultEnv:       nil,
-			Compatibility:    table,
+			Label:         "CustomTerm",
+			DefaultEnv:    nil,
+			Compatibility: table,
 		},
 		"empty-routes": {
-			Label:            "Empty",
-			DefaultBin:       "empty-bin",
-			DefaultDataDir:   "/tmp/empty-data",
-			DefaultAgentsDir: "/tmp/empty-agents",
-			DefaultEnv:       nil,
-			Compatibility:    emptyTable,
+			Label:         "Empty",
+			DefaultEnv:    nil,
+			Compatibility: emptyTable,
 		},
 	})
 
-	// Act and Assert DecodeBackend applies injected defaults and newest-route validation.
+	// Act and Assert DecodeBackend applies profile defaults and newest-route validation.
 	decoded, err := decoder.DecodeBackend(config.Fields{}, policy.Backend{
 		Driver:    driver.TmuxSession,
 		Profile:   kind,
@@ -77,8 +83,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	require.Equal(t, "custom-bin", decoded.Bin)
 	var settings backendSettings
 	require.NoError(t, json.Unmarshal(decoded.Settings, &settings))
-	require.Equal(t, "/tmp/custom-data", settings.DataDir)
-	require.Equal(t, "/tmp/custom-agents", settings.AgentsDir)
+	require.JSONEq(t, `{"custom":"v2"}`, string(settings.ProfileSettings))
 
 	_, err = decoder.DecodeBackend(config.Fields{}, policy.Backend{
 		Driver:    driver.TmuxSession,
@@ -90,7 +95,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "rejected by v2")
 
-	// Act and Assert DecodeAgent passes agentSelected to the default route's validator.
+	// Act and Assert DecodeAgent delegates to the default route's validator.
 	_, err = decoder.DecodeAgent(config.Fields{}, policy.Agent{
 		Backend:          "",
 		Description:      "",
@@ -152,22 +157,16 @@ func TestProfileLabelsAndSelections(t *testing.T) {
 	})
 	require.NoError(t, err)
 	var emptyTable common.Compatibility[Profile]
-	svc := New("/tmp/tmux-logs", map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		kind: {
-			Label:            "CustomTerm",
-			DefaultBin:       "",
-			DefaultDataDir:   "",
-			DefaultAgentsDir: "",
-			DefaultEnv:       nil,
-			Compatibility:    table,
+			Label:         "CustomTerm",
+			DefaultEnv:    nil,
+			Compatibility: table,
 		},
 		"empty-routes": {
-			Label:            "Empty",
-			DefaultBin:       "",
-			DefaultDataDir:   "",
-			DefaultAgentsDir: "",
-			DefaultEnv:       nil,
-			Compatibility:    emptyTable,
+			Label:         "Empty",
+			DefaultEnv:    nil,
+			Compatibility: emptyTable,
 		},
 	})
 
@@ -212,16 +211,15 @@ func TestProfileLabelsAndSelections(t *testing.T) {
 				Rows:                  0,
 				AcknowledgmentTimeout: 0,
 				PromptJitter:          0,
-				DataDir:               "",
-				AgentsDir:             "",
+				ProfileSettings:       nil,
 			},
-			Env:       nil,
-			ExtraArgs: nil,
-			Model:     "m",
-			Effort:    "",
-			Mode:      "",
-			Agent:     "a",
-			CWD:       "",
+			Env:          nil,
+			ExtraArgs:    nil,
+			Model:        "m",
+			Effort:       "",
+			ManagedAgent: "",
+			RoleSettings: nil,
+			CWD:          "",
 		})
 		require.NoError(t, marshalErr)
 		return snap
@@ -249,33 +247,23 @@ func TestTerminalEnvPrecedence(t *testing.T) {
 		"PROFILE_ONLY": "default-a",
 		"OVERRIDDEN":   "default-b",
 		"CLEARED":      "default-c",
-		"PATH":         "/profile/bin",
 	}
 	authored := map[string]string{
-		"OVERRIDDEN":    "operator-b",
-		"CLEARED":       "",
-		"OPERATOR_ONLY": "operator-d",
+		"OVERRIDDEN": "operator-b",
+		"CLEARED":    "",
+		"EXTRA":      "operator-d",
 	}
 
-	// Act by merging profile defaults beneath operator-authored entries.
-	merged := terminalEnv(defaults, authored)
+	// Act by merging defaults beneath operator settings.
+	env := terminalEnv(defaults, authored)
 
-	// Assert strict precedence and immutability of inputs.
-	require.Equal(t, map[string]string{
-		"PROFILE_ONLY":  "default-a",
-		"OVERRIDDEN":    "operator-b",
-		"CLEARED":       "",
-		"OPERATOR_ONLY": "operator-d",
-		"PATH":          "/profile/bin",
-	}, merged)
-	require.Equal(t, "default-b", defaults["OVERRIDDEN"])
-	require.NotContains(t, authored, "PROFILE_ONLY")
-
-	// Act by merging when neither defaults nor authored defines PATH.
-	fallback := terminalEnv(map[string]string{"K": "v"}, nil)
-
-	// Assert host PATH fallback is populated alongside profile defaults.
-	require.Equal(t, "v", fallback["K"])
-	_, hasPath := fallback[pathEnv]
+	// Assert operator values override defaults (including empty string), defaults remain, and PATH is populated.
+	require.Equal(t, "default-a", env["PROFILE_ONLY"])
+	require.Equal(t, "operator-b", env["OVERRIDDEN"])
+	require.Empty(t, env["CLEARED"])
+	_, hasCleared := env["CLEARED"]
+	require.True(t, hasCleared)
+	require.Equal(t, "operator-d", env["EXTRA"])
+	_, hasPath := env[pathEnv]
 	require.True(t, hasPath)
 }

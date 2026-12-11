@@ -171,17 +171,12 @@ exit 0
 		Rows:                  24,
 		AcknowledgmentTimeout: 5,
 		PromptJitter:          0,
-		DataDir:               dir,
-		AgentsDir:             dir,
+		ProfileSettings:       []byte(`{}`),
 	})
 	require.NoError(t, err)
 	serverSettingsBytes, err := json.Marshal(serverSettings{Socket: "subfleet-test"})
 	require.NoError(t, err)
-	agentSettingsBytes, err := json.Marshal(agentSettings{
-		UseAgent: "named-agent",
-		Mode:     "",
-	})
-	require.NoError(t, err)
+	agentSettingsBytes := []byte(`{"use_agent":"named-agent"}`)
 
 	return &fakeTmuxFixture{
 		dir:                  dir,
@@ -272,39 +267,49 @@ func TestTwoRouteTmuxProbingAndValidation(t *testing.T) {
 	f := newFakeTmuxFixture(t)
 	ctrl := gomock.NewController(t)
 	v1 := NewMockProfile(ctrl)
-	v1.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(args []string, _ bool) error {
-			if slices.Contains(args, "--v2-only") {
+	v1.EXPECT().ValidateLaunch(gomock.Any()).DoAndReturn(
+		func(lc LaunchContext) error {
+			if slices.Contains(lc.ExtraArgs, "--v2-only") {
 				return errors.New("--v2-only unsupported on 1.0.0")
 			}
 			return nil
 		},
 	).AnyTimes()
-	v1.EXPECT().Arguments(gomock.Any()).DoAndReturn(
-		func(lc LaunchContext) ([]string, error) {
-			return append([]string{"--v1"}, lc.ExtraArgs...), nil
+	v1.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ string, lc LaunchContext) (Session, error) {
+			s := NewMockSession(ctrl)
+			s.EXPECT().State().Return([]byte(`{}`), nil).AnyTimes()
+			s.EXPECT().Arguments().Return(append([]string{"--v1"}, lc.ExtraArgs...), nil).AnyTimes()
+			s.EXPECT().Close().Return(nil).AnyTimes()
+			return s, nil
 		},
 	).AnyTimes()
 
 	v2 := NewMockProfile(ctrl)
-	v2.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(args []string, agentSelected bool) error {
-			if slices.Contains(args, "--v1-only") {
+	v2.EXPECT().ValidateLaunch(gomock.Any()).DoAndReturn(
+		func(lc LaunchContext) error {
+			if slices.Contains(lc.ExtraArgs, "--v1-only") {
 				return errors.New("--v1-only unsupported on 2.0.0")
 			}
-			if agentSelected && slices.Contains(args, "--agent-conflict") {
+			if (lc.ManagedAgent != "" || len(lc.RoleSettings) != 0) &&
+				slices.Contains(lc.ExtraArgs, "--agent-conflict") {
 				return errors.New("--agent-conflict disallowed when agent selected")
 			}
 			return nil
 		},
 	).AnyTimes()
-	v2.EXPECT().Arguments(gomock.Any()).DoAndReturn(
-		func(lc LaunchContext) ([]string, error) {
+	v2.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ string, lc LaunchContext) (Session, error) {
+			s := NewMockSession(ctrl)
 			args := []string{"--v2"}
 			if lc.BackendID != "" {
 				args = append(args, "--resume", lc.BackendID)
 			}
-			return append(args, lc.ExtraArgs...), nil
+			args = append(args, lc.ExtraArgs...)
+			s.EXPECT().State().Return([]byte(`{}`), nil).AnyTimes()
+			s.EXPECT().Arguments().Return(args, nil).AnyTimes()
+			s.EXPECT().Close().Return(nil).AnyTimes()
+			return s, nil
 		},
 	).AnyTimes()
 
@@ -313,14 +318,11 @@ func TestTwoRouteTmuxProbingAndValidation(t *testing.T) {
 		{Since: "2.0.0", HandlerID: "v2-term", Verified: []string{"2.0.0"}, Operations: v2},
 	})
 	require.NoError(t, err)
-	svc := New(f.logsDir, map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		testProfileKind: {
-			Label:            "CustomTerm",
-			DefaultBin:       f.fakeCLI,
-			DefaultDataDir:   f.dir,
-			DefaultAgentsDir: f.dir,
-			DefaultEnv:       nil,
-			Compatibility:    table,
+			Label:         "CustomTerm",
+			DefaultEnv:    nil,
+			Compatibility: table,
 		},
 	})
 
@@ -421,22 +423,23 @@ func TestProfileDefaultEnvMergedIntoProbeAndLaunch(t *testing.T) {
 	require.NoError(t, os.WriteFile(f.fakeCLI, []byte(cliScript), 0o700))
 
 	ctrl := gomock.NewController(t)
+	sess := NewMockSession(ctrl)
+	sess.EXPECT().State().Return([]byte(`{}`), nil).AnyTimes()
+	sess.EXPECT().Arguments().Return([]string{"--run"}, nil).AnyTimes()
+	sess.EXPECT().Close().Return(nil).AnyTimes()
 	prof := NewMockProfile(ctrl)
-	prof.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	prof.EXPECT().Arguments(gomock.Any()).Return([]string{"--run"}, nil).AnyTimes()
+	prof.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).AnyTimes()
+	prof.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).Return(sess, nil).AnyTimes()
 	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "v1-term", Verified: []string{"1.0.0"}, Operations: prof},
 	})
 	require.NoError(t, err)
 
-	svc := New(f.logsDir, map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		testProfileKind: {
-			Label:            "CustomTerm",
-			DefaultBin:       f.fakeCLI,
-			DefaultDataDir:   f.dir,
-			DefaultAgentsDir: f.dir,
-			DefaultEnv:       map[string]string{"PROFILE_FLAG": "true"},
-			Compatibility:    table,
+			Label:         "CustomTerm",
+			DefaultEnv:    map[string]string{"PROFILE_FLAG": "true"},
+			Compatibility: table,
 		},
 	})
 

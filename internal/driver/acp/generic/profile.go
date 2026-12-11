@@ -126,9 +126,9 @@ func (*profile) ValidateBinding(handlerID, installedVersion string, _ []string) 
 	return nil
 }
 
-// LaunchArgs forwards configured extra_args verbatim without CLI-specific flags.
-func (*profile) LaunchArgs(ctx acp.LaunchContext) ([]string, error) {
-	return slices.Clone(ctx.Snapshot.ExtraArgs), nil
+// PrepareSession returns a stateless session forwarding configured extra_args verbatim.
+func (*profile) PrepareSession(ctx acp.LaunchContext) (acp.Session, error) {
+	return &launchSession{extraArgs: slices.Clone(ctx.Snapshot.ExtraArgs)}, nil
 }
 
 // ClientCapabilities advertises safe headless client capabilities.
@@ -217,19 +217,39 @@ func (*profile) NormalizeToolResult(_ jsontext.Value) string {
 	return ""
 }
 
-// NewBlockFilter returns a pass-through block filter for standard ACP sessions.
-func (*profile) NewBlockFilter() updates.BlockFilter {
-	return func(_ state.OutputKind, text string) (string, bool) {
-		return text, true
-	}
-}
-
 // IgnoreUpdate accepts all standard ACP session updates while active.
 func (*profile) IgnoreUpdate(_, _ string, _ jsontext.Value) bool {
 	return false
 }
 
+// launchSession implements stateless standard ACP launch arguments and turn hooks.
+type launchSession struct {
+	extraArgs []string
+}
+
+var _ acp.Session = (*launchSession)(nil)
+
+// LaunchArgs returns configured extra_args verbatim without CLI-specific flags.
+func (s *launchSession) LaunchArgs() ([]string, error) {
+	return slices.Clone(s.extraArgs), nil
+}
+
+// BeforeTurn performs no per-turn setup for standard ACP sessions.
+func (*launchSession) BeforeTurn() {}
+
+// NewBlockFilter returns a pass-through block filter for standard ACP sessions.
+func (*launchSession) NewBlockFilter() updates.BlockFilter {
+	return func(_ state.OutputKind, text string) (string, bool) {
+		return text, true
+	}
+}
+
 // ClassifyTurn delegates to standard ACP turn outcome classification.
-func (*profile) ClassifyTurn(in submission.TurnInput, _ string, _ int64) submission.TurnOutcome {
+func (*launchSession) ClassifyTurn(in submission.TurnInput) submission.TurnOutcome {
 	return submission.StandardClassify(in)
+}
+
+// Close releases no resources for stateless standard ACP sessions.
+func (*launchSession) Close() error {
+	return nil
 }

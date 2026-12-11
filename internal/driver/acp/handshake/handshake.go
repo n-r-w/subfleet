@@ -12,12 +12,11 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
 )
 
-// Standard ACP config option categories and fallback IDs.
+// Standard ACP config option categories and client metadata.
 const (
 	CategoryModel        = "model"
 	CategoryThoughtLevel = "thought_level"
 	CategoryMode         = "mode"
-	FallbackThinkingID   = "thinking_level"
 	clientName           = "subfleet"
 	clientVersion        = "1.0.0"
 	contentTypeText      = "text"
@@ -93,12 +92,6 @@ type SessionResult struct {
 	SessionID        string
 	ConfigOptions    []ConfigOption
 	HasConfigOptions bool
-}
-
-// OffersModelSelection reports whether the session advertised a model option.
-func (r SessionResult) OffersModelSelection() bool {
-	_, ok := findOption(r.ConfigOptions, CategoryModel, CategoryModel)
-	return ok
 }
 
 // CallFunc sends one JSON-RPC request and waits for its correlated response under ctx.
@@ -343,24 +336,27 @@ func ApplyOptions(
 	options []ConfigOption,
 	hasConfigOptions bool,
 	model, thinking, mode string,
+	fallbackIDs map[string][]string,
 ) error {
 	current := options
 	if model != "" {
-		next, err := applyModel(ctx, call, sessionID, current, hasConfigOptions, model)
+		next, err := applyModel(ctx, call, sessionID, current, hasConfigOptions, model, fallbackIDs[CategoryModel])
 		if err != nil {
 			return err
 		}
 		current = next
 	}
 	if thinking != "" {
-		next, err := applyThinking(ctx, call, sessionID, current, thinking)
+		next, err := applyThinking(ctx, call, sessionID, current, thinking, fallbackIDs[CategoryThoughtLevel])
 		if err != nil {
 			return err
 		}
 		current = next
 	}
 	if mode != "" {
-		if _, err := applyMode(ctx, call, sessionID, current, hasConfigOptions, mode); err != nil {
+		if _, err := applyMode(
+			ctx, call, sessionID, current, hasConfigOptions, mode, fallbackIDs[CategoryMode],
+		); err != nil {
 			return err
 		}
 	}
@@ -369,9 +365,15 @@ func ApplyOptions(
 
 // applyModel selects a model via category-first configOptions or legacy session/set_model when absent.
 func applyModel(
-	ctx context.Context, call CallFunc, sessionID string, options []ConfigOption, hasConfigOptions bool, model string,
+	ctx context.Context,
+	call CallFunc,
+	sessionID string,
+	options []ConfigOption,
+	hasConfigOptions bool,
+	model string,
+	extraFallbackIDs []string,
 ) ([]ConfigOption, error) {
-	if opt, ok := findOption(options, CategoryModel, CategoryModel); ok {
+	if opt, ok := findOption(options, CategoryModel, CategoryModel, extraFallbackIDs...); ok {
 		return setConfigOption(ctx, call, sessionID, options, opt.ID, model)
 	}
 	if hasConfigOptions {
@@ -386,9 +388,14 @@ func applyModel(
 
 // applyThinking selects a reasoning/thinking level via category-first configOptions.
 func applyThinking(
-	ctx context.Context, call CallFunc, sessionID string, options []ConfigOption, thinking string,
+	ctx context.Context,
+	call CallFunc,
+	sessionID string,
+	options []ConfigOption,
+	thinking string,
+	extraFallbackIDs []string,
 ) ([]ConfigOption, error) {
-	opt, ok := findOption(options, CategoryThoughtLevel, CategoryThoughtLevel, FallbackThinkingID)
+	opt, ok := findOption(options, CategoryThoughtLevel, CategoryThoughtLevel, extraFallbackIDs...)
 	if !ok {
 		return options, nil
 	}
@@ -397,9 +404,15 @@ func applyThinking(
 
 // applyMode selects a mode via category-first configOptions or legacy session/set_mode when absent.
 func applyMode(
-	ctx context.Context, call CallFunc, sessionID string, options []ConfigOption, hasConfigOptions bool, mode string,
+	ctx context.Context,
+	call CallFunc,
+	sessionID string,
+	options []ConfigOption,
+	hasConfigOptions bool,
+	mode string,
+	extraFallbackIDs []string,
 ) ([]ConfigOption, error) {
-	if opt, ok := findOption(options, CategoryMode, CategoryMode); ok {
+	if opt, ok := findOption(options, CategoryMode, CategoryMode, extraFallbackIDs...); ok {
 		return setConfigOption(ctx, call, sessionID, options, opt.ID, mode)
 	}
 	if hasConfigOptions {
@@ -433,14 +446,19 @@ func setConfigOption(
 	return current, nil
 }
 
-// findOption matches a configOption by standard category first, then by known fallback option IDs.
-func findOption(options []ConfigOption, category string, fallbackIDs ...string) (ConfigOption, bool) {
+// findOption matches a configOption by standard category first, then by standard or extra fallback IDs.
+func findOption(options []ConfigOption, category, defaultID string, extraIDs ...string) (ConfigOption, bool) {
 	for _, opt := range options {
 		if opt.Category == category && opt.ID != "" {
 			return opt, true
 		}
 	}
-	for _, id := range fallbackIDs {
+	for _, opt := range options {
+		if opt.ID == defaultID {
+			return opt, true
+		}
+	}
+	for _, id := range extraIDs {
 		for _, opt := range options {
 			if opt.ID == id {
 				return opt, true

@@ -17,12 +17,12 @@ import (
 
 // LoadConfig loads startup YAML with the daemon's registered driver decoders.
 func LoadConfig(path string) (policy.Config, error) {
-	terminal := tmux.NewConfigDecoder(terminalProfiles())
+	terminal := tmux.NewConfigDecoder(terminalProfiles(""))
 	cfg, err := config.Load(path, map[driver.Kind]config.DriverConfigDecoder{
 		driver.PiRPC:          pi.NewConfigDecoder(),
 		driver.CodexAppServer: codex.NewConfigDecoder(),
 		driver.TmuxSession:    terminal,
-		driver.ACP:            acp.NewConfigDecoder(acpProfiles()),
+		driver.ACP:            acp.NewConfigDecoder(acpProfiles("")),
 	}, map[driver.Kind]config.ServerConfigDecoder{driver.TmuxSession: terminal})
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("load daemon configuration: %w", err)
@@ -31,16 +31,16 @@ func LoadConfig(path string) (policy.Config, error) {
 }
 
 // terminalProfiles returns the shared terminal profile registrations wired into config and runtime.
-func terminalProfiles() map[driver.ProfileKind]tmux.ProfileRegistration {
+func terminalProfiles(antigravityLogsDir string) map[driver.ProfileKind]tmux.ProfileRegistration {
 	return map[driver.ProfileKind]tmux.ProfileRegistration{
-		driver.Antigravity: antigravity.Registration(),
+		driver.Antigravity: antigravity.Registration(antigravityLogsDir),
 	}
 }
 
 // acpProfiles returns the shared ACP profile registrations wired into config and runtime.
-func acpProfiles() map[driver.ProfileKind]acp.ProfileRegistration {
+func acpProfiles(antigravityLogsDir string) map[driver.ProfileKind]acp.ProfileRegistration {
 	return map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Generic:     acpgeneric.Registration(),
-		driver.Antigravity: acpantigravity.Registration(),
+		driver.Antigravity: acpantigravity.Registration(antigravityLogsDir),
 	}
 }

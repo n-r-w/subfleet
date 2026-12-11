@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,19 +29,24 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 	const kind driver.ProfileKind = "toml-term"
 	agentsDir := t.TempDir()
 	ctrl := gomock.NewController(t)
-	prof := NewMockProfile(ctrl)
-	prof.EXPECT().DefinitionExtension().Return(".toml").AnyTimes()
-	prof.EXPECT().RenderDefinition(gomock.Any()).DoAndReturn(
+	prof := &managedProfileMock{
+		MockProfile:                  NewMockProfile(ctrl),
+		MockManagedDefinitionProfile: NewMockManagedDefinitionProfile(ctrl),
+	}
+	prof.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition(gomock.Any()).Return(true).AnyTimes()
+	prof.MockManagedDefinitionProfile.EXPECT().AgentsDir(gomock.Any()).Return(agentsDir, nil).AnyTimes()
+	prof.MockManagedDefinitionProfile.EXPECT().DefinitionExtension().Return(".toml").AnyTimes()
+	prof.MockManagedDefinitionProfile.EXPECT().RenderDefinition(gomock.Any()).DoAndReturn(
 		func(in DefinitionInput) (string, error) {
 			return "name = " + in.Name + "\nbody = " + in.Body + "\n", nil
 		},
 	).AnyTimes()
-	prof.EXPECT().AgentNames(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(agent string, _ []string) []string {
-			if agent == "" {
+	prof.MockManagedDefinitionProfile.EXPECT().AgentNames(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(roleSettings []byte, _ []string) []string {
+			if len(roleSettings) == 0 {
 				return nil
 			}
-			return []string{agent}
+			return []string{string(roleSettings)}
 		},
 	).AnyTimes()
 
@@ -48,14 +54,11 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		{Since: "1.0.0", HandlerID: "h1", Verified: []string{"1.0.0"}, Operations: prof},
 	})
 	require.NoError(t, err)
-	svc := New(t.TempDir(), map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		kind: {
-			Label:            "TomlTerm",
-			DefaultBin:       "toml-bin",
-			DefaultDataDir:   t.TempDir(),
-			DefaultAgentsDir: agentsDir,
-			DefaultEnv:       nil,
-			Compatibility:    table,
+			Label:         "TomlTerm",
+			DefaultEnv:    nil,
+			Compatibility: table,
 		},
 	})
 
@@ -64,13 +67,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		Rows:                  24,
 		AcknowledgmentTimeout: 5,
 		PromptJitter:          0,
-		DataDir:               t.TempDir(),
-		AgentsDir:             agentsDir,
-	})
-	require.NoError(t, err)
-	agentSettingsBytes, err := json.Marshal(agentSettings{
-		UseAgent: "",
-		Mode:     "",
+		ProfileSettings:       []byte(`{}`),
 	})
 	require.NoError(t, err)
 
@@ -105,7 +102,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 				ExcludeTools:     nil,
 				Tags:             nil,
 				IdleTTLSeconds:   0,
-				Settings:         agentSettingsBytes,
+				Settings:         nil,
 			},
 			"Orphan Role": {
 				Backend:          "b",
@@ -118,7 +115,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 				ExcludeTools:     nil,
 				Tags:             nil,
 				IdleTTLSeconds:   0,
-				Settings:         agentSettingsBytes,
+				Settings:         nil,
 			},
 		},
 		ManagedAgents:        nil,
@@ -149,22 +146,27 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 
 	// Assert cold Launch restores a missing saved .toml definition file even when the profile uses a different suffix.
 	f := newFakeTmuxFixture(t)
-	launchProf := NewMockProfile(ctrl)
-	launchProf.EXPECT().DefinitionExtension().Return(".yaml").AnyTimes()
-	launchProf.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	launchProf.EXPECT().Arguments(gomock.Any()).Return([]string{"--agent", d.Name}, nil).AnyTimes()
+	launchSess := NewMockSession(ctrl)
+	launchSess.EXPECT().State().Return([]byte(`{}`), nil).AnyTimes()
+	launchSess.EXPECT().Arguments().Return([]string{"--agent", d.Name}, nil).AnyTimes()
+	launchSess.EXPECT().Close().Return(nil).AnyTimes()
+	launchProf := &managedProfileMock{
+		MockProfile:                  NewMockProfile(ctrl),
+		MockManagedDefinitionProfile: NewMockManagedDefinitionProfile(ctrl),
+	}
+	launchProf.MockManagedDefinitionProfile.EXPECT().DefinitionExtension().Return(".yaml").AnyTimes()
+	launchProf.MockManagedDefinitionProfile.EXPECT().AgentsDir(gomock.Any()).Return(agentsDir, nil).AnyTimes()
+	launchProf.MockProfile.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).AnyTimes()
+	launchProf.MockProfile.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).Return(launchSess, nil).AnyTimes()
 	launchTable, err := common.NewCompatibility("", nil, []common.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "h1", Verified: []string{"1.0.0"}, Operations: launchProf},
 	})
 	require.NoError(t, err)
-	launchSvc := New(f.logsDir, map[driver.ProfileKind]ProfileRegistration{
+	launchSvc := New(map[driver.ProfileKind]ProfileRegistration{
 		kind: {
-			Label:            "TomlTerm",
-			DefaultBin:       f.fakeCLI,
-			DefaultDataDir:   f.dir,
-			DefaultAgentsDir: agentsDir,
-			DefaultEnv:       nil,
-			Compatibility:    launchTable,
+			Label:         "TomlTerm",
+			DefaultEnv:    nil,
+			Compatibility: launchTable,
 		},
 	})
 	launchSnapBytes, err := json.Marshal(launchSnapshot{
@@ -177,16 +179,15 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 			Rows:                  24,
 			AcknowledgmentTimeout: 5,
 			PromptJitter:          0,
-			DataDir:               f.dir,
-			AgentsDir:             agentsDir,
+			ProfileSettings:       []byte(`{}`),
 		},
-		Env:       f.env,
-		ExtraArgs: nil,
-		Model:     "",
-		Effort:    "",
-		Mode:      "",
-		Agent:     d.Name,
-		CWD:       f.dir,
+		Env:          f.env,
+		ExtraArgs:    nil,
+		Model:        "",
+		Effort:       "",
+		ManagedAgent: d.Name,
+		RoleSettings: nil,
+		CWD:          f.dir,
 	})
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(d.Path()))
@@ -231,7 +232,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 
 	// Assert retainNative uses the profile's default-route extension and Prune removes genuinely installed orphan.
 	retainedPaths := make(map[string]struct{})
-	require.NoError(t, svc.retainNative(retainedPaths, kind, agentsDir, "native-one", nil))
+	require.NoError(t, svc.retainNative(retainedPaths, kind, []byte(`{}`), []byte("native-one"), nil))
 	require.Contains(t, retainedPaths, filepath.Join(agentsDir, "native-one.toml"))
 
 	delete(cfg.Agents, "Orphan Role")
@@ -241,4 +242,137 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 	require.NoError(t, err)
 	_, err = os.Stat(orphan.Path())
 	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+// TestNonManagedProfileAndLaunchCleanup verifies non-managed profiles, validateManagedDir, and Launch cleanup.
+func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a profile that does NOT implement ManagedDefinitionProfile.
+	const kind driver.ProfileKind = "plain-term"
+	f := newFakeTmuxFixture(t)
+	ctrl := gomock.NewController(t)
+	plainProf := NewMockProfile(ctrl)
+	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+		{Since: "1.0.0", HandlerID: "h1", Verified: []string{"1.0.0"}, Operations: plainProf},
+	})
+	require.NoError(t, err)
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
+		kind: {
+			Label:         "PlainTerm",
+			DefaultEnv:    nil,
+			Compatibility: table,
+		},
+	})
+
+	// Act: Materialize and retainNative skip profiles without ManagedDefinitionProfile.
+	cfg := policy.Config{
+		Port:           0,
+		MaxDepth:       0,
+		IdleTTLSeconds: 0,
+		LogLevel:       "",
+		LogMaxSizeMiB:  0,
+		LogMaxArchives: 0,
+		StateDir:       "",
+		Callers:        policy.Callers{},
+		Backends: map[string]policy.Backend{
+			"b": {
+				Driver:    driver.TmuxSession,
+				Profile:   kind,
+				Bin:       f.fakeCLI,
+				ExtraArgs: nil,
+				Env:       nil,
+				Settings:  f.backendSettingsBytes,
+			},
+		},
+		Agents: map[string]policy.Agent{
+			"worker": {
+				Backend:          "b",
+				Description:      "plain",
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "work",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				Settings:         nil,
+			},
+		},
+		ManagedAgents:        nil,
+		ServerDriverSettings: nil,
+	}
+	managed, err := svc.Materialize(t.Context(), cfg)
+	require.NoError(t, err)
+	require.Empty(t, managed)
+
+	paths := make(map[string]struct{})
+	require.NoError(t, svc.retainNative(paths, kind, []byte(`{}`), nil, nil))
+	require.Empty(t, paths)
+
+	// Act and Assert: validateManagedDir rejects profiles without ManagedDefinitionProfile and mismatched dirs.
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+	savedDef := definition{
+		Name:      "subfleet-worker-12345678",
+		Extension: ".md",
+		Dir:       dirA,
+		Content:   "body",
+	}
+	snap := launchSnapshot{
+		Profile:    kind,
+		Terminal:   f.fakeTmux,
+		Socket:     "subfleet-test",
+		Executable: f.fakeCLI,
+		Backend: backendSettings{
+			Columns:               80,
+			Rows:                  24,
+			AcknowledgmentTimeout: 5,
+			PromptJitter:          0,
+			ProfileSettings:       nil,
+		},
+		Env:          f.env,
+		ExtraArgs:    nil,
+		Model:        "",
+		Effort:       "",
+		ManagedAgent: savedDef.Name,
+		RoleSettings: nil,
+		CWD:          f.dir,
+	}
+	require.ErrorContains(t, validateManagedDir(plainProf, snap, savedDef), "does not support managed definitions")
+
+	managedProf := &managedProfileMock{
+		MockProfile:                  NewMockProfile(ctrl),
+		MockManagedDefinitionProfile: NewMockManagedDefinitionProfile(ctrl),
+	}
+	managedProf.MockManagedDefinitionProfile.EXPECT().AgentsDir(gomock.Any()).Return(dirB, nil).Times(1)
+	require.ErrorContains(t, validateManagedDir(managedProf, snap, savedDef), "invalid managed definition")
+
+	// Act and Assert: Service.Launch closes the prepared session when sess.Arguments fails.
+	failSess := NewMockSession(ctrl)
+	failSess.EXPECT().Arguments().Return(nil, errors.New("argv build failed")).Times(1)
+	failSess.EXPECT().Close().Return(nil).Times(1)
+	plainProf.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).Times(1)
+	plainProf.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).Return(failSess, nil).Times(1)
+
+	snap.ManagedAgent = ""
+	snapBytes, err := json.Marshal(snap)
+	require.NoError(t, err)
+	_, err = svc.Launch(t.Context(), session.PreparedLaunch{
+		Driver:           driver.TmuxSession,
+		HandlerID:        "h1",
+		InstalledVersion: "1.0.0",
+		Snapshot:         snapBytes,
+		ManagedAgent:     "",
+	}, session.LaunchRequest{
+		ID:          "sf-fail-args",
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       1,
+		PhysicalCWD: f.dir,
+		BackendID:   "",
+		Observation: "",
+	}, make(chan session.DriverEvent, 4))
+	require.ErrorContains(t, err, "argv build failed")
 }

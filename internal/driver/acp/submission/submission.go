@@ -26,10 +26,9 @@ const (
 
 // TurnInput carries the raw turn completion signals passed to a profile classifier.
 type TurnInput struct {
-	StopReason       string
-	RPCError         error
-	AccumulatedText  string
-	RawAssistantText string
+	StopReason      string
+	RPCError        error
+	AccumulatedText string
 }
 
 // TurnOutcome is the classified terminal result of an ACP turn.
@@ -249,10 +248,9 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) error 
 		classify = StandardClassify
 	}
 	outcome := classify(TurnInput{
-		StopReason:       stopReason,
-		RPCError:         rpcErr,
-		AccumulatedText:  s.Coalescer.AccumulatedText(),
-		RawAssistantText: s.Coalescer.RawAssistantText(),
+		StopReason:      stopReason,
+		RPCError:        rpcErr,
+		AccumulatedText: s.Coalescer.AccumulatedText(),
 	})
 	for _, msg := range outcome.Diagnostics {
 		if msg == "" {

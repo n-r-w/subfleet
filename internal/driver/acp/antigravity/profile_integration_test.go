@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
 	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
 )
@@ -22,7 +23,7 @@ func TestAntigravityConfigDecoding(t *testing.T) {
 
 	// Arrange an ACP config decoder with the Antigravity profile.
 	dec := acp.NewConfigDecoder(map[driver.ProfileKind]acp.ProfileRegistration{
-		driver.Antigravity: Registration(),
+		driver.Antigravity: Registration(""),
 	})
 	dir := t.TempDir()
 	loadYAML := func(name, content string) (policy.Config, error) {
@@ -78,7 +79,7 @@ callers:
 	// Assert defaults and decoded backend settings.
 	require.NoError(t, err)
 	require.Equal(t, "agy", cfg.Backends["agy_default"].Bin)
-	mdp, ok := Registration().Profile.(acp.ManagedDefinitionProfile)
+	mdp, ok := Registration("").Profile.(acp.ManagedDefinitionProfile)
 	require.True(t, ok)
 	agentsDir, err := mdp.AgentsDir(cfg.Backends["agy_default"].Settings)
 	require.NoError(t, err)
@@ -265,14 +266,19 @@ callers:
 func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a private logs directory and prepare a per-launch log file.
-	reg := Registration()
-	dlp, ok := reg.Profile.(acp.DiagnosticLogProfile)
-	require.True(t, ok)
-
+	// Arrange a private logs directory and prepare a per-launch Antigravity session.
 	logsDir := filepath.Join(t.TempDir(), "acp-logs")
-	logPath, cleanup, err := dlp.PrepareLogFile(logsDir, "sf-42")
+	reg := Registration(logsDir)
+
+	sess, err := reg.Profile.PrepareSession(acp.LaunchContext{
+		Snapshot:  acp.LaunchSnapshot{},
+		SessionID: "sf-42",
+		CWD:       t.TempDir(),
+	})
 	require.NoError(t, err)
+	agySess, ok := sess.(*launchSession)
+	require.True(t, ok)
+	logPath := agySess.logPath
 
 	// Assert directory has 0o700 permissions and log file has 0o600 permissions.
 	dirInfo, err := os.Stat(logsDir)
@@ -282,11 +288,23 @@ func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0o600), fileInfo.Mode().Perm())
 
+	runTurn := func(rawBlocks []string, accumulated string) submission.TurnOutcome {
+		filter := sess.NewBlockFilter()
+		for _, block := range rawBlocks {
+			_, _ = filter(state.Text, block)
+		}
+		return sess.ClassifyTurn(submission.TurnInput{
+			StopReason:      submission.StopReasonEndTurn,
+			RPCError:        nil,
+			AccumulatedText: accumulated,
+		})
+	}
+
 	// Arrange an earlier turn log entry (must be ignored by offset) and a current-turn verification entry.
 	oldLine := `{"validation_url":"https://accounts.google.com/old-stale"}` + "\n"
 	require.NoError(t, os.WriteFile(logPath, []byte(oldLine), 0o600))
-	offset := dlp.LogOffset(logPath)
-	require.Equal(t, int64(len(oldLine)), offset)
+	sess.BeforeTurn()
+	require.Equal(t, int64(len(oldLine)), agySess.logOffset)
 
 	newLine := `{"error":"VALIDATION_REQUIRED",` +
 		`"validation_url":"https:\/\/accounts.google.com\/verify?t=1\u0026x=2"}` + "\n"
@@ -297,12 +315,7 @@ func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 	require.NoError(t, f.Close())
 
 	// Act by classifying a Verification Required notice using the recorded pre-turn offset.
-	out := reg.Profile.ClassifyTurn(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  "",
-		RawAssistantText: "⚠ Verification Required",
-	}, logPath, offset)
+	out := runTurn([]string{"⚠ Verification Required"}, "")
 
 	// Assert the verification URL from after the offset was extracted and old log bytes were ignored.
 	require.Error(t, out.Failure)
@@ -312,19 +325,14 @@ func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 	require.Contains(t, out.Diagnostics[0], "Verification URL: https://accounts.google.com/verify?t=1&x=2")
 
 	// Act by appending a poisoned-session log line after a new offset and classifying a generic executor error.
-	offset2 := dlp.LogOffset(logPath)
+	sess.BeforeTurn()
 	f2, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
 	_, err = f2.WriteString("ERROR INVALID_THINKING_SIGNATURE while continuing trajectory\n")
 	require.NoError(t, err)
 	require.NoError(t, f2.Close())
 
-	out2 := reg.Profile.ClassifyTurn(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  "",
-		RawAssistantText: "⚠ agent executor error: request failed",
-	}, logPath, offset2)
+	out2 := runTurn([]string{"⚠ agent executor error: request failed"}, "")
 
 	// Assert poisoned-session detail was recovered from the log tail and NonResumable was set.
 	require.Error(t, out2.Failure)
@@ -332,19 +340,14 @@ func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 	require.Contains(t, out2.Failure.Error(), "INVALID_THINKING_SIGNATURE")
 
 	// Act by writing an unrelated validation_url to the log tail and classifying a non-verification timeout.
-	offset3 := dlp.LogOffset(logPath)
+	sess.BeforeTurn()
 	f3, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
 	_, err = f3.WriteString(`{"validation_url":"https://accounts.google.com/unrelated"}` + "\n")
 	require.NoError(t, err)
 	require.NoError(t, f3.Close())
 
-	out3 := reg.Profile.ClassifyTurn(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  "",
-		RawAssistantText: "⚠ agent executor error: upstream timeout",
-	}, logPath, offset3)
+	out3 := runTurn([]string{"⚠ agent executor error: upstream timeout"}, "")
 
 	// Assert unrelated validation_url is NOT attached to a non-verification failure.
 	require.Error(t, out3.Failure)
@@ -352,29 +355,19 @@ func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 	require.NotContains(t, out3.Failure.Error(), "unrelated")
 
 	// Act by classifying an empty end_turn with non-poisoned log text (must remain completed).
-	outEmptyOK := reg.Profile.ClassifyTurn(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  "",
-		RawAssistantText: "",
-	}, logPath, offset3)
+	outEmptyOK := runTurn(nil, "")
 	require.NoError(t, outEmptyOK.Failure)
 	require.False(t, outEmptyOK.NonResumable)
 
 	// Act by writing a poisoned-session line after a new offset and classifying an empty end_turn.
-	offset4 := dlp.LogOffset(logPath)
+	sess.BeforeTurn()
 	f4, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
 	_, err = f4.WriteString("ERROR Failed to rebuild agent: corrupted trajectory\n")
 	require.NoError(t, err)
 	require.NoError(t, f4.Close())
 
-	outEmptyPoison := reg.Profile.ClassifyTurn(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  "",
-		RawAssistantText: "",
-	}, logPath, offset4)
+	outEmptyPoison := runTurn(nil, "")
 
 	// Assert empty end_turn with poisoned log entry settles as failed + Diagnostic + NonResumable.
 	require.Error(t, outEmptyPoison.Failure)
@@ -383,30 +376,20 @@ func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 	require.Len(t, outEmptyPoison.Diagnostics, 1)
 
 	// Act: retry-only filtered turn (AccumulatedText == "") with a poisoned log entry settles as failed + NonResumable.
-	outRetryPoison := reg.Profile.ClassifyTurn(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  "",
-		RawAssistantText: "⚠ Model produced invalid output.",
-	}, logPath, offset4)
+	outRetryPoison := runTurn([]string{"⚠ Model produced invalid output."}, "")
 	require.Error(t, outRetryPoison.Failure)
 	require.True(t, outRetryPoison.NonResumable)
 	require.Contains(t, outRetryPoison.Failure.Error(), "Failed to rebuild agent")
 	require.Len(t, outRetryPoison.Diagnostics, 1)
 
 	// Control: retry notice followed by real answer still settles as completed even with a poisoned log line.
-	outRetryOK := reg.Profile.ClassifyTurn(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  "recovered answer",
-		RawAssistantText: "⚠ Model produced invalid output.\nrecovered answer",
-	}, logPath, offset4)
+	outRetryOK := runTurn([]string{"⚠ Model produced invalid output.\nrecovered answer"}, "recovered answer")
 	require.NoError(t, outRetryOK.Failure)
 	require.False(t, outRetryOK.NonResumable)
 	require.Equal(t, "recovered answer", outRetryOK.Response)
 
 	// Act: log tail has an earlier unrelated validation_url and a later VALIDATION_REQUIRED record with its own URL.
-	offset5 := dlp.LogOffset(logPath)
+	sess.BeforeTurn()
 	f5, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
 	_, err = f5.WriteString(
@@ -416,21 +399,16 @@ func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f5.Close())
 
-	outCorrelated := reg.Profile.ClassifyTurn(submission.TurnInput{
-		StopReason:       submission.StopReasonEndTurn,
-		RPCError:         nil,
-		AccumulatedText:  "",
-		RawAssistantText: "⚠ Verification Required",
-	}, logPath, offset5)
+	outCorrelated := runTurn([]string{"⚠ Verification Required"}, "")
 	require.Error(t, outCorrelated.Failure)
 	require.Contains(t, outCorrelated.Failure.Error(), "Verification URL: https://accounts.google.com/right-later")
 	require.NotContains(t, outCorrelated.Failure.Error(), "wrong-earlier")
 
-	// Act by invoking cleanup and assert the private log file is removed idempotently.
-	require.NoError(t, cleanup())
+	// Act by invoking Close and assert the private log file is removed idempotently.
+	require.NoError(t, sess.Close())
 	_, statErr := os.Stat(logPath)
 	require.ErrorIs(t, statErr, os.ErrNotExist)
-	require.NoError(t, cleanup())
+	require.NoError(t, sess.Close())
 }
 
 // TestAutoUpdateEnvDefaultAndOverride verifies AGY_CLI_DISABLE_AUTO_UPDATE=true default and backend.Env override.
@@ -448,8 +426,8 @@ echo "antigravity CLI version: 1.5.25"
 `
 	require.NoError(t, os.WriteFile(script, []byte(body), 0o700))
 
-	svc := acp.New(filepath.Join(dir, "acp-logs"), map[driver.ProfileKind]acp.ProfileRegistration{
-		driver.Antigravity: Registration(),
+	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
+		driver.Antigravity: Registration(filepath.Join(dir, "acp-logs")),
 	})
 
 	// Act with default environment (no override in backend.Env).

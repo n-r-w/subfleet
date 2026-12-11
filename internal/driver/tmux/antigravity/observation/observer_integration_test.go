@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/tmux"
 )
 
 // TestAcknowledgmentWaitsForCompleteRecord observes a flushed but unterminated native input record.
@@ -24,7 +23,7 @@ func TestAcknowledgmentWaitsForCompleteRecord(t *testing.T) {
 	data := t.TempDir()
 	log := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(log), 0o700))
-	observer, err := Begin(t.Context(), tmux.ObservationContext{
+	observer, err := Begin(t.Context(), Context{
 		DataDir:        data,
 		ConversationID: id,
 		LogPath:        "",
@@ -122,7 +121,7 @@ func TestObserveSettlesTerminalConversationDBError(t *testing.T) {
 	log := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(log), 0o700))
 
-	obs, err := Begin(t.Context(), tmux.ObservationContext{
+	obs, err := Begin(t.Context(), Context{
 		DataDir:        data,
 		ConversationID: id,
 		LogPath:        "",
@@ -155,7 +154,7 @@ func TestObserveSettlesTerminalConversationDBError(t *testing.T) {
 	require.Empty(t, second.Progress)
 
 	// Arrange a second turn starting at step 2 after the prior turn's step 1 error.
-	nextObs, err := Begin(t.Context(), tmux.ObservationContext{
+	nextObs, err := Begin(t.Context(), Context{
 		DataDir:        data,
 		ConversationID: id,
 		LogPath:        "",
@@ -188,7 +187,7 @@ func TestObserveRetryableTranscriptErrorIsDiagnosticOnly(t *testing.T) {
 	log := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(log), 0o700))
 
-	obs, err := Begin(t.Context(), tmux.ObservationContext{
+	obs, err := Begin(t.Context(), Context{
 		DataDir:        data,
 		ConversationID: id,
 		LogPath:        "",
@@ -212,7 +211,7 @@ func TestObserveRetryableTranscriptErrorIsDiagnosticOnly(t *testing.T) {
 	// Act by observing the stale-idle turn and restoring it as an interrupted active observer.
 	sample, err := obs.Observe(t.Context(), false)
 	require.NoError(t, err)
-	restored, err := Restore(t.Context(), tmux.ObservationContext{
+	restored, err := Restore(t.Context(), Context{
 		DataDir:        data,
 		ConversationID: id,
 		LogPath:        "",
@@ -238,7 +237,7 @@ func TestObserveAllowsSummaryStepCountRegression(t *testing.T) {
 	log := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(log), 0o700))
 
-	obs, err := Begin(t.Context(), tmux.ObservationContext{
+	obs, err := Begin(t.Context(), Context{
 		DataDir:        data,
 		ConversationID: id,
 		LogPath:        "",
@@ -299,7 +298,7 @@ func TestObservePartialTextOverriddenByNewerTerminalDBError(t *testing.T) {
 	transcriptPath := filepath.Join(data, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(transcriptPath), 0o700))
 
-	obs, err := Begin(t.Context(), tmux.ObservationContext{
+	obs, err := Begin(t.Context(), Context{
 		DataDir:        data,
 		ConversationID: id,
 		LogPath:        "",
@@ -400,7 +399,7 @@ func TestObserveEnrichesValidationURLAndPoisonedLogTail(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(transcriptPath), 0o700))
 
 	// Act (Turn 1): terse JSONL ERROR_MESSAGE at step 1 followed by non-error step 2 in DB, enriched from ErrorStep.
-	obs1, err := Begin(t.Context(), tmux.ObservationContext{
+	obs1, err := Begin(t.Context(), Context{
 		DataDir:        data,
 		ConversationID: id,
 		LogPath:        launchLog,
@@ -440,7 +439,7 @@ func TestObserveEnrichesValidationURLAndPoisonedLogTail(t *testing.T) {
 	require.Equal(t, res1.Failure.Error(), res1.Progress[0].Text)
 
 	// Act (Turn 2): poisoned-session error written to launch log after Turn 2 Begin while marked killed.
-	obs2, err := Begin(t.Context(), tmux.ObservationContext{
+	obs2, err := Begin(t.Context(), Context{
 		DataDir:        data,
 		ConversationID: id,
 		LogPath:        launchLog,

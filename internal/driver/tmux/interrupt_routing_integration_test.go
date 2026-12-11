@@ -30,39 +30,41 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 	var identityCalls atomic.Int32
 	ackCtx, cancelAck := context.WithCancel(t.Context())
 
-	v2 := NewMockProfile(ctrl)
-	v2.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	v2.EXPECT().Arguments(gomock.Any()).Return([]string{"--v2"}, nil).AnyTimes()
-	v2.EXPECT().InterruptKey().DoAndReturn(func() string {
+	v2Sess := NewMockSession(ctrl)
+	v2Sess.EXPECT().State().Return([]byte(`{}`), nil).AnyTimes()
+	v2Sess.EXPECT().Arguments().Return([]string{"--v2"}, nil).AnyTimes()
+	v2Sess.EXPECT().InterruptKey().DoAndReturn(func() string {
 		if emptyKey.Load() {
 			return ""
 		}
 		return "C-c"
 	}).AnyTimes()
-	v2.EXPECT().Ready(gomock.Any(), gomock.Any()).Return(Readiness{
+	v2Sess.EXPECT().Ready(gomock.Any(), gomock.Any()).Return(Readiness{
 		Ready:      true,
 		WaitingFor: "",
 	}, nil).AnyTimes()
-	v2.EXPECT().Identity(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(context.Context, string, int) (string, error) {
+	v2Sess.EXPECT().Identity(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(context.Context, int) (string, error) {
 			identityCalls.Add(1)
 			cancelAck()
 			return "", nil
 		},
 	).Times(1)
+	v2Sess.EXPECT().Close().Return(nil).AnyTimes()
+
+	v2 := NewMockProfile(ctrl)
+	v2.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).AnyTimes()
+	v2.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).Return(v2Sess, nil).AnyTimes()
 
 	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
 		{Since: "2.0.0", HandlerID: "v2-term", Verified: []string{"2.0.0"}, Operations: v2},
 	})
 	require.NoError(t, err)
-	svc := New(f.logsDir, map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		testProfileKind: {
-			Label:            "CustomTerm",
-			DefaultBin:       f.fakeCLI,
-			DefaultDataDir:   f.dir,
-			DefaultAgentsDir: f.dir,
-			DefaultEnv:       nil,
-			Compatibility:    table,
+			Label:         "CustomTerm",
+			DefaultEnv:    nil,
+			Compatibility: table,
 		},
 	})
 	require.NoError(t, os.WriteFile(f.versionFile, []byte("2.0.0\n"), 0o600))
@@ -154,10 +156,10 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	var flipOnSecondReady atomic.Bool
 	var readyChecks atomic.Int32
 
-	prof := NewMockProfile(ctrl)
-	prof.EXPECT().ValidateExtraArgs(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	prof.EXPECT().Arguments(gomock.Any()).Return([]string{"--v2"}, nil).AnyTimes()
-	prof.EXPECT().Ready(gomock.Any(), "").DoAndReturn(func(string, string) (Readiness, error) {
+	sess := NewMockSession(ctrl)
+	sess.EXPECT().State().Return([]byte(`{}`), nil).AnyTimes()
+	sess.EXPECT().Arguments().Return([]string{"--v2"}, nil).AnyTimes()
+	sess.EXPECT().Ready(gomock.Any(), false).DoAndReturn(func(string, bool) (Readiness, error) {
 		if flipOnSecondReady.Load() && readyChecks.Add(1) >= 2 {
 			paneReady.Store(true)
 		}
@@ -166,24 +168,26 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 			WaitingFor: "waiting for editor",
 		}, nil
 	}).AnyTimes()
-	prof.EXPECT().Idle(gomock.Any(), gomock.Any(), "conv-idle").DoAndReturn(
-		func(context.Context, string, string) (bool, error) {
+	sess.EXPECT().Idle(gomock.Any(), "conv-idle").DoAndReturn(
+		func(context.Context, string) (bool, error) {
 			return true, nil
 		},
 	).AnyTimes()
+	sess.EXPECT().Close().Return(nil).AnyTimes()
+
+	prof := NewMockProfile(ctrl)
+	prof.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).AnyTimes()
+	prof.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).Return(sess, nil).AnyTimes()
 
 	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
 		{Since: "2.0.0", HandlerID: "v2-term", Verified: []string{"2.0.0"}, Operations: prof},
 	})
 	require.NoError(t, err)
-	svc := New(f.logsDir, map[driver.ProfileKind]ProfileRegistration{
+	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		testProfileKind: {
-			Label:            "CustomTerm",
-			DefaultBin:       f.fakeCLI,
-			DefaultDataDir:   f.dir,
-			DefaultAgentsDir: f.dir,
-			DefaultEnv:       nil,
-			Compatibility:    table,
+			Label:         "CustomTerm",
+			DefaultEnv:    nil,
+			Compatibility: table,
 		},
 	})
 	require.NoError(t, os.WriteFile(f.versionFile, []byte("2.0.0\n"), 0o600))
@@ -335,10 +339,10 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	require.NoError(t, h.waitIdle(t.Context()))
 	require.GreaterOrEqual(t, readyChecks.Load(), int32(2))
 
-	// Act by calling waitReady on a cold-resumed handle (known h.id, h.ready == false) to verify startup log gating.
-	var observedStartupLog string
-	prof.EXPECT().Ready(gomock.Any(), h.log).DoAndReturn(func(_ string, logPath string) (Readiness, error) {
-		observedStartupLog = logPath
+	// Act by calling waitReady on a cold-resumed handle (known h.id, h.ready == false) to verify initial readiness gating.
+	var observedInitial bool
+	sess.EXPECT().Ready(gomock.Any(), true).DoAndReturn(func(_ string, initial bool) (Readiness, error) {
+		observedInitial = initial
 		return Readiness{
 			Ready:      true,
 			WaitingFor: "",
@@ -347,8 +351,8 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	h.ready = false
 	_, err = h.waitReady(t.Context())
 
-	// Assert cold resume passes the launch log path so startup blockers and login evidence are still checked.
+	// Assert cold resume passes initial=true so startup readiness checks still run.
 	require.NoError(t, err)
-	require.Equal(t, h.log, observedStartupLog)
+	require.True(t, observedInitial)
 	require.True(t, h.ready)
 }

@@ -21,7 +21,7 @@ func TestServiceSavedSelectionsAndValidation(t *testing.T) {
 	t.Parallel()
 
 	// Arrange an ACP service with only the generic profile registered.
-	svc := acp.New("", map[driver.ProfileKind]acp.ProfileRegistration{
+	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Generic: generic.Registration(),
 	})
 

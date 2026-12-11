@@ -7,8 +7,14 @@ import (
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/driver/common"
-	"github.com/n-r-w/subfleet/internal/driver/tmux"
 )
+
+// ArgsInput holds Antigravity-specific selections and paths for building interactive CLI arguments.
+type ArgsInput struct {
+	CWD, LogPath, BackendID    string
+	Model, Effort, Mode, Agent string
+	ExtraArgs                  []string
+}
 
 const (
 	logFlag      = "--log-file" // logFlag selects the driver's private readiness log.
@@ -60,26 +66,26 @@ func ExtractAgentNames(agent string, args []string) []string {
 }
 
 // BuildArguments builds direct argv for the selected interactive conversation and role.
-func BuildArguments(launch tmux.LaunchContext) ([]string, error) {
-	settings, err := json.Marshal(map[string][]string{"trustedWorkspaces": {launch.CWD}})
+func BuildArguments(input ArgsInput) ([]string, error) {
+	settings, err := json.Marshal(map[string][]string{"trustedWorkspaces": {input.CWD}})
 	if err != nil {
 		return nil, fmt.Errorf("encode Antigravity workspace settings: %w", err)
 	}
 	const permissions = "--dangerously-skip-permissions"
 	args := []string{permissions, settingsFlag, string(settings)}
 	for _, arg := range [][2]string{
-		{logFlag, launch.LogPath},
-		{common.ModelFlag, launch.Model},
-		{effortFlag, launch.Effort},
-		{modeFlag, launch.Mode},
-		{agentFlag, launch.Agent},
-		{resumeFlag, launch.BackendID},
+		{logFlag, input.LogPath},
+		{common.ModelFlag, input.Model},
+		{effortFlag, input.Effort},
+		{modeFlag, input.Mode},
+		{agentFlag, input.Agent},
+		{resumeFlag, input.BackendID},
 	} {
 		if arg[1] != "" {
 			args = append(args, arg[:]...)
 		}
 	}
-	return append(args, launch.ExtraArgs...), nil
+	return append(args, input.ExtraArgs...), nil
 }
 
 // ExtractSelections reads the explicit choices without choosing between conflicting occurrences.

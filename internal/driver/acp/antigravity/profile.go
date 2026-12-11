@@ -11,12 +11,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/acp"
 	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/agents"
 	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/launch"
-	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/outcome"
 	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/permissions"
 	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/tools"
 	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
-	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/driver/common"
 )
@@ -29,6 +27,7 @@ const (
 	disableAutoUpdateDefault = "true"
 	profileLabel             = "ACP Antigravity"
 	antigravityMetaKey       = "antigravity"
+	fallbackThinkingID       = "thinking_level"
 	minimumCLIVersion        = "1.5.15"
 	verifiedCLIVersion       = "1.5.25"
 )
@@ -60,24 +59,26 @@ func compatibility() common.Compatibility[struct{}] {
 }
 
 // Registration returns the Antigravity ACP profile registration for app wiring.
-func Registration() acp.ProfileRegistration {
+func Registration(logsDir string) acp.ProfileRegistration {
 	return acp.ProfileRegistration{
 		Label: profileLabel,
 		DefaultEnv: map[string]string{
 			disableAutoUpdateEnv: disableAutoUpdateDefault,
 		},
-		Profile: &profile{},
+		Profile: &profile{logsDir: logsDir},
 	}
 }
 
 // profile implements Antigravity-specific ACP configuration, probing, launch, and protocol policies.
-type profile struct{}
+type profile struct {
+	logsDir string
+}
 
 var (
-	_ acp.Profile                    = (*profile)(nil)
-	_ acp.ManagedDefinitionProfile   = (*profile)(nil)
-	_ acp.ModelCatalogStartupProfile = (*profile)(nil)
-	_ acp.DiagnosticLogProfile       = (*profile)(nil)
+	_ acp.Profile                  = (*profile)(nil)
+	_ acp.ManagedDefinitionProfile = (*profile)(nil)
+	_ acp.OptionFallbackProfile    = (*profile)(nil)
+	_ acp.StartupCleaner           = (*profile)(nil)
 )
 
 // CheckAvailability probes agy --version against the Antigravity ACP compatibility table.
@@ -122,13 +123,19 @@ func (*profile) ValidateBinding(handlerID, installedVersion string, extraArgs []
 	return err
 }
 
-// LaunchArgs builds the agy acp CLI arguments including private log file and optional --agent selection.
-func (*profile) LaunchArgs(ctx acp.LaunchContext) ([]string, error) {
-	selectedAgent := ctx.Snapshot.ManagedAgent
-	if selectedAgent == "" {
-		selectedAgent = decodeRoleSettings(ctx.Snapshot.RoleSettings).UseAgent
+// PrepareSession allocates Antigravity's per-launch private diagnostic log and session hooks.
+func (p *profile) PrepareSession(ctx acp.LaunchContext) (acp.Session, error) {
+	logPath, cleanup, err := launch.PrepareLogFile(p.logsDir, ctx.SessionID)
+	if err != nil {
+		return nil, err
 	}
-	return launch.BuildArgs(ctx, selectedAgent)
+	return &launchSession{
+		ctx:        ctx,
+		logPath:    logPath,
+		logCleanup: cleanup,
+		logOffset:  0,
+		rawTexts:   nil,
+	}, nil
 }
 
 // ClientCapabilities advertises headless client capabilities so Antigravity keeps native file edits and shell.
@@ -200,19 +207,9 @@ func (*profile) NormalizeToolResult(raw jsontext.Value) string {
 	return tools.NormalizeResult(raw)
 }
 
-// NewBlockFilter returns a turn-scoped filter suppressing Antigravity retry and failure notices outside code fences.
-func (*profile) NewBlockFilter() updates.BlockFilter {
-	return outcome.NewBlockFilter()
-}
-
 // IgnoreUpdate accepts standard active updates; idle and non-session/update frames are dropped by core ACP.
 func (*profile) IgnoreUpdate(_, _ string, _ jsontext.Value) bool {
 	return false
-}
-
-// ClassifyTurn classifies Antigravity turn completions, hidden upstream errors, and poisoned sessions.
-func (*profile) ClassifyTurn(in submission.TurnInput, logPath string, logOffset int64) submission.TurnOutcome {
-	return outcome.Classify(in, logPath, logOffset)
 }
 
 // DefinitionExtension returns Antigravity's managed agent definition file suffix (.md).
@@ -225,19 +222,16 @@ func (*profile) RenderDefinition(input acp.DefinitionInput) (string, error) {
 	return agents.RenderDefinition(input)
 }
 
-// PrepareLogFile creates a private per-launch diagnostic log file under logsDir.
-func (*profile) PrepareLogFile(logsDir, sessionID string) (logPath string, cleanup func() error, err error) {
-	return launch.PrepareLogFile(logsDir, sessionID)
+// OptionFallbackIDs supplies Antigravity's vendor thinking option ID fallback when category metadata is omitted.
+func (*profile) OptionFallbackIDs() map[string][]string {
+	return map[string][]string{
+		handshake.CategoryThoughtLevel: {fallbackThinkingID},
+	}
 }
 
-// ModelCatalogStartupError reports a TLS timeout while Antigravity loads its model configuration.
-func (*profile) ModelCatalogStartupError(logPath string, logOffset int64) error {
-	return outcome.ModelCatalogStartupError(logPath, logOffset)
-}
-
-// LogOffset returns the current byte size of the private diagnostic log file before a turn starts.
-func (*profile) LogOffset(logPath string) int64 {
-	return common.LogOffset(logPath)
+// CleanupStale removes leftover Antigravity diagnostic log files from previous daemon runs.
+func (p *profile) CleanupStale(ctx context.Context) error {
+	return launch.SweepStaleLogs(ctx, p.logsDir)
 }
 
 // hasSystemPromptAppend reports whether agentCapabilities._meta advertises antigravity.systemPrompt.append.

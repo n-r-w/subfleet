@@ -5,37 +5,62 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/config"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet/internal/driver/tmux Profile,Observer
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet/internal/driver/tmux Profile,ManagedDefinitionProfile,Session,Observer
 
-// ProfileRegistration binds a terminal profile's defaults, diagnostic label, and compatibility routes.
+// ProfileRegistration binds a terminal profile's diagnostic label, default env, and compatibility routes.
 type ProfileRegistration struct {
-	Label            string
-	DefaultBin       string
-	DefaultDataDir   string
-	DefaultAgentsDir string
-	DefaultEnv       map[string]string
-	Compatibility    common.Compatibility[Profile]
+	Label         string
+	DefaultEnv    map[string]string
+	Compatibility common.Compatibility[Profile]
 }
 
-// Profile interprets the native protocol exposed by one terminal CLI.
+// BackendConfig carries profile-decoded backend executable and opaque backend settings.
+type BackendConfig struct {
+	Bin      string
+	Settings []byte
+}
+
+// Profile adapts one terminal CLI's configuration, launch validation, selections, and runtime sessions.
 type Profile interface {
-	ValidateExtraArgs(args []string, agentSelected bool) error
-	Arguments(LaunchContext) ([]string, error)
-	Selections(agent, model string, extraArgs []string) (selectedAgent, selectedModel string)
-	AgentNames(agent string, extraArgs []string) []string
+	DecodeBackend(fields config.Fields, backend policy.Backend) (BackendConfig, error)
+	DecodeAgent(fields config.Fields, agent policy.Agent, backend policy.Backend) ([]byte, error)
+	ValidateLaunch(ctx LaunchContext) error
+	SavedSelections(ctx LaunchContext) operator.LaunchSelection
+	ValidateRuntime(target string, runtimeState []byte) error
+	ReleaseRuntime(target string, runtimeState []byte) error
+	PrepareSession(target string, ctx LaunchContext) (Session, error)
+	RestoreSession(target string, ctx LaunchContext, runtimeState []byte) (Session, error)
+}
+
+// ManagedDefinitionProfile is an optional capability implemented by terminal profiles that
+// materialize managed agent definition files on disk.
+type ManagedDefinitionProfile interface {
+	NeedsManagedDefinition(agent policy.Agent) bool
+	AgentsDir(backendSettings []byte) (string, error)
 	DefinitionExtension() string
 	RenderDefinition(DefinitionInput) (string, error)
-	Ready(screen, logPath string) (Readiness, error)
-	Identity(ctx context.Context, dataDir string, pid int) (string, error)
-	Idle(ctx context.Context, dataDir, id string) (bool, error)
-	Begin(ctx context.Context, obs ObservationContext, previous string) (Observer, error)
-	Restore(ctx context.Context, obs ObservationContext, saved string, active bool) (Observer, error)
+	AgentNames(roleSettings []byte, extraArgs []string) []string
+}
+
+// Session owns per-launch profile runtime state, argv construction, readiness, observation, and cleanup.
+type Session interface {
+	State() ([]byte, error)
+	Arguments() ([]string, error)
+	Ready(screen string, initial bool) (Readiness, error)
+	Identity(ctx context.Context, pid int) (string, error)
+	Idle(ctx context.Context, id string) (bool, error)
+	Begin(ctx context.Context, conversationID, previous string) (Observer, error)
+	Restore(ctx context.Context, conversationID, saved string, active bool) (Observer, error)
 	ValidatePrompt(prompt string) error
 	InterruptKey() string
+	Close() error
 }
 
 // DefinitionInput carries profile-agnostic role fields for rendering a native managed agent file.
@@ -53,18 +78,16 @@ type Readiness struct {
 	WaitingFor string
 }
 
-// LaunchContext contains immutable native selections and paths for this terminal launch.
+// LaunchContext contains immutable launch selections and opaque profile settings for a terminal launch.
 type LaunchContext struct {
-	CWD, LogPath, BackendID    string
-	Model, Effort, Mode, Agent string
-	ExtraArgs                  []string
-}
-
-// ObservationContext carries profile-agnostic paths and identity for starting or restoring observation.
-type ObservationContext struct {
-	DataDir        string
-	ConversationID string
-	LogPath        string
+	CWD             string
+	BackendID       string
+	Model           string
+	Effort          string
+	ManagedAgent    string
+	ExtraArgs       []string
+	BackendSettings []byte
+	RoleSettings    []byte
 }
 
 // Observer tracks native evidence for one submission, from baseline through settlement.

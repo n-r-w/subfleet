@@ -49,9 +49,9 @@ done
 `
 	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
 
-	svc := acp.New(filepath.Join(dir, "acp-logs"), map[driver.ProfileKind]acp.ProfileRegistration{
+	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Generic:     generic.Registration(),
-		driver.Antigravity: antigravity.Registration(),
+		driver.Antigravity: antigravity.Registration(filepath.Join(dir, "acp-logs")),
 	})
 
 	// Act 1: Cold resume on generic profile with advertised _meta.systemPrompt.append.
