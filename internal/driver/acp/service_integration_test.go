@@ -24,7 +24,7 @@ func TestServiceSweepStaleArtifacts(t *testing.T) {
 	svcMissing := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Generic:     generic.Registration(),
 		driver.Antigravity: antigravity.Registration(missingDir),
-	})
+	}, "test")
 
 	// Act and Assert on non-existent directory.
 	require.NoError(t, svcMissing.SweepStaleArtifacts(t.Context()))
@@ -39,7 +39,7 @@ func TestServiceSweepStaleArtifacts(t *testing.T) {
 	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Generic:     generic.Registration(),
 		driver.Antigravity: antigravity.Registration(logsDir),
-	})
+	}, "test")
 
 	// Act by running startup cleanup.
 	require.NoError(t, svc.SweepStaleArtifacts(t.Context()))

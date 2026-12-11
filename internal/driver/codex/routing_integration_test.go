@@ -34,6 +34,7 @@ func TestTwoRouteDispatch(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "codex-cli")
 	versionFile := filepath.Join(dir, "version")
+	initFile := filepath.Join(dir, "initialize-request")
 	serverReplyFile := filepath.Join(dir, "server-reply")
 	require.NoError(t, os.WriteFile(versionFile, []byte("codex-cli 0.172.0\n"), 0o600))
 	script := fmt.Sprintf(`#!/bin/sh
@@ -45,6 +46,7 @@ while IFS= read -r line; do
   id=$(printf '%%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
     *'"method":"initialize"'*)
+      printf '%%s\n' "$line" > %q
       printf '{"jsonrpc":"2.0","id":%%s,"result":{}}\n' "$id"
       ;;
     *'"method":"thread/start"'*)
@@ -66,15 +68,16 @@ while IFS= read -r line; do
       ;;
   esac
 done
-`, versionFile, serverReplyFile)
+`, versionFile, initFile, serverReplyFile)
 	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
 
 	var acquireCalls, submitCalls, interruptCalls, answerCalls atomic.Int32
 	var mu sync.Mutex
 	var observedMethods []string
 
-	v1Ops := defaultOperations()
-	v2Ops := defaultOperations()
+	const clientVersion = "dev-9a8b7c6"
+	v1Ops := defaultOperations(clientVersion)
+	v2Ops := defaultOperations(clientVersion)
 	v2Ops.validateExtraArgs = func(args []string) error {
 		if err := launch.ValidateExtraArgs(args); err != nil {
 			return err
@@ -274,6 +277,9 @@ done
 	require.Equal(t, int32(1), submitCalls.Load())
 	require.Equal(t, int32(1), answerCalls.Load())
 	require.Equal(t, int32(1), interruptCalls.Load())
+	initData, readInitErr := os.ReadFile(initFile)
+	require.NoError(t, readInitErr)
+	require.Contains(t, string(initData), `"version":"`+clientVersion+`"`)
 
 	// Act and Assert ValidateSaved and Launch reject invalid extra_args before spawning any child process.
 	spawnMarker := filepath.Join(dir, "codex-spawned-bad")
@@ -311,7 +317,7 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "codex-ephemeral")
 	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\necho 'codex-cli 0.172.0'\n"), 0o700))
-	svc := New()
+	svc := New("test")
 	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
 		Caller: "default",
 		Agent:  "worker",

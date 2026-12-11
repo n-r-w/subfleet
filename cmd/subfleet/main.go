@@ -18,9 +18,18 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
+// version is populated at build time via -ldflags "-X main.version=...".
+var version = ""
+
 const (
 	// serveCommand starts the local daemon.
 	serveCommand = "serve"
+
+	// versionFlag prints the application version and exits.
+	versionFlag = "-version"
+
+	// versionLongFlag is the double-dash alias for versionFlag.
+	versionLongFlag = "--version"
 
 	// configFlag overrides the process configuration path.
 	configFlag = "config"
@@ -30,7 +39,8 @@ const (
 
 	// usage describes the implemented command line.
 	usage = "usage: subfleet serve [--config path] | subfleet mcp [--url daemon-url] | " +
-		"subfleet watch [--url daemon-url] [--caller label] | subfleet watch --" + listThemesFlag
+		"subfleet watch [--url daemon-url] [--caller label] | subfleet watch --" + listThemesFlag +
+		" | subfleet " + versionFlag
 
 	// listening is the startup event emitted once the daemon is ready to accept connections.
 	listening = "subfleet listening"
@@ -39,7 +49,7 @@ const (
 // main ties the selected mode to process signals and reports startup or runtime errors.
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], os.Stderr)
+	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	cancel()
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
@@ -48,17 +58,23 @@ func main() {
 }
 
 // run dispatches the selected mode without starting a daemon for client commands.
-func run(ctx context.Context, args []string, output io.Writer) error {
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
 	switch args[0] {
 	case serveCommand:
-		return runServe(ctx, args[1:], output)
+		return runServe(ctx, args[1:], stderr)
 	case mcpCommand:
-		return runMCP(ctx, args[1:], output)
+		return runMCP(ctx, args[1:], stderr)
 	case watchCommand:
-		return runWatch(ctx, args[1:], output)
+		return runWatch(ctx, args[1:], stderr)
+	case versionFlag, versionLongFlag:
+		if len(args) != 1 {
+			return fmt.Errorf("unexpected version arguments %q; %s", args[1:], usage)
+		}
+		_, err := fmt.Fprintln(stdout, currentVersion())
+		return err
 	default:
 		return errors.New(usage)
 	}
@@ -101,7 +117,8 @@ func runServe(ctx context.Context, args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	daemon, err := app.New(ctx, cfg, load, level)
+	appVersion := currentVersion()
+	daemon, err := app.New(ctx, cfg, load, level, appVersion)
 	if err != nil {
 		return errors.Join(err, closeLogging())
 	}
@@ -109,6 +126,7 @@ func runServe(ctx context.Context, args []string, output io.Writer) error {
 		ctx,
 		listening,
 		"address", daemon.Addr(),
+		"version", appVersion,
 		"config", configPath,
 		"state_dir", cfg.StateDir,
 		"log_level", cfg.LogLevel,

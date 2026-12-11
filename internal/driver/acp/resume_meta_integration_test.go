@@ -52,7 +52,7 @@ done
 	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Generic:     generic.Registration(),
 		driver.Antigravity: antigravity.Registration(filepath.Join(dir, "acp-logs")),
-	})
+	}, "test")
 
 	// Act 1: Cold resume on generic profile with advertised _meta.systemPrompt.append.
 	genericSnap, err := json.Marshal(acp.LaunchSnapshot{

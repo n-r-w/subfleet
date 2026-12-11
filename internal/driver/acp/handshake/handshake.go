@@ -18,7 +18,6 @@ const (
 	CategoryThoughtLevel = "thought_level"
 	CategoryMode         = "mode"
 	clientName           = "subfleet"
-	clientVersion        = "1.0.0"
 	contentTypeText      = "text"
 	systemPromptAppend   = "append"
 )
@@ -130,7 +129,9 @@ type sessionCapabilitiesBody struct {
 }
 
 // Initialize performs the ACP initialize handshake and validates protocolVersion == 1.
-func Initialize(ctx context.Context, call CallFunc, caps ClientCapabilities) (AgentCapabilities, error) {
+func Initialize(
+	ctx context.Context, call CallFunc, clientVersion string, caps ClientCapabilities,
+) (AgentCapabilities, error) {
 	raw, err := call(ctx, framing.MethodInitialize, initializeParams{
 		ProtocolVersion: framing.ProtocolVersion,
 		ClientInfo: clientInfo{

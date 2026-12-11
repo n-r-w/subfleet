@@ -15,25 +15,32 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
 )
 
-// TestInitializeVersionCheck verifies protocolVersion == 1 acceptance and mismatch rejection.
+// TestInitializeVersionCheck verifies protocolVersion == 1, clientInfo version propagation, and mismatch rejection.
 func TestInitializeVersionCheck(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a peer returning protocolVersion 1 with resume and standard systemPrompt capabilities.
+	const appVersion = "dev-1a2b3c4"
+	var initPayload string
 	caps, err := handshake.Initialize(
 		t.Context(),
-		func(_ context.Context, method string, _ any) (jsontext.Value, error) {
+		func(_ context.Context, method string, params any) (jsontext.Value, error) {
 			require.Equal(t, framing.MethodInitialize, method)
+			raw, marshalErr := json.Marshal(params)
+			require.NoError(t, marshalErr)
+			initPayload = string(raw)
 			return jsontext.Value(
 				`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,` +
 					`"sessionCapabilities":{"resume":{},"systemPrompt":{}}}}`,
 			), nil
 		},
+		appVersion,
 		handshake.HeadlessCapabilities(),
 	)
 
-	// Assert negotiated capabilities are populated.
+	// Assert clientInfo reports the application version and negotiated capabilities are populated.
 	require.NoError(t, err)
+	require.Contains(t, initPayload, `"clientInfo":{"name":"subfleet","version":"`+appVersion+`"}`)
 	require.True(t, caps.LoadSession)
 	require.True(t, caps.SupportsResume)
 	require.True(t, caps.NativeSystemPrompt)
@@ -41,7 +48,7 @@ func TestInitializeVersionCheck(t *testing.T) {
 	// Act against a peer returning incompatible protocolVersion 2.
 	_, err = handshake.Initialize(t.Context(), func(_ context.Context, _ string, _ any) (jsontext.Value, error) {
 		return jsontext.Value(`{"protocolVersion":2,"agentCapabilities":{}}`), nil
-	}, handshake.HeadlessCapabilities())
+	}, appVersion, handshake.HeadlessCapabilities())
 
 	// Assert incompatible protocolVersion is rejected.
 	require.Error(t, err)

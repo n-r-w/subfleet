@@ -102,7 +102,7 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 
 	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
-	})
+	}, "test")
 	svc.timeouts = timeouts{
 		Handshake: 120 * time.Millisecond,
 		Session:   120 * time.Millisecond,
@@ -181,7 +181,7 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 
 	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
-	})
+	}, "test")
 	svc.timeouts = timeouts{
 		Handshake: 100 * time.Millisecond,
 		Session:   100 * time.Millisecond,
@@ -280,7 +280,7 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 
 	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
-	})
+	}, "test")
 	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
 		Caller:         "host",
 		Agent:          "worker",
@@ -397,7 +397,7 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 
 	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
-	})
+	}, "test")
 
 	prepared := session.PreparedLaunch{
 		Driver:           driver.ACP,
@@ -503,7 +503,7 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 
 		svc := New(map[driver.ProfileKind]ProfileRegistration{
 			driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: prof},
-		})
+		}, "test")
 
 		// Act by launching with the failing session.
 		_, launchErr := svc.Launch(t.Context(), prepared, session.LaunchRequest{
@@ -533,7 +533,7 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 
 		svc := New(map[driver.ProfileKind]ProfileRegistration{
 			driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: prof},
-		})
+		}, "test")
 
 		// Act by launching against a non-existent working directory.
 		_, launchErr := svc.Launch(t.Context(), prepared, session.LaunchRequest{

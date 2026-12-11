@@ -54,7 +54,7 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 				return WaitResult{}, ctx.Err()
 			},
 		)
-		service := New(catalog, delegation)
+		service := New(catalog, delegation, "test")
 		defer func() { require.NoError(t, service.CloseSessions()) }()
 		defer close(release)
 

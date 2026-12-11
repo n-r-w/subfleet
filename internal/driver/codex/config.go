@@ -21,7 +21,7 @@ var _ config.DriverConfigDecoder = (*ConfigDecoder)(nil)
 
 // NewConfigDecoder constructs the stateless Codex configuration decoder.
 func NewConfigDecoder() *ConfigDecoder {
-	return newConfigDecoderWithCompatibility(defaultCompatibility())
+	return newConfigDecoderWithCompatibility(defaultCompatibility(""))
 }
 
 // newConfigDecoderWithCompatibility constructs a Codex configuration decoder using the given compatibility table.

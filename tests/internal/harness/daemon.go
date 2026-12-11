@@ -126,7 +126,7 @@ func (h *Daemon) startWithPort(ctx context.Context, expectedPort int) (any, erro
 	if h.binary != "" {
 		return struct{}{}, h.startBinary(ctx, h.binary)
 	}
-	daemon, err := app.New(ctx, cfg, h.LoadConfig, new(slog.LevelVar))
+	daemon, err := app.New(ctx, cfg, h.LoadConfig, new(slog.LevelVar), "test")
 	if err != nil {
 		return nil, err
 	}

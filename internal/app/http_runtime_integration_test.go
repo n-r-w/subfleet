@@ -45,7 +45,7 @@ func TestReloadReplySurvivesHTTPGrace(t *testing.T) {
 		case <-ctx.Done():
 			return config.Config{}, ctx.Err()
 		}
-	}, new(slog.LevelVar))
+	}, new(slog.LevelVar), "test")
 	require.NoError(t, err)
 	defer func() { require.NoError(t, daemon.repo.Close()) }()
 	admission, closeAdmission := context.WithCancel(ctx)

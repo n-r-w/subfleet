@@ -169,7 +169,9 @@ func (s *Service) Launch(
 	if process == nil {
 		return nil, errors.Join(spawnErr, sess.Close())
 	}
-	return startHandle(ctx, process, snapshot, req, events, reg.Profile, sess, s.timeouts), spawnErr
+	return startHandle(
+		ctx, process, snapshot, req, events, reg.Profile, sess, s.timeouts, s.clientVersion,
+	), spawnErr
 }
 
 // ensureManagedDefinition verifies or atomically recreates a captured managed definition before launch.

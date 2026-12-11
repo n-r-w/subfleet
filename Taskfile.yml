@@ -77,14 +77,26 @@ tasks:
     desc: "Build subfleet and install the sfw launcher alongside it"
     cmds:
       - mkdir -p '{{default "bin" .BUILD_ROOT}}'
-      - go build -o '{{default "bin" .BUILD_ROOT}}/subfleet' ./cmd/subfleet
+      - |
+        version="$(git describe --tags --exact-match 2>/dev/null || true)"
+        if [ -z "$version" ]; then
+          hash="$(git rev-parse --short=7 HEAD 2>/dev/null || true)"
+          if [ -n "$hash" ]; then
+            version="dev-${hash}"
+          fi
+        fi
+        if [ -n "$version" ]; then
+          go build -ldflags "-X main.version=${version}" -o '{{default "bin" .BUILD_ROOT}}/subfleet' ./cmd/subfleet
+        else
+          go build -o '{{default "bin" .BUILD_ROOT}}/subfleet' ./cmd/subfleet
+        fi
       - install -m 755 scripts/sfw '{{default "bin" .BUILD_ROOT}}/sfw'
 
   # check runs every test once with the race detector and coverage collection, and then checks the coverage threshold.
   check:
     desc: "Run unit and integration tests with race detection and check combined coverage"
     vars:
-      COVERAGE_MIN: '{{default "80" .COVERAGE_MIN}}'
+      COVERAGE_MIN: '{{default "85" .COVERAGE_MIN}}'
     cmds:
       - |
         set -euo pipefail

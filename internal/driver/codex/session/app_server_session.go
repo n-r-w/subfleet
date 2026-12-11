@@ -161,8 +161,9 @@ func Acquire(
 	req session.LaunchRequest,
 	events chan<- session.DriverEvent,
 	saved string,
+	clientVersion string,
 ) (string, error) {
-	const clientName, clientTitle, clientVersion = "subfleet", "Subfleet", "0.1.0"
+	const clientName, clientTitle = "subfleet", "Subfleet"
 	noop := func(framing.Envelope) error { return nil }
 	params := map[string]any{
 		"clientInfo":   map[string]string{"name": clientName, "title": clientTitle, "version": clientVersion},

@@ -428,7 +428,7 @@ echo "antigravity CLI version: 1.5.25"
 
 	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Antigravity: Registration(filepath.Join(dir, "acp-logs")),
-	})
+	}, "test")
 
 	// Act with default environment (no override in backend.Env).
 	avail := svc.CheckAvailability(t.Context(), policy.Backend{

@@ -42,8 +42,10 @@ var (
 	_ session.Driver                = (*Service)(nil)
 )
 
-// New constructs the Codex adapter with its production CLI compatibility routes.
-func New() *Service { return newWithCompatibility(defaultCompatibility()) }
+// New constructs the Codex adapter with its production CLI compatibility routes and client version.
+func New(clientVersion string) *Service {
+	return newWithCompatibility(defaultCompatibility(clientVersion))
+}
 
 // newWithCompatibility constructs a Codex adapter with an explicit compatibility table.
 func newWithCompatibility(compatibility common.Compatibility[operations]) *Service {
@@ -66,7 +68,7 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 }
 
 // defaultCompatibility returns the production Codex CLI version-routing table.
-func defaultCompatibility() common.Compatibility[operations] {
+func defaultCompatibility(clientVersion string) common.Compatibility[operations] {
 	const (
 		minimum  = "0.136.0"
 		handler  = "app-server-rpc"
@@ -79,18 +81,20 @@ func defaultCompatibility() common.Compatibility[operations] {
 			Since:      minimum,
 			HandlerID:  handler,
 			Verified:   []string{verified},
-			Operations: defaultOperations(),
+			Operations: defaultOperations(clientVersion),
 		}},
 	)
 }
 
 // defaultOperations returns the production Codex app-server operation set.
-func defaultOperations() operations {
+func defaultOperations(clientVersion string) operations {
 	return operations{
 		validateExtraArgs: launch.ValidateExtraArgs,
 		launch:            launchProcess,
 		acquire: func(s *protocol, ctx context.Context, saved string) error {
-			id, err := codexsession.Acquire(ctx, &s.transport, s.plan, s.handle.request, s.handle.events, saved)
+			id, err := codexsession.Acquire(
+				ctx, &s.transport, s.plan, s.handle.request, s.handle.events, saved, clientVersion,
+			)
 			if err != nil {
 				return err
 			}

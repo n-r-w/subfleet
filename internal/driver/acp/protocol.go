@@ -24,6 +24,7 @@ type protocol struct {
 	profile        Profile
 	session        Session
 	timeouts       timeouts
+	clientVersion  string
 	nextID         int64
 	caps           handshake.AgentCapabilities
 	sessionID      string
@@ -42,9 +43,10 @@ func (h *handle) run(
 	profile Profile,
 	sess Session,
 	limits timeouts,
+	clientVersion string,
 ) {
 	defer close(h.done)
-	p := newProtocol(h, snapshot, profile, sess, limits)
+	p := newProtocol(h, snapshot, profile, sess, limits, clientVersion)
 	for p.loss == nil && ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
@@ -84,6 +86,7 @@ func newProtocol(
 	profile Profile,
 	sess Session,
 	limits timeouts,
+	clientVersion string,
 ) *protocol {
 	coalescer := updates.NewCoalescer(
 		profile.NormalizeToolCall,
@@ -97,6 +100,7 @@ func newProtocol(
 		profile:        profile,
 		session:        sess,
 		timeouts:       limits,
+		clientVersion:  clientVersion,
 		nextID:         0,
 		caps:           handshake.AgentCapabilities{},
 		sessionID:      "",
@@ -288,7 +292,7 @@ func (p *protocol) optionFallbacks() map[string][]string {
 func (p *protocol) initialize(cmdCtx context.Context) error {
 	initCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Handshake)
 	defer cancel()
-	caps, err := handshake.Initialize(initCtx, p.call, p.profile.ClientCapabilities())
+	caps, err := handshake.Initialize(initCtx, p.call, p.clientVersion, p.profile.ClientCapabilities())
 	if err != nil {
 		return err
 	}

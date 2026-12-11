@@ -38,7 +38,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 			DefaultEnv: nil,
 			Profile:    mockProf,
 		},
-	})
+	}, "test")
 
 	cfg := policy.Config{
 		Port:           0,

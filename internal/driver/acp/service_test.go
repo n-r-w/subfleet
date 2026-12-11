@@ -23,7 +23,7 @@ func TestServiceSavedSelectionsAndValidation(t *testing.T) {
 	// Arrange an ACP service with only the generic profile registered.
 	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Generic: generic.Registration(),
-	})
+	}, "test")
 
 	// Act: CheckAvailability for an unregistered profile returns Unavailable failure.
 	avail := svc.CheckAvailability(t.Context(), policy.Backend{

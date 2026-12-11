@@ -3,10 +3,14 @@
 package main
 
 import (
+	"bufio"
+	"context"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -29,10 +33,48 @@ func TestServeConfigPrecedence(t *testing.T) {
 	t.Setenv(configEnv, envPath)
 
 	// Act through the command runner, with and without the explicit config flag.
-	envErr := run(t.Context(), []string{serveCommand}, io.Discard)
-	cliErr := run(t.Context(), []string{serveCommand, "--" + configFlag, cliPath}, io.Discard)
+	envErr := run(t.Context(), []string{serveCommand}, io.Discard, io.Discard)
+	cliErr := run(t.Context(), []string{serveCommand, "--" + configFlag, cliPath}, io.Discard, io.Discard)
 
 	// Assert each invocation validates the selected file.
 	require.ErrorContains(t, envErr, envError)
 	require.ErrorContains(t, cliErr, cliError)
+}
+
+// TestServeLogsVersionAtStartup checks that daemon startup logs the build version alongside the listening address.
+func TestServeLogsVersionAtStartup(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a minimal isolated daemon config on an ephemeral port and a pipe to observe the startup log line.
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "subfleet.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("server: {port: 0, state_dir: state}\n"), 0o600))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	logReader, logWriter := io.Pipe()
+	done := make(chan error, 1)
+
+	// Act by launching serve and canceling it as soon as the listening log event is written.
+	go func() {
+		done <- run(ctx, []string{serveCommand, "--" + configFlag, cfgPath}, io.Discard, logWriter)
+		_ = logWriter.Close()
+	}()
+	var startupLine string
+	scanner := bufio.NewScanner(logReader)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.Contains(line, `msg="`+listening+`"`) {
+			startupLine = line
+			cancel()
+			break
+		}
+	}
+	_, _ = io.Copy(io.Discard, logReader)
+	require.NoError(t, logReader.Close())
+	require.NoError(t, scanner.Err())
+	require.NoError(t, <-done)
+
+	// Assert the startup line preserves the address field and includes the resolved build version.
+	require.Contains(t, startupLine, `msg="`+listening+`" address=`)
+	require.Contains(t, startupLine, "version="+currentVersion())
 }

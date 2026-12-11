@@ -34,6 +34,7 @@ func TestConnectionBinding(t *testing.T) {
 				replacementCaller = "replacement"
 				replacementDepth  = "19"
 				token             = "test-token"
+				appVersion        = "v0.2.0"
 				callToolMethod    = "tools/call"
 			)
 			mocks := gomock.NewController(t)
@@ -41,7 +42,7 @@ func TestConnectionBinding(t *testing.T) {
 			catalog.EXPECT().ResolveInitialCaller(originalCaller).Return(originalCaller, nil)
 			delegation := NewMockDelegationUsecase(mocks)
 			delegation.EXPECT().Initialize(gomock.Any()).Return(Initialization{Token: token}, nil)
-			service := New(catalog, delegation)
+			service := New(catalog, delegation, appVersion)
 			bindings := make(chan any, 1)
 			service.server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 				return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -70,6 +71,7 @@ func TestConnectionBinding(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(body, &negotiated))
 			require.Equal(t, version, negotiated.Result.ProtocolVersion)
+			require.Equal(t, appVersion, negotiated.Result.ServerInfo.Version)
 			session := reply.Get(sessionHeader)
 			require.NotEmpty(t, session)
 

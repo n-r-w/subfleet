@@ -65,6 +65,7 @@ func startHandle(
 	profile Profile,
 	sess Session,
 	limits timeouts,
+	clientVersion string,
 ) *handle {
 	handleCtx, cancel := context.WithCancel(ctx)
 	h := &handle{
@@ -83,7 +84,7 @@ func startHandle(
 		endErr:    nil,
 	}
 	go h.scan(handleCtx)
-	go h.run(handleCtx, snapshot, profile, sess, limits)
+	go h.run(handleCtx, snapshot, profile, sess, limits, clientVersion)
 	return h
 }
 

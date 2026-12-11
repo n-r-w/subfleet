@@ -38,9 +38,6 @@ const (
 	// serverName identifies the MCP implementation to clients.
 	serverName = "subfleet"
 
-	// serverVersion identifies the MCP implementation release to clients.
-	serverVersion = "0.1.0"
-
 	// initDescription explains how to use the returned credential.
 	initDescription = "Call once per conversation to delegate coding tasks to subagents. " +
 		"Pass the returned orchestrator_token only to the other tools in this group. " +
@@ -84,7 +81,7 @@ type initOutput struct {
 }
 
 // New registers the initialization tool on a shared stateful server.
-func New(catalog CatalogUsecase, delegation DelegationUsecase) *Service {
+func New(catalog CatalogUsecase, delegation DelegationUsecase, serverVersion string) *Service {
 	//nolint:exhaustruct_v5 // The SDK supplies defaults for optional implementation and server settings.
 	server := mcp.NewServer(
 		&mcp.Implementation{Name: serverName, Title: serverName, Version: serverVersion},

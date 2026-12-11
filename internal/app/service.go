@@ -57,13 +57,19 @@ type Service struct {
 }
 
 // New initializes state and starts listening, ready for one call to Serve.
-func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level *slog.LevelVar) (*Service, error) {
+func New(
+	ctx context.Context,
+	cfg config.Config,
+	load daemon.ConfigLoader,
+	level *slog.LevelVar,
+	appVersion string,
+) (*Service, error) {
 	const (
 		terminalLogDir = "tmux-logs"
 		acpLogDir      = "acp-logs"
 	)
 	terminal := tmux.New(terminalProfiles(filepath.Join(cfg.StateDir, terminalLogDir)))
-	acpDriver := acp.New(acpProfiles(filepath.Join(cfg.StateDir, acpLogDir)))
+	acpDriver := acp.New(acpProfiles(filepath.Join(cfg.StateDir, acpLogDir)), appVersion)
 	repo, err := repository.New(ctx, cfg.StateDir)
 	if err != nil {
 		return nil, fmt.Errorf("initialize daemon state: %w", err)
@@ -76,7 +82,7 @@ func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level
 	if sweepErr := acpDriver.SweepStaleArtifacts(ctx); sweepErr != nil {
 		return nil, errors.Join(fmt.Errorf("clean stale ACP artifacts: %w", sweepErr), listener.Close(), repo.Close())
 	}
-	piAdapter, codexAdapter := pi.New(), codex.New()
+	piAdapter, codexAdapter := pi.New(), codex.New(appVersion)
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
 		driver.TmuxSession: terminal, driver.ACP: acpDriver,
@@ -102,7 +108,7 @@ func New(ctx context.Context, cfg config.Config, load daemon.ConfigLoader, level
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr),
 			listener.Close(), repo.Close())
 	}
-	controller := mcpcontroller.New(agents, sessions)
+	controller := mcpcontroller.New(agents, sessions, appVersion)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
 		listener: listener,

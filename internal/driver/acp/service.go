@@ -23,9 +23,10 @@ const managedDefinitionPrefix = "subfleet-acp-"
 
 // Service owns ACP probing, session launching, saved selection decoding, and managed-agent lifecycle.
 type Service struct {
-	profiles  map[driver.ProfileKind]ProfileRegistration
-	installed *common.ManagedDefinitionStore
-	timeouts  timeouts
+	profiles      map[driver.ProfileKind]ProfileRegistration
+	installed     *common.ManagedDefinitionStore
+	timeouts      timeouts
+	clientVersion string
 }
 
 var (
@@ -34,12 +35,13 @@ var (
 	_ daemon.ManagedAgentManager         = (*Service)(nil)
 )
 
-// New constructs an ACP driver service with the given profile registry.
-func New(profiles map[driver.ProfileKind]ProfileRegistration) *Service {
+// New constructs an ACP driver service with the given profile registry and client version.
+func New(profiles map[driver.ProfileKind]ProfileRegistration, clientVersion string) *Service {
 	return &Service{
-		profiles:  maps.Clone(profiles),
-		installed: common.NewManagedDefinitionStore(),
-		timeouts:  defaultTimeouts(),
+		profiles:      maps.Clone(profiles),
+		installed:     common.NewManagedDefinitionStore(),
+		timeouts:      defaultTimeouts(),
+		clientVersion: clientVersion,
 	}
 }
 

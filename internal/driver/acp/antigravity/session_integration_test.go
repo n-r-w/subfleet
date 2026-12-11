@@ -118,7 +118,7 @@ done
 		require.NoError(t, err)
 		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
-		})
+		}, "test")
 		events := make(chan session.DriverEvent, 16)
 		h, err := svc.Launch(t.Context(), session.PreparedLaunch{
 			Driver:           driver.ACP,
@@ -265,7 +265,7 @@ done
 		require.NoError(t, err)
 		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
-		})
+		}, "test")
 		events := make(chan session.DriverEvent, 8)
 		h, err := svc.Launch(t.Context(), session.PreparedLaunch{
 			Driver:           driver.ACP,
@@ -475,7 +475,7 @@ done
 
 	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
-	})
+	}, "test")
 	prepared := session.PreparedLaunch{
 		Driver:           driver.ACP,
 		HandlerID:        HandlerID,

@@ -50,7 +50,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, repo.Close()) })
 			delegation := session.New(repo, projectdir.New(), catalog.New(cfg, nil), map[driver.Kind]session.Driver{
-				driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New(),
+				driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New("test"),
 			})
 			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
 			owner, err := delegation.Initialize(ctx)

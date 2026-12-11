@@ -48,7 +48,7 @@ func TestAdmittedReloadRepliesDuringShutdown(t *testing.T) {
 		case <-ctx.Done():
 			return config.Config{}, ctx.Err()
 		}
-	}, level)
+	}, level, "test")
 	require.NoError(t, err)
 	running, stop := context.WithCancel(ctx)
 	drained := make(chan error, 1)

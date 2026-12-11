@@ -42,7 +42,7 @@ func TestCLIErrorOutput(t *testing.T) {
 
 	// Arrange a missing configuration whose path has literal quotes that must remain readable.
 	args := []string{serveCommand, "--config", filepath.Join(t.TempDir(), `missing "config".yaml`)}
-	cause := run(t.Context(), args, io.Discard)
+	cause := run(t.Context(), args, io.Discard, io.Discard)
 	require.Error(t, cause)
 
 	// Act through the CLI entry point in a child process so its exit status is observable.
@@ -82,5 +82,19 @@ func TestCLIErrorOutput(t *testing.T) {
 				}
 			})
 		}
+	}
+
+	// Arrange version flag aliases to verify they print the version on stdout and exit cleanly.
+	for _, arg := range []string{"-version", "--version"} {
+		t.Run("version/"+arg, func(t *testing.T) {
+			t.Parallel()
+			// Act through the CLI entry point with the version flag.
+			stdout, stderr, err := runCLI(t, arg)
+
+			// Assert the resolved version is printed on stdout with exit 0 and empty stderr.
+			require.NoError(t, err)
+			require.Equal(t, currentVersion()+"\n", stdout)
+			require.Empty(t, stderr)
+		})
 	}
 }
