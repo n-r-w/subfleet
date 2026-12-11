@@ -191,7 +191,7 @@ func TestLiveHistoryDeniesBufferedReplayAfterScopeNarrows(t *testing.T) {
 		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]state.HistoryEvent{first, second}, nil),
 		policy.EXPECT().CanViewAllSessions("bound").Return(false, nil),
 		repo.EXPECT().FindHistoryBoundary(gomock.Any(), first.SessionID, Scope{
-			Roots:        nil,
+			Root:         mo.None[string](),
 			Caller:       mo.Some("bound"),
 			GitCommonDir: mo.None[string](),
 		}).Return(mo.None[int64](), nil),
@@ -212,6 +212,81 @@ func TestLiveHistoryDeniesBufferedReplayAfterScopeNarrows(t *testing.T) {
 	// Assert the scoped lookup denies access before the buffered record is returned.
 	require.ErrorIs(t, err, controller.ErrUnknownSession)
 	require.Zero(t, got)
+}
+
+// TestOpenHistoryRejectsInvalidGitCommonDir checks relative and empty GitCommonDir rejection.
+func TestOpenHistoryRejectsInvalidGitCommonDir(t *testing.T) {
+	t.Parallel()
+	// Arrange an operator service with mocked dependencies.
+	ctrl := gomock.NewController(t)
+	svc := New(
+		NewMockSessionQueryRepository(ctrl),
+		NewMockSessionSource(ctrl),
+		NewMockProjectDirResolver(ctrl),
+		NewMockCallerPolicy(ctrl),
+		nil,
+	)
+
+	// Act and assert relative and empty Git common directories fail with ErrInvalidProject.
+	for _, bad := range []string{"", "relative/git"} {
+		request := requestHistory(false)
+		request.Selection.GitCommonDir = mo.Some(bad)
+		stream, err := svc.OpenHistory(t.Context(), request)
+		require.Nil(t, stream)
+		require.ErrorIs(t, err, controller.ErrInvalidProject)
+	}
+}
+
+// TestLiveHistoryPreservesGitCommonDirAcrossPolicyReload checks bindScope keeps GitCommonDir after PolicyChanged.
+func TestLiveHistoryPreservesGitCommonDirAcrossPolicyReload(t *testing.T) {
+	t.Parallel()
+	// Arrange a live stream opened with a GitCommonDir and a caller whose policy narrows on reload.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+	policy := NewMockCallerPolicy(ctrl)
+	svc := New(repo, source, nil, policy, nil)
+	first, second := historyEvent(1), historyEvent(2)
+	cursor := EventQuery{
+		ID:    first.SessionID,
+		After: 0,
+		Upper: math.MaxInt64,
+		Limit: historyPageSize,
+	}
+	gitDir := mo.Some("/repo/.git")
+	gomock.InOrder(
+		policy.EXPECT().ResolveSessionCaller("requested").Return("bound", true, nil),
+		source.EXPECT().SubscribeHistory(first.SessionID).Return(make(<-chan struct{}), func() {}),
+		repo.EXPECT().FindHistoryBoundary(gomock.Any(), first.SessionID, Scope{
+			Root:         mo.None[string](),
+			GitCommonDir: gitDir,
+			Caller:       mo.None[string](),
+		}).Return(mo.Some(second.Seq), nil),
+		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]state.HistoryEvent{first, second}, nil),
+		policy.EXPECT().CanViewAllSessions("bound").Return(false, nil),
+		repo.EXPECT().FindHistoryBoundary(gomock.Any(), first.SessionID, Scope{
+			Root:         mo.None[string](),
+			GitCommonDir: gitDir,
+			Caller:       mo.Some("bound"),
+		}).Return(mo.Some(second.Seq), nil),
+	)
+	request := requestHistory(true)
+	request.Selection.Caller = mo.Some("requested")
+	request.Selection.GitCommonDir = gitDir
+	stream, err := svc.OpenHistory(t.Context(), request)
+	require.NoError(t, err)
+	defer stream.Close()
+	got, err := stream.Next(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, first, got)
+
+	// Act by reloading policy and reading the next buffered event.
+	svc.PolicyChanged(func() {})
+	got, err = stream.Next(t.Context())
+
+	// Assert the recheck preserved GitCommonDir alongside the narrowed caller and delivered the event.
+	require.NoError(t, err)
+	require.Equal(t, second, got)
 }
 
 // requestHistory returns a request scoped to the test's global session ID.

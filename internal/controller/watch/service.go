@@ -6,16 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
-
-	"github.com/n-r-w/subfleet/internal/infra/gitproject"
 )
 
 // Run observes the current project's daemon sessions until the terminal or process requests exit.
-func Run(ctx context.Context, endpoint, caller string, theme *Theme, input, output *os.File) error {
+func Run(
+	ctx context.Context, dirs ProjectDirResolver, endpoint, caller string,
+	theme *Theme, input, output *os.File,
+) error {
 	if !term.IsTerminal(input.Fd()) || !term.IsTerminal(output.Fd()) {
 		return errors.New("watch requires an interactive terminal")
 	}
@@ -23,11 +23,11 @@ func Run(ctx context.Context, endpoint, caller string, theme *Theme, input, outp
 	if err != nil {
 		return fmt.Errorf("get watch directory: %w", err)
 	}
-	physical, err := filepath.EvalSymlinks(cwd)
+	physical, err := dirs.ResolveWorkingDirectory(cwd)
 	if err != nil {
 		return fmt.Errorf("resolve watch directory: %w", err)
 	}
-	gitCommonDir, err := gitproject.CommonDir(ctx, physical)
+	gitCommonDir, err := dirs.ResolveGitCommonDir(ctx, physical)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil

@@ -33,6 +33,10 @@ func parseHistoryRequest(r *http.Request, live bool) (HistoryRequest, error) {
 	if err != nil {
 		return HistoryRequest{}, err
 	}
+	project, err := singleParameter(query[projectKey], projectKey)
+	if err != nil {
+		return HistoryRequest{}, err
+	}
 	gitCommonDir, err := singleParameter(query[gitCommonDirKey], gitCommonDirKey)
 	if err != nil {
 		return HistoryRequest{}, err
@@ -64,7 +68,7 @@ func parseHistoryRequest(r *http.Request, live bool) (HistoryRequest, error) {
 	return HistoryRequest{
 		Selection: SessionSelection{
 			Caller:       caller,
-			Projects:     query[projectKey],
+			Project:      project,
 			GitCommonDir: gitCommonDir,
 		},
 		ID:    r.PathValue(idKey),

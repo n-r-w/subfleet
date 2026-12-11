@@ -76,18 +76,14 @@ func visibilityFilter(scope operator.Scope) (predicate string, args []any) {
 		filters = append(filters, `s.git_common_dir=?`)
 		args = append(args, dir)
 	}
-	if len(scope.Roots) != 0 {
-		roots := make([]string, 0, len(scope.Roots))
-		for _, root := range scope.Roots {
-			if root == "/" {
-				roots = append(roots, `substr(s.physical_cwd,1,1)='/'`)
-			} else {
-				roots = append(roots, `(s.physical_cwd COLLATE BINARY = ? OR
+	if root, ok := scope.Root.Get(); ok {
+		if root == "/" {
+			filters = append(filters, `substr(s.physical_cwd,1,1)='/'`)
+		} else {
+			filters = append(filters, `(s.physical_cwd COLLATE BINARY = ? OR
  (s.physical_cwd COLLATE BINARY >= ? AND s.physical_cwd COLLATE BINARY < ?))`)
-				args = append(args, root, root+"/", root+"0")
-			}
+			args = append(args, root, root+"/", root+"0")
 		}
-		filters = append(filters, "("+strings.Join(roots, " OR ")+")")
 	}
 	if len(filters) == 0 {
 		return "1", nil

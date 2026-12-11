@@ -379,8 +379,8 @@ type GetAgentsParams struct {
 
 // GetSessionsParams defines parameters for GetSessions.
 type GetSessionsParams struct {
-	Caller  *string   `form:"caller,omitempty" json:"caller,omitempty"`
-	Project *[]string `form:"project,omitempty" json:"project,omitempty"`
+	Caller  *string `form:"caller,omitempty" json:"caller,omitempty"`
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
 
 	// GitCommonDir Match sessions recorded for this absolute Git common directory.
 	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`
@@ -388,8 +388,8 @@ type GetSessionsParams struct {
 
 // GetSessionEventsParams defines parameters for GetSessionEvents.
 type GetSessionEventsParams struct {
-	Caller  *string   `form:"caller,omitempty" json:"caller,omitempty"`
-	Project *[]string `form:"project,omitempty" json:"project,omitempty"`
+	Caller  *string `form:"caller,omitempty" json:"caller,omitempty"`
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
 
 	// GitCommonDir Match sessions recorded for this absolute Git common directory.
 	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`

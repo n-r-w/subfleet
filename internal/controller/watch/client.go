@@ -30,7 +30,7 @@ const (
 // client applies one explicit scope to the collection and every selected history request.
 type client struct {
 	api          *operator.ClientWithResponses
-	project      mo.Option[[]string]
+	project      mo.Option[string]
 	gitCommonDir mo.Option[string]
 	caller       *string
 }
@@ -49,9 +49,9 @@ func newClient(endpoint, caller, directory string, gitCommonDir mo.Option[string
 		target.RawQuery != "" || target.ForceQuery || target.Fragment != "" {
 		return client{}, errors.New("watch daemon URL must be a loopback HTTP(S) origin")
 	}
-	var project mo.Option[[]string]
+	var project mo.Option[string]
 	if gitCommonDir.IsNone() {
-		project = mo.Some([]string{directory})
+		project = mo.Some(directory)
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil

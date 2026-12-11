@@ -19,7 +19,7 @@ func (s *Service) GetSessions(
 ) (operator.GetSessionsResponseObject, error) {
 	view, err := s.inspection.ListSessions(ctx, SessionSelection{
 		Caller:       mo.PointerToOption(req.Params.Caller),
-		Projects:     mo.PointerToOption(req.Params.Project).OrEmpty(),
+		Project:      mo.PointerToOption(req.Params.Project),
 		GitCommonDir: mo.PointerToOption(req.Params.GitCommonDir),
 	})
 	if err != nil {

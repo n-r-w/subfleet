@@ -222,7 +222,7 @@ op agents(@query caller?: string): Agents
 @doc("With a directory or Git repository filter, select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without either filter, return all visible sessions.")
 op sessions(
   @query caller?: string,
-  @query(#{ explode: true }) project?: string[],
+  @query project?: string,
   @doc("Match sessions recorded for this absolute Git common directory.")
   @query git_common_dir?: string,
 ): Sessions
@@ -274,7 +274,7 @@ Entries are in ascending sequence order. Resume exclusively after after_seq or t
 op events(
   @path id: string,
   @query caller?: string,
-  @query(#{ explode: true }) project?: string[],
+  @query project?: string,
   @doc("Match sessions recorded for this absolute Git common directory.")
   @query git_common_dir?: string,
   @query @minValue(0) after_seq?: int64,

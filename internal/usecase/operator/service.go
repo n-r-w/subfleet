@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -70,7 +69,7 @@ func (s *Service) ListSessions(
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
 	}
-	if len(scope.Roots) != 0 || scope.GitCommonDir.IsSome() {
+	if scope.Root.IsSome() || scope.GitCommonDir.IsSome() {
 		query.InactiveSince, query.InactiveLimit = time.Now().Add(-inactiveWindow), inactiveLimit
 	}
 	rows, err := s.repo.ListOperatorSessions(ctx, query)
@@ -133,7 +132,7 @@ func (s *Service) inspectLaunch(ctx context.Context, row *SessionRecord) LaunchS
 	return launch
 }
 
-// resolveScope binds the caller and resolves physical project roots.
+// resolveScope binds the caller and validates directory and Git repository filters.
 func (s *Service) resolveScope(
 	ctx context.Context,
 	in controller.SessionSelection,
@@ -160,7 +159,7 @@ func (s *Service) resolveScope(
 		}
 		scope.GitCommonDir = in.GitCommonDir
 	}
-	for _, project := range in.Projects {
+	if project, ok := in.Project.Get(); ok {
 		if contextErr := ctx.Err(); contextErr != nil {
 			return caller, Scope{}, contextErr
 		}
@@ -168,7 +167,7 @@ func (s *Service) resolveScope(
 		if resolveErr != nil {
 			return caller, Scope{}, fmt.Errorf("%w %q: %w", controller.ErrInvalidProject, project, resolveErr)
 		}
-		scope.Roots = includeRoot(scope.Roots, root)
+		scope.Root = mo.Some(root)
 	}
 	return caller, scope, ctx.Err()
 }
@@ -186,28 +185,6 @@ func (s *Service) bindScope(scope Scope, caller mo.Option[string]) (Scope, error
 		}
 	}
 	return scope, nil
-}
-
-// includeRoot retains only outer worktree roots, regardless of the order of the input.
-func includeRoot(roots []string, added string) []string {
-	for _, root := range roots {
-		if withinRoot(added, root) {
-			return roots
-		}
-	}
-	kept := roots[:0]
-	for _, root := range roots {
-		if !withinRoot(root, added) {
-			kept = append(kept, root)
-		}
-	}
-	return append(kept, added)
-}
-
-// withinRoot distinguishes descendants from siblings with the same path prefix.
-func withinRoot(path, root string) bool {
-	return path == root ||
-		strings.HasPrefix(path, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator))
 }
 
 // PolicyChanged fences the previous stream policy while publishing its replacement.

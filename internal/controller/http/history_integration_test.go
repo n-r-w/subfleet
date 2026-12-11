@@ -67,12 +67,13 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			// Arrange the real HTTP controller and the selected committed suffix.
-			projects := []string{"/one & two", "/another,root"}
+			project := "/one & two"
+			gitCommonDir := "/repo/.git"
 			inspection, stream := mockHistoryRequest(t, HistoryRequest{
 				Selection: SessionSelection{
 					Caller:       mo.Some("reader"),
-					Projects:     projects,
-					GitCommonDir: mo.None[string](),
+					Project:      mo.Some(project),
+					GitCommonDir: mo.Some(gitCommonDir),
 				},
 				ID:    "sf-1",
 				After: tc.after,
@@ -97,8 +98,8 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 			// Act through the generated raw method and decode physical lines with the generated record DTO.
 			resp, err := client.GetSessionEvents(ctx, "sf-1", &operator.GetSessionEventsParams{
 				Caller:       new("reader"),
-				Project:      &projects,
-				GitCommonDir: nil,
+				Project:      &project,
+				GitCommonDir: &gitCommonDir,
 				AfterSeq:     &tc.after,
 				LastEventID:  nil,
 			})
@@ -122,6 +123,50 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 			require.Equal(t, "application/x-ndjson", resp.Header.Get(contentTypeHeader))
 			require.Equal(t, []string{"chunked"}, resp.TransferEncoding)
 			require.Equal(t, tc.want, seen)
+		})
+	}
+}
+
+// TestHistoryRejectsRepeatedScopeParameters checks parseHistoryRequest rejects repeated git_common_dir and project.
+func TestHistoryRejectsRepeatedScopeParameters(t *testing.T) {
+	t.Parallel()
+	// Arrange a real HTTP server backed by a mock use case that must not be called for invalid queries.
+	ctrl := gomock.NewController(t)
+	inspection := NewMockOperatorUsecase(ctrl)
+	server := startHistoryServer(t, t.Context(), inspection)
+
+	for _, tc := range []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "repeated git_common_dir",
+			query: "git_common_dir=/repo-a/.git&git_common_dir=/repo-b/.git",
+			want:  "expected one value for git_common_dir",
+		},
+		{
+			name:  "repeated project",
+			query: "project=/dir-a&project=/dir-b",
+			want:  "expected one value for project",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Act by sending a request with repeated scope query parameters.
+			req, err := http.NewRequestWithContext(
+				t.Context(), http.MethodGet, server.URL+testHistoryPath+"?"+tc.query, http.NoBody,
+			)
+			require.NoError(t, err)
+			resp, err := server.Client().Do(req)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, resp.Body.Close()) }()
+
+			// Assert the handler rejects the ambiguous parameter with HTTP 400.
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			var detail operator.ErrorDetail
+			require.NoError(t, json.UnmarshalRead(resp.Body, &detail))
+			require.Contains(t, detail.Error, tc.want)
 		})
 	}
 }

@@ -70,7 +70,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Consumes: `SessionRepository`, `ProjectDirResolver`, `Driver` (wired as `map[driver.Kind]Driver`), `CatalogPolicy`.
   - Provides: `controller/mcp.DelegationUsecase`, `usecase/daemon.SessionLifecycle`, `usecase/operator.SessionSource`.
 - `internal/usecase/operator`:
-  - Purpose: queries SQLite reader pool for unscoped session lists, project-scoped watch queries (filtering by the recorded Git common directory or resolved directory roots, and by caller before the inactive-session window and limit), merges the live in-memory overlay (`AttachHint` and any active write-fault states) from `SessionSource`, and serves committed history streams with reload policy invalidation and manager-owned non-blocking wakeup subscriptions.
+  - Purpose: queries SQLite reader pool for unscoped session lists, project-scoped watch queries (filtering by the recorded Git common directory or a resolved directory root, and by caller before the inactive-session window and limit), merges the live in-memory overlay (`AttachHint` and any active write-fault states) from `SessionSource`, and serves committed history streams with reload policy invalidation and manager-owned non-blocking wakeup subscriptions.
   - Consumes: `SessionSource`, `SessionQueryRepository`, `ProjectDirResolver`, `CallerPolicy`.
   - Provides: `controller/http.OperatorUsecase`, `usecase/daemon.OperatorLifecycle`.
 - `internal/controller/http`:
@@ -84,9 +84,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/repository/session`:
   - Purpose: SQLite persistence (`modernc.org/sqlite`) with dual WAL pools (dedicated writer pool initialized and migrated first, then concurrent `query_only` reader pool), per-connection DSN PRAGMAs, embedded forward-only SQL migrations in `internal/repository/session/migrations/` applied with Goose on the writer connection pool, monotonic sequence allocation, and atomic transactions for orchestrators, sessions, turn results, and event history.
 - `internal/repository/projectdir`:
-  - Purpose: validates working directories, resolves physical paths, and looks up the Git repository for a new session.
-- `internal/infra/gitproject`:
-  - Purpose: resolves the Git common directory for session creation and for the monitor.
+  - Purpose: validates working directories, resolves physical paths, and looks up the Git common directory for session creation and for the monitor.
 - `internal/infra/logging`:
   - Purpose: stateful I/O observability adapter using `slog.NewJSONHandler` with the `gopkg.in/natefinch/lumberjack.v2` rotating file writer in `state_dir` (stripping raw terminal screen snapshots from JSONL logs) plus optional foreground stderr output, controlled via a shared `*slog.LevelVar` wired by `internal/app`.
 - `internal/driver`:
@@ -230,7 +228,7 @@ flowchart TD
   - repository/ - new; persistence and filesystem adapters
     - session/ - new; dual-pool SQLite WAL storage and startup migrations via the Goose library
       - migrations/ - new; embedded forward-only SQL migrations (`//go:embed migrations/*.sql`)
-    - projectdir/ - new; working directory validation and physical path resolution
+    - projectdir/ - new; working directory validation, physical path resolution, and Git common directory discovery
   - infra/ - new; infrastructure I/O adapters
     - logging/ - new; rotating JSONL `slog.Handler` (stripping screen snapshots) and stderr foreground output
   - driver/ - new; backend CLI wrappers

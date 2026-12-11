@@ -79,9 +79,8 @@ paths:
           in: query
           required: false
           schema:
-            type: array
-            items:
-              type: string
+            type: string
+          explode: false
         - name: git_common_dir
           in: query
           required: false
@@ -139,9 +138,8 @@ paths:
           in: query
           required: false
           schema:
-            type: array
-            items:
-              type: string
+            type: string
+          explode: false
         - name: git_common_dir
           in: query
           required: false

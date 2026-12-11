@@ -17,7 +17,7 @@ import (
 
 //go:generate go tool mockgen -destination=handle_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/session AgentHandle,AttachableHandle
 
-// ProjectDirResolver validates an authored working directory and returns its physical path.
+// ProjectDirResolver validates working directories and identifies shared Git repositories.
 type ProjectDirResolver interface {
 	ResolveWorkingDirectory(path string) (string, error)
 	ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error)

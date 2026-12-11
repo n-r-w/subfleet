@@ -189,7 +189,7 @@ With the daemon running, open a terminal in your project directory and run:
 sfw
 ```
 
-`sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. In a Git repository, `sfw` shows sessions across all worktrees of that repository (requires Git 2.36 or later on `PATH`).
+`sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. In a Git repository, `sfw` shows sessions across all worktrees of that repository (requires Git 2.31 or later on `PATH`).
 
 Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--caller <label>` to filter sessions by caller. See [Monitor sessions in the terminal](docs/operation.md#monitor-sessions-in-the-terminal) for keyboard shortcuts and color themes.
 
