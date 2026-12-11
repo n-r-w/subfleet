@@ -67,7 +67,7 @@ paths:
   /api/v1/sessions:
     get:
       operationId: GetSessions
-      description: With project roots, use committed status to select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without project roots, return all visible sessions.
+      description: With a directory or Git repository filter, select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without either filter, return all visible sessions.
       parameters:
         - name: caller
           in: query
@@ -79,9 +79,15 @@ paths:
           in: query
           required: false
           schema:
-            type: array
-            items:
-              type: string
+            type: string
+          explode: false
+        - name: git_common_dir
+          in: query
+          required: false
+          description: Match sessions recorded for this absolute Git common directory.
+          schema:
+            type: string
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -132,9 +138,15 @@ paths:
           in: query
           required: false
           schema:
-            type: array
-            items:
-              type: string
+            type: string
+          explode: false
+        - name: git_common_dir
+          in: query
+          required: false
+          description: Match sessions recorded for this absolute Git common directory.
+          schema:
+            type: string
+          explode: false
         - name: after_seq
           in: query
           required: false

@@ -4,9 +4,11 @@ package projectdir
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -54,4 +56,58 @@ func TestResolveSearchOnlyDirectory(t *testing.T) {
 	// Assert the physical spelling can be read without opening the directory for enumeration.
 	require.NoError(t, err)
 	require.Equal(t, dir, physical)
+}
+
+// TestResolveGitCommonDir verifies repository discovery across main checkouts, worktrees, symlinks, and errors.
+func TestResolveGitCommonDir(t *testing.T) {
+	t.Parallel()
+	// Arrange a Git repository with a linked worktree, a symlink, a non-Git directory, and a broken .git file.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	mainDir := filepath.Join(root, "main")
+	worktreeDir := filepath.Join(root, "linked")
+	outsideDir := filepath.Join(root, "outside")
+	brokenDir := filepath.Join(root, "broken")
+	require.NoError(t, os.MkdirAll(mainDir, 0o700))
+	require.NoError(t, os.MkdirAll(outsideDir, 0o700))
+	require.NoError(t, os.MkdirAll(brokenDir, 0o700))
+	runGit(t, mainDir, "init")
+	runGit(t, mainDir, "config", "user.email", "test@example.com")
+	runGit(t, mainDir, "config", "user.name", "Test")
+	runGit(t, mainDir, "commit", "--allow-empty", "-m", "initial")
+	runGit(t, mainDir, "worktree", "add", "-b", "linked", worktreeDir)
+	symlinkDir := filepath.Join(root, "worktree-link")
+	require.NoError(t, os.Symlink(worktreeDir, symlinkDir))
+	require.NoError(t, os.WriteFile(filepath.Join(brokenDir, ".git"), []byte("gitdir: /nonexistent-gitdir\n"), 0o600))
+	svc := New()
+
+	// Act by resolving each directory kind.
+	mainCommon, err := svc.ResolveGitCommonDir(t.Context(), mainDir)
+	require.NoError(t, err)
+	worktreeCommon, err := svc.ResolveGitCommonDir(t.Context(), worktreeDir)
+	require.NoError(t, err)
+	symlinkCommon, err := svc.ResolveGitCommonDir(t.Context(), symlinkDir)
+	require.NoError(t, err)
+	outsideCommon, err := svc.ResolveGitCommonDir(t.Context(), outsideDir)
+	require.NoError(t, err)
+	brokenCommon, brokenErr := svc.ResolveGitCommonDir(t.Context(), brokenDir)
+
+	// Assert checkouts share the physical common dir, non-Git returns None, and broken .git errors.
+	expectedCommon := filepath.Join(mainDir, ".git")
+	require.Equal(t, mo.Some(expectedCommon), mainCommon)
+	require.Equal(t, mainCommon, worktreeCommon)
+	require.Equal(t, mainCommon, symlinkCommon)
+	require.True(t, outsideCommon.IsNone())
+	require.True(t, brokenCommon.IsNone())
+	require.Error(t, brokenErr)
+	require.ErrorContains(t, brokenErr, "discover Git common directory")
+}
+
+// runGit executes a git command in dir and fails the test with its combined output on error.
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), gitBinary, args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v failed: %s", args, string(out))
 }

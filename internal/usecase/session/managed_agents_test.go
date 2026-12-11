@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -98,6 +99,7 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 					return prepared, nil
 				},
 			),
+			dirs.EXPECT().ResolveGitCommonDir(gomock.Any(), req.CWD).Return(mo.None[string](), nil),
 			repo.EXPECT().CreateSession(gomock.Any(), gomock.Cond(func(reservation NewSession) bool {
 				return reservation.Prepared.Driver == selected.Driver &&
 					reservation.Prepared.ManagedAgent == selected.Definition &&

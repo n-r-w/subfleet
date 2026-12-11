@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
@@ -19,10 +20,11 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 	// Arrange a persisted session created with backend, caller, model and thinking settings.
 	repo := openOperatorRepo(t)
 	created, err := repo.CreateSession(t.Context(), session.NewSession{
-		Owner:       "orch-1",
-		CWD:         "/authored",
-		PhysicalCWD: "/physical",
-		Description: "review auth",
+		Owner:        "orch-1",
+		CWD:          "/authored",
+		PhysicalCWD:  "/physical",
+		GitCommonDir: mo.None[string](),
+		Description:  "review auth",
 		Settings: session.LaunchSettings{
 			Caller:         "pi",
 			Agent:          "reviewer",

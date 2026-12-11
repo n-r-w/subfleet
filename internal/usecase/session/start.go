@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
+
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -31,6 +34,16 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	reservation, ref, err := s.prepareStart(ctx, req, owner)
 	if err != nil {
 		return "", err
+	}
+	gitCommonDir, gitErr := s.dirs.ResolveGitCommonDir(ctx, reservation.PhysicalCWD)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		s.releaseSelection(ref)
+		return "", ctxErr
+	}
+	if gitErr != nil {
+		slog.WarnContext(ctx, "Git project not recorded for session", "cwd", reservation.PhysicalCWD, "error", gitErr)
+	} else {
+		reservation.GitCommonDir = gitCommonDir
 	}
 	if !s.admitActor() {
 		s.releaseSelection(ref)
@@ -112,13 +125,14 @@ func (s *Service) prepareStart(
 	s.inFlight[ref]++
 	s.mu.Unlock()
 	return NewSession{
-		Owner:       owner,
-		CWD:         req.CWD,
-		PhysicalCWD: physical,
-		Description: req.Description,
-		Settings:    settings,
-		Prepared:    prepared,
-		CreatedAt:   time.Now(),
+		Owner:        owner,
+		CWD:          req.CWD,
+		PhysicalCWD:  physical,
+		GitCommonDir: mo.None[string](),
+		Description:  req.Description,
+		Settings:     settings,
+		Prepared:     prepared,
+		CreatedAt:    time.Now(),
 	}, ref, nil
 }
 

@@ -90,8 +90,8 @@ Useful options:
 
 Behavior notes:
 
-- `sfw` requires Git 2.36 or later on `PATH`, even when run outside a Git repository.
-- Inside a Git repository, `sfw` discovers and shows sessions across all worktrees of that repository. Reopen `sfw` after adding or moving a worktree.
+- `sfw` requires Git 2.31 or later on `PATH`, even when run outside a Git repository.
+- Inside a Git repository, `sfw` shows new sessions across its worktrees without needing a restart. Removing a worktree does not hide its recorded sessions.
 - Outside a Git repository, `sfw` shows sessions started in the current directory.
 - The session list shows active sessions first, followed by up to 20 inactive sessions from the last 24 hours. Older sessions are still kept on disk; the list only limits what is displayed.
 
@@ -155,7 +155,7 @@ Before setting up a service:
 2. Copy the service template for your OS and replace these placeholders:
    - `@SUBFLEET_BIN@` - absolute path to the `subfleet` binary
    - `@USER_HOME@` - your home directory path
-   - `@SERVICE_PATH@` - colon-separated directories containing your backend CLIs (`pi`, `agy`, `codex`, or custom ACP CLIs), their runtimes, and `tmux` (if using `type: tmux`). Service managers do not load your interactive shell profile.
+   - `@SERVICE_PATH@` - colon-separated directories containing `git` (Git 2.31 or later, so `subfleet serve` records the Git repository for new sessions and `sfw` in a Git repository can see them), your backend CLIs (`pi`, `agy`, `codex`, or custom ACP CLIs), their runtimes, and `tmux` (if using `type: tmux`). Service managers do not load your interactive shell profile.
 3. If your config file is not at `~/.config/subfleet/config.yaml`, update the `--config` argument in the template.
 
 ### Linux: systemd user unit

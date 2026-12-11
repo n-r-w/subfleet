@@ -17,9 +17,10 @@ import (
 
 //go:generate go tool mockgen -destination=handle_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/session AgentHandle,AttachableHandle
 
-// ProjectDirResolver validates an authored working directory and returns its physical path.
+// ProjectDirResolver validates working directories and identifies shared Git repositories.
 type ProjectDirResolver interface {
 	ResolveWorkingDirectory(path string) (string, error)
+	ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error)
 }
 
 // SessionRepository owns durable orchestrator identity and ordered turn state.
@@ -199,13 +200,14 @@ type SavedLaunch struct {
 
 // NewSession is the immutable information reserved before launching a backend.
 type NewSession struct {
-	Owner       string
-	CWD         string
-	PhysicalCWD string
-	Description string
-	Settings    LaunchSettings
-	Prepared    PreparedLaunch
-	CreatedAt   time.Time
+	Owner        string
+	CWD          string
+	PhysicalCWD  string
+	GitCommonDir mo.Option[string]
+	Description  string
+	Settings     LaunchSettings
+	Prepared     PreparedLaunch
+	CreatedAt    time.Time
 }
 
 // TurnUpdate commits one ordered event, the resulting view, and any terminal result together.

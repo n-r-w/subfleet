@@ -97,7 +97,7 @@ type ClientInterface interface {
 
 	// GetSessions performs a GET /api/v1/sessions (the `GetSessions` operationId) request.
 	//
-	// With project roots, use committed status to select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without project roots, return all visible sessions.
+	// With a directory or Git repository filter, select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without either filter, return all visible sessions.
 	GetSessions(ctx context.Context, params *GetSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetSessionEvents performs a GET /api/v1/sessions/{id}/events (the `GetSessionEvents` operationId) request.
@@ -143,7 +143,7 @@ func (c *Client) PostReload(ctx context.Context, reqEditors ...RequestEditorFn) 
 
 // GetSessions performs a GET /api/v1/sessions (the `GetSessions` operationId) request.
 //
-// With project roots, use committed status to select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without project roots, return all visible sessions.
+// With a directory or Git repository filter, select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without either filter, return all visible sessions.
 func (c *Client) GetSessions(ctx context.Context, params *GetSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSessionsRequest(c.Server, params)
 	if err != nil {
@@ -311,7 +311,19 @@ func NewGetSessionsRequest(server string, params *GetSessionsParams) (*http.Requ
 
 		if params.Project != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", *params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project", *params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GitCommonDir != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "git_common_dir", *params.GitCommonDir, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -384,7 +396,19 @@ func NewGetSessionEventsRequest(server string, id string, params *GetSessionEven
 
 		if params.Project != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", *params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project", *params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GitCommonDir != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "git_common_dir", *params.GitCommonDir, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -520,7 +544,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetSessionsWithResponse performs a GET /api/v1/sessions (the `GetSessions` operationId) request.
 	//
-	// With project roots, use committed status to select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without project roots, return all visible sessions.
+	// With a directory or Git repository filter, select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without either filter, return all visible sessions.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetSessionsWithResponse(ctx context.Context, params *GetSessionsParams, reqEditors ...RequestEditorFn) (*GetSessionsResponse, error)
@@ -864,7 +888,7 @@ func (c *ClientWithResponses) PostReloadWithResponse(ctx context.Context, reqEdi
 
 // GetSessionsWithResponse performs a GET /api/v1/sessions (the `GetSessions` operationId) request.
 //
-// With project roots, use committed status to select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without project roots, return all visible sessions.
+// With a directory or Git repository filter, select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without either filter, return all visible sessions.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetSessionsWithResponse(ctx context.Context, params *GetSessionsParams, reqEditors ...RequestEditorFn) (*GetSessionsResponse, error) {
