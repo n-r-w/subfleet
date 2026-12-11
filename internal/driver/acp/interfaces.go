@@ -121,6 +121,11 @@ type ManagedDefinitionProfile interface {
 	AgentNames(roleSettings []byte, extraArgs []string) []string
 }
 
+// ModelCatalogStartupProfile identifies temporary model catalog failures during session creation.
+type ModelCatalogStartupProfile interface {
+	ModelCatalogStartupError(logPath string) error
+}
+
 // DiagnosticLogProfile is an optional capability implemented by ACP profiles that
 // attach a private per-launch diagnostic log file under logsDir.
 type DiagnosticLogProfile interface {

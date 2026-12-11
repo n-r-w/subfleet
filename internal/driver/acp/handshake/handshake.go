@@ -95,6 +95,12 @@ type SessionResult struct {
 	HasConfigOptions bool
 }
 
+// OffersModelSelection reports whether the session advertised a model option.
+func (r SessionResult) OffersModelSelection() bool {
+	_, ok := findOption(r.ConfigOptions, CategoryModel, CategoryModel)
+	return ok
+}
+
 // CallFunc sends one JSON-RPC request and waits for its correlated response under ctx.
 type CallFunc func(ctx context.Context, method string, params any) (jsontext.Value, error)
 
@@ -369,7 +375,7 @@ func applyModel(
 		return setConfigOption(ctx, call, sessionID, options, opt.ID, model)
 	}
 	if hasConfigOptions {
-		return options, nil
+		return options, fmt.Errorf("ACP session does not offer a way to select model %q", model)
 	}
 	_, err := call(ctx, framing.MethodSessionSetModel, setModelParams{
 		SessionID: sessionID,

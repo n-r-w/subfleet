@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
@@ -220,34 +221,61 @@ func isNonTransportRefusal(err error) bool {
 	return false
 }
 
-// openNewSession runs initialize, session/new, BackendSessionBound, and initial option controls.
+// openNewSession binds a backend session after applying its initial options.
 func (p *protocol) openNewSession(cmdCtx context.Context) error {
-	if err := p.initialize(cmdCtx); err != nil {
+	catalog, retryCatalog := p.profile.(ModelCatalogStartupProfile)
+	retryCatalog = retryCatalog && p.snapshot.Model != ""
+	ctx := cmdCtx
+	var retry startupRetrySettings
+	if retryCatalog {
+		var err error
+		retry, err = loadStartupRetry(p.snapshot.BackendSettings)
+		if err != nil {
+			return err
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(retry.TimeoutSeconds)*time.Second)
+		defer cancel()
+	}
+	if err := p.initialize(ctx); err != nil {
 		return err
 	}
-	sessionCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
-	defer cancel()
+	if !retryCatalog {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, p.timeouts.Session)
+		defer cancel()
+	}
 	sysPrompt, meta, nativePrompt := p.resolveInstructionDelivery(false)
-	res, err := handshake.OpenSession(sessionCtx, p.call, p.handle.request.PhysicalCWD, sysPrompt, meta)
+	open := func() (handshake.SessionResult, error) {
+		attemptCtx, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+		defer cancel()
+		return handshake.OpenSession(attemptCtx, p.call, p.handle.request.PhysicalCWD, sysPrompt, meta)
+	}
+	var res handshake.SessionResult
+	var err error
+	if retryCatalog {
+		res, err = p.openSessionBeforePrompt(ctx, retry, catalog, open)
+	} else {
+		res, err = open()
+	}
 	if err != nil {
 		return err
+	}
+	optionCtx, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+	defer cancel()
+	if applyErr := handshake.ApplyOptions(
+		optionCtx, p.call, res.SessionID, res.ConfigOptions, res.HasConfigOptions,
+		p.snapshot.Model, p.snapshot.Thinking, p.snapshot.Mode,
+	); applyErr != nil {
+		return applyErr
+	}
+	if emitErr := p.emit(ctx, session.NewBackendBoundEvent(p.handle.request.Epoch, res.SessionID)); emitErr != nil {
+		return emitErr
 	}
 	p.sessionID = res.SessionID
 	p.sub.NativePrompt = nativePrompt
 	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)
-	if emitErr := p.emit(cmdCtx, session.NewBackendBoundEvent(p.handle.request.Epoch, p.sessionID)); emitErr != nil {
-		return emitErr
-	}
-	return handshake.ApplyOptions(
-		sessionCtx,
-		p.call,
-		p.sessionID,
-		res.ConfigOptions,
-		res.HasConfigOptions,
-		p.snapshot.Model,
-		p.snapshot.Thinking,
-		p.snapshot.Mode,
-	)
+	return nil
 }
 
 // initialize performs the bounded ACP initialize handshake once per subprocess.

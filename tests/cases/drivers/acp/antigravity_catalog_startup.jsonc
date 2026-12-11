@@ -1,0 +1,28 @@
+{
+  "name": "ACP Antigravity retries an unavailable model catalog before the prompt",
+  "steps": [
+    // Arrange one peer that recovers and one whose catalog stays unavailable.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"recovery-dir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"catalog-recovers"}},
+    {"id":"outage-dir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"catalog-down"}},
+
+    // Submit once after the model becomes selectable.
+    {"id":"start-recovery","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.recovery-dir.response.cwd}}","description":"recover model catalog","prompt":"go"}}},
+    {"id":"wait-recovery","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-recovery.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"observe-recovery","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.recovery-dir.response.cwd}}"}},
+    {"id":"check-recovery","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observe-recovery.response}}","mode":"partial","expected":{"requests":["initialize","session/new","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt"],"meta":["headless_caps_ok","agy_meta_append","no_std_system_prompt","model=agy-model-1","thinking_level=high","mode=accept-edits"]}}},
+
+    // Fail without submitting a prompt when the retry limit is exhausted.
+    {"id":"start-outage","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.outage-dir.response.cwd}}","description":"unavailable model catalog","prompt":"do not send"}}},
+    {"id":"check-outage","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-outage.response}}","mode":"partial","expected":{"is_error":true}}},
+    {"id":"observe-outage","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.outage-dir.response.cwd}}"}},
+    {"id":"check-no-prompt","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observe-outage.response}}","mode":"partial","expected":{"requests":["initialize","session/new","session/new"]}}},
+    {"id":"outage-details","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.outage-dir.response.cwd}}"]}}},
+    {"id":"check-cause","kind":"verify","handler":"Verify","request":{"actual":"{{steps.outage-details.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-2","failure":{"message":{"$matches":"model catalog unavailable: TLS handshake timeout"}}}]}}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"wait-recovery","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: go"}]}}}
+}

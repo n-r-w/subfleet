@@ -51,6 +51,7 @@ func RunAntigravityPeer(t *testing.T) {
 	steerCh := make(chan agyPromptReq, 2)
 	var activePromptMu sync.Mutex
 	activePrompt := false
+	openAttempts := 0
 
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(nil, framing.MaxRPCFrame)
@@ -91,6 +92,17 @@ func RunAntigravityPeer(t *testing.T) {
 			}
 			handleAgyInitialize(send, env.ID, env.Params, scenario)
 		case framing.MethodSessionNew:
+			openAttempts++
+			if scenario == "catalog-down" || (scenario == "catalog-recovers" && openAttempts == 1) {
+				recordLine(logPath, `failed to get model config: `+
+					`Post "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": net/http: TLS handshake timeout`)
+				send(framing.ResultResponse{
+					Version: framing.RPCVersion,
+					ID:      env.ID,
+					Result:  map[string]any{"sessionId": "not-ready", "configOptions": agyConfigOptions()[1:]},
+				})
+				continue
+			}
 			handleAgySessionNew(send, env.ID, env.Params)
 		case framing.MethodSessionResume:
 			if scenario == "stall-resume" {

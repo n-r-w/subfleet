@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
+	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
@@ -72,6 +74,8 @@ func Registration() acp.ProfileRegistration {
 
 // profile implements Antigravity-specific ACP configuration, probing, launch, and protocol policies.
 type profile struct{}
+
+var _ acp.ModelCatalogStartupProfile = (*profile)(nil)
 
 var (
 	_ acp.Profile                  = (*profile)(nil)
@@ -227,6 +231,16 @@ func (*profile) RenderDefinition(input acp.DefinitionInput) (string, error) {
 // PrepareLogFile creates a private per-launch diagnostic log file under logsDir.
 func (*profile) PrepareLogFile(logsDir, sessionID string) (logPath string, cleanup func() error, err error) {
 	return launch.PrepareLogFile(logsDir, sessionID)
+}
+
+// ModelCatalogStartupError reports a TLS timeout while Antigravity loads its model configuration.
+func (*profile) ModelCatalogStartupError(logPath string) error {
+	for line := range strings.Lines(common.ReadLogTail(logPath, 0, 0)) {
+		if strings.Contains(line, ":loadCodeAssist") && strings.Contains(line, "TLS handshake timeout") {
+			return errors.New("model catalog unavailable: TLS handshake timeout")
+		}
+	}
+	return nil
 }
 
 // LogOffset returns the current byte size of the private diagnostic log file before a turn starts.

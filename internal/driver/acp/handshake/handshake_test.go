@@ -232,4 +232,12 @@ func TestApplyOptionsCategoryFirstAndLegacyFallback(t *testing.T) {
 	require.Len(t, calls, 2)
 	require.Equal(t, framing.MethodSessionSetModel, calls[0].method)
 	require.Equal(t, framing.MethodSessionSetMode, calls[1].method)
+
+	// Act when the agent advertises options, but none can select the requested model.
+	calls = nil
+	err := handshake.ApplyOptions(t.Context(), record, "s1", opts[1:], true, "gpt-5", "", "")
+
+	// Assert the explicit model is not silently ignored.
+	require.ErrorContains(t, err, "gpt-5")
+	require.Empty(t, calls)
 }
