@@ -15,6 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -79,6 +80,21 @@ func NewMockProjectDirResolver(ctrl *gomock.Controller) *MockProjectDirResolver 
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockProjectDirResolver) EXPECT() *MockProjectDirResolverMockRecorder {
 	return m.recorder
+}
+
+// ResolveGitCommonDir mocks base method.
+func (m *MockProjectDirResolver) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveGitCommonDir", ctx, cwd)
+	ret0, _ := ret[0].(mo.Option[string])
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveGitCommonDir indicates an expected call of ResolveGitCommonDir.
+func (mr *MockProjectDirResolverMockRecorder) ResolveGitCommonDir(ctx, cwd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveGitCommonDir", reflect.TypeOf((*MockProjectDirResolver)(nil).ResolveGitCommonDir), ctx, cwd)
 }
 
 // ResolveWorkingDirectory mocks base method.

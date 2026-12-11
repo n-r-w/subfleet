@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/controller/watch"
+	"github.com/n-r-w/subfleet/internal/repository/projectdir"
 )
 
 const (
@@ -60,5 +61,5 @@ func runWatch(ctx context.Context, args []string, output io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGHUP)
 	defer stop()
-	return watch.Run(ctx, *endpoint, *caller, theme, os.Stdin, os.Stdout)
+	return watch.Run(ctx, projectdir.New(), *endpoint, *caller, theme, os.Stdin, os.Stdout)
 }

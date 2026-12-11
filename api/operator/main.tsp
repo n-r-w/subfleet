@@ -219,8 +219,13 @@ op agents(@query caller?: string): Agents
 @get
 @route("/api/v1/sessions")
 @operationId("GetSessions")
-@doc("With project roots, use committed status to select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without project roots, return all visible sessions.")
-op sessions(@query caller?: string, @query(#{ explode: true }) project?: string[]): Sessions
+@doc("With a directory or Git repository filter, select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without either filter, return all visible sessions.")
+op sessions(
+  @query caller?: string,
+  @query project?: string,
+  @doc("Match sessions recorded for this absolute Git common directory.")
+  @query git_common_dir?: string,
+): Sessions
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 403; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
@@ -269,7 +274,9 @@ Entries are in ascending sequence order. Resume exclusively after after_seq or t
 op events(
   @path id: string,
   @query caller?: string,
-  @query(#{ explode: true }) project?: string[],
+  @query project?: string,
+  @doc("Match sessions recorded for this absolute Git common directory.")
+  @query git_common_dir?: string,
   @query @minValue(0) after_seq?: int64,
   @header("Last-Event-ID") lastEventId?: string,
 ): {

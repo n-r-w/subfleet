@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -47,12 +48,13 @@ func TestSavedAgentReferences(t *testing.T) {
 	// Act by committing actual session reservations, then reading each driver's saved bindings.
 	for _, binding := range []driver.AgentReference{generated, native, generated, other} {
 		_, err := repo.CreateSession(ctx, session.NewSession{
-			Owner:       owner,
-			CWD:         "/project",
-			PhysicalCWD: "/project",
-			Description: "reserved launch",
-			Settings:    session.LaunchSettings{},
-			CreatedAt:   now,
+			Owner:        owner,
+			CWD:          "/project",
+			PhysicalCWD:  "/project",
+			GitCommonDir: mo.None[string](),
+			Description:  "reserved launch",
+			Settings:     session.LaunchSettings{},
+			CreatedAt:    now,
 			Prepared: session.PreparedLaunch{
 				Driver:           binding.Driver,
 				Snapshot:         []byte(binding.Launch),

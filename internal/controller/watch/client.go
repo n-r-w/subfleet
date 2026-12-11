@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/api/operator"
 )
 
@@ -27,13 +29,14 @@ const (
 
 // client applies one explicit scope to the collection and every selected history request.
 type client struct {
-	api     *operator.ClientWithResponses
-	project []string
-	caller  *string
+	api          *operator.ClientWithResponses
+	project      mo.Option[string]
+	gitCommonDir mo.Option[string]
+	caller       *string
 }
 
 // newClient confines read-only requests to the selected loopback origin.
-func newClient(endpoint, caller string, project []string) (client, error) {
+func newClient(endpoint, caller, directory string, gitCommonDir mo.Option[string]) (client, error) {
 	target, err := url.Parse(endpoint)
 	if err != nil {
 		return client{}, fmt.Errorf("parse daemon URL: %w", err)
@@ -46,8 +49,9 @@ func newClient(endpoint, caller string, project []string) (client, error) {
 		target.RawQuery != "" || target.ForceQuery || target.Fragment != "" {
 		return client{}, errors.New("watch daemon URL must be a loopback HTTP(S) origin")
 	}
-	if len(project) == 0 {
-		return client{}, errors.New("watch requires a project directory")
+	var project mo.Option[string]
+	if gitCommonDir.IsNone() {
+		project = mo.Some(directory)
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
@@ -67,9 +71,10 @@ func newClient(endpoint, caller string, project []string) (client, error) {
 		label = &caller
 	}
 	return client{
-		api:     api,
-		project: project,
-		caller:  label,
+		api:          api,
+		project:      project,
+		gitCommonDir: gitCommonDir,
+		caller:       label,
 	}, nil
 }
 
@@ -78,8 +83,9 @@ func (c client) list(ctx context.Context) ([]operator.Session, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	res, err := c.api.GetSessionsWithResponse(ctx, &operator.GetSessionsParams{
-		Caller:  c.caller,
-		Project: &c.project,
+		Caller:       c.caller,
+		Project:      c.project.ToPointer(),
+		GitCommonDir: c.gitCommonDir.ToPointer(),
 	}, accept(jsonMedia))
 	if err != nil {
 		return nil, err
@@ -93,10 +99,11 @@ func (c client) list(ctx context.Context) ([]operator.Session, error) {
 // journal opens raw SSE without buffering the body through the generated JSON response parser.
 func (c client) journal(ctx context.Context, id string, after int64) (io.ReadCloser, error) {
 	params := operator.GetSessionEventsParams{
-		Caller:      c.caller,
-		Project:     &c.project,
-		AfterSeq:    nil,
-		LastEventID: nil,
+		Caller:       c.caller,
+		Project:      c.project.ToPointer(),
+		GitCommonDir: c.gitCommonDir.ToPointer(),
+		AfterSeq:     nil,
+		LastEventID:  nil,
 	}
 	if after > 0 {
 		params.AfterSeq = &after

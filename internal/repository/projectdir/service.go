@@ -1,27 +1,77 @@
-// Package projectdir resolves authored working directories against the local filesystem.
+// Package projectdir resolves authored working directories and Git repositories against the local filesystem.
 package projectdir
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"syscall"
+	"time"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/controller/watch"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
-// Service provides physical working-directory paths without rewriting the authored path.
+const (
+	gitBinary  = "git"           // gitBinary names the Git executable used for discovery.
+	gitTimeout = 2 * time.Second // gitTimeout bounds a local repository lookup.
+)
+
+// outsideRepository recognizes Git's non-repository diagnostic, including its mount-boundary form.
+var outsideRepository = regexp.MustCompile(
+	`^fatal: not a git repository \((or any of the parent directories\): \.git|` +
+		`or any parent up to mount point [^\n]+\)\nStopping at filesystem boundary ` +
+		`\(GIT_DISCOVERY_ACROSS_FILESYSTEM not set\)\.)\s*$`,
+)
+
+// Service provides physical working-directory paths and Git repository identities.
 type Service struct{}
 
 var (
+	_ watch.ProjectDirResolver    = (*Service)(nil)
 	_ session.ProjectDirResolver  = (*Service)(nil)
 	_ operator.ProjectDirResolver = (*Service)(nil)
 )
 
 // New constructs the local project-directory adapter.
 func New() *Service { return &Service{} }
+
+// ResolveGitCommonDir returns the physical Git common directory, or no value outside a repository.
+func (*Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	const revParse, absolute, commonDir, locale = "rev-parse", "--path-format=absolute", "--git-common-dir", "LC_ALL=C"
+	cmd := exec.CommandContext(ctx, gitBinary, revParse, absolute, commonDir)
+	cmd.Dir = cwd
+	cmd.Env = append(cmd.Environ(), locale)
+	out, err := cmd.Output()
+	if err != nil {
+		if failed, ok := errors.AsType[*exec.ExitError](err); ok && failed.ExitCode() == 128 {
+			if outsideRepository.Match(failed.Stderr) {
+				return mo.None[string](), nil
+			}
+			return mo.None[string](), fmt.Errorf(
+				"discover Git common directory: %w: %s",
+				err,
+				strings.TrimSpace(string(failed.Stderr)),
+			)
+		}
+		return mo.None[string](), fmt.Errorf("discover Git common directory: %w", errors.Join(err, ctx.Err()))
+	}
+	path, err := filepath.EvalSymlinks(strings.TrimSuffix(string(out), "\n"))
+	if err != nil {
+		return mo.None[string](), fmt.Errorf("resolve Git common directory: %w", err)
+	}
+	return mo.Some(path), nil
+}
 
 // ResolveWorkingDirectory verifies the requested directory and resolves its physical path.
 func (*Service) ResolveWorkingDirectory(path string) (_ string, err error) {

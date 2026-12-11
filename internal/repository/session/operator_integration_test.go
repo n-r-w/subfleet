@@ -34,15 +34,15 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 		seedOperatorSession(t, repo, fmt.Sprintf("outside-%02d", i), "selected", "/project-elsewhere", state.Idle, now)
 		seedOperatorSession(t, repo, fmt.Sprintf("hidden-%02d", i), "other", "/project", state.Idle, now)
 	}
-	seedOperatorSession(t, repo, "second-root", "selected", "/second", state.Idle, now)
 	seedOperatorSession(t, repo, "starting", "selected", "/project", state.Starting, now.Add(-48*time.Hour))
 	seedOperatorSession(t, repo, "running", "selected", "/project/nested", state.Running, now.Add(-48*time.Hour))
 	seedOperatorSession(t, repo, "too-old", "selected", "/project", state.Error, now.Add(-48*time.Hour))
 
 	// Act by querying the project window, an unrestricted archive and history by an explicit global ID.
 	scope := operator.Scope{
-		Roots:  []string{"/project", "/second"},
-		Caller: mo.Some("selected"),
+		Root:         mo.Some("/project"),
+		Caller:       mo.Some("selected"),
+		GitCommonDir: mo.None[string](),
 	}
 	list, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{
 		Scope:         scope,
@@ -54,8 +54,9 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 	require.NoError(t, err)
 	rootList, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{
 		Scope: operator.Scope{
-			Roots:  []string{"/"},
-			Caller: mo.None[string](),
+			Root:         mo.Some("/"),
+			Caller:       mo.None[string](),
+			GitCommonDir: mo.None[string](),
 		},
 		InactiveSince: now.Add(-24 * time.Hour),
 		InactiveLimit: 100,
@@ -70,14 +71,81 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 	require.Len(t, list, 22)
 	require.Equal(t, "running", list[0].View.ID)
 	require.Equal(t, "starting", list[1].View.ID)
-	require.Equal(t, "second-root", list[2].View.ID)
-	for i, row := range list[3:] {
+	for i, row := range list[2:] {
 		require.Equal(t, fmt.Sprintf("visible-%02d", i+1), row.View.ID)
 	}
-	require.Len(t, all, 79)
-	require.Len(t, rootList, 78)
+	require.Len(t, all, 78)
+	require.Len(t, rootList, 77)
 	require.Equal(t, mo.Some(int64(0)), old)
 	require.True(t, hidden.IsNone())
+}
+
+// TestOperatorListAndHistoryFilterByGitCommonDir checks Git repository and caller filtering before inactive limits.
+func TestOperatorListAndHistoryFilterByGitCommonDir(t *testing.T) {
+	t.Parallel()
+	// Arrange sessions in the target repo across worktrees, another repo, non-Git directories, and another caller.
+	repo := openOperatorRepo(t)
+	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	const targetRepo, otherRepo = "/repos/target/.git", "/repos/other/.git"
+	for i := 1; i <= 25; i++ {
+		last := now.Add(-time.Duration(i) * time.Minute)
+		seedOperatorSessionWithGit(
+			t, repo, fmt.Sprintf("repo-%02d", i), "selected", "/worktrees/a",
+			mo.Some(targetRepo), state.Suspended, last,
+		)
+		seedOperatorSessionWithGit(
+			t, repo, fmt.Sprintf("other-repo-%02d", i), "selected", "/repos/other",
+			mo.Some(otherRepo), state.Idle, now,
+		)
+		seedOperatorSessionWithGit(
+			t, repo, fmt.Sprintf("non-git-%02d", i), "selected", "/worktrees/a",
+			mo.None[string](), state.Idle, now,
+		)
+		seedOperatorSessionWithGit(
+			t, repo, fmt.Sprintf("other-caller-%02d", i), "other", "/worktrees/b",
+			mo.Some(targetRepo), state.Idle, now,
+		)
+	}
+	seedOperatorSessionWithGit(
+		t, repo, "active-worktree", "selected", "/worktrees/b",
+		mo.Some(targetRepo), state.Running, now.Add(-48*time.Hour),
+	)
+	seedOperatorSessionWithGit(
+		t, repo, "old-repo", "selected", "/worktrees/b",
+		mo.Some(targetRepo), state.Error, now.Add(-48*time.Hour),
+	)
+
+	// Act by querying the repository scope with a 24-hour window and checking history boundaries.
+	scope := operator.Scope{
+		Root:         mo.None[string](),
+		GitCommonDir: mo.Some(targetRepo),
+		Caller:       mo.Some("selected"),
+	}
+	list, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{
+		Scope:         scope,
+		InactiveSince: now.Add(-24 * time.Hour),
+		InactiveLimit: 20,
+	})
+	require.NoError(t, err)
+	oldBoundary, err := repo.FindHistoryBoundary(t.Context(), "old-repo", scope)
+	require.NoError(t, err)
+	otherRepoBoundary, err := repo.FindHistoryBoundary(t.Context(), "other-repo-01", scope)
+	require.NoError(t, err)
+	nonGitBoundary, err := repo.FindHistoryBoundary(t.Context(), "non-git-01", scope)
+	require.NoError(t, err)
+	otherCallerBoundary, err := repo.FindHistoryBoundary(t.Context(), "other-caller-01", scope)
+	require.NoError(t, err)
+
+	// Assert only target-repo sessions for the caller fill the window, and history enforces the same filter.
+	require.Len(t, list, 21)
+	require.Equal(t, "active-worktree", list[0].View.ID)
+	for i, row := range list[1:] {
+		require.Equal(t, fmt.Sprintf("repo-%02d", i+1), row.View.ID)
+	}
+	require.Equal(t, mo.Some(int64(0)), oldBoundary)
+	require.True(t, otherRepoBoundary.IsNone())
+	require.True(t, nonGitBoundary.IsNone())
+	require.True(t, otherCallerBoundary.IsNone())
 }
 
 // TestOperatorEventPagesReleaseWALReaders verifies cursor order and transaction release before network use.
@@ -173,12 +241,27 @@ func seedOperatorSession(
 	last time.Time,
 ) {
 	t.Helper()
+	seedOperatorSessionWithGit(t, repo, id, caller, directory, mo.None[string](), status, last)
+}
+
+// seedOperatorSessionWithGit inserts a session with controlled path, Git common directory, policy and turn time.
+func seedOperatorSessionWithGit(
+	t *testing.T,
+	repo *Service,
+	id, caller, directory string,
+	gitCommonDir mo.Option[string],
+	status state.Status,
+	last time.Time,
+) {
+	t.Helper()
 	const insert = `INSERT INTO sessions(
- id,orchestrator_id,local_session_id,agent,backend,driver,caller_id,cwd,physical_cwd,description,
+ id,orchestrator_id,local_session_id,agent,backend,driver,caller_id,cwd,physical_cwd,git_common_dir,description,
  status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
  last_turn_at_ms,launch_settings_json,driver_launch_json)
- VALUES(?,'orch-1',?,'reviewer','local','pi_rpc',?, '/authored',?,'',?,1,0,'h','1',1,?,?,?,'{}','{}')`
+ VALUES(?,'orch-1',?,'reviewer','local','pi_rpc',?, '/authored',?,?,'',?,1,0,'h','1',1,?,?,?,'{}','{}')`
 	ms := last.UnixMilli()
-	_, err := repo.writer.ExecContext(t.Context(), insert, id, id, caller, directory, status, ms, ms, ms)
+	_, err := repo.writer.ExecContext(
+		t.Context(), insert, id, id, caller, directory, gitCommonDir.ToPointer(), status, ms, ms, ms,
+	)
 	require.NoError(t, err)
 }

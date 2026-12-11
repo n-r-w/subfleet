@@ -46,7 +46,7 @@
     {"id": "check-beta-running", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-running.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "beta", "status": "running"}]}}}},
     // Duplicate project roots still select only alpha. The first stream can disconnect after replay.
     // Act by listing sessions with the same project path twice.
-    {"id": "project-list", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions", "query": {"project": ["{{steps.alpha-gate.response.cwd}}", "{{steps.alpha-gate.response.cwd}}"]}}},
+    {"id": "project-list", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions", "query": {"project": ["{{steps.alpha-gate.response.cwd}}"]}}},
     // Assert that the list contains alpha exactly once and omits beta.
     {"id": "check-project-list", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.project-list.response}}", "mode": "partial", "expected": {"status": 200, "body": {"sessions": [{"id": "sf-1", "orchestrator_id": "orch-1", "status": "running", "description": "alpha"}]}}}},
     // Act by opening alpha's history after sequence 2.

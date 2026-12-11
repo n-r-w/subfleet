@@ -46,12 +46,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 		},
 	})
 	policy.EXPECT().ResolveSessionCaller("requested").Return("cross-project", true, nil)
-	gomock.InOrder(
-		dirs.EXPECT().ResolveWorkingDirectory("/nested-alias").Return("/root/nested", nil),
-		dirs.EXPECT().ResolveWorkingDirectory("/root").Return("/root", nil),
-		dirs.EXPECT().ResolveWorkingDirectory("/root-alias").Return("/root", nil),
-		dirs.EXPECT().ResolveWorkingDirectory("/root-sibling").Return("/root-sibling", nil),
-	)
+	dirs.EXPECT().ResolveWorkingDirectory("/root-alias").Return("/root", nil)
 	row := operatorTestView("sf-1", 4, state.Idle)
 	another := operatorTestView("sf-2", 7, state.Idle)
 	fault := operatorTestView("sf-1", 4, state.Error)
@@ -105,7 +100,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	}
 	repo.EXPECT().ListOperatorSessions(gomock.Any(), gomock.Cond(func(query ListQuery) bool {
 		return query.InactiveLimit == 20 && !query.InactiveSince.IsZero() && query.Scope.Caller.IsNone() &&
-			len(query.Scope.Roots) == 2 && query.Scope.Roots[0] == "/root" && query.Scope.Roots[1] == "/root-sibling"
+			query.Scope.Root == mo.Some("/root") && query.Scope.GitCommonDir.IsNone()
 	})).Return([]SessionRecord{
 		record,
 		{
@@ -133,10 +128,11 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 		map[string]state.View{fault.ID: fault, stale.ID: stale}, map[string]state.AttachHint{another.ID: hint},
 	)
 
-	// Act by selecting the projects through a caller with permission to view all sessions.
+	// Act by selecting the project through a caller with permission to view all sessions.
 	list, err := svc.ListSessions(t.Context(), controller.SessionSelection{
-		Caller:   mo.Some("requested"),
-		Projects: []string{"/nested-alias", "/root", "/root-alias", "/root-sibling"},
+		Caller:       mo.Some("requested"),
+		Project:      mo.Some("/root-alias"),
+		GitCommonDir: mo.None[string](),
 	})
 
 	// Assert the live failure keeps the original response, and a newer committed result wins over a stale fault.
@@ -179,6 +175,46 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	require.Equal(t, mo.None[string](), unreadable.Model)
 	require.True(t, unreadable.WriteFault.IsNone())
 	require.Equal(t, hint, unreadable.AttachHint)
+}
+
+// TestListGitCommonDirValidationAndWindow checks invalid GitCommonDir rejection and 24-hour windowing.
+func TestListGitCommonDirValidationAndWindow(t *testing.T) {
+	t.Parallel()
+	// Arrange an operator service with mocked dependencies.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+	dirs := NewMockProjectDirResolver(ctrl)
+	policy := NewMockCallerPolicy(ctrl)
+	svc := New(repo, source, dirs, policy, nil)
+
+	// Act and assert invalid Git common directories are rejected before hitting the repository.
+	for _, bad := range []string{"", "relative/path"} {
+		_, err := svc.ListSessions(t.Context(), controller.SessionSelection{
+			Caller:       mo.None[string](),
+			Project:      mo.None[string](),
+			GitCommonDir: mo.Some(bad),
+		})
+		require.ErrorIs(t, err, controller.ErrInvalidProject)
+	}
+
+	// Arrange a Git-common-dir-only query and verify the inactive window and limit are enabled.
+	repo.EXPECT().ListOperatorSessions(gomock.Any(), gomock.Cond(func(query ListQuery) bool {
+		return query.InactiveLimit == inactiveLimit && !query.InactiveSince.IsZero() &&
+			query.Scope.Root.IsNone() && query.Scope.GitCommonDir == mo.Some("/repo/.git")
+	})).Return(nil, nil)
+	source.EXPECT().InspectLiveSessions().Return(nil, nil)
+
+	// Act by listing sessions filtered only by GitCommonDir.
+	listing, err := svc.ListSessions(t.Context(), controller.SessionSelection{
+		Caller:       mo.None[string](),
+		Project:      mo.None[string](),
+		GitCommonDir: mo.Some("/repo/.git"),
+	})
+
+	// Assert the listing succeeds with no sessions.
+	require.NoError(t, err)
+	require.Empty(t, listing.Sessions)
 }
 
 // operatorTestView builds a committed or live test result at a specified event boundary.

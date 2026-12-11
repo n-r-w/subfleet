@@ -63,7 +63,7 @@ func openMigrationDB(t *testing.T, dir string) *sql.DB {
 	return db
 }
 
-// TestOpenAppliesMigrationsOnce verifies one application version and durable state across reopen.
+// TestOpenAppliesMigrationsOnce verifies migration history and durable state across reopen.
 func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	t.Parallel()
 
@@ -78,7 +78,9 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, repo.Close()) })
 	db := openMigrationDB(t, dir)
 	history := readHistory(t, db)
-	require.Equal(t, []schemaVersion{{id: 0, applied: true}, {id: 1, applied: true}}, history)
+	require.Equal(t, []schemaVersion{
+		{id: 0, applied: true}, {id: 1, applied: true}, {id: 2, applied: true},
+	}, history)
 
 	// Act by issuing two credentials through the fresh repository.
 	first := issueCredential(t, repo)
@@ -196,8 +198,12 @@ func TestOpenRollsBackMigration(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, recovered.Close()) })
 	token := issueCredential(t, recovered)
 
-	// Assert that Goose applied the version once and that allocation starts at the first owner.
-	require.Equal(t, []schemaVersion{{id: 0, applied: true}, {id: 1, applied: true}}, readHistory(t, db))
+	// Assert that Goose applied both migrations once and that allocation starts at the first owner.
+	require.Equal(t, []schemaVersion{
+		{id: 0, applied: true},
+		{id: 1, applied: true},
+		{id: 2, applied: true},
+	}, readHistory(t, db))
 	requireCredential(t, db, token, "orch-1")
 }
 

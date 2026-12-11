@@ -1,0 +1,31 @@
+// An open monitor follows newly created worktrees, and a fresh monitor can replay history after removal.
+{
+  "name": "Watch follows a new worktree and replays its history after removal",
+  "steps": [
+    // Arrange a private Pi peer and open watch before the linked checkout exists.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"project","kind":"prepare","handler":"PiGate","request":{}},
+    {"id":"checkout","kind":"prepare","handler":"PrepareWatchCheckout","request":{"root":"{{steps.project.response.cwd}}"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}"}},
+    {"id":"empty","kind":"await","handler":"CheckWatchScreen","request":{"contains":["No sessions"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by adding a worktree and starting a turn that stays active until stopped.
+    {"id":"linked","kind":"prepare","handler":"AddWatchWorktree","request":{"root":"{{steps.project.response.cwd}}","before_ack":"control"}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.linked.response.cwd}}","description":"Linked checkout session","prompt":"hold"}}},
+    // Assert the original monitor discovers the active session and opens its history.
+    {"id":"active","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 running","Linked checkout session","Prompt · Turn 1","hold"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by stopping the turn and removing the worktree once work in it ends.
+    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.start.response.structured.session_id}}"}}},
+    {"id":"remove","kind":"action","handler":"RemoveWatchWorktree","request":{"root":"{{steps.project.response.cwd}}","cwd":"{{steps.linked.response.cwd}}"}},
+    {"id":"still-visible","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Linked checkout session","Prompt · Turn 1 · interrupted","hold"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
+    {"id":"closed","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Assert a fresh monitor can still find the session and open the stored turn.
+    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}"}},
+    {"id":"replay","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Linked checkout session","Prompt · Turn 1 · interrupted","hold"],"absent":["History unavailable"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}}
+  ],
+  "assert":{"code":"OK","response_from_step":"replay","response":{}}
+}
