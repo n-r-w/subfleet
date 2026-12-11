@@ -91,7 +91,7 @@ Useful options:
 Behavior notes:
 
 - `sfw` requires Git 2.36 or later on `PATH`, even when run outside a Git repository.
-- Inside a Git repository, `sfw` discovers and shows sessions across all worktrees of that repository. Reopen `sfw` after adding or moving a worktree.
+- Inside a Git repository, `sfw` shows new sessions across its worktrees without needing a restart. Removing a worktree does not hide its recorded sessions.
 - Outside a Git repository, `sfw` shows sessions started in the current directory.
 - The session list shows active sessions first, followed by up to 20 inactive sessions from the last 24 hours. Older sessions are still kept on disk; the list only limits what is displayed.
 

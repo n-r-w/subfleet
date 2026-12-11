@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -107,18 +108,23 @@ func (s *Service) prepareStart(
 	if err != nil {
 		return NewSession{}, driver.AgentReference{}, fmt.Errorf("prepare backend %q: %w", settings.Role.Backend, err)
 	}
+	gitCommonDir, gitErr := s.dirs.ResolveGitCommonDir(ctx, physical)
+	if gitErr != nil {
+		slog.WarnContext(ctx, "Git project not recorded for session", "cwd", physical, "error", gitErr)
+	}
 	ref := prepared.agentReference()
 	s.mu.Lock()
 	s.inFlight[ref]++
 	s.mu.Unlock()
 	return NewSession{
-		Owner:       owner,
-		CWD:         req.CWD,
-		PhysicalCWD: physical,
-		Description: req.Description,
-		Settings:    settings,
-		Prepared:    prepared,
-		CreatedAt:   time.Now(),
+		Owner:        owner,
+		CWD:          req.CWD,
+		PhysicalCWD:  physical,
+		GitCommonDir: gitCommonDir,
+		Description:  req.Description,
+		Settings:     settings,
+		Prepared:     prepared,
+		CreatedAt:    time.Now(),
 	}, ref, nil
 }
 

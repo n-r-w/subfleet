@@ -18,8 +18,9 @@ func (s *Service) GetSessions(
 	ctx context.Context, req operator.GetSessionsRequestObject,
 ) (operator.GetSessionsResponseObject, error) {
 	view, err := s.inspection.ListSessions(ctx, SessionSelection{
-		Caller:   mo.PointerToOption(req.Params.Caller),
-		Projects: mo.PointerToOption(req.Params.Project).OrEmpty(),
+		Caller:       mo.PointerToOption(req.Params.Caller),
+		Projects:     mo.PointerToOption(req.Params.Project).OrEmpty(),
+		GitCommonDir: mo.PointerToOption(req.Params.GitCommonDir),
 	})
 	if err != nil {
 		return listError(err), nil

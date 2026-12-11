@@ -111,6 +111,8 @@ func TestRuntimeCases(t *testing.T) {
 		"ConnectMCP":              bind(connectMCP),
 		"ConnectStdioMCP":         bind(stdioConnector(binary)),
 		"PrepareWatchCheckout":    bind(prepareWatchCheckout),
+		"AddWatchWorktree":        bind(addWatchWorktree),
+		"RemoveWatchWorktree":     bind(removeWatchWorktree),
 		"OpenWatch":               bind(watchLauncher(binary)),
 		"ReadWatch":               bind(readWatch),
 		"CloseWatch":              bind(closeWatch),

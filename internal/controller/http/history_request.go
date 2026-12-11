@@ -24,11 +24,16 @@ const (
 // parseHistoryRequest validates the dedicated route's parameters without invoking the strict JSON server.
 func parseHistoryRequest(r *http.Request, live bool) (HistoryRequest, error) {
 	const callerKey, projectKey, afterKey, idKey = "caller", "project", "after_seq", "id"
+	const gitCommonDirKey = "git_common_dir"
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return HistoryRequest{}, err
 	}
 	caller, err := singleParameter(query[callerKey], callerKey)
+	if err != nil {
+		return HistoryRequest{}, err
+	}
+	gitCommonDir, err := singleParameter(query[gitCommonDirKey], gitCommonDirKey)
 	if err != nil {
 		return HistoryRequest{}, err
 	}
@@ -58,8 +63,9 @@ func parseHistoryRequest(r *http.Request, live bool) (HistoryRequest, error) {
 	}
 	return HistoryRequest{
 		Selection: SessionSelection{
-			Caller:   caller,
-			Projects: query[projectKey],
+			Caller:       caller,
+			Projects:     query[projectKey],
+			GitCommonDir: gitCommonDir,
 		},
 		ID:    r.PathValue(idKey),
 		After: cursor,

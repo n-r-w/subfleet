@@ -2,12 +2,16 @@
 package projectdir
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/infra/gitproject"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
@@ -22,6 +26,11 @@ var (
 
 // New constructs the local project-directory adapter.
 func New() *Service { return &Service{} }
+
+// ResolveGitCommonDir identifies the Git repository shared by a working directory's checkouts.
+func (*Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error) {
+	return gitproject.CommonDir(ctx, cwd)
+}
 
 // ResolveWorkingDirectory verifies the requested directory and resolves its physical path.
 func (*Service) ResolveWorkingDirectory(path string) (_ string, err error) {

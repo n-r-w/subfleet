@@ -70,8 +70,9 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 			projects := []string{"/one & two", "/another,root"}
 			inspection, stream := mockHistoryRequest(t, HistoryRequest{
 				Selection: SessionSelection{
-					Caller:   mo.Some("reader"),
-					Projects: projects,
+					Caller:       mo.Some("reader"),
+					Projects:     projects,
+					GitCommonDir: mo.None[string](),
 				},
 				ID:    "sf-1",
 				After: tc.after,
@@ -95,10 +96,11 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 
 			// Act through the generated raw method and decode physical lines with the generated record DTO.
 			resp, err := client.GetSessionEvents(ctx, "sf-1", &operator.GetSessionEventsParams{
-				Caller:      new("reader"),
-				Project:     &projects,
-				AfterSeq:    &tc.after,
-				LastEventID: nil,
+				Caller:       new("reader"),
+				Project:      &projects,
+				GitCommonDir: nil,
+				AfterSeq:     &tc.after,
+				LastEventID:  nil,
 			})
 			require.NoError(t, err)
 			defer func() { require.NoError(t, resp.Body.Close()) }()
@@ -152,10 +154,11 @@ func TestHistoryClosesWhenPeerDisconnects(t *testing.T) {
 
 	// Act with both cursors, publish after admission, and read one frame without waiting for EOF.
 	resp, err := client.GetSessionEvents(ctx, "sf-1", &operator.GetSessionEventsParams{
-		Caller:      nil,
-		Project:     nil,
-		AfterSeq:    new(int64(9)),
-		LastEventID: new("0"),
+		Caller:       nil,
+		Project:      nil,
+		GitCommonDir: nil,
+		AfterSeq:     new(int64(9)),
+		LastEventID:  new("0"),
 	}, func(_ context.Context, req *http.Request) error {
 		req.Header.Set(acceptHeader, sseMedia)
 		return nil

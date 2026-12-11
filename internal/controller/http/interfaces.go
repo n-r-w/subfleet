@@ -53,8 +53,9 @@ type OperatorUsecase interface {
 
 // SessionSelection is the optional project and caller scope of an inspection.
 type SessionSelection struct {
-	Caller   mo.Option[string]
-	Projects []string
+	Caller       mo.Option[string]
+	Projects     []string
+	GitCommonDir mo.Option[string]
 }
 
 // SessionListing contains the sessions visible to the resolved caller, if one was selected.

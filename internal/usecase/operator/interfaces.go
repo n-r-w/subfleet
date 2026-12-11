@@ -37,8 +37,9 @@ type CallerPolicy interface {
 
 // Scope limits durable data by physical roots and the originating caller.
 type Scope struct {
-	Roots  []string
-	Caller mo.Option[string]
+	Roots        []string
+	GitCommonDir mo.Option[string]
+	Caller       mo.Option[string]
 }
 
 // ListQuery selects all matching sessions or limits the inactive subset for project inspection.

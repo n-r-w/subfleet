@@ -44,6 +44,30 @@ func prepareWatchCheckout(ctx context.Context, _ *runtimeCase, in struct {
 	return map[string]string{"cwd": cwd}, err
 }
 
+// addWatchWorktree adds a sibling checkout prepared for the controlled Pi peer.
+func addWatchWorktree(ctx context.Context, _ *runtimeCase, in struct {
+	Root      string `json:"root"`
+	BeforeAck string `json:"before_ack"`
+},
+) (any, error) {
+	const linkedSuffix = "-linked"
+	cwd := in.Root + linkedSuffix
+	if err := watch.AddWorktree(ctx, in.Root, cwd); err != nil {
+		return nil, err
+	}
+	const fixtureMode = "before-ack"
+	return map[string]string{"cwd": cwd}, harness.WriteFile(cwd, fixtureMode, in.BeforeAck+"\n")
+}
+
+// removeWatchWorktree deletes the checkout without touching the parent repository.
+func removeWatchWorktree(ctx context.Context, _ *runtimeCase, in struct {
+	Root string `json:"root"`
+	CWD  string `json:"cwd"`
+},
+) (any, error) {
+	return struct{}{}, watch.RemoveWorktree(ctx, in.Root, in.CWD)
+}
+
 // watchRequest chooses the checkout and caller for a PTY launch.
 type watchRequest struct {
 	CWD    string `json:"cwd"`

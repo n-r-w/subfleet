@@ -135,8 +135,9 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 
 	// Act by selecting the projects through a caller with permission to view all sessions.
 	list, err := svc.ListSessions(t.Context(), controller.SessionSelection{
-		Caller:   mo.Some("requested"),
-		Projects: []string{"/nested-alias", "/root", "/root-alias", "/root-sibling"},
+		Caller:       mo.Some("requested"),
+		Projects:     []string{"/nested-alias", "/root", "/root-alias", "/root-sibling"},
+		GitCommonDir: mo.None[string](),
 	})
 
 	// Assert the live failure keeps the original response, and a newer committed result wins over a stale fault.

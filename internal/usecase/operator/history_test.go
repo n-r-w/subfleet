@@ -191,8 +191,9 @@ func TestLiveHistoryDeniesBufferedReplayAfterScopeNarrows(t *testing.T) {
 		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]state.HistoryEvent{first, second}, nil),
 		policy.EXPECT().CanViewAllSessions("bound").Return(false, nil),
 		repo.EXPECT().FindHistoryBoundary(gomock.Any(), first.SessionID, Scope{
-			Roots:  nil,
-			Caller: mo.Some("bound"),
+			Roots:        nil,
+			Caller:       mo.Some("bound"),
+			GitCommonDir: mo.None[string](),
 		}).Return(mo.None[int64](), nil),
 	)
 	request := requestHistory(true)

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
@@ -66,10 +67,11 @@ func TestAdmittedReloadRepliesDuringShutdown(t *testing.T) {
 	require.NoError(t, err)
 	id := createReloadHistory(t, ctx, service, dir)
 	history, err := client.GetSessionEvents(ctx, id, &operator.GetSessionEventsParams{
-		Caller:      nil,
-		Project:     nil,
-		AfterSeq:    new(int64(1)),
-		LastEventID: nil,
+		Caller:       nil,
+		Project:      nil,
+		GitCommonDir: nil,
+		AfterSeq:     new(int64(1)),
+		LastEventID:  nil,
 	}, func(_ context.Context, r *http.Request) error {
 		r.Header.Set("Accept", "text/event-stream")
 		return nil
@@ -153,11 +155,12 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	owner, err := service.repo.OrchestratorID(ctx, hash)
 	require.NoError(t, err)
 	launch, err := service.repo.CreateSession(ctx, session.NewSession{
-		Owner:       owner,
-		CWD:         dir,
-		PhysicalCWD: dir,
-		Description: "stream at the committed tail",
-		CreatedAt:   now,
+		Owner:        owner,
+		CWD:          dir,
+		PhysicalCWD:  dir,
+		GitCommonDir: mo.None[string](),
+		Description:  "stream at the committed tail",
+		CreatedAt:    now,
 		Settings: session.LaunchSettings{
 			Caller:         "default",
 			Agent:          "worker",

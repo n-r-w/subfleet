@@ -20,10 +20,10 @@ const (
  ON CONFLICT(name) DO UPDATE SET last_value=last_value+1 RETURNING last_value`
 	allocateLocal = `UPDATE orchestrators SET last_local_seq=last_local_seq+1 WHERE id=? RETURNING last_local_seq`
 	insertSession = `INSERT INTO sessions(
- id,orchestrator_id,local_session_id,agent,backend,driver,caller_id,cwd,physical_cwd,description,
+ id,orchestrator_id,local_session_id,agent,backend,driver,caller_id,cwd,physical_cwd,git_common_dir,description,
  status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
  launch_settings_json,driver_launch_json,managed_agent_json)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
 	advanceSession = `UPDATE sessions SET status=?, outcome=?, last_failure_json=?, last_event_seq=?, prompt_number=?,
  backend_session_id=COALESCE(NULLIF(?,''),backend_session_id),
  handler_id=COALESCE(NULLIF(?,''),handler_id),installed_version=COALESCE(NULLIF(?,''),installed_version),
@@ -106,6 +106,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			data.Settings.Caller,
 			data.CWD,
 			data.PhysicalCWD,
+			data.GitCommonDir.ToPointer(),
 			view.Description,
 			view.Status,
 			firstTurn,

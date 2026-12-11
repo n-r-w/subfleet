@@ -72,6 +72,10 @@ func visibilityFilter(scope operator.Scope) (predicate string, args []any) {
 		filters = append(filters, `s.caller_id=?`)
 		args = append(args, caller)
 	}
+	if dir, ok := scope.GitCommonDir.Get(); ok {
+		filters = append(filters, `s.git_common_dir=?`)
+		args = append(args, dir)
+	}
 	if len(scope.Roots) != 0 {
 		roots := make([]string, 0, len(scope.Roots))
 		for _, root := range scope.Roots {

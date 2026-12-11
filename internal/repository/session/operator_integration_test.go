@@ -41,8 +41,9 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 
 	// Act by querying the project window, an unrestricted archive and history by an explicit global ID.
 	scope := operator.Scope{
-		Roots:  []string{"/project", "/second"},
-		Caller: mo.Some("selected"),
+		Roots:        []string{"/project", "/second"},
+		Caller:       mo.Some("selected"),
+		GitCommonDir: mo.None[string](),
 	}
 	list, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{
 		Scope:         scope,
@@ -54,8 +55,9 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 	require.NoError(t, err)
 	rootList, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{
 		Scope: operator.Scope{
-			Roots:  []string{"/"},
-			Caller: mo.None[string](),
+			Roots:        []string{"/"},
+			Caller:       mo.None[string](),
+			GitCommonDir: mo.None[string](),
 		},
 		InactiveSince: now.Add(-24 * time.Hour),
 		InactiveLimit: 100,

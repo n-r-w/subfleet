@@ -18,12 +18,31 @@ const (
 
 // InitCheckout initializes a private Git checkout without reading user Git settings.
 func InitCheckout(ctx context.Context, root string) error {
-	const git, init, quiet, noTemplates = "git", "init", "--quiet", "--template="
-	cmd := exec.CommandContext(ctx, git, init, quiet, noTemplates)
+	return runGit(ctx, root, "init", "--quiet", "--template=")
+}
+
+// AddWorktree creates a detached worktree in the private fixture repository.
+func AddWorktree(ctx context.Context, root, cwd string) error {
+	if err := runGit(ctx, root, "-c", "user.name=Watch Fixture", "-c", "user.email=watch@example.test",
+		"commit", "--quiet", "--allow-empty", "-m", "Initialize watch fixture"); err != nil {
+		return err
+	}
+	return runGit(ctx, root, "worktree", "add", "--quiet", "--detach", cwd)
+}
+
+// RemoveWorktree removes the detached fixture worktree after its session stops.
+func RemoveWorktree(ctx context.Context, root, cwd string) error {
+	return runGit(ctx, root, "worktree", "remove", "--force", cwd)
+}
+
+// runGit executes Git in the private fixture without reading the operator's Git settings.
+func runGit(ctx context.Context, root string, args ...string) error {
+	const git = "git"
+	cmd := exec.CommandContext(ctx, git, args...)
 	cmd.Dir = root
 	cmd.Env = watchGitEnvironment(cmd.Environ())
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("initialize private watch checkout: %w: %s", err, out)
+		return fmt.Errorf("run Git in private watch checkout: %w: %s", err, out)
 	}
 	return nil
 }

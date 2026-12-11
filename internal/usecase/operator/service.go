@@ -70,7 +70,7 @@ func (s *Service) ListSessions(
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
 	}
-	if len(scope.Roots) != 0 {
+	if len(scope.Roots) != 0 || scope.GitCommonDir.IsSome() {
 		query.InactiveSince, query.InactiveLimit = time.Now().Add(-inactiveWindow), inactiveLimit
 	}
 	rows, err := s.repo.ListOperatorSessions(ctx, query)
@@ -149,6 +149,16 @@ func (s *Service) resolveScope(
 		if !all {
 			scope.Caller = caller
 		}
+	}
+	if dir, ok := in.GitCommonDir.Get(); ok {
+		if !filepath.IsAbs(dir) {
+			return caller, Scope{}, fmt.Errorf(
+				"%w %q: Git common directory must be an absolute path",
+				controller.ErrInvalidProject,
+				dir,
+			)
+		}
+		scope.GitCommonDir = in.GitCommonDir
 	}
 	for _, project := range in.Projects {
 		if contextErr := ctx.Err(); contextErr != nil {
