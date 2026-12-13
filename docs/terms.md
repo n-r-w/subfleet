@@ -2,15 +2,17 @@
 
 - **subfleet**: Local MCP daemon, stdio bridge, and terminal monitor for delegating coding tasks to heterogeneous CLI subagents.
 - **daemon**: Long-running local server process (`subfleet serve`) that owns active backend processes, durable state, and loopback HTTP and MCP endpoints.
-- **host agent**: Local AI client that connects to the daemon over MCP (directly via Streamable HTTP or through the stdio bridge) to delegate work.
-- **orchestrator**: Authenticated MCP client identity created by the `init` tool, identified publicly by an `orch-N` label and authorized by a bearer token.
-- **caller**: Local policy label (for example, from `X-Subfleet-Caller`, query parameter, or `SUBFLEET_CALLER`) that selects agent visibility and session viewing rules in a trusted local environment.
+- **agent**: A named coding assistant with its own permissions to delegate tasks and use workflows. The same agent can work as a main agent, a subagent or both.
+- **main agent (host agent)**: An agent that connects to Subfleet from a client started outside the daemon, directly over Streamable HTTP or through the stdio bridge.
+- **operator**: The person who configures Subfleet and inspects work through the Operator API or terminal monitor.
+- **orchestrator**: Authenticated MCP client identity created by the `subagent_init` tool, identified publicly by an `orch-N` label and authorized by a bearer token.
+- **caller (current runtime)**: A policy label used by the existing daemon for delegation and operator visibility. It is distinct from a named agent in the [workflow feature](specs/features/workflows/problem.md#observed-problem).
 - **ACP (Agent Client Protocol)**: Standard JSON-RPC 2.0 protocol over `stdin`/`stdout` used by coding-agent CLIs to expose session creation, resumption, prompting, cancellation, structured progress updates, and permission requests.
 - **backend**: Configured CLI installation (for example, `pi`, `codex`, `acp`, or `tmux`) bound to a driver kind, optional profile, executable path, arguments, and environment.
 - **driver**: Internal adapter that translates session commands into backend-specific CLI or terminal operations and emits normalized driver events.
 - **profile**: CLI-specific strategy plugged into a multi-CLI driver (`tmux_session` or `acp`, for example `antigravity` or `generic`) to handle CLI-specific launch conventions, capabilities, instruction delivery, permissions, error classification, or observation.
 - **generic profile**: Built-in baseline ACP `profile` used when a `backend` connects an ACP-compatible CLI without a dedicated CLI-specific profile.
-- **subagent (agent / role)**: Configured delegation target combining a backend with role-specific settings such as description, model, instructions, tools, and idle TTL.
+- **subagent**: An agent that Subfleet launches on a configured backend to perform a delegated task. Its role describes the work it does.
 - **session**: Durable conversation owned by one orchestrator, identified globally by `sf-N` and locally within its orchestrator by an owner-local `sf-N` ID.
 - **turn**: Single accepted prompt-response cycle inside a session, numbered sequentially (`prompt_number`).
 - **settlement**: Terminal outcome of a turn (`completed`, `failed`, or `stopped`) together with its response text or structured failure facts.
