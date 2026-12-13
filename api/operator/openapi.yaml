@@ -224,6 +224,48 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
+  /api/v1/workflow-runs:
+    get:
+      operationId: GetWorkflowRuns
+      description: Intersect the recorded workspace and exact initiator filters. Within active and closed groups, order by latest change first, then ascending run ID.
+      parameters:
+        - name: agent
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: git_common_dir
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowRuns'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
   /health:
     get:
       operationId: GetHealth
@@ -651,3 +693,71 @@ components:
           items:
             $ref: '#/components/schemas/WorkflowError'
       description: The most recent matching failures, newest first.
+    WorkflowRun:
+      type: object
+      required:
+        - run_id
+        - workflow_id
+        - stage_id
+        - status
+        - revision
+        - initiator
+        - agent
+        - cwd
+        - physical_cwd
+        - created_at
+        - updated_at
+      properties:
+        run_id:
+          type: string
+        workflow_id:
+          type: string
+        stage_id:
+          type: string
+          description: Current stage, or the last stage reached before closure.
+        status:
+          type: string
+          enum:
+            - active
+            - exited
+            - replaced
+            - failed
+        revision:
+          type: integer
+          format: int64
+        initiator:
+          type: string
+          description: Immediate parent of the executing agent, or the main agent for standalone work.
+        agent:
+          type: string
+          description: Executing agent.
+        session_id:
+          type: string
+          description: Global journal identifier for delegated work.
+        successor_id:
+          type: string
+          description: Run started in place of this replaced run.
+        cwd:
+          type: string
+        physical_cwd:
+          type: string
+        git_common_dir:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          description: Last change, including closure.
+      description: Saved progress, independent of the current catalog and session activity.
+    WorkflowRuns:
+      type: object
+      required:
+        - runs
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowRun'
+      description: All matching active runs followed by runs closed in the last 24 hours.

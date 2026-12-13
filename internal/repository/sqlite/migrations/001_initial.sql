@@ -97,6 +97,8 @@ CREATE TABLE workflow_runs (
     updated_at_ms INTEGER NOT NULL
 );
 
+CREATE INDEX workflow_active ON workflow_runs (status) WHERE status = 'active';
+CREATE INDEX workflow_changes ON workflow_runs (updated_at_ms);
 CREATE UNIQUE INDEX workflow_main_key ON workflow_runs (agent, start_key) WHERE session_id IS NULL;
 CREATE UNIQUE INDEX workflow_session_key ON workflow_runs (session_id, start_key);
 CREATE UNIQUE INDEX workflow_session_active ON workflow_runs (session_id) WHERE status = 'active';

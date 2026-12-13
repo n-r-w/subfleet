@@ -27,5 +27,5 @@
 - **adoption**: Reattaching to a surviving backend process after a daemon restart and continuing observation without resubmitting the prompt.
 - **resumption**: Starting a new backend process for an existing session using its saved backend conversation identifier and launch settings.
 - **poisoned session**: Saved conversation whose native state is permanently corrupted (for example, corrupted thought signature, leaked placeholder model key, or failed agent rebuild) and can no longer accept new turns, requiring a fresh session.
-- **watch**: Interactive terminal UI (`subfleet watch`) that displays live sessions and committed event history from the operator HTTP API.
+- **watch**: Interactive terminal UI (`subfleet watch`) that shows workflow progress, sessions and committed event history from the Operator HTTP API.
 - **stdio bridge**: Local proxy command (`subfleet mcp`) that adapts MCP over standard input/output to the daemon's loopback Streamable HTTP `/mcp` endpoint.

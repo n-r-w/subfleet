@@ -5,6 +5,9 @@ import tea "charm.land/bubbletea/v2"
 // key handles terminal navigation without performing network I/O on the event loop.
 func (m *model) key(key string) tea.Cmd {
 	const (
+		runsKey      = "w"
+		pageUp       = "pgup"
+		pageDown     = "pgdown"
 		quitKey      = "q"
 		interruptKey = "ctrl+c"
 		focusKey     = "tab"
@@ -14,6 +17,17 @@ func (m *model) key(key string) tea.Cmd {
 		downKey      = "down"
 	)
 	switch key {
+	case runsKey:
+		m.runs.open = !m.runs.open
+		m.focus = listPane
+	case pageUp, pageDown:
+		if l, ok := m.layout(); ok && m.runs.open && m.focus == listPane {
+			delta := l.list.innerHeight()
+			if key == pageUp {
+				delta = -delta
+			}
+			m.runs.page(delta, l.list)
+		}
 	case quitKey, interruptKey:
 		return tea.Quit
 	case focusKey:
@@ -44,6 +58,10 @@ func (m *model) move(target pane, delta int) tea.Cmd {
 		return nil
 	}
 	if target == listPane {
+		if m.runs.open {
+			m.runs.move(delta)
+			return nil
+		}
 		i := m.selectedIndex() + delta
 		if i >= 0 && i < len(m.sessions) {
 			return m.selectSession(m.sessions[i])
@@ -68,7 +86,7 @@ func (m *model) click(mouse tea.Mouse) tea.Cmd {
 		return nil
 	}
 	m.focus = listPane
-	if mouse.X == layout.list.x || mouse.X == layout.list.x+layout.list.width-1 {
+	if m.runs.open || mouse.X == layout.list.x || mouse.X == layout.list.x+layout.list.width-1 {
 		return nil
 	}
 	v := m.listRange(layout)

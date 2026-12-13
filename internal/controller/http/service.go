@@ -30,6 +30,7 @@ const (
 	// Operator paths share the loopback admission check.
 	agentsPattern         = "GET /api/v1/agents"
 	sessionsPattern       = "GET /api/v1/sessions"
+	workflowRunsPattern   = "GET /api/v1/workflow-runs"
 	workflowErrorsPattern = "GET /api/v1/workflow-errors"
 	historyPattern        = "GET /api/v1/sessions/{id}/events"
 )
@@ -96,7 +97,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	_, pattern := s.mux.Handler(r)
 	switch pattern {
-	case agentsPattern, sessionsPattern, historyPattern, workflowErrorsPattern:
+	case agentsPattern, sessionsPattern, historyPattern, workflowRunsPattern, workflowErrorsPattern:
 		if err := validateQuery(pattern, r.URL.RawQuery); err != nil {
 			writeBindingError(w, r, err)
 			return
@@ -117,7 +118,7 @@ func validateQuery(pattern, raw string) error {
 	}
 	if q.Has(agentKey) &&
 		(pattern == agentsPattern || len(q[agentKey]) != 1 || !config.ValidAgentName(q.Get(agentKey))) {
-		return errors.New("expected a single valid initiating agent on a session query")
+		return errors.New("expected a single valid initiating agent on an Operator query")
 	}
 	return nil
 }

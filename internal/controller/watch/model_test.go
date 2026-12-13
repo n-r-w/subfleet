@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
@@ -46,11 +47,11 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 
 	// Act by applying a history batch that ends with an interrupted SSE frame.
 	stream.queue <- delivery{
-		event: watchTestAnswer(id, appliedSeq, oldAnswer),
+		event: mo.Some(watchTestAnswer(id, appliedSeq, oldAnswer)),
 		err:   nil,
 	}
 	stream.queue <- delivery{
-		event: operator.HistoryEvent{},
+		event: mo.None[operator.HistoryEvent](),
 		err:   io.ErrUnexpectedEOF,
 	}
 	_, next := model.Update(read())
@@ -79,11 +80,11 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 
 	// Act by delivering a repeated frame followed by the new event.
 	stream.queue <- delivery{
-		event: watchTestAnswer(id, appliedSeq, oldAnswer),
+		event: mo.Some(watchTestAnswer(id, appliedSeq, oldAnswer)),
 		err:   nil,
 	}
 	stream.queue <- delivery{
-		event: watchTestAnswer(id, laterSeq, newAnswer),
+		event: mo.Some(watchTestAnswer(id, laterSeq, newAnswer)),
 		err:   nil,
 	}
 	model.Update(read())
@@ -143,7 +144,7 @@ func TestWatchIgnoresQueuedHistoryAfterReselect(t *testing.T) {
 	})
 	require.NotNil(t, oldRead)
 	stream.queue <- delivery{
-		event: watchTestAnswer(id, 12, oldAnswer),
+		event: mo.Some(watchTestAnswer(id, 12, oldAnswer)),
 		err:   nil,
 	}
 
@@ -159,7 +160,7 @@ func TestWatchIgnoresQueuedHistoryAfterReselect(t *testing.T) {
 
 	// Act by delivering an earlier sequence from the new reader for the same global ID.
 	stream.queue <- delivery{
-		event: watchTestAnswer(id, 7, newAnswer),
+		event: mo.Some(watchTestAnswer(id, 7, newAnswer)),
 		err:   nil,
 	}
 	model.Update(currentRead())

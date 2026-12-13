@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	watchCommand = "watch" // watchCommand monitors project sessions on an existing daemon.
+	watchCommand = "watch" // watchCommand monitors project sessions and runs on an existing daemon.
 	agentFlag    = "agent" // agentFlag selects the initiating agent for watch only.
 	// agentFlagDescription explains how the optional watch agent affects visibility.
-	agentFlagDescription = "filter sessions by the exact initiating agent"
+	agentFlagDescription = "filter sessions and workflow runs by the exact initiating agent"
 	// listThemesFlag prints available monitor themes without starting watch.
 	listThemesFlag = "list-themes"
 	// listThemesDescription explains how to discover monitor themes.

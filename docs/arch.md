@@ -24,7 +24,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - **System boundary**: `subfleet` runs on the developer's local machine as one daemon process (`subfleet serve`) plus short-lived CLI clients (`subfleet mcp`, `subfleet watch`).
 - **External consumers**:
   - Local host agents (IDEs, CLI coding agents) connecting over MCP Streamable HTTP (`/mcp`) or `subfleet mcp` stdio bridge.
-  - Human operators inspecting sessions, reloading configuration, or running `subfleet watch` over the loopback Operator HTTP API (`/health`, `/api/v1/...`).
+  - Human operators inspecting sessions and workflows, reloading configuration, or running `subfleet watch` over the loopback Operator HTTP API (`/health`, `/api/v1/...`).
 - **Neighbor systems**:
   - Backend CLI executables (`pi`, `codex`, ACP CLIs such as `agy` or standard ACP binaries, and `antigravity` via `tmux`) launched as detached POSIX process groups.
   - Local filesystem for YAML configuration, rotating structured logs, managed agent definition files, and the SQLite database file in `state_dir`.
@@ -74,11 +74,11 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Consumes: `Repository`, `ProjectDirResolver`, `Catalog`, `ActivationText`.
   - Provides: `controller/mcp.WorkflowUsecase`, `usecase/session.WorkflowSupport`, `usecase/operator.WorkflowDiagnostics`.
 - `internal/usecase/operator`:
-  - Purpose: queries SQLite reader pool for unscoped session lists, project-scoped watch queries (filtering by the recorded Git common directory or a resolved directory root, and by immediate initiator before the inactive-session window and limit), merges the live in-memory overlay (`AttachHint` and any active write-fault states) from `SessionSource`, and serves committed history streams with manager-owned non-blocking wakeup subscriptions.
-  - Consumes: `SessionSource`, `SessionQueryRepository`, `ProjectDirResolver`, `WorkflowDiagnostics`.
+  - Purpose: queries the SQLite reader pool for workflow progress, unscoped session lists, project-scoped watch queries (filtering by the recorded Git common directory or a resolved directory root, and by immediate initiator before the inactive-session window and limit), merges the live in-memory overlay (`AttachHint` and any active write-fault states) from `SessionSource`, and serves committed history streams with manager-owned non-blocking wakeup subscriptions.
+  - Consumes: `SessionSource`, `SessionQueryRepository`, `RunQueryRepository`, `ProjectDirResolver`, `WorkflowDiagnostics`.
   - Provides: `controller/http.OperatorUsecase`.
 - `internal/controller/http`:
-  - Purpose: enforces loopback-only `Host`/`Origin` checks, implements `api/operator.StrictServerInterface` for JSON REST routes (`/health`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/workflow-errors`, and `/api/v1/reload`), serves on the HTTP context supplied and canceled by `internal/app`, while the daemon use case detaches a reload from request cancellation only after admitting it, mounts a dedicated `http.Handler` on the same `http.ServeMux` for streaming `GET /api/v1/sessions/{id}/events` (chunked JSONL snapshot by default or live SSE with keepalives, backpressure, pre-header auth errors, and disconnect handling), and mounts `/mcp` as a standard-library `http.Handler` supplied by `internal/app`.
+  - Purpose: enforces loopback-only `Host`/`Origin` checks, implements `api/operator.StrictServerInterface` for JSON REST routes (`/health`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/workflow-runs`, `/api/v1/workflow-errors`, and `/api/v1/reload`), serves on the HTTP context supplied and canceled by `internal/app`, while the daemon use case detaches a reload from request cancellation only after admitting it, mounts a dedicated `http.Handler` on the same `http.ServeMux` for streaming `GET /api/v1/sessions/{id}/events` (chunked JSONL snapshot by default or live SSE with keepalives, backpressure, pre-header auth errors, and disconnect handling), and mounts `/mcp` as a standard-library `http.Handler` supplied by `internal/app`.
 - `internal/controller/mcp`:
   - Purpose: binds one registration to a negotiated session on the shared SDK server. Middleware filters tool availability and prompt previews by the published catalog. Tool and prompt handlers participate in cancellation and drain. The [MCP tool contract](mcp-contract.md) separates corrective guidance from operator diagnostics.
 - `internal/controller/bridge`:
@@ -88,7 +88,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/repository/session`:
   - Purpose: monotonic sequence allocation and atomic transactions for orchestrators, sessions, turn results and event history.
 - `internal/repository/workflow`:
-  - Purpose: owner-scoped run lookup, unique starts and atomic revision changes including replacement.
+  - Purpose: owner-scoped run lookup, operator summaries, unique starts and atomic revision changes including replacement.
 - `internal/repository/sqlite`:
   - Purpose: opens the common WAL pools and creates the schema on the serialized writer before opening concurrent readers.
 - `internal/repository/projectdir`:
@@ -194,6 +194,7 @@ flowchart TD
     SessionUC -->|CatalogPolicy| CatalogUC
     SessionUC -->|SessionRepository| Repo
     OperatorUC -->|SessionQueryRepository| Repo
+    OperatorUC -->|RunQueryRepository| Runs
     SessionUC -->|Driver + DriverEvent chan| Drivers
     CatalogUC -->|AvailabilityChecker| Drivers
 
@@ -240,7 +241,7 @@ flowchart TD
     - catalog/ - new; registration eligibility and agent permissions, agent discovery, availability probing
     - workflow/ - authorization, continuation and diagnostics
     - session/ - new; registration admission, orchestrator auth, `SessionManager` (wait/SSE registries, write-fault overlay), lazy actors + command workers, `DriverEvent`, turn execution, idle TTL, recovery
-    - operator/ - new; operator session projections, SQLite project watch queries + write-fault overlay merge, history streaming
+    - operator/ - new; operator session and run projections, SQLite project watch queries + write-fault overlay merge, history streaming
   - controller/ - new; external input/output adapters and transport validation
     - http/ - new; loopback HTTP server, strict `/api/v1/...` + `/health` handlers, dedicated streaming handler for `/api/v1/sessions/{id}/events`, `/mcp` handler mount
     - mcp/ - new; shared `*mcp.Server` Streamable HTTP handler with `initialize`-context registration binding, handler drain tracking, and 7 tool handlers
@@ -303,9 +304,9 @@ Interfaces and their command/response types are owned by the consuming package a
   - Location: `internal/usecase/daemon/interfaces.go`
   - Consumer: `usecase/daemon`; Providers: `usecase/session`, `usecase/catalog`, `driver/tmux`, `driver/acp`, `internal/config`.
   - Note: `usecase/daemon` receives concrete `*slog.LevelVar` directly in its constructor (no custom logging interface).
-- `usecase/operator.SessionSource` (manager-owned non-blocking coalescing wakeup subscriptions + in-memory live overlay carrying `AttachHint` and active write-fault states), `SessionQueryRepository` (unscoped listings, SQL project watch queries, keyset-paginated event history reads), `ProjectDirResolver`, `WorkflowDiagnostics`:
+- `usecase/operator.SessionSource` (manager-owned non-blocking coalescing wakeup subscriptions + in-memory live overlay carrying `AttachHint` and active write-fault states), `SessionQueryRepository` (unscoped listings, SQL project watch queries, keyset-paginated event history reads), `RunQueryRepository` (active and recent progress), `ProjectDirResolver`, `WorkflowDiagnostics`:
   - Location: `internal/usecase/operator/interfaces.go`
-  - Consumer: `usecase/operator`; Providers: `usecase/session`, `repository/session`, `repository/projectdir`, `usecase/workflow`.
+  - Consumer: `usecase/operator`; Providers: `usecase/session`, `repository/session`, `repository/workflow`, `repository/projectdir`, `usecase/workflow`.
 - `usecase/session.Driver` (prepare and launch an initial or resumed conversation; validate saved launch data), `RetainedDriver` (recover or release a verified retained resource without launching or sending input), `AgentHandle` (submit input, interrupt, and close a live conversation), `AttachableHandle` (optional capability exposing `AttachHint()` for terminal-backed handles), `SessionRepository` (includes saved agent references for `SweepManagedAgents` and the cold `runtime_json IS NOT NULL` query for retained-resource cleanup), `ProjectDirResolver`, `WorkflowSupport` (task guidance and scoped failure reporting), `CatalogPolicy` (authorization and immutable launch selection for the acting agent and target):
   - Location: `internal/usecase/session/interfaces.go`
   - Consumer: `usecase/session`; Providers: `driver/*`, `repository/session`, `repository/projectdir`, `usecase/catalog`, `usecase/workflow`.
@@ -339,7 +340,7 @@ Interfaces and their command/response types are owned by the consuming package a
   - Location: `internal/controller/mcp/`.
 - **Operator HTTP API**:
   - Type: REST (strict `oapi-codegen`) + dedicated streaming SSE/JSONL over loopback HTTP (`127.0.0.1`).
-  - JSON REST endpoints (`server.gen.go` `StrictServerInterface` with `exclude-tags: [streaming]`; `client.gen.go` `ClientWithResponses`): `GET /health`, `GET /api/v1/agents`, `GET /api/v1/sessions`, `GET /api/v1/workflow-errors` (optional `agent`, `project` and `git_common_dir` filters), `POST /api/v1/reload`.
+  - JSON REST endpoints (`server.gen.go` `StrictServerInterface` with `exclude-tags: [streaming]`; `client.gen.go` `ClientWithResponses`): `GET /health`, `GET /api/v1/agents`, `GET /api/v1/sessions`, `GET /api/v1/workflow-runs`, `GET /api/v1/workflow-errors` (optional `agent`, `project` and `git_common_dir` filters), `POST /api/v1/reload`.
   - Streaming endpoint (dedicated `http.Handler` in `controller/http`; raw `Client` from `client.gen.go` in `controller/watch`): `GET /api/v1/sessions/{id}/events` (`Accept: application/x-ndjson` or omitted/`*/*` bounded chunked JSONL snapshot, or `Accept: text/event-stream` live SSE stream).
   - Each JSONL line or SSE data field carries the generated `HistoryEvent` with a typed `HistoryPayload`. The repository decodes committed rows to history facts, retaining recorded empty or false values. The HTTP publisher maps those facts to public fields for both formats; `watch` reads the generated record, not SQLite JSON. An event with no facts has payload `{}`. Failure text and any saved pane screen are separate members.
   - Location: `api/operator/` (TypeSpec -> OpenAPI -> `oapi-codegen` `types.gen.go`, `client.gen.go`, `server.gen.go`).
@@ -374,6 +375,7 @@ A non-null committed turn start time enables the session proof; a native ID alon
   - `launch_settings_json` and `driver_launch_json` are write-once immutable after session creation; driver-owned JSON blobs (`driver_launch_json`, `runtime_json`, `observation_json`) are opaque bytes decoded solely by the owning driver.
 - **Unified operator read model and non-blocking SSE/JSONL streaming**:
   - Unscoped and project-scoped session listings execute against the SQLite reader pool, matching the Git common directory by exact equality when requested, performing nested-root deduplication (for `root == "/"`, matching `substr(physical_cwd, 1, 1) = '/'`; for all other normalized `root` values with trailing slashes stripped, `BINARY` range predicates `physical_cwd = ? OR (physical_cwd > root||'/' AND physical_cwd < root||'0')`) and exact initiator filtering in SQL *before* applying the 24-hour watch window (`last_turn_at_ms`) and `LIMIT 20` on inactive sessions, then merging the live overlay (`AttachHint` and any active write-fault states) from `SessionSource`.
+  - The workflow repository applies the same scope to active and recently closed runs without reading private definitions or consulting sessions. Watch polls both collections independently, tracks selections by global ID and resumes the selected history stream from the last applied sequence even after discovery omits the session.
   - JSONL history snapshots (`Accept: application/x-ndjson` or omitted/`*/*`) stream using HTTP/1.1 chunked transfer encoding over short keyset-paginated SQLite read transactions (`seq > ? AND seq <= max_seq LIMIT N`) so paused clients never pin WAL checkpoints.
   - SSE readers subscribe to a manager-owned non-blocking coalescing wakeup channel (`chan struct{}` capacity 1) on `usecase/operator.SessionSource`, reading committed rows from the SQLite reader pool (`WHERE session_id = ? AND seq > ?`) so a slow `watch` terminal never stalls a session actor.
 - **Config reload and atomic managed-agent sweep**:

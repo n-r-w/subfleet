@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
@@ -42,8 +42,8 @@ func (s *Service) ListOperatorSessions(
 	ctx context.Context,
 	query operator.ListQuery,
 ) (_ []operator.SessionRecord, err error) {
-	filter, args := visibilityFilter(query.Scope)
-	//nolint:gosec // G202: visibilityFilter builds SQL only from fixed predicates; inputs are parameters.
+	filter, args := sqlite.VisibilityFilter(query.Scope)
+	//nolint:gosec // G202: VisibilityFilter builds SQL only from fixed predicates; inputs are parameters.
 	statement := `SELECT ` + operatorColumns + currentResult + `WHERE ` + filter + listOrder
 	if query.InactiveLimit > 0 {
 		statement = fmt.Sprintf(projectSelection, filter)
@@ -63,32 +63,6 @@ func (s *Service) ListOperatorSessions(
 		records = append(records, record)
 	}
 	return records, rows.Err()
-}
-
-// visibilityFilter shares the same project and initiator rules between list and history admission.
-func visibilityFilter(scope operator.Scope) (predicate string, args []any) {
-	var filters []string
-	if initiator, ok := scope.Initiator.Get(); ok {
-		filters = append(filters, `s.initiator=?`)
-		args = append(args, initiator)
-	}
-	if dir, ok := scope.GitCommonDir.Get(); ok {
-		filters = append(filters, `s.git_common_dir=?`)
-		args = append(args, dir)
-	}
-	if root, ok := scope.Root.Get(); ok {
-		if root == "/" {
-			filters = append(filters, `substr(s.physical_cwd,1,1)='/'`)
-		} else {
-			filters = append(filters, `(s.physical_cwd COLLATE BINARY = ? OR
- (s.physical_cwd COLLATE BINARY >= ? AND s.physical_cwd COLLATE BINARY < ?))`)
-			args = append(args, root, root+"/", root+"0")
-		}
-	}
-	if len(filters) == 0 {
-		return "1", nil
-	}
-	return strings.Join(filters, " AND "), args
 }
 
 // scanOperatorSession decodes durable metadata together with the original result.
@@ -112,7 +86,7 @@ func scanOperatorSession(rows *sql.Rows) (operator.SessionRecord, error) {
 
 // FindHistoryBoundary returns the committed sequence for a visible global session ID.
 func (s *Service) FindHistoryBoundary(ctx context.Context, id string, scope operator.Scope) (mo.Option[int64], error) {
-	filter, args := visibilityFilter(scope)
+	filter, args := sqlite.VisibilityFilter(scope)
 	var seq int64
 	err := s.db.Reader.QueryRowContext(ctx, selectBoundary+filter, append([]any{id}, args...)...).Scan(&seq)
 	if errors.Is(err, sql.ErrNoRows) {

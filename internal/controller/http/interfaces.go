@@ -41,11 +41,21 @@ type Agent struct {
 
 //go:generate go tool mockgen -destination=inspection_mock_test.go -package=http github.com/n-r-w/subfleet/internal/controller/http OperatorUsecase,HistoryStream
 
-// OperatorUsecase supplies inspected session state and committed history.
+// OperatorUsecase supplies session state, committed history and workflow inspection.
 type OperatorUsecase interface {
+	ListWorkflowRuns(context.Context, SessionSelection) ([]RunSummary, error)
 	WorkflowErrors(context.Context, SessionSelection) ([]WorkflowError, error)
 	ListSessions(context.Context, SessionSelection) (SessionListing, error)
 	OpenHistory(context.Context, HistoryRequest) (HistoryStream, error)
+}
+
+// RunSummary identifies a run and its last committed stage for the local operator.
+type RunSummary struct {
+	RunID, WorkflowID, StageID, Status   string
+	Agent, Initiator, CWD, PhysicalCWD   string
+	SessionID, SuccessorID, GitCommonDir mo.Option[string]
+	Revision                             int64
+	CreatedAt, UpdatedAt                 time.Time
 }
 
 // WorkflowError includes only known ownership and the complete operational failure.

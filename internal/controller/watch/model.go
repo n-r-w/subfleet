@@ -17,19 +17,21 @@ const refreshInterval = 500 * time.Millisecond
 
 // model owns the terminal's selection, viewport and only active history subscription.
 type model struct {
-	project   string
-	palette   *Theme
-	width     int
-	height    int
-	focus     pane
-	mouse     bool
-	expanded  bool
-	loaded    bool
-	sessions  []operator.Session
-	listError error
-	selection *selection
-	refresh   tea.Cmd
-	subscribe func(string, int64) *subscription
+	project     string
+	palette     *Theme
+	width       int
+	height      int
+	focus       pane
+	mouse       bool
+	expanded    bool
+	loaded      bool
+	sessions    []operator.Session
+	listError   error
+	selection   *selection
+	runs        runPane
+	refreshRuns tea.Cmd
+	refresh     tea.Cmd
+	subscribe   func(string, int64) *subscription
 }
 
 var _ tea.Model = (*model)(nil)
@@ -53,7 +55,7 @@ type collection struct {
 type refreshDue struct{}
 
 // Init starts the first refresh asynchronously.
-func (m *model) Init() tea.Cmd { return m.refresh }
+func (m *model) Init() tea.Cmd { return tea.Batch(m.refresh, m.refreshRuns) }
 
 // Update routes terminal input and network results on the Bubble Tea event loop.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -67,6 +69,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		next = m.click(msg.Mouse())
 	case tea.MouseWheelMsg:
 		next = m.wheel(msg.Mouse())
+	case runsDue:
+		return m, m.refreshRuns
+	case runCollection:
+		m.runs.apply(msg)
+		next = tea.Tick(refreshInterval, func(time.Time) tea.Msg { return runsDue{} })
 	case refreshDue:
 		return m, m.refresh
 	case collection:
@@ -115,9 +122,7 @@ func (m *model) useEvents(msg received) tea.Cmd {
 	if s == nil || s.stream != msg.stream {
 		return nil
 	}
-	if len(msg.events) != 0 {
-		s.err = nil
-	}
+	s.err = msg.err
 	for i := range msg.events {
 		ev := &msg.events[i]
 		if ev.Seq <= s.cursor {
@@ -134,7 +139,6 @@ func (m *model) useEvents(msg received) tea.Cmd {
 	if denied(msg.err) {
 		return m.selectSession(operator.Session{})
 	}
-	s.err = msg.err
 	return nil
 }
 
@@ -195,7 +199,7 @@ func (m *model) layout() (layout, bool) {
 	return l, ok
 }
 
-// newModel connects terminal actions to the two context-bound Operator operations.
+// newModel connects terminal actions to the context-bound Operator operations.
 func newModel(ctx context.Context, client client, project string, colors *Theme) *model {
 	return &model{
 		project:   project,
@@ -209,6 +213,14 @@ func newModel(ctx context.Context, client client, project string, colors *Theme)
 		sessions:  nil,
 		listError: nil,
 		selection: nil,
+		runs:      runPane{},
+		refreshRuns: func() tea.Msg {
+			runs, err := client.listRuns(ctx)
+			return runCollection{
+				runs: runs,
+				err:  err,
+			}
+		},
 		refresh: func() tea.Msg {
 			sessions, err := client.list(ctx)
 			return collection{

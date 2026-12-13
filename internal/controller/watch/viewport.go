@@ -195,13 +195,14 @@ func listItemRows(width, pairWidth int) int {
 }
 
 // frame surrounds visible content and places a scrollbar on the right edge when needed.
-func (b bounds) frame(content []string, focused bool, visible viewRange, colors *Theme) []string {
+func (b bounds) frame(content []string, focused bool, visible viewRange, colors *Theme, caption string) []string {
 	color := border
 	if focused {
 		color = accent
 	}
 	width := b.innerWidth()
-	rule := strings.Repeat("─", width)
+	caption = fit(caption, width)
+	rule := caption + strings.Repeat("─", width-ansi.StringWidth(caption))
 	lines := make([]string, 0, b.height)
 	lines = append(lines, colors.fill(colors.tint("╭"+rule+"╮", color), b.width, canvas))
 	track := b.bodyHeight()
@@ -225,5 +226,5 @@ func (b bounds) frame(content []string, focused bool, visible viewRange, colors 
 			colors.fill(colors.tint("│", color)+pad(line, width)+ansi.ResetStyle+right, b.width, canvas),
 		)
 	}
-	return append(lines, colors.fill(colors.tint("╰"+rule+"╯", color), b.width, canvas))
+	return append(lines, colors.fill(colors.tint("╰"+strings.Repeat("─", width)+"╯", color), b.width, canvas))
 }

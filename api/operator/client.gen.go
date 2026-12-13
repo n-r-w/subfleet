@@ -114,6 +114,11 @@ type ClientInterface interface {
 	// Filter the last 20 workflow failures since startup. Only unfiltered queries include failures without known ownership.
 	GetWorkflowErrors(ctx context.Context, params *GetWorkflowErrorsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetWorkflowRuns performs a GET /api/v1/workflow-runs (the `GetWorkflowRuns` operationId) request.
+	//
+	// Intersect the recorded workspace and exact initiator filters. Within active and closed groups, order by latest change first, then ascending run ID.
+	GetWorkflowRuns(ctx context.Context, params *GetWorkflowRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetHealth performs a GET /health (the `GetHealth` operationId) request.
 	GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
@@ -185,6 +190,21 @@ func (c *Client) GetSessionEvents(ctx context.Context, id string, params *GetSes
 // Filter the last 20 workflow failures since startup. Only unfiltered queries include failures without known ownership.
 func (c *Client) GetWorkflowErrors(ctx context.Context, params *GetWorkflowErrorsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWorkflowErrorsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkflowRuns performs a GET /api/v1/workflow-runs (the `GetWorkflowRuns` operationId) request.
+//
+// Intersect the recorded workspace and exact initiator filters. Within active and closed groups, order by latest change first, then ascending run ID.
+func (c *Client) GetWorkflowRuns(ctx context.Context, params *GetWorkflowRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkflowRunsRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -530,6 +550,84 @@ func NewGetWorkflowErrorsRequest(server string, params *GetWorkflowErrorsParams)
 	return req, nil
 }
 
+// NewGetWorkflowRunsRequest constructs an http.Request for the GetWorkflowRuns method
+func NewGetWorkflowRunsRequest(server string, params *GetWorkflowRunsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/workflow-runs"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Agent != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "agent", *params.Agent, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Project != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project", *params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GitCommonDir != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "git_common_dir", *params.GitCommonDir, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetHealthRequest constructs an http.Request for the GetHealth method
 func NewGetHealthRequest(server string) (*http.Request, error) {
 	var err error
@@ -637,6 +735,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetWorkflowErrorsWithResponse(ctx context.Context, params *GetWorkflowErrorsParams, reqEditors ...RequestEditorFn) (*GetWorkflowErrorsResponse, error)
+
+	// GetWorkflowRunsWithResponse performs a GET /api/v1/workflow-runs (the `GetWorkflowRuns` operationId) request.
+	//
+	// Intersect the recorded workspace and exact initiator filters. Within active and closed groups, order by latest change first, then ascending run ID.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkflowRunsWithResponse(ctx context.Context, params *GetWorkflowRunsParams, reqEditors ...RequestEditorFn) (*GetWorkflowRunsResponse, error)
 
 	// GetHealthWithResponse performs a GET /health (the `GetHealth` operationId) request.
 	//
@@ -926,6 +1031,61 @@ func (r GetWorkflowErrorsResponse) ContentType() string {
 	return ""
 }
 
+type GetWorkflowRunsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkflowRuns
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkflowRunsResponse) GetJSON200() *WorkflowRuns {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWorkflowRunsResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetWorkflowRunsResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkflowRunsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkflowRunsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkflowRunsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkflowRunsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetHealthResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -1039,6 +1199,19 @@ func (c *ClientWithResponses) GetWorkflowErrorsWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseGetWorkflowErrorsResponse(rsp)
+}
+
+// GetWorkflowRunsWithResponse performs a GET /api/v1/workflow-runs (the `GetWorkflowRuns` operationId) request.
+//
+// Intersect the recorded workspace and exact initiator filters. Within active and closed groups, order by latest change first, then ascending run ID.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkflowRunsWithResponse(ctx context.Context, params *GetWorkflowRunsParams, reqEditors ...RequestEditorFn) (*GetWorkflowRunsResponse, error) {
+	rsp, err := c.GetWorkflowRuns(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkflowRunsResponse(rsp)
 }
 
 // GetHealthWithResponse performs a GET /health (the `GetHealth` operationId) request.
@@ -1235,6 +1408,46 @@ func ParseGetWorkflowErrorsResponse(rsp *http.Response) (*GetWorkflowErrorsRespo
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest WorkflowErrors
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkflowRunsResponse parses an HTTP response from a GetWorkflowRunsWithResponse call
+func ParseGetWorkflowRunsResponse(rsp *http.Response) (*GetWorkflowRunsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkflowRunsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkflowRuns
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

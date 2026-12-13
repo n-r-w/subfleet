@@ -18,9 +18,9 @@ const (
 	// dateLayout distinguishes same-numbered sessions by start time.
 	dateLayout = "02.01.2006 15:04"
 	// mouseHelp lists navigation controls.
-	mouseHelp = " q quit · p fold/expand · m select text · Tab/click focus · ↑/↓ move · wheel scroll"
+	mouseHelp = " q quit · w runs · p fold/expand · m select text · Tab/click focus · ↑/↓ move · wheel scroll"
 	// selectHelp identifies native text-selection mode.
-	selectHelp = " Drag to select · m mouse navigation · p fold/expand · Tab focus · ↑/↓ move · q quit"
+	selectHelp = " Drag to select · m mouse navigation · w runs · p fold/expand · Tab focus · ↑/↓ move · q quit"
 	// compactMouseHelp keeps the navigation keys visible in a narrow footer.
 	compactMouseHelp = " q quit · p fold · m text · Tab · ↑/↓"
 	// compactSelectHelp keeps the selection toggle visible in a narrow footer.
@@ -54,12 +54,12 @@ func (m *model) screen() string {
 		const enlarge = "Enlarge the terminal"
 		return m.palette.fill(m.palette.tint(enlarge, textTone), m.width, canvas)
 	}
-	listed := m.listRange(layout)
-	list := layout.list.frame(m.listLines(layout, listed), m.focus == listPane, listed, m.palette)
+	header, caption := m.summary()
+	list := m.listFrame(layout, caption)
 	historyLines, visible := m.historyLines(layout.history)
-	transcript := layout.history.frame(historyLines, m.focus == historyPane, visible, m.palette)
+	transcript := layout.history.frame(historyLines, m.focus == historyPane, visible, m.palette, "")
 	lines := make([]string, 0, m.height)
-	lines = append(lines, m.summary())
+	lines = append(lines, header)
 	if layout.history.x > 0 {
 		for i, line := range list {
 			lines = append(lines, line+m.palette.fill(" ", 1, canvas)+transcript[i])
@@ -71,8 +71,23 @@ func (m *model) screen() string {
 	return strings.Join(append(lines, m.footer()), "\n")
 }
 
-// summary gives project context and visible counts, keeping the useful end of long paths.
-func (m *model) summary() string {
+// listFrame switches the discovery pane without changing the dimensions of the journal.
+func (m *model) listFrame(l layout, caption string) []string {
+	b := l.list
+	var rows []string
+	var visible viewRange
+	if m.runs.open {
+		b.headers = 0
+		rows, visible = m.runs.lines(b, m.palette)
+	} else {
+		visible = m.listRange(l)
+		rows = m.listLines(l, visible)
+	}
+	return b.frame(rows, m.focus == listPane, visible, m.palette, caption)
+}
+
+// summary moves run progress to the list border when it cannot fit beside the project counts.
+func (m *model) summary() (header, caption string) {
 	var running int
 	for i := range m.sessions {
 		if m.sessions[i].Status == operator.Running {
@@ -81,6 +96,7 @@ func (m *model) summary() string {
 	}
 	const countsFormat = " · %d running · %d total"
 	counts := fmt.Sprintf(countsFormat, running, len(m.sessions))
+	caption = m.runs.summary()
 	label := singleLine(m.project)
 	prefix := appTitle
 	if m.selection != nil {
@@ -88,16 +104,25 @@ func (m *model) summary() string {
 		s := &m.selection.summary
 		prefix = fmt.Sprintf(attribution, singleLine(s.Initiator), singleLine(s.Agent))
 		if ansi.StringWidth(prefix+counts) >= m.width {
-			return m.palette.fill(bold(m.palette.tint(fit(prefix, m.width), textTone)), m.width, summaryBackground)
+			return m.palette.fill(
+				bold(m.palette.tint(fit(prefix, m.width), textTone)),
+				m.width,
+				summaryBackground,
+			), caption
 		}
 	} else if ansi.StringWidth(prefix+label+counts) > m.width {
 		prefix = " "
+	}
+	const separator = " ·"
+	if len(m.runs.runs) > 0 && ansi.StringWidth(prefix+counts+separator+caption) < m.width {
+		counts += separator + caption
+		caption = ""
 	}
 	available := m.width - ansi.StringWidth(prefix+counts)
 	if extra := ansi.StringWidth(label) - available; extra > 0 {
 		label = ansi.TruncateLeft(label, extra+1, "…")
 	}
-	return m.palette.fill(bold(m.palette.tint(prefix+label+counts, textTone)), m.width, summaryBackground)
+	return m.palette.fill(bold(m.palette.tint(prefix+label+counts, textTone)), m.width, summaryBackground), caption
 }
 
 // footer displays either the refresh diagnostic or the controls for the current mouse mode.
@@ -113,6 +138,14 @@ func (m *model) footer() string {
 			help = compactSelectHelp
 		}
 	}
+	if m.runs.open {
+		const runHelp = " w sessions · ↑/↓ runs · PgUp/PgDn details · Tab focus · q quit"
+		const compactRunHelp = " w back ↑↓ runs PgUp/Dn"
+		help = runHelp
+		if m.width < compactFooterWidth {
+			help = compactRunHelp
+		}
+	}
 	if m.listError != nil {
 		const failedRefresh = " Session list: "
 		return m.palette.fill(
@@ -120,6 +153,10 @@ func (m *model) footer() string {
 			m.width,
 			footerBackground,
 		)
+	}
+	if m.runs.err != nil {
+		const failedRuns = " Runs: "
+		return m.palette.fill(m.palette.tint(failedRuns+diagnosticText(m.runs.err), failure), m.width, footerBackground)
 	}
 	return m.palette.fill(m.palette.tint(help, muted), m.width, footerBackground)
 }

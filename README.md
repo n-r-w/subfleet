@@ -3,7 +3,7 @@
 > [!WARNING]
 > Subfleet is in early alpha. Configuration, APIs, and CLI behavior are under active development and may change in breaking ways between releases.
 
-Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any MCP-compatible coding agent. You can also share [workflows](docs/operation.md#workflows) across clients and resume a task by ID, even after restarting the daemon. Subfleet includes `sfw`, a terminal monitor for watching live subagent sessions.
+Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any MCP-compatible coding agent. You can also share [workflows](docs/operation.md#workflows) across clients and resume a task by ID, even after restarting the daemon. Subfleet includes `sfw`, a terminal monitor for following subagent sessions and workflow runs.
 
 ![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
 
@@ -191,7 +191,7 @@ The client needs the workflow tools enabled. Prompt menus are optional. To conti
 
 To assign the same workflow to new delegated tasks, set `initial_workflow: review` on a subagent that has the `review` grant and [delegated MCP access](docs/operation.md#workflows).
 
-## Monitor sessions
+## Monitor sessions and workflows
 
 With the daemon running, open a terminal in your project directory and run:
 
@@ -199,14 +199,14 @@ With the daemon running, open a terminal in your project directory and run:
 sfw
 ```
 
-`sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. In a Git repository, `sfw` shows sessions across all worktrees of that repository (requires Git 2.31 or later on `PATH`).
+`sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. Press `w` to inspect active and recently closed workflows without leaving the selected journal. In a Git repository, `sfw` shows work across all worktrees of that repository (requires Git 2.31 or later on `PATH`).
 
-Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--agent host` to show only sessions initiated directly by `host`. See [Monitor sessions in the terminal](docs/operation.md#monitor-sessions-in-the-terminal) for keyboard shortcuts and color themes.
+Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--agent host` to show only work initiated directly by `host`. See [Terminal controls](docs/operation.md#controls) for keyboard shortcuts and color themes.
 
 ## Next steps
 
 - [Configuration](docs/operation.md#configuration) - set up Pi, Antigravity, Codex, and ACP roles, read-only modes, and delegation grants
-- [Monitor sessions in the terminal](docs/operation.md#monitor-sessions-in-the-terminal) - navigation controls and color themes
+- [Monitor sessions and workflows](docs/operation.md#monitor-sessions-and-workflows) - navigation controls and color themes
 - [Reload configuration and logs](docs/operation.md#reload-configuration-and-logs) - apply config changes live and inspect logs
 - [Run as a background service](docs/operation.md#run-as-a-background-service) - autostart with `systemd` (Linux) or `launchd` (macOS)
 - [Troubleshooting](docs/operation.md#troubleshooting) - diagnose connection, role, and task issues

@@ -98,7 +98,7 @@ func New(
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
 		driver.TmuxSession: terminal, driver.ACP: acpDriver,
 	})
-	inspection := operator.New(repo, sessions, dirs, workflows, map[driver.Kind]operator.LaunchReader{
+	inspection := operator.New(repo, sessions, dirs, workflows, runs, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	})

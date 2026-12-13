@@ -4,7 +4,7 @@ For installation and first-time setup, see [README.md](../README.md).
 
 - [Configuration](#configuration)
 - [Workflows](#workflows)
-- [Monitor sessions in the terminal](#monitor-sessions-in-the-terminal)
+- [Monitor sessions and workflows](#monitor-sessions-and-workflows)
 - [Reload configuration and logs](#reload-configuration-and-logs)
 - [Run as a background service](#run-as-a-background-service)
 - [Troubleshooting](#troubleshooting)
@@ -131,7 +131,7 @@ Use [the workflow tools](mcp-contract.md#workflow-tools) to start, find and insp
 - Existing runs keep their original definitions, expanded text and progress, even after revocation.
 - An empty directory still enables recovery. Omitting `workflows_dir` disables the tools, previews and follow-up guidance without closing any runs or interrupting ordinary delegation. Re-enable the catalog to continue those runs.
 
-## Monitor sessions in the terminal
+## Monitor sessions and workflows
 
 Open a terminal in your project directory and run:
 
@@ -149,17 +149,37 @@ Useful options:
 Behavior notes:
 
 - `sfw` requires Git 2.31 or later on `PATH`, even when run outside a Git repository.
-- Inside a Git repository, `sfw` shows new sessions across its worktrees without needing a restart. Removing a worktree does not hide its recorded sessions.
-- Outside a Git repository, `sfw` shows sessions started in the current directory or its descendants.
+- Inside a Git repository, `sfw` shows sessions and runs across its worktrees. Removing a worktree does not hide recorded work.
+- Outside a Git repository, `sfw` shows sessions and runs started in the current directory or its descendants.
 - The session list shows active sessions first, followed by up to 20 inactive sessions from the last 24 hours. The selected journal stays open when its session leaves that list. The header shows the selected initiator → executor. A lost connection resumes from the last displayed event; a denied or missing journal clears the selection.
 
-The Operator API is for the local owner. `GET /api/v1/agents` lists all configured types. Availability applies only to delegation targets. `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. An unmatched name returns no rows and an out-of-scope journal returns 404. Changing grants does not affect these reads.
+The summary at the top of the screen shows the number of active runs and the latest change, even before you start a session. Press `w` to replace the list with run details. Move between runs with the arrow keys and page through long details with `Page Up` and `Page Down`. The selection follows the run as the order changes. Press `w` again to return to sessions. Your selected journal and scroll position stay in view. Run refreshes are independent of session updates. If a refresh fails, check the error in the footer before relying on the last displayed data.
+
+### Inspect work over HTTP
+
+The Operator API is for the local owner. `GET /api/v1/agents` lists all configured types. Availability applies only to delegation targets. `GET /api/v1/workflow-runs`, `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. An unmatched name returns no rows and an out-of-scope journal returns 404. Changing grants does not affect these reads.
+
+For example, to inspect work initiated directly by `host` in the current Git repository, including linked worktrees:
+
+```sh
+curl -G http://127.0.0.1:7337/api/v1/workflow-runs \
+  --data-urlencode agent=host \
+  --data-urlencode "git_common_dir=$(git rev-parse --path-format=absolute --git-common-dir)"
+```
+
+Use your daemon's port. The `runs` array includes all active runs, then all runs closed in the past 24 hours, even with workflows disabled. Within each group, the latest change comes first, with ties sorted by ascending run ID. There is no 20-run limit.
+
+- Use `run_id` to track a run. Check `workflow_id`, `stage_id`, `revision`, `created_at` and `updated_at` for progress. Closed runs keep the last stage. A `replaced` run links to its `successor_id`; `exited` indicates explicit closure and `failed` indicates an assignment that ended before first acceptance.
+- Compare `cwd`, `physical_cwd` and, when present, `git_common_dir` to distinguish workspaces.
+- For standalone work, `initiator` and `agent` both name the main agent. For delegated work they name the immediate parent and the executor. The optional `session_id` links to the global journal, even outside the session list. A task launched by a subagent appears under that subagent's name, not the original host's.
 
 ### Controls
 
 | Control | Effect |
 | --- | --- |
-| `Tab` or left-click | Switch focus between the session list and the transcript pane. Left-clicking a session row selects it. |
+| `w` | Switch between sessions and workflow runs. |
+| `Page Up`/`Page Down` | Page through the selected run’s details in the focused pane. |
+| `Tab` or left-click | Switch focus between the list and the transcript pane. Left-clicking a session row selects it. |
 | `Up`/`Down` or mouse wheel | Move selection or scroll the transcript. The mouse wheel acts on the pane under the pointer. |
 | `p` | Expand or fold long messages and recorded tool arguments. |
 | `m` | Toggle mouse mode so you can select and copy text with your terminal, then press `m` again to resume mouse navigation. |

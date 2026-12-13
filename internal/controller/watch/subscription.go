@@ -7,6 +7,7 @@ import (
 	"io"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator"
 )
@@ -20,9 +21,9 @@ type subscription struct {
 	queue  chan delivery
 }
 
-// delivery carries one frame or the stream's terminal error.
+// An empty delivery confirms admission even when the resumed journal is quiet.
 type delivery struct {
-	event operator.HistoryEvent
+	event mo.Option[operator.HistoryEvent]
 	err   error
 }
 
@@ -43,7 +44,7 @@ func (c client) subscribe(ctx context.Context, id string, after int64) *subscrip
 	go func() {
 		defer close(s.queue)
 		_ = s.send(ctx, delivery{
-			event: operator.HistoryEvent{},
+			event: mo.None[operator.HistoryEvent](),
 			err:   c.readJournal(ctx, s, id, after),
 		})
 	}()
@@ -57,6 +58,9 @@ func (c client) readJournal(ctx context.Context, target *subscription, id string
 		return err
 	}
 	defer func() { err = errors.Join(err, body.Close()) }()
+	if !target.send(ctx, delivery{}) {
+		return ctx.Err()
+	}
 	reader := bufio.NewReader(body)
 	for {
 		event, readErr := readEvent(reader)
@@ -64,7 +68,7 @@ func (c client) readJournal(ctx context.Context, target *subscription, id string
 			return readErr
 		}
 		if !target.send(ctx, delivery{
-			event: event,
+			event: mo.Some(event),
 			err:   nil,
 		}) {
 			return ctx.Err()
@@ -99,7 +103,11 @@ func (s *subscription) receive() tea.Msg {
 			msg.err = item.err
 			return msg
 		}
-		msg.events = append(msg.events, item.event)
+		event, present := item.event.Get()
+		if !present {
+			return msg
+		}
+		msg.events = append(msg.events, event)
 		if len(msg.events) == replayBatch {
 			return msg
 		}

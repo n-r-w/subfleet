@@ -93,6 +93,24 @@ func (c client) list(ctx context.Context) ([]operator.Session, error) {
 	return nil, readRejection(res.StatusCode(), res.ContentType(), res.Body)
 }
 
+// listRuns reads scoped progress independently of session discovery and journal replay.
+func (c client) listRuns(ctx context.Context) ([]operator.WorkflowRun, error) {
+	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	res, err := c.api.GetWorkflowRunsWithResponse(ctx, &operator.GetWorkflowRunsParams{
+		Agent:        c.agent.ToPointer(),
+		Project:      c.project.ToPointer(),
+		GitCommonDir: c.gitCommonDir.ToPointer(),
+	}, accept(jsonMedia))
+	if err != nil {
+		return nil, err
+	}
+	if res.JSON200 != nil {
+		return res.JSON200.Runs, nil
+	}
+	return nil, readRejection(res.StatusCode(), res.ContentType(), res.Body)
+}
+
 // journal opens raw SSE without buffering the body through the generated JSON response parser.
 func (c client) journal(ctx context.Context, id string, after int64) (io.ReadCloser, error) {
 	params := operator.GetSessionEventsParams{

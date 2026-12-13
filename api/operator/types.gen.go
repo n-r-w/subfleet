@@ -165,19 +165,19 @@ func (e ReloadResultApplied) Valid() bool {
 
 // Defines values for SessionOutcome.
 const (
-	Completed SessionOutcome = "completed"
-	Failed    SessionOutcome = "failed"
-	Stopped   SessionOutcome = "stopped"
+	SessionOutcomeCompleted SessionOutcome = "completed"
+	SessionOutcomeFailed    SessionOutcome = "failed"
+	SessionOutcomeStopped   SessionOutcome = "stopped"
 )
 
 // Valid indicates whether the value is a known member of the SessionOutcome enum.
 func (e SessionOutcome) Valid() bool {
 	switch e {
-	case Completed:
+	case SessionOutcomeCompleted:
 		return true
-	case Failed:
+	case SessionOutcomeFailed:
 		return true
-	case Stopped:
+	case SessionOutcomeStopped:
 		return true
 	default:
 		return false
@@ -205,6 +205,30 @@ func (e SessionStatus) Valid() bool {
 	case Starting:
 		return true
 	case Suspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowRunStatus.
+const (
+	WorkflowRunStatusActive   WorkflowRunStatus = "active"
+	WorkflowRunStatusExited   WorkflowRunStatus = "exited"
+	WorkflowRunStatusFailed   WorkflowRunStatus = "failed"
+	WorkflowRunStatusReplaced WorkflowRunStatus = "replaced"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowRunStatus enum.
+func (e WorkflowRunStatus) Valid() bool {
+	switch e {
+	case WorkflowRunStatusActive:
+		return true
+	case WorkflowRunStatusExited:
+		return true
+	case WorkflowRunStatusFailed:
+		return true
+	case WorkflowRunStatusReplaced:
 		return true
 	default:
 		return false
@@ -416,6 +440,43 @@ type WorkflowErrors struct {
 	Errors []WorkflowError `json:"errors"`
 }
 
+// WorkflowRun Saved progress, independent of the current catalog and session activity.
+type WorkflowRun struct {
+	// Agent Executing agent.
+	Agent        string    `json:"agent"`
+	CreatedAt    time.Time `json:"created_at"`
+	Cwd          string    `json:"cwd"`
+	GitCommonDir *string   `json:"git_common_dir,omitempty"`
+
+	// Initiator Immediate parent of the executing agent, or the main agent for standalone work.
+	Initiator   string `json:"initiator"`
+	PhysicalCwd string `json:"physical_cwd"`
+	Revision    int64  `json:"revision"`
+	RunId       string `json:"run_id"`
+
+	// SessionId Global journal identifier for delegated work.
+	SessionId *string `json:"session_id,omitempty"`
+
+	// StageId Current stage, or the last stage reached before closure.
+	StageId string            `json:"stage_id"`
+	Status  WorkflowRunStatus `json:"status"`
+
+	// SuccessorId Run started in place of this replaced run.
+	SuccessorId *string `json:"successor_id,omitempty"`
+
+	// UpdatedAt Last change, including closure.
+	UpdatedAt  time.Time `json:"updated_at"`
+	WorkflowId string    `json:"workflow_id"`
+}
+
+// WorkflowRunStatus defines model for WorkflowRun.Status.
+type WorkflowRunStatus string
+
+// WorkflowRuns All matching active runs followed by runs closed in the last 24 hours.
+type WorkflowRuns struct {
+	Runs []WorkflowRun `json:"runs"`
+}
+
 // GetSessionsParams defines parameters for GetSessions.
 type GetSessionsParams struct {
 	// Agent Match the exact recorded name of the initiating agent.
@@ -440,6 +501,13 @@ type GetSessionEventsParams struct {
 
 // GetWorkflowErrorsParams defines parameters for GetWorkflowErrors.
 type GetWorkflowErrorsParams struct {
+	Agent        *string `form:"agent,omitempty" json:"agent,omitempty"`
+	Project      *string `form:"project,omitempty" json:"project,omitempty"`
+	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`
+}
+
+// GetWorkflowRunsParams defines parameters for GetWorkflowRuns.
+type GetWorkflowRunsParams struct {
 	Agent        *string `form:"agent,omitempty" json:"agent,omitempty"`
 	Project      *string `form:"project,omitempty" json:"project,omitempty"`
 	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`

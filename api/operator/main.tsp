@@ -234,6 +234,47 @@ op sessions(
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
+/** Saved progress, independent of the current catalog and session activity. */
+model WorkflowRun {
+  run_id: string;
+  workflow_id: string;
+  /** Current stage, or the last stage reached before closure. */
+  stage_id: string;
+  status: "active" | "exited" | "replaced" | "failed";
+  revision: int64;
+  /** Immediate parent of the executing agent, or the main agent for standalone work. */
+  initiator: string;
+  /** Executing agent. */
+  agent: string;
+  /** Global journal identifier for delegated work. */
+  session_id?: string;
+  /** Run started in place of this replaced run. */
+  successor_id?: string;
+  cwd: string;
+  physical_cwd: string;
+  git_common_dir?: string;
+  created_at: utcDateTime;
+  /** Last change, including closure. */
+  updated_at: utcDateTime;
+}
+
+/** All matching active runs followed by runs closed in the last 24 hours. */
+model WorkflowRuns {
+  runs: WorkflowRun[];
+}
+
+@get
+@route("/api/v1/workflow-runs")
+@operationId("GetWorkflowRuns")
+@doc("Intersect the recorded workspace and exact initiator filters. Within active and closed groups, order by latest change first, then ascending run ID.")
+op workflowRuns(
+  @query agent?: string,
+  @query project?: string,
+  @query git_common_dir?: string,
+): WorkflowRuns
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
 /** A workflow operation that failed, with its known ownership and original diagnostic. */
 model WorkflowError {
   occurred_at: utcDateTime;

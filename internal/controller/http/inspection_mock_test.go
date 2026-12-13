@@ -56,6 +56,21 @@ func (mr *MockOperatorUsecaseMockRecorder) ListSessions(arg0, arg1 any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSessions", reflect.TypeOf((*MockOperatorUsecase)(nil).ListSessions), arg0, arg1)
 }
 
+// ListWorkflowRuns mocks base method.
+func (m *MockOperatorUsecase) ListWorkflowRuns(arg0 context.Context, arg1 SessionSelection) ([]RunSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListWorkflowRuns", arg0, arg1)
+	ret0, _ := ret[0].([]RunSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListWorkflowRuns indicates an expected call of ListWorkflowRuns.
+func (mr *MockOperatorUsecaseMockRecorder) ListWorkflowRuns(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListWorkflowRuns", reflect.TypeOf((*MockOperatorUsecase)(nil).ListWorkflowRuns), arg0, arg1)
+}
+
 // OpenHistory mocks base method.
 func (m *MockOperatorUsecase) OpenHistory(arg0 context.Context, arg1 HistoryRequest) (HistoryStream, error) {
 	m.ctrl.T.Helper()

@@ -11,6 +11,20 @@ import (
 
 //go:generate go tool mockgen -destination=interfaces_mock_test.go -package=operator -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/operator SessionSource,SessionQueryRepository,ProjectDirResolver
 
+// RunQueryRepository selects committed progress without reading private run content.
+type RunQueryRepository interface {
+	ListOperatorRuns(ctx context.Context, scope Scope, closedSince time.Time) ([]RunRecord, error)
+}
+
+// RunRecord pairs saved progress with the original workspace and ownership.
+type RunRecord struct {
+	Origin                                    state.Origin
+	RunID, WorkflowID, StageID, Status, Agent string
+	SessionID, SuccessorID                    mo.Option[string]
+	Revision                                  int64
+	CreatedAt, UpdatedAt                      time.Time
+}
+
 // WorkflowDiagnostics supplies recent runtime failures independently of durable queries.
 type WorkflowDiagnostics interface {
 	RecentFailures() []WorkflowFailure

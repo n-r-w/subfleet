@@ -24,7 +24,7 @@ func TestSnapshotKeepsItsOpeningBoundary(t *testing.T) {
 	// Arrange a snapshot with more than one page and a later event that would be visible without the upper bound.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
-	svc := New(repo, nil, nil, nil, nil)
+	svc := New(repo, nil, nil, nil, nil, nil)
 	first := make([]state.HistoryEvent, historyPageSize)
 	for i := range first {
 		first[i] = historyEvent(int64(i + 1))
@@ -77,7 +77,7 @@ func TestLiveHistoryRereadsAfterCommitRaces(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
-	svc := New(repo, source, nil, nil, nil)
+	svc := New(repo, source, nil, nil, nil, nil)
 	wake := make(chan struct{}, 1)
 	released := make(chan struct{})
 	cursor := EventQuery{
@@ -132,7 +132,7 @@ func TestOpenHistoryRejectsInvalidGitCommonDir(t *testing.T) {
 		NewMockSessionQueryRepository(ctrl),
 		NewMockSessionSource(ctrl),
 		NewMockProjectDirResolver(ctrl),
-		nil, nil,
+		nil, nil, nil,
 	)
 
 	// Act and assert relative and empty Git common directories fail with ErrInvalidProject.
@@ -152,7 +152,7 @@ func TestLiveHistoryMatchesInitiatorAndGitCommonDir(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
-	svc := New(repo, source, nil, nil, nil)
+	svc := New(repo, source, nil, nil, nil, nil)
 	first, second := historyEvent(1), historyEvent(2)
 	cursor := EventQuery{
 		ID:    first.SessionID,
