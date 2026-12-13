@@ -37,6 +37,7 @@ func TestForegroundDiagnostics(t *testing.T) {
 		Agents:               nil,
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
+		Workflows:            nil,
 	}, &foreground)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, closeLogging()) })

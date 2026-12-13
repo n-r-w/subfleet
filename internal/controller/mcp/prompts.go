@@ -1,0 +1,125 @@
+package mcp
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+)
+
+// catalogKey carries the generation that admitted this request across SDK schema validation.
+type catalogKey struct{}
+
+// workflowRequests applies catalog availability without mutating the shared SDK registry.
+func (s *Service) workflowRequests(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		switch call := req.(type) {
+		case *mcp.ListToolsRequest:
+			result, err := next(ctx, method, req)
+			if list, ok := result.(*mcp.ListToolsResult); ok && err == nil && !s.catalog.WorkflowCatalog().Enabled() {
+				list.Tools = slices.DeleteFunc(
+					list.Tools,
+					func(tool *mcp.Tool) bool { return strings.HasPrefix(tool.Name, workflowPrefix) },
+				)
+			}
+			return result, err
+		case *mcp.ListPromptsRequest, *mcp.GetPromptRequest:
+			admitted, release, err := s.admitTool(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
+			reg := admitted.Value(connectionKey{}).(session.Registration)
+			catalog := s.catalog.WorkflowCatalog()
+			if list, ok := call.(*mcp.ListPromptsRequest); ok {
+				return listPrompts(catalog, reg, list.Params)
+			}
+			return getPrompt(catalog, reg, call.(*mcp.GetPromptRequest).Params)
+		case *mcp.CallToolRequest:
+			if strings.HasPrefix(call.Params.Name, workflowPrefix) {
+				catalog := s.catalog.WorkflowCatalog()
+				if !catalog.Enabled() {
+					const unavailable = "Workflows are unavailable. Ask the operator to enable a catalog."
+					return presentToolError(unavailable, invalidToolArgumentError(unavailable)), nil
+				}
+				ctx = context.WithValue(ctx, catalogKey{}, catalog)
+			}
+		}
+		return next(ctx, method, req)
+	}
+}
+
+// listPrompts paginates only the definitions permitted on a named registration.
+func listPrompts(
+	catalog config.WorkflowCatalog,
+	reg session.Registration,
+	params *mcp.ListPromptsParams,
+) (*mcp.ListPromptsResult, error) {
+	const pageSize = 100
+	const invalidCursor = "Invalid cursor. List prompts again."
+	var after string
+	if params != nil && params.Cursor != "" {
+		id, err := base64.RawURLEncoding.DecodeString(params.Cursor)
+		if err != nil {
+			return nil, promptError(invalidCursor)
+		}
+		after = string(id)
+	}
+	result := &mcp.ListPromptsResult{}
+	result.Prompts = []*mcp.Prompt{}
+	defs := catalog.List(reg.Name, reg.Delegated)
+	for i := range defs {
+		def := &defs[i]
+		if def.ID <= after {
+			continue
+		}
+		if len(result.Prompts) == pageSize {
+			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(result.Prompts[pageSize-1].Name))
+			break
+		}
+		//nolint:exhaustruct_v5 // The SDK defaults optional prompt metadata; previews take no arguments.
+		result.Prompts = append(result.Prompts, &mcp.Prompt{Name: def.ID, Description: def.Description})
+	}
+	return result, nil
+}
+
+// getPrompt returns a preview, not an activation or a session credential.
+func getPrompt(
+	catalog config.WorkflowCatalog,
+	reg session.Registration,
+	params *mcp.GetPromptParams,
+) (*mcp.GetPromptResult, error) {
+	const (
+		unavailable = "Prompt unavailable. Choose a listed workflow and omit arguments."
+		userRole    = "user"
+		preview     = "%s\nUse workflow_activate with workflow_id=%q and a fresh start_key. %s"
+		main        = "Supply the absolute task directory as cwd."
+		delegated   = "Supply the session_token from your task."
+	)
+	def, ok := catalog.Lookup(reg.Name, reg.Delegated, params.Name)
+	if !ok || len(params.Arguments) != 0 {
+		return nil, promptError(unavailable)
+	}
+	guidance := main
+	if reg.Delegated {
+		guidance = delegated
+	}
+	text := fmt.Sprintf(preview, def.Description, def.ID, guidance)
+	//nolint:exhaustruct_v5 // The SDK defaults optional metadata and multi-round-trip fields.
+	return &mcp.GetPromptResult{
+		Description: def.Description,
+		Messages:    []*mcp.PromptMessage{{Role: userRole, Content: &mcp.TextContent{Text: text}}},
+	}, nil
+}
+
+// promptError uses protocol errors without quoting caller-controlled values.
+func promptError(message string) error {
+	return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: message, Data: nil}
+}

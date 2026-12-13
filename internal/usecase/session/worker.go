@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"fmt"
+
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // workerResult returns serialized submission or release I/O to the actor.
@@ -40,7 +42,12 @@ func (in Input) Message(command bool) string {
 // submitWork optionally reopens the saved conversation before submitting exactly once.
 func submitWork(
 	handleCtx, submitCtx context.Context,
-	handle AgentHandle, adapter Driver, saved SavedLaunch, prompt string, events chan<- DriverEvent,
+	handle AgentHandle,
+	adapter Driver,
+	saved SavedLaunch,
+	cmd command,
+	workflows WorkflowGuidance,
+	events chan<- DriverEvent,
 ) workerResult {
 	result := workerResult{
 		epoch:    saved.Request.Epoch,
@@ -52,8 +59,21 @@ func submitWork(
 	}
 	const proofPrefix = "Subfleet session_token=%s | "
 	input := Input{
-		Text:    prompt,
+		Text:    cmd.prompt,
 		Context: fmt.Sprintf(proofPrefix, saved.SessionToken),
+	}
+	if cmd.kind == sendCommand {
+		guidance, err := workflows.FollowUp(submitCtx, saved.Request.ID, state.Origin{
+			Initiator:    saved.Initiator,
+			PhysicalCWD:  saved.Request.PhysicalCWD,
+			GitCommonDir: saved.GitCommonDir,
+			CWD:          "",
+		})
+		if err != nil {
+			result.err = RefusalError{Cause: fmt.Errorf("read workflow guidance: %w", err)}
+			return result
+		}
+		input.Context += guidance
 	}
 	if handle != nil {
 		result.err = handle.Submit(submitCtx, input, true)

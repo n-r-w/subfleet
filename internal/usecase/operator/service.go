@@ -23,10 +23,11 @@ const (
 
 // Service owns scoped operator reads.
 type Service struct {
-	repo     SessionQueryRepository
-	source   SessionSource
-	dirs     ProjectDirResolver
-	launches map[driver.Kind]LaunchReader
+	workflows WorkflowDiagnostics
+	repo      SessionQueryRepository
+	source    SessionSource
+	dirs      ProjectDirResolver
+	launches  map[driver.Kind]LaunchReader
 }
 
 var _ controller.OperatorUsecase = (*Service)(nil)
@@ -34,13 +35,14 @@ var _ controller.OperatorUsecase = (*Service)(nil)
 // New constructs the inspection use case.
 func New(
 	repo SessionQueryRepository, source SessionSource, dirs ProjectDirResolver,
-	launches map[driver.Kind]LaunchReader,
+	workflows WorkflowDiagnostics, launches map[driver.Kind]LaunchReader,
 ) *Service {
 	return &Service{
-		repo:     repo,
-		source:   source,
-		dirs:     dirs,
-		launches: launches,
+		workflows: workflows,
+		repo:      repo,
+		source:    source,
+		dirs:      dirs,
+		launches:  launches,
 	}
 }
 

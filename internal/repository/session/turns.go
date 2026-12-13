@@ -76,7 +76,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 		return state.View{}, fmt.Errorf("encode immutable launch settings: %w", err)
 	}
 	var view state.View
-	err = s.transact(ctx, func(tx *sql.Tx) error {
+	err = s.db.Transact(ctx, func(tx *sql.Tx) error {
 		var global, local int64
 		if allocationErr := tx.QueryRowContext(ctx, allocateGlobal).Scan(&global); allocationErr != nil {
 			return fmt.Errorf("allocate global session ID: %w", allocationErr)
@@ -137,7 +137,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 
 // CommitTurn updates metadata, terminal result and history at the same commit boundary.
 func (s *Service) CommitTurn(ctx context.Context, update session.TurnUpdate, following ...session.TurnUpdate) error {
-	return s.transact(ctx, func(tx *sql.Tx) error {
+	return s.db.Transact(ctx, func(tx *sql.Tx) error {
 		if err := commitUpdate(ctx, tx, update); err != nil {
 			return err
 		}

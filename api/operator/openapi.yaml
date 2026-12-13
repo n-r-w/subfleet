@@ -182,6 +182,48 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - streaming
+  /api/v1/workflow-errors:
+    get:
+      operationId: GetWorkflowErrors
+      description: Filter the last 20 workflow failures since startup. Only unfiltered queries include failures without known ownership.
+      parameters:
+        - name: agent
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: git_common_dir
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowErrors'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
   /health:
     get:
       operationId: GetHealth
@@ -576,3 +618,36 @@ components:
           items:
             $ref: '#/components/schemas/Session'
       description: Sessions visible under the requested project and initiating agent filters.
+    WorkflowError:
+      type: object
+      required:
+        - occurred_at
+        - operation
+        - message
+      properties:
+        occurred_at:
+          type: string
+          format: date-time
+        operation:
+          type: string
+        message:
+          type: string
+        initiator:
+          type: string
+        physical_cwd:
+          type: string
+        session_id:
+          type: string
+        run_id:
+          type: string
+      description: A workflow operation that failed, with its known ownership and original diagnostic.
+    WorkflowErrors:
+      type: object
+      required:
+        - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowError'
+      description: The most recent matching failures, newest first.

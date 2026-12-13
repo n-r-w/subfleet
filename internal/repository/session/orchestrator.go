@@ -33,7 +33,7 @@ const (
 
 // CreateOrchestrator allocates an owner and commits its verifier in the same transaction.
 func (s *Service) CreateOrchestrator(ctx context.Context, data session.NewOrchestrator) error {
-	return s.transact(ctx, func(tx *sql.Tx) error {
+	return s.db.Transact(ctx, func(tx *sql.Tx) error {
 		var seq int64
 		if err := tx.QueryRowContext(ctx, allocateOrchestrator).Scan(&seq); err != nil {
 			return fmt.Errorf("allocate orchestrator ID: %w", err)
@@ -57,7 +57,7 @@ func (s *Service) CreateOrchestrator(ctx context.Context, data session.NewOrches
 // OrchestratorID resolves a verifier to its committed owner, or empty if absent.
 func (s *Service) OrchestratorID(ctx context.Context, tokenHash string, actor state.Identity) (string, error) {
 	var id string
-	err := s.reader.QueryRowContext(ctx, verifyOrchestrator, tokenHash, actor.Agent, actor.SessionID.ToPointer()).
+	err := s.db.Reader.QueryRowContext(ctx, verifyOrchestrator, tokenHash, actor.Agent, actor.SessionID.ToPointer()).
 		Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
@@ -72,7 +72,7 @@ func (s *Service) OrchestratorID(ctx context.Context, tokenHash string, actor st
 func (s *Service) HasAcceptedSession(ctx context.Context, agent string) (bool, error) {
 	const lookup = `SELECT EXISTS(SELECT 1 FROM sessions WHERE agent=? AND ` + acceptedSession + `)`
 	var found bool
-	if err := s.reader.QueryRowContext(ctx, lookup, agent).Scan(&found); err != nil {
+	if err := s.db.Reader.QueryRowContext(ctx, lookup, agent).Scan(&found); err != nil {
 		return false, fmt.Errorf("check accepted sessions for agent %q: %w", agent, err)
 	}
 	return found, nil
@@ -80,12 +80,15 @@ func (s *Service) HasAcceptedSession(ctx context.Context, agent string) (bool, e
 
 // ReadIdentity returns the session bound to the bearer and whether its first acceptance committed.
 func (s *Service) ReadIdentity(ctx context.Context, proof string) (state.Identity, bool, error) {
-	const lookup = `SELECT id,agent,json_extract(launch_settings_json,'$.depth'),` + acceptedSession + `
+	const lookup = `SELECT id,agent,initiator,cwd,physical_cwd,git_common_dir,
+ json_extract(launch_settings_json,'$.depth'),` + acceptedSession + `
  FROM sessions WHERE session_token=?`
 	var actor state.Identity
 	var id string
 	var accepted bool
-	err := s.reader.QueryRowContext(ctx, lookup, proof).Scan(&id, &actor.Agent, &actor.Depth, &accepted)
+	err := s.db.Reader.QueryRowContext(ctx, lookup, proof).Scan(&id, &actor.Agent,
+		&actor.Origin.Initiator, &actor.Origin.CWD, &actor.Origin.PhysicalCWD, &actor.Origin.GitCommonDir,
+		&actor.Depth, &accepted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state.Identity{}, false, nil
 	}

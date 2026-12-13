@@ -56,6 +56,7 @@ const (
 type Service struct {
 	catalog    CatalogUsecase
 	delegation DelegationUsecase
+	workflows  WorkflowUsecase
 	server     *mcp.Server
 	transport  *mcp.StreamableHTTPHandler
 
@@ -102,8 +103,13 @@ type initOutput struct {
 	Token string `json:"orchestrator_token"`
 }
 
-// New registers the initialization tool on a shared stateful server.
-func New(catalog CatalogUsecase, delegation DelegationUsecase, serverVersion string) *Service {
+// New registers delegation and workflow tools on a shared stateful server.
+func New(
+	catalog CatalogUsecase,
+	delegation DelegationUsecase,
+	workflows WorkflowUsecase,
+	serverVersion string,
+) *Service {
 	//nolint:exhaustruct_v5 // The SDK supplies defaults for optional implementation and server settings.
 	server := mcp.NewServer(
 		&mcp.Implementation{Name: serverName, Title: serverName, Version: serverVersion},
@@ -126,6 +132,7 @@ func New(catalog CatalogUsecase, delegation DelegationUsecase, serverVersion str
 	s := &Service{
 		catalog:    catalog,
 		delegation: delegation,
+		workflows:  workflows,
 		server:     server,
 		transport:  transport,
 		mu:         sync.Mutex{},
@@ -133,7 +140,8 @@ func New(catalog CatalogUsecase, delegation DelegationUsecase, serverVersion str
 		calls:      make(map[*context.CancelFunc]struct{}),
 		drain:      sync.WaitGroup{},
 	}
-	server.AddReceivingMiddleware(presentSDKToolErrors)
+	server.AddReceivingMiddleware(s.workflowRequests, presentSDKToolErrors)
+	s.registerWorkflows()
 	//nolint:exhaustruct_v5 // The SDK derives input and output schemas and defaults optional tool metadata.
 	addTool(s, &mcp.Tool{Name: toolInit, Description: initDescription}, s.initialize)
 	s.registerDiscovery()
@@ -217,9 +225,10 @@ func (s *Service) initialize(
 	return initOutput(result), err
 }
 
-// admitTool tracks one initialized tool call until its handler releases it.
-func (s *Service) admitTool(ctx context.Context, req *mcp.CallToolRequest) (context.Context, func(), error) {
-	if _, ok := ctx.Value(connectionKey{}).(session.Registration); !ok || req.Session.InitializeParams() == nil {
+// admitTool tracks an initialized tool or prompt request until its handler releases it.
+func (s *Service) admitTool(ctx context.Context, req mcp.Request) (context.Context, func(), error) {
+	if _, ok := ctx.Value(connectionKey{}).(session.Registration); !ok ||
+		req.GetSession().(*mcp.ServerSession).InitializeParams() == nil {
 		return nil, nil, errors.New("MCP connection is not initialized")
 	}
 	s.mu.Lock()

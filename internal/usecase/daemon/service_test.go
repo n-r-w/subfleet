@@ -67,6 +67,7 @@ func startupConfig() config.Config {
 		Agents:               nil,
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
+		Workflows:            nil,
 	}
 }
 

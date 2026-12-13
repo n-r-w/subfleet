@@ -28,9 +28,10 @@ const (
 	// agentKey selects the exact session initiator.
 	agentKey = "agent"
 	// Operator paths share the loopback admission check.
-	agentsPattern   = "GET /api/v1/agents"
-	sessionsPattern = "GET /api/v1/sessions"
-	historyPattern  = "GET /api/v1/sessions/{id}/events"
+	agentsPattern         = "GET /api/v1/agents"
+	sessionsPattern       = "GET /api/v1/sessions"
+	workflowErrorsPattern = "GET /api/v1/workflow-errors"
+	historyPattern        = "GET /api/v1/sessions/{id}/events"
 )
 
 // Service serves only requests addressed to the local listener.
@@ -95,7 +96,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	_, pattern := s.mux.Handler(r)
 	switch pattern {
-	case agentsPattern, sessionsPattern, historyPattern:
+	case agentsPattern, sessionsPattern, historyPattern, workflowErrorsPattern:
 		if err := validateQuery(pattern, r.URL.RawQuery); err != nil {
 			writeBindingError(w, r, err)
 			return

@@ -22,10 +22,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/repository/projectdir"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
 const (
@@ -52,7 +55,7 @@ type Service struct {
 	listener *net.TCPListener
 	http     *httpcontroller.Service
 	mcp      *mcpcontroller.Service
-	repo     *repository.Service
+	db       *sqlite.Service
 	daemon   *daemon.Service
 }
 
@@ -70,17 +73,17 @@ func New(
 	)
 	terminal := tmux.New(terminalProfiles(filepath.Join(cfg.StateDir, terminalLogDir)))
 	acpDriver := acp.New(acpProfiles(filepath.Join(cfg.StateDir, acpLogDir)), appVersion)
-	repo, err := repository.New(ctx, cfg.StateDir)
+	db, err := sqlite.New(ctx, cfg.StateDir)
 	if err != nil {
 		return nil, fmt.Errorf("initialize daemon state: %w", err)
 	}
 	addr := net.JoinHostPort(config.Loopback, strconv.Itoa(cfg.Port))
 	listener, err := listen(ctx, addr)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("listen on %s: %w", addr, err), repo.Close())
+		return nil, errors.Join(fmt.Errorf("listen on %s: %w", addr, err), db.Close())
 	}
 	if sweepErr := acpDriver.SweepStaleArtifacts(ctx); sweepErr != nil {
-		return nil, errors.Join(fmt.Errorf("clean stale ACP artifacts: %w", sweepErr), listener.Close(), repo.Close())
+		return nil, errors.Join(fmt.Errorf("clean stale ACP artifacts: %w", sweepErr), listener.Close(), db.Close())
 	}
 	piAdapter, codexAdapter := pi.New(), codex.New(appVersion)
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{
@@ -88,11 +91,13 @@ func New(
 		driver.TmuxSession: terminal, driver.ACP: acpDriver,
 	})
 	dirs := projectdir.New()
-	sessions := session.New(repo, dirs, agents, map[driver.Kind]session.Driver{
+	repo := repository.New(db)
+	workflows := workflow.New(runstore.New(db), dirs, agents)
+	sessions := session.New(repo, dirs, agents, workflows, map[driver.Kind]session.Driver{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
 		driver.TmuxSession: terminal, driver.ACP: acpDriver,
 	})
-	inspection := operator.New(repo, sessions, dirs, map[driver.Kind]operator.LaunchReader{
+	inspection := operator.New(repo, sessions, dirs, workflows, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	})
@@ -102,19 +107,19 @@ func New(
 			driver.ACP:         acpDriver,
 		}, level)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), listener.Close(), repo.Close())
+		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), listener.Close(), db.Close())
 	}
 	if restoreErr := sessions.Restore(ctx); restoreErr != nil {
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr),
-			listener.Close(), repo.Close())
+			listener.Close(), db.Close())
 	}
-	controller := mcpcontroller.New(agents, sessions, appVersion)
+	controller := mcpcontroller.New(agents, sessions, workflows, appVersion)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
 		listener: listener,
 		http:     httpcontroller.New(port, mcpcontroller.Path, controller, agents, inspection, lifecycle),
 		mcp:      controller,
-		repo:     repo,
+		db:       db,
 		daemon:   lifecycle,
 	}, nil
 }
@@ -170,7 +175,7 @@ func (s *Service) Serve(ctx context.Context) error {
 
 	sessionErr := errors.Join(<-closingSessions, s.mcp.CloseSessions())
 	s.mcp.Drain()
-	finalErr := errors.Join(serveErr, shutdownErr, sessionErr, s.daemon.Close(ctx), s.repo.Close())
+	finalErr := errors.Join(serveErr, shutdownErr, sessionErr, s.daemon.Close(ctx), s.db.Close())
 	if finalErr != nil {
 		slog.WarnContext(shutdownCtx, daemonStopped, "error", finalErr)
 	} else {

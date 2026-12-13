@@ -27,6 +27,9 @@ type ServerInterface interface {
 	// (GET /api/v1/sessions)
 	GetSessions(w http.ResponseWriter, r *http.Request, params GetSessionsParams)
 
+	// (GET /api/v1/workflow-errors)
+	GetWorkflowErrors(w http.ResponseWriter, r *http.Request, params GetWorkflowErrorsParams)
+
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
 }
@@ -118,6 +121,65 @@ func (siw *ServerInterfaceWrapper) GetSessions(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSessions(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkflowErrors operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkflowErrors(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWorkflowErrorsParams
+
+	// ------------- Optional query parameter "agent" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "agent", r.URL.Query(), &params.Agent, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "agent"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "agent", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "git_common_dir" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "git_common_dir", r.URL.Query(), &params.GitCommonDir, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "git_common_dir"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "git_common_dir", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkflowErrors(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -264,6 +326,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/agents", wrapper.GetAgents)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/reload", wrapper.PostReload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions", wrapper.GetSessions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workflow-errors", wrapper.GetWorkflowErrors)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
 
 	return m
@@ -417,6 +480,56 @@ func (response GetSessions500JSONResponse) VisitGetSessionsResponse(w http.Respo
 	return err
 }
 
+type GetWorkflowErrorsRequestObject struct {
+	Params GetWorkflowErrorsParams
+}
+
+type GetWorkflowErrorsResponseObject interface {
+	VisitGetWorkflowErrorsResponse(w http.ResponseWriter) error
+}
+
+type GetWorkflowErrors200JSONResponse WorkflowErrors
+
+func (response GetWorkflowErrors200JSONResponse) VisitGetWorkflowErrorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowErrors400JSONResponse ErrorDetail
+
+func (response GetWorkflowErrors400JSONResponse) VisitGetWorkflowErrorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowErrors500JSONResponse ErrorDetail
+
+func (response GetWorkflowErrors500JSONResponse) VisitGetWorkflowErrorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHealthRequestObject struct {
 }
 
@@ -463,6 +576,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/sessions)
 	GetSessions(ctx context.Context, request GetSessionsRequestObject) (GetSessionsResponseObject, error)
+
+	// (GET /api/v1/workflow-errors)
+	GetWorkflowErrors(ctx context.Context, request GetWorkflowErrorsRequestObject) (GetWorkflowErrorsResponseObject, error)
 
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -577,6 +693,32 @@ func (sh *strictHandler) GetSessions(w http.ResponseWriter, r *http.Request, par
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSessionsResponseObject); ok {
 		if err := validResponse.VisitGetSessionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkflowErrors operation middleware
+func (sh *strictHandler) GetWorkflowErrors(w http.ResponseWriter, r *http.Request, params GetWorkflowErrorsParams) {
+	var request GetWorkflowErrorsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWorkflowErrors(ctx, request.(GetWorkflowErrorsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkflowErrors")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkflowErrorsResponseObject); ok {
+		if err := validResponse.VisitGetWorkflowErrorsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

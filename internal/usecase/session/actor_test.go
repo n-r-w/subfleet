@@ -491,6 +491,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		},
 		Backend:        "antigravity-acp",
 		Initiator:      "pi",
+		GitCommonDir:   mo.None[string](),
 		Model:          "gemini-2.5-pro",
 		Thinking:       "high",
 		IdleTTLSeconds: 300,
@@ -611,7 +612,7 @@ func newFaultActor(t *testing.T, view state.View) (*actor, *MockSessionRepositor
 	t.Cleanup(cancelHandle)
 	t.Cleanup(cancelSubmit)
 	reply := make(chan commandResult, 1)
-	a := newActor(New(repo, nil, nil, nil), view)
+	a := newActor(New(repo, nil, nil, nil, nil), view)
 	a.epoch = a.manager.epochs.Add(1)
 	a.saved.PromptNumber = 1
 	a.attempted = true

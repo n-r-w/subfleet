@@ -109,6 +109,7 @@ func testCredentials(token string) mcp.Credentials {
 // testActor is the expected direct identity for the reader registration.
 func testActor() state.Identity {
 	return state.Identity{
+		Origin:    state.Origin{},
 		Agent:     "reader",
 		Depth:     0,
 		SessionID: mo.None[string](),

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
@@ -91,6 +93,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			Type:             config.Subagent,
 			Agents:           config.Grants{},
 			Workflows:        config.Grants{},
+			InitialWorkflow:  mo.None[string](),
 			Backend:          "",
 			Description:      "",
 			Model:            "",

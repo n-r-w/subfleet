@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -134,6 +136,7 @@ done
 			Type:             config.Subagent,
 			Agents:           config.Grants{},
 			Workflows:        config.Grants{},
+			InitialWorkflow:  mo.None[string](),
 			Backend:          "pi",
 			Description:      "",
 			Model:            "gpt-4o",

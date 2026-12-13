@@ -189,14 +189,19 @@ func invokeTool(ctx context.Context, session *mcp.ClientSession, in toolRequest)
 	if !ok {
 		return nil, fmt.Errorf("%s: unexpected MCP content type %T", in.Tool, result.Content[0])
 	}
+	// SDK structured content preserves numbers; decode the text the same way for comparison.
+	wire, err := itestkit.DecodeExpectedJSON([]byte(message.Text))
+	if err != nil {
+		return nil, fmt.Errorf("%s: invalid JSON text: %w", in.Tool, err)
+	}
 	var payload map[string]any
 	if err := jsonv2.Unmarshal([]byte(message.Text), &payload); err != nil {
 		return nil, fmt.Errorf("%s: text content was not a JSON object: %w", in.Tool, err)
 	}
-	if err := itestkit.MatchExpectedJSON(result.StructuredContent, payload, itestkit.MatchModeExact); err != nil {
+	if err := itestkit.MatchExpectedJSON(result.StructuredContent, wire, itestkit.MatchModeExact); err != nil {
 		return nil, fmt.Errorf("%s: MCP text and structured payload differ: %w", in.Tool, err)
 	}
-	return map[string]any{"is_error": result.IsError, "structured": result.StructuredContent}, nil
+	return map[string]any{"is_error": result.IsError, "structured": payload}, nil
 }
 
 // callResult holds the two ways an asynchronous MCP call can finish.

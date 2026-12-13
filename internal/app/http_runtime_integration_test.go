@@ -47,7 +47,7 @@ func TestReloadReplySurvivesHTTPGrace(t *testing.T) {
 		}
 	}, new(slog.LevelVar), "test")
 	require.NoError(t, err)
-	defer func() { require.NoError(t, daemon.repo.Close()) }()
+	defer func() { require.NoError(t, daemon.db.Close()) }()
 	admission, closeAdmission := context.WithCancel(ctx)
 	const ordinary = "/ordinary"
 	runtime := newHTTPRuntime(admission, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

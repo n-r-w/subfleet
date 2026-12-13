@@ -11,6 +11,19 @@ import (
 
 //go:generate go tool mockgen -destination=interfaces_mock_test.go -package=operator -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/operator SessionSource,SessionQueryRepository,ProjectDirResolver
 
+// WorkflowDiagnostics supplies recent runtime failures independently of durable queries.
+type WorkflowDiagnostics interface {
+	RecentFailures() []WorkflowFailure
+}
+
+// WorkflowFailure is an operational error with the context known at failure time.
+type WorkflowFailure struct {
+	Origin             state.Origin
+	SessionID, RunID   mo.Option[string]
+	OccurredAt         time.Time
+	Operation, Message string
+}
+
 // SessionSource exposes live state independently of the lifetime of a particular actor.
 type SessionSource interface {
 	InspectLiveSessions() (map[string]state.View, map[string]state.AttachHint)

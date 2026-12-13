@@ -18,6 +18,7 @@ import (
 
 // Service owns active actors, write-fault snapshots and committed-state notifications.
 type Service struct {
+	workflows  WorkflowGuidance
 	repo       SessionRepository
 	dirs       ProjectDirResolver
 	catalog    CatalogPolicy
@@ -50,9 +51,11 @@ func New(
 	repo SessionRepository,
 	dirs ProjectDirResolver,
 	catalog CatalogPolicy,
+	workflows WorkflowGuidance,
 	drivers map[driver.Kind]Driver,
 ) *Service {
 	return &Service{
+		workflows:  workflows,
 		repo:       repo,
 		dirs:       dirs,
 		catalog:    catalog,
@@ -76,7 +79,7 @@ func New(
 
 // Initialize issues a credential only after its verifier has been committed.
 func (s *Service) Initialize(ctx context.Context, access state.Access) (mcp.Initialization, error) {
-	actor, err := s.identify(ctx, access)
+	actor, err := s.Identify(ctx, access)
 	if err != nil {
 		return mcp.Initialization{}, err
 	}

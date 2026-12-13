@@ -145,6 +145,10 @@ func callLogAttrs(ctx context.Context, in any) []slog.Attr {
 
 // reportToolFailure logs the diagnostic and presents only agent-relevant information.
 func reportToolFailure(ctx context.Context, tool string, cause error, extra ...slog.Attr) *mcp.CallToolResult {
+	// The workflow owner logs operational failures with their original attribution.
+	if failure, ok := errors.AsType[WorkflowError](cause); ok {
+		return presentToolError(failure.message(), cause)
+	}
 	const fixedFailureAttrs = 2
 	attrs := make([]slog.Attr, 0, fixedFailureAttrs+len(extra))
 	attrs = append(attrs, slog.String(logKeyTool, tool))

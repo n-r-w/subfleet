@@ -3,6 +3,7 @@
 For installation and first-time setup, see [README.md](../README.md).
 
 - [Configuration](#configuration)
+- [Workflows](#workflows)
 - [Monitor sessions in the terminal](#monitor-sessions-in-the-terminal)
 - [Reload configuration and logs](#reload-configuration-and-logs)
 - [Run as a background service](#run-as-a-background-service)
@@ -87,6 +88,45 @@ Removing an agent blocks new work and direct connections under that name. To rec
 
 Each delegated agent receives a private `session_token` with ordinary task messages, including follow-ups and resumed tasks. It supplies this value on **every** Subfleet tool call. Main agents omit it. Each agent calls `subagent_init` for its own `orchestrator_token` to manage its children. Never forward a parent's tokens or put tokens in URLs. Use ordinary task text for delivery; recognized native commands retain their arguments and do not receive a token. Pi checks its command inventory. ACP uses advertised commands and preserves Antigravity’s bare `/compact`, and Codex app-server receives task text. The Antigravity terminal profile recognizes known built-ins, but cannot discover every dynamic command. For path-first tasks that could be mistaken for a command, put the action first, for example `Inspect /help`. A session stopped or interrupted before its first accepted input cannot resume. Check for possible effects before starting a replacement.
 
+## Workflows
+
+A workflow gives an agent a goal and instructions for one stage at a time. Subfleet checks requested moves, not whether the agent actually completed the work. Enable the six workflow tools on the client you intend to use. Delegation permissions are separate.
+
+### Enable a catalog
+
+Copy [the example directory](examples/workflows) beside your configuration. To start with standalone tasks only, this is a complete configuration:
+
+```yaml
+workflows_dir: workflows
+agents:
+  host: {type: main, workflows: [review]}
+```
+
+Connect as `?agent=host` and ask the client to list workflows. For a delegated task, grant workflows directly on the executing role, as in [the full example](examples/config.full.yaml). A list grants those names, `'*'` grants all current definitions, and omission or `[]` grants none. A single permitted workflow is still a choice. Only a delegatable agent can specify `initial_workflow`, and the selected name must exist and be permitted.
+
+Clients with MCP Prompts can preview a workflow without starting it. For delegated previews, register one executor by name, such as `?delegated=analyst`. The wildcard delegated registration supports workflow tools with proof but has no prompt menu.
+
+### Write a workflow
+
+Use [review.yaml](examples/workflows/review.yaml) as a starting point. Each immediate `.yaml` or `.yml` file contains one mapping. Its filename without the extension is the unique, case-sensitive workflow ID. Reserve `*` for grants. Use nonblank strings, quote values that YAML would treat as numbers or booleans, and omit unused optional fields. Unknown or repeated keys are invalid.
+
+- Give the workflow a `description` and optionally a shared `prompt`.
+- List `stages` in display order. Each has a unique `id`, a `goal`, a `prompt` and optionally a `description`. Mark exactly one `initial: true` and at least one `final: true`. A single stage can be both.
+- List `transitions` with `from`, `to` and `type`. A pair of stages identifies one directed edge. An `advance` must not create a cycle. Every stage must be reachable by advances from the initial stage. Every nonfinal stage must have an advance; a final stage must have none. A single-stage workflow can omit transitions.
+- A `rework` can go only to a strict ancestor in the advance graph. During a run that ancestor must still be on the current route.
+- Supply `grounds` for every rework and each branch when a stage has multiple advances. List the choices with an `id` unique on that edge and a `when` explanation. An omitted or empty list makes a move unconditional where allowed.
+
+Use `{{relative/path}}` in either kind of prompt to insert a UTF-8 file relative to the definition. Inserted text is literal, even if it contains another reference. Keep reusable fragments in subdirectories. Only reference files you intend to share with every permitted agent.
+
+### Continue work after changes
+
+Use [the workflow tools](mcp-contract.md#workflow-tools) to start, find and inspect a run, change stages, replace a task or explicitly exit. A client disconnect, completed delegated turn or daemon restart does not end a run. Keep the same state directory and version. On ordinary follow-ups, including a native resume, Subfleet supplies the delegated client with its current run reference. If that lookup fails, the input is refused before submission. Check workflow errors and retry after correcting the cause.
+
+[Reload](#reload-configuration-and-logs) after changing definitions, fragments or grants. Remove named references in the same edit as their definition. A rejected candidate changes nothing. A permitted request already in progress may complete under the previous settings. Subsequent requests use the new catalog, though a client may cache its menu.
+
+- Existing runs keep their original definitions, expanded text and progress, even after revocation.
+- An empty directory still enables recovery. Omitting `workflows_dir` disables the tools, previews and follow-up guidance without closing any runs or interrupting ordinary delegation. Re-enable the catalog to continue those runs.
+
 ## Monitor sessions in the terminal
 
 Open a terminal in your project directory and run:
@@ -151,7 +191,7 @@ Replace `7337` if you configured a different port.
 
 What reloads live vs. requires a restart:
 
-- **Reloads live:** `backends`, `agents`, `server.max_depth`, and `server.log_level`. Existing conversations keep the settings they started with.
+- **Reloads live:** `backends`, `agents`, `workflows_dir` and its contents, `server.max_depth`, and `server.log_level`. Existing conversations keep the settings they started with.
 - **Requires a restart:** switching to a different config file, or changing `server.port`, `server.state_dir`, `server.log_max_size_mib`, or `server.log_max_archives`.
 
 Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
@@ -160,6 +200,7 @@ Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
 
 - Foreground `subfleet serve` writes readable diagnostics to stderr.
 - Rotating JSON logs are written to `<state_dir>/subfleet.log` (default: `~/.local/state/subfleet/subfleet.log`).
+- `GET /api/v1/workflow-errors` returns the last 20 runtime failures since startup, newest first, even with no current catalog. Optional `agent` (immediate initiator), `project` (physical directory and descendants) and `git_common_dir` (recorded Git common directory) filters intersect. Omit all filters to include failures without known ownership. Logs retain earlier failures, subject to the logging threshold and rotation.
 - Reload failures are logged at error level. For verbose diagnostics, set `server.log_level: debug`, reload, reproduce the issue, and then switch back to `info`.
 - A client disconnect does not stop running subagent work, and completed history survives a daemon restart as long as you keep the same `state_dir` and native backend session files. Protect `state_dir` and native transcripts. The database holds retrievable session credentials. Screens and model replies can contain tokens and project data.
 

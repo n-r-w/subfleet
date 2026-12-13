@@ -20,7 +20,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed accepted turn whose driver is unavailable.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil)
+	service := New(repo, nil, nil, nil, nil)
 	view := state.View{
 		ID:          "sf-8",
 		LocalID:     "sf-1",
@@ -48,6 +48,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 		Prepared:       PreparedLaunch{},
 		Backend:        "local",
 		Initiator:      "pi",
+		GitCommonDir:   mo.None[string](),
 		Model:          "",
 		Thinking:       "",
 		IdleTTLSeconds: 30,
@@ -103,7 +104,7 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		// Arrange a recovered actor whose handle implements only AgentHandle.
 		ctrl := gomock.NewController(t)
 		repo := NewMockSessionRepository(ctrl)
-		service := New(repo, nil, nil, nil)
+		service := New(repo, nil, nil, nil, nil)
 		a := newActor(service, state.View{
 			ID:          "sf-12",
 			LocalID:     "sf-1",
@@ -147,7 +148,7 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		// Arrange a recovered actor whose handle implements AttachableHandle.
 		ctrl := gomock.NewController(t)
 		repo := NewMockSessionRepository(ctrl)
-		service := New(repo, nil, nil, nil)
+		service := New(repo, nil, nil, nil, nil)
 		a := newActor(service, state.View{
 			ID:          "sf-13",
 			LocalID:     "sf-2",

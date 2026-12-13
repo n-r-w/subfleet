@@ -23,7 +23,7 @@ const selectRecovery = `SELECT ` + viewColumns + `,` + launchColumns + `,
 
 // ReadRecovery reads the sessions that cannot be left cold, together with their saved evidence.
 func (s *Service) ReadRecovery(ctx context.Context) (_ []session.RecoveryRecord, err error) {
-	rows, err := s.reader.QueryContext(
+	rows, err := s.db.Reader.QueryContext(
 		ctx,
 		selectRecovery,
 		state.Running,

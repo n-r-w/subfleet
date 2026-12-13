@@ -7,6 +7,8 @@ import (
 	"encoding/json/v2"
 	"testing"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
@@ -301,6 +303,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		Type:             policy.Subagent,
 		Agents:           policy.Grants{},
 		Workflows:        policy.Grants{},
+		InitialWorkflow:  mo.None[string](),
 		Backend:          "",
 		Description:      "",
 		Model:            "",
@@ -317,6 +320,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		Type:             policy.Subagent,
 		Agents:           policy.Grants{},
 		Workflows:        policy.Grants{},
+		InitialWorkflow:  mo.None[string](),
 		Backend:          "",
 		Description:      "",
 		Model:            "",
@@ -333,6 +337,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		Type:             policy.Subagent,
 		Agents:           policy.Grants{},
 		Workflows:        policy.Grants{},
+		InitialWorkflow:  mo.None[string](),
 		Backend:          "",
 		Description:      "",
 		Model:            "",

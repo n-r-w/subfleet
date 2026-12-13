@@ -6,6 +6,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/samber/mo"
@@ -48,12 +50,19 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			cwd := prepareDiagnosticPeer(t, ctx, h, tc.fixture)
 			cfg, err := h.daemon.LoadConfig()
 			require.NoError(t, err)
-			repo, err := repository.New(ctx, cfg.StateDir)
+			db, err := sqlite.New(ctx, cfg.StateDir)
 			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, repo.Close()) })
-			delegation := session.New(repo, projectdir.New(), catalog.New(cfg, nil), map[driver.Kind]session.Driver{
-				driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New("test"),
-			})
+			t.Cleanup(func() { require.NoError(t, db.Close()) })
+			repo := repository.New(db)
+			delegation := session.New(
+				repo,
+				projectdir.New(),
+				catalog.New(cfg, nil),
+				nil,
+				map[driver.Kind]session.Driver{
+					driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New("test"),
+				},
+			)
 			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
 			access := state.Access{
 				Registration: state.Registration{

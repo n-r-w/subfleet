@@ -96,6 +96,7 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 	CheckNoSteering       bool   `json:"check_no_steering"`
 	InspectLaunch         bool   `json:"inspect_launch"`
 	RequireInputEOF       bool   `json:"require_input_eof"`
+	InspectInput          bool   `json:"inspect_input"`
 	InspectProof          bool   `json:"inspect_proof"`
 	InspectCommands       bool   `json:"inspect_commands"`
 	InspectLaunchSettings bool   `json:"inspect_launch_settings"`
@@ -131,18 +132,23 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 	if err != nil {
 		return nil, err
 	}
-	var proof string
+	var proof, lastInput string
 	count := 0
 	hasSteering := false
 	lines := bufio.NewScanner(file)
 	for lines.Scan() {
 		count++
-		if in.InspectProof {
+		hasSteering = hasSteering || strings.Contains(lines.Text(), `"streamingBehavior":`)
+		if in.InspectProof || in.InspectInput {
 			var request struct {
 				Message string `json:"message"`
 			}
 			if decodeErr := json.Unmarshal(lines.Bytes(), &request); decodeErr != nil {
 				return nil, errors.Join(decodeErr, file.Close())
+			}
+			lastInput = request.Message
+			if !in.InspectProof {
+				continue
 			}
 			next := harness.Proof(request.Message)
 			if next == "" || (proof != "" && next != proof) {
@@ -150,11 +156,17 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 			}
 			proof = next
 		}
-		hasSteering = hasSteering || strings.Contains(lines.Text(), `"streamingBehavior":`)
 	}
 	result := map[string]any{
 		"gone":        gone,
 		"submissions": count,
+	}
+	if in.InspectInput {
+		result["input"] = lastInput
+		if _, reference, ok := strings.Cut(lastInput, "run_id="); ok {
+			id, _, _ := strings.Cut(reference, " ")
+			result["run_id"] = id
+		}
 	}
 	if in.InspectProof {
 		result["proof"] = proof

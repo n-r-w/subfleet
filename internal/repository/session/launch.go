@@ -10,7 +10,7 @@ import (
 )
 
 // launchColumns read the bound physical workspace, immutable settings and the latest handler binding.
-const launchColumns = `s.physical_cwd,s.agent,s.backend,s.initiator,coalesce(s.session_token,''),
+const launchColumns = `s.physical_cwd,s.git_common_dir,s.agent,s.backend,s.initiator,coalesce(s.session_token,''),
  coalesce(s.backend_session_id,''),
  s.driver,coalesce(s.handler_id,''),coalesce(s.installed_version,''),s.driver_launch_json,s.launch_settings_json,
  s.prompt_number,coalesce(s.managed_agent_json,''),coalesce(s.observation_json,''),
@@ -35,7 +35,7 @@ func (s *Service) ReadLaunch(ctx context.Context, id string) (session.SavedLaunc
 	var runtime string
 	saved.Request.ID = id
 	fields := launchFields(&saved, &settingsJSON)
-	if err := s.reader.QueryRowContext(ctx, selectLaunch, id).Scan(append(fields, &runtime)...); err != nil {
+	if err := s.db.Reader.QueryRowContext(ctx, selectLaunch, id).Scan(append(fields, &runtime)...); err != nil {
 		return session.SavedLaunch{}, "", fmt.Errorf("read launch for %s: %w", id, err)
 	}
 	if err := decodeLaunchSettings(&saved, settingsJSON); err != nil {
@@ -48,6 +48,7 @@ func (s *Service) ReadLaunch(ctx context.Context, id string) (session.SavedLaunc
 func launchFields(saved *session.SavedLaunch, settingsJSON *[]byte) []any {
 	return []any{
 		&saved.Request.PhysicalCWD,
+		&saved.GitCommonDir,
 		&saved.Request.Agent,
 		&saved.Backend,
 		&saved.Initiator,

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -527,6 +529,7 @@ func workerRole() policy.Agent {
 		Type:             policy.Subagent,
 		Agents:           policy.Grants{},
 		Workflows:        policy.Grants{},
+		InitialWorkflow:  mo.None[string](),
 		Backend:          "std",
 		Description:      "worker",
 		Model:            "",

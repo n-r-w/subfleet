@@ -61,6 +61,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		return "", fmt.Errorf("reserve session: %w", err)
 	}
 	launch := SavedLaunch{
+		GitCommonDir: reservation.GitCommonDir,
 		SessionToken: reservation.SessionToken,
 		Request: LaunchRequest{
 			ID:          view.ID,

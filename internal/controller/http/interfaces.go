@@ -43,8 +43,16 @@ type Agent struct {
 
 // OperatorUsecase supplies inspected session state and committed history.
 type OperatorUsecase interface {
+	WorkflowErrors(context.Context, SessionSelection) ([]WorkflowError, error)
 	ListSessions(context.Context, SessionSelection) (SessionListing, error)
 	OpenHistory(context.Context, HistoryRequest) (HistoryStream, error)
+}
+
+// WorkflowError includes only known ownership and the complete operational failure.
+type WorkflowError struct {
+	OccurredAt                               time.Time
+	Operation, Message                       string
+	Initiator, PhysicalCWD, SessionID, RunID mo.Option[string]
 }
 
 // SessionSelection is the optional project and initiator scope of an inspection.

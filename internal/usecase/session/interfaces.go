@@ -39,6 +39,11 @@ type SessionRepository interface {
 	ReadSavedAgentReferences(ctx context.Context, kind driver.Kind) ([]driver.AgentReference, error)
 }
 
+// WorkflowGuidance supplies current instructions before submitting a follow-up.
+type WorkflowGuidance interface {
+	FollowUp(context.Context, string, state.Origin) (string, error)
+}
+
 // CatalogPolicy checks registrations and selects launches against the active configuration.
 type CatalogPolicy interface {
 	Admits(reg state.Registration) bool
@@ -190,6 +195,7 @@ type LaunchRequest struct {
 
 // SavedLaunch restores immutable launch data and the latest committed turn number.
 type SavedLaunch struct {
+	GitCommonDir   mo.Option[string]
 	SessionToken   string
 	Request        LaunchRequest
 	Prepared       PreparedLaunch

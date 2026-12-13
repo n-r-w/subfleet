@@ -114,6 +114,10 @@ backends:
     extra_args: []
     env: {}
 
+# Optional. Copy the workflows directory beside this file, including its rules subdirectory.
+# To disable workflows, omit this setting and remove named workflow references.
+workflows_dir: workflows
+
 # Each entry needs a type. Only subagent and both entries need a backend and description.
 agents:
   host:
@@ -121,7 +125,7 @@ agents:
     agents: [analyst, coder, reviewer]
     # Each grant accepts names or '*'. Omit it or use [] to grant nothing.
     # Without a workflow catalog, '*' grants no workflows and named workflows are invalid.
-    workflows: []
+    workflows: [review]
   maintainer:
     type: main
     agents: '*'
@@ -130,6 +134,7 @@ agents:
     # Name of a configured backend and a description telling agents when to choose this role.
     backend: pi
     description: Reviews code and explains findings.
+    workflows: [review]
     # Optional on all roles. Use a model ID and thinking level available to your backend and account.
     # Omit either to leave that choice to the CLI.
     # model: anthropic/claude-sonnet-4-5

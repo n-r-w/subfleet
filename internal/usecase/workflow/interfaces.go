@@ -1,0 +1,45 @@
+package workflow
+
+import (
+	"context"
+	"time"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+)
+
+// Catalog supplies current workflow availability for an ordinary follow-up.
+type Catalog interface {
+	WorkflowCatalog() config.WorkflowCatalog
+}
+
+// ProjectDirResolver records the physical and Git identities of a main task.
+type ProjectDirResolver interface {
+	ResolveWorkingDirectory(string) (string, error)
+	ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)
+}
+
+// Repository scopes reads by owner and commits each start or revision change atomically.
+type Repository interface {
+	Started(context.Context, session.Identity, string) (mo.Option[Record], error)
+	Read(context.Context, session.Identity, string) (mo.Option[Record], error)
+	Find(context.Context, session.Identity) ([]Candidate, error)
+	Current(context.Context, string) (mo.Option[string], error)
+	Create(context.Context, session.Identity, string, workflow.Run) (bool, error)
+	Save(context.Context, session.Identity, workflow.Run, mo.Option[workflow.Run]) (bool, error)
+}
+
+// Record binds a saved run to its original initiating agent and workspace.
+type Record struct {
+	Origin session.Origin
+	Run    workflow.Run
+}
+
+// Candidate identifies a task awaiting explicit selection.
+type Candidate struct {
+	ID, WorkflowID, StageID, CWD string
+	UpdatedAt                    time.Time
+}

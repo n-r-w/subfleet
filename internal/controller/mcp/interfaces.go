@@ -4,13 +4,18 @@ import (
 	"context"
 	"time"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=mcp -build_constraint=integration
 
 // CatalogUsecase selects the available launch targets for a verified agent.
 type CatalogUsecase interface {
+	WorkflowCatalog() config.WorkflowCatalog
 	ListSubagents(ctx context.Context, actor session.Identity) ([]Subagent, error)
 }
 
@@ -22,6 +27,7 @@ type Credentials struct {
 
 // DelegationUsecase admits registrations and runs owner-scoped operations.
 type DelegationUsecase interface {
+	Identify(context.Context, session.Access) (session.Identity, error)
 	AdmitRegistration(ctx context.Context, reg session.Registration) (bool, error)
 	Initialize(ctx context.Context, access session.Access) (Initialization, error)
 	VerifyOrchestrator(ctx context.Context, credentials Credentials) (session.Identity, error)
@@ -30,6 +36,44 @@ type DelegationUsecase interface {
 	Stop(ctx context.Context, credentials Credentials, localID string) (session.Outcome, error)
 	Status(ctx context.Context, credentials Credentials, localID string) ([]session.View, error)
 	Wait(ctx context.Context, request WaitRequest, onProgress func(context.Context, WaitProgress)) (WaitResult, error)
+}
+
+// WorkflowUsecase authorizes work for a verified executor.
+type WorkflowUsecase interface {
+	Activate(context.Context, session.Identity, Activation) (workflow.Run, error)
+	Find(context.Context, session.Identity, string) ([]Candidate, error)
+	Inspect(context.Context, session.Identity, string) (workflow.Run, error)
+	Transition(context.Context, session.Identity, Move) (workflow.Run, bool, error)
+	Exit(context.Context, session.Identity, Selection, string) (workflow.Run, error)
+	ReportIdentityFailure(context.Context, error) error
+}
+
+// Activation selects either a fresh task or one specific run to replace.
+type Activation struct {
+	Catalog    config.WorkflowCatalog
+	WorkflowID string
+	StartKey   mo.Option[string]
+	CWD        mo.Option[string]
+	Replace    mo.Option[Selection]
+}
+
+// Selection names the observed revision for a requested change.
+type Selection struct {
+	ID       string
+	Revision int64
+}
+
+// Move requests a directed change on a selected run.
+type Move struct {
+	Run       Selection
+	To, Basis string
+	Ground    mo.Option[string]
+}
+
+// Candidate identifies one unfinished task without disclosing its definition.
+type Candidate struct {
+	ID, WorkflowID, StageID, CWD string
+	UpdatedAt                    time.Time
 }
 
 // StartRequest selects the first task under a verified identity.

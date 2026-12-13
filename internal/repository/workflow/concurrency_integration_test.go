@@ -1,0 +1,151 @@
+//go:build integration
+
+package workflow
+
+import (
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+
+	loader "github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/repository/projectdir"
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
+)
+
+// TestCompetingChanges verifies start-key convergence and exactly one committed change per revision.
+func TestCompetingChanges(t *testing.T) {
+	t.Parallel()
+	// Arrange real grants, a physical project alias and a serialized database writer.
+	root := t.TempDir()
+	const mode = 0o600
+	cfgFile := filepath.Join(root, "test.conf")
+	require.NoError(
+		t,
+		os.WriteFile(cfgFile, []byte("workflows_dir: .\nagents: {a: {type: main, workflows: '*'}}"), mode),
+	)
+	const graph = `description: Work
+stages:
+ - {id: first, initial: true, goal: Plan, prompt: Think}
+ - {id: last, final: true, goal: Act, prompt: Do}
+transitions: [{from: first, to: last, type: advance}]
+`
+	for _, name := range []string{"work.yml", "other.yml"} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(graph), mode))
+	}
+	cfg, err := loader.Load(cfgFile, nil, nil)
+	require.NoError(t, err)
+	db, err := sqlite.New(t.Context(), root)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	s := usecase.New(New(db), projectdir.New(), nil)
+	var actor session.Identity
+	actor.Agent = "a"
+	alias := filepath.Join(root, "link")
+	require.NoError(t, os.Symlink(root, alias))
+	start := mcp.Activation{
+		Catalog: config.WorkflowCatalog{
+			Definitions: cfg.Workflows,
+			Agents:      cfg.Agents,
+		},
+		CWD:        mo.Some(alias),
+		WorkflowID: "work",
+		StartKey:   mo.Some("first"),
+		Replace:    mo.None[mcp.Selection](),
+	}
+	ctx := t.Context()
+	const attempts = 8
+	var ids [attempts]string
+	var errs [attempts]error
+	var group sync.WaitGroup
+	// Act by racing independent requests using the same key.
+	for i := range attempts {
+		group.Go(func() {
+			run, err := s.Activate(ctx, actor, start)
+			ids[i], errs[i] = run.ID, err
+		})
+	}
+	group.Wait()
+	// Assert every caller received the same durable result.
+	require.NotEmpty(t, ids[0])
+	for i := range attempts {
+		require.NoError(t, errs[i])
+		require.Equal(t, ids[0], ids[i])
+	}
+	// Act by retargeting the alias and then removing it after revocation.
+	require.NoError(t, os.Remove(alias))
+	require.NoError(t, os.Symlink(t.TempDir(), alias))
+	none, err := s.Find(ctx, actor, alias)
+	require.NoError(t, err)
+	found, err := s.Find(ctx, actor, root)
+	require.NoError(t, err)
+	retry := start
+	retry.Catalog.Agents = nil
+	existing, err := s.Activate(ctx, actor, retry)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(alias))
+	missing, err := s.Activate(ctx, actor, retry)
+	// Assert physical finding and exact-string retry have different semantics.
+	require.NoError(t, err)
+	require.Empty(t, none)
+	require.Len(t, found, 1)
+	require.Equal(t, ids[0], found[0].ID)
+	require.Equal(t, ids[0], existing.ID)
+	require.Equal(t, ids[0], missing.ID)
+	selected := mcp.Selection{
+		ID:       ids[0],
+		Revision: 1,
+	}
+	// Act and assert exactly one move and then one replacement succeed.
+	for _, replace := range []bool{false, true} {
+		for i := range attempts {
+			group.Go(func() {
+				if replace {
+					_, errs[i] = s.Activate(ctx, actor, mcp.Activation{
+						Catalog:    start.Catalog,
+						WorkflowID: "other",
+						CWD:        mo.None[string](),
+						StartKey:   mo.None[string](),
+						Replace:    mo.Some(selected),
+					})
+				} else {
+					_, _, errs[i] = s.Transition(ctx, actor, mcp.Move{
+						Run:    selected,
+						To:     "last",
+						Basis:  "ready",
+						Ground: mo.None[string](),
+					})
+				}
+			})
+		}
+		group.Wait()
+		wins := 0
+		for _, failure := range errs {
+			if failure == nil {
+				wins++
+				continue
+			}
+			var refusal mcp.WorkflowError
+			require.ErrorAs(t, failure, &refusal)
+			require.True(t, refusal.Current.IsSome())
+		}
+		require.Equal(t, 1, wins)
+		selected.Revision++
+	}
+	// Assert the old task links to its only active successor at the original location.
+	old, err := s.Inspect(ctx, actor, ids[0])
+	require.NoError(t, err)
+	require.Equal(t, int64(3), old.Revision)
+	remaining, err := s.Find(ctx, actor, root)
+	require.NoError(t, err)
+	require.Len(t, remaining, 1)
+	require.Equal(t, old.Successor.MustGet(), remaining[0].ID)
+	require.Equal(t, alias, remaining[0].CWD)
+}

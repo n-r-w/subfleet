@@ -26,7 +26,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	dirs := NewMockProjectDirResolver(ctrl)
 	reads, failedReads := 0, 0
 	decodeErr := errors.New("decode snapshot")
-	svc := New(repo, source, dirs, map[driver.Kind]LaunchReader{
+	svc := New(repo, source, dirs, nil, map[driver.Kind]LaunchReader{
 		driver.PiRPC: func(saved SavedLaunch) (LaunchSelection, error) {
 			reads++
 			require.Equal(t, "saved original", string(saved.Snapshot))
@@ -186,7 +186,7 @@ func TestListGitCommonDirValidationAndWindow(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	dirs := NewMockProjectDirResolver(ctrl)
-	svc := New(repo, source, dirs, nil)
+	svc := New(repo, source, dirs, nil, nil)
 
 	// Act and assert invalid Git common directories are rejected before hitting the repository.
 	for _, bad := range []string{"", "relative/path"} {

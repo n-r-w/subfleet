@@ -119,7 +119,7 @@ func encodeFailure(value mo.Option[state.FailureError]) (sql.NullString, error) 
 
 // ReadSessions selects one owner's summaries in one read snapshot.
 func (s *Service) ReadSessions(ctx context.Context, owner, localID string) (_ []state.View, err error) {
-	rows, err := s.reader.QueryContext(ctx, selectOwned, owner, localID, localID)
+	rows, err := s.db.Reader.QueryContext(ctx, selectOwned, owner, localID, localID)
 	if err != nil {
 		return nil, fmt.Errorf("query owned sessions: %w", err)
 	}

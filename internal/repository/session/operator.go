@@ -49,7 +49,7 @@ func (s *Service) ListOperatorSessions(
 		statement = fmt.Sprintf(projectSelection, filter)
 		args = append(args, query.InactiveSince.UnixMilli(), query.InactiveLimit)
 	}
-	rows, err := s.reader.QueryContext(ctx, statement, args...)
+	rows, err := s.db.Reader.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query Operator sessions: %w", err)
 	}
@@ -114,7 +114,7 @@ func scanOperatorSession(rows *sql.Rows) (operator.SessionRecord, error) {
 func (s *Service) FindHistoryBoundary(ctx context.Context, id string, scope operator.Scope) (mo.Option[int64], error) {
 	filter, args := visibilityFilter(scope)
 	var seq int64
-	err := s.reader.QueryRowContext(ctx, selectBoundary+filter, append([]any{id}, args...)...).Scan(&seq)
+	err := s.db.Reader.QueryRowContext(ctx, selectBoundary+filter, append([]any{id}, args...)...).Scan(&seq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return mo.None[int64](), nil
 	}
@@ -126,7 +126,7 @@ func (s *Service) FindHistoryBoundary(ctx context.Context, id string, scope oper
 
 // ReadEventPage fully releases the SQLite result set before returning events to a network reader.
 func (s *Service) ReadEventPage(ctx context.Context, query operator.EventQuery) (_ []state.HistoryEvent, err error) {
-	rows, err := s.reader.QueryContext(ctx, selectEvents, query.ID, query.After, query.Upper, query.Limit)
+	rows, err := s.db.Reader.QueryContext(ctx, selectEvents, query.ID, query.After, query.Upper, query.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("query history for %s: %w", query.ID, err)
 	}

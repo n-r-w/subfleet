@@ -23,6 +23,7 @@ func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 	}
 	require.True(t, svc.Admits(reg))
 	actor := state.Identity{
+		Origin:    state.Origin{},
 		Agent:     "reader",
 		SessionID: mo.None[string](),
 		Depth:     0,

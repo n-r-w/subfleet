@@ -36,8 +36,8 @@ func (s *Service) AdmitRegistration(ctx context.Context, reg state.Registration)
 	return s.repo.HasAcceptedSession(ctx, reg.Name)
 }
 
-// identify checks a proof before using the persisted executor and depth.
-func (s *Service) identify(ctx context.Context, access state.Access) (state.Identity, error) {
+// Identify checks a proof before using the persisted executor and depth.
+func (s *Service) Identify(ctx context.Context, access state.Access) (state.Identity, error) {
 	reg := access.Registration
 	token, provided := access.SessionToken.Get()
 	if !reg.Delegated {
@@ -48,6 +48,7 @@ func (s *Service) identify(ctx context.Context, access state.Access) (state.Iden
 		}
 		return state.Identity{
 			Agent:     reg.Name,
+			Origin:    state.Origin{},
 			SessionID: mo.None[string](),
 			Depth:     0,
 		}, nil
@@ -85,7 +86,7 @@ func (s *Service) VerifyOrchestrator(ctx context.Context, credentials mcp.Creden
 // owner resolves a verifier within the exact main or session binding.
 func (s *Service) owner(ctx context.Context, credentials mcp.Credentials) (string, state.Identity, error) {
 	const invalid = "invalid orchestrator token"
-	actor, err := s.identify(ctx, credentials.Access)
+	actor, err := s.Identify(ctx, credentials.Access)
 	if err != nil {
 		return "", state.Identity{}, err
 	}

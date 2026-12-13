@@ -45,6 +45,7 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		// Act by publishing during the first discovery call and listing again after its probe completes.
 		go func() {
 			agents, err := service.ListSubagents(t.Context(), state.Identity{
+				Origin:    state.Origin{},
 				Agent:     "reader",
 				SessionID: mo.None[string](),
 				Depth:     0,
@@ -58,6 +59,7 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		initialResult := <-listed
 		require.NoError(t, <-failures)
 		current, err := service.ListSubagents(t.Context(), state.Identity{
+			Origin:    state.Origin{},
 			Agent:     "reader",
 			SessionID: mo.None[string](),
 			Depth:     0,
@@ -88,6 +90,7 @@ func discoveryConfig(installation string) config.Config {
 		LogMaxArchives:       0,
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
+		Workflows:            nil,
 
 		Backends: map[string]config.Backend{
 			installation: {
@@ -107,6 +110,7 @@ func discoveryConfig(installation string) config.Config {
 					Names: nil,
 				},
 				Workflows:        config.Grants{},
+				InitialWorkflow:  mo.None[string](),
 				Backend:          "",
 				Description:      "",
 				Model:            "",
@@ -123,6 +127,7 @@ func discoveryConfig(installation string) config.Config {
 				Type:             config.Subagent,
 				Agents:           config.Grants{},
 				Workflows:        config.Grants{},
+				InitialWorkflow:  mo.None[string](),
 				Backend:          installation,
 				Description:      installation,
 				Model:            "",

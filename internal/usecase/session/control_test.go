@@ -38,7 +38,7 @@ func TestBlankSendKeepsItsOwnDiagnostic(t *testing.T) {
 	t.Parallel()
 	// Arrange an authenticated owner with no session lookup expected.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil)
+	service := New(repo, nil, nil, nil, nil)
 	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), testActor()).Return("orch-1", nil)
 
 	// Act by sending a whitespace-only follow-up.
@@ -54,7 +54,7 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed cold result and an unavailable launch record.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil)
+	service := New(repo, nil, nil, nil, nil)
 	view := state.View{
 		ID:          "sf-7",
 		LocalID:     "sf-1",

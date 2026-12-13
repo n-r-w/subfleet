@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	dbstate "github.com/n-r-w/subfleet/internal/repository/sqlite"
+
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 
 	"github.com/stretchr/testify/require"
@@ -56,10 +58,10 @@ func openMigrationDB(t *testing.T, dir string) *sql.DB {
 	//nolint:exhaustruct_v5 // The SQLite file URI uses only its scheme, absolute path and query.
 	dsn := url.URL{
 		Scheme:   "file",
-		Path:     filepath.Join(dir, databaseFile),
+		Path:     filepath.Join(dir, "subfleet.db"),
 		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)",
 	}
-	db, err := sql.Open(driverName, dsn.String())
+	db, err := sql.Open("sqlite", dsn.String())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	return db
@@ -73,7 +75,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	dir := t.TempDir()
 
 	// Act by starting the repository in the empty directory.
-	repo, err := New(t.Context(), dir)
+	repo, err := dbstate.New(t.Context(), dir)
 
 	// Assert successful startup and observe the exact fresh Goose history through an independent connection.
 	require.NoError(t, err)
@@ -85,8 +87,8 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	}, history)
 
 	// Act by issuing two credentials through the fresh repository.
-	first := issueCredential(t, repo)
-	second := issueCredential(t, repo)
+	first := issueCredential(t, New(repo))
+	second := issueCredential(t, New(repo))
 
 	// Assert that the tokens differ and both credentials are committed for their allocated owners.
 	require.NotEqual(t, first, second)
@@ -95,7 +97,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 
 	// Act by reopening the same database.
 	require.NoError(t, repo.Close())
-	reopened, err := New(t.Context(), dir)
+	reopened, err := dbstate.New(t.Context(), dir)
 
 	// Assert that startup succeeds and the existing credentials are still intact.
 	require.NoError(t, err)
@@ -104,7 +106,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	requireCredential(t, db, second, "orch-2")
 
 	// Act by issuing a third credential through the reopened repository.
-	third := issueCredential(t, reopened)
+	third := issueCredential(t, New(reopened))
 
 	// Assert that allocation continues from the committed sequence and version bookkeeping is unchanged.
 	requireCredential(t, db, third, "orch-3")
@@ -117,7 +119,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 // issueCredential invokes the initialization use case with the migrated repository.
 func issueCredential(t *testing.T, repo *Service) string {
 	t.Helper()
-	issuer := usecase.New(repo, nil, nil, nil)
+	issuer := usecase.New(repo, nil, nil, nil, nil)
 	issued, err := issuer.Initialize(t.Context(), state.Access{})
 	require.NoError(t, err)
 	require.NotEmpty(t, issued.Token)
@@ -195,10 +197,10 @@ func TestOpenRollsBackMigration(t *testing.T) {
 	// Act by removing the fault and retrying startup and initialization on the same database.
 	_, err = db.ExecContext(t.Context(), `DROP TRIGGER reject_version`)
 	require.NoError(t, err)
-	recovered, err := New(t.Context(), dir)
+	recovered, err := dbstate.New(t.Context(), dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, recovered.Close()) })
-	token := issueCredential(t, recovered)
+	token := issueCredential(t, New(recovered))
 
 	// Assert that Goose applied both migrations once and that allocation starts at the first owner.
 	require.Equal(t, []schemaVersion{
@@ -212,7 +214,7 @@ func TestOpenRollsBackMigration(t *testing.T) {
 // refusedOpen reports startup errors and closes an unexpected successful repository.
 func refusedOpen(t *testing.T, dir string) error {
 	t.Helper()
-	repo, err := New(t.Context(), dir)
+	repo, err := dbstate.New(t.Context(), dir)
 	if repo != nil {
 		require.NoError(t, repo.Close())
 	}
@@ -247,7 +249,7 @@ func TestCreateOrchestratorRollsBackCommit(t *testing.T) {
 
 	// Arrange an independent guard that fails only on commit.
 	dir := t.TempDir()
-	repo, err := New(t.Context(), dir)
+	repo, err := dbstate.New(t.Context(), dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, repo.Close()) })
 	db := openMigrationDB(t, dir)
@@ -264,12 +266,12 @@ func TestCreateOrchestratorRollsBackCommit(t *testing.T) {
 	}
 
 	// Act by attempting a write, then remove the guard and retry the same verifier.
-	writeErr := repo.CreateOrchestrator(t.Context(), owner)
+	writeErr := New(repo).CreateOrchestrator(t.Context(), owner)
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM orchestrators`).Scan(&count))
 	_, err = db.ExecContext(t.Context(), `DROP TRIGGER reject_owner`)
 	require.NoError(t, err)
-	retryErr := repo.CreateOrchestrator(t.Context(), owner)
+	retryErr := New(repo).CreateOrchestrator(t.Context(), owner)
 
 	// Assert the deferred constraint cause, no failed row, and no consumed allocation.
 	require.ErrorContains(t, writeErr, "commit SQLite write")

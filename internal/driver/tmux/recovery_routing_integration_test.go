@@ -273,6 +273,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 		Agents: map[string]config.Agent{
 			"w": {
 				Type: config.Subagent, Agents: config.Grants{}, Workflows: config.Grants{},
+				InitialWorkflow:  mo.None[string](),
 				Backend:          "empty",
 				Description:      "",
 				Model:            "",
@@ -288,6 +289,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 		},
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
+		Workflows:            nil,
 	})
 	require.ErrorContains(t, matErr, `terminal profile "empty" has no compatibility routes`)
 

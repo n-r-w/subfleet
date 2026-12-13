@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -92,6 +94,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		Agents: map[string]policy.Agent{
 			"Worker Role": {
 				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
+				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",
 				Description:      "Test",
 				Model:            "",
@@ -106,6 +109,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 			},
 			"Orphan Role": {
 				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
+				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",
 				Description:      "Orphan",
 				Model:            "",
@@ -121,6 +125,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		},
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
+		Workflows:            nil,
 	}
 
 	// Act by materializing both managed definitions.
@@ -288,6 +293,7 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		Agents: map[string]policy.Agent{
 			"worker": {
 				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
+				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",
 				Description:      "plain",
 				Model:            "",
@@ -303,6 +309,7 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		},
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
+		Workflows:            nil,
 	}
 	managed, err := svc.Materialize(t.Context(), cfg)
 	require.NoError(t, err)

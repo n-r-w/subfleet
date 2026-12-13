@@ -234,6 +234,34 @@ op sessions(
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
+/** A workflow operation that failed, with its known ownership and original diagnostic. */
+model WorkflowError {
+  occurred_at: utcDateTime;
+  operation: string;
+  message: string;
+  initiator?: string;
+  physical_cwd?: string;
+  session_id?: string;
+  run_id?: string;
+}
+
+/** The most recent matching failures, newest first. */
+model WorkflowErrors {
+  errors: WorkflowError[];
+}
+
+@get
+@route("/api/v1/workflow-errors")
+@operationId("GetWorkflowErrors")
+@doc("Filter the last 20 workflow failures since startup. Only unfiltered queries include failures without known ownership.")
+op workflowErrors(
+  @query agent?: string,
+  @query project?: string,
+  @query git_common_dir?: string,
+): WorkflowErrors
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
 /** Publication result with an optional cleanup warning. */
 model ReloadResult {
   applied: true;

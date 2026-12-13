@@ -71,6 +71,21 @@ func (mr *MockOperatorUsecaseMockRecorder) OpenHistory(arg0, arg1 any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenHistory", reflect.TypeOf((*MockOperatorUsecase)(nil).OpenHistory), arg0, arg1)
 }
 
+// WorkflowErrors mocks base method.
+func (m *MockOperatorUsecase) WorkflowErrors(arg0 context.Context, arg1 SessionSelection) ([]WorkflowError, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WorkflowErrors", arg0, arg1)
+	ret0, _ := ret[0].([]WorkflowError)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// WorkflowErrors indicates an expected call of WorkflowErrors.
+func (mr *MockOperatorUsecaseMockRecorder) WorkflowErrors(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowErrors", reflect.TypeOf((*MockOperatorUsecase)(nil).WorkflowErrors), arg0, arg1)
+}
+
 // MockHistoryStream is a mock of HistoryStream interface.
 type MockHistoryStream struct {
 	ctrl     *gomock.Controller

@@ -13,12 +13,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
-// TestLoadCatalogSettings checks that valid nondefault driver options survive startup loading.
+// TestLoadCatalogSettings checks that driver options and workflow selections survive startup loading.
 func TestLoadCatalogSettings(t *testing.T) {
 	t.Parallel()
 
 	// Arrange named installations and roles with settings owned by each driver.
 	const yaml = `server: {tmux_socket: catalog-fixture}
+workflows_dir: flows
 backends:
   pi-review: {type: pi, session_dir: sessions/review}
   pi-build: {type: pi, session_dir: sessions/build}
@@ -26,10 +27,15 @@ backends:
   terminal: {type: tmux, profile: antigravity, tmux_rows: 37, data_dir: terminal/data, agents_dir: terminal/agents}
 agents:
   host: {type: main, agents: [review], workflows: '*'}
-  review: {type: both, backend: codex-review, description: Review, mode: read-only}
+  review: {type: both, backend: codex-review, description: Review, mode: read-only,
+           workflows: '*', initial_workflow: audit}
   terminal-review: {type: subagent, backend: terminal, description: Terminal review, use_agent: fixture-reviewer}
 `
 	dir := t.TempDir()
+	flows := filepath.Join(dir, "flows")
+	require.NoError(t, os.Mkdir(flows, 0o700))
+	const audit = "description: Audit\nstages: [{id: work, initial: true, final: true, goal: Review, prompt: Check}]"
+	require.NoError(t, os.WriteFile(filepath.Join(flows, "audit.yml"), []byte(audit), 0o600))
 	path := filepath.Join(dir, "catalog.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
 
@@ -38,6 +44,8 @@ agents:
 	require.NoError(t, err)
 
 	// Assert decoded field values, including paths resolved relative to the YAML file.
+	require.Equal(t, "audit", cfg.Agents["review"].InitialWorkflow.MustGet())
+	require.True(t, cfg.Agents["host"].InitialWorkflow.IsNone())
 	var server struct {
 		Socket string `json:"tmux_socket"`
 	}

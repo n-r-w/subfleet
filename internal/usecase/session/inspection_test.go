@@ -24,7 +24,7 @@ func TestHistoryWakeupsCoalesceIndependently(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange two readers for one session and a reader for a different session.
-		service := New(nil, nil, nil, nil)
+		service := New(nil, nil, nil, nil, nil)
 		first, closeFirst := service.SubscribeHistory("sf-1")
 		second, closeSecond := service.SubscribeHistory("sf-1")
 		unrelated, closeUnrelated := service.SubscribeHistory("sf-2")

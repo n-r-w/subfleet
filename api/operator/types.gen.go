@@ -400,6 +400,22 @@ type Sessions struct {
 	Sessions []Session `json:"sessions"`
 }
 
+// WorkflowError A workflow operation that failed, with its known ownership and original diagnostic.
+type WorkflowError struct {
+	Initiator   *string   `json:"initiator,omitempty"`
+	Message     string    `json:"message"`
+	OccurredAt  time.Time `json:"occurred_at"`
+	Operation   string    `json:"operation"`
+	PhysicalCwd *string   `json:"physical_cwd,omitempty"`
+	RunId       *string   `json:"run_id,omitempty"`
+	SessionId   *string   `json:"session_id,omitempty"`
+}
+
+// WorkflowErrors The most recent matching failures, newest first.
+type WorkflowErrors struct {
+	Errors []WorkflowError `json:"errors"`
+}
+
 // GetSessionsParams defines parameters for GetSessions.
 type GetSessionsParams struct {
 	// Agent Match the exact recorded name of the initiating agent.
@@ -420,4 +436,11 @@ type GetSessionEventsParams struct {
 	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`
 	AfterSeq     *int64  `form:"after_seq,omitempty" json:"after_seq,omitempty"`
 	LastEventID  *string `json:"Last-Event-ID,omitempty"`
+}
+
+// GetWorkflowErrorsParams defines parameters for GetWorkflowErrors.
+type GetWorkflowErrorsParams struct {
+	Agent        *string `form:"agent,omitempty" json:"agent,omitempty"`
+	Project      *string `form:"project,omitempty" json:"project,omitempty"`
+	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`
 }

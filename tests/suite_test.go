@@ -125,6 +125,7 @@ func TestRuntimeCases(t *testing.T) {
 		"CloseMCP":                bindTo(clients, (*mcp.Clients).CloseClient),
 		"DisconnectStdioMCP":      bindTo(clients, (*mcp.Clients).DisconnectStdio),
 		"CancelMCP":               bindTo(clients, (*mcp.Clients).CancelCall),
+		"Prompt":                  bindTo(clients, (*mcp.Clients).Prompt),
 		"ListTools":               bindTo(clients, (*mcp.Clients).List),
 		"CallMCP":                 bindTo(clients, (*mcp.Clients).Call),
 		"CheckMCP":                bindTo(clients, (*mcp.Clients).Check),

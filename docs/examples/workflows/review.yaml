@@ -1,0 +1,22 @@
+description: Review a change and check each finding against the code.
+prompt: "{{rules/evidence.txt}}"
+stages:
+  - id: examine
+    initial: true
+    goal: Identify the changes that could affect callers.
+    prompt: Compare the changed code to its callers and describe each suspected regression.
+  - id: verify
+    goal: Determine which suspected regressions can occur.
+    prompt: Check each claim against the execution path or a focused test.
+  - id: report
+    final: true
+    goal: Explain the confirmed findings.
+    prompt: Present findings by impact and name any gaps in verification.
+transitions:
+  - {from: examine, to: verify, type: advance}
+  - {from: verify, to: report, type: advance}
+  - from: report
+    to: examine
+    type: rework
+    grounds:
+      - {id: omitted, when: A changed caller has not been examined.}

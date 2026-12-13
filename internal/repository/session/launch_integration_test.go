@@ -18,7 +18,7 @@ import (
 func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 	t.Parallel()
 	// Arrange a persisted session created with backend, caller, model and thinking settings.
-	repo := openOperatorRepo(t)
+	repo, _ := openOperatorRepo(t)
 	created, err := repo.CreateSession(t.Context(), session.NewSession{
 		SessionToken: "proof",
 		Owner:        "orch-1",
@@ -35,6 +35,7 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 				Type:             config.Subagent,
 				Agents:           config.Grants{},
 				Workflows:        config.Grants{},
+				InitialWorkflow:  mo.None[string](),
 				Backend:          "antigravity-acp",
 				Description:      "Code reviewer",
 				Model:            "gemini-2.5-pro",

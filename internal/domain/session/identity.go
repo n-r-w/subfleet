@@ -25,6 +25,15 @@ type Identity struct {
 	Agent     string
 	SessionID mo.Option[string]
 	Depth     uint64
+	Origin    Origin
+}
+
+// Origin identifies the immediate initiator and recorded project of work.
+type Origin struct {
+	Initiator    string
+	CWD          string
+	PhysicalCWD  string
+	GitCommonDir mo.Option[string]
 }
 
 // Access combines the negotiated registration with the proof provided for this call.

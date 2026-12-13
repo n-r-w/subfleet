@@ -6,6 +6,8 @@ import (
 	"encoding/json/v2"
 	"testing"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -96,6 +98,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 		Agents: map[string]policy.Agent{
 			"Worker": {
 				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
+				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",
 				Description:      "Test",
 				Model:            "",
@@ -111,6 +114,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 		},
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
+		Workflows:            nil,
 	}
 
 	_, err = svc.Materialize(t.Context(), cfg)

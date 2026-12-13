@@ -1,0 +1,41 @@
+//go:build integration
+
+package mcp
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Prompt exercises one page or one preview and preserves a protocol refusal for comparison.
+func (h *Clients) Prompt(ctx context.Context, in struct {
+	Client string `json:"client"`
+	Name   string `json:"name"`
+	Cursor string `json:"cursor"`
+},
+) (any, error) {
+	session := h.clients[in.Client]
+	if session == nil {
+		return nil, fmt.Errorf("unknown MCP client %q", in.Client)
+	}
+	limit, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
+	defer cancel()
+	if in.Name == "" {
+		result, err := session.ListPrompts(limit, &mcp.ListPromptsParams{Meta: nil, Cursor: in.Cursor})
+		if err != nil {
+			return map[string]string{"error": err.Error()}, nil
+		}
+		if result.NextCursor != "" {
+			return result, nil
+		}
+		return map[string]any{"prompts": result.Prompts}, nil
+	}
+	//nolint:exhaustruct_v5 // The SDK defaults optional request metadata and arguments.
+	result, err := session.GetPrompt(limit, &mcp.GetPromptParams{Name: in.Name})
+	if err != nil {
+		return map[string]string{"error": err.Error()}, nil
+	}
+	return result, nil
+}

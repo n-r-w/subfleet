@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -212,6 +214,7 @@ func (f *fakeTmuxFixture) launchSettings(extraArgs []string) session.LaunchSetti
 			Type:             config.Subagent,
 			Agents:           config.Grants{},
 			Workflows:        config.Grants{},
+			InitialWorkflow:  mo.None[string](),
 			Backend:          "b",
 			Description:      "",
 			Model:            "",

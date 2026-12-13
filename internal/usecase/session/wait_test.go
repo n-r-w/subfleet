@@ -30,7 +30,7 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Arrange a timely snapshot and a final read spanning expiry.
 				repo := NewMockSessionRepository(gomock.NewController(t))
-				svc := New(repo, nil, nil, nil)
+				svc := New(repo, nil, nil, nil, nil)
 				first := state.View{
 					ID:          "sf-7",
 					LocalID:     "sf-1",
@@ -115,7 +115,7 @@ func TestWaitPreservesReadErrors(t *testing.T) {
 			t.Parallel()
 			// Arrange a read that either cancels the caller or fails with a storage cause.
 			repo := NewMockSessionRepository(gomock.NewController(t))
-			svc := New(repo, nil, nil, nil)
+			svc := New(repo, nil, nil, nil, nil)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			cause := errors.New("original SQLite read failure")
@@ -156,7 +156,7 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed failed turn and a live error overlay for a later write.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	svc := New(repo, nil, nil, nil)
+	svc := New(repo, nil, nil, nil, nil)
 	turnFailure := state.FailureError{
 		Code:           "turn_failed",
 		Message:        "original failure",
@@ -213,7 +213,7 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	t.Parallel()
 	// Arrange an older running snapshot, a committed settlement, and a later exit write fault.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	svc := New(repo, nil, nil, nil)
+	svc := New(repo, nil, nil, nil, nil)
 	running := state.View{
 		ID:          "sf-7",
 		LocalID:     "sf-1",

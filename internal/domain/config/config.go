@@ -2,9 +2,14 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // Wildcard selects every eligible target.
@@ -43,6 +48,14 @@ func (t AgentType) Direct() bool { return t == Main || t == Both }
 // Delegatable reports whether another agent may launch this one.
 func (t AgentType) Delegatable() bool { return t == Subagent || t == Both }
 
+// Eligible checks a registration mode against this agent type.
+func (t AgentType) Eligible(delegated bool) bool {
+	if delegated {
+		return t.Delegatable()
+	}
+	return t.Direct()
+}
+
 // Loopback is the only address on which the daemon listens.
 const Loopback = "127.0.0.1"
 
@@ -56,6 +69,7 @@ type Config struct {
 	LogMaxArchives int
 	StateDir       string
 
+	Workflows            map[string]workflow.Definition // Nil disables workflow operations.
 	Backends             map[string]Backend
 	Agents               map[string]Agent
 	ManagedAgents        map[string]string // Materialized driver definitions by role, opaque to the catalog.
@@ -77,6 +91,7 @@ type Agent struct {
 	Type             AgentType
 	Agents           Grants
 	Workflows        Grants
+	InitialWorkflow  mo.Option[string]
 	Backend          string
 	Description      string
 	Model            string
@@ -88,4 +103,27 @@ type Agent struct {
 	Tags             []string
 	IdleTTLSeconds   int
 	Settings         []byte
+}
+
+// ValidateWorkflows checks all named grants and the independent delegated selection.
+func (a Agent) ValidateWorkflows(definitions map[string]workflow.Definition) error {
+	for name := range a.Workflows.Names {
+		if _, ok := definitions[name]; !ok {
+			return fmt.Errorf("workflows refers to unknown workflow %q", name)
+		}
+	}
+	initial, selected := a.InitialWorkflow.Get()
+	if !selected {
+		return nil
+	}
+	if !a.Type.Delegatable() {
+		return errors.New("initial_workflow requires a delegatable agent")
+	}
+	if _, ok := definitions[initial]; !ok {
+		return fmt.Errorf("initial_workflow refers to unknown workflow %q", initial)
+	}
+	if !a.Workflows.Allows(initial) {
+		return fmt.Errorf("initial_workflow %q is not permitted", initial)
+	}
+	return nil
 }

@@ -1,10 +1,10 @@
 # MCP tool contract
 
-Subfleet exposes seven tools to an orchestrator. Each tool description and each input description below is the text advertised by `tools/list`. All input fields are required unless marked optional. Examples show the JSON payload, without the MCP transport envelope.
+Subfleet exposes seven delegation tools and, when a catalog is configured, six [workflow tools](#workflow-tools). Use `tools/list` for the current descriptions and input schemas. All input fields are required unless marked optional. Examples show the JSON payload, without the MCP transport envelope.
 
 Register the main agent with `/mcp?agent=host`, replacing `host` with its exact configured name. Register a delegated client with `/mcp?delegated=*` or restrict it to a single executor, for example `/mcp?delegated=reviewer`. Both direct HTTP and `subfleet mcp --url 'http://127.0.0.1:7337/mcp?agent=host'` use the same registration URLs. The bridge preserves the registration when reconnecting. There are no tool aliases or implicit agents.
 
-**All seven tools** accept `session_token` (string): Task proof. Required only for delegated calls. Omit it on main registrations. The examples below show main calls. On a delegated registration, add the proof from your most recent ordinary task, including on initialization. A delegated session must supply its own proof even if another session uses the same registration, agent and working directory.
+**All tools** accept `session_token` (string): Task proof. Required only for delegated calls. Omit it on main registrations. The examples below show main calls. On a delegated registration, add the proof from your most recent ordinary task, including on initialization. A delegated session must supply its own proof even if another session uses the same registration, agent and working directory.
 
 A proof becomes usable when the first input is accepted. Retry an early call after acceptance. A failed or stopped first submission does not grant access. If the proof is lost, the next ordinary task message supplies it again. Keep both tokens private; do not include either in prompts to children.
 
@@ -14,7 +14,7 @@ A proof becomes usable when the first input is accepted. Retry an early call aft
 
 **Input:** `{}` for a main agent or `{"session_token":"<proof>"}` for a delegated session.
 
-**Output:** `{"orchestrator_token":"<token>"}`. Treat the token as an opaque string. The other six tools use it to identify the orchestrator and its sessions. To reconnect as a main agent, use the same name with current direct access. To manage existing children after a delegated reconnect, use the original `orchestrator_token` and matching `session_token`. A fixed delegated registration still works for an accepted session after the agent is removed or becomes main-only. This does not grant discovery or launch permissions.
+**Output:** `{"orchestrator_token":"<token>"}`. Treat the token as an opaque string. The other six delegation tools use it to identify the orchestrator and its sessions. To reconnect as a main agent, use the same name with current direct access. To manage existing children after a delegated reconnect, use the original `orchestrator_token` and matching `session_token`. A fixed delegated registration still works for an accepted session after the agent is removed or becomes main-only. This does not grant discovery or launch permissions.
 
 ## `subagent_list`
 
@@ -132,6 +132,64 @@ Only completed tasks include `response`, even when the answer is an empty string
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1"}`
 
 **Output:** `{"outcome":"stopped"}` if the work was stopped. If the task had already finished, return its actual outcome: `{"outcome":"completed"}` or `{"outcome":"failed"}`.
+
+## Workflow tools
+
+These tools never require an `orchestrator_token`. A standalone run belongs to the main agent's name across all connections and chats. A delegated run belongs only to the session identified by its `session_token`, even when the same role has a direct registration. A run ID selects work but does not authorize access.
+
+### `workflow_list`
+
+Call with `{}` to discover current grants. For example, `{"workflows":[{"id":"review","description":"Review a change"}]}`. For definitions and permissions see [Workflows](operation.md#workflows).
+
+On named registrations, `prompts/list` lists permitted workflows in ID order. Pass `nextCursor` as `cursor` for another page. `prompts/get` takes the workflow ID as `name`, without arguments, and returns a user message describing how to activate it. Preview does not create work. A wildcard delegated registration has no prompts. Refresh menus after reload; neither tools nor prompts promise change notifications.
+
+### `workflow_activate`
+
+Start an independent main task:
+
+```json
+{"workflow_id":"review","start_key":"review-63f4d","cwd":"/work/project"}
+```
+
+Choose a fresh nonblank `start_key` for each task. A main start requires an accessible absolute directory. A delegated start uses the session's saved directory and allows at most one active run.
+
+If a response is lost, retry the same key with the same workflow and exact original main directory string. This returns the accepted run's ID and current state even after closure, directory removal or revocation. A different path, including an alias, conflicts. A new key can create duplicate work.
+
+To replace a run instead, supply the observed revision and ID, without a start key:
+
+```json
+{"workflow_id":"review","run_id":"<existing-run>","revision":2}
+```
+
+Only a different currently permitted workflow can replace the selected run. The new run has its own ID and keeps the original working directory.
+
+Activation returns `run_id`, `revision` (integer), `status`, `workflow_id`, `shared_prompt` when defined, a `map` of stages and transitions, and the active `stage` with its ID, goal, full prompt, final flag and eligible transitions. Each transition lists its destination (`to`), type and grounds.
+
+### `workflow_find` and `workflow_inspect`
+
+If the ID is lost, call `workflow_find` with `{"cwd":"/work/project"}` as a main agent or just the delegated proof as a subagent. The returned `runs` list contains unfinished candidates, newest first, with `run_id`, `workflow_id`, `stage_id`, `cwd` and `updated_at`. Main lookup matches the physical directory exactly, not every worktree.
+
+Choose a run explicitly, even for one match. Call `workflow_inspect` with `{"run_id":"<run>"}` to recover the full current instructions, revision and moves without looking up the directory. A closed run reports its last stage and outcome: `exited` with `reason`, or `replaced` with `successor_id`.
+
+### `workflow_transition` and `workflow_exit`
+
+To change stage, supply a nonblank completion basis:
+
+```json
+{"run_id":"<run>","revision":1,"to":"verify","basis":"Checked all changed callers."}
+```
+
+Omit `ground` when the edge has no grounds. A sole ground is implicit. For multiple choices supply one declared ID in `ground`. A rework rewinds the route to an eligible earlier stage. A first visit includes full instructions; on a revisit use `workflow_inspect` to retrieve them.
+
+A final stage stays active until explicit exit or replacement and may offer rework. To exit at any stage, call `workflow_exit` with a nonblank reason:
+
+```json
+{"run_id":"<run>","revision":3,"reason":"Reported findings."}
+```
+
+Use the returned revision for the next change. A refused move or exit on an accessible active run includes its actual stage, goal and choices. After an uncertain change inspect before retrying. No request selects an active run implicitly.
+
+MCP requests are limited to 1 MiB. The stdio bridge accepts up to 16 MiB per JSON response or event, including escaped framing and both copies of tool results. A response too large for the bridge does not undo a change. Use a client and transport that can receive the complete result with the original identity, key or ID.
 
 ## Tool errors and operator diagnostics
 

@@ -3,9 +3,12 @@
 package session
 
 import (
+	"database/sql"
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -18,25 +21,33 @@ import (
 func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 	t.Parallel()
 	// Arrange visible inactive rows, older active rows, and newer rows from unrelated worktrees and initiators.
-	repo := openOperatorRepo(t)
+	repo, writer := openOperatorRepo(t)
 	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	for i := 1; i <= 25; i++ {
 		last := now.Add(-time.Duration(i) * time.Minute)
 		seedOperatorSession(
 			t,
-			repo,
+			writer,
 			fmt.Sprintf("visible-%02d", i),
 			"selected",
 			"/project/nested",
 			state.Suspended,
 			last,
 		)
-		seedOperatorSession(t, repo, fmt.Sprintf("outside-%02d", i), "selected", "/project-elsewhere", state.Idle, now)
-		seedOperatorSession(t, repo, fmt.Sprintf("hidden-%02d", i), "other", "/project", state.Idle, now)
+		seedOperatorSession(
+			t,
+			writer,
+			fmt.Sprintf("outside-%02d", i),
+			"selected",
+			"/project-elsewhere",
+			state.Idle,
+			now,
+		)
+		seedOperatorSession(t, writer, fmt.Sprintf("hidden-%02d", i), "other", "/project", state.Idle, now)
 	}
-	seedOperatorSession(t, repo, "starting", "selected", "/project", state.Starting, now.Add(-48*time.Hour))
-	seedOperatorSession(t, repo, "running", "selected", "/project/nested", state.Running, now.Add(-48*time.Hour))
-	seedOperatorSession(t, repo, "too-old", "selected", "/project", state.Error, now.Add(-48*time.Hour))
+	seedOperatorSession(t, writer, "starting", "selected", "/project", state.Starting, now.Add(-48*time.Hour))
+	seedOperatorSession(t, writer, "running", "selected", "/project/nested", state.Running, now.Add(-48*time.Hour))
+	seedOperatorSession(t, writer, "too-old", "selected", "/project", state.Error, now.Add(-48*time.Hour))
 
 	// Act by querying the project window, an unrestricted archive and history by an explicit global ID.
 	scope := operator.Scope{
@@ -84,34 +95,34 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 func TestOperatorListAndHistoryFilterByGitCommonDir(t *testing.T) {
 	t.Parallel()
 	// Arrange sessions in the target repo across worktrees, another repo, non-Git directories, and another initiator.
-	repo := openOperatorRepo(t)
+	repo, writer := openOperatorRepo(t)
 	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	const targetRepo, otherRepo = "/repos/target/.git", "/repos/other/.git"
 	for i := 1; i <= 25; i++ {
 		last := now.Add(-time.Duration(i) * time.Minute)
 		seedOperatorSessionWithGit(
-			t, repo, fmt.Sprintf("repo-%02d", i), "selected", "/worktrees/a",
+			t, writer, fmt.Sprintf("repo-%02d", i), "selected", "/worktrees/a",
 			mo.Some(targetRepo), state.Suspended, last,
 		)
 		seedOperatorSessionWithGit(
-			t, repo, fmt.Sprintf("other-repo-%02d", i), "selected", "/repos/other",
+			t, writer, fmt.Sprintf("other-repo-%02d", i), "selected", "/repos/other",
 			mo.Some(otherRepo), state.Idle, now,
 		)
 		seedOperatorSessionWithGit(
-			t, repo, fmt.Sprintf("non-git-%02d", i), "selected", "/worktrees/a",
+			t, writer, fmt.Sprintf("non-git-%02d", i), "selected", "/worktrees/a",
 			mo.None[string](), state.Idle, now,
 		)
 		seedOperatorSessionWithGit(
-			t, repo, fmt.Sprintf("other-initiator-%02d", i), "other", "/worktrees/b",
+			t, writer, fmt.Sprintf("other-initiator-%02d", i), "other", "/worktrees/b",
 			mo.Some(targetRepo), state.Idle, now,
 		)
 	}
 	seedOperatorSessionWithGit(
-		t, repo, "active-worktree", "selected", "/worktrees/b",
+		t, writer, "active-worktree", "selected", "/worktrees/b",
 		mo.Some(targetRepo), state.Running, now.Add(-48*time.Hour),
 	)
 	seedOperatorSessionWithGit(
-		t, repo, "old-repo", "selected", "/worktrees/b",
+		t, writer, "old-repo", "selected", "/worktrees/b",
 		mo.Some(targetRepo), state.Error, now.Add(-48*time.Hour),
 	)
 
@@ -152,14 +163,14 @@ func TestOperatorListAndHistoryFilterByGitCommonDir(t *testing.T) {
 func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	t.Parallel()
 	// Arrange one journal with a known upper bound followed by a later committed event.
-	repo := openOperatorRepo(t)
-	seedOperatorSession(t, repo, "sf-1", "selected", "/project", state.Running, time.UnixMilli(1))
+	repo, writer := openOperatorRepo(t)
+	seedOperatorSession(t, writer, "sf-1", "selected", "/project", state.Running, time.UnixMilli(1))
 	const events = `INSERT INTO session_events VALUES ('sf-1',1,1,'session_created','{}',1),
  ('sf-1',2,1,'output','{"text":"hello","kind":"tool_result","tool_id":"call-2","is_error":false}',2),
  ('sf-1',3,1,'turn_finished','{"response":"","failure":
  {"code":"original","message":"outer: inner!\nsecond line.","uncertain":false}}',3),
  ('sf-1',4,1,'output','{"kind":"tool_call","tool":"read_file","tool_args":{}}',4)`
-	_, err := repo.writer.ExecContext(t.Context(), events)
+	_, err := writer.ExecContext(t.Context(), events)
 	require.NoError(t, err)
 
 	// Act by fetching one page and using the writer while the initiator still retains that page.
@@ -171,7 +182,7 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	})
 	require.NoError(t, err)
 	var busy, frames, checkpointed int
-	require.NoError(t, repo.writer.QueryRowContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`).
+	require.NoError(t, writer.QueryRowContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`).
 		Scan(&busy, &frames, &checkpointed))
 	next, err := repo.ReadEventPage(
 		t.Context(),
@@ -222,35 +233,37 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 }
 
 // openOperatorRepo opens a private migrated repository for operator query tests.
-func openOperatorRepo(t *testing.T) *Service {
+func openOperatorRepo(t *testing.T) (*Service, *sql.DB) {
 	t.Helper()
-	repo, err := New(t.Context(), t.TempDir())
+	dir := t.TempDir()
+	db, err := sqlite.New(t.Context(), dir)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, repo.Close()) })
-	_, err = repo.writer.ExecContext(
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	writer := openMigrationDB(t, dir)
+	_, err = writer.ExecContext(
 		t.Context(),
 		`INSERT INTO orchestrators VALUES ('orch-1','verifier','selected',NULL,1,0)`,
 	)
 	require.NoError(t, err)
-	return repo
+	return New(db), writer
 }
 
 // seedOperatorSession inserts a session with controlled path, policy and turn time.
 func seedOperatorSession(
 	t *testing.T,
-	repo *Service,
+	writer *sql.DB,
 	id, initiator, directory string,
 	status state.Status,
 	last time.Time,
 ) {
 	t.Helper()
-	seedOperatorSessionWithGit(t, repo, id, initiator, directory, mo.None[string](), status, last)
+	seedOperatorSessionWithGit(t, writer, id, initiator, directory, mo.None[string](), status, last)
 }
 
 // seedOperatorSessionWithGit inserts a session with controlled path, Git common directory, policy and turn time.
 func seedOperatorSessionWithGit(
 	t *testing.T,
-	repo *Service,
+	writer *sql.DB,
 	id, initiator, directory string,
 	gitCommonDir mo.Option[string],
 	status state.Status,
@@ -263,7 +276,7 @@ func seedOperatorSessionWithGit(
  last_turn_at_ms,launch_settings_json,driver_launch_json)
  VALUES(?,'orch-1',?,'reviewer','local','pi_rpc',?, '/authored',?,?,'',?,1,0,'h','1',1,?,?,?,'{}','{}')`
 	ms := last.UnixMilli()
-	_, err := repo.writer.ExecContext(
+	_, err := writer.ExecContext(
 		t.Context(), insert, id, id, initiator, directory, gitCommonDir.ToPointer(), status, ms, ms, ms,
 	)
 	require.NoError(t, err)

@@ -6,8 +6,11 @@ import (
 	"os"
 	"strings"
 
+	"github.com/samber/mo"
+
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // decoders supplies the adapter-owned YAML readers for the daemon.
@@ -131,6 +134,7 @@ func (d document) resolveAgents(
 	base string,
 	backends map[string]policy.Backend,
 	adapters decoders,
+	workflows map[string]workflow.Definition,
 ) (map[string]policy.Agent, error) {
 	result := make(map[string]policy.Agent, len(d.Agents))
 	for name, nodes := range d.Agents {
@@ -141,7 +145,7 @@ func (d document) resolveAgents(
 			base:  base,
 			nodes: nodes,
 		}
-		agent, err := readAgent(fields)
+		agent, err := readAgent(fields, workflows)
 		if err != nil {
 			return nil, fmt.Errorf("agents.%s: %w", name, err)
 		}
@@ -174,13 +178,12 @@ func (d document) resolveAgents(
 }
 
 // readAgent decodes identity and grants before any launch fields.
-func readAgent(fields Fields) (policy.Agent, error) {
+func readAgent(fields Fields, workflows map[string]workflow.Definition) (policy.Agent, error) {
 	const (
-		typeKey        = "type"
-		agentsKey      = "agents"
-		workflowsKey   = "workflows"
-		initialKey     = "initial_workflow"
-		descriptionKey = "description"
+		typeKey      = "type"
+		agentsKey    = "agents"
+		workflowsKey = "workflows"
+		initialKey   = "initial_workflow"
 	)
 	var agent policy.Agent
 	var kind string
@@ -200,11 +203,13 @@ func readAgent(fields Fields) (policy.Agent, error) {
 	if err != nil {
 		return policy.Agent{}, err
 	}
-	for name := range agent.Workflows.Names {
-		return policy.Agent{}, fmt.Errorf("workflows refers to unknown workflow %q", name)
+	var initial string
+	if initialErr := fields.ReadNonempty(initialKey, &initial); initialErr != nil {
+		return policy.Agent{}, initialErr
 	}
-	if _, ok := fields.nodes[initialKey]; ok {
-		return policy.Agent{}, errors.New("initial_workflow requires a delegatable agent and a workflow catalog")
+	agent.InitialWorkflow = mo.EmptyableToOption(initial)
+	if grantErr := agent.ValidateWorkflows(workflows); grantErr != nil {
+		return policy.Agent{}, grantErr
 	}
 
 	if descriptionErr := fields.ReadNonempty(descriptionKey, &agent.Description); descriptionErr != nil {

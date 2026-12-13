@@ -12,6 +12,7 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
 // Service owns the active validated snapshot and checks availability by driver.
@@ -22,6 +23,7 @@ type Service struct {
 
 // Service supplies the host and Operator views of the catalog.
 var (
+	_ workflow.Catalog              = (*Service)(nil)
 	_ mcp.CatalogUsecase            = (*Service)(nil)
 	_ httpcontroller.CatalogUsecase = (*Service)(nil)
 	_ session.CatalogPolicy         = (*Service)(nil)
@@ -49,21 +51,22 @@ func (s *Service) Admits(reg state.Registration) bool {
 		return true
 	}
 	role := s.active.Load().Agents[reg.Name]
-	return eligible(role.Type, reg.Delegated)
+	return role.Type.Eligible(reg.Delegated)
 }
 
-// eligible checks whether a configured identity still supports the negotiated mode.
-func eligible(kind config.AgentType, delegated bool) bool {
-	if delegated {
-		return kind.Delegatable()
+// WorkflowCatalog selects a consistent generation for discovery, activation or continuation.
+func (s *Service) WorkflowCatalog() config.WorkflowCatalog {
+	cfg := s.active.Load()
+	return config.WorkflowCatalog{
+		Definitions: cfg.Workflows,
+		Agents:      cfg.Agents,
 	}
-	return kind.Direct()
 }
 
 // grants returns only the current permissions of the acting identity.
 func grants(cfg *config.Config, actor state.Identity) (config.Grants, error) {
 	role := cfg.Agents[actor.Agent]
-	if !eligible(role.Type, actor.SessionID.IsSome()) {
+	if !role.Type.Eligible(actor.SessionID.IsSome()) {
 		return config.Grants{}, fmt.Errorf("agent %q no longer supports this registration", actor.Agent)
 	}
 	return role.Agents, nil

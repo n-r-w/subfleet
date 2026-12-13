@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 
 	"github.com/samber/mo"
@@ -21,9 +23,10 @@ func TestSavedAgentReferences(t *testing.T) {
 	t.Parallel()
 	// Arrange a private database with generated, native, duplicate, and unrelated prepared bindings.
 	ctx := t.Context()
-	repo, err := New(ctx, t.TempDir())
+	db, err := sqlite.New(ctx, t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, repo.Close()) })
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	repo := New(db)
 	now := time.Now()
 	const tokenHash = "reference-fixture"
 	require.NoError(t, repo.CreateOrchestrator(ctx, session.NewOrchestrator{

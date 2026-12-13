@@ -7,9 +7,10 @@
 - **operator**: The person who configures Subfleet and inspects work through the Operator API or terminal monitor.
 - **orchestrator**: Owner of delegated conversations created by `subagent_init`, bound to a main agent or a specific delegated session and identified publicly by `orch-N`.
 - **registration**: An MCP client configuration selecting a main agent or restricting access to delegated sessions.
-- **initiator**: The agent that directly launched a session.
+- **initiator**: The agent that directly launched a session, or the main agent that started a standalone workflow run.
 - **executor**: The agent that runs the delegated task.
 - **session proof**: A private bearer (`session_token`) identifying one delegated session independently of its MCP connection.
+- [Workflow terms](specs/features/workflows/terms.md): workflow, catalog, stage, transition and run.
 - **ACP (Agent Client Protocol)**: Standard JSON-RPC 2.0 protocol over `stdin`/`stdout` used by coding-agent CLIs to expose session creation, resumption, prompting, cancellation, structured progress updates, and permission requests.
 - **backend**: Configured CLI installation (for example, `pi`, `codex`, `acp`, or `tmux`) bound to a driver kind, optional profile, executable path, arguments, and environment.
 - **driver**: Internal adapter that translates session commands into backend-specific CLI or terminal operations and emits normalized driver events.

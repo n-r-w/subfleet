@@ -16,7 +16,7 @@ func (s *Service) ReadSavedAgentReferences(
 	ctx context.Context,
 	kind driver.Kind,
 ) (_ []driver.AgentReference, err error) {
-	rows, err := s.reader.QueryContext(ctx, readSavedAgentReferences, kind)
+	rows, err := s.db.Reader.QueryContext(ctx, readSavedAgentReferences, kind)
 	if err != nil {
 		return nil, err
 	}

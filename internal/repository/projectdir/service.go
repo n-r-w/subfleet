@@ -18,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/watch"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
 const (
@@ -36,6 +37,7 @@ var outsideRepository = regexp.MustCompile(
 type Service struct{}
 
 var (
+	_ workflow.ProjectDirResolver = (*Service)(nil)
 	_ watch.ProjectDirResolver    = (*Service)(nil)
 	_ session.ProjectDirResolver  = (*Service)(nil)
 	_ operator.ProjectDirResolver = (*Service)(nil)

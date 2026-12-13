@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 
 	cfgloader "github.com/n-r-w/subfleet/internal/config"
@@ -146,6 +148,7 @@ done
 			Type:             config.Subagent,
 			Agents:           config.Grants{},
 			Workflows:        config.Grants{},
+			InitialWorkflow:  mo.None[string](),
 			Backend:          "codex",
 			Description:      "",
 			Model:            "gpt-5",
@@ -340,6 +343,7 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 			Type:             config.Subagent,
 			Agents:           config.Grants{},
 			Workflows:        config.Grants{},
+			InitialWorkflow:  mo.None[string](),
 			Backend:          "",
 			Description:      "",
 			Model:            "",

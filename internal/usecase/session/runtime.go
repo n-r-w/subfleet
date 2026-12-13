@@ -252,8 +252,9 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 	default:
 		a.turnKind = turnKindSend
 	}
+	workflows := a.manager.workflows
 	jobs <- func() workerResult {
-		return submitWork(handleCtx, submitCtx, handle, adapter, saved, cmd.prompt, events)
+		return submitWork(handleCtx, submitCtx, handle, adapter, saved, cmd, workflows, events)
 	}
 }
 

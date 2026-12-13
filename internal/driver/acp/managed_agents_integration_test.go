@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -62,6 +64,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		Agents: map[string]policy.Agent{
 			"restricted": {
 				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
+				InitialWorkflow:  mo.None[string](),
 				Backend:          "acp_b",
 				Description:      "restricted worker",
 				Model:            "",
@@ -77,6 +80,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		},
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
+		Workflows:            nil,
 	}
 
 	mockProf.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition(gomock.Any()).Return(true)
@@ -117,6 +121,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		Agents:               map[string]policy.Agent{},
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
+		Workflows:            nil,
 	}
 	require.NoError(t, svc.Prune(t.Context(), emptyCfg, retained))
 	_, statErr := os.Stat(filePath)

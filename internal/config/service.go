@@ -201,7 +201,7 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	if err != nil {
 		return policy.Config{}, err
 	}
-	agents, err := d.resolveAgents(base, backends, adapters)
+	catalog, err := d.resolveCatalog(base, backends, adapters)
 	if err != nil {
 		return policy.Config{}, err
 	}
@@ -210,7 +210,8 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		Port:                 port,
 		StateDir:             stateDir,
 		Backends:             backends,
-		Agents:               agents,
+		Agents:               catalog.Agents,
+		Workflows:            catalog.Definitions,
 		ManagedAgents:        nil,
 		ServerDriverSettings: driverSettings,
 		MaxDepth:             depth,

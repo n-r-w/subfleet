@@ -3,7 +3,7 @@
 > [!WARNING]
 > Subfleet is in early alpha. Configuration, APIs, and CLI behavior are under active development and may change in breaking ways between releases.
 
-Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any MCP-compatible coding agent. It also includes `sfw`, a terminal monitor for watching live subagent sessions.
+Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any MCP-compatible coding agent. You can also share [workflows](docs/operation.md#workflows) across clients and resume a task by ID, even after restarting the daemon. Subfleet includes `sfw`, a terminal monitor for watching live subagent sessions.
 
 ![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
 
@@ -180,6 +180,14 @@ Open your project in your MCP client and ask it to delegate a task to an availab
 The agent calls `subagent_init`, chooses a target with `subagent_list`, assigns the task with `subagent_start` and reads the answer with `subagent_wait`. It can check progress, follow up or stop work using `subagent_status`, `subagent_send` and `subagent_stop`.
 
 Asking a role not to edit files is only an instruction. To enforce read-only access, configure tool restrictions or a read-only sandbox in the [Configuration guide](docs/operation.md#configuration).
+
+## Run a workflow
+
+To guide a task through a set of stages, enable a [workflow catalog](docs/operation.md#workflows) and grant the main agent access to the example `review` workflow. Ask your client:
+
+> Use Subfleet's review workflow for the changes in this directory. Give me the run ID so I can resume later.
+
+The client needs the workflow tools enabled. Prompt menus are optional. To continue in a new chat, use the same main agent and ask it to inspect the run by ID. If you lost the ID, ask it to find unfinished runs in that directory.
 
 ## Monitor sessions
 

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -44,7 +45,8 @@ func TestConnectionBinding(t *testing.T) {
 			delegation := NewMockDelegationUsecase(mocks)
 			delegation.EXPECT().AdmitRegistration(gomock.Any(), reg).Return(true, nil)
 			delegation.EXPECT().Initialize(gomock.Any(), gomock.Any()).Return(Initialization{Token: token}, nil)
-			service := New(catalog, delegation, appVersion)
+			catalog.EXPECT().WorkflowCatalog().Return(config.WorkflowCatalog{})
+			service := New(catalog, delegation, nil, appVersion)
 			bindings := make(chan any, 1)
 			service.server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 				return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
