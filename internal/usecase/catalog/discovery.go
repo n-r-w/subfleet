@@ -7,7 +7,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/samber/mo"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 
 	operator "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
@@ -28,15 +28,18 @@ const (
 )
 
 // ListSubagents probes only permitted roles and returns those currently available.
-func (s *Service) ListSubagents(ctx context.Context, boundCaller string) ([]mcp.Subagent, error) {
+func (s *Service) ListSubagents(ctx context.Context, actor state.Identity) ([]mcp.Subagent, error) {
 	cfg := s.active.Load()
-	caller, ok := cfg.Callers.Policies[boundCaller]
-	if !ok {
-		return nil, fmt.Errorf("bound caller %q is no longer configured", boundCaller)
-	}
-	selected, checked := s.checkVisibleAgents(ctx, cfg, caller)
-	if err := ctx.Err(); err != nil {
+	allowed, err := grants(cfg, actor)
+	if err != nil {
 		return nil, err
+	}
+	if actor.Depth >= cfg.MaxDepth {
+		return []mcp.Subagent{}, nil
+	}
+	selected, checked := s.checkVisibleAgents(ctx, cfg, allowed, false)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return nil, contextErr
 	}
 	available := make([]mcp.Subagent, 0, len(selected))
 	for _, name := range selected {
@@ -52,27 +55,14 @@ func (s *Service) ListSubagents(ctx context.Context, boundCaller string) ([]mcp.
 }
 
 // ListAgents includes unavailable roles so the operator can diagnose failures.
-func (s *Service) ListAgents(ctx context.Context, requested mo.Option[string]) (operator.AgentCatalog, error) {
+func (s *Service) ListAgents(ctx context.Context) []operator.Agent {
 	cfg := s.active.Load()
-	caller := config.Caller{
-		AllAgents:          true,
-		AllowedAgents:      nil,
-		CanViewAllSessions: false,
-	}
-	var resolved mo.Option[string]
-	if label, ok := requested.Get(); ok {
-		name, err := resolveInitialCaller(cfg.Callers, label)
-		if err != nil {
-			return operator.AgentCatalog{}, err
-		}
-		caller = cfg.Callers.Policies[name]
-		resolved = mo.Some(name)
-	}
-	selected, checked := s.checkVisibleAgents(ctx, cfg, caller)
+	selected, checked := s.checkVisibleAgents(ctx, cfg, config.Grants{}, true)
 	agents := make([]operator.Agent, 0, len(selected))
 	for _, name := range selected {
 		agent := cfg.Agents[name]
 		agents = append(agents, operator.Agent{
+			Type:         agent.Type,
 			Name:         name,
 			Description:  agent.Description,
 			Backend:      agent.Backend,
@@ -82,10 +72,7 @@ func (s *Service) ListAgents(ctx context.Context, requested mo.Option[string]) (
 			Availability: checked[agent.Backend],
 		})
 	}
-	return operator.AgentCatalog{
-		Caller: resolved,
-		Agents: agents,
-	}, nil
+	return agents
 }
 
 // CheckBackends includes even configured installations with no agent roles.
@@ -97,15 +84,18 @@ func (s *Service) CheckBackends(ctx context.Context) map[string]catalog.Availabi
 func (s *Service) checkVisibleAgents(
 	ctx context.Context,
 	cfg *config.Config,
-	caller config.Caller,
+	allowed config.Grants, includeAll bool,
 ) (names []string, outcomes map[string]catalog.Availability) {
 	names = make([]string, 0, len(cfg.Agents))
 	backends := make(map[string]config.Backend)
 	for name := range cfg.Agents {
-		if caller.Allows(name) {
-			names = append(names, name)
-			backend := cfg.Agents[name].Backend
-			backends[backend] = cfg.Backends[backend]
+		role := cfg.Agents[name]
+		if !includeAll && (!role.Type.Delegatable() || !allowed.Allows(name)) {
+			continue
+		}
+		names = append(names, name)
+		if role.Type.Delegatable() {
+			backends[role.Backend] = cfg.Backends[role.Backend]
 		}
 	}
 	slices.Sort(names)

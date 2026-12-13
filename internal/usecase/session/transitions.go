@@ -301,7 +301,8 @@ func (a *actor) backendLoss(ctx context.Context, code string, kind state.EventKi
 	if cause == nil {
 		cause = errors.New("backend closed without reporting a cause")
 	}
-	if a.release != nil && a.release.reason == releaseStop {
+	stopping := a.release != nil && a.release.reason == releaseStop
+	if stopping {
 		a.release.loss = joinDistinct(a.release.loss, cause)
 	}
 	defer a.detach()
@@ -312,7 +313,7 @@ func (a *actor) backendLoss(ctx context.Context, code string, kind state.EventKi
 	}
 	if a.view.Outcome.IsNone() {
 		afterLoss := state.Error
-		if kind == state.ObservationLost && a.release != nil && a.release.reason == releaseStop {
+		if a.view.Status == state.Running && kind == state.ObservationLost && stopping {
 			afterLoss = state.Suspended
 		}
 		failure := a.turnFailure(code, cause)

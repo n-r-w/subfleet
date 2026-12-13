@@ -71,7 +71,7 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 			gitCommonDir := "/repo/.git"
 			inspection, stream := mockHistoryRequest(t, HistoryRequest{
 				Selection: SessionSelection{
-					Caller:       mo.Some("reader"),
+					Initiator:    mo.Some("reader"),
 					Project:      mo.Some(project),
 					GitCommonDir: mo.Some(gitCommonDir),
 				},
@@ -97,7 +97,7 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 
 			// Act through the generated raw method and decode physical lines with the generated record DTO.
 			resp, err := client.GetSessionEvents(ctx, "sf-1", &operator.GetSessionEventsParams{
-				Caller:       new("reader"),
+				Agent:        new("reader"),
 				Project:      &project,
 				GitCommonDir: &gitCommonDir,
 				AfterSeq:     &tc.after,
@@ -199,7 +199,7 @@ func TestHistoryClosesWhenPeerDisconnects(t *testing.T) {
 
 	// Act with both cursors, publish after admission, and read one frame without waiting for EOF.
 	resp, err := client.GetSessionEvents(ctx, "sf-1", &operator.GetSessionEventsParams{
-		Caller:       nil,
+		Agent:        nil,
 		Project:      nil,
 		GitCommonDir: nil,
 		AfterSeq:     new(int64(9)),

@@ -90,9 +90,9 @@ done
 		confirmCalls.Add(1)
 		return nil
 	}
-	v2Ops.submit = func(ctx context.Context, t *submission.Transport, prompt string, followUp bool) error {
+	v2Ops.submit = func(ctx context.Context, t *submission.Transport, input session.Input, followUp bool) error {
 		submitCalls.Add(1)
-		return submission.SubmitPrompt(ctx, t, prompt, followUp)
+		return submission.SubmitPrompt(ctx, t, input, followUp)
 	}
 	v2Ops.interrupt = func(_ context.Context, _ *submission.Transport) ([]session.DriverEvent, error) {
 		interruptCalls.Add(1)
@@ -124,13 +124,16 @@ done
 		Settings:  []byte(`{"session_dir":"/tmp/pi-native"}`),
 	}
 	settings := session.LaunchSettings{
-		Caller:         "default",
+		Initiator:      "default",
 		Agent:          "worker",
 		Depth:          1,
 		IdleTTLSeconds: 60,
 		ServerSettings: nil,
 		ManagedAgent:   "",
 		Role: config.Agent{
+			Type:             config.Subagent,
+			Agents:           config.Grants{},
+			Workflows:        config.Grants{},
 			Backend:          "pi",
 			Description:      "",
 			Model:            "gpt-4o",
@@ -263,7 +266,10 @@ done
 
 	// Assert v2 operations (launch, confirmResume, submit, observeRecord, interrupt) execute and settle the turn.
 	require.NoError(t, h.ConfirmResume(t.Context(), req))
-	require.NoError(t, h.Submit(t.Context(), "hello", false))
+	require.NoError(t, h.Submit(t.Context(), session.Input{
+		Text:    "hello",
+		Context: "",
+	}, false))
 	require.Eventually(t, func() bool {
 		got, ok := settledResponse.Load().(string)
 		return observeCalls.Load() >= 2 && ok && got == "ok"

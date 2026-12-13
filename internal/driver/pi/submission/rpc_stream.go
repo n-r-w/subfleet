@@ -156,7 +156,7 @@ func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line 
 		if err != nil || !s.active {
 			call.reply <- err
 		}
-	case framing.CommandGetState:
+	case framing.CommandGetState, framing.CommandGetCommands:
 		call.body = append(jsontext.Value(nil), line...)
 		call.reply <- err
 	case framing.CommandPrompt:

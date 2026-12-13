@@ -3,7 +3,6 @@ package session
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -76,9 +75,14 @@ func New(
 }
 
 // Initialize issues a credential only after its verifier has been committed.
-func (s *Service) Initialize(ctx context.Context) (mcp.Initialization, error) {
-	token := rand.Text()
-	if err := s.repo.CreateOrchestrator(ctx, NewOrchestrator{
+func (s *Service) Initialize(ctx context.Context, access state.Access) (mcp.Initialization, error) {
+	actor, err := s.identify(ctx, access)
+	if err != nil {
+		return mcp.Initialization{}, err
+	}
+	token := newBearer(ownerPrefix)
+	if err = s.repo.CreateOrchestrator(ctx, NewOrchestrator{
+		Actor:         actor,
 		TokenHash:     tokenVerifier(token),
 		InitializedAt: time.Now(),
 	}); err != nil {

@@ -7,11 +7,11 @@
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"owner"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
     {"id":"good","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"session_dir: native","to":"session_dir: native, extra_args: [--offline]"}},
     {"id":"offline","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:","to":"\n  missing: {type: pi, bin: ./nonexistent-reload-fixture}\nagents:"}},
-    {"id":"offline-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents:\n  worker:","to":"agents:\n  unavailable: {backend: missing, description: Offline fixture}\n  worker:"}},
+    {"id":"offline-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents:\n  worker:","to":"agents:\n  unavailable: {type: subagent, backend: missing, description: Offline fixture}\n  worker:"}},
     // Act by submitting the candidate to reload.
     {"id":"valid","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     // Assert that reload applies despite the inaccessible installation.
@@ -33,13 +33,13 @@
     // Assert that the error names the forbidden session ID option and its backend.
     {"id":"check-session","kind":"verify","handler":"Verify","request":{"actual":"{{steps.session.response}}","expected":{"status":400,"body":{"error":{"$matches":"backends\\.fixture.*Pi extra_args cannot override driver-owned option \"--session-id\""}},"media_type":"application/json","session_id":""}}},
     // Act by listing published roles after both rejections.
-    {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     // Assert that discovery still lists the worker, not the role with the missing executable.
     {"id":"check-active","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
     // Act by launching the published Pi worker and waiting for its answer.
-    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"still Pi","description":"reload fixture"}}},
+    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"still Pi","description":"reload fixture"}}},
     {"id":"check-launch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
   // Assert that the worker completes the turn with the requested answer.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"still Pi"}]}}}

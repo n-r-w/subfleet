@@ -6,11 +6,11 @@
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"hold-ready","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"not-ready"}},
-    {"id":"first","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"gate","description":"fixture"}}},
+    {"id":"first","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"gate","description":"fixture"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":0},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"identity","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT (json_extract(runtime_json,'$.pane_identity') IS NOT NULL)||':'|| (SELECT count(*) FROM session_events WHERE kind='input_sent') FROM sessions","expected":{"values":["1:0"]}},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     // Act by killing the daemon before the start call finishes.
@@ -27,10 +27,10 @@
     {"id":"check-precondition","kind":"verify","handler":"Verify","request":{"actual":"{{steps.precondition.response}}","expected":{"values":["starting:1:1:1:0"]}}},
     // Act by restarting and reading the reserved session's result.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
-    {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Act by trying to stop the session whose pane ownership cannot be verified.
-    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     // Assert that stop fails and the original pane is untouched, with no terminal command or input attempted during recovery or stop.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":true,"structured":{"error":"Could not stop the session."}}}},
     {"id":"survives","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},

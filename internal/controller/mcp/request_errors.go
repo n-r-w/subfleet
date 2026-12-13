@@ -6,6 +6,9 @@ type RejectionReason uint8
 // Rejection reasons returned by the delegation use case.
 const (
 	InvalidOrchestratorToken RejectionReason = iota + 1
+	InvalidSessionToken
+	PendingSessionToken
+	UnexpectedSessionToken
 	UnknownSession
 	UnavailableRole
 	DelegationDepthExceeded

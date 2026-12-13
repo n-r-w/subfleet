@@ -27,7 +27,7 @@ type operations struct {
 		ops operations,
 	) (*handle, error)
 	confirmResume func(ctx context.Context, t *submission.Transport, req session.LaunchRequest) error
-	submit        func(ctx context.Context, t *submission.Transport, prompt string, followUp bool) error
+	submit        func(ctx context.Context, t *submission.Transport, input session.Input, followUp bool) error
 	interrupt     func(ctx context.Context, t *submission.Transport) ([]session.DriverEvent, error)
 	observeRecord func(
 		ctx context.Context,

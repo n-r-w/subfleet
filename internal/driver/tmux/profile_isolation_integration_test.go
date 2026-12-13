@@ -79,7 +79,6 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		LogMaxSizeMiB:  0,
 		LogMaxArchives: 0,
 		StateDir:       "",
-		Callers:        policy.Callers{},
 		Backends: map[string]policy.Backend{
 			"b": {
 				Driver:    driver.TmuxSession,
@@ -92,6 +91,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"Worker Role": {
+				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
 				Backend:          "b",
 				Description:      "Test",
 				Model:            "",
@@ -105,6 +105,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 				Settings:         nil,
 			},
 			"Orphan Role": {
+				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
 				Backend:          "b",
 				Description:      "Orphan",
 				Model:            "",
@@ -274,7 +275,6 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		LogMaxSizeMiB:  0,
 		LogMaxArchives: 0,
 		StateDir:       "",
-		Callers:        policy.Callers{},
 		Backends: map[string]policy.Backend{
 			"b": {
 				Driver:    driver.TmuxSession,
@@ -287,6 +287,7 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"worker": {
+				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
 				Backend:          "b",
 				Description:      "plain",
 				Model:            "",

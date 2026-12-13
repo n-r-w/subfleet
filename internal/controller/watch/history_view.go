@@ -21,15 +21,14 @@ func (m *model) historyLines(b bounds) ([]string, viewRange) {
 		total:    0,
 	}
 	s := m.selection
-	i := m.selectedIndex()
-	if i < 0 || s == nil {
+	if s == nil {
 		const label = " History"
 		rows := make([]string, b.headers, b.innerHeight())
 		rows[0] = p.tint(label, focusTone(m.focus == historyPane))
 		return append(rows, p.tint(emptyHistory, muted)), v
 	}
 	v.top, v.total = s.history.top, len(s.history.rows)
-	rows := p.historyHeader(&m.sessions[i], b, m.focus == historyPane, v.below())
+	rows := p.historyHeader(&s.summary, b, m.focus == historyPane, v.below())
 	fixed := historyHeaderRows
 	if s.err != nil {
 		fixed++

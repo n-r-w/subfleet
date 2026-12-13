@@ -2,47 +2,45 @@
 {
   "name": "Pi turns are owner-scoped and durable",
   "steps": [
-    // Arrange two gated Pi projects, two owner credentials, and connections restricted by role and depth.
+    // Arrange two gated Pi projects, two owner credentials, and a restricted registration.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a", "observe_progress": true}},
-    {"id": "connect-restricted", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "restricted", "headers": {"X-Subfleet-Caller": "restricted"}, "session_headers": {"X-Subfleet-Caller": "default"}}},
-    {"id": "connect-deep", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "deep", "headers": {"X-Subfleet-Depth": "2"}, "session_headers": {"X-Subfleet-Depth": "0"}}},
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "a", "observe_progress": true}},
+    {"id": "connect-restricted", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=restricted","client": "restricted"}},
+
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
-    {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     {"id": "check-second", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     {"id": "alpha-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "beta-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     // A valid bearer does not replace the connection's launch policy; denied launches reserve no IDs.
     // Act by attempting to launch on restricted connections and with missing or unissued credentials.
-    {"id": "denied-role", "kind": "action", "handler": "CallMCP", "request": {"client": "restricted", "tool": "start", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.alpha-gate.response.cwd}}", "description": "forbidden", "prompt": "forbidden"}}},
-    // Assert that bound role and depth win over later headers, and rejected credentials receive distinct guidance without reserving or launching a session.
-    {"id": "check-denied-role", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied-role.response}}", "expected": {"is_error": true, "structured": {"error": "Choose a subagent from list_subagents."}}}},
-    {"id": "denied-depth", "kind": "action", "handler": "CallMCP", "request": {"client": "deep", "tool": "start", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.alpha-gate.response.cwd}}", "description": "too deep", "prompt": "too deep"}}},
-    {"id": "check-denied-depth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied-depth.response}}", "expected": {"is_error": true, "structured": {"error": "Maximum delegation depth reached."}}}},
+    {"id": "denied-role", "kind": "action", "handler": "CallMCP", "request": {"client": "restricted", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.alpha-gate.response.cwd}}", "description": "forbidden", "prompt": "forbidden"}}},
+    // Assert that a different registration cannot reuse a token, and rejected credentials receive distinct guidance without reserving or launching a session.
+    {"id": "check-denied-role", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied-role.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
     // Neither credential rejection reserves a session or launches the peer.
     {"id": "denied-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
-    {"id": "start-omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"cwd": "{{steps.denied-gate.response.cwd}}", "subagent": "worker", "description": "denied", "prompt": "denied"}}},
-    {"id": "check-start-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-omitted.response}}", "expected": {"is_error": true, "structured": {"error": "For start, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
-    {"id": "start-unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"cwd": "{{steps.denied-gate.response.cwd}}", "subagent": "worker", "description": "denied", "prompt": "denied", "orchestrator_token": "unissued-token"}}},
-    {"id": "check-start-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-unissued.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by init."}}}},
+    {"id": "start-omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"cwd": "{{steps.denied-gate.response.cwd}}", "subagent": "worker", "description": "denied", "prompt": "denied"}}},
+    {"id": "check-start-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-omitted.response}}", "expected": {"is_error": true, "structured": {"error": "For subagent_start, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    {"id": "start-unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"cwd": "{{steps.denied-gate.response.cwd}}", "subagent": "worker", "description": "denied", "prompt": "denied", "orchestrator_token": "unissued-token"}}},
+    {"id": "check-start-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-unissued.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
     {"id": "denied-count", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT CAST(count(*) AS TEXT) FROM sessions"}},
     {"id": "check-denied-count", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied-count.response}}", "expected": {"values": ["0"]}}},
     {"id": "denied-process", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.denied-gate.response.cwd}}", "expect_no_launch": true}},
     {"id": "check-denied-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied-process.response}}", "expected": {"spawned": false}}},
     // Act by starting a turn for each owner and waiting briefly on alpha.
-    {"id": "alpha-started", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.alpha-gate.response.cwd}}", "description": "alpha", "prompt": "The report mentions SQLite, exit status 24 and stderr."}}},
+    {"id": "alpha-started", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.alpha-gate.response.cwd}}", "description": "alpha", "prompt": "The report mentions SQLite, exit status 24 and stderr."}}},
     // Assert that both launches return the same owner-local ID and both remain active after alpha times out.
     {"id": "check-alpha-started", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-started.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
-    {"id": "beta-started", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.beta-gate.response.cwd}}", "description": "beta", "prompt": "beta"}}},
+    {"id": "beta-started", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.beta-gate.response.cwd}}", "description": "beta", "prompt": "beta"}}},
     {"id": "check-beta-started", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-started.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
-    {"id": "timeout", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 0.01}}},
+    {"id": "timeout", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 0.01}}},
     {"id": "check-timeout", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.timeout.response}}", "expected": {"is_error": false, "structured": {"timed_out": true, "results": []}}}},
-    {"id": "alpha-running", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_id": "{{steps.alpha-started.response.structured.session_id}}"}}},
+    {"id": "alpha-running", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_id": "{{steps.alpha-started.response.structured.session_id}}"}}},
     {"id": "check-alpha-running", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-running.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "alpha", "status": "running"}]}}}},
-    {"id": "beta-running", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "session_id": "{{steps.beta-started.response.structured.session_id}}"}}},
+    {"id": "beta-running", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "session_id": "{{steps.beta-started.response.structured.session_id}}"}}},
     {"id": "check-beta-running", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-running.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "beta", "status": "running"}]}}}},
     // Duplicate project roots still select only alpha. The first stream can disconnect after replay.
     // Act by listing sessions with the same project path twice.
@@ -60,21 +58,21 @@
 
     // Reject reads even when the requested owner-local ID exists.
     // Act by attempting status and wait with missing or unissued credentials and waiting on a foreign global ID.
-    {"id": "status-omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"session_id": "sf-1"}}},
+    {"id": "status-omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"session_id": "sf-1"}}},
     // Assert that even existing local IDs require valid credentials, and a mixed batch cannot read another owner's global ID.
-    {"id": "check-status-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-omitted.response}}", "expected": {"is_error": true, "structured": {"error": "For status, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
-    {"id": "status-unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"session_id": "sf-1", "orchestrator_token": "unissued-token"}}},
-    {"id": "check-status-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-unissued.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by init."}}}},
-    {"id": "wait-omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 1}}},
-    {"id": "check-wait-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-omitted.response}}", "expected": {"is_error": true, "structured": {"error": "For wait, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
-    {"id": "wait-unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 1, "orchestrator_token": "unissued-token"}}},
-    {"id": "check-wait-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-unissued.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by init."}}}},
+    {"id": "check-status-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-omitted.response}}", "expected": {"is_error": true, "structured": {"error": "For subagent_status, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    {"id": "status-unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"session_id": "sf-1", "orchestrator_token": "unissued-token"}}},
+    {"id": "check-status-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-unissued.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
+    {"id": "wait-omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 1}}},
+    {"id": "check-wait-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-omitted.response}}", "expected": {"is_error": true, "structured": {"error": "For subagent_wait, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    {"id": "wait-unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 1, "orchestrator_token": "unissued-token"}}},
+    {"id": "check-wait-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-unissued.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
     // A wait cannot resolve another owner's global ID, even in a batch with a valid local ID.
-    {"id": "foreign-global-id", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-2"], "timeout_seconds": 1}}},
-    {"id": "check-foreign-global-id", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.foreign-global-id.response}}", "expected": {"is_error": true, "structured": {"error": "Unknown session. Use a session ID returned by start for this orchestrator."}}}},
+    {"id": "foreign-global-id", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-2"], "timeout_seconds": 1}}},
+    {"id": "check-foreign-global-id", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.foreign-global-id.response}}", "expected": {"is_error": true, "structured": {"error": "Unknown session. Use a session ID returned by subagent_start for this orchestrator."}}}},
     // Observe real SDK progress before releasing beta, then observe settlement on that wait.
     // Act by starting a progress-enabled wait while beta is held.
-    {"id": "watch-beta", "kind": "action", "handler": "BeginMCP", "request": {"client": "a", "tool": "wait", "progress_token": "beta-wait", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "session_ids": ["{{steps.beta-started.response.structured.session_id}}"], "timeout_seconds": 5}}},
+    {"id": "watch-beta", "kind": "action", "handler": "BeginMCP", "request": {"client": "a", "tool": "subagent_wait", "progress_token": "beta-wait", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "session_ids": ["{{steps.beta-started.response.structured.session_id}}"], "timeout_seconds": 5}}},
     {"id": "beta-progress", "kind": "verify", "handler": "AwaitMCPProgress", "request": {"client": "a", "token": "beta-wait", "message": "0 of 1 sessions settled"}},
     // Assert that the wait reports no settled session before release.
     {"id": "check-beta-progress", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-progress.response}}", "expected": {"progress": 1, "message": "0 of 1 sessions settled"}}},
@@ -84,11 +82,11 @@
     {"id": "beta-done", "kind": "action", "handler": "FinishMCP", "request": {"client": "a"}},
     // Assert that the same wait returns beta's answer while alpha stays running.
     {"id": "check-beta-done", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-done.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "beta"}]}}}},
-    {"id": "alpha-still-running", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "status", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_id": "{{steps.alpha-started.response.structured.session_id}}"}}},
+    {"id": "alpha-still-running", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_id": "{{steps.alpha-started.response.structured.session_id}}"}}},
     {"id": "check-alpha-still-running", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-still-running.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "alpha", "status": "running"}]}}}},
     // Act by releasing alpha and waiting for its answer.
     {"id": "finish-alpha", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.alpha-gate.response.cwd}}", "command": "finish"}},
-    {"id": "alpha-done", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 2}}},
+    {"id": "alpha-done", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 2}}},
     // Assert that alpha completes with its own answer.
     {"id": "check-alpha-done", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-done.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "The report mentions SQLite, exit status 24 and stderr."}]}}}},
     {"id": "live-events", "kind": "action", "handler": "ReadHistory", "request": {"name": "live", "count": 3}},
@@ -117,8 +115,8 @@
     {"id": "check-beta-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-process.response}}", "expected": {"gone": true, "submissions": 1}}},
     // Act by restarting and waiting with alpha's original credential from a fresh connection.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect-b", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "b"}},
-    {"id": "persisted-alpha", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 2}}},
+    {"id": "connect-b", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "b"}},
+    {"id": "persisted-alpha", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 2}}},
     {"id": "alpha-after-restart", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.alpha-gate.response.cwd}}"}},
     // Assert that restart leaves both peers gone without resubmitting work.
     {"id": "check-alpha-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-after-restart.response}}", "expected": {"gone": true, "submissions": 1}}},

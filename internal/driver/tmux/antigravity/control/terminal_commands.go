@@ -12,11 +12,66 @@ func InterruptKey() string {
 	return key
 }
 
-// ValidatePrompt rejects an input that would close the managed conversation instead of starting a turn.
-func ValidatePrompt(prompt string) error {
+// ClassifyPrompt preserves interactive built-ins and rejects the reserved exit command.
+func ClassifyPrompt(prompt string) (bool, error) {
 	const exit = "/exit"
 	if strings.TrimSpace(prompt) == exit {
-		return fmt.Errorf("command %q closes the managed Antigravity pane", exit)
+		return false, fmt.Errorf("command %q closes the managed Antigravity pane", exit)
 	}
-	return nil
+	// The interactive terminal has no command inventory RPC. Match complete built-in names and aliases.
+	fields := strings.Fields(prompt)
+	if len(fields) == 0 {
+		return false, nil
+	}
+	switch strings.ToLower(fields[0]) {
+	case "/add-dir",
+		"/agents",
+		"/artifact",
+		"/btw",
+		"/changelog",
+		"/clear",
+		"/config",
+		"/context",
+		"/copy",
+		"/credentials",
+		"/credits",
+		"/diff",
+		"/effort",
+		"/exit",
+		"/feedback",
+		"/fork",
+		"/help",
+		"/hooks",
+		"/keybindings",
+		"/logout",
+		"/mcp",
+		"/memory",
+		"/model",
+		"/open",
+		"/permissions",
+		"/plugin",
+		"/projects",
+		"/remote-control",
+		"/rename",
+		"/resume",
+		"/rewind",
+		"/skills",
+		"/statusline",
+		"/tasks",
+		"/theme",
+		"/thinking",
+		"/title",
+		"/upgrade",
+		"/usage",
+		"/branch",
+		"/creds",
+		"/new",
+		"/quit",
+		"/quota",
+		"/settings",
+		"/switch",
+		"/undo":
+		return true, nil
+	}
+	return false, nil
 }

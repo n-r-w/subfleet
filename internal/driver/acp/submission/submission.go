@@ -128,7 +128,7 @@ func (s *State) Active() bool {
 }
 
 // Submit dispatches a prompt non-blockingly when idle or as a concurrent steer when active.
-func (s *State) Submit(ctx context.Context, sessionID, prompt string) error {
+func (s *State) Submit(ctx context.Context, sessionID, prompt string, command bool) error {
 	if s.activeID != 0 {
 		return s.submitSteer(ctx, sessionID, prompt)
 	}
@@ -138,7 +138,7 @@ func (s *State) Submit(ctx context.Context, sessionID, prompt string) error {
 	if s.BeforeTurn != nil {
 		s.BeforeTurn()
 	}
-	blocks := s.buildPromptBlocks(prompt)
+	blocks := s.buildPromptBlocks(prompt, command)
 	id := s.NextID()
 	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, promptParams{
 		SessionID: sessionID,
@@ -148,7 +148,9 @@ func (s *State) Submit(ctx context.Context, sessionID, prompt string) error {
 		return err
 	}
 	s.activeID = id
-	s.FirstPromptSent = true
+	if !command {
+		s.FirstPromptSent = true
+	}
 	s.Coalescer.Reset()
 	return s.Emit(ctx, session.NewBarrierEvent(session.TurnAccepted, s.Epoch))
 }
@@ -281,8 +283,8 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) error 
 }
 
 // buildPromptBlocks prepends standing instructions on the first prompt of a new session when not native.
-func (s *State) buildPromptBlocks(prompt string) []promptBlock {
-	if !s.FirstPromptSent && !s.NativePrompt && s.Instructions != "" {
+func (s *State) buildPromptBlocks(prompt string, command bool) []promptBlock {
+	if !command && !s.FirstPromptSent && !s.NativePrompt && s.Instructions != "" {
 		return []promptBlock{
 			{
 				Type: contentTypeText,

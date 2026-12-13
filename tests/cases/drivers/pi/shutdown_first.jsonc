@@ -1,0 +1,39 @@
+// An interrupted first task cannot authorize delegation after a same-version restart.
+{
+  "name": "Pi first shutdown invalidates proof",
+  "steps": [
+    // Arrange a peer that binds a native ID but withholds first acceptance.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect-main","kind":"prepare","handler":"ConnectMCP","request":{"client":"main","query":"agent=default"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"main","tool":"subagent_init","arguments":{}}},
+    {"id":"gate","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"attempt","kind":"action","handler":"BeginMCP","request":{"client":"main","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.gate.response.cwd}}","description":"shutdown","prompt":"no-ack"}}},
+    {"id":"seen","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.gate.response.cwd}}","inspect_proof":true,"expect_submissions":1},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    // Act by removing the executor before its first acceptance.
+    {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  worker: {type: subagent, backend: fixture, description: Test role}\n  default: {type: main, agents: [worker]}","to":"  default: {type: main}"}},
+    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true}},"mode":"partial"}},
+    // Assert a pending proof alone cannot open a registration for a removed agent.
+    {"id":"pending","kind":"action","handler":"ConnectStdioMCP","request":{"client":"pending","query":"delegated=worker"}},
+    {"id":"check-pending","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pending.response}}","expected":{"code":-32000,"message":{"$matches":"HTTP 403"}}}},
+    // Act by shutting down the daemon after the peer received its proof.
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+    {"id":"join","kind":"verify","handler":"JoinMCP","request":{"client":"main"}},
+    {"id":"check-join","kind":"verify","handler":"Verify","request":{"actual":"{{steps.join.response}}","expected":{"failed":true}}},
+    // Assert the durable failure records uncertainty without leaving a proof.
+    {"id":"after","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||outcome||':'||(session_token IS NULL)||':'||json_extract(last_failure_json,'$.uncertain') FROM sessions WHERE backend_session_id IS NOT NULL"}},
+    {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"values":["error:failed:1:1"]}}},
+    // Arrange the original grants so a missing executor cannot account for either refusal after restart.
+    {"id":"restore","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  default: {type: main}","to":"  worker: {type: subagent, backend: fixture, description: Test role}\n  default: {type: main, agents: [worker]}"}},
+    // Act after restart with both credentials. Assert the child cannot delegate and the parent cannot resume.
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect-child","kind":"prepare","handler":"ConnectMCP","request":{"client":"child","query":"delegated=*"}},
+    {"id":"connect-parent","kind":"prepare","handler":"ConnectMCP","request":{"client":"parent","query":"agent=default"}},
+    {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_init","arguments":{"session_token":"{{steps.seen.response.proof}}"}}},
+    {"id":"check-invalid","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid.response}}","expected":{"is_error":true,"structured":{"error":{"$matches":"session_token"}}}}},
+    {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"retry"}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"resume","response":{"is_error":true,"structured":{"error":"This session cannot continue."}}}
+}

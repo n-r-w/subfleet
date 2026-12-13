@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -16,23 +17,31 @@ import (
 func TestWaitDefaultsToAllForThirtyMinutes(t *testing.T) {
 	t.Parallel()
 	// Arrange a wait for two sessions without timing or mode options.
+	owner := discoveryInput{
+		initInput: initInput{},
+		Token:     "credential",
+	}
 	in := waitInput{
-		Token:   "credential",
-		IDs:     []string{"sf-1", "sf-2"},
-		Mode:    nil,
-		Seconds: nil,
+		discoveryInput: owner,
+		IDs:            []string{"sf-1", "sf-2"},
+		Mode:           nil,
+		Seconds:        nil,
 	}
 
 	// Act by building the wait request.
-	request, err := in.validate()
+	ctx := context.WithValue(t.Context(), connectionKey{}, session.Registration{
+		Name:      "host",
+		Delegated: false,
+	})
+	request, err := in.validate(ctx)
 
 	// Assert the wait uses the documented defaults and keeps both session IDs.
 	require.NoError(t, err)
 	require.Equal(t, WaitRequest{
-		Token:    in.Token,
-		LocalIDs: in.IDs,
-		Any:      false,
-		Timeout:  30 * time.Minute,
+		Credentials: in.credentials(ctx),
+		LocalIDs:    in.IDs,
+		Any:         false,
+		Timeout:     30 * time.Minute,
 	}, request)
 }
 

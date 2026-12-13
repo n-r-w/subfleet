@@ -40,7 +40,7 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 		repo, adapter := NewMockSessionRepository(ctrl), NewMockDriver(ctrl)
 		service := New(repo, dirs, catalog, map[driver.Kind]Driver{driver.TmuxSession: adapter})
 		settings := LaunchSettings{
-			Caller:         "reader",
+			Initiator:      "reader",
 			Agent:          "worker",
 			Depth:          1,
 			IdleTTLSeconds: 10,
@@ -73,10 +73,9 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 			selected.Definition = prepared.ManagedAgent
 		}
 		req := mcp.StartRequest{
-			Token:       "owner-token",
-			Caller:      "reader",
+			Credentials: testCredentials("owner-token"),
 			Agent:       "worker",
-			Depth:       0,
+
 			CWD:         "/project",
 			Description: "select a managed role",
 			Prompt:      "do the work",
@@ -89,8 +88,10 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 		defer releaseWrite()
 		writeErr := errors.New("original database failure")
 		gomock.InOrder(
-			repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier(req.Token)).Return("owner", nil),
-			catalog.EXPECT().SelectLaunch(req.Caller, req.Agent, req.Depth).Return(settings, nil),
+			repo.EXPECT().
+				OrchestratorID(gomock.Any(), tokenVerifier(req.Credentials.Token), testActor()).
+				Return("owner", nil),
+			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, nil),
 			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return(req.CWD, nil),
 			adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, req.CWD).DoAndReturn(
 				func(context.Context, LaunchSettings, string) (PreparedLaunch, error) {

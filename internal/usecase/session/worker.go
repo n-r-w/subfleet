@@ -23,6 +23,20 @@ func runWorker(jobs <-chan func() workerResult, results chan<- workerResult, don
 	}
 }
 
+// Input keeps task context separate until the backend recognizes native commands.
+type Input struct {
+	Text    string
+	Context string
+}
+
+// Message composes the wire text for an ordinary task and its native echo.
+func (in Input) Message(command bool) string {
+	if command {
+		return in.Text
+	}
+	return in.Context + in.Text
+}
+
 // submitWork optionally reopens the saved conversation before submitting exactly once.
 func submitWork(
 	handleCtx, submitCtx context.Context,
@@ -36,8 +50,13 @@ func submitWork(
 		err:      nil,
 		closeErr: nil,
 	}
+	const proofPrefix = "Subfleet session_token=%s | "
+	input := Input{
+		Text:    prompt,
+		Context: fmt.Sprintf(proofPrefix, saved.SessionToken),
+	}
 	if handle != nil {
-		result.err = handle.Submit(submitCtx, prompt, true)
+		result.err = handle.Submit(submitCtx, input, true)
 		return result
 	}
 	prepared := saved.Prepared
@@ -62,7 +81,7 @@ func submitWork(
 		result.err = result.handle.ConfirmResume(submitCtx, saved.Request)
 	}
 	if result.err == nil {
-		result.err = result.handle.Submit(submitCtx, prompt, false)
+		result.err = result.handle.Submit(submitCtx, input, false)
 	}
 	return result
 }

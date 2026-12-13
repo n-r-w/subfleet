@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+
 	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
 )
@@ -154,6 +156,19 @@ func handleSessionNew(send func(any), id, params jsontext.Value) {
 			recordLine(metaFile, "native_meta_received")
 		}
 	}
+	send(
+		map[string]any{
+			"jsonrpc": "2.0",
+			"method":  "session/update",
+			"params": map[string]any{
+				"sessionId": "acp-sess-1",
+				"update": map[string]any{
+					"sessionUpdate":     "available_commands_update",
+					"availableCommands": []any{map[string]any{"name": "fixture"}},
+				},
+			},
+		},
+	)
 	send(framing.ResultResponse{
 		Version: framing.RPCVersion,
 		ID:      id,
@@ -236,9 +251,9 @@ func handlePrompt(
 	for _, block := range body.Prompt {
 		if strings.Contains(block.Text, "<system_instructions>") {
 			recordLine(metaFile, "first_prompt_instructions")
-		} else {
-			userText = block.Text
+			continue
 		}
+		userText = taskOrCommand(block.Text, "/fixture native turn")
 	}
 
 	switch scenario {
@@ -376,4 +391,16 @@ func recordLine(path, line string) {
 	}
 	defer func() { _ = f.Close() }()
 	_, _ = fmt.Fprintln(f, line)
+}
+
+// taskOrCommand distinguishes a native command from ordinary input at the peer boundary.
+func taskOrCommand(text, command string) string {
+	if text == command {
+		return text
+	}
+	task := harness.Task(text)
+	if task == command {
+		return "native command was modified"
+	}
+	return task
 }

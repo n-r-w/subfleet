@@ -99,8 +99,8 @@ func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) e
 }
 
 // Submit returns only after a correlated response commits acceptance or failure.
-func (h *handle) Submit(ctx context.Context, prompt string, _ bool) error {
-	return h.execute(ctx, submitCommand, prompt).err
+func (h *handle) Submit(ctx context.Context, input session.Input, _ bool) error {
+	return h.execute(ctx, submitCommand, input.Message(false)).err
 }
 
 // Interrupt drains final observations separately from its control acknowledgment.

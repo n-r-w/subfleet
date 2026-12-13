@@ -48,6 +48,10 @@ fi
 read_prompt() {
   IFS= read -r command || return 1
   case "$command" in
+    *'"type":"get_commands"'*)
+      id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
+      printf '{"type":"response","command":"get_commands","id":"%s","success":true,"data":{"commands":[{"name":"fixture","source":"extension"}]}}\n' "$id"
+      read_prompt || return 1 ;;
     *'"type":"prompt"'*) printf '%s\n' "$command" >> submitted ;;
   esac
 }
@@ -69,6 +73,7 @@ fi
 read_prompt || exit 5
 id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
 message=$(printf '%s\n' "$command" | /usr/bin/grep -o '"message":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
+message=${message#Subfleet session_token=sfs_* | }
 [ -n "$id" ] || exit 6
 printf '{"type":"response","command":"prompt","id":"unrelated","success":true}\n'
 if [ -n "$action" ]; then
@@ -127,6 +132,7 @@ if [ -n "$action" ]; then
             busy=false ;;
           *'"type":"prompt"'*)
             message=$(printf '%s\n' "$command" | /usr/bin/grep -o '"message":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
+message=${message#Subfleet session_token=sfs_* | }
             if [ "$message" = no-ack ] || [ "$message" = no-ack-exit ]; then
               busy=true
             elif [ "$message" = overlap ] && [ "$busy" = true ]; then
@@ -210,6 +216,7 @@ if [ -n "$action" ]; then
       exit 24 ;;
     refuse) printf '{"type":"response","command":"prompt","id":"%s","success":false,"error":"refused!\\noriginal condition."}\n' "$id"; exit 25 ;;
     handled-error|handled)
+      case "$command" in *'"message":"/fixture sample"'*) ;; *) exit 18 ;; esac
       printf '%s\n' '{"type":"extension_error","extensionPath":"command:other","event":"command","error":"unrelated diagnostic"}'
       printf '%s\n' '{"type":"extension_error","extensionPath":"command:fixture","event":"input","error":"unrelated hook"}'
       if [ "$action" = handled-error ]; then

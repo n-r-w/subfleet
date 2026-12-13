@@ -15,12 +15,8 @@ server:
   tmux_socket: subfleet
   # Seconds an idle backend may remain open. Positive integer; default: 1800.
   idle_ttl_seconds: 1800
-  # Refuse new starts at or above this nesting depth. Default: 3; 0 refuses top-level starts too.
+  # Hide targets and refuse new starts at or above this nesting depth. Default: 3; 0 refuses top-level starts too.
   max_depth: 3
-  # Policy used when the client supplies no caller label. Must exist in callers. Default: default.
-  default_caller: default
-  # Reject unknown labels instead of using default_caller. Default: false.
-  strict_callers: true
   # Minimum diagnostic severity: debug, info (default), warn, or error.
   # An offset such as debug+2 selects a threshold between named levels.
   log_level: info
@@ -57,7 +53,7 @@ backends:
     extra_args: []
     # Optional on every backend. String overrides for the CLI environment; default: {} (inherit).
     # Quote numeric-looking values. HOME cannot be overridden here. Subfleet supplies SUBFLEET_CALLER,
-    # SUBFLEET_DEPTH and SUBFLEET_SESSION_ID for delegated work.
+    # SUBFLEET_DEPTH and SUBFLEET_SESSION_ID as informational hints. They do not authorize MCP calls.
     env:
       NO_COLOR: '1'
   antigravity:
@@ -118,10 +114,20 @@ backends:
     extra_args: []
     env: {}
 
-# Each entry defines a Subfleet role. Only backend and description are required.
+# Each entry needs a type. Only subagent and both entries need a backend and description.
 agents:
+  host:
+    type: main
+    agents: [analyst, coder, reviewer]
+    # Each grant accepts names or '*'. Omit it or use [] to grant nothing.
+    # Without a workflow catalog, '*' grants no workflows and named workflows are invalid.
+    workflows: []
+  maintainer:
+    type: main
+    agents: '*'
   analyst:
-    # Name of a configured backend and a description telling callers when to choose this role.
+    type: subagent
+    # Name of a configured backend and a description telling agents when to choose this role.
     backend: pi
     description: Reviews code and explains findings.
     # Optional on all roles. Use a model ID and thinking level available to your backend and account.
@@ -153,6 +159,7 @@ agents:
     # Optional on all roles. Catalog labels only, not permissions. Default: [].
     tags: [review]
   coder:
+    type: subagent
     backend: antigravity
     description: Implements changes and runs tests.
     # Optional operating mode. ACP Antigravity supports: default, accept-edits, auto, plan.
@@ -172,6 +179,7 @@ agents:
     # tools and exclude_tools before enabling use_agent.
     # use_agent: team-coder
   acp_helper:
+    type: subagent
     backend: acp_generic
     description: Delegates tasks to a standard ACP-compatible CLI.
     # Optional opaque mode string forwarded to standard ACP mode controls.
@@ -179,22 +187,12 @@ agents:
     # Generic ACP roles do not accept tools, exclude_tools, or use_agent.
     instructions: Complete the requested task and report concrete findings.
   reviewer:
+    # The same grant applies when registered directly or launched by another agent.
+    type: both
+    agents: [analyst]
     backend: codex
     description: Audits changes in a read-only Codex sandbox.
     # Codex sandbox mode: read-only, workspace-write (default), or danger-full-access.
     # Codex roles do not accept tools, exclude_tools, session_dir, use_agent or replace_system_prompt.
     mode: read-only
     instructions: Report findings without modifying files.
-
-# If callers is omitted, Subfleet supplies a default policy named default that grants no roles.
-# If you define callers, include a policy for default_caller.
-callers:
-  default:
-    # Roles this caller may discover and start. Omit or use [] for none; use the quoted '*' for every role.
-    allowed_agents: [analyst, coder, reviewer]
-    # Read sessions started under other caller labels through the operator interface. Default: false.
-    # This does not give the MCP host control of another orchestrator's sessions.
-    can_view_all_sessions: false
-  maintainer:
-    allowed_agents: '*'
-    can_view_all_sessions: true

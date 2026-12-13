@@ -7,7 +7,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,OperatorLifecycle,SessionLifecycle,ManagedAgentManager
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,SessionLifecycle,ManagedAgentManager
 
 // ConfigLoader reads and validates the same complete configuration as startup.
 type ConfigLoader func() (config.Config, error)
@@ -15,11 +15,6 @@ type ConfigLoader func() (config.Config, error)
 // CatalogLifecycle publishes the prepared configuration to new reads and launches.
 type CatalogLifecycle interface {
 	Publish(config.Config)
-}
-
-// OperatorLifecycle fences live readers around the catalog publication.
-type OperatorLifecycle interface {
-	PolicyChanged(publish func())
 }
 
 // SessionLifecycle orders launch selection, retained definitions and graceful shutdown.

@@ -20,11 +20,14 @@ const (
  ON CONFLICT(name) DO UPDATE SET last_value=last_value+1 RETURNING last_value`
 	allocateLocal = `UPDATE orchestrators SET last_local_seq=last_local_seq+1 WHERE id=? RETURNING last_local_seq`
 	insertSession = `INSERT INTO sessions(
- id,orchestrator_id,local_session_id,agent,backend,driver,caller_id,cwd,physical_cwd,git_common_dir,description,
+ id,orchestrator_id,local_session_id,agent,backend,driver,initiator,session_token,
+ cwd,physical_cwd,git_common_dir,description,
  status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
  launch_settings_json,driver_launch_json,managed_agent_json)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
-	advanceSession = `UPDATE sessions SET status=?, outcome=?, last_failure_json=?, last_event_seq=?, prompt_number=?,
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
+	advanceSession = `UPDATE sessions SET status=?, outcome=?,
+ session_token=CASE WHEN ? AND turn_started_at_ms IS NULL THEN NULL ELSE session_token END,
+ last_failure_json=?, last_event_seq=?, prompt_number=?,
  backend_session_id=COALESCE(NULLIF(?,''),backend_session_id),
  handler_id=COALESCE(NULLIF(?,''),handler_id),installed_version=COALESCE(NULLIF(?,''),installed_version),
  runtime_json=CASE WHEN ? IS NULL THEN runtime_json ELSE NULLIF(?,'') END,
@@ -103,7 +106,8 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			view.Agent,
 			role.Backend,
 			data.Prepared.Driver,
-			data.Settings.Caller,
+			data.Settings.Initiator,
+			data.SessionToken,
 			data.CWD,
 			data.PhysicalCWD,
 			data.GitCommonDir.ToPointer(),
@@ -178,6 +182,7 @@ func commitUpdate(ctx context.Context, tx *sql.Tx, update session.TurnUpdate) er
 		advanceSession,
 		view.Status,
 		view.Outcome,
+		terminal,
 		failure,
 		view.LastSeq,
 		update.PromptNumber,

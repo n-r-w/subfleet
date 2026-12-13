@@ -19,11 +19,6 @@ import (
 )
 
 const (
-	// callerHeader identifies the connection's caller policy.
-	callerHeader = "X-Subfleet-Caller"
-
-	// depthHeader carries the inherited nesting depth.
-	depthHeader = "X-Subfleet-Depth"
 
 	// sessionHeader addresses a negotiated upstream session.
 	sessionHeader = "Mcp-Session-Id"
@@ -57,8 +52,6 @@ type upstream struct {
 	client   *http.Client
 	endpoint *url.URL
 	setupErr error
-	caller   string
-	depth    string
 }
 
 // newUpstream prepares a direct HTTP client without following redirects or using an environment proxy.
@@ -76,8 +69,6 @@ func newUpstream(options Options) upstream {
 		client:   client,
 		endpoint: endpoint,
 		setupErr: err,
-		caller:   strings.TrimSpace(options.Caller),
-		depth:    strings.TrimSpace(options.Depth),
 	}
 }
 
@@ -120,7 +111,7 @@ func (u upstream) request(ctx context.Context, method string, state session, bod
 		return nil, fmt.Errorf("create MCP %s request: %w", method, err)
 	}
 	for key, value := range map[string]string{
-		callerHeader: u.caller, depthHeader: u.depth, sessionHeader: state.id, versionHeader: state.version,
+		sessionHeader: state.id, versionHeader: state.version,
 	} {
 		if value != "" {
 			req.Header.Set(key, value)

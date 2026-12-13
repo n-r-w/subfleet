@@ -6,14 +6,14 @@
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "a"}},
-    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "a"}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "queued"}},
     // Act by starting the worker and waiting after the unexpected queued reply.
-    {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "queued", "prompt": "fixture prompt"}}},
+    {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "queued", "prompt": "fixture prompt"}}},
     // Assert that MCP warns about possible effects and the stored result classifies the queued prompt as a failure without managed acceptance.
     {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent. Check for effects before submitting the task again."}}}},
-    {"id": "wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "check-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
     {"id": "committed", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome || ':' || coalesce(response, '<null>') || ':' || json_extract(failure_json, '$.code') || ':' || json_extract(failure_json, '$.message') FROM turn_results WHERE session_id='sf-1'"}},
     {"id": "check-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.committed.response}}", "expected": {"values": ["failed:<null>:prompt_queued:backend Pi queued the prompt without starting a managed turn"]}}},

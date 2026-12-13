@@ -6,18 +6,18 @@
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
-    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_init", "arguments": {}}},
     {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     // Act by sending a steer and waiting after queue insertion.
-    {"id": "send", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "undelivered"}}},
+    {"id": "send", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "undelivered"}}},
     // Assert that send succeeds before delivery is confirmed.
     {"id": "check-send", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.send.response}}", "expected": {"is_error": false, "structured": {}}}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     // Act by stopping after the original turn settles and the queued input remains undelivered.
-    {"id": "release", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
+    {"id": "release", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
     // Assert that stop succeeds with a failed outcome. The prior turn keeps its answer, and the queued input has an unconfirmed-delivery failure without an answer.
     {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"is_error": false, "structured": {"outcome": "failed"}}}},
     {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||coalesce(response,'-') FROM turn_results ORDER BY prompt_number"}},
@@ -27,9 +27,9 @@
     {"id": "peer-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
     {"id": "check-peer-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer-released.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}},
     // Act by sending fresh input after the original peer has been released.
-    {"id": "explicit-next", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "next"}}},
+    {"id": "explicit-next", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "next"}}},
     {"id": "check-explicit-next", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.explicit-next.response}}", "expected": {"is_error": false, "structured": {}}}},
-    {"id": "next-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "next-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     // Assert that the new turn completes and the relaunched peer does not receive a replay of the queued candidate.
     {"id": "check-next-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.next-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "next"}]}}}},
     {"id": "not-replayed", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "inspect_commands": true}},

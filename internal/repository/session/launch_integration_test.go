@@ -14,23 +14,27 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
-// TestReadLaunchAndRecoveryRestoreLaunchMetadata verifies persisted launch metadata is restored without schema changes.
+// TestReadLaunchAndRecoveryRestoreLaunchMetadata checks the saved launch and credential.
 func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 	t.Parallel()
 	// Arrange a persisted session created with backend, caller, model and thinking settings.
 	repo := openOperatorRepo(t)
 	created, err := repo.CreateSession(t.Context(), session.NewSession{
+		SessionToken: "proof",
 		Owner:        "orch-1",
 		CWD:          "/authored",
 		PhysicalCWD:  "/physical",
 		GitCommonDir: mo.None[string](),
 		Description:  "review auth",
 		Settings: session.LaunchSettings{
-			Caller:         "pi",
+			Initiator:      "pi",
 			Agent:          "reviewer",
 			Depth:          1,
 			IdleTTLSeconds: 300,
 			Role: config.Agent{
+				Type:             config.Subagent,
+				Agents:           config.Grants{},
+				Workflows:        config.Grants{},
 				Backend:          "antigravity-acp",
 				Description:      "Code reviewer",
 				Model:            "gemini-2.5-pro",
@@ -73,7 +77,8 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 
 	// Assert both paths restore backend, caller, model and thinking metadata.
 	require.Equal(t, "antigravity-acp", saved.Backend)
-	require.Equal(t, "pi", saved.Caller)
+	require.Equal(t, "proof", saved.SessionToken)
+	require.Equal(t, "pi", saved.Initiator)
 	require.Equal(t, "gemini-2.5-pro", saved.Model)
 	require.Equal(t, "high", saved.Thinking)
 	require.Len(t, records, 1)

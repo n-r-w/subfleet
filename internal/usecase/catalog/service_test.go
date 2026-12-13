@@ -5,93 +5,46 @@ package catalog
 import (
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/domain/config"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-// TestResolveInitialCaller checks initial selection in strict and fallback policies.
-func TestResolveInitialCaller(t *testing.T) {
+// TestDiscoveryRequiresCurrentEligibility checks registration changes and the shared depth bound.
+func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 	t.Parallel()
-
-	// Arrange two callers and the requests across both policies.
-	names := map[string]config.Caller{"primary": {}, "reviewer": {}}
-	cases := []struct {
-		name, requested, resolved string
-		strict                    bool
-	}{
-		{"omitted in strict mode", "", "primary", true},
-		{"known in strict mode", "reviewer", "reviewer", true},
-		{"unknown in strict mode", "unknown", "", true},
-		{"unknown with fallback", "unknown", "primary", false},
+	// Arrange a wildcard host and one delegatable role.
+	cfg := discoveryConfig("fixture")
+	svc := New(cfg, nil)
+	reg := state.Registration{
+		Name:      "reader",
+		Delegated: false,
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			svc := New(config.Config{
-				Port:                 0,
-				StateDir:             "",
-				Backends:             nil,
-				Agents:               nil,
-				ManagedAgents:        nil,
-				ServerDriverSettings: nil,
-				MaxDepth:             0,
-				IdleTTLSeconds:       0,
-				LogLevel:             "",
-				LogMaxSizeMiB:        0,
-				LogMaxArchives:       0,
-				Callers: config.Callers{
-					Default:  "primary",
-					Strict:   tc.strict,
-					Policies: names,
-				},
-			}, nil)
-
-			// Act on the requested caller.
-			caller, err := svc.ResolveInitialCaller(tc.requested)
-
-			// Assert the selected label or rejection.
-			if tc.resolved == "" {
-				require.ErrorContains(t, err, tc.requested)
-			} else {
-				require.NoError(t, err)
-				require.Equal(t, tc.resolved, caller)
-			}
-		})
+	require.True(t, svc.Admits(reg))
+	actor := state.Identity{
+		Agent:     "reader",
+		SessionID: mo.None[string](),
+		Depth:     0,
 	}
-}
-
-// TestBoundCallerDoesNotFallback checks that discovery never borrows the default caller's policy.
-func TestBoundCallerDoesNotFallback(t *testing.T) {
-	t.Parallel()
-
-	// Arrange a permissive default caller and an absent bound caller.
-	defaultCallers := config.Callers{
-		Default: "primary",
-		Strict:  false,
-		Policies: map[string]config.Caller{
-			"primary": {AllAgents: true, AllowedAgents: nil, CanViewAllSessions: false},
-		},
-	}
-	svc := New(config.Config{
-		Port:                 0,
-		StateDir:             "",
-		Callers:              defaultCallers,
-		Backends:             nil,
-		Agents:               nil,
-		ManagedAgents:        nil,
-		ServerDriverSettings: nil,
-		MaxDepth:             0,
-		IdleTTLSeconds:       0,
-		LogLevel:             "",
-		LogMaxSizeMiB:        0,
-		LogMaxArchives:       0,
-	}, nil)
-
-	// Act on the bound caller rather than resolving a new connection.
-	agents, err := svc.ListSubagents(t.Context(), "not-configured")
-
-	// Assert discovery returns no catalog and identifies the unavailable caller.
-	require.ErrorContains(t, err, "not-configured")
+	// Act and assert: a main-only name is never a delegation target.
+	_, err := svc.SelectLaunch(actor, "reader")
+	require.Error(t, err)
+	// Act at the configured depth limit.
+	candidate := discoveryConfig("other")
+	candidate.MaxDepth = 0
+	svc.Publish(candidate)
+	agents, err := svc.ListSubagents(t.Context(), actor)
+	// Assert neither discovery nor launch is available.
+	require.NoError(t, err)
+	require.Empty(t, agents)
+	_, err = svc.SelectLaunch(actor, "worker")
+	require.Error(t, err)
+	// Act by removing the requesting identity from an otherwise valid catalog.
+	delete(cfg.Agents, "reader")
+	svc.Publish(cfg)
+	agents, err = svc.ListSubagents(t.Context(), actor)
+	// Assert an unbound agent cannot borrow the wildcard.
+	require.ErrorContains(t, err, "reader")
 	require.Nil(t, agents)
 }

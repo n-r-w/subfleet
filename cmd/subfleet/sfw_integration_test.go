@@ -21,7 +21,7 @@ func TestSFWDispatch(t *testing.T) {
 		fixture      = "#!/bin/sh\nprintf '%s\\n' \"$0\" \"$PWD\"\nfor arg do printf '<%s>\\n' \"$arg\"; done\nexit 37\n"
 		viaPATH      = `exec sfw "$@"`
 		pathEnv      = "PATH="
-		wantArgs     = "<watch>\n<--caller>\n<team name>\n<>\n<*>\n"
+		wantArgs     = "<watch>\n<--agent>\n<team name>\n<>\n<*>\n"
 		executable   = 0o755
 	)
 
@@ -46,7 +46,7 @@ func TestSFWDispatch(t *testing.T) {
 	}
 
 	// Act by PATH with both candidates available and the fallback directory first.
-	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", viaPATH, launcherName, "--caller", "team name", "", "*")
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", viaPATH, launcherName, "--agent", "team name", "", "*")
 	cmd.Dir = project
 	cmd.Env = []string{pathEnv + pathBin + string(os.PathListSeparator) + tools}
 	output, err := cmd.CombinedOutput()
@@ -62,7 +62,7 @@ func TestSFWDispatch(t *testing.T) {
 	require.NoError(t, os.Mkdir(sibling, executable))
 
 	// Act by pathname from the project directory.
-	cmd = exec.CommandContext(t.Context(), sfw, "--caller", "team name", "", "*")
+	cmd = exec.CommandContext(t.Context(), sfw, "--agent", "team name", "", "*")
 	cmd.Dir = project
 	cmd.Env = []string{pathEnv + pathBin}
 	output, err = cmd.CombinedOutput()

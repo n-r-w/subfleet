@@ -6,8 +6,6 @@ import (
 	"io"
 	"math"
 
-	"github.com/samber/mo"
-
 	controller "github.com/n-r-w/subfleet/internal/controller/http"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
@@ -18,12 +16,12 @@ const historyPageSize = 64
 // history reads bounded pages and uses notifications only to know when to read again.
 type history struct {
 	service *Service
-	caller  mo.Option[string]
-	live    bool
-	cursor  EventQuery
-	scope   Scope
-	wake    <-chan struct{}
-	policy  <-chan struct{}
+
+	live   bool
+	cursor EventQuery
+	scope  Scope
+	wake   <-chan struct{}
+
 	release func()
 	page    []state.HistoryEvent
 }
@@ -32,8 +30,7 @@ var _ controller.HistoryStream = (*history)(nil)
 
 // OpenHistory binds the scope and captures the committed snapshot boundary before any bytes are sent.
 func (s *Service) OpenHistory(ctx context.Context, req controller.HistoryRequest) (controller.HistoryStream, error) {
-	policy := s.policyChanges()
-	caller, scope, err := s.resolveScope(ctx, req.Selection)
+	scope, err := s.resolveScope(ctx, req.Selection)
 	if err != nil {
 		return nil, err
 	}
@@ -44,24 +41,21 @@ func (s *Service) OpenHistory(ctx context.Context, req controller.HistoryRequest
 	}
 	h := &history{
 		service: s,
-		caller:  caller,
-		live:    req.Live,
+
+		live: req.Live,
 		cursor: EventQuery{
 			ID:    req.ID,
 			After: req.After,
 			Upper: math.MaxInt64,
 			Limit: historyPageSize,
 		},
-		scope:   scope,
-		wake:    wake,
-		policy:  policy,
+		scope: scope,
+		wake:  wake,
+
 		release: release,
 		page:    nil,
 	}
 	boundary, err := h.boundary(ctx)
-	if err == nil && req.Live {
-		err = h.recheckPolicy(ctx)
-	}
 	if err != nil {
 		h.Close()
 		return nil, err
@@ -97,11 +91,7 @@ func (h *history) Next(ctx context.Context) (state.HistoryEvent, error) {
 		if err := ctx.Err(); err != nil {
 			return state.HistoryEvent{}, err
 		}
-		if h.live {
-			if err := h.recheckPolicy(ctx); err != nil {
-				return state.HistoryEvent{}, err
-			}
-		}
+
 		if len(h.page) != 0 {
 			event := h.page[0]
 			h.page[0] = state.HistoryEvent{}
@@ -124,29 +114,7 @@ func (h *history) Next(ctx context.Context) (state.HistoryEvent, error) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-h.policy:
 		case <-h.wake:
-		}
-	}
-}
-
-// recheckPolicy refreshes the same bound caller before returning even already buffered events.
-func (h *history) recheckPolicy(ctx context.Context) error {
-	for {
-		select {
-		case <-h.policy:
-			next := h.service.policyChanges()
-			scope, err := h.service.bindScope(h.scope, h.caller)
-			if err != nil {
-				return err
-			}
-			h.scope = scope
-			if _, visibilityErr := h.boundary(ctx); visibilityErr != nil {
-				return visibilityErr
-			}
-			h.policy = next
-		default:
-			return nil
 		}
 	}
 }

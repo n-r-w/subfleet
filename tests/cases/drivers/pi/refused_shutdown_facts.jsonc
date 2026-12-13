@@ -6,13 +6,13 @@
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
-    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_init", "arguments": {}}},
     {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     // Act by attempting the refused follow-up while the first turn runs.
-    {"id": "followup", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "refuse"}}},
+    {"id": "followup", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "refuse"}}},
     // Assert that send returns a refusal rather than uncertain delivery.
     {"id": "check-followup", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.followup.response}}", "expected": {"is_error": true, "structured": {"error": "Could not send the message."}}}},
     // Act by shutting down with the original turn still active.
@@ -28,8 +28,8 @@
     {"id": "check-refusal-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.refusal-diagnostic.response}}", "expected": {"values": ["prompt_refused:0:refused!\noriginal condition."]}}},
     // Act by restarting and waiting with the original token on a fresh connection.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "new"}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "new"}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "release", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
     // Assert that the peer is gone after two submissions without an abort or relaunch.
     {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}}

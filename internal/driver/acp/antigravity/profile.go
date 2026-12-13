@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
@@ -75,6 +76,7 @@ type profile struct {
 }
 
 var (
+	_ acp.CommandProfile           = (*profile)(nil)
 	_ acp.Profile                  = (*profile)(nil)
 	_ acp.ManagedDefinitionProfile = (*profile)(nil)
 	_ acp.OptionFallbackProfile    = (*profile)(nil)
@@ -244,4 +246,10 @@ func hasSystemPromptAppend(raw jsontext.Value) bool {
 		return false
 	}
 	return meta.Antigravity.SystemPrompt.Append
+}
+
+// IsCommand preserves bare compaction even before the first command notification.
+func (*profile) IsCommand(text string) bool {
+	const compact = "/compact"
+	return strings.TrimSpace(text) == compact
 }

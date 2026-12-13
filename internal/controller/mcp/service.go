@@ -3,25 +3,24 @@ package mcp
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 const (
 	// Path is the daemon's Streamable HTTP endpoint.
 	Path = "/mcp"
-
-	// callerHeader selects the initial caller policy for an MCP connection.
-	callerHeader = "X-Subfleet-Caller"
-
-	// depthHeader carries the initial nesting depth of an MCP connection.
-	depthHeader = "X-Subfleet-Depth"
 
 	// sessionHeader addresses a previously established MCP connection.
 	sessionHeader = "Mcp-Session-Id"
@@ -33,7 +32,7 @@ const (
 	unsupportedProtocol = "unsupported stateful MCP protocol version"
 
 	// toolInit registers orchestrator initialization.
-	toolInit = "init"
+	toolInit = "subagent_init"
 
 	// serverName identifies the MCP implementation to clients.
 	serverName = "subfleet"
@@ -41,10 +40,13 @@ const (
 	// initDescription explains how to use the returned credential.
 	initDescription = "Call once per conversation to delegate coding tasks to subagents. " +
 		"Pass the returned orchestrator_token only to the other tools in this group. " +
-		"Use list_subagents to choose a subagent, start to assign a task, and wait to get its answer."
+		"Use subagent_list to choose a subagent, subagent_start to assign a task, and subagent_wait to get its answer."
 
 	// shuttingDown is the admission rejection reason once closing starts.
 	shuttingDown = "daemon is shutting down"
+
+	// admissionFailed reports an unavailable registration check without exposing storage diagnostics.
+	admissionFailed = "could not check MCP registration"
 
 	// maxRequestBody limits the size of an MCP request.
 	maxRequestBody = 1 << 20
@@ -66,16 +68,36 @@ type Service struct {
 // Service is mounted as the daemon's MCP HTTP handler.
 var _ http.Handler = (*Service)(nil)
 
-// connection identifies the caller and depth resolved at MCP connection creation.
-type connection struct {
-	caller string
-	depth  int
+// sessionToken rejects empty credentials while keeping omission valid for main clients.
+type sessionToken string
+
+// UnmarshalJSON requires a supplied proof to be a nonempty string.
+func (t *sessionToken) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil || value == "" {
+		return errors.New("expected nonempty session_token")
+	}
+	*t = sessionToken(value)
+	return nil
+}
+
+// initInput carries a proof only for delegated calls.
+type initInput struct {
+	SessionToken sessionToken `json:"session_token,omitempty" jsonschema:"Task proof. Required only for delegated calls."`
+}
+
+// access pairs a per-call proof with the registration bound during negotiation.
+func (in initInput) access(ctx context.Context) session.Access {
+	return session.Access{
+		Registration: ctx.Value(connectionKey{}).(session.Registration),
+		SessionToken: mo.EmptyableToOption(string(in.SessionToken)),
+	}
 }
 
 // connectionKey addresses the immutable connection settings in the SDK session context.
 type connectionKey struct{}
 
-// initOutput is the public structured result of init.
+// initOutput is the public structured result of subagent_init.
 type initOutput struct {
 	Token string `json:"orchestrator_token"`
 }
@@ -87,6 +109,11 @@ func New(catalog CatalogUsecase, delegation DelegationUsecase, serverVersion str
 		&mcp.Implementation{Name: serverName, Title: serverName, Version: serverVersion},
 		&mcp.ServerOptions{
 			SupportedProtocolVersions: listStatefulVersions(),
+			Capabilities: &mcp.ServerCapabilities{
+				Tools:   &mcp.ToolCapabilities{},
+				Prompts: &mcp.PromptCapabilities{},
+				Logging: &mcp.LoggingCapabilities{}, //nolint:staticcheck // Default for 2025 sessions.
+			},
 		},
 	)
 	//nolint:exhaustruct_v5 // Only JSON responses and the body limit differ from the SDK defaults.
@@ -119,7 +146,7 @@ func listStatefulVersions() []string {
 	return []string{"2025-11-25", "2025-06-18"}
 }
 
-// ServeHTTP checks startup caller policy before the request creates an SDK session.
+// ServeHTTP checks the requested registration before the request creates an SDK session.
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	closing := s.closing
@@ -134,57 +161,65 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost && r.Header.Get(sessionHeader) == "" {
-		depth, err := parseDepth(r.Header.Values(depthHeader))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		reg, ok := parseRegistration(r.URL.RawQuery)
+		if !ok {
+			http.Error(w, "specify exactly one agent or delegated registration", http.StatusBadRequest)
 			return
 		}
-		caller, err := s.catalog.ResolveInitialCaller(strings.TrimSpace(r.Header.Get(callerHeader)))
+		admitted, err := s.delegation.AdmitRegistration(r.Context(), reg)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
+			slog.ErrorContext(r.Context(), admissionFailed, logKeyRegistration, reg.Name, logKeyError, err)
+			http.Error(w, admissionFailed, http.StatusInternalServerError)
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), connectionKey{}, connection{
-			caller: caller,
-			depth:  depth,
-		}))
+		if !admitted {
+			http.Error(w, "unknown or ineligible agent", http.StatusForbidden)
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), connectionKey{}, reg))
 	}
 	s.transport.ServeHTTP(w, r)
 }
 
-// parseDepth defaults an omitted depth to zero and accepts only decimal nonnegative integers.
-func parseDepth(values []string) (int, error) {
-	if len(values) == 0 || (len(values) == 1 && strings.TrimSpace(values[0]) == "") {
-		return 0, nil
+// parseRegistration accepts a single exact name or the delegated wildcard.
+func parseRegistration(raw string) (session.Registration, bool) {
+	const mainKey, delegatedKey = "agent", "delegated"
+	q, err := url.ParseQuery(raw)
+	if err != nil || len(q) != 1 {
+		return session.Registration{}, false
 	}
-	if len(values) != 1 || strings.IndexFunc(values[0], func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
-		return 0, errors.New("X-Subfleet-Depth must be a nonnegative integer")
+	names, delegated := q[delegatedKey]
+	if !delegated {
+		names = q[mainKey]
 	}
-	depth, err := strconv.Atoi(values[0])
-	if err != nil {
-		return 0, err
+	if len(names) != 1 {
+		return session.Registration{}, false
 	}
-	return depth, nil
+	name := names[0]
+	return session.Registration{
+		Name:      name,
+		Delegated: delegated,
+	}, config.ValidAgentName(name) || (delegated && name == config.Wildcard)
 }
 
 // initialize runs the durable use case on an admitted session.
 func (s *Service) initialize(
 	ctx context.Context,
 	req *mcp.CallToolRequest,
-	_ struct{},
+	in initInput,
 ) (initOutput, error) {
 	ctx, release, err := s.admitTool(ctx, req)
 	if err != nil {
 		return initOutput{}, err
 	}
 	defer release()
-	result, err := s.delegation.Initialize(ctx)
+	result, err := s.delegation.Initialize(ctx, in.access(ctx))
 	return initOutput(result), err
 }
 
 // admitTool tracks one initialized tool call until its handler releases it.
 func (s *Service) admitTool(ctx context.Context, req *mcp.CallToolRequest) (context.Context, func(), error) {
-	if _, ok := ctx.Value(connectionKey{}).(connection); !ok || req.Session.InitializeParams() == nil {
+	if _, ok := ctx.Value(connectionKey{}).(session.Registration); !ok || req.Session.InitializeParams() == nil {
 		return nil, nil, errors.New("MCP connection is not initialized")
 	}
 	s.mu.Lock()

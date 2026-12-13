@@ -5,16 +5,16 @@
     // Arrange a settled session launched through a project symlink and record its native conversation.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{"symlink":true}},
-    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
     {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
     {"id":"before","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.physical_cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     // Act by stopping the settled session before daemon shutdown.
-    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     // Assert that stop preserves completion and releases the pane before the restart.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.physical_cwd}}","sessions":1,"gone":true,"remove_definition":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
@@ -22,15 +22,15 @@
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     {"id":"retarget","kind":"prepare","handler":"AntigravityRetargetProject","request":{"cwd":"{{steps.cwd.response.cwd}}"}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
     // Act by explicitly sending multiline input to the saved session after restart.
-    {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"continued\nUnicode α; -t ignored"}}},
+    {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"continued\nUnicode α; -t ignored"}}},
     {"id":"check-cold","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"continued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"continued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that the resumed turn returns the multiline message intact.
     {"id":"check-continued","kind":"verify","handler":"Verify","request":{"actual":"{{steps.continued.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"continued\nUnicode α; -t ignored"}]}}}},
     // Act by stopping the resumed session after it settles.
-    {"id":"stop-again","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"stop-again","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     // Assert that stop preserves completion and releases the resumed pane.
     {"id":"check-stop-again","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-again.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.physical_cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},

@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -124,7 +126,7 @@ func RunPeer(t *testing.T) {
 				require.NoError(t, updateAgySummary(t.Context(), root, id, agyIdle, 0))
 			}
 		case '\r':
-			prompt := input.String()
+			prompt := harness.Task(input.String())
 			holdIdle = prompt == "hold interrupt"
 			input.Reset()
 			openPresence()

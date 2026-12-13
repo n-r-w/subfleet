@@ -8,15 +8,15 @@
     {"id":"bind-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: antigravity"}},
     {"id":"theme","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"server:","to":"watch: {theme: terminal}\nserver:"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"start","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"tool detail","prompt":"gate"}}},
+    {"id":"start","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"tool detail","prompt":"gate"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":1},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"running","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"running"}},
     {"id":"ack","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack"}},
     {"id":"accepted","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
-    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"default"}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
     {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · antigravity [fixture-model] · running","description":"tool detail","contains":["Prompt · Turn 1","gate","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by releasing native planner calls only after the open stream is following the prompt.
     {"id":"calls","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"tool-calls"}},
@@ -37,7 +37,7 @@
     // Act by settling the turn and requesting a bounded JSONL snapshot starting at the two calls without visible details.
     {"id":"answer","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
     {"id":"idle","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"args-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='output' AND json_extract(payload_json,'$.kind')='tool_call' AND json_extract(payload_json,'$.tool')='no_args'"}},
     {"id":"args-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.args-cursor.response.values.0}}"]}}},
     // Assert exact payloads: no_args omits args, and empty_args supplies an object with no members.
@@ -46,7 +46,7 @@
     // Act by quitting watch and reopening a fresh monitor on the same committed history.
     {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"default"}},
+    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
     // Assert that the replay starts folded with subjects and retained success and failure.
     {"id":"recorded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["✓  run_command · printf AGY_COMMAND","✓  read_file · docs/agy.md","×  mcp_fixture_lookup failed · lookup_record","AGY_TOOL_ERROR","×  no_args failed","WRAPPED_TAIL","DETAIL_FREE_SECOND_LINE","controlled answer"],"absent":["no_args failed ·","AGY_NESTED","StartLine","○  run_command","○  mcp_fixture_lookup"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by expanding the replayed tool rows.
@@ -54,7 +54,7 @@
     // Assert that replay provides the original structured arguments and diagnostic, not just the subjects.
     {"id":"replay-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["✓  run_command","✓  read_file","×  mcp_fixture_lookup failed","\"enabled\": false","\"id\": 47","AGY_NESTED","AGY_TOOL_ERROR","×  no_args failed","WRAPPED_TAIL","DETAIL_FREE_SECOND_LINE","controlled answer"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by releasing the retained terminal after the answer. Assert that the history adds only the suspension and keeps the answer.
-    {"id":"stop-after-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"stop-after-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     {"id":"stop-keeps-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-after-answer.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"released-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Session suspended","controlled answer","AGY_TOOL_ERROR"],"absent":["│   stop ","Turn 1 stopped","Turn 1 · interrupted"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"release-record","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT kind||':'||json_extract(payload_json,'$.detail') FROM session_events WHERE session_id='sf-1' AND kind IN ('session_suspended','runtime_released') ORDER BY seq"}},

@@ -58,7 +58,7 @@ type Session interface {
 	Idle(ctx context.Context, id string) (bool, error)
 	Begin(ctx context.Context, conversationID, previous string) (Observer, error)
 	Restore(ctx context.Context, conversationID, saved string, active bool) (Observer, error)
-	ValidatePrompt(prompt string) error
+	ClassifyPrompt(prompt string) (bool, error)
 	InterruptKey() string
 	Close() error
 }

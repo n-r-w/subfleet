@@ -1,17 +1,16 @@
-// Package catalog applies caller policy and checks backend availability.
+// Package catalog applies agent grants and checks backend availability.
 package catalog
 
 import (
 	"fmt"
-	"maps"
 	"sync/atomic"
 
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -26,7 +25,6 @@ var (
 	_ mcp.CatalogUsecase            = (*Service)(nil)
 	_ httpcontroller.CatalogUsecase = (*Service)(nil)
 	_ session.CatalogPolicy         = (*Service)(nil)
-	_ operator.CallerPolicy         = (*Service)(nil)
 	_ daemon.CatalogLifecycle       = (*Service)(nil)
 )
 
@@ -42,25 +40,31 @@ func New(cfg config.Config, checkers map[driver.Kind]AvailabilityChecker) *Servi
 
 // Publish replaces the complete immutable snapshot after candidate preparation succeeds.
 func (s *Service) Publish(cfg config.Config) {
-	cfg.Callers.Policies = maps.Clone(cfg.Callers.Policies)
 	s.active.Store(&cfg)
 }
 
-// ResolveInitialCaller selects a known caller or applies the configured fallback.
-func (s *Service) ResolveInitialCaller(requested string) (string, error) {
-	return resolveInitialCaller(s.active.Load().Callers, requested)
+// Admits checks a named registration against the current catalog at negotiation.
+func (s *Service) Admits(reg state.Registration) bool {
+	if reg.Delegated && reg.Name == config.Wildcard {
+		return true
+	}
+	role := s.active.Load().Agents[reg.Name]
+	return eligible(role.Type, reg.Delegated)
 }
 
-// resolveInitialCaller uses only the supplied snapshot's caller policy.
-func resolveInitialCaller(callers config.Callers, requested string) (string, error) {
-	if requested == "" {
-		return callers.Default, nil
+// eligible checks whether a configured identity still supports the negotiated mode.
+func eligible(kind config.AgentType, delegated bool) bool {
+	if delegated {
+		return kind.Delegatable()
 	}
-	if _, ok := callers.Policies[requested]; ok {
-		return requested, nil
+	return kind.Direct()
+}
+
+// grants returns only the current permissions of the acting identity.
+func grants(cfg *config.Config, actor state.Identity) (config.Grants, error) {
+	role := cfg.Agents[actor.Agent]
+	if !eligible(role.Type, actor.SessionID.IsSome()) {
+		return config.Grants{}, fmt.Errorf("agent %q no longer supports this registration", actor.Agent)
 	}
-	if callers.Strict {
-		return "", fmt.Errorf("unknown caller %q", requested)
-	}
-	return callers.Default, nil
+	return role.Agents, nil
 }

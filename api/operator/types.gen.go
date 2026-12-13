@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+// Defines values for AgentType.
+const (
+	Both     AgentType = "both"
+	Main     AgentType = "main"
+	Subagent AgentType = "subagent"
+)
+
+// Valid indicates whether the value is a known member of the AgentType enum.
+func (e AgentType) Valid() bool {
+	switch e {
+	case Both:
+		return true
+	case Main:
+		return true
+	case Subagent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HistoryEventKind.
 const (
 	BackendSessionBound   HistoryEventKind = "backend_session_bound"
@@ -190,25 +211,30 @@ func (e SessionStatus) Valid() bool {
 	}
 }
 
-// Agent One configured agent and its backend's current availability.
+// Agent Availability and launch details apply only to delegation targets.
 type Agent struct {
-	Available        bool     `json:"available"`
-	Backend          string   `json:"backend"`
-	Description      string   `json:"description"`
-	Driver           string   `json:"driver"`
+	Available        *bool    `json:"available,omitempty"`
+	Backend          *string  `json:"backend,omitempty"`
+	Description      *string  `json:"description,omitempty"`
+	Driver           *string  `json:"driver,omitempty"`
 	HandlerId        *string  `json:"handler_id,omitempty"`
 	InstalledVersion *string  `json:"installed_version,omitempty"`
 	Model            *string  `json:"model,omitempty"`
 	Name             string   `json:"name"`
 	Reason           *string  `json:"reason,omitempty"`
 	Tags             []string `json:"tags"`
-	Warning          *string  `json:"warning,omitempty"`
+
+	// Type An agent can work directly, by delegation, or in both modes.
+	Type    AgentType `json:"type"`
+	Warning *string   `json:"warning,omitempty"`
 }
 
-// Agents The catalog, optionally filtered by an operator-selected caller.
+// AgentType An agent can work directly, by delegation, or in both modes.
+type AgentType string
+
+// Agents All configured agents, independent of grants.
 type Agents struct {
 	Agents []Agent `json:"agents"`
-	Caller *string `json:"caller,omitempty"`
 }
 
 // AttachHint A verified target for attaching to a currently held tmux pane.
@@ -326,7 +352,6 @@ type Session struct {
 	// BackendAgent Named backend agent explicitly selected for the original launch, when known.
 	BackendAgent     *string   `json:"backend_agent,omitempty"`
 	BackendSessionId *string   `json:"backend_session_id,omitempty"`
-	Caller           string    `json:"caller"`
 	CreatedAt        time.Time `json:"created_at"`
 	Cwd              string    `json:"cwd"`
 	Description      string    `json:"description"`
@@ -338,7 +363,10 @@ type Session struct {
 	HasRuntime bool     `json:"has_runtime"`
 
 	// Id Global identifier used by Operator routes.
-	Id               string     `json:"id"`
+	Id string `json:"id"`
+
+	// Initiator Agent that directly launched this session.
+	Initiator        string     `json:"initiator"`
 	InstalledVersion *string    `json:"installed_version,omitempty"`
 	LastEventSeq     int64      `json:"last_event_seq"`
 	LastTurnAt       *time.Time `json:"last_turn_at,omitempty"`
@@ -366,20 +394,16 @@ type SessionOutcome string
 // SessionStatus defines model for Session.Status.
 type SessionStatus string
 
-// Sessions Sessions visible under the requested project and caller filters.
+// Sessions Sessions visible under the requested project and initiating agent filters.
 type Sessions struct {
-	Caller   *string   `json:"caller,omitempty"`
+	Agent    *string   `json:"agent,omitempty"`
 	Sessions []Session `json:"sessions"`
-}
-
-// GetAgentsParams defines parameters for GetAgents.
-type GetAgentsParams struct {
-	Caller *string `form:"caller,omitempty" json:"caller,omitempty"`
 }
 
 // GetSessionsParams defines parameters for GetSessions.
 type GetSessionsParams struct {
-	Caller  *string `form:"caller,omitempty" json:"caller,omitempty"`
+	// Agent Match the exact recorded name of the initiating agent.
+	Agent   *string `form:"agent,omitempty" json:"agent,omitempty"`
 	Project *string `form:"project,omitempty" json:"project,omitempty"`
 
 	// GitCommonDir Match sessions recorded for this absolute Git common directory.
@@ -388,7 +412,8 @@ type GetSessionsParams struct {
 
 // GetSessionEventsParams defines parameters for GetSessionEvents.
 type GetSessionEventsParams struct {
-	Caller  *string `form:"caller,omitempty" json:"caller,omitempty"`
+	// Agent Match the exact recorded name of the initiating agent.
+	Agent   *string `form:"agent,omitempty" json:"agent,omitempty"`
 	Project *string `form:"project,omitempty" json:"project,omitempty"`
 
 	// GitCommonDir Match sessions recorded for this absolute Git common directory.

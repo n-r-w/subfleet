@@ -5,8 +5,8 @@
     // Arrange a new definitions directory and description while a regular file obstructs cleanup of the old directory.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner","headers":{"X-Subfleet-Caller":"default"}}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"owner"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
     {"id":"move","kind":"prepare","handler":"RenameReloadPath","request":{"from":"definitions","to":"stored-definitions"}},
     {"id":"obstruction","kind":"prepare","handler":"WriteReloadFile","request":{"path":"definitions","content":"a file, not a directory"}},
     {"id":"new-dir","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: definitions","to":"agents_dir: new-definitions"}},
@@ -17,7 +17,7 @@
     // Assert that the candidate applies and the warning exposes the filesystem cause.
     {"id":"check-warning","kind":"verify","handler":"Verify","request":{"actual":"{{steps.applied.response}}","expected":{"status":200,"body":{"applied":true,"warning":{"$matches":"inspect installed managed definition.*definitions.*not a directory"}},"media_type":"application/json","session_id":""}}},
     // Act by listing agents through the connection opened before reload.
-    {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     // Assert that discovery shows the newly published description despite the warning.
     {"id":"check-active","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Applied with warning"}]}}}},
     // Arrange a cleanup retry by restoring the old directory and adding an unrelated file.

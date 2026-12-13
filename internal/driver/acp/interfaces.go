@@ -118,6 +118,11 @@ type Session interface {
 	Close() error
 }
 
+// CommandProfile identifies native commands that need no server advertisement.
+type CommandProfile interface {
+	IsCommand(text string) bool
+}
+
 // SessionOpener is an optional capability on Session that customizes opening a new session and applying options.
 type SessionOpener interface {
 	OpenSession(

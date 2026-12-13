@@ -76,7 +76,7 @@ func TestStartGitCommonDirHandling(t *testing.T) {
 			repo, adapter := NewMockSessionRepository(ctrl), NewMockDriver(ctrl)
 			service := New(repo, dirs, catalog, map[driver.Kind]Driver{driver.PiRPC: adapter})
 			settings := LaunchSettings{
-				Caller:         "reader",
+				Initiator:      "reader",
 				Agent:          "worker",
 				Depth:          1,
 				IdleTTLSeconds: 10,
@@ -100,18 +100,19 @@ func TestStartGitCommonDirHandling(t *testing.T) {
 				ManagedAgent:     "managed-def",
 			}
 			req := mcp.StartRequest{
-				Token:       "owner-token",
-				Caller:      "reader",
+				Credentials: testCredentials("owner-token"),
 				Agent:       "worker",
-				Depth:       0,
+
 				CWD:         "/project",
 				Description: "work",
 				Prompt:      "hello",
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier(req.Token)).Return("orch-1", nil)
-			catalog.EXPECT().SelectLaunch(req.Caller, req.Agent, req.Depth).Return(settings, nil)
+			repo.EXPECT().
+				OrchestratorID(gomock.Any(), tokenVerifier(req.Credentials.Token), testActor()).
+				Return("orch-1", nil)
+			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, nil)
 			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return("/physical/project", nil)
 			adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, "/physical/project").Return(prepared, nil)
 			dirs.EXPECT().ResolveGitCommonDir(gomock.Any(), "/physical/project").DoAndReturn(

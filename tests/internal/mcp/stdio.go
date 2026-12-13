@@ -19,8 +19,7 @@ import (
 // StdioRequest supplies the subprocess identity and the observations selected by the case.
 type StdioRequest struct {
 	Client            string `json:"client"`
-	Caller            string `json:"caller"`
-	Depth             string `json:"depth"`
+	Query             string `json:"query"`
 	ObserveProgress   bool   `json:"observe_progress"`
 	ObserveDisconnect bool   `json:"observe_disconnect"`
 	EmptyListener     bool   `json:"empty_listener"`
@@ -47,19 +46,21 @@ func (h *Clients) ConnectStdio(
 		}
 	}
 	const (
-		command         = "mcp"
-		urlFlag         = "--url"
-		caller          = "SUBFLEET_CALLER="
-		depth           = "SUBFLEET_DEPTH="
+		command = "mcp"
+		urlFlag = "--url"
+
 		config          = "SUBFLEET_CONFIG="
 		raceEnv         = "GORACE"
 		noRaceExitSleep = " atexit_sleep_ms=0"
 	)
+	if endpoint != "" {
+		endpoint += "/mcp?" + in.Query
+	}
 	//nolint:noctx // The SDK owns the subprocess lifetime, independently of the handshake context.
 	cmd := exec.Command(binary, command, urlFlag, endpoint)
 	cmd.Dir = dir
 	// A bridge must connect using its URL without trying to load a daemon configuration.
-	cmd.Env = append(cmd.Environ(), caller+in.Caller, depth+in.Depth, config+filepath.Join(dir, "unused.yaml"))
+	cmd.Env = append(cmd.Environ(), config+filepath.Join(dir, "unused.yaml"))
 	// Keep inherited race options and override only the exit delay for this child.
 	cmd.Env = append(cmd.Env, raceEnv+"="+os.Getenv(raceEnv)+noRaceExitSleep)
 	cmd.Env = append(cmd.Env, env...)
@@ -73,6 +74,7 @@ func (h *Clients) ConnectStdio(
 	//nolint:exhaustruct_v5 // The SDK defaults the optional client identity metadata.
 	client := mcp.NewClient(&mcp.Implementation{Name: "runtime-tests", Version: "1"}, h.progressOptions(ConnectRequest{
 		Client:          in.Client,
+		Query:           in.Query,
 		ObserveProgress: in.ObserveProgress,
 		Headers:         nil,
 		SessionHeaders:  nil,

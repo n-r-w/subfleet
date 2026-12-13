@@ -18,7 +18,7 @@ import (
 const (
 	watchCommand = "watch"            // watchCommand launches the monitor.
 	urlFlag      = "--url"            // urlFlag selects the isolated daemon.
-	callerFlag   = "--caller"         // callerFlag selects the case's bound caller.
+	agentFlag    = "--agent"          // agentFlag selects the case's initiating agent.
 	configEnv    = "SUBFLEET_CONFIG=" // configEnv selects a private watch configuration.
 	screenTarget = "watch-test"       // screenTarget identifies the session on the private tmux server.
 )
@@ -37,7 +37,7 @@ func (w *Screen) Open(
 	ctx context.Context,
 	bin string,
 	client harness.ClientExecutable,
-	endpoint, cwd, caller, configPath string,
+	endpoint, cwd, agent, configPath string,
 	launcher bool,
 ) error {
 	const socketDirPrefix = "subfleet-watch-"
@@ -60,7 +60,10 @@ func (w *Screen) Open(
 	if !launcher {
 		args = append(args, watchCommand)
 	}
-	args = append(args, urlFlag, endpoint, callerFlag, caller, ";", option, status, "off", ";", option, remain, "on")
+	if agent != "" {
+		args = append(args, agentFlag, agent)
+	}
+	args = append(args, urlFlag, endpoint, ";", option, status, "off", ";", option, remain, "on")
 	_, err = w.command(ctx, args...)
 	return err
 }

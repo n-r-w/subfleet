@@ -25,14 +25,14 @@ func TestForegroundDiagnostics(t *testing.T) {
 	var foreground bytes.Buffer
 	stateDir := t.TempDir()
 	level, closeLogging, err := ConfigureLogging(config.Config{
-		Port:                 0,
-		MaxDepth:             0,
-		IdleTTLSeconds:       0,
-		LogLevel:             "info",
-		LogMaxSizeMiB:        10,
-		LogMaxArchives:       1,
-		StateDir:             stateDir,
-		Callers:              config.Callers{},
+		Port:           0,
+		MaxDepth:       0,
+		IdleTTLSeconds: 0,
+		LogLevel:       "info",
+		LogMaxSizeMiB:  10,
+		LogMaxArchives: 1,
+		StateDir:       stateDir,
+
 		Backends:             nil,
 		Agents:               nil,
 		ManagedAgents:        nil,
@@ -53,17 +53,21 @@ func TestForegroundDiagnostics(t *testing.T) {
 	slog.InfoContext(t.Context(), "subfleet listening", "address", "127.0.0.1:12345")
 	level.Set(slog.LevelWarn)
 	slog.InfoContext(t.Context(), "below threshold", "error", cause)
-	slog.WarnContext(t.Context(), msg, "event", event, "tool", "start", "error", cause, "session_id", "sf-1")
-	slog.WarnContext(t.Context(), msg, "tool", "start", "error", errors.New(del))
+	slog.WarnContext(t.Context(), msg, "event", event, "tool", "subagent_start", "error", cause, "session_id", "sf-1")
+	slog.WarnContext(t.Context(), msg, "tool", "subagent_start", "error", errors.New(del))
 
 	// Assert readiness is unchanged and the diagnostic keeps context and printable text on one line.
 	lines := strings.Split(strings.TrimSuffix(foreground.String(), "\n"), "\n")
 	require.Len(t, lines, 3)
 	require.Contains(t, lines[0], `level=INFO msg="subfleet listening" address=127.0.0.1:12345`)
 	require.Regexp(t, `^time=\S+ `, lines[1])
-	require.Contains(t, lines[1], `level=WARN msg="MCP tool call failed" event="retained \"event\"" tool=start error="`+
-		target+detail+`\n\x1b[31m" session_id=sf-1`)
-	require.Contains(t, lines[2], `tool=start error=refused\x7f`)
+	require.Contains(
+		t,
+		lines[1],
+		`level=WARN msg="MCP tool call failed" event="retained \"event\"" tool=subagent_start error="`+
+			target+detail+`\n\x1b[31m" session_id=sf-1`,
+	)
+	require.Contains(t, lines[2], `tool=subagent_start error=refused\x7f`)
 	require.NotContains(t, lines[2], "\x7f")
 
 	// Assert the same warning is valid JSON and decodes to the original cause and fields.
@@ -77,7 +81,7 @@ func TestForegroundDiagnostics(t *testing.T) {
 	require.Equal(t, "WARN", warning["level"])
 	require.Equal(t, msg, warning["msg"])
 	require.Equal(t, event, warning["event"])
-	require.Equal(t, "start", warning["tool"])
+	require.Equal(t, "subagent_start", warning["tool"])
 	require.Equal(t, "sf-1", warning["session_id"])
 	require.Equal(t, cause.Error(), warning["error"])
 	var unquoted map[string]string

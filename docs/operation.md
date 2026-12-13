@@ -41,37 +41,51 @@ Example of read-only roles with explicit restrictions:
 ```yaml
 agents:
   analyst:
+    type: subagent
     backend: pi
     description: Reviews code without making edits.
     instructions: Review the requested code and report concrete findings with file references.
     exclude_tools: [write, edit, bash]
 
   reviewer:
+    type: subagent
     backend: codex
     description: Audits changes in a read-only Codex sandbox.
     mode: read-only
     instructions: Inspect the requested code without modifying files and report concrete findings.
 ```
 
-### Callers and access control
+### Agent permissions
 
-Subfleet listens only on `127.0.0.1`. Connect only trusted local clients. Caller labels under `callers` select local policies rather than authenticated identities.
+Subfleet listens only on `127.0.0.1`. Connect only trusted local clients. Names identify agents, not authenticated users. Use a clean state directory and matching versions of the daemon, bridge and watch. Older databases, tokens and configuration are incompatible. Remove `callers`, `server.strict_callers` and `server.default_caller`; Subfleet rejects them.
 
-- `allowed_agents` controls which roles a caller can discover and start: a list of role names, `[]` for none, or `'*'` for all roles.
-- `strict_callers: true` (under `server`) rejects unknown caller labels instead of falling back to `default_caller` (`default`).
-- `can_view_all_sessions: true` allows `sfw --caller <label>` to see sessions started under other callers.
+Each entry in `agents` has a unique, case-sensitive name and a required `type`:
 
-To add a restricted caller (for example, `review` with access only to `analyst`), add it under `callers` while keeping your `default` entry, then [reload the configuration](#reload-configuration-and-logs):
+- `main`: connects from your MCP client. Omit launch settings.
+- `subagent`: accepts delegated tasks. Supply a backend and description.
+- `both`: supports both uses with the same grants. Supply a backend and description. Connecting directly does not launch the backend.
+
+For example, with the backends in [the sample](examples/config.yaml):
 
 ```yaml
-callers:
-  default:
-    allowed_agents: [analyst, reviewer]
-  review:
-    allowed_agents: [analyst]
+agents:
+  host: {type: main, agents: '*'}
+  reviewer: {type: both, backend: codex, description: Reviews changes, agents: [analyst]}
+  analyst: {type: subagent, backend: pi, description: Investigates questions}
 ```
 
-If you remove a role from `agents`, also remove it from every `allowed_agents` list that references it. To select a non-default caller over Direct HTTP, configure your MCP client to send the `X-Subfleet-Caller` header.
+The `agents` grant names the subagents this agent can start. Omit it or use `[]` for none. Quote the scalar `'*'` for every eligible target, including future additions. Each agent uses its own grant, never its parent's. A missing target or a main-only name in the list makes the configuration invalid. The independent `workflows` grant accepts an empty list or `'*'` without a catalog; neither enables workflows. Named workflows and `initial_workflow` require a catalog.
+
+Use one registration per access mode over HTTP or [stdio](../README.md#stdio-bridge-subfleet-mcp). For the example above:
+
+- Register the host at `http://127.0.0.1:7337/mcp?agent=host`. Supply exactly one name, URL-encoded. There is no default.
+- In the launched CLI, enable Subfleet tools at `http://127.0.0.1:7337/mcp?delegated=reviewer` or use `?delegated=*` for several roles. Do not also expose a host registration. A trusted project setting can override your user configuration; check the effective registration. Subfleet does not install servers or enable client tools.
+
+A main agent starts at depth zero. Each delegation adds one. At `server.max_depth` no target is listed or launchable. Changes to grants affect the next discovery or start, not ownership of existing sessions.
+
+Removing an agent blocks new work and direct connections under that name. To reconnect directly, restore it as `main` or `both`. A delegated session whose first task was accepted can reconnect with its original registration even if you remove its agent or change it to `main`. It can still manage its children but cannot list or start new ones.
+
+Each delegated agent receives a private `session_token` with ordinary task messages, including follow-ups and resumed tasks. It supplies this value on **every** Subfleet tool call. Main agents omit it. Each agent calls `subagent_init` for its own `orchestrator_token` to manage its children. Never forward a parent's tokens or put tokens in URLs. Use ordinary task text for delivery; recognized native commands retain their arguments and do not receive a token. Pi checks its command inventory. ACP uses advertised commands and preserves Antigravity’s bare `/compact`, and Codex app-server receives task text. The Antigravity terminal profile recognizes known built-ins, but cannot discover every dynamic command. For path-first tasks that could be mistaken for a command, put the action first, for example `Inspect /help`. A session stopped or interrupted before its first accepted input cannot resume. Check for possible effects before starting a replacement.
 
 ## Monitor sessions in the terminal
 
@@ -86,14 +100,16 @@ sfw
 Useful options:
 
 - `--url http://127.0.0.1:<port>` - connect to a daemon on a custom port
-- `--caller <label>` - show only sessions visible to that caller policy
+- `--agent <name>` - match the immediate initiating agent exactly, even after removal. Omit for all work in scope.
 
 Behavior notes:
 
 - `sfw` requires Git 2.31 or later on `PATH`, even when run outside a Git repository.
 - Inside a Git repository, `sfw` shows new sessions across its worktrees without needing a restart. Removing a worktree does not hide its recorded sessions.
-- Outside a Git repository, `sfw` shows sessions started in the current directory.
-- The session list shows active sessions first, followed by up to 20 inactive sessions from the last 24 hours. Older sessions are still kept on disk; the list only limits what is displayed.
+- Outside a Git repository, `sfw` shows sessions started in the current directory or its descendants.
+- The session list shows active sessions first, followed by up to 20 inactive sessions from the last 24 hours. The selected journal stays open when its session leaves that list. The header shows the selected initiator → executor. A lost connection resumes from the last displayed event; a denied or missing journal clears the selection.
+
+The Operator API is for the local owner. `GET /api/v1/agents` lists all configured types. Availability applies only to delegation targets. `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. An unmatched name returns no rows and an out-of-scope journal returns 404. Changing grants does not affect these reads.
 
 ### Controls
 
@@ -135,7 +151,7 @@ Replace `7337` if you configured a different port.
 
 What reloads live vs. requires a restart:
 
-- **Reloads live:** `backends`, `agents`, `callers`, and `server.log_level`. Existing conversations keep the settings they started with.
+- **Reloads live:** `backends`, `agents`, `server.max_depth`, and `server.log_level`. Existing conversations keep the settings they started with.
 - **Requires a restart:** switching to a different config file, or changing `server.port`, `server.state_dir`, `server.log_max_size_mib`, or `server.log_max_archives`.
 
 Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
@@ -144,8 +160,8 @@ Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
 
 - Foreground `subfleet serve` writes readable diagnostics to stderr.
 - Rotating JSON logs are written to `<state_dir>/subfleet.log` (default: `~/.local/state/subfleet/subfleet.log`).
-- For verbose diagnostics, set `server.log_level: debug`, reload, reproduce the issue, and then switch back to `info`.
-- A client disconnect does not stop running subagent work, and completed history survives a daemon restart as long as you keep the same `state_dir` and native backend session files. Protect `state_dir`, as logs and transcripts can contain project data.
+- Reload failures are logged at error level. For verbose diagnostics, set `server.log_level: debug`, reload, reproduce the issue, and then switch back to `info`.
+- A client disconnect does not stop running subagent work, and completed history survives a daemon restart as long as you keep the same `state_dir` and native backend session files. Protect `state_dir` and native transcripts. The database holds retrievable session credentials. Screens and model replies can contain tokens and project data.
 
 ## Run as a background service
 
@@ -203,7 +219,7 @@ After starting or restarting the service, check the listener and your roles:
 
 ```sh
 curl -sS http://127.0.0.1:7337/health
-curl -sS 'http://127.0.0.1:7337/api/v1/agents?caller=default'
+curl -sS 'http://127.0.0.1:7337/api/v1/agents'
 ```
 
 The provided templates start Subfleet at login; they do not automatically restart it after a crash.
@@ -211,11 +227,11 @@ The provided templates start Subfleet at login; they do not automatically restar
 ## Troubleshooting
 
 - **MCP client cannot connect:** Check that the daemon is running on the configured port and inspect stderr or service logs. After restarting the daemon, reconnect Direct HTTP clients. If a stdio client reports `404 session not found`, restart the MCP connection in your client so it spawns a fresh `subfleet mcp` process.
-- **A role does not appear in your MCP client:** Only available roles permitted for your caller appear in MCP. Inspect the full role list, including unavailable roles and their reasons:
+- **A role does not appear in your MCP client:** Only available roles permitted for your agent appear in MCP. Inspect the full role list, including unavailable roles and their reasons:
   ```sh
   curl -sS http://127.0.0.1:7337/api/v1/agents
   ```
-  Check `available`, `reason`, and `warning`. Common causes: the role is missing from `callers.<label>.allowed_agents`, the CLI binary is not on the daemon's `PATH` (especially under `systemd` or `launchd`), or the installed CLI version is unsupported.
+  Check `available`, `reason`, and `warning`. Common causes: the role is missing from `agents.<name>.agents`, the CLI binary is not on the daemon's `PATH` (especially under `systemd` or `launchd`), or the installed CLI version is unsupported.
 - **A role is available, but tasks still fail:** Availability checks verify the CLI binary and version, not sign-in or model access. Run the backend CLI directly in your terminal to confirm authentication and model configuration.
 - **A delegated task failed or stopped unexpectedly:** Open `sfw` in the project directory to read the session transcript, and check `<state_dir>/subfleet.log` (or service logs) for backend startup or runtime errors.
-- **Caller policy changes did not take effect or access was revoked:** A caller label is bound when an MCP connection opens. Reloading updates permissions for that caller, but if you removed that caller from `callers`, reconnect your MCP client with a valid label.
+- **A delegated agent cannot access its children:** Check the delegated URL and use the `session_token` from the latest ordinary task. If the first task is still being accepted, retry after acceptance.

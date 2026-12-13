@@ -7,6 +7,10 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/samber/mo"
+
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -40,7 +44,11 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 
 		// Act by publishing during the first discovery call and listing again after its probe completes.
 		go func() {
-			agents, err := service.ListSubagents(t.Context(), "reader")
+			agents, err := service.ListSubagents(t.Context(), state.Identity{
+				Agent:     "reader",
+				SessionID: mo.None[string](),
+				Depth:     0,
+			})
 			listed <- agents
 			failures <- err
 		}()
@@ -49,12 +57,22 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		close(release)
 		initialResult := <-listed
 		require.NoError(t, <-failures)
-		current, err := service.ListSubagents(t.Context(), "reader")
+		current, err := service.ListSubagents(t.Context(), state.Identity{
+			Agent:     "reader",
+			SessionID: mo.None[string](),
+			Depth:     0,
+		})
 
 		// Assert each discovery's description belongs to its probed installation.
 		require.NoError(t, err)
-		require.Equal(t, []mcp.Subagent{{Name: "worker", Description: "old"}}, initialResult)
-		require.Equal(t, []mcp.Subagent{{Name: "worker", Description: "new"}}, current)
+		require.Equal(t, []mcp.Subagent{{
+			Name:        "worker",
+			Description: "old",
+		}}, initialResult)
+		require.Equal(t, []mcp.Subagent{{
+			Name:        "worker",
+			Description: "new",
+		}}, current)
 	})
 }
 
@@ -70,13 +88,7 @@ func discoveryConfig(installation string) config.Config {
 		LogMaxArchives:       0,
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
-		Callers: config.Callers{
-			Default: "reader",
-			Strict:  true,
-			Policies: map[string]config.Caller{
-				"reader": {AllAgents: true, AllowedAgents: nil, CanViewAllSessions: false},
-			},
-		},
+
 		Backends: map[string]config.Backend{
 			installation: {
 				Driver:    driver.PiRPC,
@@ -88,9 +100,40 @@ func discoveryConfig(installation string) config.Config {
 			},
 		},
 		Agents: map[string]config.Agent{
+			"reader": {
+				Type: config.Main,
+				Agents: config.Grants{
+					All:   true,
+					Names: nil,
+				},
+				Workflows:        config.Grants{},
+				Backend:          "",
+				Description:      "",
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				Settings:         nil,
+			},
 			"worker": {
-				Backend: installation, Description: installation, Model: "", Thinking: "", Instructions: "",
-				InstructionsFile: "", Tools: nil, ExcludeTools: nil, Tags: nil, IdleTTLSeconds: 0, Settings: nil,
+				Type:             config.Subagent,
+				Agents:           config.Grants{},
+				Workflows:        config.Grants{},
+				Backend:          installation,
+				Description:      installation,
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				Settings:         nil,
 			},
 		},
 	}

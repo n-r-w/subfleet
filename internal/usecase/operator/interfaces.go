@@ -9,7 +9,7 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=operator -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/operator SessionSource,SessionQueryRepository,ProjectDirResolver,CallerPolicy
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=operator -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/operator SessionSource,SessionQueryRepository,ProjectDirResolver
 
 // SessionSource exposes live state independently of the lifetime of a particular actor.
 type SessionSource interface {
@@ -29,17 +29,11 @@ type ProjectDirResolver interface {
 	ResolveWorkingDirectory(path string) (string, error)
 }
 
-// CallerPolicy resolves caller labels initially and applies session visibility without later fallback.
-type CallerPolicy interface {
-	ResolveSessionCaller(requested string) (caller string, all bool, err error)
-	CanViewAllSessions(boundCaller string) (bool, error)
-}
-
-// Scope limits durable data by a physical root, a Git common directory, and the originating caller.
+// Scope limits durable data by a physical root, a Git common directory, and the initiating agent.
 type Scope struct {
 	Root         mo.Option[string]
 	GitCommonDir mo.Option[string]
-	Caller       mo.Option[string]
+	Initiator    mo.Option[string]
 }
 
 // ListQuery selects all matching sessions or limits the inactive subset for project inspection.
@@ -66,13 +60,13 @@ type LaunchSelection struct {
 
 // SessionRecord contains the committed fields selected for the Operator list.
 type SessionRecord struct {
-	View                                             state.View
-	Owner, Caller, Backend, Driver, CWD, PhysicalCWD string
-	BackendID, HandlerID, InstalledVersion           string
-	PromptNumber                                     int64
-	CreatedAt, UpdatedAt                             time.Time
-	LastTurnAt                                       mo.Option[time.Time]
-	Launch                                           SavedLaunch
+	View                                                state.View
+	Owner, Initiator, Backend, Driver, CWD, PhysicalCWD string
+	BackendID, HandlerID, InstalledVersion              string
+	PromptNumber                                        int64
+	CreatedAt, UpdatedAt                                time.Time
+	LastTurnAt                                          mo.Option[time.Time]
+	Launch                                              SavedLaunch
 }
 
 // EventQuery selects a single bounded page after the last delivered event.

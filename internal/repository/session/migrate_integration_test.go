@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+
 	"github.com/stretchr/testify/require"
 	"modernc.org/sqlite"
 
@@ -116,7 +118,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 func issueCredential(t *testing.T, repo *Service) string {
 	t.Helper()
 	issuer := usecase.New(repo, nil, nil, nil)
-	issued, err := issuer.Initialize(t.Context())
+	issued, err := issuer.Initialize(t.Context(), state.Access{})
 	require.NoError(t, err)
 	require.NotEmpty(t, issued.Token)
 	return issued.Token
@@ -256,6 +258,7 @@ func TestCreateOrchestratorRollsBackCommit(t *testing.T) {
  BEGIN INSERT INTO commit_guard VALUES ('missing-owner'); END;`)
 	require.NoError(t, err)
 	owner := usecase.NewOrchestrator{
+		Actor:         state.Identity{},
 		TokenHash:     "test-verifier",
 		InitializedAt: time.Now(),
 	}

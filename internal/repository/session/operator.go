@@ -16,7 +16,7 @@ import (
 
 // Operator queries read committed summaries, saved launch facts, and event payloads.
 const (
-	operatorColumns = viewColumns + `, s.orchestrator_id,s.caller_id,s.backend,s.driver,s.cwd,s.physical_cwd,
+	operatorColumns = viewColumns + `, s.orchestrator_id,s.initiator,s.backend,s.driver,s.cwd,s.physical_cwd,
  coalesce(s.backend_session_id,''),s.handler_id,s.installed_version,s.prompt_number,
  s.created_at_ms,s.updated_at_ms,s.last_turn_at_ms,s.driver_launch_json,coalesce(s.managed_agent_json,'')<>''`
 	activeStatuses   = `('` + string(state.Starting) + `','` + string(state.Running) + `')`
@@ -43,7 +43,7 @@ func (s *Service) ListOperatorSessions(
 	query operator.ListQuery,
 ) (_ []operator.SessionRecord, err error) {
 	filter, args := visibilityFilter(query.Scope)
-	//nolint:gosec // G202: visibilityFilter builds SQL only from fixed predicates; caller and root values are parameters.
+	//nolint:gosec // G202: visibilityFilter builds SQL only from fixed predicates; inputs are parameters.
 	statement := `SELECT ` + operatorColumns + currentResult + `WHERE ` + filter + listOrder
 	if query.InactiveLimit > 0 {
 		statement = fmt.Sprintf(projectSelection, filter)
@@ -65,12 +65,12 @@ func (s *Service) ListOperatorSessions(
 	return records, rows.Err()
 }
 
-// visibilityFilter shares the same project and caller rules between list and history admission.
+// visibilityFilter shares the same project and initiator rules between list and history admission.
 func visibilityFilter(scope operator.Scope) (predicate string, args []any) {
 	var filters []string
-	if caller, ok := scope.Caller.Get(); ok {
-		filters = append(filters, `s.caller_id=?`)
-		args = append(args, caller)
+	if initiator, ok := scope.Initiator.Get(); ok {
+		filters = append(filters, `s.initiator=?`)
+		args = append(args, initiator)
 	}
 	if dir, ok := scope.GitCommonDir.Get(); ok {
 		filters = append(filters, `s.git_common_dir=?`)
@@ -96,7 +96,7 @@ func scanOperatorSession(rows *sql.Rows) (operator.SessionRecord, error) {
 	var record operator.SessionRecord
 	var created, updated int64
 	var last sql.NullInt64
-	view, err := scanView(rows, &record.Owner, &record.Caller, &record.Backend, &record.Driver,
+	view, err := scanView(rows, &record.Owner, &record.Initiator, &record.Backend, &record.Driver,
 		&record.CWD, &record.PhysicalCWD, &record.BackendID, &record.HandlerID, &record.InstalledVersion,
 		&record.PromptNumber, &created, &updated, &last, &record.Launch.Snapshot, &record.Launch.HasManagedAgent)
 	if err != nil {

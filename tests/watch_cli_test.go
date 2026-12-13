@@ -44,13 +44,19 @@ func TestWatchCLIConfig(t *testing.T) {
 	out, err := invoke(t, client.Path, missing, "watch", "--help")
 	require.NoError(t, err)
 	require.Contains(t, out, "-url")
-	require.Contains(t, out, "-caller")
+	require.Contains(t, out, "-agent")
 	require.Contains(t, out, "-list-themes")
 	require.NotContains(t, out, "\n  -theme")
 	out, err = invoke(t, client.Path, missing, "watch", "--theme", "terminal")
 	require.Error(t, err)
 	require.Contains(t, out, "flag provided but not defined")
 
+	// Act and assert: an empty or repeated agent filter cannot widen watch scope.
+	for _, args := range [][]string{{"watch", "--agent", ""}, {"watch", "--agent", "x", "--agent", "y"}} {
+		out, err = invoke(t, client.Path, missing, args...)
+		require.Error(t, err)
+		require.Contains(t, out, "single valid agent")
+	}
 	// Act and assert the generic synopsis also advertises discovery as a separate invocation.
 	out, err = invoke(t, client.Path, missing)
 	require.Error(t, err)
@@ -91,7 +97,9 @@ func TestWatchCLIConfig(t *testing.T) {
 	out, err = invoke(t, client.Path, invalid, "mcp", "--help")
 	require.NoError(t, err)
 	require.Contains(t, out, "-url")
-	require.NotContains(t, out, "-caller")
+	require.Contains(t, out, "?agent=")
+	require.Contains(t, out, "?delegated=")
+	require.NotContains(t, out, "-agent")
 	require.NotContains(t, out, "-list-themes")
 	require.NotContains(t, out, "-theme")
 }

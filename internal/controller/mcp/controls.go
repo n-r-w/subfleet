@@ -9,16 +9,16 @@ import (
 )
 
 const (
-	toolSend        = "send" // toolSend submits a follow-up to an owned conversation.
-	toolStop        = "stop" // toolStop releases an owned conversation.
+	toolSend        = "subagent_send" // toolSend submits a follow-up to an owned conversation.
+	toolStop        = "subagent_stop" // toolStop releases an owned conversation.
 	sendDescription = "Send a follow-up message to the subagent in an existing session."
-	stopDescription = "Stop work in a subagent session. Use send to continue the same session later."
+	stopDescription = "Stop work in a subagent session. Use subagent_send to continue a resumable session."
 )
 
 // controlInput selects an owned conversation.
 type controlInput struct {
-	Token string `json:"orchestrator_token" jsonschema:"Bearer returned by init."`
-	ID    string `json:"session_id"         jsonschema:"Session ID returned by start."`
+	discoveryInput
+	ID string `json:"session_id" jsonschema:"Session ID returned by subagent_start."`
 }
 
 // sendInput supplies a follow-up to the selected conversation.
@@ -51,7 +51,7 @@ func (s *Service) sendTurn(
 		return struct{}{}, err
 	}
 	defer release()
-	return struct{}{}, s.delegation.Send(ctx, in.Token, in.ID, in.Message)
+	return struct{}{}, s.delegation.Send(ctx, in.credentials(ctx), in.ID, in.Message)
 }
 
 // stopTurn reports the outcome preserved or settled by release.
@@ -65,6 +65,6 @@ func (s *Service) stopTurn(
 		return stopOutput{}, err
 	}
 	defer release()
-	outcome, err := s.delegation.Stop(ctx, in.Token, in.ID)
+	outcome, err := s.delegation.Stop(ctx, in.credentials(ctx), in.ID)
 	return stopOutput{Outcome: outcome}, err
 }

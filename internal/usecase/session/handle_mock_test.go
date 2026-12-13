@@ -87,17 +87,17 @@ func (mr *MockAgentHandleMockRecorder) Interrupt(ctx any) *gomock.Call {
 }
 
 // Submit mocks base method.
-func (m *MockAgentHandle) Submit(ctx context.Context, prompt string, followUp bool) error {
+func (m *MockAgentHandle) Submit(ctx context.Context, input Input, followUp bool) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Submit", ctx, prompt, followUp)
+	ret := m.ctrl.Call(m, "Submit", ctx, input, followUp)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Submit indicates an expected call of Submit.
-func (mr *MockAgentHandleMockRecorder) Submit(ctx, prompt, followUp any) *gomock.Call {
+func (mr *MockAgentHandleMockRecorder) Submit(ctx, input, followUp any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Submit", reflect.TypeOf((*MockAgentHandle)(nil).Submit), ctx, prompt, followUp)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Submit", reflect.TypeOf((*MockAgentHandle)(nil).Submit), ctx, input, followUp)
 }
 
 // MockAttachableHandle is a mock of AttachableHandle interface.

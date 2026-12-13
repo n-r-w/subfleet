@@ -4,28 +4,27 @@
   "steps": [
     // Arrange two sessions in one private project, with sufficient recorded Markdown to scroll.
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
-    {"id":"strict","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"port: 0","to":"port: 0, strict_callers: true"}},
-    {"id":"observer","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  restricted: {allowed_agents: []}","to":"  observer: {allowed_agents: [], can_view_all_sessions: true}"}},
+
     {"id":"conflicting-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"description: Test role}","to":"description: Test role, model: fixture-role-model}"}},
     {"id":"conflicting-backend","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"session_dir: native}","to":"session_dir: native, extra_args: [--model, fixture-override]}"}},
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
-    {"id":"older","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"short task","prompt":"OTHER_SESSION"}}},
-    {"id":"older-settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.older.response.structured.session_id}}"],"timeout_seconds":2}}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"older","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"short task","prompt":"OTHER_SESSION"}}},
+    {"id":"older-settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.older.response.structured.session_id}}"],"timeout_seconds":2}}},
     // Arrange a split provider and model with a named agent for the next launch, leaving the prior snapshot intact.
     {"id":"known-backend","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":", extra_args: [--model, fixture-override]","to":", extra_args: [--provider, fixture-provider]"}},
     {"id":"known-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"model: fixture-role-model","to":"model: fixture-full-medium, use_agent: NamedReviewer"}},
     {"id":"apply-model","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"check-model-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.apply-model.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
-    {"id":"newer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"reading task","prompt":"Check formatting\n\n# Review Notes\n\n```go\nfunc demo() { println(42) }\n```\n\nFirst passage\n\nSecond passage\n\nThird passage\n\nFourth passage\n\nFifth passage\n\nSixth passage\n\nSeventh passage\n\nEighth passage\n\nNinth passage\n\n```sh\nprintf 'TERMINAL_CODE' # THEME_COMMENT\n```\n\nEnd of review"}}},
-    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.older.response.structured.session_id}}","{{steps.newer.response.structured.session_id}}"],"timeout_seconds":2}}},
+    {"id":"newer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"reading task","prompt":"Check formatting\n\n# Review Notes\n\n```go\nfunc demo() { println(42) }\n```\n\nFirst passage\n\nSecond passage\n\nThird passage\n\nFourth passage\n\nFifth passage\n\nSixth passage\n\nSeventh passage\n\nEighth passage\n\nNinth passage\n\n```sh\nprintf 'TERMINAL_CODE' # THEME_COMMENT\n```\n\nEnd of review"}}},
+    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.older.response.structured.session_id}}","{{steps.newer.response.structured.session_id}}"],"timeout_seconds":2}}},
     // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
     {"id":"tokyo-night-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"tokyo-night.yaml","content":"watch: {theme: tokyo-night}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
     // Act by opening sfw as the observer and unfolding the selected prompt.
-    {"id":"tokyo-night-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer","config":"tokyo-night.yaml","sfw":true}},
+    {"id":"tokyo-night-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default","config":"tokyo-night.yaml","sfw":true}},
     {"id":"tokyo-night-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
     {"id":"tokyo-night-ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Check formatting","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     {"id":"tokyo-night-unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
@@ -36,7 +35,7 @@
     // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
     {"id":"dracula-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"dracula.yaml","content":"watch: {theme: dracula}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
     // Act by opening sfw as the observer and unfolding the selected prompt.
-    {"id":"dracula-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer","config":"dracula.yaml","sfw":true}},
+    {"id":"dracula-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default","config":"dracula.yaml","sfw":true}},
     {"id":"dracula-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
     {"id":"dracula-ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Check formatting","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     {"id":"dracula-unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
@@ -47,7 +46,7 @@
     // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
     {"id":"nord-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"nord.yaml","content":"watch: {theme: nord}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
     // Act by opening sfw as the observer and unfolding the selected prompt.
-    {"id":"nord-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer","config":"nord.yaml","sfw":true}},
+    {"id":"nord-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default","config":"nord.yaml","sfw":true}},
     {"id":"nord-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
     {"id":"nord-ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Check formatting","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     {"id":"nord-unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
@@ -58,7 +57,7 @@
     // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
     {"id":"catppuccin-latte-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"catppuccin-latte.yaml","content":"watch: {theme: catppuccin-latte}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
     // Act by opening sfw as the observer and unfolding the selected prompt.
-    {"id":"catppuccin-latte-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer","config":"catppuccin-latte.yaml","sfw":true}},
+    {"id":"catppuccin-latte-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default","config":"catppuccin-latte.yaml","sfw":true}},
     {"id":"catppuccin-latte-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
     {"id":"catppuccin-latte-ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Check formatting","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     {"id":"catppuccin-latte-unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
@@ -69,7 +68,7 @@
     // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
     {"id":"bw-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"bw.yaml","content":"watch: {theme: bw}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
     // Act by opening sfw as the observer and unfolding the selected prompt.
-    {"id":"bw-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer","config":"bw.yaml","sfw":true}},
+    {"id":"bw-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default","config":"bw.yaml","sfw":true}},
     {"id":"bw-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
     {"id":"bw-ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-Check formatting","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     {"id":"bw-unfold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
@@ -78,7 +77,7 @@
     {"id":"bw-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"bw-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     // Act by opening watch as the observer and unfolding the recorded Markdown.
-    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"observer"}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
     {"id":"wider","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
     {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Sessions (2)","ANSWER-Check formatting"],"foreground":{"Sessions (2)":"ansi:14"}},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     {"id":"show-markdown","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
@@ -112,7 +111,7 @@
     {"id":"focus-history","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[<0;70;8Mm\u001b[<0;5;6Mm\u001b[<0;5;1M\u001b[A"}},
     {"id":"before","kind":"await","handler":"CheckWatchScreen","request":{"divider":"ansi:8","contains":["[SCROLL +"],"anchor":"Eighth passage"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by committing another turn while paused. Assert that its rows stay below the same passage until follow resumes.
-    {"id":"next-turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.newer.response.structured.session_id}}","message":"NEW_PASSAGE"}}},
+    {"id":"next-turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.newer.response.structured.session_id}}","message":"NEW_PASSAGE"}}},
     {"id":"after","kind":"await","handler":"CheckWatchScreen","request":{"divider":"ansi:8","contains":["[SCROLL +"],"absent":["NEW_PASSAGE"],"anchor":"Eighth passage","below_more_than":"{{steps.before.response.below}}"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     {"id":"same-row","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response.row}}","expected":"{{steps.before.response.row}}"}},
     // Act by stacking the panes. Assert that the selected passage survives the reflow while paused.
@@ -139,10 +138,11 @@
     // Act by listing the two sessions. Assert the known selector is complete and the conflicting selector is absent.
     {"id":"model-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
     {"id":"check-model-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.model-list.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-2","agent":"worker","backend_agent":"NamedReviewer","model":"fixture-provider/fixture-full-medium"},{"id":"sf-1","backend_agent":{"$absent":true},"model":{"$absent":true}}]}}}},
-    // Act by revoking the observer on the same daemon. Assert that the current frame no longer displays the session or its answer.
-    {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  observer: {allowed_agents: [], can_view_all_sessions: true}\n","to":""}},
+    // Act by removing the initiating agent. Assert that the selected journal remains after eviction.
+    {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  default: {type: main, agents: [worker]}\n","to":""}},
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"denied","kind":"await","handler":"CheckWatchScreen","request":{"contains":["HTTP 403"],"absent":["ANSWER-OTHER_SESSION","reading task","short task"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}}
+    {"id":"age","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE sessions SET last_turn_at_ms=0"}},
+    {"id":"pinned","kind":"await","handler":"CheckWatchScreen","request":{"contains":["0 total","ANSWER-OTHER_SESSION","short task","default → worker"],"absent":["HTTP 403","reading task"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}}
   ],
   "assert":{"code":"OK","response_from_step":"reload","response":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}
 }

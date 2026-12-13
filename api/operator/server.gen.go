@@ -19,7 +19,7 @@ import (
 type ServerInterface interface {
 
 	// (GET /api/v1/agents)
-	GetAgents(w http.ResponseWriter, r *http.Request, params GetAgentsParams)
+	GetAgents(w http.ResponseWriter, r *http.Request)
 
 	// (POST /api/v1/reload)
 	PostReload(w http.ResponseWriter, r *http.Request)
@@ -43,27 +43,8 @@ type MiddlewareFunc func(http.Handler) http.Handler
 // GetAgents operation middleware
 func (siw *ServerInterfaceWrapper) GetAgents(w http.ResponseWriter, r *http.Request) {
 
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetAgentsParams
-
-	// ------------- Optional query parameter "caller" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "caller", r.URL.Query(), &params.Caller, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "caller"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "caller", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetAgents(w, r, params)
+		siw.Handler.GetAgents(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -96,15 +77,15 @@ func (siw *ServerInterfaceWrapper) GetSessions(w http.ResponseWriter, r *http.Re
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetSessionsParams
 
-	// ------------- Optional query parameter "caller" -------------
+	// ------------- Optional query parameter "agent" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "caller", r.URL.Query(), &params.Caller, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "agent", r.URL.Query(), &params.Agent, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "caller"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "agent"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "caller", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "agent", Err: err})
 		}
 		return
 	}
@@ -289,7 +270,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 }
 
 type GetAgentsRequestObject struct {
-	Params GetAgentsParams
 }
 
 type GetAgentsResponseObject interface {
@@ -320,20 +300,6 @@ func (response GetAgents400JSONResponse) VisitGetAgentsResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetAgents403JSONResponse ErrorDetail
-
-func (response GetAgents403JSONResponse) VisitGetAgentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -433,20 +399,6 @@ func (response GetSessions400JSONResponse) VisitGetSessionsResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetSessions403JSONResponse ErrorDetail
-
-func (response GetSessions403JSONResponse) VisitGetSessionsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -559,10 +511,8 @@ type strictHandler struct {
 }
 
 // GetAgents operation middleware
-func (sh *strictHandler) GetAgents(w http.ResponseWriter, r *http.Request, params GetAgentsParams) {
+func (sh *strictHandler) GetAgents(w http.ResponseWriter, r *http.Request) {
 	var request GetAgentsRequestObject
-
-	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.GetAgents(ctx, request.(GetAgentsRequestObject))

@@ -26,9 +26,6 @@ const (
 	// defaultPort is the local daemon port when the YAML omits it.
 	defaultPort = 7337
 
-	// defaultCaller is the initial policy label when none is configured.
-	defaultCaller = "default"
-
 	// homePrefix introduces a path relative to the user's home directory.
 	homePrefix = "~/"
 
@@ -46,21 +43,20 @@ func ReadEnvironment() (Environment, error) {
 	return env.ParseAs[Environment]()
 }
 
-// document holds the server, caller, backend, and role sections of the YAML configuration.
+// document holds the server, backend, and agent sections of the YAML configuration.
 type document struct {
 	Server   server                          `yaml:"server"`
-	Callers  map[string]map[string]yaml.Node `yaml:"callers"`
+	Extra    map[string]yaml.Node            `yaml:",inline"`
 	Backends map[string]map[string]yaml.Node `yaml:"backends"`
 	Agents   map[string]map[string]yaml.Node `yaml:"agents"`
 }
 
 // server holds the daemon startup fields at the YAML boundary.
 type server struct {
-	Host           string               `yaml:"host"`
-	Port           yaml.Node            `yaml:"port"`
-	StateDir       string               `yaml:"state_dir"`
-	DefaultCaller  string               `yaml:"default_caller"`
-	StrictCallers  bool                 `yaml:"strict_callers"`
+	Host     string    `yaml:"host"`
+	Port     yaml.Node `yaml:"port"`
+	StateDir string    `yaml:"state_dir"`
+
 	MaxDepth       yaml.Node            `yaml:"max_depth"`
 	IdleTTLSeconds yaml.Node            `yaml:"idle_ttl_seconds"`
 	LogLevel       string               `yaml:"log_level"`
@@ -97,11 +93,10 @@ func Load(
 func defaultDocument() document {
 	return document{
 		Server: server{
-			Host:           policy.Loopback,
-			Port:           yaml.Node{},
-			StateDir:       defaultStateDir,
-			DefaultCaller:  defaultCaller,
-			StrictCallers:  false,
+			Host:     policy.Loopback,
+			Port:     yaml.Node{},
+			StateDir: defaultStateDir,
+
 			MaxDepth:       yaml.Node{},
 			IdleTTLSeconds: yaml.Node{},
 			LogLevel:       defaultLogLevel,
@@ -109,7 +104,7 @@ func defaultDocument() document {
 			LogMaxArchives: yaml.Node{},
 			Extra:          nil,
 		},
-		Callers:  nil,
+		Extra:    nil,
 		Backends: nil,
 		Agents:   nil,
 	}
@@ -143,8 +138,21 @@ func decodeYAML(r io.Reader, target any) error {
 	return nil
 }
 
-// validate resolves startup settings, installations, roles, and caller policies before startup.
+// rejectObsoletePolicies rejects legacy keys even when set to null.
+func (d document) rejectObsoletePolicies() error {
+	for _, key := range []string{"callers", "strict_callers", "default_caller"} {
+		if _, ok := d.Extra[key]; ok {
+			return fmt.Errorf("%s is not supported; configure grants on agents", key)
+		}
+	}
+	return nil
+}
+
+// validate resolves startup settings, installations, agents and grants.
 func (d document) validate(base string, adapters decoders) (policy.Config, error) {
+	if err := d.rejectObsoletePolicies(); err != nil {
+		return policy.Config{}, err
+	}
 	if d.Server.Host != policy.Loopback {
 		return policy.Config{}, fmt.Errorf("server.host must be %s", policy.Loopback)
 	}
@@ -197,14 +205,10 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	if err != nil {
 		return policy.Config{}, err
 	}
-	callers, err := d.resolveCallers(agents)
-	if err != nil {
-		return policy.Config{}, err
-	}
+
 	return policy.Config{
 		Port:                 port,
 		StateDir:             stateDir,
-		Callers:              callers,
 		Backends:             backends,
 		Agents:               agents,
 		ManagedAgents:        nil,

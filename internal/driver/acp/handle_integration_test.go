@@ -110,23 +110,11 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 	}
 
 	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
-		Caller:         "host",
+		Initiator:      "host",
 		Agent:          "worker",
 		Depth:          1,
 		IdleTTLSeconds: 0,
-		Role: policy.Agent{
-			Backend:          "std",
-			Description:      "worker",
-			Model:            "",
-			Thinking:         "",
-			Instructions:     "",
-			InstructionsFile: "",
-			Tools:            nil,
-			ExcludeTools:     nil,
-			Tags:             nil,
-			IdleTTLSeconds:   0,
-			Settings:         nil,
-		},
+		Role:           workerRole(),
 		Backend: policy.Backend{
 			Driver:    driver.ACP,
 			Profile:   driver.Generic,
@@ -154,7 +142,10 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 
 	// Act: Submit triggers lazy initialize which must fail within the bounded timeout with live stderr.
 	start := time.Now()
-	submitErr := h.Submit(t.Context(), "hello", false)
+	submitErr := h.Submit(t.Context(), session.Input{
+		Text:    "hello",
+		Context: "",
+	}, false)
 	elapsed := time.Since(start)
 
 	// Assert bounded timeout error preserves live stderr diagnostics and Close() is idempotent.
@@ -201,23 +192,11 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 
 	// Act: PrepareLaunch, Launch, and PrepareResume + cold Launch using only backend PATH.
 	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
-		Caller:         "host",
+		Initiator:      "host",
 		Agent:          "worker",
 		Depth:          1,
 		IdleTTLSeconds: 0,
-		Role: policy.Agent{
-			Backend:          "std",
-			Description:      "worker",
-			Model:            "",
-			Thinking:         "",
-			Instructions:     "",
-			InstructionsFile: "",
-			Tools:            nil,
-			ExcludeTools:     nil,
-			Tags:             nil,
-			IdleTTLSeconds:   0,
-			Settings:         nil,
-		},
+		Role:           workerRole(),
 		Backend: policy.Backend{
 			Driver:    driver.ACP,
 			Profile:   driver.Generic,
@@ -282,23 +261,11 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
 	}, "test")
 	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
-		Caller:         "host",
+		Initiator:      "host",
 		Agent:          "worker",
 		Depth:          1,
 		IdleTTLSeconds: 0,
-		Role: policy.Agent{
-			Backend:          "std",
-			Description:      "worker",
-			Model:            "",
-			Thinking:         "",
-			Instructions:     "",
-			InstructionsFile: "",
-			Tools:            nil,
-			ExcludeTools:     nil,
-			Tags:             nil,
-			IdleTTLSeconds:   0,
-			Settings:         nil,
-		},
+		Role:           workerRole(),
 		Backend: policy.Backend{
 			Driver:    driver.ACP,
 			Profile:   driver.Generic,
@@ -342,7 +309,10 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 	}()
 
 	// Act: Submit prompt; peer streams one chunk then crashes.
-	require.NoError(t, h.Submit(t.Context(), "go", false))
+	require.NoError(t, h.Submit(t.Context(), session.Input{
+		Text:    "go",
+		Context: "",
+	}, false))
 	<-done
 
 	// Assert partial-before-crash Output was flushed before ProcessExit.
@@ -549,4 +519,24 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 		// Assert Launch returns the spawn error and closes the prepared session.
 		require.Error(t, launchErr)
 	})
+}
+
+// workerRole supplies the common generic role for the process fixtures.
+func workerRole() policy.Agent {
+	return policy.Agent{
+		Type:             policy.Subagent,
+		Agents:           policy.Grants{},
+		Workflows:        policy.Grants{},
+		Backend:          "std",
+		Description:      "worker",
+		Model:            "",
+		Thinking:         "",
+		Instructions:     "",
+		InstructionsFile: "",
+		Tools:            nil,
+		ExcludeTools:     nil,
+		Tags:             nil,
+		IdleTTLSeconds:   0,
+		Settings:         nil,
+	}
 }

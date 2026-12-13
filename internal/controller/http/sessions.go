@@ -18,7 +18,7 @@ func (s *Service) GetSessions(
 	ctx context.Context, req operator.GetSessionsRequestObject,
 ) (operator.GetSessionsResponseObject, error) {
 	view, err := s.inspection.ListSessions(ctx, SessionSelection{
-		Caller:       mo.PointerToOption(req.Params.Caller),
+		Initiator:    mo.PointerToOption(req.Params.Agent),
 		Project:      mo.PointerToOption(req.Params.Project),
 		GitCommonDir: mo.PointerToOption(req.Params.GitCommonDir),
 	})
@@ -30,7 +30,7 @@ func (s *Service) GetSessions(
 		sessions = append(sessions, sessionResponse(&view.Sessions[i]))
 	}
 	return operator.GetSessions200JSONResponse{
-		Caller:   view.Caller.ToPointer(),
+		Agent:    view.Initiator.ToPointer(),
 		Sessions: sessions,
 	}, nil
 }
@@ -41,8 +41,7 @@ func listError(err error) operator.GetSessionsResponseObject {
 	switch inspectionStatus(err) {
 	case http.StatusBadRequest:
 		return operator.GetSessions400JSONResponse(detail)
-	case http.StatusForbidden:
-		return operator.GetSessions403JSONResponse(detail)
+
 	default:
 		return operator.GetSessions500JSONResponse(detail)
 	}
@@ -66,7 +65,7 @@ func sessionResponse(summary *SessionSummary) operator.Session {
 		Id:               view.ID,
 		LocalSessionId:   view.LocalID,
 		OrchestratorId:   summary.Owner,
-		Caller:           summary.Caller,
+		Initiator:        summary.Initiator,
 		Agent:            view.Agent,
 		Backend:          summary.Backend,
 		BackendAgent:     summary.BackendAgent.ToPointer(),
@@ -112,8 +111,7 @@ func inspectionStatus(err error) int {
 	switch {
 	case errors.Is(err, ErrInvalidProject):
 		return http.StatusBadRequest
-	case errors.Is(err, ErrCallerDenied):
-		return http.StatusForbidden
+
 	case errors.Is(err, ErrUnknownSession):
 		return http.StatusNotFound
 	default:

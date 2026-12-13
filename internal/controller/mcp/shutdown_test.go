@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
@@ -31,22 +33,27 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 			handshake     = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
 				`{"protocolVersion":%q,"capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
 			initialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
-			call        = `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"init"}}`
-			waitCall    = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"wait",` +
+			call        = `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"subagent_init"}}`
+			waitCall    = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"subagent_wait",` +
 				`"arguments":{"orchestrator_token":"token","session_ids":["sf-1"],"timeout_seconds":60}}}`
 		)
 		mocks := gomock.NewController(t)
 		catalog := NewMockCatalogUsecase(mocks)
-		catalog.EXPECT().ResolveInitialCaller(caller).Return(caller, nil)
 		delegation := NewMockDelegationUsecase(mocks)
+		delegation.EXPECT().AdmitRegistration(gomock.Any(), state.Registration{
+			Name:      caller,
+			Delegated: false,
+		}).Return(true, nil)
 		initializing := make(chan context.Context, 1)
 		waiting := make(chan context.Context, 1)
 		release := make(chan struct{}, 2)
-		delegation.EXPECT().Initialize(gomock.Any()).DoAndReturn(func(ctx context.Context) (Initialization, error) {
-			initializing <- ctx
-			<-release
-			return Initialization{}, ctx.Err()
-		})
+		delegation.EXPECT().
+			Initialize(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(ctx context.Context, _ state.Access) (Initialization, error) {
+				initializing <- ctx
+				<-release
+				return Initialization{}, ctx.Err()
+			})
 		delegation.EXPECT().Wait(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 			func(ctx context.Context, _ WaitRequest, _ func(context.Context, WaitProgress)) (WaitResult, error) {
 				waiting <- ctx
@@ -60,10 +67,15 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 
 		// In-memory HTTP requests let synctest observe quiescence without waiting on sockets.
 		post := func(session, payload string) *httptest.ResponseRecorder {
-			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, Path, strings.NewReader(payload))
+			request := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				Path+"?agent="+caller,
+				strings.NewReader(payload),
+			)
 			request.Header.Set(acceptHeader, acceptedTypes)
 			request.Header.Set(contentType, jsonType)
-			request.Header.Set(callerHeader, caller)
+
 			if session != "" {
 				request.Header.Set(sessionHeader, session)
 				request.Header.Set(protocolHeader, protocol)

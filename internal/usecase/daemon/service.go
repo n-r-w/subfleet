@@ -19,7 +19,6 @@ import (
 type Service struct {
 	load    ConfigLoader
 	catalog CatalogLifecycle
-	readers OperatorLifecycle
 	session SessionLifecycle
 	managed map[driver.Kind]ManagedAgentManager
 	level   *slog.LevelVar
@@ -45,7 +44,6 @@ func New(
 	initial config.Config,
 	load ConfigLoader,
 	catalog CatalogLifecycle,
-	readers OperatorLifecycle,
 	session SessionLifecycle,
 	managed map[driver.Kind]ManagedAgentManager,
 	level *slog.LevelVar,
@@ -53,7 +51,6 @@ func New(
 	s := &Service{
 		load:    load,
 		catalog: catalog,
-		readers: readers,
 		session: session,
 		managed: managed,
 		level:   level,
@@ -95,13 +92,13 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 	)
 	cfg, err := s.load()
 	if err != nil {
-		slog.WarnContext(ctx, reloadFailed, "error", err)
+		slog.ErrorContext(ctx, reloadFailed, "error", err)
 		return nil, err
 	}
 	cfg.Port, cfg.StateDir = s.fixed.port, s.fixed.stateDir
 	cfg.LogMaxSizeMiB, cfg.LogMaxArchives = s.fixed.logSize, s.fixed.logArchives
 	if applyErr := s.apply(ctx, &cfg); applyErr != nil {
-		slog.WarnContext(ctx, reloadFailed, "error", applyErr)
+		slog.ErrorContext(ctx, reloadFailed, "error", applyErr)
 		return nil, applyErr
 	}
 	slog.InfoContext(
@@ -154,10 +151,8 @@ func (s *Service) apply(ctx context.Context, cfg *config.Config) error {
 		maps.Copy(definitions, defs)
 	}
 	cfg.ManagedAgents = definitions
-	s.readers.PolicyChanged(func() {
-		s.level.Set(level)
-		s.catalog.Publish(*cfg)
-	})
+	s.level.Set(level)
+	s.catalog.Publish(*cfg)
 	return nil
 }
 

@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
@@ -53,7 +55,14 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 				driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New("test"),
 			})
 			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
-			owner, err := delegation.Initialize(ctx)
+			access := state.Access{
+				Registration: state.Registration{
+					Name:      "default",
+					Delegated: false,
+				},
+				SessionToken: mo.None[string](),
+			}
+			owner, err := delegation.Initialize(ctx, access)
 			require.NoError(t, err)
 			_, err = h.daemon.ExecSQLite(ctx, struct {
 				SQL string `json:"sql"`
@@ -62,15 +71,19 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 
 			// Act through the session use case and read both live and committed state after the failed start.
 			id, startErr := delegation.Start(ctx, mcp.StartRequest{
-				Token:       owner.Token,
-				Caller:      cfg.Callers.Default,
-				Depth:       0,
+				Credentials: mcp.Credentials{
+					Access: access,
+					Token:  owner.Token,
+				},
 				Agent:       "worker",
 				CWD:         cwd,
 				Description: "rollback",
 				Prompt:      "test prompt",
 			})
-			live, err := delegation.Status(ctx, owner.Token, "sf-1")
+			live, err := delegation.Status(ctx, mcp.Credentials{
+				Access: access,
+				Token:  owner.Token,
+			}, "sf-1")
 			require.NoError(t, err)
 			committed, err := repo.ReadSessions(ctx, "orch-1", "sf-1")
 			require.NoError(t, err)

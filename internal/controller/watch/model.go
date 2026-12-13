@@ -3,7 +3,6 @@ package watch
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"slices"
 	"time"
@@ -37,7 +36,7 @@ var _ tea.Model = (*model)(nil)
 
 // selection keeps a global session ID and its stream generation, cursor and projected history.
 type selection struct {
-	id      string
+	summary operator.Session
 	stream  *subscription
 	cursor  int64
 	history history
@@ -84,23 +83,25 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, next
 }
 
-// useCollection retains selection by global ID and drops data that no longer belongs to the scope.
+// useCollection keeps the selected journal even after it ages out of the discovery window.
 func (m *model) useCollection(msg collection) tea.Cmd {
 	m.loaded, m.listError = true, msg.err
 	if msg.err != nil {
 		if denied(msg.err) {
 			m.sessions = nil
-			return m.selectSession("")
+			return m.selectSession(operator.Session{})
 		}
 		return nil
 	}
 	m.sessions = msg.sessions
-	i := m.selectedIndex()
-	if len(m.sessions) == 0 {
-		return m.selectSession("")
+	if m.selection == nil {
+		if len(m.sessions) == 0 {
+			return nil
+		}
+		return m.selectSession(m.sessions[0])
 	}
-	if i < 0 {
-		return m.selectSession(m.sessions[0].Id)
+	if i := m.selectedIndex(); i >= 0 {
+		m.selection.summary = m.sessions[i]
 	}
 	if m.selection.stream == nil {
 		return m.openSelected()
@@ -130,9 +131,8 @@ func (m *model) useEvents(msg received) tea.Cmd {
 	}
 	s.stream.cancel()
 	s.stream = nil
-	if errors.Is(msg.err, io.EOF) || denied(msg.err) {
-		// A clean EOF can be a policy revocation. Never retain the old transcript across it.
-		s.history, s.cursor = history{}, 0
+	if denied(msg.err) {
+		return m.selectSession(operator.Session{})
 	}
 	s.err = msg.err
 	return nil
@@ -145,19 +145,19 @@ func denied(err error) bool {
 }
 
 // selectSession cancels the previous reader before moving to another global journal key.
-func (m *model) selectSession(id string) tea.Cmd {
-	if m.selection != nil && m.selection.id == id {
+func (m *model) selectSession(selected operator.Session) tea.Cmd {
+	if m.selection != nil && m.selection.summary.Id == selected.Id {
 		return nil
 	}
 	if m.selection != nil && m.selection.stream != nil {
 		m.selection.stream.cancel()
 	}
 	m.selection = nil
-	if id == "" {
+	if selected.Id == "" {
 		return nil
 	}
 	m.selection = &selection{
-		id:      id,
+		summary: selected,
 		stream:  nil,
 		cursor:  0,
 		history: history{},
@@ -169,7 +169,7 @@ func (m *model) selectSession(id string) tea.Cmd {
 // openSelected starts one reader and resumes an interrupted, still visible stream at its cursor.
 func (m *model) openSelected() tea.Cmd {
 	s := m.selection
-	s.stream = m.subscribe(s.id, s.cursor)
+	s.stream = m.subscribe(s.summary.Id, s.cursor)
 	return s.stream.receive
 }
 
@@ -178,7 +178,7 @@ func (m *model) selectedIndex() int {
 	if m.selection == nil {
 		return -1
 	}
-	return slices.IndexFunc(m.sessions, func(s operator.Session) bool { return s.Id == m.selection.id })
+	return slices.IndexFunc(m.sessions, func(s operator.Session) bool { return s.Id == m.selection.summary.Id })
 }
 
 // layout gives input and view one set of pane rectangles.

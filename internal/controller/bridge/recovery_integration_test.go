@@ -25,7 +25,7 @@ func TestUnknownSessionReinitializesAndPreservesStream(t *testing.T) {
 		initParams  = `{"protocolVersion":"2025-11-25","clientInfo":{"name":"host","version":"1.0"}}`
 		initFrame   = `{"jsonrpc":"2.0","id":"init-1","method":"initialize","params":` + initParams + `}`
 		initialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
-		waitFrame   = `{"jsonrpc":"2.0","id":"call-1","method":"tools/call","params":{"name":"wait"}}`
+		waitFrame   = `{"jsonrpc":"2.0","id":"call-1","method":"tools/call","params":{"name":"subagent_wait"}}`
 		cancelFrame = `{"jsonrpc":"2.0","method":"notifications/cancelled",` + //nolint:misspell // MCP defines this spelling.
 			`"params":{"requestId":"call-1","reason":"done"}}`
 		progressFrame = `{"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1,"progressToken":"tok-1"}}`
@@ -43,8 +43,9 @@ func TestUnknownSessionReinitializesAndPreservesStream(t *testing.T) {
 	deletedSessions := make(chan string, 2)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "worker", r.Header.Get("X-Subfleet-Caller"))
-		assert.Equal(t, "2", r.Header.Get("X-Subfleet-Depth"))
+		assert.Equal(t, "worker", r.URL.Query().Get("delegated"))
+		assert.Empty(t, r.Header.Get("X-Subfleet-Caller"))
+		assert.Empty(t, r.Header.Get("X-Subfleet-Depth"))
 		switch r.Method {
 		case http.MethodGet:
 			sessionID := r.Header.Get("Mcp-Session-Id")
@@ -140,9 +141,7 @@ func TestUnknownSessionReinitializesAndPreservesStream(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL,
-		Caller:   "worker",
-		Depth:    "2",
+		Endpoint: server.URL + "/mcp?delegated=worker",
 	})
 
 	// Act by completing the initial handshake and waiting for the first GET stream.
@@ -249,9 +248,7 @@ func TestUnknownSessionCoordinatesConcurrentCalls(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	})
 
 	// Act by completing the initial handshake and invalidating session-1.
@@ -266,8 +263,8 @@ func TestUnknownSessionCoordinatesConcurrentCalls(t *testing.T) {
 	mu.Unlock()
 
 	// Act by issuing two concurrent calls against the invalidated session.
-	h.send(t, `{"jsonrpc":"2.0","id":"first","method":"tools/call","params":{"name":"status"}}`)
-	h.send(t, `{"jsonrpc":"2.0","id":"second","method":"tools/call","params":{"name":"init"}}`)
+	h.send(t, `{"jsonrpc":"2.0","id":"first","method":"tools/call","params":{"name":"subagent_status"}}`)
+	h.send(t, `{"jsonrpc":"2.0","id":"second","method":"tools/call","params":{"name":"subagent_init"}}`)
 	observe(t, h.ctx, bothSawStale)
 	close(releaseStale)
 
@@ -352,9 +349,7 @@ func TestNonUnknownSessionErrorsDoNotReplay(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	})
 
 	// Act by completing the handshake and sending each non-recoverable failure case.
@@ -444,9 +439,7 @@ func TestUnknownSessionDuringAdmission(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	})
 
 	// Act by initializing, invalidating session-1, and then sending notifications/initialized.
@@ -531,9 +524,7 @@ func TestFailedRecoveryCleansUpAndAllowsLaterRecovery(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	})
 
 	// Act by completing the handshake, invalidating session-1, and making the first recovery fail at admission.

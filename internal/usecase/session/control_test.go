@@ -39,10 +39,10 @@ func TestBlankSendKeepsItsOwnDiagnostic(t *testing.T) {
 	// Arrange an authenticated owner with no session lookup expected.
 	repo := NewMockSessionRepository(gomock.NewController(t))
 	service := New(repo, nil, nil, nil)
-	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token")).Return("orch-1", nil)
+	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), testActor()).Return("orch-1", nil)
 
 	// Act by sending a whitespace-only follow-up.
-	err := service.Send(t.Context(), "token", "sf-1", " \t")
+	err := service.Send(t.Context(), testCredentials("token"), "sf-1", " \t")
 
 	// Assert the internal diagnostic is intact and there is no underlying error.
 	require.EqualError(t, err, "message must not be blank")
@@ -67,10 +67,10 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 		Response:    mo.Some("first"),
 		Failure:     mo.None[state.FailureError](),
 	}
-	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token")).Return("orch-1", nil)
+	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), testActor()).Return("orch-1", nil)
 	repo.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").Return([]state.View{view}, nil)
 	// Act on an already released conversation.
-	outcome, err := service.Stop(t.Context(), "token", "sf-1")
+	outcome, err := service.Stop(t.Context(), testCredentials("token"), "sf-1")
 	// Assert the committed result is still authoritative for stop.
 	require.NoError(t, err)
 	require.Equal(t, state.Completed, outcome)

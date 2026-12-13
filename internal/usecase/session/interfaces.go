@@ -28,7 +28,9 @@ type ProjectDirResolver interface {
 //nolint:revive // SessionRepository is the architecture's named storage port.
 type SessionRepository interface {
 	CreateOrchestrator(ctx context.Context, data NewOrchestrator) error
-	OrchestratorID(ctx context.Context, tokenHash string) (string, error)
+	OrchestratorID(ctx context.Context, tokenHash string, actor state.Identity) (string, error)
+	HasAcceptedSession(ctx context.Context, agent string) (bool, error)
+	ReadIdentity(ctx context.Context, proof string) (state.Identity, bool, error)
 	CreateSession(ctx context.Context, data NewSession) (state.View, error)
 	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error
 	ReadSessions(ctx context.Context, owner, localID string) ([]state.View, error)
@@ -37,9 +39,10 @@ type SessionRepository interface {
 	ReadSavedAgentReferences(ctx context.Context, kind driver.Kind) ([]driver.AgentReference, error)
 }
 
-// CatalogPolicy selects an authorized launch or returns a rejection from the active configuration.
+// CatalogPolicy checks registrations and selects launches against the active configuration.
 type CatalogPolicy interface {
-	SelectLaunch(caller, agent string, depth uint64) (LaunchSettings, error)
+	Admits(reg state.Registration) bool
+	SelectLaunch(actor state.Identity, agent string) (LaunchSettings, error)
 }
 
 // LaunchRejectionReason describes why the catalog cannot select a launch.
@@ -143,7 +146,7 @@ type RecoveredHandle struct {
 // AgentHandle submits input, drains explicit interruption and releases its owned process.
 type AgentHandle interface {
 	ConfirmResume(ctx context.Context, req LaunchRequest) error
-	Submit(ctx context.Context, prompt string, followUp bool) error
+	Submit(ctx context.Context, input Input, followUp bool) error
 	Interrupt(ctx context.Context) ([]DriverEvent, error)
 	Close() error
 }
@@ -155,7 +158,7 @@ type AttachableHandle interface {
 
 // LaunchSettings contains the authorized role and installation settings.
 type LaunchSettings struct {
-	Caller         string
+	Initiator      string
 	Agent          string
 	Depth          uint64
 	IdleTTLSeconds int
@@ -187,10 +190,11 @@ type LaunchRequest struct {
 
 // SavedLaunch restores immutable launch data and the latest committed turn number.
 type SavedLaunch struct {
+	SessionToken   string
 	Request        LaunchRequest
 	Prepared       PreparedLaunch
 	Backend        string
-	Caller         string
+	Initiator      string
 	Model          string
 	Thinking       string
 	IdleTTLSeconds int
@@ -200,6 +204,7 @@ type SavedLaunch struct {
 
 // NewSession is the immutable information reserved before launching a backend.
 type NewSession struct {
+	SessionToken string
 	Owner        string
 	CWD          string
 	PhysicalCWD  string
@@ -230,6 +235,7 @@ type TurnUpdate struct {
 
 // NewOrchestrator contains only the data that may be persisted for an initialization.
 type NewOrchestrator struct {
+	Actor         state.Identity
 	TokenHash     string
 	InitializedAt time.Time
 }

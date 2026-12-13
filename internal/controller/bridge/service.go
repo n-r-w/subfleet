@@ -35,8 +35,6 @@ const (
 // Options selects the daemon listener and connection identity.
 type Options struct {
 	Endpoint string
-	Caller   string
-	Depth    string
 }
 
 // proxy forwards one stdio connection without interpreting its tool messages.

@@ -76,9 +76,9 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 	svc := newWithCompatibility(table)
 
 	settings := session.LaunchSettings{
-		Caller: "default",
-		Agent:  "worker",
-		Depth:  0,
+		Initiator: "default",
+		Agent:     "worker",
+		Depth:     0,
 		Backend: config.Backend{
 			Driver:    "",
 			Profile:   "",
@@ -88,6 +88,9 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			Settings:  []byte(`{}`),
 		},
 		Role: config.Agent{
+			Type:             config.Subagent,
+			Agents:           config.Grants{},
+			Workflows:        config.Grants{},
 			Backend:          "",
 			Description:      "",
 			Model:            "",
@@ -148,7 +151,10 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 		}, events)
 		require.NoError(t, launchErr)
 		t.Cleanup(func() { _ = h.Close() })
-		require.NoError(t, h.Submit(t.Context(), "hi", false))
+		require.NoError(t, h.Submit(t.Context(), session.Input{
+			Text:    "hi",
+			Context: "",
+		}, false))
 		require.Eventually(t, done.Load, 2*time.Second, 10*time.Millisecond)
 		mu.Lock()
 		defer mu.Unlock()

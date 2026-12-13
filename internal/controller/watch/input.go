@@ -46,7 +46,7 @@ func (m *model) move(target pane, delta int) tea.Cmd {
 	if target == listPane {
 		i := m.selectedIndex() + delta
 		if i >= 0 && i < len(m.sessions) {
-			return m.selectSession(m.sessions[i].Id)
+			return m.selectSession(m.sessions[i])
 		}
 	} else if m.selection != nil {
 		m.selection.history.move(delta, l.history.bodyHeight())
@@ -77,7 +77,7 @@ func (m *model) click(mouse tea.Mouse) tea.Cmd {
 		return nil
 	}
 	if i := v.top + row/layout.itemRows; i < len(m.sessions) {
-		return m.selectSession(m.sessions[i].Id)
+		return m.selectSession(m.sessions[i])
 	}
 	return nil
 }

@@ -8,7 +8,6 @@ import (
 	"io"
 	"math"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/samber/mo"
@@ -25,7 +24,7 @@ func TestSnapshotKeepsItsOpeningBoundary(t *testing.T) {
 	// Arrange a snapshot with more than one page and a later event that would be visible without the upper bound.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
-	svc := New(repo, nil, nil, nil, nil)
+	svc := New(repo, nil, nil, nil)
 	first := make([]state.HistoryEvent, historyPageSize)
 	for i := range first {
 		first[i] = historyEvent(int64(i + 1))
@@ -78,7 +77,7 @@ func TestLiveHistoryRereadsAfterCommitRaces(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
-	svc := New(repo, source, nil, nil, nil)
+	svc := New(repo, source, nil, nil)
 	wake := make(chan struct{}, 1)
 	released := make(chan struct{})
 	cursor := EventQuery{
@@ -124,96 +123,6 @@ func TestLiveHistoryRereadsAfterCommitRaces(t *testing.T) {
 	requireClosed(t, released)
 }
 
-// TestLiveHistoryRechecksBoundCaller verifies policy invalidation wakes an idle stream and does not apply fallback.
-func TestLiveHistoryRechecksBoundCaller(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		// Arrange a selected caller whose policy disappears when the reader is at the live tail.
-		ctrl := gomock.NewController(t)
-		repo := NewMockSessionQueryRepository(ctrl)
-		source := NewMockSessionSource(ctrl)
-		policy := NewMockCallerPolicy(ctrl)
-		svc := New(repo, source, nil, policy, nil)
-		wake := make(chan struct{})
-		gone := errors.New("test caller removed")
-		gomock.InOrder(
-			policy.EXPECT().ResolveSessionCaller("requested").Return("bound", true, nil),
-			source.EXPECT().SubscribeHistory("sf-1").Return((<-chan struct{})(wake), func() {}),
-			repo.EXPECT().FindHistoryBoundary(gomock.Any(), "sf-1", Scope{}).Return(mo.Some(int64(4)), nil),
-			repo.EXPECT().ReadEventPage(gomock.Any(), gomock.Any()).Return(nil, nil),
-			policy.EXPECT().CanViewAllSessions("bound").Return(false, gone),
-		)
-		request := requestHistory(true)
-		request.Selection.Caller = mo.Some("requested")
-		request.After = 4
-		stream, err := svc.OpenHistory(t.Context(), request)
-		require.NoError(t, err)
-		defer stream.Close()
-		result := make(chan error, 1)
-		go func() { _, nextErr := stream.Next(t.Context()); result <- nextErr }()
-		synctest.Wait()
-
-		// Act by invalidating policy with no new session events.
-		svc.PolicyChanged(func() {})
-		synctest.Wait()
-
-		// Assert the open stream rejects the old policy and retains the cause rather than resolving a new caller.
-		select {
-		case err := <-result:
-			require.ErrorIs(t, err, controller.ErrCallerDenied)
-			require.ErrorIs(t, err, gone)
-		default:
-			t.Fatal("policy invalidation did not wake the reader")
-		}
-	})
-}
-
-// TestLiveHistoryDeniesBufferedReplayAfterScopeNarrows checks denial before delivery of the next buffered record.
-func TestLiveHistoryDeniesBufferedReplayAfterScopeNarrows(t *testing.T) {
-	t.Parallel()
-	// Arrange two committed records for a session visible only with the bound caller's broad permission.
-	ctrl := gomock.NewController(t)
-	repo := NewMockSessionQueryRepository(ctrl)
-	source := NewMockSessionSource(ctrl)
-	policy := NewMockCallerPolicy(ctrl)
-	svc := New(repo, source, nil, policy, nil)
-	first, second := historyEvent(1), historyEvent(2)
-	cursor := EventQuery{
-		ID:    first.SessionID,
-		After: 0,
-		Upper: math.MaxInt64,
-		Limit: historyPageSize,
-	}
-	gomock.InOrder(
-		policy.EXPECT().ResolveSessionCaller("requested").Return("bound", true, nil),
-		source.EXPECT().SubscribeHistory(first.SessionID).Return(make(<-chan struct{}), func() {}),
-		repo.EXPECT().FindHistoryBoundary(gomock.Any(), first.SessionID, Scope{}).Return(mo.Some(second.Seq), nil),
-		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]state.HistoryEvent{first, second}, nil),
-		policy.EXPECT().CanViewAllSessions("bound").Return(false, nil),
-		repo.EXPECT().FindHistoryBoundary(gomock.Any(), first.SessionID, Scope{
-			Root:         mo.None[string](),
-			Caller:       mo.Some("bound"),
-			GitCommonDir: mo.None[string](),
-		}).Return(mo.None[int64](), nil),
-	)
-	request := requestHistory(true)
-	request.Selection.Caller = mo.Some("requested")
-	stream, err := svc.OpenHistory(t.Context(), request)
-	require.NoError(t, err)
-	defer stream.Close()
-	got, err := stream.Next(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, first, got)
-
-	// Act by invalidating policy between deliveries from the same page.
-	svc.PolicyChanged(func() {})
-	got, err = stream.Next(t.Context())
-
-	// Assert the scoped lookup denies access before the buffered record is returned.
-	require.ErrorIs(t, err, controller.ErrUnknownSession)
-	require.Zero(t, got)
-}
-
 // TestOpenHistoryRejectsInvalidGitCommonDir checks relative and empty GitCommonDir rejection.
 func TestOpenHistoryRejectsInvalidGitCommonDir(t *testing.T) {
 	t.Parallel()
@@ -223,7 +132,6 @@ func TestOpenHistoryRejectsInvalidGitCommonDir(t *testing.T) {
 		NewMockSessionQueryRepository(ctrl),
 		NewMockSessionSource(ctrl),
 		NewMockProjectDirResolver(ctrl),
-		NewMockCallerPolicy(ctrl),
 		nil,
 	)
 
@@ -237,15 +145,14 @@ func TestOpenHistoryRejectsInvalidGitCommonDir(t *testing.T) {
 	}
 }
 
-// TestLiveHistoryPreservesGitCommonDirAcrossPolicyReload checks bindScope keeps GitCommonDir after PolicyChanged.
-func TestLiveHistoryPreservesGitCommonDirAcrossPolicyReload(t *testing.T) {
+// TestLiveHistoryMatchesInitiatorAndGitCommonDir checks scoped admission before replay.
+func TestLiveHistoryMatchesInitiatorAndGitCommonDir(t *testing.T) {
 	t.Parallel()
-	// Arrange a live stream opened with a GitCommonDir and a caller whose policy narrows on reload.
+	// Arrange a live stream opened with an exact initiator and a Git directory.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
-	policy := NewMockCallerPolicy(ctrl)
-	svc := New(repo, source, nil, policy, nil)
+	svc := New(repo, source, nil, nil)
 	first, second := historyEvent(1), historyEvent(2)
 	cursor := EventQuery{
 		ID:    first.SessionID,
@@ -255,23 +162,16 @@ func TestLiveHistoryPreservesGitCommonDirAcrossPolicyReload(t *testing.T) {
 	}
 	gitDir := mo.Some("/repo/.git")
 	gomock.InOrder(
-		policy.EXPECT().ResolveSessionCaller("requested").Return("bound", true, nil),
 		source.EXPECT().SubscribeHistory(first.SessionID).Return(make(<-chan struct{}), func() {}),
 		repo.EXPECT().FindHistoryBoundary(gomock.Any(), first.SessionID, Scope{
 			Root:         mo.None[string](),
 			GitCommonDir: gitDir,
-			Caller:       mo.None[string](),
+			Initiator:    mo.Some("requested"),
 		}).Return(mo.Some(second.Seq), nil),
 		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]state.HistoryEvent{first, second}, nil),
-		policy.EXPECT().CanViewAllSessions("bound").Return(false, nil),
-		repo.EXPECT().FindHistoryBoundary(gomock.Any(), first.SessionID, Scope{
-			Root:         mo.None[string](),
-			GitCommonDir: gitDir,
-			Caller:       mo.Some("bound"),
-		}).Return(mo.Some(second.Seq), nil),
 	)
 	request := requestHistory(true)
-	request.Selection.Caller = mo.Some("requested")
+	request.Selection.Initiator = mo.Some("requested")
 	request.Selection.GitCommonDir = gitDir
 	stream, err := svc.OpenHistory(t.Context(), request)
 	require.NoError(t, err)
@@ -280,11 +180,10 @@ func TestLiveHistoryPreservesGitCommonDirAcrossPolicyReload(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, first, got)
 
-	// Act by reloading policy and reading the next buffered event.
-	svc.PolicyChanged(func() {})
+	// Act by reading the next buffered event.
 	got, err = stream.Next(t.Context())
 
-	// Assert the recheck preserved GitCommonDir alongside the narrowed caller and delivered the event.
+	// Assert the stream returns the second record in the same scope.
 	require.NoError(t, err)
 	require.Equal(t, second, got)
 }

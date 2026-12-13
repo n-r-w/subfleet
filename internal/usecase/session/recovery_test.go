@@ -35,6 +35,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	}
 	started := time.Unix(100, 0)
 	saved := SavedLaunch{
+		SessionToken: "proof",
 		Request: LaunchRequest{
 			ID:          view.ID,
 			PhysicalCWD: "/project",
@@ -46,7 +47,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 		},
 		Prepared:       PreparedLaunch{},
 		Backend:        "local",
-		Caller:         "pi",
+		Initiator:      "pi",
 		Model:          "",
 		Thinking:       "",
 		IdleTTLSeconds: 30,

@@ -92,11 +92,11 @@ func New(
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
 		driver.TmuxSession: terminal, driver.ACP: acpDriver,
 	})
-	inspection := operator.New(repo, sessions, dirs, agents, map[driver.Kind]operator.LaunchReader{
+	inspection := operator.New(repo, sessions, dirs, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	})
-	lifecycle, err := daemon.New(ctx, cfg, load, agents, inspection, sessions,
+	lifecycle, err := daemon.New(ctx, cfg, load, agents, sessions,
 		map[driver.Kind]daemon.ManagedAgentManager{
 			driver.TmuxSession: terminal,
 			driver.ACP:         acpDriver,

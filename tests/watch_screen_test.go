@@ -19,7 +19,7 @@ import (
 // screenRequest selects a private config and entry point for the current-frame case.
 type screenRequest struct {
 	CWD    string `json:"cwd"`
-	Caller string `json:"caller"`
+	Agent  string `json:"agent"`
 	Config string `json:"config"`
 	SFW    bool   `json:"sfw"`
 }
@@ -56,7 +56,7 @@ func openWatchScreen(
 				return nil, err
 			}
 		}
-		return struct{}{}, h.screen.Open(ctx, bin, client, h.daemon.Endpoint(), in.CWD, in.Caller, path, in.SFW)
+		return struct{}{}, h.screen.Open(ctx, bin, client, h.daemon.Endpoint(), in.CWD, in.Agent, path, in.SFW)
 	}
 }
 

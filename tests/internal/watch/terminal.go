@@ -35,9 +35,9 @@ type Terminal struct {
 func StartTerminal(
 	ctx context.Context,
 	client harness.ClientExecutable,
-	endpoint, cwd, caller, configPath string,
+	endpoint, cwd, agent, configPath string,
 ) (*Terminal, error) {
-	cmd := exec.CommandContext(ctx, client.Path, watchCommand, urlFlag, endpoint, callerFlag, caller)
+	cmd := exec.CommandContext(ctx, client.Path, watchCommand, urlFlag, endpoint, agentFlag, agent)
 	cmd.Dir = cwd
 	const raceEnv, termEnv, raceExit = "GORACE", "TERM=xterm-256color", " atexit_sleep_ms=0"
 	cmd.Env = append(watchGitEnvironment(cmd.Environ()), termEnv, "COLORTERM=truecolor", "NO_COLOR=", "TMUX=",
@@ -163,7 +163,7 @@ func (w *Terminal) WaitForExit(ctx context.Context) (processErr, waitErr error) 
 	}
 }
 
-// Release closes the PTY master after the child has been reaped and the caller has read its final state.
+// Release closes the PTY master after the child has been reaped and the agent has read its final state.
 func (w *Terminal) Release() error {
 	return w.pty.Close()
 }

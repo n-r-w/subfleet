@@ -82,7 +82,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 		LogMaxSizeMiB:  0,
 		LogMaxArchives: 0,
 		StateDir:       "",
-		Callers:        policy.Callers{},
+
 		Backends: map[string]policy.Backend{
 			"b": {
 				Driver:    driver.TmuxSession,
@@ -95,6 +95,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"Worker": {
+				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
 				Backend:          "b",
 				Description:      "Test",
 				Model:            "",

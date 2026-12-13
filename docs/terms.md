@@ -5,8 +5,11 @@
 - **agent**: A named coding assistant with its own permissions to delegate tasks and use workflows. The same agent can work as a main agent, a subagent or both.
 - **main agent (host agent)**: An agent that connects to Subfleet from a client started outside the daemon, directly over Streamable HTTP or through the stdio bridge.
 - **operator**: The person who configures Subfleet and inspects work through the Operator API or terminal monitor.
-- **orchestrator**: Authenticated MCP client identity created by the `subagent_init` tool, identified publicly by an `orch-N` label and authorized by a bearer token.
-- **caller (current runtime)**: A policy label used by the existing daemon for delegation and operator visibility. It is distinct from a named agent in the [workflow feature](specs/features/workflows/problem.md#observed-problem).
+- **orchestrator**: Owner of delegated conversations created by `subagent_init`, bound to a main agent or a specific delegated session and identified publicly by `orch-N`.
+- **registration**: An MCP client configuration selecting a main agent or restricting access to delegated sessions.
+- **initiator**: The agent that directly launched a session.
+- **executor**: The agent that runs the delegated task.
+- **session proof**: A private bearer (`session_token`) identifying one delegated session independently of its MCP connection.
 - **ACP (Agent Client Protocol)**: Standard JSON-RPC 2.0 protocol over `stdin`/`stdout` used by coding-agent CLIs to expose session creation, resumption, prompting, cancellation, structured progress updates, and permission requests.
 - **backend**: Configured CLI installation (for example, `pi`, `codex`, `acp`, or `tmux`) bound to a driver kind, optional profile, executable path, arguments, and environment.
 - **driver**: Internal adapter that translates session commands into backend-specific CLI or terminal operations and emits normalized driver events.

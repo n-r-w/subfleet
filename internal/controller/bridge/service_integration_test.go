@@ -27,11 +27,11 @@ func TestForwarding(t *testing.T) {
 		initialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
 		getMessage  = `{"jsonrpc":"2.0","id":"server-id","method":"ping"}`
 		getReply    = `{"jsonrpc":"2.0","id":"server-id","result":{}}`
-		wait        = `{"jsonrpc":"2.0","id":"slow","method":"tools/call","params":{"name":"wait"}}`
-		status      = `{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/call","params":{"name":"status"}}`
+		wait        = `{"jsonrpc":"2.0","id":"slow","method":"tools/call","params":{"name":"subagent_wait"}}`
+		status      = `{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/call","params":{"name":"subagent_status"}}`
 		cancel      = `{"jsonrpc":"2.0","method":"notifications/cancelled",` + //nolint:misspell // MCP defines this spelling.
 			`"params":{"requestId":"slow","reason":"no longer needed"}}`
-		pending  = `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"wait"}}`
+		pending  = `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"subagent_wait"}}`
 		progress = `{"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1,"progressToken":"slow"}}`
 	)
 	canceled := make(chan struct{})
@@ -43,8 +43,9 @@ func TestForwarding(t *testing.T) {
 	getReplySeen := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/custom", r.URL.Path)
-		assert.Equal(t, "worker", r.Header.Get("X-Subfleet-Caller"))
-		assert.Equal(t, "2", r.Header.Get("X-Subfleet-Depth"))
+		assert.Equal(t, "worker", r.URL.Query().Get("delegated"))
+		assert.Empty(t, r.Header.Get("X-Subfleet-Caller"))
+		assert.Empty(t, r.Header.Get("X-Subfleet-Depth"))
 		if r.Method == http.MethodPost {
 			assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 			assert.Equal(t, "application/json, text/event-stream", r.Header.Get("Accept"))
@@ -81,7 +82,7 @@ func TestForwarding(t *testing.T) {
 				close(initializedSeen)
 				w.WriteHeader(http.StatusAccepted)
 			case req.Method == "tools/call" && req.ID.Raw() == "slow":
-				assert.JSONEq(t, `{"name":"wait"}`, string(req.Params))
+				assert.JSONEq(t, `{"name":"subagent_wait"}`, string(req.Params))
 				w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 				_, _ = fmt.Fprintf(
 					w,
@@ -98,11 +99,11 @@ func TestForwarding(t *testing.T) {
 				case <-r.Context().Done():
 				}
 			case req.Method == "tools/call" && req.ID.Raw() == int64(9007199254740993):
-				assert.JSONEq(t, `{"name":"status"}`, string(req.Params))
+				assert.JSONEq(t, `{"name":"subagent_status"}`, string(req.Params))
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":9007199254740993,"result":{"status":"busy"}}`)
 			case req.Method == "tools/call" && req.ID.Raw() == int64(4):
-				assert.JSONEq(t, `{"name":"wait"}`, string(req.Params))
+				assert.JSONEq(t, `{"name":"subagent_wait"}`, string(req.Params))
 				close(pendingStarted)
 				<-r.Context().Done()
 				close(pendingClosed)
@@ -152,9 +153,7 @@ func TestForwarding(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/custom",
-		Caller:   " worker ",
-		Depth:    " 2 ",
+		Endpoint: server.URL + "/custom?delegated=worker",
 	})
 
 	// Act by sending the initialize call with a string ID.

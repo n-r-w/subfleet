@@ -309,6 +309,21 @@ func (mr *MockSessionMockRecorder) Begin(ctx, conversationID, previous any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Begin", reflect.TypeOf((*MockSession)(nil).Begin), ctx, conversationID, previous)
 }
 
+// ClassifyPrompt mocks base method.
+func (m *MockSession) ClassifyPrompt(prompt string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClassifyPrompt", prompt)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ClassifyPrompt indicates an expected call of ClassifyPrompt.
+func (mr *MockSessionMockRecorder) ClassifyPrompt(prompt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClassifyPrompt", reflect.TypeOf((*MockSession)(nil).ClassifyPrompt), prompt)
+}
+
 // Close mocks base method.
 func (m *MockSession) Close() error {
 	m.ctrl.T.Helper()
@@ -410,20 +425,6 @@ func (m *MockSession) State() ([]byte, error) {
 func (mr *MockSessionMockRecorder) State() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "State", reflect.TypeOf((*MockSession)(nil).State))
-}
-
-// ValidatePrompt mocks base method.
-func (m *MockSession) ValidatePrompt(prompt string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ValidatePrompt", prompt)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// ValidatePrompt indicates an expected call of ValidatePrompt.
-func (mr *MockSessionMockRecorder) ValidatePrompt(prompt any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ValidatePrompt", reflect.TypeOf((*MockSession)(nil).ValidatePrompt), prompt)
 }
 
 // MockObserver is a mock of Observer interface.

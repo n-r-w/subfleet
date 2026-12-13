@@ -88,7 +88,7 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 type ClientInterface interface {
 
 	// GetAgents performs a GET /api/v1/agents (the `GetAgents` operationId) request.
-	GetAgents(ctx context.Context, params *GetAgentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetAgents(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PostReload performs a POST /api/v1/reload (the `PostReload` operationId) request.
 	//
@@ -106,7 +106,7 @@ type ClientInterface interface {
 	//
 	// Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 	//
-	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
+	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
 	GetSessionEvents(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetHealth performs a GET /health (the `GetHealth` operationId) request.
@@ -114,8 +114,8 @@ type ClientInterface interface {
 }
 
 // GetAgents performs a GET /api/v1/agents (the `GetAgents` operationId) request.
-func (c *Client) GetAgents(ctx context.Context, params *GetAgentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetAgentsRequest(c.Server, params)
+func (c *Client) GetAgents(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func (c *Client) GetSessions(ctx context.Context, params *GetSessionsParams, req
 //
 // Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 //
-// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
+// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
 func (c *Client) GetSessionEvents(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSessionEventsRequest(c.Server, id, params)
 	if err != nil {
@@ -189,7 +189,7 @@ func (c *Client) GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (
 }
 
 // NewGetAgentsRequest constructs an http.Request for the GetAgents method
-func NewGetAgentsRequest(server string, params *GetAgentsParams) (*http.Request, error) {
+func NewGetAgentsRequest(server string) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -205,33 +205,6 @@ func NewGetAgentsRequest(server string, params *GetAgentsParams) (*http.Request,
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Caller != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "caller", *params.Caller, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -297,9 +270,9 @@ func NewGetSessionsRequest(server string, params *GetSessionsParams) (*http.Requ
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
-		if params.Caller != nil {
+		if params.Agent != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "caller", *params.Caller, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "agent", *params.Agent, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -382,9 +355,9 @@ func NewGetSessionEventsRequest(server string, id string, params *GetSessionEven
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
-		if params.Caller != nil {
+		if params.Agent != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "caller", *params.Caller, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "agent", *params.Agent, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -533,7 +506,7 @@ type ClientWithResponsesInterface interface {
 	// GetAgentsWithResponse performs a GET /api/v1/agents (the `GetAgents` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetAgentsWithResponse(ctx context.Context, params *GetAgentsParams, reqEditors ...RequestEditorFn) (*GetAgentsResponse, error)
+	GetAgentsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentsResponse, error)
 
 	// PostReloadWithResponse performs a POST /api/v1/reload (the `PostReload` operationId) request.
 	//
@@ -555,7 +528,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 	//
-	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
+	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetSessionEventsWithResponse(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*GetSessionEventsResponse, error)
@@ -573,8 +546,6 @@ type GetAgentsResponse struct {
 	JSON200 *Agents
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *ErrorDetail
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ErrorDetail
 }
@@ -587,11 +558,6 @@ func (r GetAgentsResponse) GetJSON200() *Agents {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetAgentsResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetAgentsResponse) GetJSON403() *ErrorDetail {
-	return r.JSON403
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -690,8 +656,6 @@ type GetSessionsResponse struct {
 	JSON200 *Sessions
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *ErrorDetail
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ErrorDetail
 }
@@ -704,11 +668,6 @@ func (r GetSessionsResponse) GetJSON200() *Sessions {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetSessionsResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetSessionsResponse) GetJSON403() *ErrorDetail {
-	return r.JSON403
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -750,8 +709,6 @@ type GetSessionEventsResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *ErrorDetail
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorDetail
 	// JSON406 the response for an HTTP 406 `application/json` response
@@ -763,11 +720,6 @@ type GetSessionEventsResponse struct {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetSessionEventsResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetSessionEventsResponse) GetJSON403() *ErrorDetail {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -865,8 +817,8 @@ func (r GetHealthResponse) ContentType() string {
 // GetAgentsWithResponse performs a GET /api/v1/agents (the `GetAgents` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetAgentsWithResponse(ctx context.Context, params *GetAgentsParams, reqEditors ...RequestEditorFn) (*GetAgentsResponse, error) {
-	rsp, err := c.GetAgents(ctx, params, reqEditors...)
+func (c *ClientWithResponses) GetAgentsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentsResponse, error) {
+	rsp, err := c.GetAgents(ctx, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -905,7 +857,7 @@ func (c *ClientWithResponses) GetSessionsWithResponse(ctx context.Context, param
 //
 // Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 //
-// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
+// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetSessionEventsWithResponse(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*GetSessionEventsResponse, error) {
@@ -954,13 +906,6 @@ func ParseGetAgentsResponse(rsp *http.Response) (*GetAgentsResponse, error) {
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ErrorDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorDetail
@@ -1042,13 +987,6 @@ func ParseGetSessionsResponse(rsp *http.Response) (*GetSessionsResponse, error) 
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ErrorDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -1081,13 +1019,6 @@ func ParseGetSessionEventsResponse(rsp *http.Response) (*GetSessionEventsRespons
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ErrorDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorDetail

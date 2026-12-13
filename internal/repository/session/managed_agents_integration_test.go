@@ -3,8 +3,11 @@
 package session
 
 import (
+	"strconv"
 	"testing"
 	"time"
+
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -24,10 +27,11 @@ func TestSavedAgentReferences(t *testing.T) {
 	now := time.Now()
 	const tokenHash = "reference-fixture"
 	require.NoError(t, repo.CreateOrchestrator(ctx, session.NewOrchestrator{
+		Actor:         state.Identity{},
 		TokenHash:     tokenHash,
 		InitializedAt: now,
 	}))
-	owner, err := repo.OrchestratorID(ctx, tokenHash)
+	owner, err := repo.OrchestratorID(ctx, tokenHash, state.Identity{})
 	require.NoError(t, err)
 	generated := driver.AgentReference{
 		Driver:     driver.TmuxSession,
@@ -46,8 +50,9 @@ func TestSavedAgentReferences(t *testing.T) {
 	}
 
 	// Act by committing actual session reservations, then reading each driver's saved bindings.
-	for _, binding := range []driver.AgentReference{generated, native, generated, other} {
+	for i, binding := range []driver.AgentReference{generated, native, generated, other} {
 		_, err := repo.CreateSession(ctx, session.NewSession{
+			SessionToken: strconv.Itoa(i),
 			Owner:        owner,
 			CWD:          "/project",
 			PhysicalCWD:  "/project",

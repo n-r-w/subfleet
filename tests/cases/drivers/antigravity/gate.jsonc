@@ -5,14 +5,14 @@
     // Arrange a gated terminal peer and a database guard requiring acceptance and its checkpoint to commit together.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"discover","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"discover","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id":"check-discover","kind":"verify","handler":"Verify","request":{"actual":"{{steps.discover.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
     {"id":"guard","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER acceptance_is_atomic BEFORE INSERT ON session_events WHEN new.kind='turn_accepted' AND NOT EXISTS (SELECT 1 FROM sessions WHERE id=new.session_id AND backend_session_id IS NOT NULL AND json_extract(runtime_json,'$.input_pending')=0 AND json_extract(observation_json,'$.offset')>0) BEGIN SELECT RAISE(ABORT,'acceptance/checkpoint must commit together'); END"}},
     // Act by starting asynchronously while native acknowledgment is held.
-    {"id":"start","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"gate"}}},
+    {"id":"start","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"gate"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["gate"],"id":{"$not_empty":true}}}},
     {"id":"pending","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||json_extract(runtime_json,'$.input_pending')||':'||(SELECT count(*) FROM turn_results) FROM sessions"}},
@@ -32,28 +32,28 @@
     // Act by reporting native idle before there is an attributable answer.
     {"id":"idle-without-answer","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},
     {"id":"observed-idle","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT coalesce(json_extract(observation_json,'$.summary.status'),'') FROM sessions","expected":{"values":["CASCADE_RUN_STATUS_IDLE"]}},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
-    {"id":"answer-pending","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.1}}},
+    {"id":"answer-pending","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.1}}},
     // Assert that wait times out even though the saved summary is idle.
     {"id":"check-answer-pending","kind":"verify","handler":"Verify","request":{"actual":"{{steps.answer-pending.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
     // Act by recording the answer while the native summary is running.
     {"id":"busy","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"running"}},
     {"id":"answer","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
     {"id":"observed-text","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE kind='output'","expected":{"values":["controlled answer"]}},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
-    {"id":"not-idle","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.25}}},
+    {"id":"not-idle","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.25}}},
     // Assert that the saved answer output alone does not settle the turn.
     {"id":"check-not-idle","kind":"verify","handler":"Verify","request":{"actual":"{{steps.not-idle.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
     // Act by reporting idle with background activity still present.
     {"id":"background-active","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"background-active"}},
     {"id":"observed-background","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(observation_json,'$.summary.status')||':'||json_extract(observation_json,'$.summary.not_fully_idle') FROM sessions","expected":{"values":["CASCADE_RUN_STATUS_IDLE:1"]}},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
-    {"id":"not-fully-idle","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.1}}},
+    {"id":"not-fully-idle","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.1}}},
     // Assert that wait still times out when the summary is not fully idle.
     {"id":"check-not-fully-idle","kind":"verify","handler":"Verify","request":{"actual":"{{steps.not-fully-idle.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
     // Act by reporting full idle and waiting again.
     {"id":"idle","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"controlled answer"}]}}}},
     // Act by stopping the completed session.
-    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     // Assert that stop preserves completion and releases the pane, retaining the checkpoint and ordered turn history.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},

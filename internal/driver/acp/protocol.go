@@ -61,9 +61,9 @@ func (h *handle) run(
 			var err error
 			switch cmd.kind {
 			case resumeCommand:
-				err = p.confirmResume(cmd.ctx, cmd.value)
+				err = p.confirmResume(cmd.ctx, cmd.backendID)
 			case submitCommand:
-				err = p.submit(cmd.ctx, cmd.value)
+				err = p.submit(cmd.ctx, cmd.input)
 			case interruptCommand:
 				p.draining = true
 				err = p.interrupt(cmd.ctx)
@@ -192,7 +192,7 @@ func (p *protocol) confirmResume(cmdCtx context.Context, savedID string) error {
 }
 
 // submit lazily initializes and opens a new session on first prompt, then dispatches or steers.
-func (p *protocol) submit(cmdCtx context.Context, prompt string) error {
+func (p *protocol) submit(cmdCtx context.Context, input session.Input) error {
 	if p.sessionID == "" {
 		if err := p.openNewSession(cmdCtx); err != nil {
 			return err
@@ -200,7 +200,9 @@ func (p *protocol) submit(cmdCtx context.Context, prompt string) error {
 	}
 	writeCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
 	defer cancel()
-	err := p.sub.Submit(writeCtx, p.sessionID, prompt)
+	profile, ok := p.profile.(CommandProfile)
+	command := (ok && profile.IsCommand(input.Text)) || p.coalescer.IsCommand(p.sessionID, input.Text)
+	err := p.sub.Submit(writeCtx, p.sessionID, input.Message(command), command)
 	if err != nil && !isNonTransportRefusal(err) && p.loss == nil {
 		p.loss = p.withStderr(err)
 	}
@@ -387,10 +389,10 @@ func (p *protocol) dispatchFrame(ctx context.Context, frame framing.Envelope) {
 		return
 	}
 	if frame.IsNotification() {
-		if frame.Method != framing.MethodSessionUpdate || p.suppressReplay {
+		if frame.Method != framing.MethodSessionUpdate {
 			return
 		}
-		ev := p.coalescer.Handle(frame.Params, p.sub.Active())
+		ev := p.coalescer.Handle(frame.Params, !p.suppressReplay && p.sub.Active())
 		for _, out := range ev.Outputs {
 			if err := p.emit(ctx, session.NewOutputEvent(p.handle.request.Epoch, out)); err != nil {
 				return

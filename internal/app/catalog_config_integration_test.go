@@ -25,8 +25,9 @@ backends:
   codex-review: {type: codex}
   terminal: {type: tmux, profile: antigravity, tmux_rows: 37, data_dir: terminal/data, agents_dir: terminal/agents}
 agents:
-  review: {backend: codex-review, description: Review, mode: read-only}
-  terminal-review: {backend: terminal, description: Terminal review, use_agent: fixture-reviewer}
+  host: {type: main, agents: [review], workflows: '*'}
+  review: {type: both, backend: codex-review, description: Review, mode: read-only}
+  terminal-review: {type: subagent, backend: terminal, description: Terminal review, use_agent: fixture-reviewer}
 `
 	dir := t.TempDir()
 	path := filepath.Join(dir, "catalog.yaml")
@@ -76,7 +77,7 @@ agents:
 func TestRejectInvalidCatalogConfig(t *testing.T) {
 	t.Parallel()
 
-	// Arrange invalid instance, caller, role, and driver-specific fields.
+	// Arrange invalid instance, grant, role, and driver-specific fields.
 	cases := []struct{ name, config, want string }{
 		{"unknown backend type", "backends: {pi: {type: unknown}}", "unsupported backend type"},
 		{
@@ -121,7 +122,7 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 		{
 			"Antigravity override of configured native agent",
 			"backends: {example: {type: tmux, profile: antigravity, extra_args: [--agent=override]}}\n" +
-				"agents: {reviewer: {backend: example, description: Review, use_agent: native}}",
+				"agents: {reviewer: {type: subagent, backend: example, description: Review, use_agent: native}}",
 			`extra_args cannot override the Antigravity role agent: "--agent=override"`,
 		},
 		{
@@ -147,29 +148,31 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 		},
 		{
 			"unconfigured backend",
-			"agents: {reviewer: {backend: missing, description: Review}}",
+			"agents: {reviewer: {type: subagent, backend: missing, description: Review}}",
 			`refers to unknown backend "missing"`,
 		},
 		{
 			"invalid allowed role",
-			"callers: {default: {allowed_agents: [not-configured]}}",
-			`allowed_agents refers to unknown agent "not-configured"`,
+			"agents: {host: {type: main, agents: [not-configured]}}",
+			`agents refers to unknown agent "not-configured"`,
 		},
-		{"invalid allowlist", "callers: {default: {allowed_agents: reviewer}}", "decode allowed_agents:"},
+		{"invalid allowlist", "agents: {host: {type: main, agents: reviewer}}", "decode agents:"},
 		{
 			"invalid role mode",
-			"backends: {named: {type: codex}}\nagents: {reviewer: {backend: named, description: Review, mode: invalid}}",
+			"backends: {named: {type: codex}}\n" +
+				"agents: {reviewer: {type: subagent, backend: named, description: Review, mode: invalid}}",
 			`unsupported Codex mode "invalid"`,
 		},
 		{
 			"missing instructions file",
 			"backends: {named: {type: pi}}\n" +
-				"agents: {reviewer: {backend: named, description: Review, instructions_file: missing.md}}",
+				"agents: {reviewer: {type: subagent, backend: named, description: Review, instructions_file: missing.md}}",
 			`missing.md": stat`,
 		},
 		{
 			"invalid role TTL",
-			"backends: {named: {type: pi}}\nagents: {reviewer: {backend: named, description: Review, idle_ttl_seconds: 0}}",
+			"backends: {named: {type: pi}}\n" +
+				"agents: {reviewer: {type: subagent, backend: named, description: Review, idle_ttl_seconds: 0}}",
 			"idle_ttl_seconds must be positive",
 		},
 	}

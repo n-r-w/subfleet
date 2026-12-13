@@ -32,11 +32,11 @@ type client struct {
 	api          *operator.ClientWithResponses
 	project      mo.Option[string]
 	gitCommonDir mo.Option[string]
-	caller       *string
+	agent        mo.Option[string]
 }
 
 // newClient confines read-only requests to the selected loopback origin.
-func newClient(endpoint, caller, directory string, gitCommonDir mo.Option[string]) (client, error) {
+func newClient(endpoint, agent, directory string, gitCommonDir mo.Option[string]) (client, error) {
 	target, err := url.Parse(endpoint)
 	if err != nil {
 		return client{}, fmt.Errorf("parse daemon URL: %w", err)
@@ -66,15 +66,12 @@ func newClient(endpoint, caller, directory string, gitCommonDir mo.Option[string
 	if err != nil {
 		return client{}, err
 	}
-	var label *string
-	if caller != "" {
-		label = &caller
-	}
+
 	return client{
 		api:          api,
 		project:      project,
 		gitCommonDir: gitCommonDir,
-		caller:       label,
+		agent:        mo.EmptyableToOption(agent),
 	}, nil
 }
 
@@ -83,7 +80,7 @@ func (c client) list(ctx context.Context) ([]operator.Session, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	res, err := c.api.GetSessionsWithResponse(ctx, &operator.GetSessionsParams{
-		Caller:       c.caller,
+		Agent:        c.agent.ToPointer(),
 		Project:      c.project.ToPointer(),
 		GitCommonDir: c.gitCommonDir.ToPointer(),
 	}, accept(jsonMedia))
@@ -99,7 +96,7 @@ func (c client) list(ctx context.Context) ([]operator.Session, error) {
 // journal opens raw SSE without buffering the body through the generated JSON response parser.
 func (c client) journal(ctx context.Context, id string, after int64) (io.ReadCloser, error) {
 	params := operator.GetSessionEventsParams{
-		Caller:       c.caller,
+		Agent:        c.agent.ToPointer(),
 		Project:      c.project.ToPointer(),
 		GitCommonDir: c.gitCommonDir.ToPointer(),
 		AfterSeq:     nil,

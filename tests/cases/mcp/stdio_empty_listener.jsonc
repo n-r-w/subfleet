@@ -5,7 +5,7 @@
     // Arrange a private client fixture with no daemon running.
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
     // Act by sending MCP initialize to the bridge with an explicitly empty URL.
-    {"id":"connect","kind":"action","handler":"ConnectStdioMCP","request":{"client":"empty","empty_listener":true}}
+    {"id":"connect","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=default","client":"empty","empty_listener":true}}
   ],
   // Assert that initialization returns a JSON-RPC transport error identifying the empty endpoint.
   "assert":{"code":"OK","response_from_step":"connect","response":{"code":-32000,"message":"daemon MCP listener URL is empty"}}

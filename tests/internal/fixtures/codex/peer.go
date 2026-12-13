@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -94,7 +96,7 @@ func RunPeer(t *testing.T) {
 				require.NotContains(t, params, "model")
 			}
 			require.Equal(t, map[string]any{"type": "readOnly", "networkAccess": false}, params["sandboxPolicy"])
-			prompt = codexInput(t, params)
+			prompt = harness.Task(codexInput(t, params))
 			if prompt == "alpha" {
 				codexApproval(t, scanner)
 			}

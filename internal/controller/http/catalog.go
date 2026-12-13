@@ -32,38 +32,38 @@ func (s *Service) GetHealth(
 // GetAgents lists configured roles, showing failures rather than hiding unavailable roles.
 func (s *Service) GetAgents(
 	ctx context.Context,
-	request operator.GetAgentsRequestObject,
+	_ operator.GetAgentsRequestObject,
 ) (operator.GetAgentsResponseObject, error) {
-	view, err := s.catalog.ListAgents(ctx, mo.PointerToOption(request.Params.Caller))
-	if err != nil {
-		//nolint:nilerr // A typed error response is not a handler failure.
-		return operator.GetAgents403JSONResponse{Error: err.Error()}, nil
-	}
-	if err = ctx.Err(); err != nil {
+	view := s.catalog.ListAgents(ctx)
+	if err := ctx.Err(); err != nil {
 		//nolint:nilerr // A typed error response is not a handler failure.
 		return operator.GetAgents500JSONResponse{Error: err.Error()}, nil
 	}
-	agents := make([]operator.Agent, 0, len(view.Agents))
-	for index := range view.Agents {
-		agents = append(agents, agentResponse(view.Agents[index]))
+	agents := make([]operator.Agent, 0, len(view))
+	for index := range view {
+		agents = append(agents, agentResponse(view[index]))
 	}
 	return operator.GetAgents200JSONResponse{
-		Caller: view.Caller.ToPointer(),
 		Agents: agents,
 	}, nil
 }
 
 // agentResponse projects one role and its prerequisite outcome to the wire contract.
 func agentResponse(agent Agent) operator.Agent {
+	var available *bool
 	status := availabilityResponse(agent.Availability)
+	if agent.Type.Delegatable() {
+		available = &status.Available
+	}
 	return operator.Agent{
 		Name:             agent.Name,
-		Description:      agent.Description,
-		Backend:          agent.Backend,
-		Driver:           string(agent.Driver),
+		Type:             operator.AgentType(agent.Type),
+		Description:      mo.EmptyableToOption(agent.Description).ToPointer(),
+		Backend:          mo.EmptyableToOption(agent.Backend).ToPointer(),
+		Driver:           mo.EmptyableToOption(string(agent.Driver)).ToPointer(),
 		Model:            mo.EmptyableToOption(agent.Model).ToPointer(),
 		Tags:             append([]string{}, agent.Tags...),
-		Available:        status.Available,
+		Available:        available,
 		HandlerId:        status.HandlerId,
 		InstalledVersion: status.InstalledVersion,
 		Reason:           status.Reason,

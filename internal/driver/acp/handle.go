@@ -43,10 +43,11 @@ const (
 
 // command delivers one AgentHandle method call to the protocol-owner goroutine.
 type command struct {
-	ctx    context.Context
-	kind   commandKind
-	value  string
-	result chan commandResult
+	ctx       context.Context
+	kind      commandKind
+	backendID string
+	input     session.Input
+	result    chan commandResult
 }
 
 // commandResult carries drained events and any error back to the caller.
@@ -90,17 +91,17 @@ func startHandle(
 
 // ConfirmResume initializes ACP and reopens the saved session before any follow-up is submitted.
 func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) error {
-	return h.execute(ctx, resumeCommand, req.BackendID).err
+	return h.execute(ctx, resumeCommand, req.BackendID, session.Input{}).err
 }
 
 // Submit opens a new session lazily on first turn and dispatches or steers the prompt non-blockingly.
-func (h *handle) Submit(ctx context.Context, prompt string, _ bool) error {
-	return h.execute(ctx, submitCommand, prompt).err
+func (h *handle) Submit(ctx context.Context, input session.Input, _ bool) error {
+	return h.execute(ctx, submitCommand, "", input).err
 }
 
 // Interrupt sends session/cancel and drains frames up to deadline without closing the subprocess.
 func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
-	result := h.execute(ctx, interruptCommand, "")
+	result := h.execute(ctx, interruptCommand, "", session.Input{})
 	return result.drained, result.err
 }
 
@@ -117,12 +118,13 @@ func (h *handle) Close() error {
 }
 
 // execute hands one command to the protocol-owner goroutine and waits for its ordered result.
-func (h *handle) execute(ctx context.Context, kind commandKind, value string) commandResult {
+func (h *handle) execute(ctx context.Context, kind commandKind, backendID string, input session.Input) commandResult {
 	cmd := command{
-		ctx:    ctx,
-		kind:   kind,
-		value:  value,
-		result: make(chan commandResult, 1),
+		ctx:       ctx,
+		kind:      kind,
+		backendID: backendID,
+		input:     input,
+		result:    make(chan commandResult, 1),
 	}
 	select {
 	case h.commands <- cmd:

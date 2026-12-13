@@ -15,6 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	session "github.com/n-r-w/subfleet/internal/domain/session"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -43,19 +44,33 @@ func (m *MockCatalogPolicy) EXPECT() *MockCatalogPolicyMockRecorder {
 	return m.recorder
 }
 
-// SelectLaunch mocks base method.
-func (m *MockCatalogPolicy) SelectLaunch(caller, agent string, depth uint64) (LaunchSettings, error) {
+// Admits mocks base method.
+func (m *MockCatalogPolicy) Admits(reg session.Registration) bool {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SelectLaunch", caller, agent, depth)
+	ret := m.ctrl.Call(m, "Admits", reg)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// Admits indicates an expected call of Admits.
+func (mr *MockCatalogPolicyMockRecorder) Admits(reg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Admits", reflect.TypeOf((*MockCatalogPolicy)(nil).Admits), reg)
+}
+
+// SelectLaunch mocks base method.
+func (m *MockCatalogPolicy) SelectLaunch(actor session.Identity, agent string) (LaunchSettings, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SelectLaunch", actor, agent)
 	ret0, _ := ret[0].(LaunchSettings)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // SelectLaunch indicates an expected call of SelectLaunch.
-func (mr *MockCatalogPolicyMockRecorder) SelectLaunch(caller, agent, depth any) *gomock.Call {
+func (mr *MockCatalogPolicyMockRecorder) SelectLaunch(actor, agent any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SelectLaunch", reflect.TypeOf((*MockCatalogPolicy)(nil).SelectLaunch), caller, agent, depth)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SelectLaunch", reflect.TypeOf((*MockCatalogPolicy)(nil).SelectLaunch), actor, agent)
 }
 
 // MockProjectDirResolver is a mock of ProjectDirResolver interface.

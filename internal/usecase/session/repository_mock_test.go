@@ -92,19 +92,50 @@ func (mr *MockSessionRepositoryMockRecorder) CreateSession(ctx, data any) *gomoc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateSession", reflect.TypeOf((*MockSessionRepository)(nil).CreateSession), ctx, data)
 }
 
-// OrchestratorID mocks base method.
-func (m *MockSessionRepository) OrchestratorID(ctx context.Context, tokenHash string) (string, error) {
+// HasAcceptedSession mocks base method.
+func (m *MockSessionRepository) HasAcceptedSession(ctx context.Context, agent string) (bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "OrchestratorID", ctx, tokenHash)
+	ret := m.ctrl.Call(m, "HasAcceptedSession", ctx, agent)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasAcceptedSession indicates an expected call of HasAcceptedSession.
+func (mr *MockSessionRepositoryMockRecorder) HasAcceptedSession(ctx, agent any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasAcceptedSession", reflect.TypeOf((*MockSessionRepository)(nil).HasAcceptedSession), ctx, agent)
+}
+
+// OrchestratorID mocks base method.
+func (m *MockSessionRepository) OrchestratorID(ctx context.Context, tokenHash string, actor session.Identity) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OrchestratorID", ctx, tokenHash, actor)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // OrchestratorID indicates an expected call of OrchestratorID.
-func (mr *MockSessionRepositoryMockRecorder) OrchestratorID(ctx, tokenHash any) *gomock.Call {
+func (mr *MockSessionRepositoryMockRecorder) OrchestratorID(ctx, tokenHash, actor any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OrchestratorID", reflect.TypeOf((*MockSessionRepository)(nil).OrchestratorID), ctx, tokenHash)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OrchestratorID", reflect.TypeOf((*MockSessionRepository)(nil).OrchestratorID), ctx, tokenHash, actor)
+}
+
+// ReadIdentity mocks base method.
+func (m *MockSessionRepository) ReadIdentity(ctx context.Context, proof string) (session.Identity, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadIdentity", ctx, proof)
+	ret0, _ := ret[0].(session.Identity)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadIdentity indicates an expected call of ReadIdentity.
+func (mr *MockSessionRepositoryMockRecorder) ReadIdentity(ctx, proof any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadIdentity", reflect.TypeOf((*MockSessionRepository)(nil).ReadIdentity), ctx, proof)
 }
 
 // ReadLaunch mocks base method.

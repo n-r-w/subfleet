@@ -60,8 +60,8 @@ func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) e
 }
 
 // Submit sends one prompt after the actor commits the input attempt.
-func (h *handle) Submit(ctx context.Context, prompt string, followUp bool) error {
-	return h.ops.submit(ctx, h.transport, prompt, followUp)
+func (h *handle) Submit(ctx context.Context, input session.Input, followUp bool) error {
+	return h.ops.submit(ctx, h.transport, input, followUp)
 }
 
 // Interrupt drains the abort acknowledgment and the active run's final events in stream order.

@@ -37,15 +37,14 @@ backends:
     bin: /bin/true
 agents:
   worker:
+    type: subagent
     backend: std
     description: test worker
     model: test-model
     thinking: high
     mode: custom-mode
     instructions: follow rules
-callers:
-  default:
-    allowed_agents: [worker]
+
 `
 	cfgPath := filepath.Join(dir, "valid.yaml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(validYAML), 0o600))
@@ -70,99 +69,77 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp }
 agents:
-  w: { backend: std, description: d }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d }
 `,
 		"tools_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, bin: /bin/true }
 agents:
-  w: { backend: std, description: d, tools: [bash] }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d, tools: [bash] }
 `,
 		"exclude_tools_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, bin: /bin/true }
 agents:
-  w: { backend: std, description: d, exclude_tools: [bash] }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d, exclude_tools: [bash] }
 `,
 		"agents_dir_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, bin: /bin/true, agents_dir: /tmp }
 agents:
-  w: { backend: std, description: d }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d }
 `,
 		"data_dir_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, bin: /bin/true, data_dir: /tmp }
 agents:
-  w: { backend: std, description: d }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d }
 `,
 		"use_agent_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, bin: /bin/true }
 agents:
-  w: { backend: std, description: d, use_agent: custom }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d, use_agent: custom }
 `,
 		"unknown_profile": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: nonexistent, bin: /bin/true }
 agents:
-  w: { backend: std, description: d }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d }
 `,
 		"startup_retry_max_attempts_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: generic, bin: /bin/true, startup_retry_max_attempts: 2 }
 agents:
-  w: { backend: std, description: d }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d }
 `,
 		"startup_retry_initial_delay_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: generic, bin: /bin/true, startup_retry_initial_delay_seconds: 0.5 }
 agents:
-  w: { backend: std, description: d }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d }
 `,
 		"startup_retry_multiplier_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: generic, bin: /bin/true, startup_retry_multiplier: 2 }
 agents:
-  w: { backend: std, description: d }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d }
 `,
 		"startup_retry_timeout_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: generic, bin: /bin/true, startup_retry_timeout_seconds: 10 }
 agents:
-  w: { backend: std, description: d }
-callers:
-  default: { allowed_agents: [w] }
+  w: {type: subagent, backend: std, description: d }
 `,
 	}
 

@@ -9,11 +9,11 @@
     {"id":"remove-role-model","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    model: fixture-model\n","to":""}},
     {"id":"project","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":"cli-model"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     // Act by running one turn and listing it through the Operator API.
-    {"id":"turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"CLI selection","prompt":"inspect"}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"],"timeout_seconds":2}}},
+    {"id":"turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"CLI selection","prompt":"inspect"}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"],"timeout_seconds":2}}},
     {"id":"check-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"inspect"}]}}}},
     {"id":"live","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
     // Assert that Operator reports the original CLI model and no native agent selection.
@@ -28,7 +28,7 @@
     // Assert that the read path did not relaunch the backend or change the result.
     {"id":"check-requests","kind":"verify","handler":"Verify","request":{"actual":"{{steps.requests.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start"]}}},
     // Act by opening watch on the recorded session after restart.
-    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","caller":"default"}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
     // Assert that the model appears by itself beside the backend and the task stays on its own line.
     {"id":"model-frame","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · fixture [01-ai/yi-large] · suspended","description":"CLI selection","contains":["[FOLLOW]"],"absent":["changed-model"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}}
   ],

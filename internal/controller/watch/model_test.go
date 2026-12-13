@@ -68,8 +68,10 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 	require.Contains(t, ansi.Strip(model.View().Content), oldAnswer)
 	require.Equal(t, []int64{0}, cursors)
 
-	// Act by admitting the same selection in a successful list.
-	read = model.useCollection(list)
+	// Act by refreshing after the selected session ages out of the list.
+	read = model.useCollection(collection{})
+	require.Contains(t, ansi.Strip(model.View().Content), oldAnswer)
+	require.Empty(t, model.sessions)
 
 	// Assert that the reopen uses the applied event, not zero or the list's newer sequence.
 	require.Equal(t, []int64{0, appliedSeq}, cursors)
@@ -90,6 +92,32 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 	view := ansi.Strip(model.View().Content)
 	require.Equal(t, 1, strings.Count(view, oldAnswer))
 	require.Equal(t, 1, strings.Count(view, newAnswer))
+
+	// Act on a clean interruption and a later refresh containing only another session.
+	model.useEvents(received{
+		stream: stream,
+		events: nil,
+		err:    io.EOF,
+	})
+	model.useCollection(collection{
+		sessions: []operator.Session{watchTestSession("sf-2", 1)},
+		err:      nil,
+	})
+	// Assert the original selection resumes from its last applied sequence.
+	require.Equal(t, []int64{0, appliedSeq, laterSeq}, cursors)
+	require.Contains(t, ansi.Strip(model.View().Content), newAnswer)
+	// Act on actual denial rather than omission.
+	model.useEvents(received{
+		stream: stream,
+		events: nil,
+		err: &rejection{
+			status: 404,
+			detail: "gone",
+		},
+	})
+	// Assert the denied transcript is no longer visible.
+	require.Nil(t, model.selection)
+	require.NotContains(t, ansi.Strip(model.View().Content), newAnswer)
 }
 
 // TestWatchIgnoresQueuedHistoryAfterReselect checks that each selection of the same ID owns a different reader.
@@ -160,7 +188,7 @@ func watchTestSession(id string, seq int64) operator.Session {
 		AttachHint:       nil,
 		Backend:          "",
 		BackendSessionId: nil,
-		Caller:           "",
+		Initiator:        "host",
 		CreatedAt:        time.Time{},
 		Cwd:              "",
 		Description:      "",

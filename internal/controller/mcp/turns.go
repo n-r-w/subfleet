@@ -15,13 +15,13 @@ import (
 )
 
 const (
-	toolStart         = "start"  // toolStart submits the first turn.
-	toolStatus        = "status" // toolStatus reads owner-scoped session state.
-	toolWait          = "wait"   // toolWait observes owner-scoped results.
+	toolStart         = "subagent_start"  // toolStart submits the first turn.
+	toolStatus        = "subagent_status" // toolStatus reads owner-scoped session state.
+	toolWait          = "subagent_wait"   // toolWait observes owner-scoped results.
 	startDescription  = "Start a subagent on a task in the background and return its session_id."
 	statusDescription = "Show the status of one subagent session or list all your sessions."
-	waitDescription   = "Wait for results from one or more subagents. When wait returns timed_out: true, " +
-		"subagents are still running: call wait again and do not poll status or other tools."
+	waitDescription   = "Wait for results from one or more subagents. When subagent_wait returns timed_out: true, " +
+		"subagents are still running: call subagent_wait again and do not poll subagent_status or other tools."
 	defaultWaitSeconds = 1800
 	waitAll            = "all"
 	waitAny            = "any"
@@ -29,11 +29,11 @@ const (
 
 // startInput is the public first-turn request.
 type startInput struct {
-	Token       string `json:"orchestrator_token" jsonschema:"Bearer returned by init."`
-	Agent       string `json:"subagent"           jsonschema:"Name from list_subagents."`
-	Prompt      string `json:"prompt"             jsonschema:"Task for the subagent."`
-	CWD         string `json:"cwd"                jsonschema:"Absolute working directory."`
-	Description string `json:"description"        jsonschema:"Describe the task in one short sentence."`
+	discoveryInput
+	Agent       string `json:"subagent"    jsonschema:"Name from subagent_list."`
+	Prompt      string `json:"prompt"      jsonschema:"Task for the subagent."`
+	CWD         string `json:"cwd"         jsonschema:"Absolute working directory."`
+	Description string `json:"description" jsonschema:"Describe the task in one short sentence."`
 }
 
 // startOutput identifies the accepted session within its orchestrator.
@@ -45,15 +45,16 @@ type startOutput struct {
 const statusInputSchema = `{
   "type": "object", "additionalProperties": false, "required": ["orchestrator_token"],
   "properties": {
-    "orchestrator_token": {"type": "string", "description": "Bearer returned by init."},
-    "session_id": {"type": "string", "description": "Session ID returned by start; omit to list owned sessions."}
+    "session_token": {"type": "string", "description": "Task proof. Required only for delegated calls."},
+    "orchestrator_token": {"type": "string", "description": "Bearer returned by subagent_init."},
+    "session_id": {"type": "string", "description": "Session ID returned by subagent_start; omit to list sessions."}
   }
 }`
 
 // statusInput selects one owned session or all sessions of the bearer.
 type statusInput struct {
-	Token string  `json:"orchestrator_token"`
-	ID    *string `json:"session_id,omitempty"`
+	discoveryInput
+	ID *string `json:"session_id,omitempty"`
 }
 
 // statusOutput contains owned session summaries.
@@ -76,8 +77,9 @@ type sessionOutput struct {
 const waitInputSchema = `{
   "type": "object", "additionalProperties": false, "required": ["orchestrator_token", "session_ids"],
   "properties": {
-    "orchestrator_token": {"type": "string", "description": "Bearer returned by init."},
-    "session_ids": {"type": "array", "items": {"type": "string"}, "description": "Session IDs returned by start."},
+    "session_token": {"type": "string", "description": "Task proof. Required only for delegated calls."},
+    "orchestrator_token": {"type": "string", "description": "Bearer returned by subagent_init."},
+    "session_ids": {"type": "array", "items": {"type": "string"}, "description": "Session IDs returned by subagent_start."},
     "mode": {"type": "string", "description": "Return when any or all of the requested subagents finish."},
     "timeout_seconds": {"type": "number", "description": "Wait limit in seconds (default 1800). Omit unless a specific limit is needed. Timing out does not stop work."}
   }
@@ -85,7 +87,7 @@ const waitInputSchema = `{
 
 // waitInput selects a batch and its observation deadline.
 type waitInput struct {
-	Token   string   `json:"orchestrator_token"`
+	discoveryInput
 	IDs     []string `json:"session_ids"`
 	Mode    *string  `json:"mode,omitempty"`
 	Seconds *float64 `json:"timeout_seconds,omitempty"`
@@ -134,14 +136,11 @@ func (s *Service) startTurn(
 		return startOutput{}, err
 	}
 	defer release()
-	bound := ctx.Value(connectionKey{}).(connection)
-	depth := uint64(bound.depth) //nolint:gosec // parseDepth accepts only nonnegative decimal integers.
+
 	id, err := s.delegation.Start(
 		ctx,
 		StartRequest{
-			Token:       in.Token,
-			Caller:      bound.caller,
-			Depth:       depth,
+			Credentials: in.credentials(ctx),
 			Agent:       in.Agent,
 			CWD:         in.CWD,
 			Description: in.Description,
@@ -170,7 +169,7 @@ func (s *Service) readStatus(
 			return statusOutput{}, blankID
 		}
 	}
-	views, err := s.delegation.Status(ctx, in.Token, id)
+	views, err := s.delegation.Status(ctx, in.credentials(ctx), id)
 	if err != nil {
 		return statusOutput{}, err
 	}
@@ -202,7 +201,7 @@ func (s *Service) waitTurns(
 		return waitOutput{}, err
 	}
 	defer release()
-	cmd, err := in.validate()
+	cmd, err := in.validate(ctx)
 	if err != nil {
 		return waitOutput{}, err
 	}
@@ -235,7 +234,7 @@ func formatWaitTurn(view *session.View) turnOutput {
 }
 
 // validate interprets MCP wait options before converting seconds to a duration.
-func (in waitInput) validate() (WaitRequest, error) {
+func (in waitInput) validate(ctx context.Context) (WaitRequest, error) {
 	const (
 		emptyIDs    invalidToolArgumentError = "session_ids must not be empty"
 		blankID     invalidToolArgumentError = "session_ids must not contain blank IDs"
@@ -265,10 +264,10 @@ func (in waitInput) validate() (WaitRequest, error) {
 		return WaitRequest{}, badTimeout
 	}
 	return WaitRequest{
-		Token:    in.Token,
-		LocalIDs: in.IDs,
-		Any:      mode == waitAny,
-		Timeout:  max(time.Nanosecond, time.Duration(seconds*float64(time.Second))),
+		Credentials: in.credentials(ctx),
+		LocalIDs:    in.IDs,
+		Any:         mode == waitAny,
+		Timeout:     max(time.Nanosecond, time.Duration(seconds*float64(time.Second))),
 	}, nil
 }
 

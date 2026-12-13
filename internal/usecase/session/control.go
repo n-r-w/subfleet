@@ -57,19 +57,24 @@ func (c command) wait(ctx context.Context) (state.Outcome, error) {
 }
 
 // Send acknowledges a follow-up only after the backend accepts it durably.
-func (s *Service) Send(ctx context.Context, token, localID, message string) error {
-	_, err := s.control(ctx, token, localID, newCommand(sendCommand, message))
+func (s *Service) Send(ctx context.Context, credentials mcp.Credentials, localID, message string) error {
+	_, err := s.control(ctx, credentials, localID, newCommand(sendCommand, message))
 	return err
 }
 
 // Stop releases owned work and returns its preserved or newly settled outcome.
-func (s *Service) Stop(ctx context.Context, token, localID string) (state.Outcome, error) {
-	return s.control(ctx, token, localID, newCommand(stopCommand, ""))
+func (s *Service) Stop(ctx context.Context, credentials mcp.Credentials, localID string) (state.Outcome, error) {
+	return s.control(ctx, credentials, localID, newCommand(stopCommand, ""))
 }
 
 // control resolves an owner-local ID before handing work to the global actor registry.
-func (s *Service) control(ctx context.Context, token, localID string, cmd command) (state.Outcome, error) {
-	owner, err := s.owner(ctx, token)
+func (s *Service) control(
+	ctx context.Context,
+	credentials mcp.Credentials,
+	localID string,
+	cmd command,
+) (state.Outcome, error) {
+	owner, _, err := s.owner(ctx, credentials)
 	if err != nil {
 		return "", err
 	}

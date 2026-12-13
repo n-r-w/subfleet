@@ -24,10 +24,9 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	dirs := NewMockProjectDirResolver(ctrl)
-	policy := NewMockCallerPolicy(ctrl)
 	reads, failedReads := 0, 0
 	decodeErr := errors.New("decode snapshot")
-	svc := New(repo, source, dirs, policy, map[driver.Kind]LaunchReader{
+	svc := New(repo, source, dirs, map[driver.Kind]LaunchReader{
 		driver.PiRPC: func(saved SavedLaunch) (LaunchSelection, error) {
 			reads++
 			require.Equal(t, "saved original", string(saved.Snapshot))
@@ -45,7 +44,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 			}, decodeErr
 		},
 	})
-	policy.EXPECT().ResolveSessionCaller("requested").Return("cross-project", true, nil)
+
 	dirs.EXPECT().ResolveWorkingDirectory("/root-alias").Return("/root", nil)
 	row := operatorTestView("sf-1", 4, state.Idle)
 	another := operatorTestView("sf-2", 7, state.Idle)
@@ -81,7 +80,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	record := SessionRecord{
 		View:             row,
 		Owner:            "orch-1",
-		Caller:           "default",
+		Initiator:        "requested",
 		Backend:          "local",
 		Driver:           "pi_rpc",
 		CWD:              "/alias",
@@ -99,14 +98,16 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 		},
 	}
 	repo.EXPECT().ListOperatorSessions(gomock.Any(), gomock.Cond(func(query ListQuery) bool {
-		return query.InactiveLimit == 20 && !query.InactiveSince.IsZero() && query.Scope.Caller.IsNone() &&
-			query.Scope.Root == mo.Some("/root") && query.Scope.GitCommonDir.IsNone()
+		return query.InactiveLimit == 20 && !query.InactiveSince.IsZero() &&
+			query.Scope.Initiator == mo.Some("requested") &&
+			query.Scope.Root == mo.Some("/root") &&
+			query.Scope.GitCommonDir.IsNone()
 	})).Return([]SessionRecord{
 		record,
 		{
 			View:             another,
 			Owner:            "",
-			Caller:           "",
+			Initiator:        "requested",
 			Backend:          "",
 			Driver:           string(driver.CodexAppServer),
 			CWD:              "",
@@ -128,16 +129,16 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 		map[string]state.View{fault.ID: fault, stale.ID: stale}, map[string]state.AttachHint{another.ID: hint},
 	)
 
-	// Act by selecting the project through a caller with permission to view all sessions.
+	// Act by selecting the project with an exact initiating agent.
 	list, err := svc.ListSessions(t.Context(), controller.SessionSelection{
-		Caller:       mo.Some("requested"),
+		Initiator:    mo.Some("requested"),
 		Project:      mo.Some("/root-alias"),
 		GitCommonDir: mo.None[string](),
 	})
 
 	// Assert the live failure keeps the original response, and a newer committed result wins over a stale fault.
 	require.NoError(t, err)
-	require.Equal(t, mo.Some("cross-project"), list.Caller)
+	require.Equal(t, mo.Some("requested"), list.Initiator)
 	require.Len(t, list.Sessions, 2)
 	require.Equal(t, 1, reads)
 	got := list.Sessions[0].View
@@ -149,7 +150,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	require.Equal(t, controller.SessionSummary{
 		View:             got,
 		Owner:            "orch-1",
-		Caller:           "default",
+		Initiator:        "requested",
 		Backend:          "local",
 		Driver:           "pi_rpc",
 		CWD:              "/alias",
@@ -185,13 +186,12 @@ func TestListGitCommonDirValidationAndWindow(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	dirs := NewMockProjectDirResolver(ctrl)
-	policy := NewMockCallerPolicy(ctrl)
-	svc := New(repo, source, dirs, policy, nil)
+	svc := New(repo, source, dirs, nil)
 
 	// Act and assert invalid Git common directories are rejected before hitting the repository.
 	for _, bad := range []string{"", "relative/path"} {
 		_, err := svc.ListSessions(t.Context(), controller.SessionSelection{
-			Caller:       mo.None[string](),
+			Initiator:    mo.None[string](),
 			Project:      mo.None[string](),
 			GitCommonDir: mo.Some(bad),
 		})
@@ -207,7 +207,7 @@ func TestListGitCommonDirValidationAndWindow(t *testing.T) {
 
 	// Act by listing sessions filtered only by GitCommonDir.
 	listing, err := svc.ListSessions(t.Context(), controller.SessionSelection{
-		Caller:       mo.None[string](),
+		Initiator:    mo.None[string](),
 		Project:      mo.None[string](),
 		GitCommonDir: mo.Some("/repo/.git"),
 	})

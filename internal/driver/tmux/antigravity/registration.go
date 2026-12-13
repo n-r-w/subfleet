@@ -54,7 +54,7 @@ type profile struct {
 	restore             func(
 		ctx context.Context, obs observation.Context, saved string, active bool,
 	) (tmux.Observer, error)
-	validatePrompt func(prompt string) error
+	classifyPrompt func(prompt string) (bool, error)
 	interruptKey   func() string
 }
 
@@ -78,7 +78,7 @@ func defaultProfile(logsDir string) profile {
 		idle:                status.CheckIdle,
 		begin:               observation.Begin,
 		restore:             observation.Restore,
-		validatePrompt:      control.ValidatePrompt,
+		classifyPrompt:      control.ClassifyPrompt,
 		interruptKey:        control.InterruptKey,
 	}
 }

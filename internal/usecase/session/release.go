@@ -184,7 +184,7 @@ func unreported(cause, recorded error) error {
 // commitRelease persists the final state of a closed conversation.
 func (a *actor) commitRelease(ctx context.Context, reason releaseReason, cause error, result workerResult) error {
 	status := state.Suspended
-	if a.saved.Request.BackendID == "" || result.closeErr != nil {
+	if a.view.Status == state.Starting || a.saved.Request.BackendID == "" || result.closeErr != nil {
 		status = state.Error
 	}
 	if reason == releaseShutdown {
@@ -242,7 +242,7 @@ func (a *actor) canResumeAfterCleanup() bool {
 
 // hasResumableBinding checks the saved conversation before granting cleanup-only eligibility.
 func (a *actor) hasResumableBinding() bool {
-	return a.saved.Request.BackendID != "" && a.validateSaved(a.saved.Prepared) == nil
+	return a.saved.SessionToken != "" && a.saved.Request.BackendID != "" && a.validateSaved(a.saved.Prepared) == nil
 }
 
 // releaseDetail preserves why a release was requested and the original cleanup or drain error.
@@ -262,6 +262,9 @@ func (a *actor) commitStop(ctx context.Context, status state.Status, cause error
 		return a.commitFailure(ctx, update.failed(status, failure), failure)
 	}
 	update.View.Status, update.View.Outcome = status, mo.Some(state.Stopped)
+	if a.view.Status == state.Starting && a.attempted {
+		update.View.Failure = mo.Some(a.turnFailure(codeSubmission, errors.New("stopped before backend acceptance")))
+	}
 	if cause != nil {
 		update.Detail = cause.Error()
 	}

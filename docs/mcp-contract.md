@@ -2,36 +2,40 @@
 
 Subfleet exposes seven tools to an orchestrator. Each tool description and each input description below is the text advertised by `tools/list`. All input fields are required unless marked optional. Examples show the JSON payload, without the MCP transport envelope.
 
-A stdio host can run `subfleet mcp [--url daemon-url]` to connect to the running daemon. The default origin is `http://127.0.0.1:7337`; a bare origin selects `/mcp`. Supply `--url` for a daemon on a different loopback listener. The bridge inherits `SUBFLEET_CALLER` and `SUBFLEET_DEPTH` and lets the daemon bind them to the MCP connection. It does not start a daemon or change tool inputs or results. See the [transport architecture](arch.md#components) for the bridge lifecycle.
+Register the main agent with `/mcp?agent=host`, replacing `host` with its exact configured name. Register a delegated client with `/mcp?delegated=*` or restrict it to a single executor, for example `/mcp?delegated=reviewer`. Both direct HTTP and `subfleet mcp --url 'http://127.0.0.1:7337/mcp?agent=host'` use the same registration URLs. The bridge preserves the registration when reconnecting. There are no tool aliases or implicit agents.
 
-## `init`
+**All seven tools** accept `session_token` (string): Task proof. Required only for delegated calls. Omit it on main registrations. The examples below show main calls. On a delegated registration, add the proof from your most recent ordinary task, including on initialization. A delegated session must supply its own proof even if another session uses the same registration, agent and working directory.
 
-> Call once per conversation to delegate coding tasks to subagents. Pass the returned orchestrator_token only to the other tools in this group. Use list_subagents to choose a subagent, start to assign a task, and wait to get its answer.
+A proof becomes usable when the first input is accepted. Retry an early call after acceptance. A failed or stopped first submission does not grant access. If the proof is lost, the next ordinary task message supplies it again. Keep both tokens private; do not include either in prompts to children.
 
-**Input:** `{}` (no parameters).
+## `subagent_init`
 
-**Output:** `{"orchestrator_token":"<token>"}`. Treat the token as an opaque string. The other six tools use it to identify the orchestrator and its sessions.
+> Call once per conversation to delegate coding tasks to subagents. Pass the returned orchestrator_token only to the other tools in this group. Use subagent_list to choose a subagent, subagent_start to assign a task, and subagent_wait to get its answer.
 
-## `list_subagents`
+**Input:** `{}` for a main agent or `{"session_token":"<proof>"}` for a delegated session.
+
+**Output:** `{"orchestrator_token":"<token>"}`. Treat the token as an opaque string. The other six tools use it to identify the orchestrator and its sessions. To reconnect as a main agent, use the same name with current direct access. To manage existing children after a delegated reconnect, use the original `orchestrator_token` and matching `session_token`. A fixed delegated registration still works for an accepted session after the agent is removed or becomes main-only. This does not grant discovery or launch permissions.
+
+## `subagent_list`
 
 > List the subagents you can start and what each one does.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by init.
+- `orchestrator_token` (string): Bearer returned by subagent_init.
 
 **Input:** `{"orchestrator_token":"<token>"}`
 
-**Output:** `{"subagents":[{"name":"reviewer","description":"Reviews code changes."}]}`. Use `name` in `start` and `description` to choose a subagent. An empty list is `{"subagents":[]}`.
+**Output:** `{"subagents":[{"name":"reviewer","description":"Reviews code changes."}]}`. Use `name` in `subagent_start` and `description` to choose a subagent. An empty list is `{"subagents":[]}`.
 
-## `start`
+## `subagent_start`
 
 > Start a subagent on a task in the background and return its session_id.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by init.
-- `subagent` (string): Name from list_subagents.
+- `orchestrator_token` (string): Bearer returned by subagent_init.
+- `subagent` (string): Name from subagent_list.
 - `prompt` (nonblank string): Task for the subagent.
 - `cwd` (string): Absolute working directory.
 - `description` (nonblank string): Describe the task in one short sentence.
@@ -48,36 +52,36 @@ A stdio host can run `subfleet mcp [--url daemon-url]` to connect to the running
 }
 ```
 
-**Output:** `{"session_id":"sf-1"}`. The task was accepted. Use `wait` for the answer. A session ID is local to the orchestrator that received it.
+**Output:** `{"session_id":"sf-1"}`. The task was accepted. Use `subagent_wait` for the answer. A session ID is local to the orchestrator that received it.
 
-## `send`
+## `subagent_send`
 
 > Send a follow-up message to the subagent in an existing session.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by init.
-- `session_id` (string): Session ID returned by start.
+- `orchestrator_token` (string): Bearer returned by subagent_init.
+- `session_id` (string): Session ID returned by subagent_start.
 - `message` (nonblank string): Follow-up prompt.
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1","message":"Also check the default timeout."}`
 
-**Output:** `{}`. The message was accepted; use `wait` for the result in the same session.
+**Output:** `{}`. The message was accepted or queued for steering; use `subagent_wait` for the result in the same session.
 
 If delivery cannot be confirmed, return a tool error with this payload:
 
 ```json
-{"error":"Could not confirm message delivery. Check the session with status. Retry only if you can confirm the message was not processed."}
+{"error":"Could not confirm message delivery. Check the session with subagent_status. Retry only if you can confirm the message was not processed."}
 ```
 
-## `status`
+## `subagent_status`
 
 > Show the status of one subagent session or list all your sessions.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by init.
-- `session_id` (optional string): Session ID returned by start; omit to list owned sessions.
+- `orchestrator_token` (string): Bearer returned by subagent_init.
+- `session_id` (optional string): Session ID returned by subagent_start; omit to list sessions.
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1"}` for one session, or `{"orchestrator_token":"<token>"}` for all owned sessions.
 
@@ -87,16 +91,16 @@ If delivery cannot be confirmed, return a tool error with this payload:
 {"sessions":[{"session_id":"sf-1","subagent":"reviewer","description":"Review configuration changes.","status":"idle","outcome":"completed"}]}
 ```
 
-Both calls return a `sessions` array. The list is empty if the orchestrator has no sessions. Each entry contains `session_id`, `subagent`, the original `description`, and `status` (`starting`, `running`, `idle`, `suspended`, or `error`). The optional `outcome` describes the task (`completed`, `failed`, or `stopped`); omit it while the outcome is unknown. Use `wait` to read the answer.
+Both calls return a `sessions` array. The list is empty if the orchestrator has no sessions. Each entry contains `session_id`, `subagent`, the original `description`, and `status` (`starting`, `running`, `idle`, `suspended`, or `error`). The optional `outcome` describes the task (`completed`, `failed`, or `stopped`); omit it while the outcome is unknown. Use `subagent_wait` to read the answer.
 
-## `wait`
+## `subagent_wait`
 
-> Wait for results from one or more subagents. When wait returns timed_out: true, subagents are still running: call wait again and do not poll status or other tools.
+> Wait for results from one or more subagents. When subagent_wait returns timed_out: true, subagents are still running: call subagent_wait again and do not poll subagent_status or other tools.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by init.
-- `session_ids` (nonempty array of strings): Session IDs returned by start.
+- `orchestrator_token` (string): Bearer returned by subagent_init.
+- `session_ids` (nonempty array of strings): Session IDs returned by subagent_start.
 - `mode` (optional string, `all` or `any`, default `all`): Return when any or all of the requested subagents finish.
 - `timeout_seconds` (optional positive number in seconds, default `1800`): Wait limit in seconds (default 1800). Omit unless a specific limit is needed. Timing out does not stop work.
 
@@ -114,16 +118,16 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 }
 ```
 
-Only completed tasks include `response`, even when the answer is an empty string. A failed task is a result, not a tool error. On timeout, add `"timed_out":true` and return any results already available. If none are available, return `{"timed_out":true,"results":[]}`. Call `wait` again for the outstanding sessions.
+Only completed tasks include `response`, even when the answer is an empty string. A failed task is a result, not a tool error. On timeout, add `"timed_out":true` and return any results already available. If none are available, return `{"timed_out":true,"results":[]}`. Call `subagent_wait` again for the outstanding sessions.
 
-## `stop`
+## `subagent_stop`
 
-> Stop work in a subagent session. Use send to continue the same session later.
+> Stop work in a subagent session. Use subagent_send to continue a resumable session.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by init.
-- `session_id` (string): Session ID returned by start.
+- `orchestrator_token` (string): Bearer returned by subagent_init.
+- `session_id` (string): Session ID returned by subagent_start.
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1"}`
 

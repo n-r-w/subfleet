@@ -18,6 +18,7 @@ const (
 	KindToolCall          = "tool_call"
 	KindToolCallUpdate    = "tool_call_update"
 	KindUsageUpdate       = "usage_update"
+	KindCommands          = "available_commands_update"
 )
 
 // ACP tool_call / tool_call_update terminal status values.
@@ -76,6 +77,7 @@ type Coalescer struct {
 	buf             strings.Builder
 	answers         []string
 	tools           map[string]*toolState
+	commands        map[string]map[string]bool
 }
 
 // NewCoalescer creates a turn-scoped streaming update coalescer.
@@ -99,6 +101,7 @@ func NewCoalescer(
 		buf:             strings.Builder{},
 		answers:         nil,
 		tools:           make(map[string]*toolState),
+		commands:        make(map[string]map[string]bool),
 	}
 }
 
@@ -160,6 +163,9 @@ type sessionUpdateParams struct {
 
 // updateBody extracts the common fields of ACP session/update variants.
 type updateBody struct {
+	Commands []struct {
+		Name string `json:"name"`
+	} `json:"availableCommands"`
 	SessionUpdate string         `json:"sessionUpdate"`
 	Content       jsontext.Value `json:"content"`
 	ToolCallID    string         `json:"toolCallId"`
@@ -176,14 +182,18 @@ type textContent struct {
 	Text string `json:"text"`
 }
 
+// IsCommand checks the latest native commands for this conversation, including setup notifications.
+func (c *Coalescer) IsCommand(id, text string) bool {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return false
+	}
+	name, slash := strings.CutPrefix(fields[0], "/")
+	return slash && c.commands[id][name]
+}
+
 // Handle processes one session/update notification payload.
 func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
-	if !active {
-		return Event{
-			Outputs:      nil,
-			StepBoundary: false,
-		}
-	}
 	var params sessionUpdateParams
 	if err := json.Unmarshal(raw, &params); err != nil || len(params.Update) == 0 {
 		return Event{
@@ -198,12 +208,23 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 			StepBoundary: false,
 		}
 	}
+	if body.SessionUpdate == KindCommands {
+		commands := make(map[string]bool, len(body.Commands))
+		for _, command := range body.Commands {
+			commands[command.Name] = true
+		}
+		c.commands[params.SessionID] = commands
+	}
+	if !active {
+		return Event{}
+	}
 	if c.ignore != nil && c.ignore(params.SessionID, body.SessionUpdate, params.Update) {
 		return Event{
 			Outputs:      nil,
 			StepBoundary: false,
 		}
 	}
+
 	switch body.SessionUpdate {
 	case KindAgentMessageChunk:
 		return Event{

@@ -48,7 +48,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		LogMaxSizeMiB:  0,
 		LogMaxArchives: 0,
 		StateDir:       "",
-		Callers:        policy.Callers{},
+
 		Backends: map[string]policy.Backend{
 			"acp_b": {
 				Driver:    driver.ACP,
@@ -61,6 +61,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"restricted": {
+				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
 				Backend:          "acp_b",
 				Description:      "restricted worker",
 				Model:            "",
@@ -104,14 +105,14 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		Launch:     "",
 	}}
 	emptyCfg := policy.Config{
-		Port:                 0,
-		MaxDepth:             0,
-		IdleTTLSeconds:       0,
-		LogLevel:             "",
-		LogMaxSizeMiB:        0,
-		LogMaxArchives:       0,
-		StateDir:             "",
-		Callers:              policy.Callers{},
+		Port:           0,
+		MaxDepth:       0,
+		IdleTTLSeconds: 0,
+		LogLevel:       "",
+		LogMaxSizeMiB:  0,
+		LogMaxArchives: 0,
+		StateDir:       "",
+
 		Backends:             cfg.Backends,
 		Agents:               map[string]policy.Agent{},
 		ManagedAgents:        nil,

@@ -7,42 +7,43 @@
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"original-instructions","kind":"prepare","handler":"SetCodexInstructions","request":{"text":"Fixture file B17.\nSecond line.\n"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":"workspace"}},
     {"id":"b","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":"workspace"}},
     {"id":"alias","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.a.response.cwd}}"}},
-    {"id":"other","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"other","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     // Act by comparing normal role discovery with discovery and launch on a restricted connection.
-    {"id":"discover","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"discover","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     // Assert that the normal caller sees the worker and the restricted caller sees no roles and cannot start it.
     {"id":"check-discover","kind":"verify","handler":"Verify","request":{"actual":"{{steps.discover.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
-    {"id":"restricted","kind":"prepare","handler":"ConnectMCP","request":{"client":"restricted","headers":{"X-Subfleet-Caller":"restricted"}}},
-    {"id":"restricted-list","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"restricted","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=restricted","client":"restricted"}},
+    {"id":"restricted-owner","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"subagent_init","arguments":{}}},
+    {"id":"restricted-list","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.restricted-owner.response.structured.orchestrator_token}}"}}},
     {"id":"check-restricted-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
-    {"id":"denied","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"denied"}}},
-    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":"Choose a subagent from list_subagents."}}}},
+    {"id":"denied","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.restricted-owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"denied"}}},
+    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":"Choose a subagent from subagent_list."}}}},
     // Act by starting one session per owner and waiting for both answers.
-    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.alias.response.cwd}}","description":"a","prompt":"alpha"}}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.alias.response.cwd}}","description":"a","prompt":"alpha"}}},
     // Assert that both launches return the same owner-local ID but each owner receives its own answer.
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"second","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.other.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.b.response.cwd}}","description":"b","prompt":"beta"}}},
+    {"id":"second","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.other.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.b.response.cwd}}","description":"b","prompt":"beta"}}},
     {"id":"check-second","kind":"verify","handler":"Verify","request":{"actual":"{{steps.second.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"alpha","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"alpha","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-alpha","kind":"verify","handler":"Verify","request":{"actual":"{{steps.alpha.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"alpha"}]}}}},
-    {"id":"beta","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.other.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"beta","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.other.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-beta","kind":"verify","handler":"Verify","request":{"actual":"{{steps.beta.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"beta"}]}}}},
     // Repoint only the authored alias before both warm and cold continuation.
     // Arrange a changed alias pointing to the second workspace.
     {"id":"retarget","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.b.response.cwd}}"}},
     // Act by sending a warm follow-up to the first owner's session.
-    {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"warm"}}},
+    {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"warm"}}},
     {"id":"check-warm","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"warm-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"warm-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that the first session returns the warm answer.
     {"id":"check-warm-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm"}]}}}},
     // Act by releasing the completed session before shutting down the daemon.
-    {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     // Assert that release preserves the completed outcome.
     {"id":"check-release","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
@@ -52,15 +53,15 @@
     {"id":"updated-instructions","kind":"prepare","handler":"SetCodexInstructions","request":{"text":"Fixture replacement C42.\n"}},
     // Act by restarting and waiting with the original owner token before sending new work.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
-    {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that restart preserves the warm answer.
     {"id":"check-previous","kind":"verify","handler":"Verify","request":{"actual":"{{steps.previous.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm"}]}}}},
     // Act by sending a cold follow-up on the first owner's saved session.
-    {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cold"}}},
+    {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cold"}}},
     // Assert that the cold send is accepted.
     {"id":"check-cold","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"cold-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"cold-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Operator sees the original owner, authored alias, and cold result in A, not B.
     // Act by listing sessions under both physical project filters.
     {"id":"scope-a","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.a.response.cwd}}"]}}},

@@ -83,7 +83,14 @@ func (m *model) summary() string {
 	counts := fmt.Sprintf(countsFormat, running, len(m.sessions))
 	label := singleLine(m.project)
 	prefix := appTitle
-	if ansi.StringWidth(prefix+label+counts) > m.width {
+	if m.selection != nil {
+		const attribution = " %s → %s · "
+		s := &m.selection.summary
+		prefix = fmt.Sprintf(attribution, singleLine(s.Initiator), singleLine(s.Agent))
+		if ansi.StringWidth(prefix+counts) >= m.width {
+			return m.palette.fill(bold(m.palette.tint(fit(prefix, m.width), textTone)), m.width, summaryBackground)
+		}
+	} else if ansi.StringWidth(prefix+label+counts) > m.width {
 		prefix = " "
 	}
 	available := m.width - ansi.StringWidth(prefix+counts)

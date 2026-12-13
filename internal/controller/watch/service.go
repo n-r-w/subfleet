@@ -13,7 +13,7 @@ import (
 
 // Run observes the current project's daemon sessions until the terminal or process requests exit.
 func Run(
-	ctx context.Context, dirs ProjectDirResolver, endpoint, caller string,
+	ctx context.Context, dirs ProjectDirResolver, endpoint, agent string,
 	theme *Theme, input, output *os.File,
 ) error {
 	if !term.IsTerminal(input.Fd()) || !term.IsTerminal(output.Fd()) {
@@ -34,7 +34,7 @@ func Run(
 		}
 		return err
 	}
-	operatorClient, err := newClient(endpoint, caller, physical, gitCommonDir)
+	operatorClient, err := newClient(endpoint, agent, physical, gitCommonDir)
 	if err != nil {
 		return err
 	}

@@ -53,27 +53,29 @@ backends:
     startup_retry_timeout_seconds: 12.5
 agents:
   instructed:
+    type: subagent
     backend: agy_default
     description: Instructed worker
     mode: accept-edits
     instructions: Follow rules.
   restricted:
+    type: subagent
     backend: agy_default
     description: Restricted worker
     mode: plan
     tools: [read_file]
   native_agent:
+    type: subagent
     backend: agy_default
     description: Native agent worker
     mode: default
     use_agent: reviewer
   auto_mode:
+    type: subagent
     backend: agy_default
     description: Auto mode worker
     mode: auto
-callers:
-  default:
-    allowed_agents: [instructed, restricted, native_agent, auto_mode]
+
 `)
 
 	// Assert defaults and decoded backend settings.
@@ -101,9 +103,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity, data_dir: ./data}
 agents:
-  w: {backend: agy, description: w}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w}
 `,
 			wantErr: "data_dir",
 		},
@@ -114,9 +114,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity, extra_args: ["--log-file", "/tmp/x.log"]}
 agents:
-  w: {backend: agy, description: w}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w}
 `,
 			wantErr: "--log-file",
 		},
@@ -127,9 +125,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity, extra_args: ["--agent", "other"]}
 agents:
-  w: {backend: agy, description: w, use_agent: reviewer}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w, use_agent: reviewer}
 `,
 			wantErr: "--agent",
 		},
@@ -140,9 +136,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity, extra_args: ["--agent=other"]}
 agents:
-  w: {backend: agy, description: w, tools: [read_file]}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w, tools: [read_file]}
 `,
 			wantErr: "--agent",
 		},
@@ -153,9 +147,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity}
 agents:
-  w: {backend: agy, description: w, use_agent: reviewer, instructions: nope}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w, use_agent: reviewer, instructions: nope}
 `,
 			wantErr: "use_agent",
 		},
@@ -166,9 +158,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity}
 agents:
-  w: {backend: agy, description: w, use_agent: reviewer, tools: [read_file]}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w, use_agent: reviewer, tools: [read_file]}
 `,
 			wantErr: "use_agent",
 		},
@@ -179,9 +169,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity}
 agents:
-  w: {backend: agy, description: w, mode: yolo}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w, mode: yolo}
 `,
 			wantErr: "yolo",
 		},
@@ -192,9 +180,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity}
 agents:
-  w: {backend: agy, description: w, mode: auto_edit}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w, mode: auto_edit}
 `,
 			wantErr: "auto_edit",
 		},
@@ -205,9 +191,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity, startup_retry_max_attempts: 0}
 agents:
-  w: {backend: agy, description: w}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w}
 `,
 			wantErr: "startup_retry_max_attempts",
 		},
@@ -218,9 +202,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity, startup_retry_initial_delay_seconds: 0}
 agents:
-  w: {backend: agy, description: w}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w}
 `,
 			wantErr: "startup_retry_initial_delay_seconds",
 		},
@@ -231,9 +213,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity, startup_retry_multiplier: 0.5}
 agents:
-  w: {backend: agy, description: w}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w}
 `,
 			wantErr: "startup_retry_multiplier",
 		},
@@ -244,9 +224,7 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   agy: {type: acp, profile: antigravity, startup_retry_timeout_seconds: -1}
 agents:
-  w: {backend: agy, description: w}
-callers:
-  default: {allowed_agents: [w]}
+  w: {type: subagent, backend: agy, description: w}
 `,
 			wantErr: "startup_retry_timeout_seconds",
 		},

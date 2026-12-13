@@ -13,16 +13,17 @@ import (
 )
 
 // Submit accepts only a native transcript acknowledgment beyond the pre-input boundary.
-func (h *handle) Submit(ctx context.Context, prompt string, followUp bool) (failure error) {
+func (h *handle) Submit(ctx context.Context, input session.Input, followUp bool) (failure error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	defer func() { failure = h.captureSubmissionExit(ctx, failure) }()
-	if err := h.session.ValidatePrompt(prompt); err != nil {
+	command, err := h.session.ClassifyPrompt(input.Text)
+	if err != nil {
 		return session.RefusalError{Cause: err}
 	}
 	if followUp {
-		if err := h.prepareFollowUp(ctx); err != nil {
-			return err
+		if prepareErr := h.prepareFollowUp(ctx); prepareErr != nil {
+			return prepareErr
 		}
 	}
 	if h.id == "" {
@@ -52,7 +53,7 @@ func (h *handle) Submit(ctx context.Context, prompt string, followUp bool) (fail
 		return intentErr
 	}
 	h.uncertain = true
-	if submitErr := h.terminal.submit(ctx, prompt); submitErr != nil {
+	if submitErr := h.terminal.submit(ctx, input.Message(command)); submitErr != nil {
 		return submitErr
 	}
 	id, checkpoint, err := h.awaitInput(ctx, observer, id)

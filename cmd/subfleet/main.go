@@ -38,8 +38,8 @@ const (
 	configFlagDescription = "path to the daemon YAML configuration"
 
 	// usage describes the implemented command line.
-	usage = "usage: subfleet serve [--config path] | subfleet mcp [--url daemon-url] | " +
-		"subfleet watch [--url daemon-url] [--caller label] | subfleet watch --" + listThemesFlag +
+	usage = "usage: subfleet serve [--config path] | subfleet mcp --url registration-url | " +
+		"subfleet watch [--url daemon-url] [--agent name] | subfleet watch --" + listThemesFlag +
 		" | subfleet " + versionFlag
 
 	// listening is the startup event emitted once the daemon is ready to accept connections.

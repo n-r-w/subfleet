@@ -136,13 +136,16 @@ done
 		Settings:  []byte(`{}`),
 	}
 	settings := session.LaunchSettings{
-		Caller:         "default",
+		Initiator:      "default",
 		Agent:          "worker",
 		Depth:          1,
 		IdleTTLSeconds: 60,
 		ServerSettings: nil,
 		ManagedAgent:   "",
 		Role: config.Agent{
+			Type:             config.Subagent,
+			Agents:           config.Grants{},
+			Workflows:        config.Grants{},
 			Backend:          "codex",
 			Description:      "",
 			Model:            "gpt-5",
@@ -259,7 +262,10 @@ done
 	h := rawHandle.(*handle)
 	t.Cleanup(func() { _ = h.Close() })
 
-	require.NoError(t, h.Submit(t.Context(), "hello", false))
+	require.NoError(t, h.Submit(t.Context(), session.Input{
+		Text:    "hello",
+		Context: "",
+	}, false))
 	require.Eventually(t, func() bool {
 		replyData, readErr := os.ReadFile(serverReplyFile)
 		if readErr != nil || !strings.Contains(string(replyData), `"v2":"ok"`) {
@@ -319,9 +325,9 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\necho 'codex-cli 0.172.0'\n"), 0o700))
 	svc := New("test")
 	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
-		Caller: "default",
-		Agent:  "worker",
-		Depth:  0,
+		Initiator: "default",
+		Agent:     "worker",
+		Depth:     0,
 		Backend: config.Backend{
 			Driver:    "",
 			Profile:   "",
@@ -331,6 +337,9 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 			Settings:  []byte(`{}`),
 		},
 		Role: config.Agent{
+			Type:             config.Subagent,
+			Agents:           config.Grants{},
+			Workflows:        config.Grants{},
 			Backend:          "",
 			Description:      "",
 			Model:            "",

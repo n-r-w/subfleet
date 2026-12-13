@@ -12,6 +12,8 @@ import (
 const (
 	// CommandPrompt submits a turn or steers a streaming one.
 	CommandPrompt = "prompt"
+	// CommandGetCommands lists invocation names available in the running process.
+	CommandGetCommands = "get_commands"
 	// CommandGetState queries the loaded conversation without sending input.
 	CommandGetState = "get_state"
 	// CommandAbort interrupts the current Pi run.

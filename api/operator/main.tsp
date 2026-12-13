@@ -22,19 +22,23 @@ model Health {
   backends: Record<Availability>;
 }
 
-/** One configured agent and its backend's current availability. */
-model Agent extends Availability {
+/** An agent can work directly, by delegation, or in both modes. */
+enum AgentType { main, subagent, both }
+
+/** Availability and launch details apply only to delegation targets. */
+model Agent {
   name: string;
-  description: string;
-  backend: string;
-  driver: string;
+  type: AgentType;
+  description?: string;
+  backend?: string;
+  driver?: string;
   `model`?: string;
   tags: string[];
+  ...OptionalProperties<Availability>;
 }
 
-/** The catalog, optionally filtered by an operator-selected caller. */
+/** All configured agents, independent of grants. */
 model Agents {
-  caller?: string;
   agents: Agent[];
 }
 
@@ -59,7 +63,8 @@ model Session {
   orchestrator_id: string;
   /** The session ID visible to its MCP orchestrator. */
   local_session_id: string;
-  caller: string;
+  /** Agent that directly launched this session. */
+  initiator: string;
   /** Subfleet role selected for the session. */
   agent: string;
   backend: string;
@@ -89,9 +94,9 @@ model Session {
   last_turn_at?: utcDateTime;
 }
 
-/** Sessions visible under the requested project and caller filters. */
+/** Sessions visible under the requested project and initiating agent filters. */
 model Sessions {
-  caller?: string;
+  agent?: string;
   sessions: Session[];
 }
 
@@ -211,9 +216,8 @@ op health(): Health | { @statusCode status: 500; @body detail: ErrorDetail; };
 @get
 @route("/api/v1/agents")
 @operationId("GetAgents")
-op agents(@query caller?: string): Agents
+op agents(): Agents
   | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 403; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
 @get
@@ -221,13 +225,13 @@ op agents(@query caller?: string): Agents
 @operationId("GetSessions")
 @doc("With a directory or Git repository filter, select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without either filter, return all visible sessions.")
 op sessions(
-  @query caller?: string,
+  @doc("Match the exact recorded name of the initiating agent.")
+  @query agent?: string,
   @query project?: string,
   @doc("Match sessions recorded for this absolute Git common directory.")
   @query git_common_dir?: string,
 ): Sessions
   | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 403; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
 /** Publication result with an optional cleanup warning. */
@@ -269,11 +273,12 @@ Omit Accept or request application/x-ndjson for a finite snapshot bounded at adm
 
 Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 
-Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
+Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
 """)
 op events(
   @path id: string,
-  @query caller?: string,
+  @doc("Match the exact recorded name of the initiating agent.")
+  @query agent?: string,
   @query project?: string,
   @doc("Match sessions recorded for this absolute Git common directory.")
   @query git_common_dir?: string,
@@ -283,7 +288,6 @@ op events(
   @header contentType: "application/x-ndjson" | "text/event-stream";
   @body framed: bytes;
 } | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 403; @body detail: ErrorDetail; }
   | { @statusCode status: 404; @body detail: ErrorDetail; }
   | { @statusCode status: 406; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };

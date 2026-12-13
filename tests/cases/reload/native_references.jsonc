@@ -5,8 +5,8 @@
     // Arrange a generated worker definition and an alternate directory path to that same file.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"owner"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
     {"id":"definition","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
     {"id":"alias","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"definitions","alias":"mirror"}},
     {"id":"alias-config","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: definitions","to":"agents_dir: mirror"}},
@@ -26,13 +26,13 @@
     {"id":"check-native-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.native-file.response}}","expected":{"files":["{{steps.definition.response.files.0}}"]}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
     // Act by launching the selected worker and waiting for its first answer.
-    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"native reference","description":"reload fixture"}}},
+    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"native reference","description":"reload fixture"}}},
     {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that the initial turn completes with the requested answer.
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"native reference"}]}}}},
     // Act by stopping the session after the first turn completes.
-    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     // Assert that stop reports the completed outcome before the selection is changed again.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     // Arrange a different active selection so that only the stopped session still refers to the old definition.
@@ -44,9 +44,9 @@
     {"id":"cold-file","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"}},
     {"id":"check-cold-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold-file.response}}","expected":{"files":["{{steps.definition.response.files.0}}"]}}},
     // Act by sending a cold follow-up to the stopped session.
-    {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cold native reference"}}},
+    {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cold native reference"}}},
     {"id":"check-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+    {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
   // Assert that the cold continuation returns the new answer.
   "assert": {"code":"OK","response_from_step":"cold","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"cold native reference"}]}}}

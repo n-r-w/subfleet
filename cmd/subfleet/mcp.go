@@ -11,7 +11,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/controller/bridge"
 )
 
@@ -22,24 +21,22 @@ const (
 	// urlFlag selects the daemon listener for the stdio bridge.
 	urlFlag = "url"
 
-	// urlFlagDescription describes the endpoint accepted by the bridge.
+	// urlFlagDescription identifies the local endpoint for both clients.
 	urlFlagDescription = "URL of the running local daemon"
 )
 
 // runMCP serves protocol frames on stdout and leaves daemon state untouched.
 func runMCP(ctx context.Context, args []string, output io.Writer) error {
 	flags := flag.NewFlagSet(mcpCommand, flag.ContinueOnError)
-	endpoint := flags.String(urlFlag, config.DefaultDaemonURL(), urlFlagDescription)
+	const registrationURL = urlFlagDescription + " ending in /mcp?agent=name, /mcp?delegated=name or /mcp?delegated=*"
+	endpoint := flags.String(urlFlag, "", registrationURL)
 	if ok, err := parseFlags(flags, args, output); !ok {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected mcp arguments %q; %s", flags.Args(), usage)
 	}
-	identity, err := config.ReadBridgeEnvironment()
-	if err != nil {
-		return fmt.Errorf("load stdio bridge configuration: %w", err)
-	}
+
 	// Report a closed stdout as a write error so the bridge can still delete its HTTP session.
 	signal.Ignore(syscall.SIGPIPE)
 	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout, MaxLineLength: 0}
@@ -47,8 +44,6 @@ func runMCP(ctx context.Context, args []string, output io.Writer) error {
 		ctx,
 		bridge.Options{
 			Endpoint: *endpoint,
-			Caller:   identity.Caller,
-			Depth:    identity.Depth,
 		},
 		transport,
 	)

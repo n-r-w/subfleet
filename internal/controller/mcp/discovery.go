@@ -7,15 +7,24 @@ import (
 )
 
 const (
-	// toolListSubagents names the caller-scoped discovery tool.
-	toolListSubagents = "list_subagents"
+	// toolListSubagents names the agent-scoped discovery tool.
+	toolListSubagents = "subagent_list"
 	// discoveryDescription describes the credential and role filtering.
 	discoveryDescription = "List the subagents you can start and what each one does."
 )
 
 // discoveryInput carries the orchestrator's credential.
 type discoveryInput struct {
-	Token string `json:"orchestrator_token" jsonschema:"Bearer returned by init."`
+	initInput
+	Token string `json:"orchestrator_token" jsonschema:"Bearer returned by subagent_init."`
+}
+
+// credentials combines the two independent bearer arguments.
+func (in discoveryInput) credentials(ctx context.Context) Credentials {
+	return Credentials{
+		Access: in.access(ctx),
+		Token:  in.Token,
+	}
 }
 
 // discoveryOutput contains only permitted and available roles.
@@ -29,13 +38,13 @@ type subagentOutput struct {
 	Description string `json:"description"`
 }
 
-// registerDiscovery adds caller-scoped discovery to the stateful MCP server.
+// registerDiscovery adds agent-scoped discovery to the stateful MCP server.
 func (s *Service) registerDiscovery() {
 	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
 	addTool(s, &mcp.Tool{Name: toolListSubagents, Description: discoveryDescription}, s.discover)
 }
 
-// discover verifies the persisted credential before applying the immutable connection's caller.
+// discover verifies the persisted credential before applying the acting agent's grants.
 func (s *Service) discover(
 	ctx context.Context,
 	req *mcp.CallToolRequest,
@@ -46,11 +55,11 @@ func (s *Service) discover(
 		return discoveryOutput{}, err
 	}
 	defer release()
-	if verifyErr := s.delegation.VerifyOrchestrator(ctx, input.Token); verifyErr != nil {
-		return discoveryOutput{}, verifyErr
+	actor, err := s.delegation.VerifyOrchestrator(ctx, input.credentials(ctx))
+	if err != nil {
+		return discoveryOutput{}, err
 	}
-	bound := ctx.Value(connectionKey{}).(connection)
-	agents, err := s.catalog.ListSubagents(ctx, bound.caller)
+	agents, err := s.catalog.ListSubagents(ctx, actor)
 	if err != nil {
 		return discoveryOutput{}, err
 	}

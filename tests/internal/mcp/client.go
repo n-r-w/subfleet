@@ -60,6 +60,7 @@ func (h *Clients) Reset() {
 
 // ConnectRequest describes the headers sent before and after the SDK handshake.
 type ConnectRequest struct {
+	Query           string            `json:"query"`
 	Client          string            `json:"client"`
 	Headers         map[string]string `json:"headers"`
 	SessionHeaders  map[string]string `json:"session_headers"`
@@ -96,7 +97,7 @@ func (h *Clients) Connect(ctx context.Context, endpoint string, in ConnectReques
 	//nolint:exhaustruct_v5 // The SDK defaults the remaining client identity metadata and transport settings.
 	client := mcp.NewClient(&mcp.Implementation{Name: "runtime-tests", Version: "1"}, h.progressOptions(in))
 	//nolint:exhaustruct_v5 // Use the SDK defaults for stream negotiation and retries.
-	transport := &mcp.StreamableClientTransport{Endpoint: endpoint + "/mcp", HTTPClient: &http.Client{
+	transport := &mcp.StreamableClientTransport{Endpoint: endpoint + "/mcp?" + in.Query, HTTPClient: &http.Client{
 		Transport:     mcpTransport{ConnectRequest: in},
 		CheckRedirect: nil,
 		Jar:           nil,

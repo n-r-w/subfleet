@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/samber/mo"
@@ -14,7 +13,6 @@ import (
 	controller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 )
 
 // Project inspection limits only inactive sessions, not ongoing work or explicit history.
@@ -23,35 +21,26 @@ const (
 	inactiveLimit  = 20
 )
 
-// Service owns operator read policy and policy invalidation for live streams.
+// Service owns scoped operator reads.
 type Service struct {
 	repo     SessionQueryRepository
 	source   SessionSource
 	dirs     ProjectDirResolver
-	callers  CallerPolicy
 	launches map[driver.Kind]LaunchReader
-	mu       sync.Mutex
-	changed  chan struct{}
 }
 
-var (
-	_ controller.OperatorUsecase = (*Service)(nil)
-	_ daemon.OperatorLifecycle   = (*Service)(nil)
-)
+var _ controller.OperatorUsecase = (*Service)(nil)
 
 // New constructs the inspection use case.
 func New(
 	repo SessionQueryRepository, source SessionSource, dirs ProjectDirResolver,
-	callers CallerPolicy, launches map[driver.Kind]LaunchReader,
+	launches map[driver.Kind]LaunchReader,
 ) *Service {
 	return &Service{
 		repo:     repo,
 		source:   source,
 		dirs:     dirs,
-		callers:  callers,
 		launches: launches,
-		mu:       sync.Mutex{},
-		changed:  make(chan struct{}),
 	}
 }
 
@@ -60,7 +49,7 @@ func (s *Service) ListSessions(
 	ctx context.Context,
 	selection controller.SessionSelection,
 ) (controller.SessionListing, error) {
-	caller, scope, err := s.resolveScope(ctx, selection)
+	scope, err := s.resolveScope(ctx, selection)
 	if err != nil {
 		return controller.SessionListing{}, err
 	}
@@ -94,7 +83,7 @@ func (s *Service) ListSessions(
 		sessions = append(sessions, controller.SessionSummary{
 			View:             view,
 			Owner:            row.Owner,
-			Caller:           row.Caller,
+			Initiator:        row.Initiator,
 			Backend:          row.Backend,
 			BackendAgent:     mo.EmptyableToOption(launch.BackendAgent),
 			Model:            mo.EmptyableToOption(launch.Model),
@@ -113,8 +102,8 @@ func (s *Service) ListSessions(
 		})
 	}
 	return controller.SessionListing{
-		Caller:   caller,
-		Sessions: sessions,
+		Initiator: scope.Initiator,
+		Sessions:  sessions,
 	}, nil
 }
 
@@ -132,26 +121,16 @@ func (s *Service) inspectLaunch(ctx context.Context, row *SessionRecord) LaunchS
 	return launch
 }
 
-// resolveScope binds the caller and validates directory and Git repository filters.
+// resolveScope validates directory and Git repository filters.
 func (s *Service) resolveScope(
 	ctx context.Context,
 	in controller.SessionSelection,
-) (mo.Option[string], Scope, error) {
-	var caller mo.Option[string]
+) (Scope, error) {
 	var scope Scope
-	if name, ok := in.Caller.Get(); ok {
-		bound, all, err := s.callers.ResolveSessionCaller(name)
-		if err != nil {
-			return caller, Scope{}, fmt.Errorf("%w: %w", controller.ErrCallerDenied, err)
-		}
-		caller = mo.Some(bound)
-		if !all {
-			scope.Caller = caller
-		}
-	}
+	scope.Initiator = in.Initiator
 	if dir, ok := in.GitCommonDir.Get(); ok {
 		if !filepath.IsAbs(dir) {
-			return caller, Scope{}, fmt.Errorf(
+			return Scope{}, fmt.Errorf(
 				"%w %q: Git common directory must be an absolute path",
 				controller.ErrInvalidProject,
 				dir,
@@ -161,45 +140,13 @@ func (s *Service) resolveScope(
 	}
 	if project, ok := in.Project.Get(); ok {
 		if contextErr := ctx.Err(); contextErr != nil {
-			return caller, Scope{}, contextErr
+			return Scope{}, contextErr
 		}
 		root, resolveErr := s.dirs.ResolveWorkingDirectory(project)
 		if resolveErr != nil {
-			return caller, Scope{}, fmt.Errorf("%w %q: %w", controller.ErrInvalidProject, project, resolveErr)
+			return Scope{}, fmt.Errorf("%w %q: %w", controller.ErrInvalidProject, project, resolveErr)
 		}
 		scope.Root = mo.Some(root)
 	}
-	return caller, scope, ctx.Err()
-}
-
-// bindScope applies session visibility for the same caller, even if its policy has changed.
-func (s *Service) bindScope(scope Scope, caller mo.Option[string]) (Scope, error) {
-	scope.Caller = caller
-	if name, ok := caller.Get(); ok {
-		all, err := s.callers.CanViewAllSessions(name)
-		if err != nil {
-			return Scope{}, fmt.Errorf("%w: %w", controller.ErrCallerDenied, err)
-		}
-		if all {
-			scope.Caller = mo.None[string]()
-		}
-	}
-	return scope, nil
-}
-
-// PolicyChanged fences the previous stream policy while publishing its replacement.
-func (s *Service) PolicyChanged(publish func()) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// Readers subscribe under the same lock before they inspect the new policy.
-	close(s.changed)
-	publish()
-	s.changed = make(chan struct{})
-}
-
-// policyChanges subscribes before policy resolution so a concurrent change is not lost.
-func (s *Service) policyChanges() <-chan struct{} {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.changed
+	return scope, ctx.Err()
 }

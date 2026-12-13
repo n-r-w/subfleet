@@ -6,20 +6,20 @@
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "conn"}},
-    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_init", "arguments": {}}},
     {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     // Act by sending a follow-up that the peer queues.
-    {"id": "followup", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "queue-hold"}}},
+    {"id": "followup", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "queue-hold"}}},
     // Assert that queue insertion returns success without proving delivery.
     {"id": "check-followup", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.followup.response}}", "expected": {"is_error": false, "structured": {}}}},
     // The accepted follow-up is still held by the peer. This new message must not reach it.
     // Act by sending again before the queued input is delivered.
-    {"id": "blocked", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "must-not-be-submitted"}}},
+    {"id": "blocked", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "must-not-be-submitted"}}},
     // Assert that the third send is rejected because the previous message is still pending.
-    {"id": "check-blocked", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.blocked.response}}", "expected": {"is_error": true, "structured": {"error": "This message was not sent because a previous message is still pending. Use wait before sending again."}}}},
+    {"id": "check-blocked", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.blocked.response}}", "expected": {"is_error": true, "structured": {"error": "This message was not sent because a previous message is still pending. Use subagent_wait before sending again."}}}},
     // Act by shutting down with both the active turn and the undelivered input.
     {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain') FROM turn_results ORDER BY prompt_number"}},
@@ -31,8 +31,8 @@
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["1:input_sent:-:-", "2:input_sent:-:-", "2:input_queued:-:-", "1:turn_finished:daemon_shutdown:0", "2:steering_failed:steering_delivery_unconfirmed:1"]}}},
     // Act by restarting and waiting on the same session using a fresh connection.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"client": "new"}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "new"}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "release", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
     // Assert that the original peer is gone after only the first two submissions, with no abort or relaunch.
     {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}}

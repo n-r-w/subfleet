@@ -472,6 +472,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		Failure:     mo.None[state.FailureError](),
 	})
 	a.saved = SavedLaunch{
+		SessionToken: "proof",
 		Request: LaunchRequest{
 			ID:          "sf-90",
 			PhysicalCWD: "/work/repo",
@@ -489,7 +490,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 			ManagedAgent:     "",
 		},
 		Backend:        "antigravity-acp",
-		Caller:         "pi",
+		Initiator:      "pi",
 		Model:          "gemini-2.5-pro",
 		Thinking:       "high",
 		IdleTTLSeconds: 300,
@@ -563,7 +564,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 	require.Equal(t, "1.5.25", reserved["version"])
 	require.Equal(t, "gemini-2.5-pro", reserved["model"])
 	require.Equal(t, "high", reserved["thinking"])
-	require.Equal(t, "pi", reserved["caller"])
+	require.Equal(t, "pi", reserved["initiator"])
 	require.InDelta(t, float64(1), reserved["depth"], 0)
 	require.Equal(t, "/work/repo", reserved["cwd"])
 	require.Equal(t, "check auth diff", reserved["description"])

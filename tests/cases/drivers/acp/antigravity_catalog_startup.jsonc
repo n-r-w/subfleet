@@ -5,19 +5,19 @@
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
     {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"recovery-dir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"catalog-recovers"}},
     {"id":"outage-dir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"catalog-down"}},
 
     // Submit once after the model becomes selectable.
-    {"id":"start-recovery","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.recovery-dir.response.cwd}}","description":"recover model catalog","prompt":"go"}}},
-    {"id":"wait-recovery","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-recovery.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"start-recovery","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.recovery-dir.response.cwd}}","description":"recover model catalog","prompt":"go"}}},
+    {"id":"wait-recovery","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-recovery.response.structured.session_id}}"],"timeout_seconds":5}}},
     {"id":"observe-recovery","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.recovery-dir.response.cwd}}"}},
     {"id":"check-recovery","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observe-recovery.response}}","mode":"partial","expected":{"requests":["initialize","session/new","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt"],"meta":["headless_caps_ok","agy_meta_append","no_std_system_prompt","model=agy-model-1","thinking_level=high","mode=accept-edits"]}}},
 
     // Fail without submitting a prompt when the retry limit is exhausted.
-    {"id":"start-outage","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.outage-dir.response.cwd}}","description":"unavailable model catalog","prompt":"do not send"}}},
+    {"id":"start-outage","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.outage-dir.response.cwd}}","description":"unavailable model catalog","prompt":"do not send"}}},
     {"id":"check-outage","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-outage.response}}","mode":"partial","expected":{"is_error":true}}},
     {"id":"observe-outage","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.outage-dir.response.cwd}}"}},
     {"id":"check-no-prompt","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observe-outage.response}}","mode":"partial","expected":{"requests":["initialize","session/new","session/new"]}}},

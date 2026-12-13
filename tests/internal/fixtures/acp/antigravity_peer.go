@@ -417,7 +417,7 @@ func extractPromptText(params jsontext.Value) string {
 	if len(body.Prompt) > 1 && strings.Contains(body.Prompt[0].Text, "<system_instructions>") {
 		recordLine(metaFile, "first_prompt_instructions")
 	}
-	return body.Prompt[len(body.Prompt)-1].Text
+	return taskOrCommand(body.Prompt[len(body.Prompt)-1].Text, "/compact")
 }
 
 // sendUsageUpdate emits an ACP usage_update step boundary notification.

@@ -2,6 +2,7 @@
 package http
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -24,6 +25,8 @@ const (
 	// defaultHTTPPort is the implicit port of an HTTP authority.
 	defaultHTTPPort = "80"
 
+	// agentKey selects the exact session initiator.
+	agentKey = "agent"
 	// Operator paths share the loopback admission check.
 	agentsPattern   = "GET /api/v1/agents"
 	sessionsPattern = "GET /api/v1/sessions"
@@ -90,14 +93,32 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if _, pattern := s.mux.Handler(r); pattern == agentsPattern || pattern == sessionsPattern {
-		// The generated binder uses URL.Query, which discards syntax errors.
-		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+	_, pattern := s.mux.Handler(r)
+	switch pattern {
+	case agentsPattern, sessionsPattern, historyPattern:
+		if err := validateQuery(pattern, r.URL.RawQuery); err != nil {
 			writeBindingError(w, r, err)
 			return
 		}
 	}
 	s.mux.ServeHTTP(w, r)
+}
+
+// validateQuery catches syntax errors and obsolete selectors before generated binding can discard them.
+func validateQuery(pattern, raw string) error {
+	const obsolete = "caller"
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return err
+	}
+	if q.Has(obsolete) {
+		return errors.New("caller is not supported")
+	}
+	if q.Has(agentKey) &&
+		(pattern == agentsPattern || len(q[agentKey]) != 1 || !config.ValidAgentName(q.Get(agentKey))) {
+		return errors.New("expected a single valid initiating agent on a session query")
+	}
+	return nil
 }
 
 // isLocalAuthority accepts the listener's port on its loopback IP or local name.

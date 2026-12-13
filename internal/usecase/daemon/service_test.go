@@ -24,7 +24,7 @@ import (
 // reloadFixture holds the lifecycle ports and threshold for the real daemon use case.
 type reloadFixture struct {
 	catalog *MockCatalogLifecycle
-	readers *MockOperatorLifecycle
+
 	session *MockSessionLifecycle
 	managed *MockManagedAgentManager
 	level   *slog.LevelVar
@@ -36,17 +36,17 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 	ctrl := gomock.NewController(t)
 	f := reloadFixture{
 		catalog: NewMockCatalogLifecycle(ctrl),
-		readers: NewMockOperatorLifecycle(ctrl),
+
 		session: NewMockSessionLifecycle(ctrl),
 		managed: NewMockManagedAgentManager(ctrl),
 		level:   new(slog.LevelVar),
 	}
 	gomock.InOrder(
 		f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(nil, nil),
-		f.readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+
 		f.catalog.EXPECT().Publish(initial),
 	)
-	d, err := New(t.Context(), initial, load, f.catalog, f.readers, f.session,
+	d, err := New(t.Context(), initial, load, f.catalog, f.session,
 		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level)
 	require.NoError(t, err)
 	return d, f
@@ -55,14 +55,14 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 // startupConfig provides fixed settings and an initial threshold distinct from reload candidates.
 func startupConfig() config.Config {
 	return config.Config{
-		Port:                 0,
-		StateDir:             "startup-state",
-		LogMaxSizeMiB:        10,
-		LogMaxArchives:       3,
-		LogLevel:             "warn",
-		MaxDepth:             3,
-		IdleTTLSeconds:       100,
-		Callers:              config.Callers{},
+		Port:           0,
+		StateDir:       "startup-state",
+		LogMaxSizeMiB:  10,
+		LogMaxArchives: 3,
+		LogLevel:       "warn",
+		MaxDepth:       3,
+		IdleTTLSeconds: 100,
+
 		Backends:             nil,
 		Agents:               nil,
 		ManagedAgents:        nil,
@@ -120,7 +120,7 @@ func TestReloadPublishesBeforeSweep(t *testing.T) {
 	d, f := arrangeReload(t, initial, func() (config.Config, error) { return candidate, nil })
 	gomock.InOrder(
 		f.managed.EXPECT().Materialize(gomock.Any(), fixed).Return(definitions, nil),
-		f.readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+
 		f.catalog.EXPECT().
 			Publish(prepared).
 			Do(func(config.Config) { require.Equal(t, slog.LevelInfo, f.level.Level()) }),
@@ -155,7 +155,7 @@ func TestReloadSerializesThroughCleanup(t *testing.T) {
 		return initial, nil
 	})
 	f.managed.EXPECT().Materialize(gomock.Any(), initial).Return(nil, nil).Times(2)
-	f.readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }).Times(2)
+
 	f.catalog.EXPECT().Publish(initial).Times(2)
 	gomock.InOrder(
 		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).DoAndReturn(
@@ -224,7 +224,7 @@ func TestReloadDrainsAfterAdmissionCloses(t *testing.T) {
 					return nil, reloadCtx.Err()
 				},
 			),
-			f.readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+
 			f.catalog.EXPECT().Publish(initial),
 			f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).Do(
 				func(context.Context, driver.Kind, func(context.Context, []driver.AgentReference) error) { close(swept) },
@@ -293,20 +293,20 @@ func TestZeroManagedManagersReloadsWithoutDefinitionsOrSweep(t *testing.T) {
 	// Arrange a daemon service with no registered managed-agent managers.
 	ctrl := gomock.NewController(t)
 	catalog := NewMockCatalogLifecycle(ctrl)
-	readers := NewMockOperatorLifecycle(ctrl)
+
 	session := NewMockSessionLifecycle(ctrl)
 	level := new(slog.LevelVar)
 	initial := startupConfig()
 	candidate := initial
 	candidate.MaxDepth = 5
 	gomock.InOrder(
-		readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+
 		catalog.EXPECT().Publish(initial),
-		readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+
 		catalog.EXPECT().Publish(candidate),
 	)
 	d, err := New(t.Context(), initial, func() (config.Config, error) { return candidate, nil },
-		catalog, readers, session, nil, level)
+		catalog, session, nil, level)
 	require.NoError(t, err)
 
 	// Act by reloading with no registered managers.
@@ -323,7 +323,7 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 	// Arrange two managers registered under distinct driver kinds, both returning definitions and prune warnings.
 	ctrl := gomock.NewController(t)
 	catalog := NewMockCatalogLifecycle(ctrl)
-	readers := NewMockOperatorLifecycle(ctrl)
+
 	session := NewMockSessionLifecycle(ctrl)
 	first := NewMockManagedAgentManager(ctrl)
 	second := NewMockManagedAgentManager(ctrl)
@@ -346,11 +346,11 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 	gomock.InOrder(
 		first.EXPECT().Materialize(gomock.Any(), initial).Return(nil, nil),
 		second.EXPECT().Materialize(gomock.Any(), initial).Return(map[string]string{}, nil),
-		readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+
 		catalog.EXPECT().Publish(initial),
 		first.EXPECT().Materialize(gomock.Any(), candidate).Return(firstDefs, nil),
 		second.EXPECT().Materialize(gomock.Any(), candidate).Return(secondDefs, nil),
-		readers.EXPECT().PolicyChanged(gomock.Any()).Do(func(publish func()) { publish() }),
+
 		catalog.EXPECT().Publish(publishedCandidate),
 		session.EXPECT().SweepManagedAgents(gomock.Any(), driver.PiRPC, gomock.Any()).DoAndReturn(
 			func(ctx context.Context, _ driver.Kind, prune func(context.Context, []driver.AgentReference) error) error {
@@ -367,7 +367,7 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 	)
 
 	d, err := New(t.Context(), initial, func() (config.Config, error) { return candidate, nil },
-		catalog, readers, session, map[driver.Kind]ManagedAgentManager{
+		catalog, session, map[driver.Kind]ManagedAgentManager{
 			driver.TmuxSession: second,
 			driver.PiRPC:       first,
 		}, level)

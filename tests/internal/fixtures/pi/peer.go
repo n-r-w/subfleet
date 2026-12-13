@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	_ "embed" // Embed the RPC fixture without consulting an installed Pi binary.
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -95,6 +96,7 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 	CheckNoSteering       bool   `json:"check_no_steering"`
 	InspectLaunch         bool   `json:"inspect_launch"`
 	RequireInputEOF       bool   `json:"require_input_eof"`
+	InspectProof          bool   `json:"inspect_proof"`
 	InspectCommands       bool   `json:"inspect_commands"`
 	InspectLaunchSettings bool   `json:"inspect_launch_settings"`
 	InspectArgv           bool   `json:"inspect_argv"`
@@ -129,16 +131,33 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 	if err != nil {
 		return nil, err
 	}
+	var proof string
 	count := 0
 	hasSteering := false
 	lines := bufio.NewScanner(file)
 	for lines.Scan() {
 		count++
+		if in.InspectProof {
+			var request struct {
+				Message string `json:"message"`
+			}
+			if decodeErr := json.Unmarshal(lines.Bytes(), &request); decodeErr != nil {
+				return nil, errors.Join(decodeErr, file.Close())
+			}
+			next := harness.Proof(request.Message)
+			if next == "" || (proof != "" && next != proof) {
+				return nil, errors.Join(errors.New("missing or changed session proof"), file.Close())
+			}
+			proof = next
+		}
 		hasSteering = hasSteering || strings.Contains(lines.Text(), `"streamingBehavior":`)
 	}
 	result := map[string]any{
 		"gone":        gone,
 		"submissions": count,
+	}
+	if in.InspectProof {
+		result["proof"] = proof
 	}
 	if in.InspectCommands {
 		aborts, readErr := os.ReadFile(filepath.Join(in.CWD, "aborted"))

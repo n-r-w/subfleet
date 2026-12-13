@@ -2,7 +2,11 @@
 
 package codex
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+)
 
 // codexMessage constructs a flat assistant item emitted by either release.
 func codexMessage(id, text, phase string) map[string]any {
@@ -143,7 +147,7 @@ func codexSteer(t *testing.T, thread, id, scenario, message, clientID string, ac
 		}
 	default:
 		codexUserItem(t, thread, id, clientID, message)
-		codexText(t, thread, id, "early "+message)
+		codexText(t, thread, id, "early "+harness.Task(message))
 		codexSnapshot(t, thread, id, "notLoaded")
 		ack()
 	}

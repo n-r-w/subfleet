@@ -56,7 +56,7 @@ const (
 	logKeyVersion     = "version"
 	logKeyModel       = "model"
 	logKeyThinking    = "thinking"
-	logKeyCaller      = "caller"
+	logKeyInitiator   = "initiator"
 	logKeyDepth       = "depth"
 	logKeyCWD         = "cwd"
 	logKeyDescription = "description"
@@ -98,7 +98,7 @@ func (a *actor) logReserved(ctx context.Context) {
 	attrs = appendOptionalString(attrs, logKeyVersion, a.saved.Prepared.InstalledVersion)
 	attrs = appendOptionalString(attrs, logKeyModel, a.saved.Model)
 	attrs = appendOptionalString(attrs, logKeyThinking, a.saved.Thinking)
-	attrs = appendOptionalString(attrs, logKeyCaller, a.saved.Caller)
+	attrs = appendOptionalString(attrs, logKeyInitiator, a.saved.Initiator)
 	attrs = append(attrs, slog.Uint64(logKeyDepth, a.saved.Request.Depth))
 	attrs = appendOptionalString(attrs, logKeyCWD, a.saved.Request.PhysicalCWD)
 	attrs = appendOptionalString(attrs, logKeyDescription, a.view.Description)

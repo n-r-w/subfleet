@@ -6,8 +6,6 @@ import (
 	"os"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
-
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
@@ -136,7 +134,7 @@ func (d document) resolveAgents(
 ) (map[string]policy.Agent, error) {
 	result := make(map[string]policy.Agent, len(d.Agents))
 	for name, nodes := range d.Agents {
-		if !validName(name) {
+		if !policy.ValidAgentName(name) {
 			return nil, fmt.Errorf("invalid agent name %q", name)
 		}
 		fields := Fields{
@@ -146,6 +144,10 @@ func (d document) resolveAgents(
 		agent, err := readAgent(fields)
 		if err != nil {
 			return nil, fmt.Errorf("agents.%s: %w", name, err)
+		}
+		if !agent.Type.Delegatable() {
+			result[name] = agent
+			continue
 		}
 		backend, ok := backends[agent.Backend]
 		if !ok {
@@ -157,14 +159,67 @@ func (d document) resolveAgents(
 		}
 		result[name] = agent
 	}
+	for name := range result {
+		for target := range result[name].Agents.Names {
+			role, ok := result[target]
+			if !ok {
+				return nil, fmt.Errorf("agents.%s.agents refers to unknown agent %q", name, target)
+			}
+			if !role.Type.Delegatable() {
+				return nil, fmt.Errorf("agents.%s.agents cannot target main agent %q", name, target)
+			}
+		}
+	}
 	return result, nil
 }
 
-// readAgent decodes the role fields shared by all drivers.
+// readAgent decodes identity and grants before any launch fields.
 func readAgent(fields Fields) (policy.Agent, error) {
 	const (
+		typeKey        = "type"
+		agentsKey      = "agents"
+		workflowsKey   = "workflows"
+		initialKey     = "initial_workflow"
+		descriptionKey = "description"
+	)
+	var agent policy.Agent
+	var kind string
+	if err := fields.ReadNonempty(typeKey, &kind); err != nil {
+		return policy.Agent{}, err
+	}
+	agent.Type = policy.AgentType(kind)
+	if !agent.Type.Delegatable() && !agent.Type.Direct() {
+		return policy.Agent{}, fmt.Errorf("invalid agent type %q", kind)
+	}
+	var err error
+	agent.Agents, err = fields.readGrants(agentsKey)
+	if err != nil {
+		return policy.Agent{}, err
+	}
+	agent.Workflows, err = fields.readGrants(workflowsKey)
+	if err != nil {
+		return policy.Agent{}, err
+	}
+	for name := range agent.Workflows.Names {
+		return policy.Agent{}, fmt.Errorf("workflows refers to unknown workflow %q", name)
+	}
+	if _, ok := fields.nodes[initialKey]; ok {
+		return policy.Agent{}, errors.New("initial_workflow requires a delegatable agent and a workflow catalog")
+	}
+
+	if descriptionErr := fields.ReadNonempty(descriptionKey, &agent.Description); descriptionErr != nil {
+		return policy.Agent{}, descriptionErr
+	}
+	if !agent.Type.Delegatable() {
+		return agent, fields.CheckEmpty()
+	}
+	return readLaunch(fields, agent)
+}
+
+// readLaunch validates the common settings of a delegation target.
+func readLaunch(fields Fields, agent policy.Agent) (policy.Agent, error) {
+	const (
 		backendKey          = "backend"
-		descriptionKey      = "description"
 		modelKey            = "model"
 		thinkingKey         = "thinking"
 		instructionsKey     = "instructions"
@@ -175,10 +230,8 @@ func readAgent(fields Fields) (policy.Agent, error) {
 		ttlKey              = "idle_ttl_seconds"
 	)
 	_, ttlSet := fields.nodes[ttlKey]
-	var agent policy.Agent
 	if err := errors.Join(
 		fields.ReadNonempty(backendKey, &agent.Backend),
-		fields.ReadNonempty(descriptionKey, &agent.Description),
 		fields.ReadNonempty(modelKey, &agent.Model),
 		fields.ReadNonempty(thinkingKey, &agent.Thinking),
 		fields.Read(
@@ -226,76 +279,34 @@ func checkInstructions(path string) error {
 	return nil
 }
 
-// resolveCallers checks that each allowed role exists and that the default caller is defined.
-func (d document) resolveCallers(agents map[string]policy.Agent) (policy.Callers, error) {
-	policies := make(map[string]policy.Caller, len(d.Callers))
-	if d.Callers == nil {
-		policies[defaultCaller] = policy.Caller{
-			AllAgents:          false,
-			AllowedAgents:      nil,
-			CanViewAllSessions: false,
-		}
+// readGrants decodes either the scalar wildcard or an explicit sequence.
+func (f Fields) readGrants(key string) (policy.Grants, error) {
+	node, ok := f.nodes[key]
+	if !ok {
+		return policy.Grants{}, nil
 	}
-	for name, nodes := range d.Callers {
-		if !validName(name) {
-			return policy.Callers{}, fmt.Errorf("invalid caller name %q", name)
-		}
-		caller, err := resolveCaller(nodes, agents)
-		if err != nil {
-			return policy.Callers{}, fmt.Errorf("callers.%s: %w", name, err)
-		}
-		policies[name] = caller
-	}
-	if _, ok := policies[d.Server.DefaultCaller]; !ok {
-		return policy.Callers{}, fmt.Errorf(
-			"server.default_caller %q is not configured in callers",
-			d.Server.DefaultCaller,
-		)
-	}
-	return policy.Callers{
-		Default:  d.Server.DefaultCaller,
-		Strict:   d.Server.StrictCallers,
-		Policies: policies,
-	}, nil
-}
-
-// resolveCaller interprets a wildcard or a list of role names.
-func resolveCaller(nodes map[string]yaml.Node, agents map[string]policy.Agent) (policy.Caller, error) {
-	const (
-		allowedKey = "allowed_agents"
-		viewAllKey = "can_view_all_sessions"
-		wildcard   = "*"
-	)
-	fields := Fields{
-		base:  "",
-		nodes: nodes,
-	}
-	var caller policy.Caller
-	if err := fields.Read(viewAllKey, &caller.CanViewAllSessions); err != nil {
-		return policy.Caller{}, err
-	}
-	node := nodes[allowedKey]
-	value := dereference(&node)
-	if value.ShortTag() == stringTag && value.Value == wildcard {
-		caller.AllAgents = true
-		delete(nodes, allowedKey)
-		return caller, fields.CheckEmpty()
+	if value := dereference(&node); value.ShortTag() == stringTag && value.Value == policy.Wildcard {
+		delete(f.nodes, key)
+		return policy.Grants{
+			All:   true,
+			Names: nil,
+		}, nil
 	}
 	var names []string
-	if err := fields.Read(allowedKey, &names); err != nil {
-		return policy.Caller{}, err
+	if err := f.Read(key, &names); err != nil {
+		return policy.Grants{}, err
 	}
-	caller.AllowedAgents = make(map[string]struct{}, len(names))
+	grant := policy.Grants{
+		All:   false,
+		Names: make(map[string]struct{}, len(names)),
+	}
 	for _, name := range names {
-		if _, ok := agents[name]; !ok {
-			return policy.Caller{}, fmt.Errorf("allowed_agents refers to unknown agent %q", name)
-		}
-		caller.AllowedAgents[name] = struct{}{}
+		grant.Names[name] = struct{}{}
 	}
-	return caller, fields.CheckEmpty()
+	return grant, nil
 }
 
-// validName requires an unambiguous nonempty instance, role, or caller key.
+// validName requires an unambiguous nonempty installation name.
 func validName(name string) bool {
 	return name != "" && strings.TrimSpace(name) == name && !strings.ContainsRune(name, 0)
 }

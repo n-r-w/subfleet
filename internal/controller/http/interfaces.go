@@ -8,6 +8,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
@@ -23,17 +24,12 @@ var ErrReloadClosed = errors.New("configuration reload admission is closed")
 // CatalogUsecase provides operator views of configured backends and roles.
 type CatalogUsecase interface {
 	CheckBackends(ctx context.Context) map[string]catalog.Availability
-	ListAgents(ctx context.Context, requested mo.Option[string]) (AgentCatalog, error)
-}
-
-// AgentCatalog is the catalog visible under an optional caller filter.
-type AgentCatalog struct {
-	Caller mo.Option[string]
-	Agents []Agent
+	ListAgents(ctx context.Context) []Agent
 }
 
 // Agent describes a configured role and the outcome of checking its backend.
 type Agent struct {
+	Type         config.AgentType
 	Name         string
 	Description  string
 	Backend      string
@@ -51,30 +47,30 @@ type OperatorUsecase interface {
 	OpenHistory(context.Context, HistoryRequest) (HistoryStream, error)
 }
 
-// SessionSelection is the optional project and caller scope of an inspection.
+// SessionSelection is the optional project and initiator scope of an inspection.
 type SessionSelection struct {
-	Caller       mo.Option[string]
+	Initiator    mo.Option[string]
 	Project      mo.Option[string]
 	GitCommonDir mo.Option[string]
 }
 
-// SessionListing contains the sessions visible to the resolved caller, if one was selected.
+// SessionListing contains the sessions matching the supplied filters.
 type SessionListing struct {
-	Caller   mo.Option[string]
-	Sessions []SessionSummary
+	Initiator mo.Option[string]
+	Sessions  []SessionSummary
 }
 
 // SessionSummary contains the fields needed to present an inspected session in the Operator list.
 type SessionSummary struct {
-	View                                             state.View
-	Owner, Caller, Backend, Driver, CWD, PhysicalCWD string
-	BackendID, HandlerID, InstalledVersion           string
-	PromptNumber                                     int64
-	CreatedAt, UpdatedAt                             time.Time
-	LastTurnAt                                       mo.Option[time.Time]
-	BackendAgent, Model                              mo.Option[string]
-	WriteFault                                       mo.Option[state.FailureError]
-	AttachHint                                       state.AttachHint
+	View                                                state.View
+	Owner, Initiator, Backend, Driver, CWD, PhysicalCWD string
+	BackendID, HandlerID, InstalledVersion              string
+	PromptNumber                                        int64
+	CreatedAt, UpdatedAt                                time.Time
+	LastTurnAt                                          mo.Option[time.Time]
+	BackendAgent, Model                                 mo.Option[string]
+	WriteFault                                          mo.Option[state.FailureError]
+	AttachHint                                          state.AttachHint
 }
 
 // HistoryRequest identifies a session by its global ID and opens an exclusive replay cursor.
@@ -85,7 +81,7 @@ type HistoryRequest struct {
 	Live      bool
 }
 
-// HistoryStream reads committed events until snapshot EOF, cancellation, or loss of visibility.
+// HistoryStream reads committed events until snapshot EOF or cancellation.
 type HistoryStream interface {
 	Next(context.Context) (state.HistoryEvent, error)
 	Close()
@@ -94,6 +90,5 @@ type HistoryStream interface {
 // Inspection errors classify rejected operator requests without discarding the diagnosis.
 var (
 	ErrInvalidProject = errors.New("invalid project")
-	ErrCallerDenied   = errors.New("caller denied")
 	ErrUnknownSession = errors.New("session not found")
 )

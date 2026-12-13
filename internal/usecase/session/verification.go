@@ -2,34 +2,104 @@ package session
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-// VerifyOrchestrator checks a bearer token against the persisted verifier.
-func (s *Service) VerifyOrchestrator(ctx context.Context, token string) error {
-	_, err := s.owner(ctx, token)
-	return err
+// Bearer prefixes distinguish session proofs from owner credentials in tool observations.
+const (
+	ownerPrefix   = "sfo_"
+	sessionPrefix = "sfs_"
+	bearerBytes   = 32
+)
+
+// newBearer allocates independent credentials from cryptographic randomness.
+func newBearer(prefix string) string {
+	var bytes [bearerBytes]byte
+	rand.Read(bytes[:])
+	return prefix + hex.EncodeToString(bytes[:])
 }
 
-// owner resolves a bearer verifier without passing the bearer beyond the use case.
-func (s *Service) owner(ctx context.Context, token string) (string, error) {
-	const invalidToken = "invalid orchestrator token"
-	if token == "" {
-		return "", mcp.InvalidOrchestratorToken.WithCause(errors.New(invalidToken))
+// AdmitRegistration permits negotiation for current registrations and accepted delegated sessions.
+func (s *Service) AdmitRegistration(ctx context.Context, reg state.Registration) (bool, error) {
+	if admitted := s.catalog.Admits(reg); admitted || !reg.Delegated {
+		return admitted, nil
 	}
-	id, err := s.repo.OrchestratorID(ctx, tokenVerifier(token))
+	// Reconnecting lets the caller present a proof, not borrow grants from another mode.
+	return s.repo.HasAcceptedSession(ctx, reg.Name)
+}
+
+// identify checks a proof before using the persisted executor and depth.
+func (s *Service) identify(ctx context.Context, access state.Access) (state.Identity, error) {
+	reg := access.Registration
+	token, provided := access.SessionToken.Get()
+	if !reg.Delegated {
+		if provided {
+			return state.Identity{}, mcp.UnexpectedSessionToken.WithDiagnostic(
+				"main registration supplied delegated proof",
+			)
+		}
+		return state.Identity{
+			Agent:     reg.Name,
+			SessionID: mo.None[string](),
+			Depth:     0,
+		}, nil
+	}
+	const invalid = "missing or invalid session proof"
+	if token == "" {
+		return state.Identity{}, mcp.InvalidSessionToken.WithDiagnostic(invalid)
+	}
+	identity, accepted, err := s.repo.ReadIdentity(ctx, token)
 	if err != nil {
-		return "", fmt.Errorf("verify orchestrator: %w", err)
+		return state.Identity{}, fmt.Errorf("read delegated identity: %w", err)
+	}
+	if !reg.Allows(identity) {
+		return state.Identity{}, mcp.InvalidSessionToken.WithDiagnostic(invalid)
+	}
+	if !accepted {
+		// A failed acceptance write leaves the reservation unchanged until recovery.
+		s.mu.Lock()
+		fault, failed := s.faults[identity.SessionID.OrEmpty()]
+		s.mu.Unlock()
+		if failed {
+			return state.Identity{}, mcp.InvalidSessionToken.WithCause(fault.Failure.OrEmpty())
+		}
+		return state.Identity{}, mcp.PendingSessionToken.WithDiagnostic("first input not accepted yet")
+	}
+	return identity, nil
+}
+
+// VerifyOrchestrator returns the acting identity only when it owns the supplied credential.
+func (s *Service) VerifyOrchestrator(ctx context.Context, credentials mcp.Credentials) (state.Identity, error) {
+	_, actor, err := s.owner(ctx, credentials)
+	return actor, err
+}
+
+// owner resolves a verifier within the exact main or session binding.
+func (s *Service) owner(ctx context.Context, credentials mcp.Credentials) (string, state.Identity, error) {
+	const invalid = "invalid orchestrator token"
+	actor, err := s.identify(ctx, credentials.Access)
+	if err != nil {
+		return "", state.Identity{}, err
+	}
+	if credentials.Token == "" {
+		return "", state.Identity{}, mcp.InvalidOrchestratorToken.WithDiagnostic(invalid)
+	}
+	id, err := s.repo.OrchestratorID(ctx, tokenVerifier(credentials.Token), actor)
+	if err != nil {
+		return "", state.Identity{}, fmt.Errorf("verify orchestrator: %w", err)
 	}
 	if id == "" {
-		return "", mcp.InvalidOrchestratorToken.WithCause(errors.New(invalidToken))
+		return "", state.Identity{}, mcp.InvalidOrchestratorToken.WithDiagnostic(invalid)
 	}
-	return id, nil
+	return id, actor, nil
 }
 
 // tokenVerifier derives the hash stored instead of the bearer token.

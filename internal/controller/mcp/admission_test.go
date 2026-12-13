@@ -8,40 +8,30 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestParseDepth checks which authored depths can bind to a new connection.
-func TestParseDepth(t *testing.T) {
+// TestParseRegistration checks exact selector decoding at the MCP boundary.
+func TestParseRegistration(t *testing.T) {
 	t.Parallel()
-
-	// Arrange omitted, valid and invalid depth header values.
-	cases := []struct {
-		name   string
-		values []string
-		depth  int
-		valid  bool
+	// Arrange encoded names, duplicate selectors and obsolete overrides.
+	for _, tc := range []struct {
+		query, name string
+		delegated   bool
 	}{
-		{"omitted", nil, 0, true},
-		{"blank", []string{""}, 0, true},
-		{"decimal", []string{"02"}, 2, true},
-		{"negative", []string{"-1"}, 0, false},
-		{"with sign", []string{"+1"}, 0, false},
-		{"fraction", []string{"1.5"}, 0, false},
-		{"repeated", []string{"1", "2"}, 0, false},
-		{"overflow", []string{"999999999999999999999999999999"}, 0, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			// Act on the values carried by the connection request.
-			depth, err := parseDepth(tc.values)
-
-			// Assert the selected depth or rejection.
-			if tc.valid {
-				require.NoError(t, err)
-				require.Equal(t, tc.depth, depth)
-			} else {
-				require.Error(t, err)
-			}
-		})
+		{"agent=A%2BB", "A+B", false},
+		{"delegated=review+team", "review team", true},
+		{"delegated=%2A", "*", true},
+		{"agent=A&%61gent=A", "", false},
+		{"agent=+A", "", false},
+		{"agent=%00", "", false},
+		{"agent=%zz", "", false},
+		{"agent=A&depth=1", "", false},
+	} {
+		// Act on the raw request query.
+		reg, ok := parseRegistration(tc.query)
+		// Assert only individual unambiguous selectors bind.
+		require.Equal(t, tc.name != "", ok, tc.query)
+		if ok {
+			require.Equal(t, tc.name, reg.Name)
+			require.Equal(t, tc.delegated, reg.Delegated)
+		}
 	}
 }

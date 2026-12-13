@@ -1,6 +1,5 @@
 server: {port: 0, state_dir: state, max_depth: 2}
-callers:
-  default: {allowed_agents: [worker, explicit_worker]}
+
 backends:
   generic_default:
     type: acp
@@ -12,6 +11,7 @@ backends:
     bin: ./acp-fixture
 agents:
   worker:
+    type: subagent
     backend: generic_default
     description: Standard ACP worker
     model: acp-model-1
@@ -19,6 +19,8 @@ agents:
     mode: custom-mode
     instructions: 'Follow generic ACP instructions.'
   explicit_worker:
+    type: subagent
     backend: generic_explicit
     description: Explicit generic ACP worker
     instructions: 'Explicit profile instructions.'
+  default: {type: main, agents: [worker, explicit_worker]}

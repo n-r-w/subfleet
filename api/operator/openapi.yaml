@@ -8,13 +8,7 @@ paths:
   /api/v1/agents:
     get:
       operationId: GetAgents
-      parameters:
-        - name: caller
-          in: query
-          required: false
-          schema:
-            type: string
-          explode: false
+      parameters: []
       responses:
         '200':
           description: The request has succeeded.
@@ -24,12 +18,6 @@ paths:
                 $ref: '#/components/schemas/Agents'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -69,9 +57,10 @@ paths:
       operationId: GetSessions
       description: With a directory or Git repository filter, select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without either filter, return all visible sessions.
       parameters:
-        - name: caller
+        - name: agent
           in: query
           required: false
+          description: Match the exact recorded name of the initiating agent.
           schema:
             type: string
           explode: false
@@ -101,12 +90,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorDetail'
         '500':
           description: Server error
           content:
@@ -121,16 +104,17 @@ paths:
 
         Request text/event-stream for replay followed by live events. Its raw body contains SSE frames separated by blank lines: an id field and a data field containing a HistoryEvent JSON record, or an idle keepalive comment.
 
-        Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Every new request selects its caller under the current policy; a live reader rechecks its already bound caller on reload. Use the raw streaming client rather than reading a live response to EOF.
+        Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
       parameters:
         - name: id
           in: path
           required: true
           schema:
             type: string
-        - name: caller
+        - name: agent
           in: query
           required: false
+          description: Match the exact recorded name of the initiating agent.
           schema:
             type: string
           explode: false
@@ -178,12 +162,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorDetail'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -227,13 +205,13 @@ components:
       type: object
       required:
         - name
-        - description
-        - backend
-        - driver
+        - type
         - tags
       properties:
         name:
           type: string
+        type:
+          $ref: '#/components/schemas/AgentType'
         description:
           type: string
         backend:
@@ -246,21 +224,34 @@ components:
           type: array
           items:
             type: string
-      allOf:
-        - $ref: '#/components/schemas/Availability'
-      description: One configured agent and its backend's current availability.
+        available:
+          type: boolean
+        installed_version:
+          type: string
+        handler_id:
+          type: string
+        reason:
+          type: string
+        warning:
+          type: string
+      description: Availability and launch details apply only to delegation targets.
+    AgentType:
+      type: string
+      enum:
+        - main
+        - subagent
+        - both
+      description: An agent can work directly, by delegation, or in both modes.
     Agents:
       type: object
       required:
         - agents
       properties:
-        caller:
-          type: string
         agents:
           type: array
           items:
             $ref: '#/components/schemas/Agent'
-      description: The catalog, optionally filtered by an operator-selected caller.
+      description: All configured agents, independent of grants.
     AttachHint:
       type: object
       required:
@@ -481,7 +472,7 @@ components:
         - id
         - orchestrator_id
         - local_session_id
-        - caller
+        - initiator
         - agent
         - backend
         - driver
@@ -503,8 +494,9 @@ components:
         local_session_id:
           type: string
           description: The session ID visible to its MCP orchestrator.
-        caller:
+        initiator:
           type: string
+          description: Agent that directly launched this session.
         agent:
           type: string
           description: Subfleet role selected for the session.
@@ -577,10 +569,10 @@ components:
       required:
         - sessions
       properties:
-        caller:
+        agent:
           type: string
         sessions:
           type: array
           items:
             $ref: '#/components/schemas/Session'
-      description: Sessions visible under the requested project and caller filters.
+      description: Sessions visible under the requested project and initiating agent filters.

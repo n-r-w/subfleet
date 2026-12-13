@@ -63,7 +63,7 @@ func TestPresentSendErrorWithKnownEffects(t *testing.T) {
 	result := presentToolError(toolErrorMessage(toolSend, failure), failure)
 
 	// Assert the dedicated guidance is the complete payload in both representations.
-	const advice = "The message did not start a new task. Check the session with status before repeating it."
+	const advice = "The message did not start a new task. Check the session with subagent_status before repeating it."
 	require.True(t, result.IsError)
 	require.Equal(t, errorOutput{Error: advice}, result.StructuredContent)
 	require.Len(t, result.Content, 1)
@@ -84,29 +84,33 @@ func TestReportToolFailureLogsContextWithoutToken(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	const secretToken = "super-secret-bearer-token"
-	ctx := context.WithValue(t.Context(), connectionKey{}, connection{
-		caller: "pi",
-		depth:  2,
+	ctx := context.WithValue(t.Context(), connectionKey{}, session.Registration{
+		Name:      "pi",
+		Delegated: true,
 	})
+	proof := initInput{SessionToken: secretToken}
+	owner := discoveryInput{
+		initInput: proof,
+		Token:     secretToken,
+	}
 	attrs := callLogAttrs(ctx, startInput{
-		Token:       secretToken,
-		Agent:       "reviewer",
-		CWD:         "/work/repo",
-		Description: "check diff",
-		Prompt:      "inspect changes",
+		discoveryInput: owner,
+		Agent:          "reviewer",
+		CWD:            "/work/repo",
+		Description:    "check diff",
+		Prompt:         "inspect changes",
 	})
 
 	// Act by logging the tool failure with the extracted safe attributes.
 	reportToolFailure(ctx, toolStart, errors.New("backend unavailable"), attrs...)
 
-	// Assert the warning includes caller, agent, cwd, description and error while excluding the token.
+	// Assert the warning includes registration, agent, cwd, description and error while excluding the token.
 	require.NotContains(t, buf.String(), secretToken)
 	var entry map[string]any
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
 	require.Equal(t, "WARN", entry["level"])
 	require.Equal(t, toolStart, entry["tool"])
-	require.Equal(t, "pi", entry["caller"])
-	require.InDelta(t, float64(2), entry["depth"], 0)
+	require.Equal(t, "pi", entry["registration"])
 	require.Equal(t, "reviewer", entry["agent"])
 	require.Equal(t, "/work/repo", entry["cwd"])
 	require.Equal(t, "check diff", entry["description"])

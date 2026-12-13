@@ -63,9 +63,6 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request) {
 		controller: http.NewResponseController(w),
 	}
 	if streamErr := target.serve(r.Context(), stream, request.Live); streamErr != nil {
-		if errors.Is(streamErr, ErrCallerDenied) || errors.Is(streamErr, ErrUnknownSession) {
-			return // A live visibility change intentionally ends the response.
-		}
 		// Headers are already committed. Do not signal a successful EOF after truncating history.
 		_ = target.controller.SetWriteDeadline(time.Now())
 		if r.Context().Err() == nil && !errors.Is(streamErr, os.ErrDeadlineExceeded) &&

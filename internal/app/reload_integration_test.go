@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -67,7 +69,7 @@ func TestAdmittedReloadRepliesDuringShutdown(t *testing.T) {
 	require.NoError(t, err)
 	id := createReloadHistory(t, ctx, service, dir)
 	history, err := client.GetSessionEvents(ctx, id, &operator.GetSessionEventsParams{
-		Caller:       nil,
+		Agent:        nil,
 		Project:      nil,
 		GitCommonDir: nil,
 		AfterSeq:     new(int64(1)),
@@ -148,13 +150,15 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	require.NoError(
 		t,
 		service.repo.CreateOrchestrator(ctx, session.NewOrchestrator{
+			Actor:         state.Identity{},
 			TokenHash:     hash,
 			InitializedAt: now,
 		}),
 	)
-	owner, err := service.repo.OrchestratorID(ctx, hash)
+	owner, err := service.repo.OrchestratorID(ctx, hash, state.Identity{})
 	require.NoError(t, err)
 	launch, err := service.repo.CreateSession(ctx, session.NewSession{
+		SessionToken: "proof",
 		Owner:        owner,
 		CWD:          dir,
 		PhysicalCWD:  dir,
@@ -162,7 +166,7 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 		Description:  "stream at the committed tail",
 		CreatedAt:    now,
 		Settings: session.LaunchSettings{
-			Caller:         "default",
+			Initiator:      "default",
 			Agent:          "worker",
 			Depth:          1,
 			IdleTTLSeconds: 60,

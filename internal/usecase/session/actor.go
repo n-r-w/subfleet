@@ -260,6 +260,10 @@ func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply stat
 
 // commit publishes a transition only after SQLite succeeds, or installs a live failure overlay.
 func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error {
+	update.protectObservation()
+	for i := range following {
+		following[i].protectObservation()
+	}
 	if err := a.manager.repo.CommitTurn(ctx, update, following...); err != nil {
 		diagnostic := update
 		if update.Event == state.Output && len(following) != 0 {

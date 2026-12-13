@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // errClosing reports that no new work can be admitted.
@@ -19,7 +20,7 @@ var errClosing = errors.New("session service is shutting down")
 
 // Start reserves durable identity and returns when the actor commits native acknowledgment.
 func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, error) {
-	owner, err := s.owner(ctx, req.Token)
+	owner, actor, err := s.owner(ctx, req.Credentials)
 	if err != nil {
 		return "", err
 	}
@@ -31,7 +32,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		const blankPrompt = "prompt must not be blank"
 		return "", mcp.BlankPrompt.WithDiagnostic(blankPrompt)
 	}
-	reservation, ref, err := s.prepareStart(ctx, req, owner)
+	reservation, ref, err := s.prepareStart(ctx, req, owner, actor)
 	if err != nil {
 		return "", err
 	}
@@ -60,6 +61,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		return "", fmt.Errorf("reserve session: %w", err)
 	}
 	launch := SavedLaunch{
+		SessionToken: reservation.SessionToken,
 		Request: LaunchRequest{
 			ID:          view.ID,
 			PhysicalCWD: reservation.PhysicalCWD,
@@ -71,7 +73,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		},
 		Prepared:       reservation.Prepared,
 		Backend:        reservation.Settings.Role.Backend,
-		Caller:         reservation.Settings.Caller,
+		Initiator:      reservation.Settings.Initiator,
 		Model:          reservation.Settings.Role.Model,
 		Thinking:       reservation.Settings.Role.Thinking,
 		IdleTTLSeconds: reservation.Settings.IdleTTLSeconds,
@@ -95,13 +97,13 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 
 // prepareStart registers the launch binding before releasing the selection gate.
 func (s *Service) prepareStart(
-	ctx context.Context, req mcp.StartRequest, owner string,
+	ctx context.Context, req mcp.StartRequest, owner string, actor state.Identity,
 ) (NewSession, driver.AgentReference, error) {
 	if err := s.acquireSelection(ctx); err != nil {
 		return NewSession{}, driver.AgentReference{}, err
 	}
 	defer func() { <-s.selection }()
-	settings, err := s.catalog.SelectLaunch(req.Caller, req.Agent, req.Depth)
+	settings, err := s.catalog.SelectLaunch(actor, req.Agent)
 	if err != nil {
 		return NewSession{}, driver.AgentReference{}, classifyLaunchRejection(err)
 	}
@@ -125,6 +127,7 @@ func (s *Service) prepareStart(
 	s.inFlight[ref]++
 	s.mu.Unlock()
 	return NewSession{
+		SessionToken: newBearer(sessionPrefix),
 		Owner:        owner,
 		CWD:          req.CWD,
 		PhysicalCWD:  physical,

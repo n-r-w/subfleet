@@ -26,7 +26,7 @@ func watchLauncher(
 		if err != nil {
 			return nil, err
 		}
-		h.watch, err = watch.StartTerminal(ctx, client, h.daemon.Endpoint(), in.CWD, in.Caller, h.daemon.ConfigPath())
+		h.watch, err = watch.StartTerminal(ctx, client, h.daemon.Endpoint(), in.CWD, in.Agent, h.daemon.ConfigPath())
 		return struct{}{}, err
 	}
 }
@@ -68,10 +68,10 @@ func removeWatchWorktree(ctx context.Context, _ *runtimeCase, in struct {
 	return struct{}{}, watch.RemoveWorktree(ctx, in.Root, in.CWD)
 }
 
-// watchRequest chooses the checkout and caller for a PTY launch.
+// watchRequest chooses the checkout and agent for a PTY launch.
 type watchRequest struct {
-	CWD    string `json:"cwd"`
-	Caller string `json:"caller"`
+	CWD   string `json:"cwd"`
+	Agent string `json:"agent"`
 }
 
 // checkTerminalModes compares the observed switches with the case expectations.

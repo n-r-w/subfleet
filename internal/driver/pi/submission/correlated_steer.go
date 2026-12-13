@@ -86,18 +86,25 @@ func (t *Transport) PublishLoss(ctx context.Context, scanErr error) {
 }
 
 // SubmitPrompt implements Pi's prompt and steering RPC submission.
-func SubmitPrompt(ctx context.Context, t *Transport, prompt string, followUp bool) error {
+func SubmitPrompt(ctx context.Context, t *Transport, input session.Input, followUp bool) error {
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
 	var steering, source string
 	if followUp {
 		steering = framing.BehaviorSteer
 	}
-	if slash, ok := strings.CutPrefix(prompt, "/"); ok {
+
+	if slash, ok := strings.CutPrefix(input.Text, "/"); ok {
 		name, _, _ := strings.Cut(slash, " ")
-		source = extensionCommandPrefix + name
+		known, err := t.hasCommand(ctx, name)
+		if err != nil {
+			return session.RefusalError{Cause: err}
+		}
+		if known {
+			source = extensionCommandPrefix + name
+		}
 	}
-	call, err := newRPCCall(framing.CommandPrompt, prompt, steering, source)
+	call, err := newRPCCall(framing.CommandPrompt, input.Message(source != ""), steering, source)
 	if err != nil {
 		return err
 	}
@@ -105,6 +112,36 @@ func SubmitPrompt(ctx context.Context, t *Transport, prompt string, followUp boo
 		return barrierErr
 	}
 	return t.request(ctx, call)
+}
+
+// hasCommand asks the live registry before altering a possible command or its arguments.
+func (t *Transport) hasCommand(ctx context.Context, name string) (bool, error) {
+	call, err := newRPCCall(framing.CommandGetCommands, "", "", "")
+	if err != nil {
+		return false, err
+	}
+	if err = t.request(ctx, call); err != nil {
+		return false, fmt.Errorf("query Pi commands: %w", err)
+	}
+	var reply struct {
+		Data struct {
+			Commands []struct {
+				Name string `json:"name"`
+			} `json:"commands"`
+		} `json:"data"`
+	}
+	if err = json.Unmarshal(call.body, &reply); err != nil {
+		return false, fmt.Errorf("decode Pi commands: %w", err)
+	}
+	if reply.Data.Commands == nil {
+		return false, errors.New("backend Pi did not report its commands")
+	}
+	for _, cmd := range reply.Data.Commands {
+		if cmd.Name == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // InterruptTurn implements Pi's RPC abort drain.

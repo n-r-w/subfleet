@@ -202,13 +202,16 @@ exit 0
 // launchSettings builds LaunchSettings for this fixture with the provided extra_args.
 func (f *fakeTmuxFixture) launchSettings(extraArgs []string) session.LaunchSettings {
 	return session.LaunchSettings{
-		Caller:         "default",
+		Initiator:      "default",
 		Agent:          "worker",
 		Depth:          1,
 		IdleTTLSeconds: 60,
 		ServerSettings: f.serverSettingsBytes,
 		ManagedAgent:   "",
 		Role: config.Agent{
+			Type:             config.Subagent,
+			Agents:           config.Grants{},
+			Workflows:        config.Grants{},
 			Backend:          "b",
 			Description:      "",
 			Model:            "",

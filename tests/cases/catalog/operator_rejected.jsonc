@@ -5,16 +5,36 @@
     // Arrange a catalog whose version probe leaves a marker if invoked.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "catalog"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
-    // Act by sending malformed query syntax, a duplicate caller parameter, and an unknown caller.
+    // Act by sending malformed query syntax, a duplicate caller parameter, and an obsolete caller.
     {"id": "semicolon", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=limited;unused=1"}},
-    // Assert that binding errors return bad requests and the unknown caller is forbidden.
+    // Assert that binding errors return bad requests and the obsolete caller is rejected.
     {"id": "check-semicolon", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.semicolon.response}}", "expected": {"status": 400, "body": {"error": {"$matches": "invalid semicolon separator in query"}}, "media_type": "application/json", "session_id": ""}}},
     {"id": "escape", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=limited%2"}},
     {"id": "check-escape", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.escape.response}}", "expected": {"status": 400, "body": {"error": {"$matches": "invalid URL escape \"%2\""}}, "media_type": "application/json", "session_id": ""}}},
     {"id": "duplicate", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=limited&caller=default"}},
-    {"id": "check-duplicate", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.duplicate.response}}", "expected": {"status": 400, "body": {"error": {"$matches": "parameter 'caller' is not exploded, but is specified multiple times"}}, "media_type": "application/json", "session_id": ""}}},
+    {"id": "check-duplicate", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.duplicate.response}}", "expected": {"status": 400, "body": {"error": {"$matches": "caller"}}, "media_type": "application/json", "session_id": ""}}},
     {"id": "denied", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=nope"}},
-    {"id": "check-denied", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied.response}}", "expected": {"status": 403, "body": {"error": "unknown caller \"nope\""}, "media_type": "application/json", "session_id": ""}}},
+    {"id": "check-denied", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied.response}}", "expected": {"status": 400, "body": {"error": {"$matches":"caller"}}, "media_type": "application/json", "session_id": ""}}},
+    {"id":"filter00","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent="}},
+    {"id":"check-filter00","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter00.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    {"id":"filter01","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent="}},
+    {"id":"check-filter01","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter01.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    {"id":"filter10","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent=%20a"}},
+    {"id":"check-filter10","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter10.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    {"id":"filter11","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=%20a"}},
+    {"id":"check-filter11","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter11.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    {"id":"filter20","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent=host&agent=other"}},
+    {"id":"check-filter20","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter20.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    {"id":"filter21","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=host&agent=other"}},
+    {"id":"check-filter21","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter21.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    {"id":"filter30","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent=*"}},
+    {"id":"check-filter30","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter30.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    {"id":"filter31","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=*"}},
+    {"id":"check-filter31","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter31.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    {"id":"filter40","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"caller=old"}},
+    {"id":"check-filter40","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter40.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    {"id":"filter41","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=old"}},
+    {"id":"check-filter41","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter41.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
     // Assert that none of the rejected requests started the version probe.
     {"id": "no-probe", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started"]}}
   ],

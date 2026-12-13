@@ -77,9 +77,7 @@ func TestPostFailures(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	})
 
 	// Act by completing the handshake over SSE.
@@ -125,8 +123,6 @@ func TestUnreachableListener(t *testing.T) {
 	require.NoError(t, listener.Close())
 	h := startBridge(t, Options{
 		Endpoint: endpoint,
-		Caller:   "",
-		Depth:    "",
 	})
 
 	// Act by sending initialize to the unavailable daemon.
@@ -180,9 +176,7 @@ func TestRetryInitialization(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	})
 
 	// Act by attempting the handshake without a usable upstream version.
@@ -219,9 +213,7 @@ func TestDisconnectDuringInitialize(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	})
 
 	// Act by closing the host input after the server receives initialize.

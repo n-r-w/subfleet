@@ -259,7 +259,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 		LogMaxSizeMiB:  0,
 		LogMaxArchives: 0,
 		StateDir:       "",
-		Callers:        config.Callers{},
+
 		Backends: map[string]config.Backend{
 			"empty": {
 				Driver:    driver.TmuxSession,
@@ -272,6 +272,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 		},
 		Agents: map[string]config.Agent{
 			"w": {
+				Type: config.Subagent, Agents: config.Grants{}, Workflows: config.Grants{},
 				Backend:          "empty",
 				Description:      "",
 				Model:            "",

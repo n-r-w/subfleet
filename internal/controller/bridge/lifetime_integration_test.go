@@ -35,14 +35,14 @@ const (
 	lifetimeInitialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
 
 	// firstWait represents the first post-initialization observation.
-	firstWait = `{"jsonrpc":"2.0","id":"wait-1","method":"tools/call","params":{"name":"wait"}}`
+	firstWait = `{"jsonrpc":"2.0","id":"wait-1","method":"tools/call","params":{"name":"subagent_wait"}}`
 
 	// firstProgress is emitted on GET only if that stream is attached when wait arrives.
 	firstProgress = `{"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1,"progressToken":"first"}}`
 
 	// heldString and heldNumber are simultaneous calls of different ID types.
-	heldString = `{"jsonrpc":"2.0","id":` + heldStringID + `,"method":"tools/call","params":{"name":"wait"}}`
-	heldNumber = `{"jsonrpc":"2.0","id":` + heldNumberID + `,"method":"tools/call","params":{"name":"wait"}}`
+	heldString = `{"jsonrpc":"2.0","id":` + heldStringID + `,"method":"tools/call","params":{"name":"subagent_wait"}}`
+	heldNumber = `{"jsonrpc":"2.0","id":` + heldNumberID + `,"method":"tools/call","params":{"name":"subagent_wait"}}`
 
 	// heldStringID and heldNumberID are the exact JSON tokens expected on cancellation.
 	heldStringID = `"held"`
@@ -73,7 +73,7 @@ func TestDisconnectCancelsOutstandingCalls(t *testing.T) {
 				return
 			}
 			if req.Method == "tools/call" && (req.ID.Raw() == "held" || req.ID.Raw() == int64(9007199254740993)) {
-				assert.JSONEq(t, `{"name":"wait"}`, string(req.Params))
+				assert.JSONEq(t, `{"name":"subagent_wait"}`, string(req.Params))
 				admitted <- struct{}{}
 				<-r.Context().Done()
 			} else {
@@ -98,9 +98,7 @@ func TestDisconnectCancelsOutstandingCalls(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridgeWithBudget(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	},
 		deadlineTestBudget, deadlineTestHostTimeout)
 	initializeLifetimePeer(t, h)
@@ -175,7 +173,7 @@ func TestFirstWaitAfterGETAdmission(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			assert.JSONEq(t, `{"name":"wait"}`, string(req.Params))
+			assert.JSONEq(t, `{"name":"subagent_wait"}`, string(req.Params))
 			select {
 			case <-attached:
 				close(progress)
@@ -188,9 +186,7 @@ func TestFirstWaitAfterGETAdmission(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	})
 	initializeLifetimePeer(t, h)
 	observe(t, h.ctx, getArrived)
@@ -233,7 +229,7 @@ func TestGETHeaderTimeout(t *testing.T) {
 	t.Parallel()
 
 	// Arrange one admitted stream and another GET that never sends headers.
-	const liveCaller = "live"
+	const liveAgent = "live"
 	liveReady := make(chan struct{})
 	liveEmit := make(chan struct{})
 	started := make(chan struct{})
@@ -241,7 +237,7 @@ func TestGETHeaderTimeout(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			if r.Header.Get("X-Subfleet-Caller") == liveCaller {
+			if r.URL.Query().Get("agent") == liveAgent {
 				w.Header().Set("Content-Type", "text/event-stream")
 				_ = http.NewResponseController(w).Flush()
 				close(liveReady)
@@ -266,17 +262,13 @@ func TestGETHeaderTimeout(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	live := startBridgeWithBudget(t, Options{
-		Endpoint: server.URL,
-		Caller:   liveCaller,
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=live",
 	},
 		deadlineTestBudget, deadlineTestHostTimeout)
 	initializeLifetimePeer(t, live)
 	observe(t, live.ctx, liveReady)
 	h := startBridgeWithBudget(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	},
 		deadlineTestBudget, deadlineTestHostTimeout)
 	initializeLifetimePeer(t, h)
@@ -319,9 +311,7 @@ func TestGETAdmissionError(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL,
-		Caller:   "",
-		Depth:    "",
+		Endpoint: server.URL + "/mcp?agent=default",
 	})
 	initializeLifetimePeer(t, h)
 

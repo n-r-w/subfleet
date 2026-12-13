@@ -175,7 +175,10 @@ done
 		}()
 
 		// Act: submit the first prompt, triggering startup retry recovery.
-		require.NoError(t, h.Submit(t.Context(), "hello", false))
+		require.NoError(t, h.Submit(t.Context(), session.Input{
+			Text:    "hello",
+			Context: "",
+		}, false))
 
 		// Assert BackendBound is emitted exactly once with the recovered session ID ("sess-2").
 		select {
@@ -205,7 +208,10 @@ done
 		defer func() { _ = h.Close() }()
 
 		// Act: submit fails in ApplyOptions without retrying or binding a backend session.
-		err := h.Submit(t.Context(), "hello", false)
+		err := h.Submit(t.Context(), session.Input{
+			Text:    "hello",
+			Context: "",
+		}, false)
 
 		// Assert ApplyOptions rejects the missing model and no BackendBound event was emitted.
 		require.Error(t, err)
@@ -227,7 +233,10 @@ done
 		start := time.Now()
 
 		// Act: submit runs once and fails immediately without sleeping.
-		err := h.Submit(t.Context(), "hello", false)
+		err := h.Submit(t.Context(), session.Input{
+			Text:    "hello",
+			Context: "",
+		}, false)
 
 		// Assert immediate failure without BackendBound.
 		require.Error(t, err)
@@ -286,7 +295,10 @@ done
 		defer func() { _ = h.Close() }()
 
 		// Act: submit retries once after attempt 1's timeout, then stops on attempt 2 and fails in ApplyOptions.
-		err = h.Submit(t.Context(), "hello", false)
+		err = h.Submit(t.Context(), session.Input{
+			Text:    "hello",
+			Context: "",
+		}, false)
 
 		// Assert exactly 2 session/new calls ran (attempt 3 was never issued) and ApplyOptions rejected missing model.
 		require.Error(t, err)
@@ -386,12 +398,12 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	}
 
 	// Act: submit Turn 1, stream a suppressed failure notice, queue a steer, cross usage_update, then settle Turn 2.
-	require.NoError(t, st.Submit(t.Context(), "s1", "turn 1"))
+	require.NoError(t, st.Submit(t.Context(), "s1", "turn 1", false))
 	coalescer.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
 			`"content":{"type":"text","text":"⚠ agent executor error: stale turn 1 notice"}}}`,
 	), st.Active())
-	require.NoError(t, st.Submit(t.Context(), "s1", "steered turn 2"))
+	require.NoError(t, st.Submit(t.Context(), "s1", "steered turn 2", false))
 	evBoundary := coalescer.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"usage_update"}}`,
 	), st.Active())
@@ -508,7 +520,10 @@ done
 		Observation: "",
 	}, events)
 	require.NoError(t, err)
-	require.NoError(t, h1.Submit(t.Context(), "hi", false))
+	require.NoError(t, h1.Submit(t.Context(), session.Input{
+		Text:    "hi",
+		Context: "",
+	}, false))
 	select {
 	case <-doneCh:
 	case <-time.After(5 * time.Second):

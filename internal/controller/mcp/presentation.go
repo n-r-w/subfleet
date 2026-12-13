@@ -24,9 +24,9 @@ const (
 	// toolFailureLogged logs failed MCP tool calls with safe request context.
 	toolFailureLogged = "MCP tool call failed"
 
-	logKeyTool           = "tool"
-	logKeyCaller         = "caller"
-	logKeyDepth          = "depth"
+	logKeyTool         = "tool"
+	logKeyRegistration = "registration"
+
 	logKeyAgent          = "agent"
 	logKeyCWD            = "cwd"
 	logKeyDescription    = "description"
@@ -82,9 +82,13 @@ func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		if isToolResult && reply.IsError && reply.StructuredContent == nil {
 			const invalid = "For %s, use only arguments listed in tools/list, " +
 				"supply every required argument, and match the listed types."
-			const noArguments = "init takes no arguments."
+			const noArguments = "On a main registration, subagent_init takes no arguments."
 			message := noArguments
-			if tool != toolInit {
+			registration, _ := ctx.Value(connectionKey{}).(session.Registration)
+			if tool == toolInit && registration.Delegated {
+				const delegatedInit = "On a delegated registration, supply only the session_token from your task to subagent_init."
+				message = delegatedInit
+			} else if tool != toolInit {
 				message = fmt.Sprintf(invalid, tool)
 			}
 			// SDK validation errors can quote argument values, including the bearer. Keep the error on the server result only.
@@ -105,11 +109,8 @@ func logToolCall(ctx context.Context, tool string, extra []slog.Attr) {
 // callLogAttrs extracts non-secret operator context from the connection and tool input.
 func callLogAttrs(ctx context.Context, in any) []slog.Attr {
 	attrs := make([]slog.Attr, 0, callLogAttrCap)
-	if bound, ok := ctx.Value(connectionKey{}).(connection); ok {
-		if bound.caller != "" {
-			attrs = append(attrs, slog.String(logKeyCaller, bound.caller))
-		}
-		attrs = append(attrs, slog.Int(logKeyDepth, bound.depth))
+	if bound, ok := ctx.Value(connectionKey{}).(session.Registration); ok {
+		attrs = append(attrs, slog.String(logKeyRegistration, bound.Name))
 	}
 	switch v := in.(type) {
 	case startInput:
@@ -168,7 +169,7 @@ func presentToolError(message string, cause error) *mcp.CallToolResult {
 
 const (
 	// uncertainSendAdvice tells the orchestrator how to handle unconfirmed delivery.
-	uncertainSendAdvice = "Could not confirm message delivery. Check the session with status. " +
+	uncertainSendAdvice = "Could not confirm message delivery. Check the session with subagent_status. " +
 		"Retry only if you can confirm the message was not processed."
 	// callFailed reports an error without a more specific action.
 	callFailed = "Could not complete the tool call."
@@ -183,7 +184,8 @@ func toolErrorMessage(tool string, cause error) string {
 		return rejection.reason.agentAdvice()
 	}
 	if failure, ok := errors.AsType[session.FailureError](cause); ok {
-		const verifySentEffects = "The message did not start a new task. Check the session with status before repeating it."
+		const verifySentEffects = "The message did not start a new task. " +
+			"Check the session with subagent_status before repeating it."
 		const verifyStartEffects = "Could not start the subagent. Check for effects before submitting the task again."
 		switch {
 		case tool == toolSend && failure.Uncertain:
@@ -200,9 +202,9 @@ func toolErrorMessage(tool string, cause error) string {
 // agentAdvice translates delegation reasons into instructions for the MCP caller.
 func (reason RejectionReason) agentAdvice() string {
 	const (
-		invalidToken   = "Invalid orchestrator_token. Use the token returned by init."
-		unknownSession = "Unknown session. Use a session ID returned by start for this orchestrator."
-		chooseRole     = "Choose a subagent from list_subagents."
+		invalidToken   = "Invalid orchestrator_token. Use the token returned by subagent_init."
+		unknownSession = "Unknown session. Use a session ID returned by subagent_start for this orchestrator."
+		chooseRole     = "Choose a subagent from subagent_list."
 		depthReached   = "Maximum delegation depth reached."
 		invalidCWD     = "cwd must be an accessible absolute directory"
 		emptySummary   = "description must not be blank"
@@ -211,36 +213,33 @@ func (reason RejectionReason) agentAdvice() string {
 		emptyMessage   = "message must not be blank"
 		cannotResume   = "This session cannot continue."
 		pendingMessage = "This message was not sent because a previous message is still pending. " +
-			"Use wait before sending again."
+			"Use subagent_wait before sending again."
+
+		missingProof = "Use the session_token from your latest ordinary task on the matching delegated registration."
+		pendingProof = "First input is pending. Retry with the same session_token after acceptance."
+		extraProof   = "Omit session_token on a main registration."
 	)
-	switch reason {
-	case InvalidOrchestratorToken:
-		return invalidToken
-	case UnknownSession:
-		return unknownSession
-	case UnavailableRole:
-		return chooseRole
-	case DelegationDepthExceeded:
-		return depthReached
-	case InvalidWorkingDirectory:
-		return invalidCWD
-	case BlankDescription:
-		return emptySummary
-	case BlankPrompt:
-		return emptyPrompt
-	case BlankSessionID:
-		return emptySessionID
-	case BlankMessage:
-		return emptyMessage
-	case SessionNotResumable:
-		return cannotResume
-	case PreviousMessagePending:
-		return pendingMessage
-	case SendDeliveryUnknown:
-		return uncertainSendAdvice
-	default:
+	advice := [...]string{
+		InvalidSessionToken:      missingProof,
+		PendingSessionToken:      pendingProof,
+		UnexpectedSessionToken:   extraProof,
+		InvalidOrchestratorToken: invalidToken,
+		UnknownSession:           unknownSession,
+		UnavailableRole:          chooseRole,
+		DelegationDepthExceeded:  depthReached,
+		InvalidWorkingDirectory:  invalidCWD,
+		BlankDescription:         emptySummary,
+		BlankPrompt:              emptyPrompt,
+		BlankSessionID:           emptySessionID,
+		BlankMessage:             emptyMessage,
+		SessionNotResumable:      cannotResume,
+		PreviousMessagePending:   pendingMessage,
+		SendDeliveryUnknown:      uncertainSendAdvice,
+	}
+	if reason == 0 || int(reason) >= len(advice) {
 		return callFailed
 	}
+	return advice[reason]
 }
 
 // toolFailureMessage describes the failed action without speculating about its cause.

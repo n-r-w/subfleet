@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -12,14 +13,15 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/controller/watch"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/repository/projectdir"
 )
 
 const (
-	watchCommand = "watch"  // watchCommand monitors project sessions on an existing daemon.
-	callerFlag   = "caller" // callerFlag selects the Operator caller policy for watch only.
-	// callerFlagDescription explains how the optional watch caller affects visibility.
-	callerFlagDescription = "caller label to apply to session visibility"
+	watchCommand = "watch" // watchCommand monitors project sessions on an existing daemon.
+	agentFlag    = "agent" // agentFlag selects the initiating agent for watch only.
+	// agentFlagDescription explains how the optional watch agent affects visibility.
+	agentFlagDescription = "filter sessions by the exact initiating agent"
 	// listThemesFlag prints available monitor themes without starting watch.
 	listThemesFlag = "list-themes"
 	// listThemesDescription explains how to discover monitor themes.
@@ -30,7 +32,14 @@ const (
 func runWatch(ctx context.Context, args []string, output io.Writer) error {
 	flags := flag.NewFlagSet(watchCommand, flag.ContinueOnError)
 	endpoint := flags.String(urlFlag, config.DefaultDaemonURL(), urlFlagDescription)
-	caller := flags.String(callerFlag, "", callerFlagDescription)
+	var agent string
+	flags.Func(agentFlag, agentFlagDescription, func(value string) error {
+		if agent != "" || !policy.ValidAgentName(value) {
+			return errors.New("expected a single valid agent name")
+		}
+		agent = value
+		return nil
+	})
 	listThemes := flags.Bool(listThemesFlag, false, listThemesDescription)
 	if ok, err := parseFlags(flags, args, output); !ok {
 		return err
@@ -61,5 +70,5 @@ func runWatch(ctx context.Context, args []string, output io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGHUP)
 	defer stop()
-	return watch.Run(ctx, projectdir.New(), *endpoint, *caller, theme, os.Stdin, os.Stdout)
+	return watch.Run(ctx, projectdir.New(), *endpoint, agent, theme, os.Stdin, os.Stdout)
 }

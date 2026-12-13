@@ -5,8 +5,8 @@
     // Arrange a published generated worker and a candidate that adds a headless terminal option.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"client":"owner"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"owner"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
     {"id":"bad","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"'literal; value;'","to":"'literal; value;', '--headless'"}},
     // Act by reloading with the headless option.
     {"id":"headless","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
@@ -25,14 +25,14 @@
     // Assert that the explicit role rejects the flag even when the names match.
     {"id":"check-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.native.response}}","expected":{"status":400,"body":{"error":{"$matches":"agents\\.worker.*extra_args cannot override the Antigravity role agent.*--agent=external"}},"media_type":"application/json","session_id":""}}},
     // Act by listing agents after the rejected candidates.
-    {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"list_subagents","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     // Assert that discovery still shows the original worker description.
     {"id":"check-active","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
     // Act by launching the still-published worker and waiting for its answer.
-    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"still usable","description":"reload fixture"}}},
+    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"still usable","description":"reload fixture"}}},
     {"id":"check-launch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that the worker completes the turn with the requested answer.
     {"id":"check-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"still usable"}]}}}},
     // Arrange a role that leaves agent selection to the installation.

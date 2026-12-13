@@ -1,4 +1,4 @@
-server: {port: 0, state_dir: state, strict_callers: true, max_depth: 1}
+server: {port: 0, state_dir: state, max_depth: 1}
 backends:
   good: {type: pi, bin: ./pi, extra_args: [not-for-probe], env: {RELEASE: '1.7.0', MARKERS: "${fixture_dir}"}}
   other: {type: pi, bin: pi, env: {PATH: "${fixture_dir}", RELEASE: '1.8.0', MARKERS: "${fixture_dir}"}}
@@ -11,14 +11,13 @@ backends:
   broken: {type: pi, bin: ./broken}
   malformed: {type: tmux, profile: antigravity, bin: ./malformed, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
 agents:
-  private: {backend: good, description: Private}
-  reviewer: {backend: other, description: Review}
-  too-old: {backend: old, description: Old Codex}
-  term: {backend: terminal, description: Terminal}
-  term-colon: {backend: terminal-colon, description: Terminal with colon}
-  unknown-version: {backend: malformed, description: Malformed version}
-  unavailable: {backend: absent, description: Missing executable}
-  failed: {backend: broken, description: Failed version probe}
-callers:
-  default: {allowed_agents: '*'}
-  limited: {allowed_agents: [reviewer, too-old, term, term-colon, unknown-version, unavailable, failed]}
+  private: {type: subagent, backend: good, description: Private}
+  reviewer: {type: subagent, backend: other, description: Review}
+  too-old: {type: subagent, backend: old, description: Old Codex}
+  term: {type: subagent, backend: terminal, description: Terminal}
+  term-colon: {type: subagent, backend: terminal-colon, description: Terminal with colon}
+  unknown-version: {type: subagent, backend: malformed, description: Malformed version}
+  unavailable: {type: subagent, backend: absent, description: Missing executable}
+  failed: {type: subagent, backend: broken, description: Failed version probe}
+  default: {type: main, agents: '*'}
+  limited: {type: main, agents: [reviewer, too-old, term, term-colon, unknown-version, unavailable, failed]}

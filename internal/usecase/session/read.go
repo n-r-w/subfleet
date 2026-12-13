@@ -13,8 +13,8 @@ import (
 )
 
 // Status reads the authenticated owner's committed view, overlaid with any live fault.
-func (s *Service) Status(ctx context.Context, token, localID string) ([]state.View, error) {
-	owner, err := s.owner(ctx, token)
+func (s *Service) Status(ctx context.Context, credentials mcp.Credentials, localID string) ([]state.View, error) {
+	owner, _, err := s.owner(ctx, credentials)
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +31,7 @@ func (s *Service) Wait(
 	req mcp.WaitRequest,
 	onProgress func(context.Context, mcp.WaitProgress),
 ) (mcp.WaitResult, error) {
-	owner, ownerErr := s.owner(ctx, req.Token)
+	owner, _, ownerErr := s.owner(ctx, req.Credentials)
 	if ownerErr != nil {
 		return mcp.WaitResult{}, ownerErr
 	}

@@ -90,9 +90,9 @@ func (s *launchSession) Restore(
 	}, saved, active)
 }
 
-// ValidatePrompt validates a prompt against Antigravity's interactive terminal constraints.
-func (s *launchSession) ValidatePrompt(prompt string) error {
-	return s.profile.validatePrompt(prompt)
+// ClassifyPrompt checks for native commands under Antigravity's interactive terminal constraints.
+func (s *launchSession) ClassifyPrompt(prompt string) (bool, error) {
+	return s.profile.classifyPrompt(prompt)
 }
 
 // InterruptKey returns the terminal key Antigravity uses to interrupt an active turn.

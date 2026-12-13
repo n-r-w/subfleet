@@ -44,33 +44,18 @@ func (m *MockCatalogUsecase) EXPECT() *MockCatalogUsecaseMockRecorder {
 }
 
 // ListSubagents mocks base method.
-func (m *MockCatalogUsecase) ListSubagents(ctx context.Context, boundCaller string) ([]Subagent, error) {
+func (m *MockCatalogUsecase) ListSubagents(ctx context.Context, actor session.Identity) ([]Subagent, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListSubagents", ctx, boundCaller)
+	ret := m.ctrl.Call(m, "ListSubagents", ctx, actor)
 	ret0, _ := ret[0].([]Subagent)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListSubagents indicates an expected call of ListSubagents.
-func (mr *MockCatalogUsecaseMockRecorder) ListSubagents(ctx, boundCaller any) *gomock.Call {
+func (mr *MockCatalogUsecaseMockRecorder) ListSubagents(ctx, actor any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSubagents", reflect.TypeOf((*MockCatalogUsecase)(nil).ListSubagents), ctx, boundCaller)
-}
-
-// ResolveInitialCaller mocks base method.
-func (m *MockCatalogUsecase) ResolveInitialCaller(requested string) (string, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ResolveInitialCaller", requested)
-	ret0, _ := ret[0].(string)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ResolveInitialCaller indicates an expected call of ResolveInitialCaller.
-func (mr *MockCatalogUsecaseMockRecorder) ResolveInitialCaller(requested any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveInitialCaller", reflect.TypeOf((*MockCatalogUsecase)(nil).ResolveInitialCaller), requested)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSubagents", reflect.TypeOf((*MockCatalogUsecase)(nil).ListSubagents), ctx, actor)
 }
 
 // MockDelegationUsecase is a mock of DelegationUsecase interface.
@@ -97,33 +82,48 @@ func (m *MockDelegationUsecase) EXPECT() *MockDelegationUsecaseMockRecorder {
 	return m.recorder
 }
 
-// Initialize mocks base method.
-func (m *MockDelegationUsecase) Initialize(ctx context.Context) (Initialization, error) {
+// AdmitRegistration mocks base method.
+func (m *MockDelegationUsecase) AdmitRegistration(ctx context.Context, reg session.Registration) (bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Initialize", ctx)
+	ret := m.ctrl.Call(m, "AdmitRegistration", ctx, reg)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AdmitRegistration indicates an expected call of AdmitRegistration.
+func (mr *MockDelegationUsecaseMockRecorder) AdmitRegistration(ctx, reg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitRegistration", reflect.TypeOf((*MockDelegationUsecase)(nil).AdmitRegistration), ctx, reg)
+}
+
+// Initialize mocks base method.
+func (m *MockDelegationUsecase) Initialize(ctx context.Context, access session.Access) (Initialization, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Initialize", ctx, access)
 	ret0, _ := ret[0].(Initialization)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Initialize indicates an expected call of Initialize.
-func (mr *MockDelegationUsecaseMockRecorder) Initialize(ctx any) *gomock.Call {
+func (mr *MockDelegationUsecaseMockRecorder) Initialize(ctx, access any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockDelegationUsecase)(nil).Initialize), ctx)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockDelegationUsecase)(nil).Initialize), ctx, access)
 }
 
 // Send mocks base method.
-func (m *MockDelegationUsecase) Send(ctx context.Context, token, localID, message string) error {
+func (m *MockDelegationUsecase) Send(ctx context.Context, credentials Credentials, localID, message string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Send", ctx, token, localID, message)
+	ret := m.ctrl.Call(m, "Send", ctx, credentials, localID, message)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Send indicates an expected call of Send.
-func (mr *MockDelegationUsecaseMockRecorder) Send(ctx, token, localID, message any) *gomock.Call {
+func (mr *MockDelegationUsecaseMockRecorder) Send(ctx, credentials, localID, message any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockDelegationUsecase)(nil).Send), ctx, token, localID, message)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockDelegationUsecase)(nil).Send), ctx, credentials, localID, message)
 }
 
 // Start mocks base method.
@@ -142,47 +142,48 @@ func (mr *MockDelegationUsecaseMockRecorder) Start(ctx, request any) *gomock.Cal
 }
 
 // Status mocks base method.
-func (m *MockDelegationUsecase) Status(ctx context.Context, token, localID string) ([]session.View, error) {
+func (m *MockDelegationUsecase) Status(ctx context.Context, credentials Credentials, localID string) ([]session.View, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Status", ctx, token, localID)
+	ret := m.ctrl.Call(m, "Status", ctx, credentials, localID)
 	ret0, _ := ret[0].([]session.View)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Status indicates an expected call of Status.
-func (mr *MockDelegationUsecaseMockRecorder) Status(ctx, token, localID any) *gomock.Call {
+func (mr *MockDelegationUsecaseMockRecorder) Status(ctx, credentials, localID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Status", reflect.TypeOf((*MockDelegationUsecase)(nil).Status), ctx, token, localID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Status", reflect.TypeOf((*MockDelegationUsecase)(nil).Status), ctx, credentials, localID)
 }
 
 // Stop mocks base method.
-func (m *MockDelegationUsecase) Stop(ctx context.Context, token, localID string) (session.Outcome, error) {
+func (m *MockDelegationUsecase) Stop(ctx context.Context, credentials Credentials, localID string) (session.Outcome, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Stop", ctx, token, localID)
+	ret := m.ctrl.Call(m, "Stop", ctx, credentials, localID)
 	ret0, _ := ret[0].(session.Outcome)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Stop indicates an expected call of Stop.
-func (mr *MockDelegationUsecaseMockRecorder) Stop(ctx, token, localID any) *gomock.Call {
+func (mr *MockDelegationUsecaseMockRecorder) Stop(ctx, credentials, localID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stop", reflect.TypeOf((*MockDelegationUsecase)(nil).Stop), ctx, token, localID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stop", reflect.TypeOf((*MockDelegationUsecase)(nil).Stop), ctx, credentials, localID)
 }
 
 // VerifyOrchestrator mocks base method.
-func (m *MockDelegationUsecase) VerifyOrchestrator(ctx context.Context, token string) error {
+func (m *MockDelegationUsecase) VerifyOrchestrator(ctx context.Context, credentials Credentials) (session.Identity, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "VerifyOrchestrator", ctx, token)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret := m.ctrl.Call(m, "VerifyOrchestrator", ctx, credentials)
+	ret0, _ := ret[0].(session.Identity)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // VerifyOrchestrator indicates an expected call of VerifyOrchestrator.
-func (mr *MockDelegationUsecaseMockRecorder) VerifyOrchestrator(ctx, token any) *gomock.Call {
+func (mr *MockDelegationUsecaseMockRecorder) VerifyOrchestrator(ctx, credentials any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyOrchestrator", reflect.TypeOf((*MockDelegationUsecase)(nil).VerifyOrchestrator), ctx, token)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyOrchestrator", reflect.TypeOf((*MockDelegationUsecase)(nil).VerifyOrchestrator), ctx, credentials)
 }
 
 // Wait mocks base method.
