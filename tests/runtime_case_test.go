@@ -157,6 +157,14 @@ func prepare(_ context.Context, h *runtimeCase, in prepareRequest) (any, error) 
 	return nil, harness.WriteConfig(dir, strings.ReplaceAll(string(data), "${fixture_dir}", dir))
 }
 
+// observeDelivery extracts credentials and workflow data from the peer's last task.
+func observeDelivery(_ context.Context, _ *runtimeCase, in struct {
+	CWD string `json:"cwd"`
+},
+) (any, error) {
+	return harness.ObserveDelivery(in.CWD)
+}
+
 // preparePi supplies the embedded RPC script to the Pi fixture.
 func preparePi(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return nil, h.pi.Install(piFixture)

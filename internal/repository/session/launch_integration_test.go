@@ -11,6 +11,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -20,6 +21,7 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 	// Arrange a persisted session created with backend, caller, model and thinking settings.
 	repo, _ := openOperatorRepo(t)
 	created, err := repo.CreateSession(t.Context(), session.NewSession{
+		Assignment:   mo.None[workflow.Run](),
 		SessionToken: "proof",
 		Owner:        "orch-1",
 		CWD:          "/authored",

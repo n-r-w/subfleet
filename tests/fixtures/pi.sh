@@ -132,7 +132,13 @@ if [ -n "$action" ]; then
             busy=false ;;
           *'"type":"prompt"'*)
             message=$(printf '%s\n' "$command" | /usr/bin/grep -o '"message":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
-message=${message#Subfleet session_token=sfs_* | }
+            message=${message#Subfleet session_token=sfs_* | }
+            # Assignment probes keep the JSON envelope in submitted and echo just the task.
+            case "$command" in
+              *' | probe:'*) printf '%s\n' "$command" > delivered; message=${command##* | }; message=${message%%\"*} ;;
+              *' | no-ack"'*) message=no-ack ;;
+              *' | refuse"'*) message=refuse ;;
+            esac
             if [ "$message" = no-ack ] || [ "$message" = no-ack-exit ]; then
               busy=true
             elif [ "$message" = overlap ] && [ "$busy" = true ]; then

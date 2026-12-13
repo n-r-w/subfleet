@@ -115,7 +115,7 @@ backends:
     env: {}
 
 # Optional. Copy the workflows directory beside this file, including its rules subdirectory.
-# To disable workflows, omit this setting and remove named workflow references.
+# To disable workflows, omit this setting and remove named grants and initial_workflow selections.
 workflows_dir: workflows
 
 # Each entry needs a type. Only subagent and both entries need a backend and description.
@@ -135,6 +135,8 @@ agents:
     backend: pi
     description: Reviews code and explains findings.
     workflows: [review]
+    # Optional. Assign one permitted workflow to each new delegated session.
+    initial_workflow: review
     # Optional on all roles. Use a model ID and thinking level available to your backend and account.
     # Omit either to leave that choice to the CLI.
     # model: anthropic/claude-sonnet-4-5

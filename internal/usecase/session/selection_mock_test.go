@@ -16,6 +16,7 @@ import (
 	reflect "reflect"
 
 	session "github.com/n-r-w/subfleet/internal/domain/session"
+	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -59,12 +60,13 @@ func (mr *MockCatalogPolicyMockRecorder) Admits(reg any) *gomock.Call {
 }
 
 // SelectLaunch mocks base method.
-func (m *MockCatalogPolicy) SelectLaunch(actor session.Identity, agent string) (LaunchSettings, error) {
+func (m *MockCatalogPolicy) SelectLaunch(actor session.Identity, agent string) (LaunchSettings, mo.Option[workflow.Definition], error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SelectLaunch", actor, agent)
 	ret0, _ := ret[0].(LaunchSettings)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].(mo.Option[workflow.Definition])
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
 // SelectLaunch indicates an expected call of SelectLaunch.

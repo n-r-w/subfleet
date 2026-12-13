@@ -8,7 +8,10 @@ import (
 )
 
 // Service owns session records in the shared database.
-type Service struct{ db *sqlite.Service }
+type Service struct {
+	db          *sqlite.Service
+	assignments AssignmentWriter
+}
 
 // Service provides durable session and inspection storage.
 var (
@@ -17,4 +20,9 @@ var (
 )
 
 // New opens the session repository on the daemon pools.
-func New(db *sqlite.Service) *Service { return &Service{db: db} }
+func New(db *sqlite.Service, assignments AssignmentWriter) *Service {
+	return &Service{
+		db:          db,
+		assignments: assignments,
+	}
+}

@@ -45,7 +45,7 @@ transitions: [{from: first, to: last, type: advance}]
 	db, err := sqlite.New(t.Context(), root)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	s := usecase.New(New(db), projectdir.New(), nil)
+	s := usecase.New(New(db), projectdir.New(), nil, nil)
 	var actor session.Identity
 	actor.Agent = "a"
 	alias := filepath.Join(root, "link")

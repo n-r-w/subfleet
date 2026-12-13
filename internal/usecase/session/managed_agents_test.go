@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TestSweepRetainsSelectedAndDurableDefinitions checks the protected handoff to session persistence.
@@ -91,7 +92,7 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 			repo.EXPECT().
 				OrchestratorID(gomock.Any(), tokenVerifier(req.Credentials.Token), testActor()).
 				Return("owner", nil),
-			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, nil),
+			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, mo.None[workflow.Definition](), nil),
 			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return(req.CWD, nil),
 			adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, req.CWD).DoAndReturn(
 				func(context.Context, LaunchSettings, string) (PreparedLaunch, error) {

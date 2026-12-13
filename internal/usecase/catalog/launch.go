@@ -3,32 +3,42 @@ package catalog
 import (
 	"fmt"
 
+	"github.com/samber/mo"
+
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // SelectLaunch checks bound authorization and selects the role and backend from one snapshot.
-func (s *Service) SelectLaunch(actor state.Identity, agent string) (session.LaunchSettings, error) {
+func (s *Service) SelectLaunch(
+	actor state.Identity,
+	agent string,
+) (session.LaunchSettings, mo.Option[workflow.Definition], error) {
+	initial := mo.None[workflow.Definition]()
 	cfg := s.active.Load()
 	policy, err := grants(cfg, actor)
 	if err != nil {
-		return session.LaunchSettings{}, err
+		return session.LaunchSettings{}, initial, err
 	}
 	if !policy.Allows(agent) {
-		return session.LaunchSettings{}, session.LaunchRoleUnavailable.WithCause(
+		return session.LaunchSettings{}, initial, session.LaunchRoleUnavailable.WithCause(
 			fmt.Errorf("agent %q is not permitted to start subagent %q", actor.Agent, agent),
 		)
 	}
 	role, ok := cfg.Agents[agent]
 	if !ok || !role.Type.Delegatable() {
-		return session.LaunchSettings{}, session.LaunchRoleUnavailable.WithCause(
+		return session.LaunchSettings{}, initial, session.LaunchRoleUnavailable.WithCause(
 			fmt.Errorf("subagent %q is not configured", agent),
 		)
 	}
 	if actor.Depth >= cfg.MaxDepth {
-		return session.LaunchSettings{}, session.LaunchDepthExceeded.WithCause(
+		return session.LaunchSettings{}, initial, session.LaunchDepthExceeded.WithCause(
 			fmt.Errorf("maximum delegation depth %d reached (acting agent depth %d)", cfg.MaxDepth, actor.Depth),
 		)
+	}
+	if id, assigned := role.InitialWorkflow.Get(); assigned {
+		initial = mo.Some(cfg.Workflows[id])
 	}
 	ttl := role.IdleTTLSeconds
 	if ttl == 0 {
@@ -44,5 +54,5 @@ func (s *Service) SelectLaunch(actor state.Identity, agent string) (session.Laun
 		Backend:        backend,
 		ServerSettings: cfg.ServerDriverSettings[backend.Driver],
 		ManagedAgent:   cfg.ManagedAgents[agent],
-	}, nil
+	}, initial, nil
 }

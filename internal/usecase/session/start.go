@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // errClosing reports that no new work can be admitted.
@@ -51,6 +52,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		return "", errClosing
 	}
 	view, err := s.repo.CreateSession(ctx, reservation)
+	run, assigned := reservation.Assignment.Get()
 	s.releaseSelection(ref)
 	s.mu.Lock()
 	s.reserving--
@@ -58,6 +60,10 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 		s.broadcastLocked()
 		s.mu.Unlock()
 		s.actors.Done()
+		if assigned {
+			const reserve = "reserve assignment"
+			s.workflows.ReportWorkflowFailure(ctx, reserve, reservation.Origin(), mo.None[string](), run.ID, err)
+		}
 		return "", fmt.Errorf("reserve session: %w", err)
 	}
 	launch := SavedLaunch{
@@ -84,6 +90,8 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	a := newActor(s, view)
 	a.saved, a.adapter = launch, s.drivers[reservation.Settings.Backend.Driver]
 	started := newCommand(startCommand, req.Prompt)
+	started.assignment = reservation.Assignment
+	a.pendingRunID = mo.TupleToOption(run.ID, assigned)
 	a.pending = append(a.pending, started)
 	s.resident[view.ID] = a
 	s.broadcastLocked()
@@ -96,6 +104,16 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	return view.LocalID, nil
 }
 
+// Origin identifies the immediate initiator and workspace even when reservation fails.
+func (n NewSession) Origin() state.Origin {
+	return state.Origin{
+		Initiator:    n.Settings.Initiator,
+		CWD:          n.CWD,
+		PhysicalCWD:  n.PhysicalCWD,
+		GitCommonDir: n.GitCommonDir,
+	}
+}
+
 // prepareStart registers the launch binding before releasing the selection gate.
 func (s *Service) prepareStart(
 	ctx context.Context, req mcp.StartRequest, owner string, actor state.Identity,
@@ -104,7 +122,7 @@ func (s *Service) prepareStart(
 		return NewSession{}, driver.AgentReference{}, err
 	}
 	defer func() { <-s.selection }()
-	settings, err := s.catalog.SelectLaunch(actor, req.Agent)
+	settings, initial, err := s.catalog.SelectLaunch(actor, req.Agent)
 	if err != nil {
 		return NewSession{}, driver.AgentReference{}, classifyLaunchRejection(err)
 	}
@@ -127,7 +145,12 @@ func (s *Service) prepareStart(
 	s.mu.Lock()
 	s.inFlight[ref]++
 	s.mu.Unlock()
+	assignment := mo.None[workflow.Run]()
+	if definition, assigned := initial.Get(); assigned {
+		assignment = mo.Some(definition.Start())
+	}
 	return NewSession{
+		Assignment:   assignment,
 		SessionToken: newBearer(sessionPrefix),
 		Owner:        owner,
 		CWD:          req.CWD,

@@ -104,6 +104,10 @@ agents:
 
 Connect as `?agent=host` and ask the client to list workflows. For a delegated task, grant workflows directly on the executing role, as in [the full example](examples/config.full.yaml). A list grants those names, `'*'` grants all current definitions, and omission or `[]` grants none. A single permitted workflow is still a choice. Only a delegatable agent can specify `initial_workflow`, and the selected name must exist and be permitted.
 
+To start a run with every new delegated session, set `initial_workflow: review` alongside `workflows: [review]` on a `subagent` or `both` role. The first ordinary task includes the run ID, instructions and stage map. A direct connection to a `both` role starts nothing automatically. Changing this setting affects new sessions only.
+
+If a launch stops or fails before Subfleet confirms the first turn, its assignment fails and the session cannot resume. Check for possible effects before starting a new session. After acceptance, even a backend failure does not close the run.
+
 Clients with MCP Prompts can preview a workflow without starting it. For delegated previews, register one executor by name, such as `?delegated=analyst`. The wildcard delegated registration supports workflow tools with proof but has no prompt menu.
 
 ### Write a workflow
@@ -122,7 +126,7 @@ Use `{{relative/path}}` in either kind of prompt to insert a UTF-8 file relative
 
 Use [the workflow tools](mcp-contract.md#workflow-tools) to start, find and inspect a run, change stages, replace a task or explicitly exit. A client disconnect, completed delegated turn or daemon restart does not end a run. Keep the same state directory and version. On ordinary follow-ups, including a native resume, Subfleet supplies the delegated client with its current run reference. If that lookup fails, the input is refused before submission. Check workflow errors and retry after correcting the cause.
 
-[Reload](#reload-configuration-and-logs) after changing definitions, fragments or grants. Remove named references in the same edit as their definition. A rejected candidate changes nothing. A permitted request already in progress may complete under the previous settings. Subsequent requests use the new catalog, though a client may cache its menu.
+[Reload](#reload-configuration-and-logs) after changing definitions, fragments or grants. Remove named grants and initial selections in the same edit as their definition. A rejected candidate changes nothing. A permitted request already in progress may complete under the previous settings. Subsequent requests use the new catalog, though a client may cache its menu.
 
 - Existing runs keep their original definitions, expanded text and progress, even after revocation.
 - An empty directory still enables recovery. Omitting `workflows_dir` disables the tools, previews and follow-up guidance without closing any runs or interrupting ordinary delegation. Re-enable the catalog to continue those runs.

@@ -67,12 +67,12 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Provides: `controller/mcp.CatalogUsecase`, `controller/http.CatalogUsecase`, `usecase/daemon.CatalogLifecycle`, `usecase/session.CatalogPolicy`, `usecase/workflow.Catalog`.
 - `internal/usecase/session`:
   - Purpose: owns registration admission, session proof issuance and verification, orchestrator authentication, owner-local and global session ID resolution, lazy session actors and serialized command workers with race-free manager-to-actor handoff, handle-epoch isolation, turn ordering, manager-level `subagent_wait` broadcast notifications and SSE coalescing wakeup registry, idle TTL release, retained-resource cleanup for cold sessions, atomic managed-agent reference sweeps during reloads, live in-memory overlay (`AttachHint` + write-fault states), and startup recovery.
-  - Consumes: `SessionRepository`, `ProjectDirResolver`, `Driver` (wired as `map[driver.Kind]Driver`), `CatalogPolicy`, `WorkflowGuidance`.
+  - Consumes: `SessionRepository`, `ProjectDirResolver`, `Driver` (wired as `map[driver.Kind]Driver`), `CatalogPolicy`, `WorkflowSupport`.
   - Provides: `controller/mcp.DelegationUsecase`, `usecase/daemon.SessionLifecycle`, `usecase/operator.SessionSource`.
 - `internal/usecase/workflow`:
   - Purpose: applies grants to new work, checks ownership and revision on saved runs, and records recent operational failures independently of SQLite.
-  - Consumes: `Repository`, `ProjectDirResolver`, `Catalog`.
-  - Provides: `controller/mcp.WorkflowUsecase`, `usecase/session.WorkflowGuidance`, `usecase/operator.WorkflowDiagnostics`.
+  - Consumes: `Repository`, `ProjectDirResolver`, `Catalog`, `ActivationText`.
+  - Provides: `controller/mcp.WorkflowUsecase`, `usecase/session.WorkflowSupport`, `usecase/operator.WorkflowDiagnostics`.
 - `internal/usecase/operator`:
   - Purpose: queries SQLite reader pool for unscoped session lists, project-scoped watch queries (filtering by the recorded Git common directory or a resolved directory root, and by immediate initiator before the inactive-session window and limit), merges the live in-memory overlay (`AttachHint` and any active write-fault states) from `SessionSource`, and serves committed history streams with manager-owned non-blocking wakeup subscriptions.
   - Consumes: `SessionSource`, `SessionQueryRepository`, `ProjectDirResolver`, `WorkflowDiagnostics`.
@@ -180,7 +180,7 @@ flowchart TD
     MCP -->|WorkflowUsecase| WorkflowUC
     WorkflowUC -->|Catalog| CatalogUC
     WorkflowUC -->|Repository| Runs
-    SessionUC -->|WorkflowGuidance| WorkflowUC
+    SessionUC -->|WorkflowSupport| WorkflowUC
     OperatorUC -->|WorkflowDiagnostics| WorkflowUC
 
     DaemonUC -->|ConfigLoader| Config
@@ -198,6 +198,7 @@ flowchart TD
     CatalogUC -->|AvailabilityChecker| Drivers
 
     Repo -->|Writer + Reader WAL| DB
+    Repo -->|AssignmentWriter| Runs
     Runs -->|Shared WAL| DB
     Logging -->|rotating JSONL / stderr| Logs
     Drivers -->|stdio / acp / tmux| CLIs
@@ -305,9 +306,14 @@ Interfaces and their command/response types are owned by the consuming package a
 - `usecase/operator.SessionSource` (manager-owned non-blocking coalescing wakeup subscriptions + in-memory live overlay carrying `AttachHint` and active write-fault states), `SessionQueryRepository` (unscoped listings, SQL project watch queries, keyset-paginated event history reads), `ProjectDirResolver`, `WorkflowDiagnostics`:
   - Location: `internal/usecase/operator/interfaces.go`
   - Consumer: `usecase/operator`; Providers: `usecase/session`, `repository/session`, `repository/projectdir`, `usecase/workflow`.
-- `usecase/session.Driver` (prepare and launch an initial or resumed conversation; validate saved launch data), `RetainedDriver` (recover or release a verified retained resource without launching or sending input), `AgentHandle` (submit input, interrupt, and close a live conversation), `AttachableHandle` (optional capability exposing `AttachHint()` for terminal-backed handles), `SessionRepository` (includes saved agent references for `SweepManagedAgents` and the cold `runtime_json IS NOT NULL` query for retained-resource cleanup), `ProjectDirResolver`, `WorkflowGuidance`, `CatalogPolicy` (authorization and immutable launch selection for the acting agent and target):
+- `usecase/session.Driver` (prepare and launch an initial or resumed conversation; validate saved launch data), `RetainedDriver` (recover or release a verified retained resource without launching or sending input), `AgentHandle` (submit input, interrupt, and close a live conversation), `AttachableHandle` (optional capability exposing `AttachHint()` for terminal-backed handles), `SessionRepository` (includes saved agent references for `SweepManagedAgents` and the cold `runtime_json IS NOT NULL` query for retained-resource cleanup), `ProjectDirResolver`, `WorkflowSupport` (task guidance and scoped failure reporting), `CatalogPolicy` (authorization and immutable launch selection for the acting agent and target):
   - Location: `internal/usecase/session/interfaces.go`
   - Consumer: `usecase/session`; Providers: `driver/*`, `repository/session`, `repository/projectdir`, `usecase/catalog`, `usecase/workflow`.
+- `repository/session.AssignmentWriter`:
+  - Location: `internal/repository/session/interfaces.go`
+  - Consumer: `repository/session`; Provider: `repository/workflow`.
+- `usecase/workflow.ActivationText`:
+  - Consumer: `usecase/workflow`; Provider: the activation presenter in `controller/mcp`, supplied by `app`.
 - `usecase/workflow.Repository`, `ProjectDirResolver`, `Catalog`:
   - Location: `internal/usecase/workflow/interfaces.go`
   - Consumer: `usecase/workflow`; Providers: `repository/workflow`, `repository/projectdir`, `usecase/catalog`.
@@ -347,7 +353,9 @@ Interfaces and their command/response types are owned by the consuming package a
 
 Each workflow request uses one immutable publication of definitions and grants. Main agents own standalone runs by name. A delegated session owns at most one active run. A start key identifies a task independently of the connection. Changes require the active revision; a conditional update and any replacement commit together. Session workers obtain guidance before follow-ups and preserve accepted conversations if lookup fails.
 
-The session repository reserves a random session proof with each launch. A non-null committed turn start time enables it; a native ID alone cannot authorize delegation or resume. If the catalog rejects a named delegated registration, the session use case allows negotiation only for an executor with an accepted session. This exception never applies to main registrations or grants for new work. An orchestrator belongs to a named main agent or a specific global session. Delegated calls verify the proof and registration before applying owner or grant checks. The worker gives the driver original input and extra context separately. Drivers preserve recognized native commands and use the composed ordinary message for submission and native echo matching. The actor journals the original input and filters credentials from structured tool observations.
+Launch selection takes the target role and optional initial workflow from one catalog generation. The session repository reserves the session, proof and any assignment in one transaction. The first ordinary message carries the saved activation. Until acceptance commits, the session tracks the pending run for recovery. A terminal failure or stop before acceptance invalidates the proof and marks the assignment failed in the same commit, even without a current catalog. The session use case reports transaction failures to the workflow error view with the original scope, even if reservation rolled back.
+
+A non-null committed turn start time enables the session proof; a native ID alone cannot authorize delegation or resume. If the catalog rejects a named delegated registration, the session use case allows negotiation only for an executor with an accepted session. This exception never applies to main registrations or grants for new work. An orchestrator belongs to a named main agent or a specific global session. Delegated calls verify the proof and registration before applying owner or grant checks. The worker gives the driver original input and extra context separately. Drivers preserve recognized native commands and use the composed ordinary message for submission and native echo matching. The actor journals the original input and filters credentials from structured tool observations.
 
 - **Deadlock-free lazy session actor, manager-owned registries, and race-free handoff**:
   - During startup, the session manager selects inspection for cleanup, settled reattachment, active observation, or a read-only drain of interrupted work. It calls the retained-resource driver directly and activates local actors and watchers only after reconciliation succeeds. During normal operation actors are spawned lazily on `subagent_start`, `subagent_send`, or explicit `subagent_stop` of a cold session with `runtime_json IS NOT NULL`. Startup restore also transitions any persisted `status = 'idle'` sessions (`runtime_json IS NULL`) to `suspended` after an ungraceful daemon exit; cold `suspended`/`error` sessions with no retained resource are read directly from SQLite for `subagent_status`/`subagent_wait`.

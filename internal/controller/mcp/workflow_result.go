@@ -48,6 +48,15 @@ func (e WorkflowError) message() string {
 	return fmt.Sprintf(current, e.Advice, run.Revision, data)
 }
 
+// FormatActivation presents the same full activation to a newly assigned subagent as to a manual caller.
+func FormatActivation(run workflow.Run) (string, error) {
+	data, err := json.Marshal(describeRun(run, true, true))
+	if err != nil {
+		return "", fmt.Errorf("encode workflow activation: %w", err)
+	}
+	return string(data), nil
+}
+
 // runOutput presents explicit selection and any authorized instructions.
 type runOutput struct {
 	RunID        string       `json:"run_id"`

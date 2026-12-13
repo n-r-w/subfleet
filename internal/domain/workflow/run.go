@@ -13,6 +13,7 @@ import (
 // Run statuses distinguish an explicit exit from a superseded task.
 const (
 	Active   = "active"
+	Failed   = "failed"
 	exited   = "exited"
 	replaced = "replaced"
 )

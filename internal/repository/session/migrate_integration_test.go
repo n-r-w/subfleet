@@ -87,8 +87,8 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	}, history)
 
 	// Act by issuing two credentials through the fresh repository.
-	first := issueCredential(t, New(repo))
-	second := issueCredential(t, New(repo))
+	first := issueCredential(t, New(repo, nil))
+	second := issueCredential(t, New(repo, nil))
 
 	// Assert that the tokens differ and both credentials are committed for their allocated owners.
 	require.NotEqual(t, first, second)
@@ -106,7 +106,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	requireCredential(t, db, second, "orch-2")
 
 	// Act by issuing a third credential through the reopened repository.
-	third := issueCredential(t, New(reopened))
+	third := issueCredential(t, New(reopened, nil))
 
 	// Assert that allocation continues from the committed sequence and version bookkeeping is unchanged.
 	requireCredential(t, db, third, "orch-3")
@@ -200,7 +200,7 @@ func TestOpenRollsBackMigration(t *testing.T) {
 	recovered, err := dbstate.New(t.Context(), dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, recovered.Close()) })
-	token := issueCredential(t, New(recovered))
+	token := issueCredential(t, New(recovered, nil))
 
 	// Assert that Goose applied both migrations once and that allocation starts at the first owner.
 	require.Equal(t, []schemaVersion{
@@ -266,12 +266,12 @@ func TestCreateOrchestratorRollsBackCommit(t *testing.T) {
 	}
 
 	// Act by attempting a write, then remove the guard and retry the same verifier.
-	writeErr := New(repo).CreateOrchestrator(t.Context(), owner)
+	writeErr := New(repo, nil).CreateOrchestrator(t.Context(), owner)
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM orchestrators`).Scan(&count))
 	_, err = db.ExecContext(t.Context(), `DROP TRIGGER reject_owner`)
 	require.NoError(t, err)
-	retryErr := New(repo).CreateOrchestrator(t.Context(), owner)
+	retryErr := New(repo, nil).CreateOrchestrator(t.Context(), owner)
 
 	// Assert the deferred constraint cause, no failed row, and no consumed allocation.
 	require.ErrorContains(t, writeErr, "commit SQLite write")

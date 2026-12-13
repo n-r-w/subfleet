@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TestLaunchRejectionKeepsCatalogCause checks that translating a launch rejection preserves the whole catalog error.
@@ -112,7 +113,7 @@ func TestStartGitCommonDirHandling(t *testing.T) {
 			repo.EXPECT().
 				OrchestratorID(gomock.Any(), tokenVerifier(req.Credentials.Token), testActor()).
 				Return("orch-1", nil)
-			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, nil)
+			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, mo.None[workflow.Definition](), nil)
 			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return("/physical/project", nil)
 			adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, "/physical/project").Return(prepared, nil)
 			dirs.EXPECT().ResolveGitCommonDir(gomock.Any(), "/physical/project").DoAndReturn(

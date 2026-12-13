@@ -29,7 +29,7 @@ func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 		Depth:     0,
 	}
 	// Act and assert: a main-only name is never a delegation target.
-	_, err := svc.SelectLaunch(actor, "reader")
+	_, _, err := svc.SelectLaunch(actor, "reader")
 	require.Error(t, err)
 	// Act at the configured depth limit.
 	candidate := discoveryConfig("other")
@@ -39,7 +39,7 @@ func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 	// Assert neither discovery nor launch is available.
 	require.NoError(t, err)
 	require.Empty(t, agents)
-	_, err = svc.SelectLaunch(actor, "worker")
+	_, _, err = svc.SelectLaunch(actor, "worker")
 	require.Error(t, err)
 	// Act by removing the requesting identity from an otherwise valid catalog.
 	delete(cfg.Agents, "reader")

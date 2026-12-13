@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -26,7 +27,7 @@ func TestSavedAgentReferences(t *testing.T) {
 	db, err := sqlite.New(ctx, t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	repo := New(db)
+	repo := New(db, nil)
 	now := time.Now()
 	const tokenHash = "reference-fixture"
 	require.NoError(t, repo.CreateOrchestrator(ctx, session.NewOrchestrator{
@@ -55,6 +56,7 @@ func TestSavedAgentReferences(t *testing.T) {
 	// Act by committing actual session reservations, then reading each driver's saved bindings.
 	for i, binding := range []driver.AgentReference{generated, native, generated, other} {
 		_, err := repo.CreateSession(ctx, session.NewSession{
+			Assignment:   mo.None[workflow.Run](),
 			SessionToken: strconv.Itoa(i),
 			Owner:        owner,
 			CWD:          "/project",

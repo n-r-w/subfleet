@@ -198,7 +198,11 @@ func (a *actor) failedTurn(status state.Status, failure state.FailureError) Turn
 
 // update starts a transition from the actor's last committed view.
 func (a *actor) update(kind state.EventKind) TurnUpdate {
-	return newTurnUpdate(a.view, a.saved.PromptNumber, a.startedAt, kind)
+	update := newTurnUpdate(a.view, a.saved.PromptNumber, a.startedAt, kind)
+	if kind == state.TurnFinished {
+		update.FailedAssignment = a.pendingRunID
+	}
+	return update
 }
 
 // followedBy builds a later transition from the result of an earlier one in the same decision.
@@ -218,6 +222,7 @@ func (u TurnUpdate) failed(status state.Status, failure state.FailureError) Turn
 func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind state.EventKind) TurnUpdate {
 	view.LastSeq++
 	return TurnUpdate{
+		FailedAssignment:  mo.None[string](),
 		View:              view,
 		Event:             kind,
 		BackendID:         "",
@@ -271,6 +276,11 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 			diagnostic = following[len(following)-1]
 		}
 		failure, reply, cause := a.writeFaults(diagnostic, err)
+		if id, assigned := a.pendingRunID.Get(); assigned {
+			a.manager.workflows.ReportWorkflowFailure(
+				ctx, string(diagnostic.Event), a.saved.origin(), mo.Some(a.view.ID), id, cause,
+			)
+		}
 		if a.release != nil && a.release.reason == releaseStop {
 			a.release.writeFault = cause
 		}
@@ -293,6 +303,9 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 		update = following[len(following)-1]
 	}
 	a.view = update.View
+	if a.view.Status != state.Starting {
+		a.pendingRunID = mo.None[string]()
+	}
 	a.saved.PromptNumber = update.PromptNumber
 	a.startedAt = update.StartedAt
 	a.manager.notify(a.view.ID)

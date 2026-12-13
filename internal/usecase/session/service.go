@@ -18,7 +18,7 @@ import (
 
 // Service owns active actors, write-fault snapshots and committed-state notifications.
 type Service struct {
-	workflows  WorkflowGuidance
+	workflows  WorkflowSupport
 	repo       SessionRepository
 	dirs       ProjectDirResolver
 	catalog    CatalogPolicy
@@ -51,7 +51,7 @@ func New(
 	repo SessionRepository,
 	dirs ProjectDirResolver,
 	catalog CatalogPolicy,
-	workflows WorkflowGuidance,
+	workflows WorkflowSupport,
 	drivers map[driver.Kind]Driver,
 ) *Service {
 	return &Service{

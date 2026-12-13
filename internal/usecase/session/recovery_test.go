@@ -15,6 +15,49 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
+// TestCleanupKeepsUnacceptedStartPending preserves the first input for recovery after a failed terminal write.
+func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
+	t.Parallel()
+	// Arrange an unaccepted reservation whose retained driver is unavailable during shutdown.
+	repo := NewMockSessionRepository(gomock.NewController(t))
+	service := New(repo, nil, nil, nil, nil)
+	record := RecoveryRecord{
+		PendingRunID: mo.Some("run"),
+		View: state.View{
+			ID:          "sf-1",
+			LocalID:     "sf-1",
+			Agent:       "worker",
+			Description: "task",
+			Status:      state.Starting,
+			LastSeq:     4,
+			HasRuntime:  true,
+			Outcome:     mo.None[state.Outcome](),
+			Response:    mo.None[string](),
+			Failure:     mo.None[state.FailureError](),
+		},
+		Saved:       SavedLaunch{},
+		Runtime:     "retained",
+		Pending:     state.InputSent,
+		Interrupted: false,
+		StartedAt:   time.Time{},
+		IdleSince:   time.Time{},
+		LaunchError: nil,
+	}
+	repo.EXPECT().ReadRecovery(gomock.Any()).Return([]RecoveryRecord{record}, nil)
+	var cleanup TurnUpdate
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, u TurnUpdate, _ ...TurnUpdate) error { cleanup = u; return nil },
+	)
+	// Act by retrying the cold resource release after the actors have drained.
+	err := service.Close(t.Context())
+	// Assert the cleanup failure is journaled without settling the start or moving recovery to the next prompt.
+	require.ErrorContains(t, err, "cannot release")
+	require.Equal(t, state.RuntimeReleaseFailed, cleanup.Event)
+	require.Equal(t, state.Starting, cleanup.View.Status)
+	require.True(t, cleanup.View.Outcome.IsNone())
+	require.True(t, cleanup.FailedAssignment.IsNone())
+}
+
 // TestRestoreUnobservableTurnCommitsBeforeReturning verifies that a startup caller cannot see an unfinished stdio turn.
 func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	t.Parallel()
@@ -57,14 +100,15 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	}
 	original := errors.New("saved launch diagnostic")
 	record := RecoveryRecord{
-		View:        view,
-		Saved:       saved,
-		Runtime:     "",
-		Pending:     state.InputSent,
-		Interrupted: false,
-		StartedAt:   started,
-		IdleSince:   started,
-		LaunchError: original,
+		PendingRunID: mo.None[string](),
+		View:         view,
+		Saved:        saved,
+		Runtime:      "",
+		Pending:      state.InputSent,
+		Interrupted:  false,
+		StartedAt:    started,
+		IdleSince:    started,
+		LaunchError:  original,
 	}
 	repo.EXPECT().ReadRecovery(gomock.Any()).Return([]RecoveryRecord{record}, nil)
 	var current, candidate TurnUpdate

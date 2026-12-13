@@ -1,0 +1,16 @@
+package session
+
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+)
+
+// AssignmentWriter binds the initial run and its failed-start disposition to session transactions.
+type AssignmentWriter interface {
+	CreateAssignment(ctx context.Context, tx *sql.Tx, owner session.Identity, run workflow.Run) error
+	FailAssignment(ctx context.Context, tx *sql.Tx, sessionID, runID string, at time.Time) error
+}

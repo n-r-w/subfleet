@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/samber/mo"
 
@@ -22,6 +23,36 @@ func (s *Service) Create(ctx context.Context, actor session.Identity, key string
 		return writeErr
 	})
 	return inserted && err == nil, err
+}
+
+// CreateAssignment adds the initial run to the session reservation.
+func (s *Service) CreateAssignment(ctx context.Context, tx *sql.Tx, owner session.Identity, run workflow.Run) error {
+	inserted, err := insert(ctx, tx, owner, mo.None[string](), run)
+	if err != nil {
+		return err
+	}
+	if !inserted {
+		return fmt.Errorf("session %s already has an active run", owner.SessionID.OrEmpty())
+	}
+	return nil
+}
+
+// FailAssignment closes only the run reserved for this unaccepted session.
+func (s *Service) FailAssignment(ctx context.Context, tx *sql.Tx, sessionID, runID string, at time.Time) error {
+	const query = `UPDATE workflow_runs SET status=?,revision=revision+1,updated_at_ms=?
+ WHERE id=? AND session_id=? AND status=?`
+	result, err := tx.ExecContext(ctx, query, workflow.Failed, at.UnixMilli(), runID, sessionID, workflow.Active)
+	if err != nil {
+		return fmt.Errorf("close assignment %s: %w", runID, err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("assignment %s is not active for session %s", runID, sessionID)
+	}
+	return nil
 }
 
 // insert stores the expanded graph once, alongside the searchable initial state.

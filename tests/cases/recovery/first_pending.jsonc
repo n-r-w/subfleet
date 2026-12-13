@@ -5,6 +5,10 @@
     // Arrange a first terminal input that reaches the peer while the start call still awaits acknowledgment.
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"directory","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
+    {"id":"flow","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/work.yaml","content":"description: Work\nstages: [{id: work, initial: true, final: true, goal: Done, prompt: Check}]\n"}},
+    {"id":"enable","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:","to":"workflows_dir: flows\nbackends:"}},
+    {"id":"assign","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"type: subagent","to":"type: subagent\n    workflows: [work]\n    initial_workflow: work"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
@@ -20,9 +24,12 @@
     // Arrange an acknowledgment that appears while the daemon is down.
     {"id":"late-ack","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack"}},
     // Act by restarting and waiting on the original reservation.
+    {"id":"disable","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"workflows_dir: flows","to":""}},
+    {"id":"unassign","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    workflows: [work]\n    initial_workflow: work","to":""}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
     // Assert a late native acknowledgment cannot activate or retain the proof.
+    {"id":"assignment","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT session_id||':'||status||':'||revision FROM workflow_runs","expected":{"values":["sf-1:failed:2"]}}},
     {"id":"removed","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||(session_token IS NULL) FROM sessions WHERE id='sf-1'"}},
     {"id":"check-removed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed.response}}","expected":{"values":["error:1"]}}},
     {"id":"child","kind":"prepare","handler":"ConnectMCP","request":{"query":"delegated=*","client":"child"}},

@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // actor owns transitions and the handle; only pending is shared under the manager lock.
 type actor struct {
+	pendingRunID mo.Option[string]
 	manager      *Service
 	view         state.View
 	saved        SavedLaunch
@@ -40,6 +43,7 @@ type actor struct {
 // newActor allocates the actor mailbox and its lifetime event stream.
 func newActor(manager *Service, view state.View) *actor {
 	return &actor{
+		pendingRunID: mo.None[string](),
 		manager:      manager,
 		view:         view,
 		saved:        SavedLaunch{},

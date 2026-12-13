@@ -39,6 +39,16 @@ func (in Input) Message(command bool) string {
 	return in.Context + in.Text
 }
 
+// origin recovers the recorded operator scope for session workflow failures.
+func (s SavedLaunch) origin() state.Origin {
+	return state.Origin{
+		Initiator:    s.Initiator,
+		PhysicalCWD:  s.Request.PhysicalCWD,
+		GitCommonDir: s.GitCommonDir,
+		CWD:          "",
+	}
+}
+
 // submitWork optionally reopens the saved conversation before submitting exactly once.
 func submitWork(
 	handleCtx, submitCtx context.Context,
@@ -46,7 +56,7 @@ func submitWork(
 	adapter Driver,
 	saved SavedLaunch,
 	cmd command,
-	workflows WorkflowGuidance,
+	workflows WorkflowSupport,
 	events chan<- DriverEvent,
 ) workerResult {
 	result := workerResult{
@@ -62,13 +72,8 @@ func submitWork(
 		Text:    cmd.prompt,
 		Context: fmt.Sprintf(proofPrefix, saved.SessionToken),
 	}
-	if cmd.kind == sendCommand {
-		guidance, err := workflows.FollowUp(submitCtx, saved.Request.ID, state.Origin{
-			Initiator:    saved.Initiator,
-			PhysicalCWD:  saved.Request.PhysicalCWD,
-			GitCommonDir: saved.GitCommonDir,
-			CWD:          "",
-		})
+	if cmd.kind == sendCommand || cmd.assignment.IsSome() {
+		guidance, err := workflows.Guidance(submitCtx, saved.Request.ID, saved.origin(), cmd.assignment)
 		if err != nil {
 			result.err = RefusalError{Cause: fmt.Errorf("read workflow guidance: %w", err)}
 			return result

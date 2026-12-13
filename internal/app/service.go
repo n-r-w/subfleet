@@ -91,8 +91,9 @@ func New(
 		driver.TmuxSession: terminal, driver.ACP: acpDriver,
 	})
 	dirs := projectdir.New()
-	repo := repository.New(db)
-	workflows := workflow.New(runstore.New(db), dirs, agents)
+	runs := runstore.New(db)
+	repo := repository.New(db, runs)
+	workflows := workflow.New(runs, dirs, agents, mcpcontroller.FormatActivation)
 	sessions := session.New(repo, dirs, agents, workflows, map[driver.Kind]session.Driver{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
 		driver.TmuxSession: terminal, driver.ACP: acpDriver,

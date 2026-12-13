@@ -218,7 +218,10 @@ func (a *actor) retainedReleaseUpdate(status state.Status, closeErr error) TurnU
 			a.view.Outcome.IsSome() && a.hasResumableBinding() {
 			update.Event = state.RuntimeCleanupBlocked
 		}
-		update.View.Status = state.Error
+		// Recovery locates an unaccepted input by the current prompt while the session is starting.
+		if a.view.Status != state.Starting {
+			update.View.Status = state.Error
+		}
 		update.Detail = closeErr.Error()
 		return update
 	}

@@ -62,6 +62,7 @@ func (s *Service) Restore(ctx context.Context) error {
 // restoreSession either registers an observed handle or commits the reason it cannot be attached.
 func (s *Service) restoreSession(ctx context.Context, record RecoveryRecord) (func(), error) {
 	a := newActor(s, record.View)
+	a.pendingRunID = record.PendingRunID
 	a.adapter = s.drivers[record.Saved.Prepared.Driver]
 	a.startedAt, a.idleSince = record.StartedAt, record.IdleSince
 	a.runtime = record.Runtime
@@ -289,6 +290,7 @@ func (s *Service) releaseColdResources(ctx context.Context) error {
 			continue
 		}
 		a := newActor(s, record.View)
+		a.pendingRunID = record.PendingRunID
 		a.saved, a.runtime, a.startedAt = record.Saved, record.Runtime, record.StartedAt
 		a.adapter = s.drivers[record.Saved.Prepared.Driver]
 		cause := releaseSavedResource(ctx, a.adapter, a.saved.Prepared, a.runtime)

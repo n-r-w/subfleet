@@ -67,7 +67,11 @@ func (s *Service) failure(
 	cause error,
 	advice string,
 ) error {
-	s.report(ctx, op, actor, id, cause)
+	origin := actor.Origin
+	if actor.SessionID.IsNone() {
+		origin.Initiator = actor.Agent
+	}
+	s.ReportWorkflowFailure(ctx, op, origin, actor.SessionID, id, cause)
 	return mcp.WorkflowError{
 		Cause:   cause,
 		Advice:  advice,
@@ -75,18 +79,21 @@ func (s *Service) failure(
 	}
 }
 
-// report keeps recent failures available even if the operation could not commit.
-func (s *Service) report(ctx context.Context, op string, actor session.Identity, id string, cause error) {
-	origin := actor.Origin
-	if actor.SessionID.IsNone() {
-		origin.Initiator = actor.Agent
-	}
+// ReportWorkflowFailure keeps scoped diagnostics available even if the operation could not commit.
+func (s *Service) ReportWorkflowFailure(
+	ctx context.Context,
+	op string,
+	origin session.Origin,
+	sessionID mo.Option[string],
+	id string,
+	cause error,
+) {
 	s.mu.Lock()
 	failure := operator.WorkflowFailure{
 		Operation:  op,
 		OccurredAt: time.Now().UTC(),
 		Origin:     origin,
-		SessionID:  actor.SessionID,
+		SessionID:  sessionID,
 		RunID:      mo.EmptyableToOption(id),
 		Message:    cause.Error(),
 	}
@@ -106,7 +113,7 @@ func (s *Service) report(ctx context.Context, op string, actor session.Identity,
 		"physical_cwd",
 		origin.PhysicalCWD,
 		"session_id",
-		actor.SessionID.OrEmpty(),
+		sessionID.OrEmpty(),
 		"run_id",
 		id,
 		"error",

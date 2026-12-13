@@ -23,6 +23,7 @@ CREATE TABLE sessions (
     driver TEXT NOT NULL,
     initiator TEXT NOT NULL,
     session_token TEXT UNIQUE,
+    pending_run_id TEXT,
     cwd TEXT NOT NULL,
     physical_cwd TEXT NOT NULL,
     description TEXT NOT NULL,

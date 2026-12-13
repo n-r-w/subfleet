@@ -189,6 +189,8 @@ To guide a task through a set of stages, enable a [workflow catalog](docs/operat
 
 The client needs the workflow tools enabled. Prompt menus are optional. To continue in a new chat, use the same main agent and ask it to inspect the run by ID. If you lost the ID, ask it to find unfinished runs in that directory.
 
+To assign the same workflow to new delegated tasks, set `initial_workflow: review` on a subagent that has the `review` grant and [delegated MCP access](docs/operation.md#workflows).
+
 ## Monitor sessions
 
 With the daemon running, open a terminal in your project directory and run:

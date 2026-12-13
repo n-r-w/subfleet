@@ -20,13 +20,14 @@ const (
  ON CONFLICT(name) DO UPDATE SET last_value=last_value+1 RETURNING last_value`
 	allocateLocal = `UPDATE orchestrators SET last_local_seq=last_local_seq+1 WHERE id=? RETURNING last_local_seq`
 	insertSession = `INSERT INTO sessions(
- id,orchestrator_id,local_session_id,agent,backend,driver,initiator,session_token,
+ id,orchestrator_id,local_session_id,agent,backend,driver,initiator,session_token,pending_run_id,
  cwd,physical_cwd,git_common_dir,description,
  status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
  launch_settings_json,driver_launch_json,managed_agent_json)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
 	advanceSession = `UPDATE sessions SET status=?, outcome=?,
  session_token=CASE WHEN ? AND turn_started_at_ms IS NULL THEN NULL ELSE session_token END,
+ pending_run_id=CASE WHEN ? THEN NULL ELSE pending_run_id END,
  last_failure_json=?, last_event_seq=?, prompt_number=?,
  backend_session_id=COALESCE(NULLIF(?,''),backend_session_id),
  handler_id=COALESCE(NULLIF(?,''),handler_id),installed_version=COALESCE(NULLIF(?,''),installed_version),
@@ -97,6 +98,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			Failure:     mo.None[state.FailureError](),
 		}
 		ms := data.CreatedAt.UnixMilli()
+		run, assigned := data.Assignment.Get()
 		_, insertErr := tx.ExecContext(
 			ctx,
 			insertSession,
@@ -108,6 +110,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			data.Prepared.Driver,
 			data.Settings.Initiator,
 			data.SessionToken,
+			mo.TupleToOption(run.ID, assigned).ToPointer(),
 			data.CWD,
 			data.PhysicalCWD,
 			data.GitCommonDir.ToPointer(),
@@ -127,6 +130,17 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 		if insertErr != nil {
 			return fmt.Errorf("insert session %s: %w", view.ID, insertErr)
 		}
+		if assigned {
+			owner := state.Identity{
+				Agent:     view.Agent,
+				SessionID: mo.Some(view.ID),
+				Depth:     data.Settings.Depth,
+				Origin:    data.Origin(),
+			}
+			if assignErr := s.assignments.CreateAssignment(ctx, tx, owner, run); assignErr != nil {
+				return assignErr
+			}
+		}
 		return appendEvent(ctx, tx, view.ID, view.LastSeq, firstTurn, state.SessionCreated, emptyPayload, ms)
 	})
 	if err != nil {
@@ -138,11 +152,11 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 // CommitTurn updates metadata, terminal result and history at the same commit boundary.
 func (s *Service) CommitTurn(ctx context.Context, update session.TurnUpdate, following ...session.TurnUpdate) error {
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
-		if err := commitUpdate(ctx, tx, update); err != nil {
+		if err := s.commitUpdate(ctx, tx, update); err != nil {
 			return err
 		}
 		for i := range following {
-			if err := commitUpdate(ctx, tx, following[i]); err != nil {
+			if err := s.commitUpdate(ctx, tx, following[i]); err != nil {
 				return err
 			}
 		}
@@ -151,7 +165,7 @@ func (s *Service) CommitTurn(ctx context.Context, update session.TurnUpdate, fol
 }
 
 // commitUpdate appends one transition within the session's current write transaction.
-func commitUpdate(ctx context.Context, tx *sql.Tx, update session.TurnUpdate) error {
+func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.TurnUpdate) error {
 	view := update.View
 	failure, err := encodeFailure(view.Failure)
 	if err != nil {
@@ -183,6 +197,7 @@ func commitUpdate(ctx context.Context, tx *sql.Tx, update session.TurnUpdate) er
 		view.Status,
 		view.Outcome,
 		terminal,
+		terminal || started.Valid,
 		failure,
 		view.LastSeq,
 		update.PromptNumber,
@@ -210,25 +225,43 @@ func commitUpdate(ctx context.Context, tx *sql.Tx, update session.TurnUpdate) er
 		return fmt.Errorf("session %s is missing at committed history sequence %d", view.ID, view.LastSeq-1)
 	}
 	if terminal {
-		var duration int64
-		if !update.StartedAt.IsZero() {
-			duration = update.At.Sub(update.StartedAt).Milliseconds()
-		}
-		if _, resultErr := tx.ExecContext(
-			ctx,
-			insertResult,
-			view.ID,
-			update.PromptNumber,
-			view.Outcome,
-			view.Response,
-			failure,
-			ms,
-			duration,
-		); resultErr != nil {
-			return fmt.Errorf("insert turn result for %s: %w", view.ID, resultErr)
+		if resultErr := s.appendResult(ctx, tx, update, failure); resultErr != nil {
+			return resultErr
 		}
 	}
 	return appendEvent(ctx, tx, view.ID, view.LastSeq, update.EventPromptNumber, update.Event, body, ms)
+}
+
+// appendResult records the terminal outcome and closes any unaccepted assignment.
+func (s *Service) appendResult(
+	ctx context.Context,
+	tx *sql.Tx,
+	update session.TurnUpdate,
+	failure sql.NullString,
+) error {
+	view := update.View
+	ms := update.At.UnixMilli()
+	var duration int64
+	if !update.StartedAt.IsZero() {
+		duration = update.At.Sub(update.StartedAt).Milliseconds()
+	}
+	if _, resultErr := tx.ExecContext(
+		ctx,
+		insertResult,
+		view.ID,
+		update.PromptNumber,
+		view.Outcome,
+		view.Response,
+		failure,
+		ms,
+		duration,
+	); resultErr != nil {
+		return fmt.Errorf("insert turn result for %s: %w", view.ID, resultErr)
+	}
+	if runID, failed := update.FailedAssignment.Get(); failed {
+		return s.assignments.FailAssignment(ctx, tx, view.ID, runID, update.At)
+	}
+	return nil
 }
 
 // appendEvent extends the transaction's ordered session history.

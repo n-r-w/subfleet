@@ -13,7 +13,7 @@ import (
 
 // selectRecovery includes the next candidate's latest submission fact, not the current turn's result.
 const selectRecovery = `SELECT ` + viewColumns + `,` + launchColumns + `,
- coalesce(s.runtime_json,''), s.turn_started_at_ms, s.last_turn_at_ms,
+ coalesce(s.runtime_json,''), s.turn_started_at_ms, s.last_turn_at_ms, s.pending_run_id,
  s.status = ? AND EXISTS (SELECT 1 FROM session_events i
    WHERE i.session_id=s.id AND i.prompt_number=s.prompt_number AND i.kind=?),
  coalesce((SELECT e.kind FROM session_events e
@@ -46,7 +46,15 @@ func (s *Service) ReadRecovery(ctx context.Context) (_ []session.RecoveryRecord,
 		var settings []byte
 		var started, last sql.NullInt64
 		fields := launchFields(&record.Saved, &settings)
-		fields = append(fields, &record.Runtime, &started, &last, &record.Interrupted, &record.Pending)
+		fields = append(
+			fields,
+			&record.Runtime,
+			&started,
+			&last,
+			&record.PendingRunID,
+			&record.Interrupted,
+			&record.Pending,
+		)
 		view, scanErr := scanView(rows, fields...)
 		if scanErr != nil {
 			return nil, fmt.Errorf("read session for recovery: %w", scanErr)

@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 //go:generate go tool mockgen -destination=repository_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/session SessionRepository
@@ -39,15 +40,23 @@ type SessionRepository interface {
 	ReadSavedAgentReferences(ctx context.Context, kind driver.Kind) ([]driver.AgentReference, error)
 }
 
-// WorkflowGuidance supplies current instructions before submitting a follow-up.
-type WorkflowGuidance interface {
-	FollowUp(context.Context, string, state.Origin) (string, error)
+// WorkflowSupport supplies task guidance and records failures of bound starts.
+type WorkflowSupport interface {
+	ReportWorkflowFailure(
+		ctx context.Context,
+		operation string,
+		origin state.Origin,
+		sessionID mo.Option[string],
+		runID string,
+		cause error,
+	)
+	Guidance(context.Context, string, state.Origin, mo.Option[workflow.Run]) (string, error)
 }
 
 // CatalogPolicy checks registrations and selects launches against the active configuration.
 type CatalogPolicy interface {
 	Admits(reg state.Registration) bool
-	SelectLaunch(actor state.Identity, agent string) (LaunchSettings, error)
+	SelectLaunch(actor state.Identity, agent string) (LaunchSettings, mo.Option[workflow.Definition], error)
 }
 
 // LaunchRejectionReason describes why the catalog cannot select a launch.
@@ -126,14 +135,15 @@ type RecoveryRequest struct {
 
 // RecoveryRecord combines the last committed turn with the facts needed for startup disposition.
 type RecoveryRecord struct {
-	View        state.View
-	Saved       SavedLaunch
-	Runtime     string
-	Pending     state.EventKind
-	Interrupted bool
-	StartedAt   time.Time
-	IdleSince   time.Time
-	LaunchError error
+	PendingRunID mo.Option[string]
+	View         state.View
+	Saved        SavedLaunch
+	Runtime      string
+	Pending      state.EventKind
+	Interrupted  bool
+	StartedAt    time.Time
+	IdleSince    time.Time
+	LaunchError  error
 }
 
 // RecoveredHandle identifies a verified resource even when startup can only release it.
@@ -210,6 +220,7 @@ type SavedLaunch struct {
 
 // NewSession is the immutable information reserved before launching a backend.
 type NewSession struct {
+	Assignment   mo.Option[workflow.Run]
 	SessionToken string
 	Owner        string
 	CWD          string
@@ -223,6 +234,7 @@ type NewSession struct {
 
 // TurnUpdate commits one ordered event, the resulting view, and any terminal result together.
 type TurnUpdate struct {
+	FailedAssignment  mo.Option[string]
 	View              state.View
 	Event             state.EventKind
 	BackendID         string

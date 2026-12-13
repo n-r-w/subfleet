@@ -8,7 +8,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	model "github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
@@ -79,6 +87,32 @@ agents:
 	}
 	require.NoError(t, json.Unmarshal(cfg.Agents["terminal-review"].Settings, &terminalRole))
 	require.Equal(t, "fixture-reviewer", terminalRole.UseAgent)
+
+	// Arrange a launch from the loaded generation before workflows are disabled.
+	agents := catalog.New(cfg, nil)
+	host := session.Identity{
+		Agent:     "host",
+		SessionID: mo.None[string](),
+		Depth:     0,
+		Origin:    session.Origin{},
+	}
+	launch, initial, err := agents.SelectLaunch(host, "review")
+	require.NoError(t, err)
+	require.Equal(t, "codex-review", launch.Role.Backend)
+	agents.Publish(config.Config{})
+
+	// Act after publication with no run store available to reconstruct the launch.
+	service := workflow.New(nil, nil, agents, mcp.FormatActivation)
+	run := initial.MustGet().Start()
+	first, err := service.Guidance(t.Context(), "sf-1", session.Origin{}, mo.Some(run))
+	require.NoError(t, err)
+	next, err := service.Guidance(t.Context(), "sf-1", session.Origin{}, mo.None[model.Run]())
+
+	// Assert only the selected first task still carries the activation.
+	require.NoError(t, err)
+	require.Contains(t, first, run.ID)
+	require.Contains(t, first, `"workflow_id":"audit"`)
+	require.Empty(t, next)
 }
 
 // TestRejectInvalidCatalogConfig checks field-specific diagnostics from the production loader.

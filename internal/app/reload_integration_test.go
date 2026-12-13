@@ -25,6 +25,7 @@ import (
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -149,7 +150,7 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	t.Helper()
 	now := time.Now()
 	const hash = "reload-fixture"
-	repo := repository.New(service.db)
+	repo := repository.New(service.db, nil)
 	require.NoError(
 		t,
 		repo.CreateOrchestrator(ctx, session.NewOrchestrator{
@@ -161,6 +162,7 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	owner, err := repo.OrchestratorID(ctx, hash, state.Identity{})
 	require.NoError(t, err)
 	launch, err := repo.CreateSession(ctx, session.NewSession{
+		Assignment:   mo.None[workflow.Run](),
 		SessionToken: "proof",
 		Owner:        owner,
 		CWD:          dir,

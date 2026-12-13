@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	"github.com/n-r-w/itestkit"
 	"github.com/stretchr/testify/require"
@@ -27,6 +30,11 @@ import (
 //
 //go:embed cases
 var cases embed.FS
+
+// assignment exercises the same public behavior with each controlled backend.
+//
+//go:embed fixtures/assignment.jsonc
+var assignment string
 
 // suite owns no shared resources; every case gets its own daemon and state.
 type suite struct{}
@@ -76,6 +84,39 @@ func TestMain(m *testing.M) {
 		}
 	}
 	os.Exit(m.Run())
+}
+
+// assignmentCases binds the shared assignment scenario to each native peer.
+func assignmentCases() fstest.MapFS {
+	variants := fstest.MapFS{}
+	for _, peer := range []struct{ fixture, install, workspace, request string }{
+		{"pi", "PreparePi", "PiGate", `{"before_ack":"control"}`},
+		{"acp_generic", "PrepareACP", "ACPWorkdir", `{"scenario":"standard"}`},
+		{"codex", "PrepareCodex", "CodexWorkdir", `{"scenario":"workspace"}`},
+		{"antigravity", "PrepareAntigravity", "AntigravityProject", "{}"},
+	} {
+		const prepare = `{"id":"base","kind":"prepare","handler":"Prepare","request":{"fixture":"%s"}},`
+		base := fmt.Sprintf(prepare, peer.fixture)
+		role, both := `  worker:\n    type: subagent`, `  worker:\n    type: both`
+		switch peer.fixture {
+		case "antigravity":
+			base = "" // PrepareAntigravity writes the configuration with its private socket.
+		case "pi":
+			role = "  worker: {type: subagent, backend: fixture, description: Test role}"
+			both += `\n    backend: fixture\n    description: Test role`
+		}
+		data := strings.NewReplacer(
+			"$fixture", peer.fixture, `"$base",`, base, "$install", peer.install,
+			"$workspace", peer.workspace, `"$request"`, peer.request, "$role", role, "$both", both,
+		).Replace(assignment)
+		variants[peer.fixture+".jsonc"] = &fstest.MapFile{
+			Data:    []byte(data),
+			Mode:    0,
+			ModTime: time.Time{},
+			Sys:     nil,
+		}
+	}
+	return variants
 }
 
 // TestRuntimeCases exercises the runtime through its public APIs and test-owned external fixtures.
@@ -170,6 +211,7 @@ func TestRuntimeCases(t *testing.T) {
 		"FinishMCP":                  bindTo(clients, (*mcp.Clients).Finish),
 		"PiGate":                     bindTo(piFixture, (*pi.Fixture).Gate),
 		"ReleasePi":                  bindTo(piFixture, (*pi.Fixture).Release),
+		"ObserveDelivery":            bind(observeDelivery),
 		"ObservePi":                  bindTo(piFixture, (*pi.Fixture).Observe),
 		"PrepareACP":                 bindTo(acpFixture, (*acp.Fixture).Install),
 		"PrepareAntigravityACP":      bindTo(acpFixture, (*acp.Fixture).InstallAntigravity),
@@ -184,6 +226,12 @@ func TestRuntimeCases(t *testing.T) {
 	codec := status{}
 	loaded, err := itestkit.LoadCases(cases, "cases", registry, codec)
 	require.NoError(t, err)
+
+	// Run the same assignment contract with each driver's setup and native workspace.
+	variants := assignmentCases()
+	assigned, err := itestkit.LoadCases(variants, ".", registry, codec)
+	require.NoError(t, err)
+	loaded = append(loaded, assigned...)
 
 	// Act and assert each ordered scenario using its JSONC expectations.
 	itestkit.RunCases(t, loaded, suite{}, suite{}, codec, codec,

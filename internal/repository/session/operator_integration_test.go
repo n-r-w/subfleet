@@ -245,7 +245,7 @@ func openOperatorRepo(t *testing.T) (*Service, *sql.DB) {
 		`INSERT INTO orchestrators VALUES ('orch-1','verifier','selected',NULL,1,0)`,
 	)
 	require.NoError(t, err)
-	return New(db), writer
+	return New(db, nil), writer
 }
 
 // seedOperatorSession inserts a session with controlled path, policy and turn time.

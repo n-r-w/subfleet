@@ -9,6 +9,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // commandKind identifies an owner command accepted by the actor.
@@ -22,9 +23,10 @@ const (
 
 // command holds one invocation and a reply that never blocks the actor.
 type command struct {
-	kind   commandKind
-	prompt string
-	reply  chan commandResult
+	assignment mo.Option[workflow.Run]
+	kind       commandKind
+	prompt     string
+	reply      chan commandResult
 }
 
 // commandResult reports a committed acknowledgment or stop outcome.
@@ -36,9 +38,10 @@ type commandResult struct {
 // newCommand constructs a command that can complete after its caller disconnects.
 func newCommand(kind commandKind, prompt string) command {
 	return command{
-		kind:   kind,
-		prompt: prompt,
-		reply:  make(chan commandResult, 1),
+		assignment: mo.None[workflow.Run](),
+		kind:       kind,
+		prompt:     prompt,
+		reply:      make(chan commandResult, 1),
 	}
 }
 
@@ -180,8 +183,8 @@ func (a *actor) loadCold(ctx context.Context) {
 	delete(a.manager.resident, a.view.ID)
 	pending := a.pending
 	a.manager.mu.Unlock()
-	for _, cmd := range pending {
-		cmd.reply <- commandResult{
+	for i := range pending {
+		pending[i].reply <- commandResult{
 			outcome: "",
 			err:     fmt.Errorf("load owned session: %w", err),
 		}
@@ -216,8 +219,8 @@ func (a *actor) evict(shutdown bool) bool {
 	if !shutdown && (len(a.pending) != 0 || a.manager.faults[a.view.ID].Failure.IsSome()) {
 		return false
 	}
-	for _, cmd := range a.pending {
-		cmd.reply <- commandResult{
+	for i := range a.pending {
+		a.pending[i].reply <- commandResult{
 			outcome: "",
 			err:     errClosing,
 		}

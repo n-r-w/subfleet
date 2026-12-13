@@ -11,6 +11,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+// ActivationText presents the full activation result for inclusion with a task.
+type ActivationText func(workflow.Run) (string, error)
+
 // Catalog supplies current workflow availability for an ordinary follow-up.
 type Catalog interface {
 	WorkflowCatalog() config.WorkflowCatalog

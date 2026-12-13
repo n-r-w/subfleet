@@ -27,7 +27,7 @@ func TestRecentFailures(t *testing.T) {
 		Level:       level,
 		ReplaceAttr: nil,
 	})))
-	service := New(nil, nil, nil)
+	service := New(nil, nil, nil, nil)
 	original := errors.New("source diagnostic")
 	// Act through the identity failure reporting boundary.
 	err := service.ReportIdentityFailure(t.Context(), fmt.Errorf("read failed: %w", original))

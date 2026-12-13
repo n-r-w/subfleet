@@ -55,20 +55,30 @@ func (s *Service) load(ctx context.Context, actor session.Identity, id string) (
 	return record, nil
 }
 
-// FollowUp supplies a reference, never an implicit move or new assignment.
-func (s *Service) FollowUp(ctx context.Context, id string, origin session.Origin) (string, error) {
+// Guidance delivers the reserved activation on launch and the current run reference on enabled follow-ups.
+func (s *Service) Guidance(
+	ctx context.Context,
+	id string,
+	origin session.Origin,
+	initial mo.Option[workflow.Run],
+) (string, error) {
+	if run, assigned := initial.Get(); assigned {
+		text, err := s.activation(run)
+		if err != nil {
+			const operation = "present assignment"
+			s.ReportWorkflowFailure(ctx, operation, origin, mo.Some(id), run.ID, err)
+			return "", err
+		}
+		const instruction = "Pass session_token in every Subfleet tool call. " +
+			"Follow the shared instructions and current stage of this active workflow: %s | "
+		return fmt.Sprintf(instruction, text), nil
+	}
 	if !s.catalog.WorkflowCatalog().Enabled() {
 		return "", nil
 	}
 	active, err := s.repo.Current(ctx, id)
 	if err != nil {
-		actor := session.Identity{
-			Agent:     "",
-			SessionID: mo.Some(id),
-			Origin:    origin,
-			Depth:     0,
-		}
-		s.report(ctx, opFollowUp, actor, "", err)
+		s.ReportWorkflowFailure(ctx, opFollowUp, origin, mo.Some(id), "", err)
 		return "", err
 	}
 	if run, ok := active.Get(); ok {

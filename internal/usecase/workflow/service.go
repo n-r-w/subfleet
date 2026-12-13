@@ -9,29 +9,31 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
-// Service owns manual workflow operations and the process-local failure view.
+// Service owns workflow operations, task guidance and the process-local failure view.
 type Service struct {
-	repo     Repository
-	dirs     ProjectDirResolver
-	catalog  Catalog
-	mu       sync.Mutex
-	failures []operator.WorkflowFailure
+	activation ActivationText
+	repo       Repository
+	dirs       ProjectDirResolver
+	catalog    Catalog
+	mu         sync.Mutex
+	failures   []operator.WorkflowFailure
 }
 
 // Service serves the workflow tools, session worker and local operator.
 var (
 	_ mcp.WorkflowUsecase          = (*Service)(nil)
-	_ session.WorkflowGuidance     = (*Service)(nil)
+	_ session.WorkflowSupport      = (*Service)(nil)
 	_ operator.WorkflowDiagnostics = (*Service)(nil)
 )
 
 // New binds run persistence, workspace resolution and catalog publication.
-func New(repo Repository, dirs ProjectDirResolver, catalog Catalog) *Service {
+func New(repo Repository, dirs ProjectDirResolver, catalog Catalog, activation ActivationText) *Service {
 	return &Service{
-		repo:     repo,
-		dirs:     dirs,
-		catalog:  catalog,
-		mu:       sync.Mutex{},
-		failures: nil,
+		activation: activation,
+		repo:       repo,
+		dirs:       dirs,
+		catalog:    catalog,
+		mu:         sync.Mutex{},
+		failures:   nil,
 	}
 }

@@ -53,7 +53,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			db, err := sqlite.New(ctx, cfg.StateDir)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, db.Close()) })
-			repo := repository.New(db)
+			repo := repository.New(db, nil)
 			delegation := session.New(
 				repo,
 				projectdir.New(),
