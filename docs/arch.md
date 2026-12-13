@@ -244,7 +244,7 @@ flowchart TD
     - operator/ - new; operator session and run projections, SQLite project watch queries + write-fault overlay merge, history streaming
   - controller/ - new; external input/output adapters and transport validation
     - http/ - new; loopback HTTP server, strict `/api/v1/...` + `/health` handlers, dedicated streaming handler for `/api/v1/sessions/{id}/events`, `/mcp` handler mount
-    - mcp/ - new; shared `*mcp.Server` Streamable HTTP handler with `initialize`-context registration binding, handler drain tracking, and 7 tool handlers
+    - mcp/ - new; shared `*mcp.Server` Streamable HTTP handler with `initialize`-context registration binding, handler drain tracking, and handlers for 7 delegation tools plus 6 workflow tools when a catalog is configured
     - bridge/ - new; `mcp.IOTransport` + dedicated Streamable HTTP JSON-RPC proxy client
     - watch/ - new; bubbletea/v2 interactive terminal monitor and project selection
   - repository/ - new; persistence and filesystem adapters

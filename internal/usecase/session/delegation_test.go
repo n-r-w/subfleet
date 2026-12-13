@@ -92,6 +92,24 @@ func TestPrivateObservations(t *testing.T) {
 	}
 }
 
+// TestMisplacedSessionProof checks the lookup uses the original ID but the refusal omits the proof.
+func TestMisplacedSessionProof(t *testing.T) {
+	t.Parallel()
+	// Arrange an authenticated owner that confuses its session proof with an ID.
+	proof := "sfs_" + strings.Repeat("a", 64)
+	repo := NewMockSessionRepository(gomock.NewController(t))
+	svc := New(repo, nil, nil, nil, nil)
+	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), testActor()).Return("owner", nil)
+	repo.EXPECT().ReadSessions(gomock.Any(), "owner", proof).Return(nil, nil)
+
+	// Act by looking up the misplaced proof.
+	_, err := svc.Status(t.Context(), testCredentials("token"), proof)
+
+	// Assert the rejection does not quote the credential.
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), proof)
+}
+
 // testCredentials pairs an owner token with the main registration used in session tests.
 func testCredentials(token string) mcp.Credentials {
 	return mcp.Credentials{

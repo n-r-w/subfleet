@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// delivery separates the bearer from the task the controlled peer acts on.
-var delivery = regexp.MustCompile(`^Subfleet session_token=(sfs_[a-f0-9]{64}) \| `)
+// delivery identifies the credential field independently of the introductory text.
+var delivery = regexp.MustCompile(`\bsession_token=(sfs_[a-f0-9]{64})\b`)
 
 // runID identifies the base32 value supplied by crypto/rand.Text in workflow follow-ups.
 var runID = regexp.MustCompile(`\b[A-Z2-7]{26,}\b`)
@@ -19,22 +19,23 @@ var runID = regexp.MustCompile(`\b[A-Z2-7]{26,}\b`)
 // FindRunID extracts the delivered run reference independently of the surrounding instructions.
 func FindRunID(message string) string { return runID.FindString(message) }
 
-// Proof extracts the session credential seen on the peer's input channel.
-func Proof(message string) string {
-	matches := delivery.FindStringSubmatch(message)
-	if len(matches) == 0 {
-		return ""
+// SplitDelivery separates the session credential from the remaining context and task.
+func SplitDelivery(message string) (proof, body string) {
+	header, body, ok := strings.Cut(message, " | ")
+	if ok {
+		if match := delivery.FindStringSubmatch(header); match != nil {
+			return match[1], body
+		}
 	}
-	return matches[1]
+	return "", message
 }
 
 // Task returns the delivered task only when a session proof accompanied it.
 func Task(message string) string {
-	match := delivery.FindString(message)
-	if match == "" {
+	proof, task := SplitDelivery(message)
+	if proof == "" {
 		return "missing or malformed session credential"
 	}
-	task := message[len(match):]
 	prefix, text, separated := strings.CutLast(task, " | ")
 	if separated && (strings.HasSuffix(prefix, "}") || runID.MatchString(prefix)) {
 		task = text
@@ -63,9 +64,8 @@ func ObserveDelivery(cwd string) (any, error) {
 	if err := json.Unmarshal(data, &last); err != nil {
 		return nil, err
 	}
-	message := last.Message
-	body := strings.TrimPrefix(message, delivery.FindString(message))
-	result := map[string]any{"proof": Proof(message), "task": body}
+	proof, body := SplitDelivery(last.Message)
+	result := map[string]any{"proof": proof, "task": body}
 	if context, task, ok := strings.CutLast(body, " | "); ok {
 		result["task"] = task
 		if start := strings.IndexByte(context, '{'); start >= 0 {

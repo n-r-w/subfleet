@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -30,6 +31,26 @@ func TestPresentToolErrorKeepsServerCause(t *testing.T) {
 	// Assert the SDK retains the original error for server-side inspection.
 	require.Same(t, original, result.GetError())
 	require.ErrorIs(t, result.GetError(), cause)
+}
+
+// TestMisplacedBearerAdvice keeps credentials out of validation errors on both sides of the tool call.
+func TestMisplacedBearerAdvice(t *testing.T) {
+	t.Parallel()
+	// Arrange a validation diagnostic with a misplaced bearer and non-secret context.
+	token := "sfo_" + strings.Repeat("b", 64)
+	cause := invalidToolArgumentError("invalid input " + token + " for sf-1")
+
+	// Act through the common validation error path.
+	result := presentToolError(string(cause), cause)
+
+	// Assert only the credential is withheld in both representations and the server diagnostic.
+	require.True(t, result.IsError)
+	for _, message := range []string{
+		result.StructuredContent.(errorOutput).Error, result.Content[0].(*mcp.TextContent).Text, result.GetError().Error(),
+	} {
+		require.NotContains(t, message, token)
+		require.Contains(t, message, "sf-1")
+	}
 }
 
 // TestDelegationRejectionWithoutCause separates the operator diagnostic from the public advice.
@@ -122,4 +143,28 @@ func TestReportToolFailureLogsContextWithoutToken(t *testing.T) {
 	require.Equal(t, "/work/repo", entry["cwd"])
 	require.Equal(t, "check diff", entry["description"])
 	require.Equal(t, "backend unavailable", entry["error"])
+
+	// Arrange misplaced credentials in a batch, wait mode and diagnostic.
+	proofValue := "sfs_" + strings.Repeat("a", 64)
+	ownerValue := "sfo_" + strings.Repeat("b", 64)
+	ids := []string{"sf-1", proofValue, ownerValue}
+	buf.Reset()
+
+	// Act without relying on a particular daemon log handler.
+	attrs = callLogAttrs(ctx, waitInput{
+		discoveryInput: owner,
+		IDs:            ids,
+		Mode:           &ownerValue,
+		Seconds:        nil,
+	})
+	reportToolFailure(ctx, toolWait, errors.New("bad ID "+proofValue), attrs...)
+
+	// Assert the logged batch preserves ordinary IDs and leaves the original arguments untouched.
+	require.NotContains(t, buf.String(), proofValue)
+	require.NotContains(t, buf.String(), ownerValue)
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
+	batch := entry["local_session_ids"].([]any)
+	require.Len(t, batch, len(ids))
+	require.Equal(t, "sf-1", batch[0])
+	require.Equal(t, []string{"sf-1", proofValue, ownerValue}, ids)
 }

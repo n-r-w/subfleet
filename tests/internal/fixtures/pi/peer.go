@@ -146,15 +146,11 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 			if decodeErr := json.Unmarshal(lines.Bytes(), &request); decodeErr != nil {
 				return nil, errors.Join(decodeErr, file.Close())
 			}
-			lastInput = request.Message
-			if !in.InspectProof {
-				continue
-			}
-			next := harness.Proof(request.Message)
-			if next == "" || (proof != "" && next != proof) {
+			next, input := harness.SplitDelivery(request.Message)
+			if in.InspectProof && (next == "" || (proof != "" && next != proof)) {
 				return nil, errors.Join(errors.New("missing or changed session proof"), file.Close())
 			}
-			proof = next
+			proof, lastInput = next, input
 		}
 	}
 	result := map[string]any{
@@ -167,7 +163,7 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 			result["run_id"] = id
 		}
 	}
-	if in.InspectProof {
+	if in.InspectProof || proof != "" {
 		result["proof"] = proof
 	}
 	if in.InspectCommands {

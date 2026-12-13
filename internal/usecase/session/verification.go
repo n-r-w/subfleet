@@ -13,12 +13,8 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-// Bearer prefixes distinguish session proofs from owner credentials in tool observations.
-const (
-	ownerPrefix   = "sfo_"
-	sessionPrefix = "sfs_"
-	bearerBytes   = 32
-)
+// bearerBytes provides 256 bits of randomness for both credentials.
+const bearerBytes = 32
 
 // newBearer allocates independent credentials from cryptographic randomness.
 func newBearer(prefix string) string {

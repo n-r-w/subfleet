@@ -3,6 +3,7 @@
 package catalog
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/samber/mo"
@@ -31,6 +32,12 @@ func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 	// Act and assert: a main-only name is never a delegation target.
 	_, _, err := svc.SelectLaunch(actor, "reader")
 	require.Error(t, err)
+	// Act with a misplaced credential in a subagent name.
+	token := "sfo_" + strings.Repeat("b", 64)
+	_, _, err = svc.SelectLaunch(actor, "worker-"+token)
+	// Assert the refusal keeps the ordinary identifier but not the credential.
+	require.ErrorContains(t, err, "worker-")
+	require.NotContains(t, err.Error(), token)
 	// Act at the configured depth limit.
 	candidate := discoveryConfig("other")
 	candidate.MaxDepth = 0

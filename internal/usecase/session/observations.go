@@ -1,19 +1,6 @@
 package session
 
-import (
-	"regexp"
-
-	state "github.com/n-r-w/subfleet/internal/domain/session"
-)
-
-// bearerPattern also matches credentials embedded in formatted tool results.
-var bearerPattern = regexp.MustCompile("(?:" + sessionPrefix + "|" + ownerPrefix + ")[0-9a-f]{64}")
-
-// maskBearer keeps the surrounding tool diagnostic intact.
-func maskBearer(text string) string {
-	const hidden = "[redacted]"
-	return bearerPattern.ReplaceAllString(text, hidden)
-}
+import state "github.com/n-r-w/subfleet/internal/domain/session"
 
 // protectObservation strips credentials before any output reaches durable history.
 func (u *TurnUpdate) protectObservation() {
@@ -21,10 +8,10 @@ func (u *TurnUpdate) protectObservation() {
 	if p.Kind != state.ToolCall && p.Kind != state.ToolResult {
 		return
 	}
-	p.Text = maskBearer(p.Text)
-	p.Tool = maskBearer(p.Tool)
-	p.ToolID = maskBearer(p.ToolID)
-	p.Subject = maskBearer(p.Subject)
+	p.Text = state.MaskBearers(p.Text)
+	p.Tool = state.MaskBearers(p.Tool)
+	p.ToolID = state.MaskBearers(p.ToolID)
+	p.Subject = state.MaskBearers(p.Subject)
 	if p.Args != nil {
 		p.Args = cleanArguments(p.Args)
 	}
@@ -36,7 +23,7 @@ func cleanArguments(args map[string]any) map[string]any {
 	clean := make(map[string]any, len(args))
 	for key, value := range args {
 		if key != ownerKey && key != sessionKey {
-			clean[maskBearer(key)] = cleanValue(value)
+			clean[state.MaskBearers(key)] = cleanValue(value)
 		}
 	}
 	return clean
@@ -46,7 +33,7 @@ func cleanArguments(args map[string]any) map[string]any {
 func cleanValue(value any) any {
 	switch v := value.(type) {
 	case string:
-		return maskBearer(v)
+		return state.MaskBearers(v)
 	case map[string]any:
 		return cleanArguments(v)
 	case []any:

@@ -20,7 +20,7 @@ func (s *Service) GetWorkflowErrors(
 		GitCommonDir: mo.PointerToOption(req.Params.GitCommonDir),
 	})
 	if err != nil {
-		detail := operator.ErrorDetail{Error: err.Error()}
+		detail := inspectionError(err)
 		if inspectionStatus(err) == http.StatusBadRequest {
 			return operator.GetWorkflowErrors400JSONResponse(detail), nil
 		}

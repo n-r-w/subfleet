@@ -83,7 +83,7 @@ func (s *Service) Initialize(ctx context.Context, access state.Access) (mcp.Init
 	if err != nil {
 		return mcp.Initialization{}, err
 	}
-	token := newBearer(ownerPrefix)
+	token := newBearer(state.OwnerPrefix)
 	if err = s.repo.CreateOrchestrator(ctx, NewOrchestrator{
 		Actor:         actor,
 		TokenHash:     tokenVerifier(token),

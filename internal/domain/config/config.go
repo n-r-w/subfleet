@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/samber/mo"
 
@@ -17,7 +18,8 @@ const Wildcard = "*"
 
 // ValidAgentName reports whether a selector can denote an individual agent.
 func ValidAgentName(name string) bool {
-	return name != "" && name != Wildcard && strings.TrimSpace(name) == name && !strings.ContainsRune(name, 0)
+	return name != "" && name != Wildcard && utf8.ValidString(name) &&
+		strings.TrimSpace(name) == name && !strings.ContainsRune(name, 0)
 }
 
 // Grants allows either a finite set of names or every eligible name.

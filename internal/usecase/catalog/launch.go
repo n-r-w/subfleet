@@ -23,13 +23,13 @@ func (s *Service) SelectLaunch(
 	}
 	if !policy.Allows(agent) {
 		return session.LaunchSettings{}, initial, session.LaunchRoleUnavailable.WithCause(
-			fmt.Errorf("agent %q is not permitted to start subagent %q", actor.Agent, agent),
+			fmt.Errorf("agent %q is not permitted to start subagent %q", actor.Agent, state.MaskBearers(agent)),
 		)
 	}
 	role, ok := cfg.Agents[agent]
 	if !ok || !role.Type.Delegatable() {
 		return session.LaunchSettings{}, initial, session.LaunchRoleUnavailable.WithCause(
-			fmt.Errorf("subagent %q is not configured", agent),
+			fmt.Errorf("subagent %q is not configured", state.MaskBearers(agent)),
 		)
 	}
 	if actor.Depth >= cfg.MaxDepth {

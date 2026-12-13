@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/samber/mo"
@@ -133,9 +134,9 @@ func (s *Service) resolveScope(
 	var scope Scope
 	scope.Initiator = in.Initiator
 	if dir, ok := in.GitCommonDir.Get(); ok {
-		if !filepath.IsAbs(dir) {
+		if !filepath.IsAbs(dir) || strings.ContainsRune(dir, 0) {
 			return Scope{}, fmt.Errorf(
-				"%w %q: Git common directory must be an absolute path",
+				"%w %q: Git common directory must be an absolute path without NUL bytes",
 				controller.ErrInvalidProject,
 				dir,
 			)

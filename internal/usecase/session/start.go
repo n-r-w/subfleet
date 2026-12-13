@@ -151,7 +151,7 @@ func (s *Service) prepareStart(
 	}
 	return NewSession{
 		Assignment:   assignment,
-		SessionToken: newBearer(sessionPrefix),
+		SessionToken: newBearer(state.SessionPrefix),
 		Owner:        owner,
 		CWD:          req.CWD,
 		PhysicalCWD:  physical,

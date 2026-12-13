@@ -29,7 +29,7 @@ func (s *Service) WorkflowErrors(
 				Message:     f.Message,
 				OccurredAt:  f.OccurredAt,
 				Initiator:   mo.EmptyableToOption(f.Origin.Initiator),
-				PhysicalCWD: mo.EmptyableToOption(f.Origin.PhysicalCWD),
+				PhysicalCWD: mo.EmptyableToOption(state.MaskBearers(f.Origin.PhysicalCWD)),
 				SessionID:   f.SessionID,
 				RunID:       f.RunID,
 			})

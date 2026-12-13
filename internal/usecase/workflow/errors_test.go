@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -35,6 +36,16 @@ func TestRecentFailures(t *testing.T) {
 	require.ErrorIs(t, err, original)
 	require.Contains(t, log.String(), "read failed: source diagnostic")
 	require.Equal(t, err.Error(), service.RecentFailures()[0].Message)
+	// Act with a path error that echoes a misplaced credential.
+	proof := "sfs_" + strings.Repeat("a", 64)
+	err = service.ReportIdentityFailure(t.Context(), fmt.Errorf("open /work/%s: %w", proof, original))
+	// Assert the retained diagnostic excludes the proof and preserves the underlying cause.
+	require.ErrorIs(t, err, original)
+	message := service.RecentFailures()[0].Message
+	require.NotContains(t, message, proof)
+	require.NotContains(t, log.String(), proof)
+	require.Contains(t, message, "open /work/")
+	require.Contains(t, message, original.Error())
 	// Act by suppressing the log and filling the recent view beyond its limit.
 	level.Set(slog.LevelError + 1)
 	for i := range 21 {

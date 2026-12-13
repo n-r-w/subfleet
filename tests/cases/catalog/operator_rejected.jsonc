@@ -35,6 +35,14 @@
     {"id":"check-filter40","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter40.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
     {"id":"filter41","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=old"}},
     {"id":"check-filter41","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter41.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    // Act with malformed decoded selectors and a valid UTF-8 name that has no sessions.
+    {"id":"encoding","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent=%FF"}},
+    {"id":"nul","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","raw_query":"git_common_dir=/%00"}},
+    {"id":"unmatched","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent=%C3%A9%2Bteam"}},
+    // Assert only malformed selectors fail and the unmatched name is preserved.
+    {"id":"check-encoding","kind":"verify","handler":"Verify","request":{"actual":"{{steps.encoding.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
+    {"id":"check-nul","kind":"verify","handler":"Verify","request":{"actual":"{{steps.nul.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
+    {"id":"check-unmatched","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unmatched.response}}","expected":{"status":200,"body":{"agent":"é+team","sessions":[]},"media_type":"application/json","session_id":""}}},
     // Assert that none of the rejected requests started the version probe.
     {"id": "no-probe", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started"]}}
   ],

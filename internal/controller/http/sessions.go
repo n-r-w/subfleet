@@ -37,7 +37,7 @@ func (s *Service) GetSessions(
 
 // listError preserves the diagnostic in the generated list error response.
 func listError(err error) operator.GetSessionsResponseObject {
-	detail := operator.ErrorDetail{Error: err.Error()}
+	detail := inspectionError(err)
 	switch inspectionStatus(err) {
 	case http.StatusBadRequest:
 		return operator.GetSessions400JSONResponse(detail)
@@ -106,6 +106,11 @@ func failureResponse(failure mo.Option[state.FailureError]) *operator.Failure {
 	}
 }
 
+// inspectionError preserves the operator diagnosis without credentials echoed by invalid selectors.
+func inspectionError(err error) operator.ErrorDetail {
+	return operator.ErrorDetail{Error: state.MaskBearers(err.Error())}
+}
+
 // inspectionStatus maps inspection failures before any success response has started.
 func inspectionStatus(err error) int {
 	switch {
@@ -124,7 +129,7 @@ func writeOperatorError(ctx context.Context, w http.ResponseWriter, status int, 
 	const writeError = "write Operator HTTP error"
 	w.Header().Set(contentTypeHeader, jsonMedia)
 	w.WriteHeader(status)
-	if writeErr := json.MarshalWrite(w, operator.ErrorDetail{Error: err.Error()}); writeErr != nil {
+	if writeErr := json.MarshalWrite(w, inspectionError(err)); writeErr != nil {
 		slog.ErrorContext(ctx, writeError, "error", writeErr)
 	}
 }

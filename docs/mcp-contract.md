@@ -6,7 +6,7 @@ Register the main agent with `/mcp?agent=host`, replacing `host` with its exact 
 
 **All tools** accept `session_token` (string). If you received a delegated task, include the token from your latest ordinary task message in every call, including `subagent_init`. Otherwise omit it, as in the main agent examples below. Each session has its own token even when two sessions share the same agent, connection and working directory.
 
-The token becomes usable when the first input is accepted. If acceptance is pending, retry with the same token only after acceptance. A failed or stopped first submission does not grant access. If the token is lost, the next ordinary task message supplies it again. Keep both tokens private; do not include either in prompts to children.
+The token becomes usable when the first input is accepted. If acceptance is pending, wait briefly, then retry the same call with the same token. A failed or stopped first submission does not grant access. If the token is lost, the next ordinary task message supplies it again. Keep both tokens private; do not include either in prompts to children.
 
 ## `subagent_init`
 

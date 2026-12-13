@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -73,7 +74,13 @@ func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		tool := call.Params.Name
 		if err != nil {
-			if _, protocolError := errors.AsType[*jsonrpc.Error](err); protocolError {
+			if protocol, protocolError := errors.AsType[*jsonrpc.Error](err); protocolError {
+				// The SDK quotes unknown tool names in otherwise valid calls.
+				if safe := session.MaskBearers(protocol.Message); safe != protocol.Message {
+					reply := *protocol
+					reply.Message = safe
+					return result, &reply
+				}
 				return result, err
 			}
 			return reportToolFailure(ctx, tool, err), nil
@@ -90,7 +97,7 @@ func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 			} else if tool != toolInit {
 				message = fmt.Sprintf(invalid, tool)
 			}
-			// SDK validation errors can quote argument values, including the bearer. Keep the error on the server result only.
+			// SDK validation errors can quote argument values. Only the server gets the diagnostic.
 			return presentToolError(message, reply.GetError()), nil
 		}
 		return result, nil
@@ -100,7 +107,7 @@ func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 // logToolCall emits a debug log entry for an incoming MCP tool invocation without secrets.
 func logToolCall(ctx context.Context, tool string, extra []slog.Attr) {
 	attrs := make([]slog.Attr, 0, 1+len(extra))
-	attrs = append(attrs, slog.String(logKeyTool, tool))
+	attrs = append(attrs, slog.String(logKeyTool, session.MaskBearers(tool)))
 	attrs = append(attrs, extra...)
 	slog.LogAttrs(ctx, slog.LevelDebug, toolCallLogged, attrs...)
 }
@@ -109,31 +116,35 @@ func logToolCall(ctx context.Context, tool string, extra []slog.Attr) {
 func callLogAttrs(ctx context.Context, in any) []slog.Attr {
 	attrs := make([]slog.Attr, 0, callLogAttrCap)
 	if bound, ok := ctx.Value(connectionKey{}).(session.Registration); ok {
-		attrs = append(attrs, slog.String(logKeyRegistration, bound.Name))
+		attrs = append(attrs, slog.String(logKeyRegistration, session.MaskBearers(bound.Name)))
 	}
 	switch v := in.(type) {
 	case startInput:
 		attrs = append(attrs,
-			slog.String(logKeyAgent, v.Agent),
-			slog.String(logKeyCWD, v.CWD),
-			slog.String(logKeyDescription, v.Description),
+			slog.String(logKeyAgent, session.MaskBearers(v.Agent)),
+			slog.String(logKeyCWD, session.MaskBearers(v.CWD)),
+			slog.String(logKeyDescription, session.MaskBearers(v.Description)),
 			slog.Int(logKeyPromptLen, len(v.Prompt)),
 		)
 	case sendInput:
 		attrs = append(attrs,
-			slog.String(logKeyLocalSessionID, v.ID),
+			slog.String(logKeyLocalSessionID, session.MaskBearers(v.ID)),
 			slog.Int(logKeyMessageLen, len(v.Message)),
 		)
 	case controlInput:
-		attrs = append(attrs, slog.String(logKeyLocalSessionID, v.ID))
+		attrs = append(attrs, slog.String(logKeyLocalSessionID, session.MaskBearers(v.ID)))
 	case statusInput:
 		if v.ID != nil {
-			attrs = append(attrs, slog.String(logKeyLocalSessionID, *v.ID))
+			attrs = append(attrs, slog.String(logKeyLocalSessionID, session.MaskBearers(*v.ID)))
 		}
 	case waitInput:
-		attrs = append(attrs, slog.Any(logKeyLocalIDs, v.IDs))
+		ids := slices.Clone(v.IDs)
+		for i, id := range ids {
+			ids[i] = session.MaskBearers(id)
+		}
+		attrs = append(attrs, slog.Any(logKeyLocalIDs, ids))
 		if v.Mode != nil {
-			attrs = append(attrs, slog.String(logKeyMode, *v.Mode))
+			attrs = append(attrs, slog.String(logKeyMode, session.MaskBearers(*v.Mode)))
 		}
 		if v.Seconds != nil {
 			attrs = append(attrs, slog.Float64(logKeyTimeoutSeconds, *v.Seconds))
@@ -146,20 +157,31 @@ func callLogAttrs(ctx context.Context, in any) []slog.Attr {
 func reportToolFailure(ctx context.Context, tool string, cause error, extra ...slog.Attr) *mcp.CallToolResult {
 	// The workflow owner logs operational failures with their original attribution.
 	if failure, ok := errors.AsType[WorkflowError](cause); ok {
-		return presentToolError(failure.message(), cause)
+		return errorOutput{Error: failure.message()}.result(cause)
 	}
 	const fixedFailureAttrs = 2
 	attrs := make([]slog.Attr, 0, fixedFailureAttrs+len(extra))
-	attrs = append(attrs, slog.String(logKeyTool, tool))
+	result := presentToolError(toolErrorMessage(tool, cause), cause)
+	attrs = append(attrs, slog.String(logKeyTool, session.MaskBearers(tool)))
 	attrs = append(attrs, extra...)
-	attrs = append(attrs, slog.Any(logKeyError, cause))
+	attrs = append(attrs, slog.Any(logKeyError, result.GetError()))
 	slog.LogAttrs(ctx, slog.LevelWarn, toolFailureLogged, attrs...)
-	return presentToolError(toolErrorMessage(tool, cause), cause)
+	return result
 }
 
-// presentToolError sends the same payload in both representations and keeps the original diagnostic on the server.
+// presentToolError protects common validation advice before building a tool reply.
 func presentToolError(message string, cause error) *mcp.CallToolResult {
-	payload := errorOutput{Error: message}
+	return errorOutput{Error: session.MaskBearers(message)}.result(cause)
+}
+
+// result sends identical public representations and retains the non-secret diagnostic on the server.
+func (payload errorOutput) result(cause error) *mcp.CallToolResult {
+	if cause != nil {
+		original := cause.Error()
+		if safe := session.MaskBearers(original); safe != original {
+			cause = errors.New(safe)
+		}
+	}
 	// Public messages are valid UTF-8 strings and cannot fail to marshal.
 	body, _ := json.Marshal(payload)
 	//nolint:exhaustruct_v5 // The SDK defaults optional metadata and multi-round-trip fields.
@@ -219,7 +241,7 @@ func (reason RejectionReason) agentAdvice() string {
 			"Use subagent_wait before sending again."
 
 		missingProof = "Use the session_token supplied with your latest task in this session."
-		pendingProof = "Task acceptance is pending. Retry with the same session_token only after the task is accepted."
+		pendingProof = "Task acceptance is pending. Wait briefly, then retry this call with the same session_token."
 		extraProof   = "Omit session_token."
 	)
 	advice := [...]string{

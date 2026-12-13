@@ -6,6 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -29,6 +30,8 @@ func (e WorkflowError) Unwrap() error { return e.Cause }
 
 // message provides the actual stage and choices only for an authorized refusal.
 func (e WorkflowError) message() string {
+	// Mask the diagnostic before adding the workflow author's stage content.
+	e.Advice = session.MaskBearers(e.Advice)
 	run, ok := e.Current.Get()
 	if !ok {
 		return e.Advice

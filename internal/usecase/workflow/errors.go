@@ -95,7 +95,7 @@ func (s *Service) ReportWorkflowFailure(
 		Origin:     origin,
 		SessionID:  sessionID,
 		RunID:      mo.EmptyableToOption(id),
-		Message:    cause.Error(),
+		Message:    session.MaskBearers(cause.Error()),
 	}
 	if len(s.failures) == recentLimit {
 		s.failures = slices.Delete(s.failures, 0, 1)
@@ -111,13 +111,13 @@ func (s *Service) ReportWorkflowFailure(
 		"initiator",
 		origin.Initiator,
 		"physical_cwd",
-		origin.PhysicalCWD,
+		session.MaskBearers(origin.PhysicalCWD),
 		"session_id",
 		sessionID.OrEmpty(),
 		"run_id",
 		id,
 		"error",
-		cause,
+		failure.Message,
 	)
 }
 

@@ -38,7 +38,7 @@ Structured multi-stage workflows are used both for top-level tasks performed by 
 - The [Operator API](../../../../api/operator/main.tsp) exposes delegated sessions and their events, not workflow runs. The [watch client](../../../../internal/controller/watch/client.go) lists sessions and reads the selected session's history. A host task without delegation has no entry in either view.
 - The [configuration loader](../../../../internal/config/catalog.go) requires a backend for every entry in `agents`. The [example configuration](../../../examples/config.full.yaml) puts delegation and session visibility under `callers` instead.
 - [Initial caller resolution](../../../../internal/usecase/catalog/service.go) chooses the default for an empty label even in strict mode. For an unknown nonempty label, strict mode rejects the connection and non-strict mode selects the default. [Launch selection](../../../../internal/usecase/catalog/launch.go) checks the resolved policy, not the parent's permissions. Removing an already bound label does not switch that live connection to the default.
-- [Operator scope](../../../../internal/usecase/operator/service.go) uses the [resolved caller and visibility grant](../../../../internal/usecase/catalog/sessions.go) when a caller filter is supplied. Without that filter the operator sees all sessions within the project scope.
+- [Operator scope](../../../../internal/usecase/operator/service.go) uses the resolved caller and visibility grant (`internal/usecase/catalog/sessions.go` at `862951e0abcffb006a3868676b3e7979d9fbf09a`) when a caller filter is supplied. Without that filter the operator sees all sessions within the project scope.
 
 ## Impact
 

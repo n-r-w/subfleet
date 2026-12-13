@@ -22,6 +22,7 @@ func TestParseRegistration(t *testing.T) {
 		{"agent=A&%61gent=A", "", false},
 		{"agent=+A", "", false},
 		{"agent=%00", "", false},
+		{"agent=%FF", "", false},
 		{"agent=%zz", "", false},
 		{"agent=A&depth=1", "", false},
 	} {
