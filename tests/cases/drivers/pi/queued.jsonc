@@ -11,8 +11,8 @@
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "queued"}},
     // Act by starting the worker and waiting after the unexpected queued reply.
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "queued", "prompt": "fixture prompt"}}},
-    // Assert that MCP warns about possible effects and the stored result classifies the queued prompt as a failure without managed acceptance.
-    {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent. Check for effects before submitting the task again."}}}},
+    // Assert that MCP rejects the launch and the stored result classifies the queued prompt as a failure without managed acceptance.
+    {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "check-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
     {"id": "committed", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome || ':' || coalesce(response, '<null>') || ':' || json_extract(failure_json, '$.code') || ':' || json_extract(failure_json, '$.message') FROM turn_results WHERE session_id='sf-1'"}},

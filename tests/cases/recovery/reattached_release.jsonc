@@ -44,7 +44,7 @@
     // Act by stopping the reattached session while inspection can fail.
     {"id":"failed-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     // Assert that stop fails but preserves the pane, the binding, and the previous answer, and records the original inspection cause.
-    {"id":"check-failed-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-stop.response}}","expected":{"is_error":true,"structured":{"error":"Could not stop the session."}}}},
+    {"id":"check-failed-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-stop.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"after-failure","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-after-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after-failure.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
     {"id":"failed-runtime","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},

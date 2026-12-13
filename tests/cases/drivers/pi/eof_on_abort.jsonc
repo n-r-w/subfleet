@@ -14,7 +14,7 @@
     // Act by stopping the active turn.
     {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
     // Assert that stop fails and releases the peer after one abort, recording a lost stream rather than a backend exit.
-    {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": true, "structured": {"error": "Could not stop the session."}}}},
+    {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome||':'||json_extract(failure_json,'$.code') FROM turn_results"}},
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["failed:turn_failed"]}}},
     {"id": "read-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-1'"}},

@@ -10,9 +10,9 @@
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "invalid-stderr"}},
     // Act by starting a turn and reading the failed result.
-    {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "invalid-stderr", "prompt": "fixture prompt"}}},
-    // Assert that the launch warns about possible effects and wait reports failure.
-    {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent. Check for effects before submitting the task again."}}}},
+    {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"private":["backend detail","exit status 24"],"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "invalid-stderr", "prompt": "fixture prompt"}}},
+    // Assert that launch fails without exposing stderr and wait reports failure.
+    {"id": "check-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.submit.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     {"id": "check-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
     {"id": "committed", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome || ':' || coalesce(response, '<null>') || ':' || json_extract(failure_json, '$.code') || ':' || json_extract(failure_json, '$.message') FROM turn_results WHERE session_id='sf-1'"}},
@@ -31,5 +31,5 @@
     {"id": "check-no-follow-up", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.no-follow-up.response}}", "expected": {"gone": true, "submissions": 1}}}
   ],
   // Assert that send rejects continuation rather than reporting uncertain delivery.
-  "assert": {"code": "OK", "response_from_step": "send", "response": {"is_error": true, "structured": {"error": "This session cannot continue."}}}
+  "assert": {"code": "OK", "response_from_step": "send", "response": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}
 }

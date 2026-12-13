@@ -25,7 +25,7 @@
     // Act by sending the reserved exit command to the held session.
     {"id":"reserved-exit","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"/exit"}}},
     // Assert that the command is refused.
-    {"id":"check-reserved-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reserved-exit.response}}","expected":{"is_error":true,"structured":{"error":"Could not send the message."}}}},
+    {"id":"check-reserved-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reserved-exit.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by submitting a normal follow-up to the active session.
     {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"warm answer"}}},
     {"id":"check-warm","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm.response}}","expected":{"is_error":false,"structured":{}}}},

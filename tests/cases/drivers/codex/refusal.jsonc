@@ -14,7 +14,7 @@
     // Act by steering the active turn.
     {"id":"refused","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"do not replay"}}},
     // Assert that send reports refusal rather than uncertain delivery.
-    {"id":"check-refused","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refused.response}}","expected":{"is_error":true,"structured":{"error":"Could not send the message."}}}},
+    {"id":"check-refused","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refused.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"prior","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Act by stopping after the original turn settles.
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},

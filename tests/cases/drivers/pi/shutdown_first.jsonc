@@ -32,8 +32,8 @@
     {"id":"connect-child","kind":"prepare","handler":"ConnectMCP","request":{"client":"child","query":"delegated=*"}},
     {"id":"connect-parent","kind":"prepare","handler":"ConnectMCP","request":{"client":"parent","query":"agent=default"}},
     {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_init","arguments":{"session_token":"{{steps.seen.response.proof}}"}}},
-    {"id":"check-invalid","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid.response}}","expected":{"is_error":true,"structured":{"error":{"$matches":"session_token"}}}}},
+    {"id":"check-invalid","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"retry"}}}
   ],
-  "assert": {"code":"OK","response_from_step":"resume","response":{"is_error":true,"structured":{"error":"This session cannot continue."}}}
+  "assert": {"code":"OK","response_from_step":"resume","response":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}
 }

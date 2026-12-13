@@ -39,7 +39,7 @@ const (
 
 	// initDescription explains how to use the returned credential.
 	initDescription = "Call once per conversation to delegate coding tasks to subagents. " +
-		"Pass the returned orchestrator_token only to the other tools in this group. " +
+		"Pass the returned orchestrator_token only to the other subagent_* tools. " +
 		"Use subagent_list to choose a subagent, subagent_start to assign a task, and subagent_wait to get its answer."
 
 	// shuttingDown is the admission rejection reason once closing starts.
@@ -84,7 +84,7 @@ func (t *sessionToken) UnmarshalJSON(data []byte) error {
 
 // initInput carries a proof only for delegated calls.
 type initInput struct {
-	SessionToken sessionToken `json:"session_token,omitempty" jsonschema:"Task proof. Required only for delegated calls."`
+	SessionToken sessionToken `json:"session_token,omitempty" jsonschema:"Use your task's session_token. Omit if none."`
 }
 
 // access pairs a per-call proof with the registration bound during negotiation.

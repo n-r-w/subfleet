@@ -45,10 +45,13 @@ func TestDelegationRejectionWithoutCause(t *testing.T) {
 	// Assert the operator still sees the cause-less diagnostic, while the caller receives a correction.
 	require.EqualError(t, result.GetError(), diagnostic)
 	require.NoError(t, errors.Unwrap(result.GetError()))
-	require.Equal(t, errorOutput{Error: "message must not be blank"}, result.StructuredContent)
+	payload, ok := result.StructuredContent.(errorOutput)
+	require.True(t, ok)
+	require.NotEmpty(t, payload.Error)
+	require.NotContains(t, payload.Error, diagnostic)
 }
 
-// TestPresentSendErrorWithKnownEffects distinguishes known effects from refusal or uncertain delivery.
+// TestPresentSendErrorWithKnownEffects keeps driver diagnostics out of both public representations.
 func TestPresentSendErrorWithKnownEffects(t *testing.T) {
 	t.Parallel()
 	// Arrange a follow-up handled without starting a managed task.
@@ -62,14 +65,18 @@ func TestPresentSendErrorWithKnownEffects(t *testing.T) {
 	// Act by presenting the failed send.
 	result := presentToolError(toolErrorMessage(toolSend, failure), failure)
 
-	// Assert the dedicated guidance is the complete payload in both representations.
-	const advice = "The message did not start a new task. Check the session with subagent_status before repeating it."
+	// Assert the public payloads agree and only the server retains the driver failure.
 	require.True(t, result.IsError)
-	require.Equal(t, errorOutput{Error: advice}, result.StructuredContent)
+	payload, ok := result.StructuredContent.(errorOutput)
+	require.True(t, ok)
+	require.NotEmpty(t, payload.Error)
+	require.NotContains(t, payload.Error, failure.Message)
+	body, err := json.Marshal(payload)
+	require.NoError(t, err)
 	require.Len(t, result.Content, 1)
 	content, ok := result.Content[0].(*mcp.TextContent)
 	require.True(t, ok)
-	require.JSONEq(t, `{"error":"`+advice+`"}`, content.Text)
+	require.JSONEq(t, string(body), content.Text)
 	require.Equal(t, failure, result.GetError())
 }
 

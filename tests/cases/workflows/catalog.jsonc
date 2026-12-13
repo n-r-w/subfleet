@@ -12,7 +12,22 @@
     {"id":"connect-wild","kind":"prepare","handler":"ConnectMCP","request":{"client":"wild","query":"delegated=*"}},
     // Act and assert all six tools are present even without definitions.
     {"id":"tools","kind":"action","handler":"ListTools","request":{"client":"host"}},
-    {"id":"check-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.tools.response}}","expected":{"workflow_list":{"$present":true},"workflow_activate":{"$present":true},"workflow_find":{"$present":true},"workflow_inspect":{"$present":true},"workflow_transition":{"$present":true},"workflow_exit":{"$present":true}},"mode":"partial"}},
+    // Assert exactly the seven delegation tools and six workflow tools with their input constraints.
+    {"id":"check-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.tools.response}}","expected":{
+      "subagent_init": {"$present":true},
+      "subagent_list": {"$present":true},
+      "subagent_send": {"$present":true},
+      "subagent_start": {"$present":true},
+      "subagent_status": {"$present":true},
+      "subagent_stop": {"$present":true},
+      "subagent_wait": {"$present":true},
+      "workflow_activate": {"type":"object","additionalProperties":false,"properties":{"session_token":{"type":"string"},"workflow_id":{"type":"string"},"start_key":{"type":"string"},"cwd":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"}},"required":["workflow_id"]},
+      "workflow_exit": {"type":"object","additionalProperties":false,"properties":{"session_token":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"},"reason":{"type":"string"}},"required":["run_id","revision","reason"]},
+      "workflow_find": {"type":"object","additionalProperties":false,"properties":{"session_token":{"type":"string"},"cwd":{"type":"string"}}},
+      "workflow_inspect": {"type":"object","additionalProperties":false,"properties":{"session_token":{"type":"string"},"run_id":{"type":"string"}},"required":["run_id"]},
+      "workflow_list": {"type":"object","additionalProperties":false,"properties":{"session_token":{"type":"string"}}},
+      "workflow_transition": {"type":"object","additionalProperties":false,"properties":{"session_token":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"},"to":{"type":"string"},"basis":{"type":"string"},"ground":{"type":"string"}},"required":["run_id","revision","to","basis"]}
+    }}},
     {"id":"empty","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_list","arguments":{}}},
     {"id":"check-empty","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty.response}}","expected":{"is_error":false,"structured":{"workflows":[]}}}},
     // Arrange two files, then reject a conflicting stem, invalid graph and unpermitted selection.
@@ -49,7 +64,7 @@
     {"id":"denied","kind":"action","handler":"CallMCP","request":{"client":"none","tool":"workflow_list","arguments":{}}},
     {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":false,"structured":{"workflows":[]}}}},
     {"id":"proof","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_list","arguments":{}}},
-    {"id":"check-proof","kind":"verify","handler":"Verify","request":{"actual":"{{steps.proof.response}}","expected":{"is_error":true,"structured":{"error":{"$matches":"session_token"}}}}},
+    {"id":"check-proof","kind":"verify","handler":"Verify","request":{"actual":"{{steps.proof.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"menu-host","kind":"action","handler":"Prompt","request":{"client":"host"}},
     {"id":"check-menu-host","kind":"verify","handler":"Verify","request":{"actual":"{{steps.menu-host.response}}","expected":{"prompts":[{"name":"alpha","description":"Simple"},{"name":"beta","description":"Simple"}]}}},
     {"id":"menu-child","kind":"action","handler":"Prompt","request":{"client":"child"}},
@@ -58,10 +73,13 @@
     {"id":"check-menu-wild","kind":"verify","handler":"Verify","request":{"actual":"{{steps.menu-wild.response}}","expected":{"prompts":[]}}},
     {"id":"menu-none","kind":"action","handler":"Prompt","request":{"client":"none"}},
     {"id":"check-menu-none","kind":"verify","handler":"Verify","request":{"actual":"{{steps.menu-none.response}}","expected":{"prompts":[]}}},
+    // Act on both prompt menus and check the activation inputs for each task.
+    {"id":"preview-main","kind":"action","handler":"Prompt","request":{"client":"host","name":"alpha"}},
+    {"id":"check-preview-main","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preview-main.response}}","expected":{"description":"Simple","messages":[{"role":"user","content":{"type":"text","text":{"$not_empty":true}}}]}}},
     {"id":"preview","kind":"action","handler":"Prompt","request":{"client":"child","name":"beta"}},
-    {"id":"check-preview","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preview.response}}","expected":{"description":"Simple","messages":[{"role":"user","content":{"type":"text","text":{"$matches":"workflow_activate.*beta"}}}]}}},
+    {"id":"check-preview","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preview.response}}","expected":{"description":"Simple","messages":[{"role":"user","content":{"type":"text","text":{"$not_empty":true}}}]}}},
     {"id":"forbidden","kind":"action","handler":"Prompt","request":{"client":"child","name":"alpha"}},
-    {"id":"check-forbidden","kind":"verify","handler":"Verify","request":{"actual":"{{steps.forbidden.response}}","expected":{"error":{"$matches":"unavailable"}}}},
+    {"id":"check-forbidden","kind":"verify","handler":"Verify","request":{"actual":"{{steps.forbidden.response}}","expected":{"error":{"$not_empty":true}}}},
     {"id":"no-run","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM workflow_runs","expected":{"values":["0"]}}},
     // Act by changing definitions and grants while discovery is in flight.
     {"id":"alpha-old","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/alpha.yaml","content":"description: Visible\nstages: [{id: work, initial: true, final: true, goal: Done, prompt: Check}]\n"}},
@@ -86,7 +104,7 @@
     {"id":"revoked","kind":"action","handler":"HTTP","request":{"path":"/api/v1/reload","method":"POST"}},
     {"id":"check-revoked","kind":"verify","handler":"Verify","request":{"actual":"{{steps.revoked.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"removed","kind":"action","handler":"Prompt","request":{"client":"child","name":"beta"}},
-    {"id":"check-removed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed.response}}","expected":{"error":{"$matches":"unavailable"}}}},
+    {"id":"check-removed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed.response}}","expected":{"error":{"$not_empty":true}}}},
     {"id":"disable","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"workflows_dir: flows","to":""}},
     {"id":"disabled","kind":"action","handler":"HTTP","request":{"path":"/api/v1/reload","method":"POST"}},
     {"id":"check-disabled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.disabled.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
@@ -98,5 +116,5 @@
     {"id":"cached","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_activate","arguments":{}}}
   ],
   // Assert the final observable result.
-  "assert": {"code":"OK","response_from_step":"cached","response":{"is_error":true,"structured":{"error":{"$matches":"unavailable"}}}}
+  "assert": {"code":"OK","response_from_step":"cached","response":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}
 }

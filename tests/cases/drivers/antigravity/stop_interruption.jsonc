@@ -18,7 +18,7 @@
     {"id":"stop","kind":"action","handler":"BeginMCP","request":{"client":"controller","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     {"id":"delivery","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
     // Assert that the follow-up fails and wait remains unsettled until native idle arrives.
-    {"id":"check-delivery","kind":"verify","handler":"Verify","request":{"actual":"{{steps.delivery.response}}","expected":{"is_error":true,"structured":{"error":"Could not send the message."}}}},
+    {"id":"check-delivery","kind":"verify","handler":"Verify","request":{"actual":"{{steps.delivery.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"busy","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.3}}},
     {"id":"check-busy","kind":"verify","handler":"Verify","request":{"actual":"{{steps.busy.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
     // Act by reporting native idle for the outstanding interruption.

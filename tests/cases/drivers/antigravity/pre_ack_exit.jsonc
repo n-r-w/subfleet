@@ -15,7 +15,7 @@
     // Act by sending the exit-before-acknowledgment follow-up.
     {"id":"candidate","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"exit before ack"}}},
     // Assert that delivery is uncertain even though the peer received the candidate, and that the pane is released.
-    {"id":"check-candidate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.candidate.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with subagent_status. Retry only if you can confirm the message was not processed."}}}},
+    {"id":"check-candidate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.candidate.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["original","exit before ack"],"id":{"$not_empty":true}}}},

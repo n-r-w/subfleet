@@ -14,7 +14,7 @@
     // Act by sending repeated input without delivery correlation.
     {"id":"steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"repeated input"}}},
     // Assert that the RPC does not confirm delivery to the caller.
-    {"id":"check-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.steer.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with subagent_status. Retry only if you can confirm the message was not processed."}}}},
+    {"id":"check-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.steer.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},

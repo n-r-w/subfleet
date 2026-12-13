@@ -17,7 +17,7 @@
     // Act by sending a follow-up after the session is suspended.
     {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "should-not-be-sent", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     // Assert that no second submission reaches the peer and the saved failure identifies the mismatched conversation.
-    {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": true, "structured": {"error": "Could not send the message."}}}},
+    {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "previous", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "daemon-stop", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "await_release": true, "inspect_commands": true}},

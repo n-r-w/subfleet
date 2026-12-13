@@ -21,5 +21,5 @@
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["0"]}}}
   ],
   // Assert that stop returns an error.
-  "assert": {"code":"OK","response_from_step":"stop","response":{"is_error":true,"structured":{"error":"Could not stop the session."}}}
+  "assert": {"code":"OK","response_from_step":"stop","response":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}
 }

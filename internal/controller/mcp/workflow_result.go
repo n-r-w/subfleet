@@ -34,15 +34,15 @@ func (e WorkflowError) message() string {
 		return e.Advice
 	}
 	if run.Status != workflow.Active {
-		const closed = "%s Run %s is %s at revision %d."
+		const closed = "Change refused: %s. Run %s is %s at revision %d."
 		text := fmt.Sprintf(closed, e.Advice, run.ID, run.Status, run.Revision)
 		if next, exists := run.Successor.Get(); exists {
-			const successor = "%s Inspect successor %s."
+			const successor = "%s Use workflow_inspect with successor run_id=%s."
 			return fmt.Sprintf(successor, text, next)
 		}
 		return text
 	}
-	const current = "%s Current revision %d, stage: %s"
+	const current = "Change refused: %s. Current revision %d, stage: %s"
 	// Only validated strings, arrays and booleans are serialized.
 	data, _ := json.Marshal(stageResult(run, false))
 	return fmt.Sprintf(current, e.Advice, run.Revision, data)

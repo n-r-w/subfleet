@@ -22,7 +22,7 @@
     {"id":"restricted-list","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.restricted-owner.response.structured.orchestrator_token}}"}}},
     {"id":"check-restricted-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
     {"id":"denied","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.restricted-owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"denied"}}},
-    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":"Choose a subagent from subagent_list."}}}},
+    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by starting one session per owner and waiting for both answers.
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.alias.response.cwd}}","description":"a","prompt":"alpha"}}},
     // Assert that both launches return the same owner-local ID but each owner receives its own answer.

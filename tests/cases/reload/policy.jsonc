@@ -42,11 +42,11 @@
     // Assert that the owner has no allowed roles and launch is denied, while the removed auditor gets errors rather than default access.
     {"id":"check-no-roles","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-roles.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
     {"id":"denied","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"denied","description":"reload fixture"}}},
-    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":"Choose a subagent from subagent_list."}}}},
+    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"no-fallback","kind":"action","handler":"CallMCP","request":{"client":"auditor","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.audit-init.response.structured.orchestrator_token}}"}}},
-    {"id":"check-no-fallback","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-fallback.response}}","expected":{"is_error":true,"structured":{"error":"Could not list subagents."}}}},
+    {"id":"check-no-fallback","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-fallback.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"removed-start","kind":"action","handler":"CallMCP","request":{"client":"auditor","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.audit-init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"denied","description":"reload fixture"}}},
-    {"id":"check-removed-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed-start.response}}","expected":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}},
+    {"id":"check-removed-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed-start.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by listing sessions as the owner.
     {"id":"owner-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent=owner"}},
     // Assert that an unmatched name returns no rows.

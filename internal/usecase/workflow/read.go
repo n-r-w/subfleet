@@ -70,7 +70,7 @@ func (s *Service) Guidance(
 			return "", err
 		}
 		const instruction = "Pass session_token in every Subfleet tool call. " +
-			"Follow the shared instructions and current stage of this active workflow: %s | "
+			"This workflow is active. Follow stage.prompt and any shared_prompt: %s | "
 		return fmt.Sprintf(instruction, text), nil
 	}
 	if !s.catalog.WorkflowCatalog().Enabled() {

@@ -20,7 +20,7 @@
     // Act by sending a follow-up that attempts to resume the saved thread.
     {"id":"wrong","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"do not send"}}},
     // Assert that send is refused, the new peer never receives a turn request, and the foreign thread ID is retained in the launch failure.
-    {"id":"check-wrong","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong.response}}","expected":{"is_error":true,"structured":{"error":"Could not send the message."}}}},
+    {"id":"check-wrong","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},

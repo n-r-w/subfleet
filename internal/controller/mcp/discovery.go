@@ -16,7 +16,7 @@ const (
 // discoveryInput carries the orchestrator's credential.
 type discoveryInput struct {
 	initInput
-	Token string `json:"orchestrator_token" jsonschema:"Bearer returned by subagent_init."`
+	Token string `json:"orchestrator_token" jsonschema:"Token returned by subagent_init."`
 }
 
 // credentials combines the two independent bearer arguments.

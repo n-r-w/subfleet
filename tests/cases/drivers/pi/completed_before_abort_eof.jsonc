@@ -14,7 +14,7 @@
     // Act by requesting stop on the active turn.
     {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
     // Assert that stop returns an error, the peer is released after one abort, and observation loss is recorded separately from completion.
-    {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": true, "structured": {"error": "Could not stop the session."}}}},
+    {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome||':'||response FROM turn_results"}},
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["completed:natural answer"]}}},
     {"id": "diagnostic-history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind||':'||json_extract(payload_json,'$.detail') FROM session_events WHERE kind IN ('process_exit','observation_lost','session_suspended') ORDER BY seq"}},

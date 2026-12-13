@@ -30,23 +30,30 @@ const (
 	activateSchema = `{
   "type":"object","additionalProperties":false,"required":["workflow_id"],
   "properties":{
-    "session_token":{"type":"string","description":"Task proof. Required only for delegated calls."},
-    "workflow_id":{"type":"string","description":"ID from workflow_list."},
-    "start_key":{"type":"string","description":"Unique task key. Reuse only for the same retry."},
-    "cwd":{"type":"string","description":"Absolute directory for new main tasks. Repeat exactly on retry."},
-    "run_id":{"type":"string","description":"Only for replacement: ID of the run to end."},
-    "revision":{"type":"integer","description":"Required only for replacement: observed run revision."}
+    "session_token":{"type":"string","description":
+      "Use your task's session_token. Omit if none."},
+    "workflow_id":{"type":"string","description":
+      "ID from workflow_list. For replacement, choose a different workflow."},
+    "start_key":{"type":"string","description":
+      "Choose a unique key for each new task. Reuse it only to retry the same request after an uncertain result."},
+    "cwd":{"type":"string","description":
+      "Omit with session_token or for replacement. Else use the absolute task directory. Repeat exactly on retry."},
+    "run_id":{"type":"string","description":
+      "Only for replacement: ID of the run to end, from your task, workflow_activate or workflow_find."},
+    "revision":{"type":"integer","description":"Only for replacement: use the latest revision returned for that run."}
   }
  }`
 	transitionSchema = `{
   "type":"object","additionalProperties":false,"required":["run_id","revision","to","basis"],
   "properties":{
-    "session_token":{"type":"string","description":"Task proof. Required only for delegated calls."},
-    "run_id":{"type":"string","description":"Run ID from workflow_activate or workflow_find."},
-    "revision":{"type":"integer","description":"Last observed run revision."},
-    "to":{"type":"string","description":"Destination ID from stage.transitions."},
-    "ground":{"type":"string","description":"Choose one of multiple grounds. Omit if none."},
-    "basis":{"type":"string","description":"Facts supporting this move."}
+    "session_token":{"type":"string","description":
+      "Use your task's session_token. Omit if none."},
+    "run_id":{"type":"string","description":"Use the run_id from your task, workflow_activate or workflow_find."},
+    "revision":{"type":"integer","description":"Use the latest revision returned for this run."},
+    "to":{"type":"string","description":"Destination stage ID (to) from stage.transitions."},
+    "ground":{"type":"string","description":
+      "If the transition has multiple grounds, supply one of their IDs. Otherwise omit."},
+    "basis":{"type":"string","description":"Explain what you completed or why you need to go back."}
   }
  }`
 )
@@ -64,13 +71,13 @@ type activateInput struct {
 // findInput selects the main task directory or the delegated session.
 type findInput struct {
 	initInput
-	CWD string `json:"cwd,omitempty" jsonschema:"Absolute task directory for main registrations. Omit for delegated work."`
+	CWD string `json:"cwd,omitempty" jsonschema:"Absolute working directory. Omit if your task has a session_token."`
 }
 
 // inspectInput identifies one run under the verified owner.
 type inspectInput struct {
 	initInput
-	RunID string `json:"run_id" jsonschema:"Run ID from workflow_activate or workflow_find."`
+	RunID string `json:"run_id" jsonschema:"Use the run_id from your task, workflow_activate or workflow_find."`
 }
 
 // transitionInput selects a destination and records the agent's basis.
@@ -85,7 +92,7 @@ type transitionInput struct {
 // exitInput requests an explicit end at the selected revision.
 type exitInput struct {
 	inspectInput
-	Revision int64  `json:"revision" jsonschema:"Last observed run revision."`
+	Revision int64  `json:"revision" jsonschema:"Use the latest revision returned for this run."`
 	Reason   string `json:"reason"   jsonschema:"Why the workflow is ending."`
 }
 
@@ -117,12 +124,16 @@ type findOutput struct {
 // registerWorkflows installs the fixed workflow group on the shared SDK server.
 func (s *Service) registerWorkflows() {
 	const (
-		list       = "List workflows you can start."
-		activate   = "Supply a fresh start_key for new work or run_id and revision for replacement."
+		list     = "List workflows you can start."
+		activate = "Start a workflow with a fresh start_key to get a run_id and revision. " +
+			"To replace an active run, supply its run_id and revision instead. " +
+			"If replacement is uncertain, call workflow_inspect before retrying."
 		find       = "Find unfinished runs. Choose a run_id explicitly and call workflow_inspect."
-		inspect    = "Recover full instructions and allowed moves, or check a closed run."
-		transition = "Move to an available stage with a completion basis. Inspect before retrying an uncertain change."
-		exit       = "End a run explicitly at any stage, including a final stage."
+		inspect    = "Get the current revision, full instructions and allowed moves, or check how a run ended."
+		transition = "Move to a stage listed in stage.transitions. " +
+			"If the result is uncertain, call workflow_inspect before retrying."
+		exit = "End a run at any stage, including a final stage. " +
+			"If the result is uncertain, call workflow_inspect before retrying."
 	)
 	addWorkflow(s, toolWorkflowList, list, s.listWorkflows)
 	addWorkflow(s, toolActivate, activate, s.activate)

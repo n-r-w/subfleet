@@ -17,13 +17,13 @@ import (
 // Operational failures are separate from routine authorization and graph refusals.
 const (
 	recentLimit  = 20
-	readFailure  = "Could not read the workflow. Retry after the operator checks workflow errors."
+	readFailure  = "Could not read the workflow."
 	writeFailure = "Could not save the change. Use workflow_inspect before retrying."
-	startFailure = "Could not confirm activation. Retry with the same start_key and arguments."
+	startFailure = "Could not confirm activation. If you retry, use the same start_key and arguments."
 	badDirectory = "Use an accessible absolute directory as cwd."
 	unavailable  = "Run unavailable. Choose a run from workflow_find."
 	forbidden    = "Choose a permitted workflow from workflow_list."
-	changed      = "The revision is no longer active."
+	changed      = "the revision is no longer active"
 )
 
 // Operator diagnostics identify the failed operation without recording request text.
@@ -54,7 +54,7 @@ func deny(advice string) error { return refused(advice, mo.None[workflow.Run]())
 
 // ReportIdentityFailure records a storage failure before any ownership was established.
 func (s *Service) ReportIdentityFailure(ctx context.Context, cause error) error {
-	const advice = "Could not verify session access. Retry after the operator checks workflow errors."
+	const advice = "Could not verify session access."
 	return s.failure(ctx, opVerify, session.Identity{}, "", cause, advice)
 }
 

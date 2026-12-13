@@ -8,9 +8,9 @@
     {"id": "reject-commit", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TABLE test_commit_guard (owner_id TEXT REFERENCES orchestrators(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER reject_init AFTER INSERT ON orchestrators BEGIN INSERT INTO test_commit_guard VALUES ('missing-owner'); END;"}},
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "a"}},
     // Act by initializing while the commit fault is installed.
-    {"id": "failed", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "failed", "kind": "action", "handler": "CallMCP", "request": {"private":["FOREIGN KEY constraint failed"],"client": "a", "tool": "subagent_init", "arguments": {}}},
     // Assert that init returns an error instead of a credential and no owner row survives.
-    {"id": "check-failed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed.response}}", "expected": {"is_error": true, "structured": {"error": "Could not initialize the orchestrator."}}}},
+    {"id": "check-failed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "no-owner", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT id FROM orchestrators"}},
     {"id": "check-no-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.no-owner.response}}", "expected": {"values": []}}},
     // Arrange a clean retry by dropping the trigger.

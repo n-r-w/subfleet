@@ -18,13 +18,14 @@
     {"id":"stdio-tools","kind":"action","handler":"ListTools","request":{"client":"stdio"}},
     // Assert that stdio advertises exactly the seven public tools.
     {"id":"check-inventory","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-tools.response}}","expected":{"subagent_init":{"$present":true},"subagent_list":{"$present":true},"subagent_start":{"$present":true},"subagent_send":{"$present":true},"subagent_status":{"$present":true},"subagent_wait":{"$present":true},"subagent_stop":{"$present":true}}}},
-    // Assert that the advertised descriptions and schemas equal those from HTTP.
+    // Assert that both transports expose the same names and input constraints.
     {"id":"check-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-tools.response}}","expected":"{{steps.http-tools.response}}"}},
     // Act by trying discovery with an unissued credential on both connections.
     {"id":"http-denied","kind":"action","handler":"CallMCP","request":{"client":"http","tool":"subagent_list","arguments":{"orchestrator_token":"unissued"}}},
     {"id":"stdio-denied","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_list","arguments":{"orchestrator_token":"unissued"}}},
-    // Assert that stdio returns the same tool error as HTTP.
-    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-denied.response}}","expected":"{{steps.http-denied.response}}"}},
+    // Assert that both transports reject the credential without returning a list.
+    {"id":"check-http-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by creating two orchestrators over stdio and discovering the worker as the first owner.
     {"id":"owner-a","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_init","arguments":{}}},
     {"id":"owner-b","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_init","arguments":{}}},
@@ -44,59 +45,59 @@
     // Act by calling subagent_list without an orchestrator token.
     {"id":"omit-list-subagents","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_list","arguments":{}}},
     // Assert that subagent_list rejects the missing required argument.
-    {"id":"check-omit-list-subagents","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-list-subagents.response}}","expected":{"is_error":true,"structured":{"error":"For subagent_list, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    {"id":"check-omit-list-subagents","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-list-subagents.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by calling start without an orchestrator token.
     {"id":"omit-start","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"cwd":"{{steps.alpha.response.cwd}}","subagent":"worker","prompt":"not submitted","description":"credential check"}}},
     // Assert that start rejects the missing required argument.
-    {"id":"check-omit-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-start.response}}","expected":{"is_error":true,"structured":{"error":"For subagent_start, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    {"id":"check-omit-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-start.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by calling start with an unissued token.
     {"id":"invalid-start","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"cwd":"{{steps.alpha.response.cwd}}","subagent":"worker","prompt":"not submitted","description":"credential check","orchestrator_token":"unissued"}}},
     // Assert that start rejects the unissued token.
-    {"id":"check-invalid-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-start.response}}","expected":{"is_error":true,"structured":{"error":"Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
+    {"id":"check-invalid-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-start.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by calling send without an orchestrator token.
     {"id":"omit-send","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_send","arguments":{"session_id":"sf-1","message":"not submitted"}}},
     // Assert that send rejects the missing required argument.
-    {"id":"check-omit-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-send.response}}","expected":{"is_error":true,"structured":{"error":"For subagent_send, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    {"id":"check-omit-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-send.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by calling send with an unissued token.
     {"id":"invalid-send","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_send","arguments":{"session_id":"sf-1","message":"not submitted","orchestrator_token":"unissued"}}},
     // Assert that send rejects the unissued token.
-    {"id":"check-invalid-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-send.response}}","expected":{"is_error":true,"structured":{"error":"Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
+    {"id":"check-invalid-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-send.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by calling status without an orchestrator token.
     {"id":"omit-status","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_status","arguments":{"session_id":"sf-1"}}},
     // Assert that status rejects the missing required argument.
-    {"id":"check-omit-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-status.response}}","expected":{"is_error":true,"structured":{"error":"For subagent_status, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    {"id":"check-omit-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-status.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by calling status with an unissued token.
     {"id":"invalid-status","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_status","arguments":{"session_id":"sf-1","orchestrator_token":"unissued"}}},
     // Assert that status rejects the unissued token.
-    {"id":"check-invalid-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-status.response}}","expected":{"is_error":true,"structured":{"error":"Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
+    {"id":"check-invalid-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-status.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by calling wait without an orchestrator token.
     {"id":"omit-wait","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"session_ids":["sf-1"],"timeout_seconds":1}}},
     // Assert that wait rejects the missing required argument.
-    {"id":"check-omit-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-wait.response}}","expected":{"is_error":true,"structured":{"error":"For subagent_wait, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    {"id":"check-omit-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-wait.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by calling wait with an unissued token.
     {"id":"invalid-wait","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"session_ids":["sf-1"],"timeout_seconds":1,"orchestrator_token":"unissued"}}},
     // Assert that wait rejects the unissued token.
-    {"id":"check-invalid-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-wait.response}}","expected":{"is_error":true,"structured":{"error":"Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
+    {"id":"check-invalid-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-wait.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by calling stop without an orchestrator token.
     {"id":"omit-stop","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_stop","arguments":{"session_id":"sf-1"}}},
     // Assert that stop rejects the missing required argument.
-    {"id":"check-omit-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-stop.response}}","expected":{"is_error":true,"structured":{"error":"For subagent_stop, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    {"id":"check-omit-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.omit-stop.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by calling stop with an unissued token.
     {"id":"invalid-stop","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_stop","arguments":{"session_id":"sf-1","orchestrator_token":"unissued"}}},
     // Assert that stop rejects the unissued token.
-    {"id":"check-invalid-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-stop.response}}","expected":{"is_error":true,"structured":{"error":"Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
+    {"id":"check-invalid-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-stop.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by addressing the second owner's global ID with the first owner's credential.
     {"id":"foreign","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"],"timeout_seconds":1}}},
     // Assert that the foreign ID rejects the entire wait.
-    {"id":"check-foreign","kind":"verify","handler":"Verify","request":{"actual":"{{steps.foreign.response}}","expected":{"is_error":true,"structured":{"error":"Unknown session. Use a session ID returned by subagent_start for this orchestrator."}}}},
+    {"id":"check-foreign","kind":"verify","handler":"Verify","request":{"actual":"{{steps.foreign.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by trying a follow-up to the foreign global ID with the first owner's credential.
     {"id":"foreign-send","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_id":"sf-2","message":"not submitted"}}},
     // Assert that the first owner's credential cannot continue the second owner's conversation.
-    {"id":"check-foreign-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.foreign-send.response}}","expected":"{{steps.foreign.response}}"}},
+    {"id":"check-foreign-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.foreign-send.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by starting a progress-enabled wait for alpha while its turn is held.
     {"id":"begin","kind":"action","handler":"BeginMCP","request":{"client":"stdio","tool":"subagent_wait","progress_token":"held-alpha","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":30}}},
     // Assert that the first progress update reports no settled turn on the outstanding wait.
-    {"id":"progress","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"stdio","token":"held-alpha","message":"0 of 1 sessions settled"}},
+    {"id":"progress","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"stdio","token":"held-alpha"}},
     {"id":"check-progress","kind":"verify","handler":"Verify","request":{"actual":"{{steps.progress.response}}","mode":"partial","expected":{"progress":1}}},
     // Act by querying status while the earlier wait remains pending.
     {"id":"running","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_id":"sf-1"}}},

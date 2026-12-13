@@ -55,7 +55,8 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 	if err != nil || winner.IsSome() {
 		return winner.OrEmpty(), err
 	}
-	const busy = "This session already has an active run. Use workflow_find and inspect it before replacement."
+	const busy = "This session already has an active run. " +
+		"Use workflow_find and workflow_inspect before replacing it."
 	return workflow.Run{}, deny(busy)
 }
 
@@ -79,7 +80,8 @@ func (s *Service) retry(
 	}
 	if in.WorkflowID != record.Run.Definition.ID ||
 		(actor.SessionID.IsNone() && in.CWD.OrEmpty() != record.Origin.CWD) {
-		const conflict = "Conflicting start_key. Retry with the original arguments or use a new key."
+		const conflict = "Conflicting start_key. For a retry, use the original arguments. " +
+			"Use a new key only for a new task."
 		return mo.None[workflow.Run](), deny(conflict)
 	}
 	return mo.Some(record.Run), nil
@@ -97,7 +99,7 @@ func (s *Service) replace(
 		return workflow.Run{}, err
 	}
 	if record.Run.Definition.ID == in.WorkflowID {
-		const same = "Cannot replace a run with the same workflow."
+		const same = "cannot replace a run with the same workflow"
 		return workflow.Run{}, refused(same, mo.Some(record.Run))
 	}
 	def, ok := in.Catalog.Lookup(actor.Agent, actor.SessionID.IsSome(), in.WorkflowID)

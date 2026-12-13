@@ -16,7 +16,7 @@
     // Act by sending a follow-up through the failing buffer load.
     {"id":"candidate","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"never replay"}}},
     // Assert that send fails, the pane is released, and the peer records only the original input.
-    {"id":"check-candidate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.candidate.response}}","expected":{"is_error":true,"structured":{"error":"Could not send the message."}}}},
+    {"id":"check-candidate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.candidate.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["original"],"id":{"$not_empty":true}}}},

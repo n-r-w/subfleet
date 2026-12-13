@@ -80,13 +80,12 @@ func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		reply, isToolResult := result.(*mcp.CallToolResult)
 		if isToolResult && reply.IsError && reply.StructuredContent == nil {
-			const invalid = "For %s, use only arguments listed in tools/list, " +
-				"supply every required argument, and match the listed types."
-			const noArguments = "On a main registration, subagent_init takes no arguments."
+			const invalid = "For %s, supply all required arguments, match the listed types and omit extra arguments."
+			const noArguments = "subagent_init takes no arguments."
 			message := noArguments
 			registration, _ := ctx.Value(connectionKey{}).(session.Registration)
 			if tool == toolInit && registration.Delegated {
-				const delegatedInit = "On a delegated registration, supply only the session_token from your task to subagent_init."
+				const delegatedInit = "For subagent_init, supply only the session_token from your task."
 				message = delegatedInit
 			} else if tool != toolInit {
 				message = fmt.Sprintf(invalid, tool)
@@ -207,7 +206,7 @@ func toolErrorMessage(tool string, cause error) string {
 func (reason RejectionReason) agentAdvice() string {
 	const (
 		invalidToken   = "Invalid orchestrator_token. Use the token returned by subagent_init."
-		unknownSession = "Unknown session. Use a session ID returned by subagent_start for this orchestrator."
+		unknownSession = "Unknown session. Use a session_id returned by subagent_start with this orchestrator_token."
 		chooseRole     = "Choose a subagent from subagent_list."
 		depthReached   = "Maximum delegation depth reached."
 		invalidCWD     = "cwd must be an accessible absolute directory"
@@ -219,9 +218,9 @@ func (reason RejectionReason) agentAdvice() string {
 		pendingMessage = "This message was not sent because a previous message is still pending. " +
 			"Use subagent_wait before sending again."
 
-		missingProof = "Use the session_token from your latest ordinary task on the matching delegated registration."
-		pendingProof = "First input is pending. Retry with the same session_token after acceptance."
-		extraProof   = "Omit session_token on a main registration."
+		missingProof = "Use the session_token supplied with your latest task in this session."
+		pendingProof = "Task acceptance is pending. Retry with the same session_token only after the task is accepted."
+		extraProof   = "Omit session_token."
 	)
 	advice := [...]string{
 		InvalidSessionToken:      missingProof,
@@ -249,7 +248,7 @@ func (reason RejectionReason) agentAdvice() string {
 // toolFailureMessage describes the failed action without speculating about its cause.
 func toolFailureMessage(tool string) string {
 	const (
-		initFailed      = "Could not initialize the orchestrator."
+		initFailed      = "Could not initialize delegation."
 		discoveryFailed = "Could not list subagents."
 		startFailed     = "Could not start the subagent."
 		sendFailed      = "Could not send the message."

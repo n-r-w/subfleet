@@ -29,12 +29,11 @@ func (h *Clients) progressOptions(in ConnectRequest) *mcp.ClientOptions {
 	}
 }
 
-// AwaitProgress collects notifications up to the requested message and checks their order and token.
+// AwaitProgress returns the next notification after checking its token and position.
 func (h *Clients) AwaitProgress(ctx context.Context, in struct {
-	Client  string  `json:"client"`
-	Token   string  `json:"token"`
-	Message string  `json:"message"`
-	After   float64 `json:"after"`
+	Client string  `json:"client"`
+	Token  string  `json:"token"`
+	After  float64 `json:"after"`
 },
 ) (any, error) {
 	queue := h.progress[in.Client]
@@ -43,20 +42,14 @@ func (h *Clients) AwaitProgress(ctx context.Context, in struct {
 	}
 	limit, cancel := context.WithTimeout(ctx, harness.Timeout)
 	defer cancel()
-	previous := in.After
-	for {
-		select {
-		case <-limit.Done():
-			return nil, fmt.Errorf("wait for MCP progress %q: %w", in.Message, limit.Err())
-		case next := <-queue:
-			if next.ProgressToken != in.Token || next.Progress <= previous {
-				return nil, fmt.Errorf("unexpected or unordered MCP progress: %v", next)
-			}
-			if next.Message == in.Message {
-				return map[string]any{"progress": next.Progress, "message": next.Message}, nil
-			}
-			previous = next.Progress
+	select {
+	case <-limit.Done():
+		return nil, fmt.Errorf("wait for MCP progress %q: %w", in.Token, limit.Err())
+	case next := <-queue:
+		if next.ProgressToken != in.Token || next.Progress <= in.After || next.Message == "" {
+			return nil, fmt.Errorf("unexpected or unordered MCP progress: %v", next)
 		}
+		return map[string]any{"progress": next.Progress, "message": next.Message}, nil
 	}
 }
 

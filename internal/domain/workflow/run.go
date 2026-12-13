@@ -20,12 +20,12 @@ const (
 
 // Refusals describe how to correct a move without disclosing any private inputs.
 const (
-	basisRequired   = "provide a nonblank completion basis"
-	unavailableMove = "choose an available transition"
-	requiredChoice  = "choose one ground for this transition"
-	noGrounds       = "omit ground for an unconditional transition"
-	badGround       = "use a ground listed for this transition"
-	reasonRequired  = "provide a nonblank exit reason"
+	basisRequired   = "basis must not be blank"
+	unavailableMove = "only transitions listed for the current stage are available"
+	requiredChoice  = "supply one ground ID for this transition"
+	noGrounds       = "omit ground for a transition with no grounds"
+	badGround       = "use a ground ID listed for this transition"
+	reasonRequired  = "reason must not be blank"
 )
 
 // Run binds progress to an immutable expanded definition.

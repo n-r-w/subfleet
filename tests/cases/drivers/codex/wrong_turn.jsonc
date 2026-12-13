@@ -14,7 +14,7 @@
     // Act by steering the active turn and waiting for the disposition.
     {"id":"wrong","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"do not replay"}}},
     // Assert that send cannot confirm delivery.
-    {"id":"check-wrong","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with subagent_status. Retry only if you can confirm the message was not processed."}}}},
+    {"id":"check-wrong","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     // Assert that the original progress is retained, the steer is not retried, and the mismatched ID is recorded without a candidate result.

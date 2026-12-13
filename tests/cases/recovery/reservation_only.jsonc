@@ -32,7 +32,7 @@
     // Act by trying to stop the session whose pane ownership cannot be verified.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     // Assert that stop fails and the original pane is untouched, with no terminal command or input attempted during recovery or stop.
-    {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":true,"structured":{"error":"Could not stop the session."}}}},
+    {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"survives","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"same-pane","kind":"verify","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"identity"}},
     {"id":"check-same-pane","kind":"verify","handler":"Verify","request":{"actual":"{{steps.same-pane.response}}","expected":"{{steps.original-pane.response}}"}},

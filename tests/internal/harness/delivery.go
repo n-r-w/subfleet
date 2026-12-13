@@ -13,6 +13,12 @@ import (
 // delivery separates the bearer from the task the controlled peer acts on.
 var delivery = regexp.MustCompile(`^Subfleet session_token=(sfs_[a-f0-9]{64}) \| `)
 
+// runID identifies the base32 value supplied by crypto/rand.Text in workflow follow-ups.
+var runID = regexp.MustCompile(`\b[A-Z2-7]{26,}\b`)
+
+// FindRunID extracts the delivered run reference independently of the surrounding instructions.
+func FindRunID(message string) string { return runID.FindString(message) }
+
 // Proof extracts the session credential seen on the peer's input channel.
 func Proof(message string) string {
 	matches := delivery.FindStringSubmatch(message)
@@ -30,7 +36,7 @@ func Task(message string) string {
 	}
 	task := message[len(match):]
 	prefix, text, separated := strings.CutLast(task, " | ")
-	if separated && (strings.HasSuffix(prefix, "}") || strings.Contains(prefix, "run_id=")) {
+	if separated && (strings.HasSuffix(prefix, "}") || runID.MatchString(prefix)) {
 		task = text
 	}
 	if strings.HasPrefix(task, "probe:") {
@@ -70,8 +76,7 @@ func ObserveDelivery(cwd string) (any, error) {
 			result["activation"] = activation
 		} else {
 			result["guidance"] = context
-			_, ref, _ := strings.Cut(context, "run_id=")
-			result["run_id"], _, _ = strings.Cut(ref, " ")
+			result["run_id"] = FindRunID(context)
 		}
 	}
 	return result, nil

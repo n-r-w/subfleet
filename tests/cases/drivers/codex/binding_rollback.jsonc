@@ -16,7 +16,7 @@
     {"id":"released","kind":"await","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Assert that the peer releases without receiving a turn request and that only session creation remains, with no bound thread or stored result.
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start"]}}},
-    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}},
+    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"session","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||coalesce(backend_session_id,'')||':'||last_event_seq FROM sessions"}},
     {"id":"check-session","kind":"verify","handler":"Verify","request":{"actual":"{{steps.session.response}}","expected":{"values":["starting::1"]}}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT kind FROM session_events ORDER BY seq"}},

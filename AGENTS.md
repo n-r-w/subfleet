@@ -114,7 +114,7 @@ Prefer the Go standard library, existing project dependencies, or an established
 4. Describe each Go test scenario in a function comment. In Go tests and public JSONC cases, use descriptive `// Arrange ...`, `// Act ...`, and `// Assert ...` comments next to the setup, interaction, and checks they explain. In cases with successive interactions, repeat the relevant phases and keep each check with the interaction it verifies. These phases describe the scenario; they do not have to match JSONC runner step kinds.
 5. Any test that combines production components or exercises a production adapter against a real filesystem, network, process, or terminal must use `//go:build integration` and run through `task check`.
 6. All non integration tests must use `//go:build !integration` and run through `task test`.
-7. Never test mutable content (like prompts), only logic.
+7. Test behavior and stable contracts, not mutable wording. Review prompts, generated guidance, and descriptions of MCP tools and their parameters manually. Never check their wording in tests, even through substrings, regular expressions, snapshots, or comparisons between transports. For MCP tools, check availability, names, parameter schemas and behavior. Rewording alone must never break a test.
 8. Do not test incidental logs. Test log output only when its format is an explicit requirement.
 9. Investigate causes of flaky tests.
 10. Integration tests must not slow down `task check`. Before completing changes, compare the wall time of `task check` with its time before the changes, and remove or justify any growth above 10%. Integration tests wait for events through signals, not fixed sleeps.

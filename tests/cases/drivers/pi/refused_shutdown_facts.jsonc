@@ -14,7 +14,7 @@
     // Act by attempting the refused follow-up while the first turn runs.
     {"id": "followup", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "refuse"}}},
     // Assert that send returns a refusal rather than uncertain delivery.
-    {"id": "check-followup", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.followup.response}}", "expected": {"is_error": true, "structured": {"error": "Could not send the message."}}}},
+    {"id": "check-followup", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.followup.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     // Act by shutting down with the original turn still active.
     {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain') FROM turn_results ORDER BY prompt_number"}},

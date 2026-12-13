@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,7 +114,7 @@ func (h *Clients) Connect(ctx context.Context, endpoint string, in ConnectReques
 	return struct{}{}, nil
 }
 
-// List returns each advertised tool's description and input schema.
+// List returns the input constraints for each advertised tool without its help text.
 func (h *Clients) List(ctx context.Context, in struct {
 	Client string `json:"client"`
 },
@@ -130,7 +131,21 @@ func (h *Clients) List(ctx context.Context, in struct {
 	}
 	advertised := make(map[string]any, len(tools.Tools))
 	for _, tool := range tools.Tools {
-		advertised[tool.Name] = map[string]any{"description": tool.Description, "input_schema": tool.InputSchema}
+		if _, duplicate := advertised[tool.Name]; duplicate {
+			return nil, fmt.Errorf("duplicate MCP tool %q", tool.Name)
+		}
+		schema, ok := tool.InputSchema.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s: unexpected input schema %T", tool.Name, tool.InputSchema)
+		}
+		delete(schema, "description")
+		// Strip annotations on each argument, not the argument named description.
+		properties, _ := schema["properties"].(map[string]any)
+		for _, value := range properties {
+			property, _ := value.(map[string]any)
+			delete(property, "description")
+		}
+		advertised[tool.Name] = schema
 	}
 	return advertised, nil
 }
@@ -141,6 +156,7 @@ type toolRequest struct {
 	Tool          string         `json:"tool"`
 	Arguments     map[string]any `json:"arguments"`
 	ProgressToken string         `json:"progress_token"`
+	Private       []string       `json:"private"` // Fixture data that a tool error must not disclose.
 }
 
 // Call observes one tool reply without interpreting its application status.
@@ -200,6 +216,17 @@ func invokeTool(ctx context.Context, session *mcp.ClientSession, in toolRequest)
 	}
 	if err := itestkit.MatchExpectedJSON(result.StructuredContent, wire, itestkit.MatchModeExact); err != nil {
 		return nil, fmt.Errorf("%s: MCP text and structured payload differ: %w", in.Tool, err)
+	}
+	if result.IsError {
+		detail, ok := payload["error"].(string)
+		if !ok || len(payload) != 1 || strings.TrimSpace(detail) == "" {
+			return nil, fmt.Errorf("%s: expected one nonblank error string", in.Tool)
+		}
+		for _, private := range in.Private {
+			if strings.Contains(detail, private) {
+				return nil, fmt.Errorf("%s: tool error disclosed private data", in.Tool)
+			}
+		}
 	}
 	return map[string]any{"is_error": result.IsError, "structured": payload}, nil
 }

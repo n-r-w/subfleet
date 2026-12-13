@@ -19,7 +19,7 @@
     // Act by sending again before the queued input is delivered.
     {"id": "blocked", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "must-not-be-submitted"}}},
     // Assert that the third send is rejected because the previous message is still pending.
-    {"id": "check-blocked", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.blocked.response}}", "expected": {"is_error": true, "structured": {"error": "This message was not sent because a previous message is still pending. Use subagent_wait before sending again."}}}},
+    {"id": "check-blocked", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.blocked.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     // Act by shutting down with both the active turn and the undelivered input.
     {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain') FROM turn_results ORDER BY prompt_number"}},

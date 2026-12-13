@@ -12,7 +12,7 @@
     // Act by attempting to start a turn while binding cannot commit.
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"never input"}}},
     // Assert that start fails, only session creation is recorded, and no tmux spawn is attempted.
-    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}},
+    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"sessions":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE session_id='sf-1' ORDER BY seq"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:session_created"]}}},
@@ -21,5 +21,5 @@
     {"id":"peer","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.project.response.cwd}}" }},
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"attempts":0,"peer_started":false}}}
   ],
-  "assert": {"code":"OK","response_from_step":"first","response":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}
+  "assert": {"code":"OK","response_from_step":"first","response":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}
 }

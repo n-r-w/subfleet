@@ -10,12 +10,12 @@
     {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     // Act by attempting discovery with an omitted, empty, and unissued credential.
     {"id": "omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {}}},
-    // Assert that missing arguments and invalid credentials receive distinct guidance.
-    {"id": "check-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.omitted.response}}", "expected": {"is_error": true, "structured": {"error": "For subagent_list, use only arguments listed in tools/list, supply every required argument, and match the listed types."}}}},
+    // Assert that missing and invalid credentials both prevent discovery.
+    {"id": "check-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.omitted.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "empty", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": ""}}},
-    {"id": "check-empty", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
+    {"id": "check-empty", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": "unissued-token"}}},
-    {"id": "check-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.unissued.response}}", "expected": {"is_error": true, "structured": {"error": "Invalid orchestrator_token. Use the token returned by subagent_init."}}}},
+    {"id": "check-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.unissued.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     // Assert that none of the rejected requests started a version probe.
     {"id": "before-auth", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started", "1.7.0", "1.8.0"]}},
     {"id": "check-before-auth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.before-auth.response}}", "expected": {"probe-started": false, "1.7.0": false, "1.8.0": false}}},

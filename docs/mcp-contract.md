@@ -1,16 +1,16 @@
 # MCP tool contract
 
-Subfleet exposes seven delegation tools and, when a catalog is configured, six [workflow tools](#workflow-tools). Use `tools/list` for the current descriptions and input schemas. All input fields are required unless marked optional. Examples show the JSON payload, without the MCP transport envelope.
+Subfleet exposes seven delegation tools and, when a catalog is configured, six [workflow tools](#workflow-tools). Use `tools/list` for the current descriptions and input schemas. All input fields are required unless marked optional. Examples show the JSON payload without the MCP transport envelope. Treat descriptions and guidance as explanatory text, not strings to match.
 
 Register the main agent with `/mcp?agent=host`, replacing `host` with its exact configured name. Register a delegated client with `/mcp?delegated=*` or restrict it to a single executor, for example `/mcp?delegated=reviewer`. Both direct HTTP and `subfleet mcp --url 'http://127.0.0.1:7337/mcp?agent=host'` use the same registration URLs. The bridge preserves the registration when reconnecting. There are no tool aliases or implicit agents.
 
-**All tools** accept `session_token` (string): Task proof. Required only for delegated calls. Omit it on main registrations. The examples below show main calls. On a delegated registration, add the proof from your most recent ordinary task, including on initialization. A delegated session must supply its own proof even if another session uses the same registration, agent and working directory.
+**All tools** accept `session_token` (string). If you received a delegated task, include the token from your latest ordinary task message in every call, including `subagent_init`. Otherwise omit it, as in the main agent examples below. Each session has its own token even when two sessions share the same agent, connection and working directory.
 
-A proof becomes usable when the first input is accepted. Retry an early call after acceptance. A failed or stopped first submission does not grant access. If the proof is lost, the next ordinary task message supplies it again. Keep both tokens private; do not include either in prompts to children.
+The token becomes usable when the first input is accepted. If acceptance is pending, retry with the same token only after acceptance. A failed or stopped first submission does not grant access. If the token is lost, the next ordinary task message supplies it again. Keep both tokens private; do not include either in prompts to children.
 
 ## `subagent_init`
 
-> Call once per conversation to delegate coding tasks to subagents. Pass the returned orchestrator_token only to the other tools in this group. Use subagent_list to choose a subagent, subagent_start to assign a task, and subagent_wait to get its answer.
+> Call once per conversation to delegate coding tasks to subagents. Pass the returned orchestrator_token only to the other subagent_* tools. Use subagent_list to choose a subagent, subagent_start to assign a task, and subagent_wait to get its answer.
 
 **Input:** `{}` for a main agent or `{"session_token":"<proof>"}` for a delegated session.
 
@@ -22,7 +22,7 @@ A proof becomes usable when the first input is accepted. Retry an early call aft
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by subagent_init.
+- `orchestrator_token` (string): Token returned by subagent_init.
 
 **Input:** `{"orchestrator_token":"<token>"}`
 
@@ -34,10 +34,10 @@ A proof becomes usable when the first input is accepted. Retry an early call aft
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by subagent_init.
+- `orchestrator_token` (string): Token returned by subagent_init.
 - `subagent` (string): Name from subagent_list.
 - `prompt` (nonblank string): Task for the subagent.
-- `cwd` (string): Absolute working directory.
+- `cwd` (string): Absolute path to the directory where the subagent should work.
 - `description` (nonblank string): Describe the task in one short sentence.
 
 **Input:**
@@ -62,7 +62,7 @@ When the target has an `initial_workflow`, the subagent receives the [activation
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by subagent_init.
+- `orchestrator_token` (string): Token returned by subagent_init.
 - `session_id` (string): Session ID returned by subagent_start.
 - `message` (nonblank string): Follow-up prompt.
 
@@ -82,7 +82,7 @@ If delivery cannot be confirmed, return a tool error with this payload:
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by subagent_init.
+- `orchestrator_token` (string): Token returned by subagent_init.
 - `session_id` (optional string): Session ID returned by subagent_start; omit to list sessions.
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1"}` for one session, or `{"orchestrator_token":"<token>"}` for all owned sessions.
@@ -97,14 +97,14 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 
 ## `subagent_wait`
 
-> Wait for results from one or more subagents. When subagent_wait returns timed_out: true, subagents are still running: call subagent_wait again and do not poll subagent_status or other tools.
+> Wait for results from one or more subagents. If timed_out is true, call subagent_wait again for the remaining sessions. Do not poll subagent_status or other tools.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by subagent_init.
-- `session_ids` (nonempty array of strings): Session IDs returned by subagent_start.
-- `mode` (optional string, `all` or `any`, default `all`): Return when any or all of the requested subagents finish.
-- `timeout_seconds` (optional positive number in seconds, default `1800`): Wait limit in seconds (default 1800). Omit unless a specific limit is needed. Timing out does not stop work.
+- `orchestrator_token` (string): Token returned by subagent_init.
+- `session_ids` (nonempty array of strings): One or more session IDs returned by subagent_start.
+- `mode` (optional string): Wait for all results (`all`, default) or until one is ready (`any`).
+- `timeout_seconds` (optional positive number): Wait limit in seconds (default `1800`). Omit unless you need a different limit. A timeout does not stop work.
 
 **Input:** `{"orchestrator_token":"<token>","session_ids":["sf-1","sf-2","sf-3"],"mode":"all"}`
 
@@ -128,7 +128,7 @@ Only completed tasks include `response`, even when the answer is an empty string
 
 **Input fields:**
 
-- `orchestrator_token` (string): Bearer returned by subagent_init.
+- `orchestrator_token` (string): Token returned by subagent_init.
 - `session_id` (string): Session ID returned by subagent_start.
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1"}`
@@ -141,7 +141,7 @@ These tools never require an `orchestrator_token`. A standalone run belongs to t
 
 ### `workflow_list`
 
-Call with `{}` to discover current grants. For example, `{"workflows":[{"id":"review","description":"Review a change"}]}`. For definitions and permissions see [Workflows](operation.md#workflows).
+Call with `{}` to list workflows you can start. For example, `{"workflows":[{"id":"review","description":"Review a change"}]}`. For definitions and permissions see [Workflows](operation.md#workflows).
 
 On named registrations, `prompts/list` lists permitted workflows in ID order. Pass `nextCursor` as `cursor` for another page. `prompts/get` takes the workflow ID as `name`, without arguments, and returns a user message describing how to activate it. Preview does not create work. A wildcard delegated registration has no prompts. Refresh menus after reload; neither tools nor prompts promise change notifications.
 
@@ -153,11 +153,11 @@ Start an independent main task:
 {"workflow_id":"review","start_key":"review-63f4d","cwd":"/work/project"}
 ```
 
-Choose a fresh nonblank `start_key` for each task. A main start requires an accessible absolute directory. A delegated start uses the session's saved directory and allows at most one active run.
+Choose a `workflow_id` from `workflow_list` and a fresh nonblank `start_key` for each new task. Supply the task's accessible absolute working directory as `cwd`. If your task supplied a `session_token`, omit `cwd`: the session uses its saved directory and permits only one active run.
 
 If a response is lost, retry the same key with the same workflow and exact original main directory string. This returns the accepted run's ID and current state even after closure, directory removal or revocation. A different path, including an alias, conflicts. A new key can create duplicate work.
 
-To replace a run instead, supply the observed revision and ID, without a start key:
+To replace an active run instead, supply its `run_id` and the latest `revision` returned for it. Omit `start_key` and `cwd`:
 
 ```json
 {"workflow_id":"review","run_id":"<existing-run>","revision":2}
@@ -169,19 +169,19 @@ Activation returns `run_id`, `revision` (integer), `status`, `workflow_id`, `sha
 
 ### `workflow_find` and `workflow_inspect`
 
-If the ID is lost, call `workflow_find` with `{"cwd":"/work/project"}` as a main agent or just the delegated proof as a subagent. The returned `runs` list contains unfinished candidates, newest first, with `run_id`, `workflow_id`, `stage_id`, `cwd` and `updated_at`. Main lookup matches the physical directory exactly, not every worktree.
+Use the `run_id` from your task or `workflow_activate`. If the ID is lost, call `workflow_find` with `{"cwd":"/work/project"}` or, if your task supplied a `session_token`, with just that token. The returned `runs` list contains unfinished candidates, newest first, with `run_id`, `workflow_id`, `stage_id`, `cwd` and `updated_at`. Main lookup matches the physical directory exactly, not every worktree.
 
 Choose a run explicitly, even for one match. Call `workflow_inspect` with `{"run_id":"<run>"}` to recover the full current instructions, revision and moves without looking up the directory. A closed run reports its last stage and outcome: `exited` with `reason`, or `replaced` with `successor_id`.
 
 ### `workflow_transition` and `workflow_exit`
 
-To change stage, supply a nonblank completion basis:
+To change stage, select `to` from the current `stage.transitions` and give a nonblank `basis` explaining what you completed or why rework is needed:
 
 ```json
 {"run_id":"<run>","revision":1,"to":"verify","basis":"Checked all changed callers."}
 ```
 
-Omit `ground` when the edge has no grounds. A sole ground is implicit. For multiple choices supply one declared ID in `ground`. A rework rewinds the route to an eligible earlier stage. A first visit includes full instructions; on a revisit use `workflow_inspect` to retrieve them.
+If the transition has multiple grounds, supply the matching ID in `ground`. Otherwise omit `ground`: a sole ground is implicit, and a transition without grounds rejects the argument. A rework rewinds the route to an eligible earlier stage. A first visit includes full instructions; on a revisit use `workflow_inspect` to retrieve them.
 
 A final stage stays active until explicit exit or replacement and may offer rework. To exit at any stage, call `workflow_exit` with a nonblank reason:
 
@@ -189,12 +189,14 @@ A final stage stays active until explicit exit or replacement and may offer rewo
 {"run_id":"<run>","revision":3,"reason":"Reported findings."}
 ```
 
-Use the returned revision for the next change. A refused move or exit on an accessible active run includes its actual stage, goal and choices. After an uncertain change inspect before retrying. No request selects an active run implicitly.
+Use the returned revision for the next change. A refused move or exit on an accessible active run includes its actual stage, goal and choices. If a transition, exit or replacement has an uncertain result, call `workflow_inspect` on the original run before retrying. No request selects an active run implicitly.
 
 MCP requests are limited to 1 MiB. The stdio bridge accepts up to 16 MiB per JSON response or event, including escaped framing and both copies of tool results. A response too large for the bridge does not undo a change. Use a client and transport that can receive the complete result with the original identity, key or ID.
 
 ## Tool errors and operator diagnostics
 
-A tool-level failure returns `isError: true` and a payload with one string field, `error`. JSON-RPC protocol errors (for example, an unknown tool) and transport failures are reported separately, outside this tool result. Tell the orchestrator what it can correct or do next. For example, an empty wait list returns `{"error":"session_ids must not be empty"}`. If there is no corrective action, report the failure without speculating about its cause or recommending a retry. The text and structured MCP representations communicate the same information.
+A tool-level failure returns `isError: true` and a payload with one string field, `error`. JSON-RPC protocol errors (for example, an unknown tool) and transport failures are reported separately, outside this tool result. The text and structured MCP representations communicate the same information.
 
-Do not add `code`, `uncertain`, `retry_guidance`, backend or process names, exit status, stderr, or storage diagnostics to the tool reply. Preserve the underlying facts for operators in logs, history and monitoring. This separation applies to daemon-generated messages; it does not rewrite a subagent's answer.
+Base guidance on the task, tool inputs and results the calling agent can see. Name the correction it can make, without referring to connection settings, operators, logs or diagnostic APIs. For example, an empty wait list returns `{"error":"session_ids must not be empty"}`. If there is no corrective action, report the failure without speculating about its cause or recommending a retry. For example, a failed workflow lookup returns `{"error":"Could not read the workflow."}`.
+
+Do not add `code`, `uncertain`, `retry_guidance`, backend or process names, exit status, stderr, or storage diagnostics to the tool reply. Preserve the underlying facts for operators in logs, history and monitoring. This separation applies to daemon-generated messages; it does not rewrite workflow content or a subagent's answer.

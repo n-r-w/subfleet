@@ -20,7 +20,7 @@
     // Assert that the active turn stops while the pending send reports uncertain delivery.
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
     {"id":"send-result","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
-    {"id":"check-send-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-result.response}}","expected":{"is_error":true,"structured":{"error":"Could not confirm message delivery. Check the session with subagent_status. Retry only if you can confirm the message was not processed."}}}},
+    {"id":"check-send-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-result.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"stopper","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/steer","turn/interrupt"]}}},

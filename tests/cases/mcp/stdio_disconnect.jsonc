@@ -17,7 +17,7 @@
     {"id":"connect","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=default","client":"old","observe_progress":true,"observe_disconnect":true}},
     {"id":"begin","kind":"action","handler":"BeginMCP","request":{"client":"old","tool":"subagent_wait","progress_token":"held-wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":30}}},
     // Assert that the first progress update reports no settled turn on the admitted wait.
-    {"id":"progress","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"old","token":"held-wait","message":"0 of 1 sessions settled"}},
+    {"id":"progress","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"old","token":"held-wait"}},
     {"id":"check-progress","kind":"verify","handler":"Verify","request":{"actual":"{{steps.progress.response}}","mode":"partial","expected":{"progress":1}}},
     // Act by closing the bridge's stdin during the wait without explicitly canceling the tool call.
     {"id":"disconnect","kind":"action","handler":"DisconnectStdioMCP","request":{"client":"old"}},

@@ -21,7 +21,7 @@
     // Act by sending a follow-up that requires cold continuation.
     {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "must-not-reach-pi"}}},
     // Assert that send fails without changing the saved binding, appending candidate events, or spawning another peer after the new probe.
-    {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": true, "structured": {"error": "Could not send the message."}}}},
+    {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "binding-after", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT handler_id||':'||installed_version||':'||status||':'||prompt_number||':'||last_event_seq FROM sessions"}},
     {"id": "check-binding-after", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.binding-after.response}}", "expected": "{{steps.binding-before.response}}"}},
     {"id": "no-candidate", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind FROM session_events WHERE prompt_number = 2 OR kind = 'launch_bound' ORDER BY seq"}},

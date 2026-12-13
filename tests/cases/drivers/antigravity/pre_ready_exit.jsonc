@@ -29,5 +29,5 @@
     {"id":"check-intent","kind":"verify","handler":"Verify","request":{"actual":"{{steps.intent.response}}","expected":{"values":["0"]}}}
   ],
   // Assert that MCP reports a failed launch.
-  "assert": {"code":"OK","response_from_step":"rejected","response":{"is_error":true,"structured":{"error":"Could not start the subagent."}}}
+  "assert": {"code":"OK","response_from_step":"rejected","response":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}
 }

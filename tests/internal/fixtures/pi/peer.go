@@ -163,8 +163,7 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 	}
 	if in.InspectInput {
 		result["input"] = lastInput
-		if _, reference, ok := strings.Cut(lastInput, "run_id="); ok {
-			id, _, _ := strings.Cut(reference, " ")
+		if id := harness.FindRunID(lastInput); id != "" {
 			result["run_id"] = id
 		}
 	}

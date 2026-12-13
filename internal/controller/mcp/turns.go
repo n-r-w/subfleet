@@ -20,8 +20,8 @@ const (
 	toolWait          = "subagent_wait"   // toolWait observes owner-scoped results.
 	startDescription  = "Start a subagent on a task in the background and return its session_id."
 	statusDescription = "Show the status of one subagent session or list all your sessions."
-	waitDescription   = "Wait for results from one or more subagents. When subagent_wait returns timed_out: true, " +
-		"subagents are still running: call subagent_wait again and do not poll subagent_status or other tools."
+	waitDescription   = "Wait for results from one or more subagents. If timed_out is true, " +
+		"call subagent_wait again for the remaining sessions. Do not poll subagent_status or other tools."
 	defaultWaitSeconds = 1800
 	waitAll            = "all"
 	waitAny            = "any"
@@ -32,7 +32,7 @@ type startInput struct {
 	discoveryInput
 	Agent       string `json:"subagent"    jsonschema:"Name from subagent_list."`
 	Prompt      string `json:"prompt"      jsonschema:"Task for the subagent."`
-	CWD         string `json:"cwd"         jsonschema:"Absolute working directory."`
+	CWD         string `json:"cwd"         jsonschema:"Absolute path to the directory where the subagent should work."`
 	Description string `json:"description" jsonschema:"Describe the task in one short sentence."`
 }
 
@@ -45,8 +45,9 @@ type startOutput struct {
 const statusInputSchema = `{
   "type": "object", "additionalProperties": false, "required": ["orchestrator_token"],
   "properties": {
-    "session_token": {"type": "string", "description": "Task proof. Required only for delegated calls."},
-    "orchestrator_token": {"type": "string", "description": "Bearer returned by subagent_init."},
+    "session_token": {"type": "string",
+        "description": "Use your task's session_token. Omit if none."},
+    "orchestrator_token": {"type": "string", "description": "Token returned by subagent_init."},
     "session_id": {"type": "string", "description": "Session ID returned by subagent_start; omit to list sessions."}
   }
 }`
@@ -77,11 +78,12 @@ type sessionOutput struct {
 const waitInputSchema = `{
   "type": "object", "additionalProperties": false, "required": ["orchestrator_token", "session_ids"],
   "properties": {
-    "session_token": {"type": "string", "description": "Task proof. Required only for delegated calls."},
-    "orchestrator_token": {"type": "string", "description": "Bearer returned by subagent_init."},
-    "session_ids": {"type": "array", "items": {"type": "string"}, "description": "Session IDs returned by subagent_start."},
-    "mode": {"type": "string", "description": "Return when any or all of the requested subagents finish."},
-    "timeout_seconds": {"type": "number", "description": "Wait limit in seconds (default 1800). Omit unless a specific limit is needed. Timing out does not stop work."}
+    "session_token": {"type": "string",
+        "description": "Use your task's session_token. Omit if none."},
+    "orchestrator_token": {"type": "string", "description": "Token returned by subagent_init."},
+    "session_ids": {"type": "array", "items": {"type": "string"}, "description": "One or more session IDs returned by subagent_start."},
+    "mode": {"type": "string", "description": "Wait for all results (all, default) or until one is ready (any)."},
+    "timeout_seconds": {"type": "number", "description": "Positive wait limit in seconds (default 1800). Omit unless you need a different limit. A timeout does not stop work."}
   }
 }`
 
@@ -239,7 +241,8 @@ func (in waitInput) validate(ctx context.Context) (WaitRequest, error) {
 		emptyIDs    invalidToolArgumentError = "session_ids must not be empty"
 		blankID     invalidToolArgumentError = "session_ids must not contain blank IDs"
 		invalidMode invalidToolArgumentError = "mode must be all or any"
-		badTimeout  invalidToolArgumentError = "timeout_seconds must be positive and within the supported duration"
+		badTimeout  invalidToolArgumentError = "timeout_seconds is out of range. " +
+			"Use a positive number of seconds or omit it for the 1800-second default."
 	)
 	if len(in.IDs) == 0 {
 		return WaitRequest{}, emptyIDs

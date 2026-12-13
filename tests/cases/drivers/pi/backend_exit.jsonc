@@ -31,7 +31,7 @@
     // Act by starting the pre-acknowledgment exit case.
     {"id": "early-submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.early-gate.response.cwd}}", "description": "early exit", "prompt": "early exit"}}},
     // Assert that launch reports possible effects, history has no acceptance, and the uncertain exit retains the bounded stderr tail.
-    {"id": "check-early-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.early-submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent. Check for effects before submitting the task again."}}}},
+    {"id": "check-early-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.early-submit.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "early-history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind FROM session_events WHERE session_id='sf-2' ORDER BY seq"}},
     {"id": "check-early-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.early-history.response}}", "expected": {"values": ["session_created", "backend_session_bound", "input_sent", "turn_finished"]}}},
     {"id": "early-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-2'"}},
@@ -44,7 +44,7 @@
     // Act by starting against the refusing peer.
     {"id": "refused-submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.refusal-gate.response.cwd}}", "description": "refusal", "prompt": "refusal"}}},
     // Assert that the refusal is a certain failure and retains the original diagnostic without a second submission.
-    {"id": "check-refused-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.refused-submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent."}}}},
+    {"id": "check-refused-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.refused-submit.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "refusal-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-3'"}},
     {"id": "check-refusal-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.refusal-diagnostic.response}}", "expected": {"values": ["prompt_refused:0:refused!\noriginal condition."]}}},
     {"id": "refusal-process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.refusal-gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 600, "interval_ms": 10, "max_attempts": 60}},
@@ -53,9 +53,9 @@
     // Arrange an executable that disappears after the version probe.
     {"id": "missing-gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "missing-after-probe"}},
     // Act by attempting to start after the successful probe.
-    {"id": "missing-submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.missing-gate.response.cwd}}", "description": "spawn failure", "prompt": "spawn failure"}}},
+    {"id": "missing-submit", "kind": "action", "handler": "CallMCP", "request": {"private":["pi-fixture","no such file or directory"],"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.missing-gate.response.cwd}}", "description": "spawn failure", "prompt": "spawn failure"}}},
     // Assert that launch reports failure and stores the missing executable cause without delivery uncertainty.
-    {"id": "check-missing-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.missing-submit.response}}", "expected": {"is_error": true, "structured": {"error": "Could not start the subagent."}}}},
+    {"id": "check-missing-submit", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.missing-submit.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "missing-status", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-4"}}},
     {"id": "launch-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-4'"}},
     {"id": "check-launch-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.launch-diagnostic.response}}", "expected": {"values": [{"$matches": "launch_failed:0:spawn Pi RPC: .*pi-fixture: no such file or directory"}]}}},

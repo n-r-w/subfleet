@@ -46,7 +46,7 @@ func (s *Service) workflowRequests(next mcp.MethodHandler) mcp.MethodHandler {
 			if strings.HasPrefix(call.Params.Name, workflowPrefix) {
 				catalog := s.catalog.WorkflowCatalog()
 				if !catalog.Enabled() {
-					const unavailable = "Workflows are unavailable. Ask the operator to enable a catalog."
+					const unavailable = "Workflows are unavailable."
 					return presentToolError(unavailable, invalidToolArgumentError(unavailable)), nil
 				}
 				ctx = context.WithValue(ctx, catalogKey{}, catalog)
@@ -97,11 +97,11 @@ func getPrompt(
 	params *mcp.GetPromptParams,
 ) (*mcp.GetPromptResult, error) {
 	const (
-		unavailable = "Prompt unavailable. Choose a listed workflow and omit arguments."
+		unavailable = "Prompt unavailable. If prompts are listed, choose one and omit arguments."
 		userRole    = "user"
-		preview     = "%s\nUse workflow_activate with workflow_id=%q and a fresh start_key. %s"
+		preview     = "%s\nTo start a new run, call workflow_activate with workflow_id=%q and a fresh start_key. %s"
 		main        = "Supply the absolute task directory as cwd."
-		delegated   = "Supply the session_token from your task."
+		delegated   = "Supply the session_token from your task and omit cwd."
 	)
 	def, ok := catalog.Lookup(reg.Name, reg.Delegated, params.Name)
 	if !ok || len(params.Arguments) != 0 {
