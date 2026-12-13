@@ -56,7 +56,8 @@
     {"id":"check-forbidden","kind":"verify","handler":"Verify","request":{"actual":"{{steps.forbidden.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"grandchild","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_start","arguments":{"session_token":"{{steps.observe-one.response.proof}}","orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","subagent":"helper","cwd":"{{steps.nested.response.cwd}}","description":"nested","prompt":"hold"}}},
     {"id":"check-grandchild","kind":"verify","handler":"Verify","request":{"actual":"{{steps.grandchild.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"observe-nested","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.nested.response.cwd}}","inspect_proof":true}},
+    // Assert the nested task carries its own proof and neither parent credential.
+    {"id":"observe-nested","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.nested.response.cwd}}","inspect_proof":true,"expect_submissions":1,"private":["{{steps.observe-one.response.proof}}","{{steps.child.response.structured.orchestrator_token}}"]}},
     {"id":"deep","kind":"action","handler":"CallMCP","request":{"client":"children","tool":"subagent_init","arguments":{"session_token":"{{steps.observe-nested.response.proof}}"}}},
     {"id":"depth-list","kind":"action","handler":"CallMCP","request":{"client":"other","tool":"subagent_list","arguments":{"session_token":"{{steps.observe-nested.response.proof}}","orchestrator_token":"{{steps.deep.response.structured.orchestrator_token}}"}}},
     {"id":"check-depth-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.depth-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
@@ -98,10 +99,10 @@
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"children","tool":"subagent_send","arguments":{"session_token":"{{steps.observe-one.response.proof}}","orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resume after revocation"}}},
     {"id":"check-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"answer","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_wait","arguments":{"session_token":"{{steps.observe-one.response.proof}}","orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.answer.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"resume after revocation"}]}}}},
-    // Assert the resumed task carried the same session proof and no parent credential.
-    {"id":"resumed-proof","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.nested.response.cwd}}","inspect_proof":true,"expect_submissions":2}},
+    // Assert the resumed task carries the same proof, excludes both parent credentials and completes.
+    {"id":"resumed-proof","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.nested.response.cwd}}","inspect_proof":true,"expect_submissions":2,"private":["{{steps.observe-one.response.proof}}","{{steps.child.response.structured.orchestrator_token}}"]}},
     {"id":"unchanged","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-proof.response.proof}}","expected":"{{steps.observe-nested.response.proof}}"}},
+    {"id":"check-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.answer.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"resume after revocation"}]}}}},
     // Act during an unacknowledged first submission.
     {"id":"attempt","kind":"action","handler":"BeginMCP","request":{"client":"root","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.parent.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.pending.response.cwd}}","description":"pending","prompt":"no-ack"}}},
     {"id":"early","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.pending.response.cwd}}","expect_submissions":1,"inspect_proof":true},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
@@ -149,6 +150,8 @@
     {"id":"fixed-send","kind":"action","handler":"CallMCP","request":{"client":"fixed","tool":"subagent_send","arguments":{"session_token":"{{steps.observe-one.response.proof}}","orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_id":"sf-1","message":"still owned"}}},
     {"id":"check-fixed-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fixed-send.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"fixed-wait","kind":"action","handler":"CallMCP","request":{"client":"fixed","tool":"subagent_wait","arguments":{"session_token":"{{steps.observe-one.response.proof}}","orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert the post-restart delivery also preserves the nested proof and excludes both parent credentials.
+    {"id":"fixed-proof","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.nested.response.cwd}}","inspect_proof":true,"expect_submissions":3,"private":["{{steps.observe-one.response.proof}}","{{steps.child.response.structured.orchestrator_token}}"]}},
     {"id":"check-fixed-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fixed-wait.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"still owned"}]}}}},
     {"id":"fixed-list","kind":"action","handler":"CallMCP","request":{"client":"fixed","tool":"subagent_list","arguments":{"session_token":"{{steps.observe-one.response.proof}}","orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}"}}},
     {"id":"check-fixed-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fixed-list.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},

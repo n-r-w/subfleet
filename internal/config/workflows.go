@@ -26,38 +26,6 @@ const (
 	promptKey       = "prompt"
 )
 
-// resolveCatalog checks all named grants and selections against the candidate definitions.
-func (d document) resolveCatalog(
-	base string,
-	backends map[string]policy.Backend,
-	adapters decoders,
-) (policy.WorkflowCatalog, error) {
-	fields := Fields{
-		base:  base,
-		nodes: d.Extra,
-	}
-	var dir string
-	if err := fields.ReadPath(workflowsDirKey, &dir); err != nil {
-		return policy.WorkflowCatalog{}, err
-	}
-	var defs map[string]workflow.Definition
-	if dir != "" {
-		definitions, err := readWorkflows(dir)
-		if err != nil {
-			return policy.WorkflowCatalog{}, err
-		}
-		defs = definitions
-	}
-	agents, err := d.resolveAgents(base, backends, adapters, defs)
-	if err != nil {
-		return policy.WorkflowCatalog{}, err
-	}
-	return policy.WorkflowCatalog{
-		Definitions: defs,
-		Agents:      agents,
-	}, nil
-}
-
 // readWorkflows returns a non-nil map even for an empty configured directory.
 func readWorkflows(dir string) (map[string]workflow.Definition, error) {
 	entries, err := os.ReadDir(dir)
@@ -142,14 +110,6 @@ func readRecords[T any](fields Fields, key string, decode func(Fields) (T, error
 		result = append(result, value)
 	}
 	return result, nil
-}
-
-// required checks mandatory scalar text before compilation.
-func (f Fields) required(key string, value *string) error {
-	if _, ok := f.nodes[key]; !ok {
-		return fmt.Errorf("missing %s", key)
-	}
-	return f.ReadNonempty(key, value)
 }
 
 // decodeWorkflow reads the single mapping allowed in a workflow file.
@@ -238,44 +198,4 @@ func readGround(f Fields) (workflow.Ground, error) {
 		return workflow.Ground{}, err
 	}
 	return g, nil
-}
-
-// readPrompt substitutes only references from the original text.
-func (f Fields) readPrompt() (string, error) {
-	var raw string
-	if err := f.ReadNonempty(promptKey, &raw); err != nil || raw == "" {
-		return "", err
-	}
-	var expanded strings.Builder
-	for {
-		prefix, rest, found := strings.Cut(raw, "{{")
-		expanded.WriteString(prefix)
-		if !found {
-			break
-		}
-		path, suffix, closed := strings.Cut(rest, "}}")
-		if !closed {
-			return "", errors.New("prompt: unclosed reference")
-		}
-		if strings.TrimSpace(path) == "" {
-			return "", errors.New("prompt: empty reference")
-		}
-		if filepath.IsAbs(path) {
-			return "", fmt.Errorf("prompt: absolute reference %q", path)
-		}
-		// The trusted workflow author selects the relative file.
-		data, err := os.ReadFile(filepath.Join(f.base, path)) //nolint:gosec // Operator-authored reference.
-		if err != nil {
-			return "", fmt.Errorf("prompt: read reference %q: %w", path, err)
-		}
-		if !utf8.Valid(data) {
-			return "", fmt.Errorf("prompt: reference %q is not UTF-8", path)
-		}
-		expanded.Write(data)
-		raw = suffix
-	}
-	if strings.TrimSpace(expanded.String()) == "" {
-		return "", errors.New("prompt is blank after expansion")
-	}
-	return expanded.String(), nil
 }

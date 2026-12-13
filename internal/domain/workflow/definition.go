@@ -2,8 +2,10 @@
 package workflow
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/samber/mo"
 )
@@ -16,6 +18,23 @@ type Definition struct {
 	Stages          map[string]Stage
 	Order           []string
 	Transitions     []Transition
+}
+
+// Start opens a new task at the initial stage.
+func (d Definition) Start() Run {
+	return Run{
+		ID:         rand.Text(),
+		Definition: d,
+		Revision:   1,
+		Status:     Active,
+		Route:      []string{d.Initial},
+		Visited:    map[string]bool{d.Initial: true},
+		LastGround: mo.None[string](),
+		LastBasis:  mo.None[string](),
+		Reason:     mo.None[string](),
+		Successor:  mo.None[string](),
+		UpdatedAt:  time.Now().UTC(),
+	}
 }
 
 // Stage describes one goal and the instructions for reaching it.
@@ -31,6 +50,30 @@ type Transition struct {
 	From, To string
 	Type     string
 	Grounds  []Ground
+}
+
+// choose resolves an omitted sole ground and rejects inapplicable choices.
+func (e Transition) choose(ground mo.Option[string]) (mo.Option[string], error) {
+	id, provided := ground.Get()
+	if !provided {
+		switch len(e.Grounds) {
+		case 0:
+			return ground, nil
+		case 1:
+			return mo.Some(e.Grounds[0].ID), nil
+		default:
+			return ground, ErrMissingGround
+		}
+	}
+	for _, g := range e.Grounds {
+		if g.ID == id {
+			return ground, nil
+		}
+	}
+	if len(e.Grounds) == 0 {
+		return ground, ErrUnexpectedGround
+	}
+	return ground, ErrUnknownGround
 }
 
 // Ground distinguishes reasons for a move to one destination.

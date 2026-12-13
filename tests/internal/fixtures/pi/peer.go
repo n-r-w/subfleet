@@ -90,18 +90,19 @@ func (*Fixture) Release(_ context.Context, in struct {
 
 // Observe reports process release and how many prompts reached the fixture.
 func (h *Fixture) Observe(_ context.Context, in struct {
-	CWD                   string `json:"cwd"`
-	AwaitRelease          bool   `json:"await_release"`
-	ExpectNoLaunch        bool   `json:"expect_no_launch"`
-	CheckNoSteering       bool   `json:"check_no_steering"`
-	InspectLaunch         bool   `json:"inspect_launch"`
-	RequireInputEOF       bool   `json:"require_input_eof"`
-	InspectInput          bool   `json:"inspect_input"`
-	InspectProof          bool   `json:"inspect_proof"`
-	InspectCommands       bool   `json:"inspect_commands"`
-	InspectLaunchSettings bool   `json:"inspect_launch_settings"`
-	InspectArgv           bool   `json:"inspect_argv"`
-	ExpectSubmissions     *int   `json:"expect_submissions"`
+	CWD                   string   `json:"cwd"`
+	AwaitRelease          bool     `json:"await_release"`
+	ExpectNoLaunch        bool     `json:"expect_no_launch"`
+	CheckNoSteering       bool     `json:"check_no_steering"`
+	InspectLaunch         bool     `json:"inspect_launch"`
+	RequireInputEOF       bool     `json:"require_input_eof"`
+	InspectInput          bool     `json:"inspect_input"`
+	InspectProof          bool     `json:"inspect_proof"`
+	InspectCommands       bool     `json:"inspect_commands"`
+	InspectLaunchSettings bool     `json:"inspect_launch_settings"`
+	InspectArgv           bool     `json:"inspect_argv"`
+	ExpectSubmissions     *int     `json:"expect_submissions"`
+	Private               []string `json:"private"`
 },
 ) (any, error) {
 	data, err := os.ReadFile(filepath.Join(in.CWD, "pid"))
@@ -139,12 +140,17 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 	for lines.Scan() {
 		count++
 		hasSteering = hasSteering || strings.Contains(lines.Text(), `"streamingBehavior":`)
-		if in.InspectProof || in.InspectInput {
+		if in.InspectProof || in.InspectInput || len(in.Private) > 0 {
 			var request struct {
 				Message string `json:"message"`
 			}
 			if decodeErr := json.Unmarshal(lines.Bytes(), &request); decodeErr != nil {
 				return nil, errors.Join(decodeErr, file.Close())
+			}
+			for _, credential := range in.Private {
+				if strings.Contains(request.Message, credential) {
+					return nil, errors.Join(errors.New("Pi submission contains a private credential"), file.Close())
+				}
 			}
 			next, input := harness.SplitDelivery(request.Message)
 			if in.InspectProof && (next == "" || (proof != "" && next != proof)) {

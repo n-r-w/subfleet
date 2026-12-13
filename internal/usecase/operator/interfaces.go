@@ -56,13 +56,6 @@ type ProjectDirResolver interface {
 	ResolveWorkingDirectory(path string) (string, error)
 }
 
-// Scope limits durable data by a physical root, a Git common directory, and the initiating agent.
-type Scope struct {
-	Root         mo.Option[string]
-	GitCommonDir mo.Option[string]
-	Initiator    mo.Option[string]
-}
-
 // ListQuery selects all matching sessions or limits the inactive subset for project inspection.
 type ListQuery struct {
 	Scope         Scope

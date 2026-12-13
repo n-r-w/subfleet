@@ -3,8 +3,6 @@ package session
 import (
 	"context"
 	"fmt"
-
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // workerResult returns serialized submission or release I/O to the actor.
@@ -37,16 +35,6 @@ func (in Input) Message(command bool) string {
 		return in.Text
 	}
 	return in.Context + in.Text
-}
-
-// origin recovers the recorded operator scope for session workflow failures.
-func (s SavedLaunch) origin() state.Origin {
-	return state.Origin{
-		Initiator:    s.Initiator,
-		PhysicalCWD:  s.Request.PhysicalCWD,
-		GitCommonDir: s.GitCommonDir,
-		CWD:          "",
-	}
 }
 
 // submitWork optionally reopens the saved conversation before submitting exactly once.

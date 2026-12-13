@@ -104,16 +104,6 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	return view.LocalID, nil
 }
 
-// Origin identifies the immediate initiator and workspace even when reservation fails.
-func (n NewSession) Origin() state.Origin {
-	return state.Origin{
-		Initiator:    n.Settings.Initiator,
-		CWD:          n.CWD,
-		PhysicalCWD:  n.PhysicalCWD,
-		GitCommonDir: n.GitCommonDir,
-	}
-}
-
 // prepareStart registers the launch binding before releasing the selection gate.
 func (s *Service) prepareStart(
 	ctx context.Context, req mcp.StartRequest, owner string, actor state.Identity,

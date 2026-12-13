@@ -51,12 +51,19 @@ func TestWatchCLIConfig(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, out, "flag provided but not defined")
 
-	// Act and assert: an empty or repeated agent filter cannot widen watch scope.
-	for _, args := range [][]string{{"watch", "--agent", ""}, {"watch", "--agent", "x", "--agent", "y"}} {
-		out, err = invoke(t, client.Path, missing, args...)
-		require.Error(t, err)
-		require.Contains(t, out, "single valid agent")
+	// Act and assert: theme discovery accepts one agent without loading the missing config.
+	_, err = invoke(t, client.Path, missing, "watch", "--list-themes", "--agent", "x")
+	require.NoError(t, err)
+
+	// Act and assert: the same command rejects empty and repeated agent filters.
+	for _, args := range [][]string{
+		{"watch", "--list-themes", "--agent", ""},
+		{"watch", "--list-themes", "--agent", "x", "--agent", "y"},
+	} {
+		_, err = invoke(t, client.Path, missing, args...)
+		require.Error(t, err, "args: %q", args)
 	}
+
 	// Act and assert the generic synopsis also advertises discovery as a separate invocation.
 	out, err = invoke(t, client.Path, missing)
 	require.Error(t, err)

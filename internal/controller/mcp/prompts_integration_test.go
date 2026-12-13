@@ -17,16 +17,24 @@ import (
 // TestFilteredPromptPages verifies that invisible IDs cannot consume a page or leak into previews.
 func TestFilteredPromptPages(t *testing.T) {
 	t.Parallel()
-	// Arrange an interleaved catalog with more permitted definitions than fit on one page.
+	// Arrange two full pages and one last grant, interleaved with hidden IDs.
 	defs := make(map[string]workflow.Definition)
 	names := make(map[string]struct{})
-	for i := range 250 {
-		id := fmt.Sprintf("%03d", i)
+	const (
+		granted  = 2*promptPageSize + 1
+		count    = 2 * granted
+		idFormat = "%0*d"
+	)
+	width := len(fmt.Sprint(count - 1))
+	want := make([]string, 0, granted)
+	for i := range count {
+		id := fmt.Sprintf(idFormat, width, i)
 		var definition workflow.Definition
 		definition.ID = id
 		defs[id] = definition
 		if i%2 == 1 {
 			names[id] = struct{}{}
+			want = append(want, id)
 		}
 	}
 	var agent config.Agent
@@ -40,24 +48,32 @@ func TestFilteredPromptPages(t *testing.T) {
 		Name:      "reader",
 		Delegated: false,
 	}
-	// Act by listing the first page under this registration.
-	first, err := listPrompts(catalog, reg, nil)
-	// Assert every result fits the filtered and ordered view.
-	require.NoError(t, err)
-	require.Len(t, first.Prompts, 100)
-	require.Equal(t, "001", first.Prompts[0].Name)
-	require.Equal(t, "199", first.Prompts[99].Name)
-	require.NotEmpty(t, first.NextCursor)
-	// Act on the next page, a bad cursor and a disallowed preview.
-	second, err := listPrompts(catalog, reg, &mcp.ListPromptsParams{Meta: nil, Cursor: first.NextCursor})
+	var params *mcp.ListPromptsParams
+	for len(want) > 0 {
+		// Act by listing the first page or following the previous cursor.
+		page, err := listPrompts(catalog, reg, params)
+		// Assert each page contains the next permitted IDs in order.
+		require.NoError(t, err)
+		size := min(promptPageSize, len(want))
+		require.Len(t, page.Prompts, size)
+		for i, prompt := range page.Prompts {
+			require.Equal(t, want[i], prompt.Name)
+		}
+		want = want[size:]
+		// Assert the cursor ends exactly when the grants run out.
+		if len(want) == 0 {
+			require.Empty(t, page.NextCursor)
+		} else {
+			require.NotEmpty(t, page.NextCursor)
+			params = &mcp.ListPromptsParams{Meta: nil, Cursor: page.NextCursor}
+		}
+	}
+
+	// Act with a malformed cursor and an existing but ungranted ID.
 	_, invalid := listPrompts(catalog, reg, &mcp.ListPromptsParams{Meta: nil, Cursor: "!"})
 	//nolint:exhaustruct_v5 // The SDK defaults prompt arguments and metadata.
-	_, denied := getPrompt(catalog, reg, &mcp.GetPromptParams{Name: "002"})
-	// Assert the remaining authorized results and protocol errors.
-	require.NoError(t, err)
-	require.Len(t, second.Prompts, 25)
-	require.Equal(t, "201", second.Prompts[0].Name)
-	require.Empty(t, second.NextCursor)
+	_, denied := getPrompt(catalog, reg, &mcp.GetPromptParams{Name: fmt.Sprintf(idFormat, width, 2)})
+	// Assert both requests fail.
 	require.Error(t, invalid)
 	require.Error(t, denied)
 }

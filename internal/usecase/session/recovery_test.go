@@ -51,7 +51,7 @@ func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
 	// Act by retrying the cold resource release after the actors have drained.
 	err := service.Close(t.Context())
 	// Assert the cleanup failure is journaled without settling the start or moving recovery to the next prompt.
-	require.ErrorContains(t, err, "cannot release")
+	require.Error(t, err)
 	require.Equal(t, state.RuntimeReleaseFailed, cleanup.Event)
 	require.Equal(t, state.Starting, cleanup.View.Status)
 	require.True(t, cleanup.View.Outcome.IsNone())

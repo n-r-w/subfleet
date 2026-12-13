@@ -16,13 +16,13 @@ func (s *Service) Find(ctx context.Context, actor session.Identity, cwd string) 
 	if actor.SessionID.IsNone() {
 		dir, err := s.dirs.ResolveWorkingDirectory(cwd)
 		if err != nil {
-			return nil, s.failure(ctx, opSearchDirectory, actor, "", err, badDirectory)
+			return nil, s.failure(ctx, opSearchDirectory, actor, "", err, mcp.ErrWorkflowDirectory)
 		}
 		actor.Origin.PhysicalCWD = dir
 	}
 	rows, err := s.repo.Find(ctx, actor)
 	if err != nil {
-		return nil, s.failure(ctx, opFind, actor, "", err, readFailure)
+		return nil, s.failure(ctx, opFind, actor, "", err, mcp.ErrWorkflowRead)
 	}
 	result := make([]mcp.Candidate, 0, len(rows))
 	for _, row := range rows {
@@ -47,10 +47,10 @@ func (s *Service) load(ctx context.Context, actor session.Identity, id string) (
 			actor.Origin = record.Origin
 			knownID = id
 		}
-		return Record{}, s.failure(ctx, opRead, actor, knownID, err, readFailure)
+		return Record{}, s.failure(ctx, opRead, actor, knownID, err, mcp.ErrWorkflowRead)
 	}
 	if !found {
-		return Record{}, deny(unavailable)
+		return Record{}, deny(mcp.ErrRunUnavailable)
 	}
 	return record, nil
 }

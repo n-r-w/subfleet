@@ -13,9 +13,11 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TestPresentToolErrorKeepsServerCause checks that the public result does not replace the operator's error chain.
@@ -31,6 +33,38 @@ func TestPresentToolErrorKeepsServerCause(t *testing.T) {
 	// Assert the SDK retains the original error for server-side inspection.
 	require.Same(t, original, result.GetError())
 	require.ErrorIs(t, result.GetError(), cause)
+}
+
+// TestWorkflowRefusal keeps the domain diagnostic on the server and the authored goal in the reply.
+func TestWorkflowRefusal(t *testing.T) {
+	t.Parallel()
+	// Arrange a private diagnostic and an authored goal containing a bearer-shaped example.
+	const diagnostic = "private move detail"
+	goal := "sfs_" + strings.Repeat("a", 64)
+	var stage workflow.Stage
+	stage.Goal = goal
+	var run workflow.Run
+	run.Status = workflow.Active
+	run.Route = []string{"first"}
+	run.Definition.Stages = map[string]workflow.Stage{"first": stage}
+	refusal := WorkflowError{
+		Reason:  fmt.Errorf("%s: %w", diagnostic, workflow.ErrBlankBasis),
+		Cause:   nil,
+		Current: mo.Some(run),
+	}
+
+	// Act through the same error path as a refused move.
+	result := reportToolFailure(t.Context(), toolTransition, refusal)
+
+	// Assert the server retains the chain and both public fields carry only the authorized details.
+	require.True(t, result.IsError)
+	require.ErrorIs(t, result.GetError(), workflow.ErrBlankBasis)
+	require.Contains(t, result.GetError().Error(), diagnostic)
+	var payload errorOutput
+	require.NoError(t, json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &payload))
+	require.Equal(t, result.StructuredContent, payload)
+	require.NotContains(t, payload.Error, diagnostic)
+	require.Contains(t, payload.Error, goal)
 }
 
 // TestMisplacedBearerAdvice keeps credentials out of validation errors on both sides of the tool call.

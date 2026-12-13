@@ -2,7 +2,6 @@ package operator
 
 import (
 	"context"
-	"strings"
 
 	"github.com/samber/mo"
 
@@ -36,18 +35,4 @@ func (s *Service) WorkflowErrors(
 		}
 	}
 	return failures, nil
-}
-
-// includes applies exact attribution, Git identity and the physical path boundary together.
-func (scope Scope) includes(origin state.Origin) bool {
-	if name, ok := scope.Initiator.Get(); ok && name != origin.Initiator {
-		return false
-	}
-	if git, ok := scope.GitCommonDir.Get(); ok && git != origin.GitCommonDir.OrEmpty() {
-		return false
-	}
-	if root, ok := scope.Root.Get(); ok {
-		return origin.PhysicalCWD == root || strings.HasPrefix(origin.PhysicalCWD, strings.TrimSuffix(root, "/")+"/")
-	}
-	return true
 }

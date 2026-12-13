@@ -14,17 +14,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
-// Operational failures are separate from routine authorization and graph refusals.
-const (
-	recentLimit  = 20
-	readFailure  = "Could not read the workflow."
-	writeFailure = "Could not save the change. Use workflow_inspect before retrying."
-	startFailure = "Could not confirm activation. If you retry, use the same start_key and arguments."
-	badDirectory = "Use an accessible absolute directory as cwd."
-	unavailable  = "Run unavailable. Choose a run from workflow_find."
-	forbidden    = "Choose a permitted workflow from workflow_list."
-	changed      = "the revision is no longer active"
-)
+// recentLimit bounds the process-local view of workflow failures.
+const recentLimit = 20
 
 // Operator diagnostics identify the failed operation without recording request text.
 const (
@@ -41,31 +32,29 @@ const (
 )
 
 // refused adds current state only after the owner has been established.
-func refused(advice string, current mo.Option[workflow.Run]) error {
+func refused(reason error, current mo.Option[workflow.Run]) error {
 	return mcp.WorkflowError{
-		Advice:  advice,
+		Reason:  reason,
 		Cause:   nil,
 		Current: current,
 	}
 }
 
 // deny rejects a request without disclosing any run.
-func deny(advice string) error { return refused(advice, mo.None[workflow.Run]()) }
+func deny(reason error) error { return refused(reason, mo.None[workflow.Run]()) }
 
 // ReportIdentityFailure records a storage failure before any ownership was established.
 func (s *Service) ReportIdentityFailure(ctx context.Context, cause error) error {
-	const advice = "Could not verify session access."
-	return s.failure(ctx, opVerify, session.Identity{}, "", cause, advice)
+	return s.failure(ctx, opVerify, session.Identity{}, "", cause, mcp.ErrWorkflowAccess)
 }
 
-// failure preserves the operator cause separately from the public recovery advice.
+// failure reports the original cause once and identifies the failed operation for the caller.
 func (s *Service) failure(
 	ctx context.Context,
 	op string,
 	actor session.Identity,
 	id string,
-	cause error,
-	advice string,
+	cause, reason error,
 ) error {
 	origin := actor.Origin
 	if actor.SessionID.IsNone() {
@@ -74,7 +63,7 @@ func (s *Service) failure(
 	s.ReportWorkflowFailure(ctx, op, origin, actor.SessionID, id, cause)
 	return mcp.WorkflowError{
 		Cause:   cause,
-		Advice:  advice,
+		Reason:  reason,
 		Current: mo.None[workflow.Run](),
 	}
 }

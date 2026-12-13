@@ -14,6 +14,7 @@ import (
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 const (
@@ -219,6 +220,38 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		LogLevel:             d.Server.LogLevel,
 		LogMaxSizeMiB:        size,
 		LogMaxArchives:       archives,
+	}, nil
+}
+
+// resolveCatalog checks all named grants and selections against the candidate definitions.
+func (d document) resolveCatalog(
+	base string,
+	backends map[string]policy.Backend,
+	adapters decoders,
+) (policy.WorkflowCatalog, error) {
+	fields := Fields{
+		base:  base,
+		nodes: d.Extra,
+	}
+	var dir string
+	if err := fields.ReadPath(workflowsDirKey, &dir); err != nil {
+		return policy.WorkflowCatalog{}, err
+	}
+	var defs map[string]workflow.Definition
+	if dir != "" {
+		definitions, err := readWorkflows(dir)
+		if err != nil {
+			return policy.WorkflowCatalog{}, err
+		}
+		defs = definitions
+	}
+	agents, err := d.resolveAgents(base, backends, adapters, defs)
+	if err != nil {
+		return policy.WorkflowCatalog{}, err
+	}
+	return policy.WorkflowCatalog{
+		Definitions: defs,
+		Agents:      agents,
 	}, nil
 }
 

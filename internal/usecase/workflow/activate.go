@@ -22,13 +22,13 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 	}
 	def, ok := in.Catalog.Lookup(actor.Agent, actor.SessionID.IsSome(), in.WorkflowID)
 	if !ok {
-		return workflow.Run{}, deny(forbidden)
+		return workflow.Run{}, deny(mcp.ErrWorkflowForbidden)
 	}
 	if actor.SessionID.IsNone() {
 		dir := in.CWD.OrEmpty()
 		physical, resolveErr := s.dirs.ResolveWorkingDirectory(dir)
 		if resolveErr != nil {
-			return workflow.Run{}, s.failure(ctx, opStartDirectory, actor, "", resolveErr, badDirectory)
+			return workflow.Run{}, s.failure(ctx, opStartDirectory, actor, "", resolveErr, mcp.ErrWorkflowDirectory)
 		}
 		actor.Origin = session.Origin{
 			Initiator:    actor.Agent,
@@ -38,14 +38,14 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 		}
 		git, gitErr := s.dirs.ResolveGitCommonDir(ctx, physical)
 		if gitErr != nil {
-			return workflow.Run{}, s.failure(ctx, opGit, actor, "", gitErr, startFailure)
+			return workflow.Run{}, s.failure(ctx, opGit, actor, "", gitErr, mcp.ErrWorkflowStart)
 		}
 		actor.Origin.GitCommonDir = git
 	}
 	run := def.Start()
 	created, err := s.repo.Create(ctx, actor, key, run)
 	if err != nil {
-		return workflow.Run{}, s.failure(ctx, opActivate, actor, run.ID, err, startFailure)
+		return workflow.Run{}, s.failure(ctx, opActivate, actor, run.ID, err, mcp.ErrWorkflowStart)
 	}
 	if created {
 		return run, nil
@@ -55,9 +55,7 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 	if err != nil || winner.IsSome() {
 		return winner.OrEmpty(), err
 	}
-	const busy = "This session already has an active run. " +
-		"Use workflow_find and workflow_inspect before replacing it."
-	return workflow.Run{}, deny(busy)
+	return workflow.Run{}, deny(mcp.ErrActiveRun)
 }
 
 // retry compares the original spelling, never a newly resolved directory or current grants.
@@ -73,16 +71,14 @@ func (s *Service) retry(
 		if found {
 			actor.Origin = record.Origin
 		}
-		return mo.None[workflow.Run](), s.failure(ctx, opRetry, actor, record.Run.ID, err, startFailure)
+		return mo.None[workflow.Run](), s.failure(ctx, opRetry, actor, record.Run.ID, err, mcp.ErrWorkflowStart)
 	}
 	if !found {
 		return mo.None[workflow.Run](), nil
 	}
 	if in.WorkflowID != record.Run.Definition.ID ||
 		(actor.SessionID.IsNone() && in.CWD.OrEmpty() != record.Origin.CWD) {
-		const conflict = "Conflicting start_key. For a retry, use the original arguments. " +
-			"Use a new key only for a new task."
-		return mo.None[workflow.Run](), deny(conflict)
+		return mo.None[workflow.Run](), deny(mcp.ErrStartKeyConflict)
 	}
 	return mo.Some(record.Run), nil
 }
@@ -99,12 +95,11 @@ func (s *Service) replace(
 		return workflow.Run{}, err
 	}
 	if record.Run.Definition.ID == in.WorkflowID {
-		const same = "cannot replace a run with the same workflow"
-		return workflow.Run{}, refused(same, mo.Some(record.Run))
+		return workflow.Run{}, refused(mcp.ErrSameWorkflow, mo.Some(record.Run))
 	}
 	def, ok := in.Catalog.Lookup(actor.Agent, actor.SessionID.IsSome(), in.WorkflowID)
 	if !ok {
-		return workflow.Run{}, deny(forbidden)
+		return workflow.Run{}, deny(mcp.ErrWorkflowForbidden)
 	}
 	next := record.Run.Replace(def)
 	if saveErr := s.save(ctx, actor, record, mo.Some(next)); saveErr != nil {

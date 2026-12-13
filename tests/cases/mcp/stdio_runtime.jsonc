@@ -96,7 +96,7 @@
     {"id":"check-foreign-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.foreign-send.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by starting a progress-enabled wait for alpha while its turn is held.
     {"id":"begin","kind":"action","handler":"BeginMCP","request":{"client":"stdio","tool":"subagent_wait","progress_token":"held-alpha","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":30}}},
-    // Assert that the first progress update reports no settled turn on the outstanding wait.
+    // Assert the first progress notification arrives while the turn is held.
     {"id":"progress","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"stdio","token":"held-alpha"}},
     {"id":"check-progress","kind":"verify","handler":"Verify","request":{"actual":"{{steps.progress.response}}","mode":"partial","expected":{"progress":1}}},
     // Act by querying status while the earlier wait remains pending.

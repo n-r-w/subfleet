@@ -284,33 +284,6 @@ func checkInstructions(path string) error {
 	return nil
 }
 
-// readGrants decodes either the scalar wildcard or an explicit sequence.
-func (f Fields) readGrants(key string) (policy.Grants, error) {
-	node, ok := f.nodes[key]
-	if !ok {
-		return policy.Grants{}, nil
-	}
-	if value := dereference(&node); value.ShortTag() == stringTag && value.Value == policy.Wildcard {
-		delete(f.nodes, key)
-		return policy.Grants{
-			All:   true,
-			Names: nil,
-		}, nil
-	}
-	var names []string
-	if err := f.Read(key, &names); err != nil {
-		return policy.Grants{}, err
-	}
-	grant := policy.Grants{
-		All:   false,
-		Names: make(map[string]struct{}, len(names)),
-	}
-	for _, name := range names {
-		grant.Names[name] = struct{}{}
-	}
-	return grant, nil
-}
-
 // validName requires an unambiguous nonempty installation name.
 func validName(name string) bool {
 	return name != "" && strings.TrimSpace(name) == name && !strings.ContainsRune(name, 0)

@@ -73,7 +73,7 @@
     {"id":"check-menu-wild","kind":"verify","handler":"Verify","request":{"actual":"{{steps.menu-wild.response}}","expected":{"prompts":[]}}},
     {"id":"menu-none","kind":"action","handler":"Prompt","request":{"client":"none"}},
     {"id":"check-menu-none","kind":"verify","handler":"Verify","request":{"actual":"{{steps.menu-none.response}}","expected":{"prompts":[]}}},
-    // Act on both prompt menus and check the activation inputs for each task.
+    // Act on both prompt menus and check that each preview has content.
     {"id":"preview-main","kind":"action","handler":"Prompt","request":{"client":"host","name":"alpha"}},
     {"id":"check-preview-main","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preview-main.response}}","expected":{"description":"Simple","messages":[{"role":"user","content":{"type":"text","text":{"$not_empty":true}}}]}}},
     {"id":"preview","kind":"action","handler":"Prompt","request":{"client":"child","name":"beta"}},
@@ -108,13 +108,13 @@
     {"id":"disable","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"workflows_dir: flows","to":""}},
     {"id":"disabled","kind":"action","handler":"HTTP","request":{"path":"/api/v1/reload","method":"POST"}},
     {"id":"check-disabled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.disabled.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
-    // Assert cached requests cannot dispatch and discovery hides workflow entries.
+    // Assert the tool and prompt menus hide workflow entries.
     {"id":"hidden","kind":"action","handler":"ListTools","request":{"client":"host"}},
     {"id":"check-hidden","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hidden.response}}","expected":{"subagent_init":{"$present":true},"subagent_list":{"$present":true},"subagent_start":{"$present":true},"subagent_send":{"$present":true},"subagent_wait":{"$present":true},"subagent_status":{"$present":true},"subagent_stop":{"$present":true}}}},
     {"id":"no-menu","kind":"action","handler":"Prompt","request":{"client":"host"}},
     {"id":"check-no-menu","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-menu.response}}","expected":{"prompts":[]}}},
-    {"id":"cached","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_activate","arguments":{}}}
+    {"id":"cached","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_list","arguments":{}}}
   ],
-  // Assert the final observable result.
+  // Assert the server refuses the cached discovery request.
   "assert": {"code":"OK","response_from_step":"cached","response":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}
 }

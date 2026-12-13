@@ -248,7 +248,7 @@ func openOperatorRepo(t *testing.T) (*Service, *sql.DB) {
 	return New(db, nil), writer
 }
 
-// seedOperatorSession inserts a session with controlled path, policy and turn time.
+// seedOperatorSession inserts a session with controlled path, initiator and turn time.
 func seedOperatorSession(
 	t *testing.T,
 	writer *sql.DB,
@@ -260,7 +260,7 @@ func seedOperatorSession(
 	seedOperatorSessionWithGit(t, writer, id, initiator, directory, mo.None[string](), status, last)
 }
 
-// seedOperatorSessionWithGit inserts a session with controlled path, Git common directory, policy and turn time.
+// seedOperatorSessionWithGit inserts a session with controlled path, Git common directory, initiator and turn time.
 func seedOperatorSessionWithGit(
 	t *testing.T,
 	writer *sql.DB,

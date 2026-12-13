@@ -163,7 +163,7 @@ func (w *Terminal) WaitForExit(ctx context.Context) (processErr, waitErr error) 
 	}
 }
 
-// Release closes the PTY master after the child has been reaped and the agent has read its final state.
+// Release closes the PTY master after the child has been reaped and the test has read the final terminal state.
 func (w *Terminal) Release() error {
 	return w.pty.Close()
 }

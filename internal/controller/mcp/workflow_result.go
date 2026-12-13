@@ -4,52 +4,8 @@ import (
 	"encoding/json/v2"
 	"fmt"
 
-	"github.com/samber/mo"
-
-	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
-
-// WorkflowError separates agent guidance from a runtime diagnostic.
-type WorkflowError struct {
-	Advice  string
-	Cause   error
-	Current mo.Option[workflow.Run]
-}
-
-// Error keeps the original operator diagnostic.
-func (e WorkflowError) Error() string {
-	if e.Cause != nil {
-		return e.Cause.Error()
-	}
-	return e.Advice
-}
-
-// Unwrap preserves the cause of an unsuccessful workflow operation.
-func (e WorkflowError) Unwrap() error { return e.Cause }
-
-// message provides the actual stage and choices only for an authorized refusal.
-func (e WorkflowError) message() string {
-	// Mask the diagnostic before adding the workflow author's stage content.
-	e.Advice = session.MaskBearers(e.Advice)
-	run, ok := e.Current.Get()
-	if !ok {
-		return e.Advice
-	}
-	if run.Status != workflow.Active {
-		const closed = "Change refused: %s. Run %s is %s at revision %d."
-		text := fmt.Sprintf(closed, e.Advice, run.ID, run.Status, run.Revision)
-		if next, exists := run.Successor.Get(); exists {
-			const successor = "%s Use workflow_inspect with successor run_id=%s."
-			return fmt.Sprintf(successor, text, next)
-		}
-		return text
-	}
-	const current = "Change refused: %s. Current revision %d, stage: %s"
-	// Only validated strings, arrays and booleans are serialized.
-	data, _ := json.Marshal(stageResult(run, false))
-	return fmt.Sprintf(current, e.Advice, run.Revision, data)
-}
 
 // FormatActivation presents the same full activation to a newly assigned subagent as to a manual caller.
 func FormatActivation(run workflow.Run) (string, error) {

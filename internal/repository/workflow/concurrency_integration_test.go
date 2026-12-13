@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/repository/projectdir"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
@@ -103,6 +104,45 @@ transitions: [{from: first, to: last, type: advance}]
 		ID:       ids[0],
 		Revision: 1,
 	}
+	// Act by reusing the key for a different workflow.
+	conflict := start
+	conflict.WorkflowID = "other"
+	_, err = s.Activate(ctx, actor, conflict)
+	// Assert the conflict is distinct from a retry and discloses no run.
+	var rejected mcp.WorkflowError
+	require.ErrorAs(t, err, &rejected)
+	require.ErrorIs(t, err, mcp.ErrStartKeyConflict)
+	require.True(t, rejected.Current.IsNone())
+
+	// Act on an inaccessible run and a missing run.
+	other := actor
+	other.Agent = "other"
+	_, hidden := s.Inspect(ctx, other, selected.ID)
+	_, absent := s.Inspect(ctx, actor, "missing")
+	// Assert neither error reveals a run or distinguishes its existence.
+	for _, denial := range []error{hidden, absent} {
+		require.ErrorAs(t, denial, &rejected)
+		require.ErrorIs(t, denial, mcp.ErrRunUnavailable)
+		require.True(t, rejected.Current.IsNone())
+	}
+
+	// Act on the owned revision with an inapplicable ground and a blank exit reason.
+	_, _, moveErr := s.Transition(ctx, actor, mcp.Move{
+		Run:    selected,
+		To:     "last",
+		Basis:  "ready",
+		Ground: mo.Some("extra"),
+	})
+	_, exitErr := s.Exit(ctx, actor, selected, " ")
+	// Assert the original domain reasons and the unchanged authorized revision survive.
+	require.ErrorIs(t, moveErr, workflow.ErrUnexpectedGround)
+	require.ErrorIs(t, exitErr, workflow.ErrBlankReason)
+	for _, refusal := range []error{moveErr, exitErr} {
+		require.ErrorAs(t, refusal, &rejected)
+		require.Equal(t, selected.Revision, rejected.Current.MustGet().Revision)
+		require.Equal(t, selected.ID, rejected.Current.MustGet().ID)
+	}
+
 	// Act and assert exactly one move and then one replacement succeed.
 	for _, replace := range []bool{false, true} {
 		for i := range attempts {
@@ -134,7 +174,8 @@ transitions: [{from: first, to: last, type: advance}]
 			}
 			var refusal mcp.WorkflowError
 			require.ErrorAs(t, failure, &refusal)
-			require.True(t, refusal.Current.IsSome())
+			require.ErrorIs(t, failure, mcp.ErrRevisionChanged)
+			require.Equal(t, selected.Revision+1, refusal.Current.MustGet().Revision)
 		}
 		require.Equal(t, 1, wins)
 		selected.Revision++
@@ -148,4 +189,5 @@ transitions: [{from: first, to: last, type: advance}]
 	require.Len(t, remaining, 1)
 	require.Equal(t, old.Successor.MustGet(), remaining[0].ID)
 	require.Equal(t, alias, remaining[0].CWD)
+	require.Empty(t, s.RecentFailures())
 }

@@ -18,7 +18,7 @@ import (
 // TestReadLaunchAndRecoveryRestoreLaunchMetadata checks the saved launch and credential.
 func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 	t.Parallel()
-	// Arrange a persisted session created with backend, caller, model and thinking settings.
+	// Arrange a session with a recorded initiator and launch settings.
 	repo, _ := openOperatorRepo(t)
 	created, err := repo.CreateSession(t.Context(), session.NewSession{
 		Assignment:   mo.None[workflow.Run](),
@@ -78,7 +78,7 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 	records, err := repo.ReadRecovery(t.Context())
 	require.NoError(t, err)
 
-	// Assert both paths restore backend, caller, model and thinking metadata.
+	// Assert direct and recovery reads restore the initiator and launch metadata.
 	require.Equal(t, "antigravity-acp", saved.Backend)
 	require.Equal(t, "proof", saved.SessionToken)
 	require.Equal(t, "pi", saved.Initiator)

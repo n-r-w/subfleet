@@ -17,7 +17,7 @@ func (s *Service) selected(ctx context.Context, actor session.Identity, selectio
 		return Record{}, err
 	}
 	if record.Run.Status != workflow.Active || record.Run.Revision != selection.Revision {
-		return Record{}, refused(changed, mo.Some(record.Run))
+		return Record{}, refused(mcp.ErrRevisionChanged, mo.Some(record.Run))
 	}
 	return record, nil
 }
@@ -30,7 +30,7 @@ func (s *Service) Transition(ctx context.Context, actor session.Identity, in mcp
 	}
 	first, err := record.Run.Move(in.To, in.Basis, in.Ground)
 	if err != nil {
-		return workflow.Run{}, false, refused(err.Error(), mo.Some(record.Run))
+		return workflow.Run{}, false, refused(err, mo.Some(record.Run))
 	}
 	if saveErr := s.save(ctx, actor, record, mo.None[workflow.Run]()); saveErr != nil {
 		return workflow.Run{}, false, saveErr
@@ -50,7 +50,7 @@ func (s *Service) Exit(
 		return workflow.Run{}, err
 	}
 	if err = record.Run.Exit(reason); err != nil {
-		return workflow.Run{}, refused(err.Error(), mo.Some(record.Run))
+		return workflow.Run{}, refused(err, mo.Some(record.Run))
 	}
 	if saveErr := s.save(ctx, actor, record, mo.None[workflow.Run]()); saveErr != nil {
 		return workflow.Run{}, saveErr
@@ -63,7 +63,7 @@ func (s *Service) save(ctx context.Context, actor session.Identity, record Recor
 	actor.Origin = record.Origin
 	saved, err := s.repo.Save(ctx, actor, record.Run, next)
 	if err != nil {
-		return s.failure(ctx, opSave, actor, record.Run.ID, err, writeFailure)
+		return s.failure(ctx, opSave, actor, record.Run.ID, err, mcp.ErrWorkflowSave)
 	}
 	if saved {
 		return nil
@@ -72,5 +72,5 @@ func (s *Service) save(ctx context.Context, actor session.Identity, record Recor
 	if err != nil {
 		return err
 	}
-	return refused(changed, mo.Some(current))
+	return refused(mcp.ErrRevisionChanged, mo.Some(current))
 }

@@ -203,54 +203,6 @@ type LaunchRequest struct {
 	Observation string
 }
 
-// SavedLaunch restores immutable launch data and the latest committed turn number.
-type SavedLaunch struct {
-	GitCommonDir   mo.Option[string]
-	SessionToken   string
-	Request        LaunchRequest
-	Prepared       PreparedLaunch
-	Backend        string
-	Initiator      string
-	Model          string
-	Thinking       string
-	IdleTTLSeconds int
-	PromptNumber   int64
-	CleanupBlocked bool
-}
-
-// NewSession is the immutable information reserved before launching a backend.
-type NewSession struct {
-	Assignment   mo.Option[workflow.Run]
-	SessionToken string
-	Owner        string
-	CWD          string
-	PhysicalCWD  string
-	GitCommonDir mo.Option[string]
-	Description  string
-	Settings     LaunchSettings
-	Prepared     PreparedLaunch
-	CreatedAt    time.Time
-}
-
-// TurnUpdate commits one ordered event, the resulting view, and any terminal result together.
-type TurnUpdate struct {
-	FailedAssignment  mo.Option[string]
-	View              state.View
-	Event             state.EventKind
-	BackendID         string
-	Prompt            string
-	Progress          state.Progress
-	Detail            string
-	SubmissionFailure mo.Option[state.FailureError]
-	Binding           PreparedLaunch
-	DriverState       DriverState
-	PaneScreen        string
-	PromptNumber      int64
-	EventPromptNumber int64
-	At                time.Time
-	StartedAt         time.Time
-}
-
 // NewOrchestrator contains only the data that may be persisted for an initialization.
 type NewOrchestrator struct {
 	Actor         state.Identity

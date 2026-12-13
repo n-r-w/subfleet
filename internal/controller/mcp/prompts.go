@@ -56,13 +56,15 @@ func (s *Service) workflowRequests(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
+// promptPageSize limits the number of permitted prompts per page.
+const promptPageSize = 100
+
 // listPrompts paginates only the definitions permitted on a named registration.
 func listPrompts(
 	catalog config.WorkflowCatalog,
 	reg session.Registration,
 	params *mcp.ListPromptsParams,
 ) (*mcp.ListPromptsResult, error) {
-	const pageSize = 100
 	const invalidCursor = "Invalid cursor. List prompts again."
 	var after string
 	if params != nil && params.Cursor != "" {
@@ -80,8 +82,8 @@ func listPrompts(
 		if def.ID <= after {
 			continue
 		}
-		if len(result.Prompts) == pageSize {
-			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(result.Prompts[pageSize-1].Name))
+		if len(result.Prompts) == promptPageSize {
+			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(result.Prompts[promptPageSize-1].Name))
 			break
 		}
 		//nolint:exhaustruct_v5 // The SDK defaults optional prompt metadata; previews take no arguments.
