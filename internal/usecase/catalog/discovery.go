@@ -149,11 +149,15 @@ func (s *Service) checkBackend(ctx context.Context, name string, backend config.
 	avail := checker.CheckAvailability(ctx, backend)
 	switch {
 	case avail.Failure != nil:
-		slog.LogAttrs(ctx, slog.LevelWarn, backendUnavailable,
+		attrs := []slog.Attr{
 			slog.String(logKeyBackend, name),
 			slog.String(logKeyDriver, string(backend.Driver)),
 			slog.Any(logKeyError, avail.Failure),
-		)
+		}
+		if avail.Warning != "" {
+			attrs = append(attrs, slog.String(logKeyWarning, avail.Warning))
+		}
+		slog.LogAttrs(ctx, slog.LevelWarn, backendUnavailable, attrs...)
 	case avail.Warning != "":
 		slog.LogAttrs(ctx, slog.LevelWarn, backendWarning,
 			slog.String(logKeyBackend, name),

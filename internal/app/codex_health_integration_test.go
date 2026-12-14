@@ -24,22 +24,31 @@ import (
 func TestCodexForwardingHealth(t *testing.T) {
 	// Arrange private Codex homes and a version-only executable shared by the installations.
 	const (
-		stdio  = "[mcp_servers.\"subfleet\"]\ncommand = 'subfleet'\n"
+		server = "[mcp_servers.\"subfleet\"]\n"
+		stdio  = server + "command = 'subfleet'\n"
 		id     = "SUBFLEET_SESSION_ID"
 		secret = "private-config-value"
 	)
 	dir := t.TempDir()
+	t.Chdir(dir)
 	for name, contents := range map[string]string{
-		"inherited": stdio + "# env_vars = ['SUBFLEET_SESSION_ID']\n",
-		"other":     "[mcp_servers.Subfleet]\ncommand = 'subfleet'",
-		"disabled":  stdio + "enabled = false",
-		"http":      "[mcp_servers.subfleet]\nurl = 'https://example.test'",
-		"allowed":   stdio + "env_vars = [\n 'OTHER',\n 'SUBFLEET_SESSION_ID',\n]",
-		"named":     stdio + "env_vars = [{name = 'SUBFLEET_SESSION_ID'}]",
-		"local":     stdio + "env_vars = ['OTHER', {name = 'SUBFLEET_SESSION_ID', source = 'local'}]",
-		"remote":    stdio + "enabled = true\nenv_vars = [{name = 'SUBFLEET_SESSION_ID', source = 'remote'}]",
-		"missing":   stdio + "env_vars = ['" + secret + "']",
-		"malformed": stdio + secret + " = [",
+		"nonlocal":   stdio + "environment_id = 'dev-container'",
+		"explicit":   stdio + "environment_id = 'local'",
+		"mixed":      stdio + "url = 'https://example.test'",
+		"badcommand": server + "command = 34",
+		"badserver":  "mcp_servers.subfleet = '" + secret + "'",
+		"badentry":   stdio + "env_vars = [{name = 'SUBFLEET_SESSION_ID', bad = true}]",
+		"badenv":     stdio + "environment_id = 34",
+		"inherited":  stdio + "# env_vars = ['SUBFLEET_SESSION_ID']\n",
+		"other":      "[mcp_servers.Subfleet]\ncommand = 'subfleet'",
+		"disabled":   stdio + "enabled = false",
+		"http":       "[mcp_servers.subfleet]\nurl = 'https://example.test'",
+		"allowed":    stdio + "env_vars = [\n 'OTHER',\n 'SUBFLEET_SESSION_ID',\n]",
+		"named":      stdio + "env_vars = [{name = 'SUBFLEET_SESSION_ID'}]",
+		"local":      stdio + "env_vars = ['OTHER', {name = 'SUBFLEET_SESSION_ID', source = 'local'}]",
+		"remote":     stdio + "enabled = true\nenv_vars = [{name = 'SUBFLEET_SESSION_ID', source = 'remote'}]",
+		"missing":    stdio + "env_vars = ['" + secret + "']",
+		"malformed":  stdio + secret + " = [",
 	} {
 		home := filepath.Join(dir, name)
 		require.NoError(t, os.Mkdir(home, 0o700))
@@ -52,6 +61,17 @@ func TestCodexForwardingHealth(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "probe"), []byte(script), 0o700))
 	const yaml = `backends:
   inherited: {type: codex, bin: ./probe}
+  relative: {type: codex, bin: ./probe, env: {CODEX_HOME: allowed}}
+  relativeMissing: {type: codex, bin: ./probe, env: {CODEX_HOME: missing}}
+  override: {type: codex, bin: ./probe, codex_home: allowed, env: {CODEX_HOME: missing}}
+  nonlocal: {type: codex, bin: ./probe, codex_home: nonlocal}
+  explicit: {type: codex, bin: ./probe, codex_home: explicit}
+  mixed: {type: codex, bin: ./probe, codex_home: mixed}
+  badcommand: {type: codex, bin: ./probe, codex_home: badcommand}
+  badserver: {type: codex, bin: ./probe, codex_home: badserver}
+  badentry: {type: codex, bin: ./probe, codex_home: badentry}
+  badenv: {type: codex, bin: ./probe, codex_home: badenv}
+  failed: {type: codex, bin: ./probe, codex_home: missing, env: {RELEASE: '0.135.0'}}
   absent: {type: codex, bin: ./probe, env: {CODEX_HOME: %q}}
   other: {type: codex, bin: ./probe, codex_home: other}
   disabled: {type: codex, bin: ./probe, codex_home: disabled}
@@ -65,7 +85,13 @@ func TestCodexForwardingHealth(t *testing.T) {
   unreadable: {type: codex, bin: ./probe, codex_home: unreadable}
 `
 	path := filepath.Join(dir, "catalog.yaml")
-	data := fmt.Sprintf(yaml, t.TempDir(), filepath.Join(dir, "allowed"))
+	data := fmt.Sprintf(yaml, t.TempDir(), filepath.Join(dir, "allowed")) + "agents:\n"
+	for _, name := range []string{
+		"relative", "relativeMissing", "override", "nonlocal", "explicit", "mixed",
+		"badcommand", "badserver", "badentry", "badenv", "failed", "inherited",
+	} {
+		data += fmt.Sprintf("  %s: {backend: %s, description: Test role}\n", name, name)
+	}
 	require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 	cfg, err := LoadConfig(path)
 	require.NoError(t, err)
@@ -89,14 +115,25 @@ func TestCodexForwardingHealth(t *testing.T) {
 	require.Len(t, health.Backends, len(cfg.Backends))
 	for name := range cfg.Backends {
 		status := health.Backends[name]
-		require.True(t, status.Available, name)
-		require.Nil(t, status.Reason, name)
+		if name == "failed" {
+			require.False(t, status.Available)
+			require.NotNil(t, status.Reason)
+			require.Contains(t, *status.Reason, "0.135.0")
+		} else {
+			require.True(t, status.Available, name)
+			require.Nil(t, status.Reason, name)
+		}
 		switch name {
-		case "missing", "remote", "inherited":
+		case "relative", "relativeMissing":
+			require.NotNil(t, status.Warning, name)
+			require.Contains(t, *status.Warning, "CODEX_HOME", name)
+			require.Contains(t, *status.Warning, "codex_home", name)
+			require.NotContains(t, *status.Warning, id, name)
+		case "missing", "remote", "inherited", "explicit", "failed":
 			require.NotNil(t, status.Warning, name)
 			require.Contains(t, *status.Warning, id, name)
 			require.Contains(t, *status.Warning, "env_vars", name)
-		case "unreadable", "malformed":
+		case "unreadable", "malformed", "mixed", "badcommand", "badserver", "badentry", "badenv":
 			require.NotNil(t, status.Warning, name)
 			require.Contains(t, *status.Warning, "config.toml", name)
 			require.NotContains(t, *status.Warning, id, name)
@@ -105,4 +142,29 @@ func TestCodexForwardingHealth(t *testing.T) {
 		}
 	}
 	require.Contains(t, *health.Backends["missing"].Warning, "0.177.4")
+
+	// Arrange a relative inherited home for the same catalog.
+	t.Setenv("CODEX_HOME", "missing")
+
+	// Act through the role view.
+	reply = httptest.NewRecorder()
+	handler.ServeHTTP(
+		reply,
+		httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/api/v1/agents", nil),
+	)
+
+	// Assert the same diagnostics and failures except for the changed inherited home.
+	require.Equal(t, http.StatusOK, reply.Code)
+	var roles operator.Agents
+	require.NoError(t, json.Unmarshal(reply.Body.Bytes(), &roles))
+	require.Len(t, roles.Agents, len(cfg.Agents))
+	for _, role := range roles.Agents {
+		status := health.Backends[role.Backend]
+		if role.Backend == "inherited" {
+			status = health.Backends["relativeMissing"]
+		}
+		require.Equal(t, status.Available, role.Available, role.Name)
+		require.Equal(t, status.Reason, role.Reason, role.Name)
+		require.Equal(t, status.Warning, role.Warning, role.Name)
+	}
 }
