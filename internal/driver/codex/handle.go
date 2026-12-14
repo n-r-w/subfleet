@@ -33,10 +33,11 @@ var _ session.AgentHandle = (*handle)(nil)
 
 // command holds one worker operation and an ordered reply after its observations.
 type command struct {
-	ctx    context.Context
-	kind   commandKind
-	value  string
-	result chan commandResult
+	ctx       context.Context
+	kind      commandKind
+	backendID string
+	input     session.Input
+	result    chan commandResult
 }
 
 // commandKind identifies which operation the protocol loop owns.
@@ -95,17 +96,17 @@ func startHandle(
 
 // ConfirmResume acquires only the saved native thread before any follow-up is submitted.
 func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) error {
-	return h.execute(ctx, resumeCommand, req.BackendID).err
+	return h.execute(ctx, resumeCommand, req.BackendID, session.Input{}).err
 }
 
 // Submit returns only after a correlated response commits acceptance or failure.
 func (h *handle) Submit(ctx context.Context, input session.Input, _ bool) error {
-	return h.execute(ctx, submitCommand, input.Message(false)).err
+	return h.execute(ctx, submitCommand, "", input).err
 }
 
 // Interrupt drains final observations separately from its control acknowledgment.
 func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
-	result := h.execute(ctx, interruptCommand, "")
+	result := h.execute(ctx, interruptCommand, "", session.Input{})
 	return result.drained, result.err
 }
 
@@ -119,14 +120,15 @@ func (h *handle) Close() error {
 }
 
 // execute hands a command to its owner and waits for its bounded, ordered return.
-func (h *handle) execute(ctx context.Context, kind commandKind, value string) commandResult {
+func (h *handle) execute(ctx context.Context, kind commandKind, backendID string, input session.Input) commandResult {
 	ctx, cancel := context.WithTimeout(ctx, framing.RPCTimeout)
 	defer cancel()
 	cmd := command{
-		ctx:    ctx,
-		kind:   kind,
-		value:  value,
-		result: make(chan commandResult, 1),
+		ctx:       ctx,
+		kind:      kind,
+		backendID: backendID,
+		input:     input,
+		result:    make(chan commandResult, 1),
 	}
 	select {
 	case h.commands <- cmd:
@@ -226,9 +228,9 @@ func (h *handle) run(ctx context.Context, plan launch.Snapshot, ops operations) 
 			var err error
 			switch cmd.kind {
 			case resumeCommand:
-				err = s.ops.acquire(&s, cmd.ctx, cmd.value)
+				err = s.ops.acquire(&s, cmd.ctx, cmd.backendID)
 			case submitCommand:
-				err = s.ops.submit(&s, ctx, cmd.ctx, cmd.value)
+				err = s.ops.submit(&s, ctx, cmd.ctx, cmd.input)
 			case interruptCommand:
 				s.draining = true
 				err = s.ops.interrupt(&s, cmd.ctx)

@@ -55,7 +55,7 @@ func (s *Service) load(ctx context.Context, actor session.Identity, id string) (
 	return record, nil
 }
 
-// Guidance delivers the reserved activation on launch and the current run reference on enabled follow-ups.
+// Guidance supplies the pinned activation until delivery, then a reference to the current active run.
 func (s *Service) Guidance(
 	ctx context.Context,
 	id string,
@@ -63,26 +63,51 @@ func (s *Service) Guidance(
 	initial mo.Option[workflow.Run],
 ) (string, error) {
 	if run, assigned := initial.Get(); assigned {
-		text, err := s.activation(run)
-		if err != nil {
-			const operation = "present assignment"
-			s.ReportWorkflowFailure(ctx, operation, origin, mo.Some(id), run.ID, err)
-			return "", err
-		}
-		const instruction = "This workflow is active. Follow stage.prompt and any shared_prompt: %s | "
-		return fmt.Sprintf(instruction, text), nil
+		return s.assignmentGuidance(ctx, id, origin, run)
 	}
 	if !s.catalog.WorkflowCatalog().Enabled() {
 		return "", nil
 	}
-	active, err := s.repo.Current(ctx, id)
+	for {
+		active, deferred, err := s.repo.Current(ctx, id)
+		if err != nil {
+			s.ReportWorkflowFailure(ctx, opFollowUp, origin, mo.Some(id), "", err)
+			return "", err
+		}
+		runID, ok := active.Get()
+		if !ok {
+			return "", nil
+		}
+		if !deferred {
+			const inspect = "Before acting, use workflow_inspect with run_id=%s. | "
+			return fmt.Sprintf(inspect, runID), nil
+		}
+		saved, err := s.repo.Read(ctx, mo.Some(id), runID)
+		record, found := saved.Get()
+		if err == nil && !found {
+			err = mcp.ErrRunUnavailable
+		}
+		if err != nil {
+			s.ReportWorkflowFailure(ctx, opFollowUp, origin, mo.Some(id), runID, err)
+			return "", err
+		}
+		if record.Run.Status == workflow.Active {
+			return s.assignmentGuidance(ctx, id, origin, record.Run)
+		}
+		// The assignment closed between reads. Only its ID can be deferred, so the next lookup is final.
+	}
+}
+
+// assignmentGuidance presents the saved assignment with its full map and current stage.
+func (s *Service) assignmentGuidance(
+	ctx context.Context, id string, origin session.Origin, run workflow.Run,
+) (string, error) {
+	text, err := s.activation(run)
 	if err != nil {
-		s.ReportWorkflowFailure(ctx, opFollowUp, origin, mo.Some(id), "", err)
+		const operation = "present assignment"
+		s.ReportWorkflowFailure(ctx, operation, origin, mo.Some(id), run.ID, err)
 		return "", err
 	}
-	if run, ok := active.Get(); ok {
-		const inspect = "Before acting, use workflow_inspect with run_id=%s. | "
-		return fmt.Sprintf(inspect, run), nil
-	}
-	return "", nil
+	const instruction = "This workflow is active. Follow stage.prompt and any shared_prompt: %s | "
+	return fmt.Sprintf(instruction, text), nil
 }

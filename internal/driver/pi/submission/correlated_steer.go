@@ -104,11 +104,12 @@ func SubmitPrompt(ctx context.Context, t *Transport, input session.Input, follow
 			source = extensionCommandPrefix + name
 		}
 	}
-	call, err := newRPCCall(framing.CommandPrompt, input.Message(source != ""), steering, source)
+	message, barrier := input.Message(source != "")
+	call, err := newRPCCall(framing.CommandPrompt, message, steering, source)
 	if err != nil {
 		return err
 	}
-	if barrierErr := session.NewBarrierEvent(session.InputSent, t.epoch).Publish(ctx, t.events); barrierErr != nil {
+	if barrierErr := session.NewBarrierEvent(barrier, t.epoch).Publish(ctx, t.events); barrierErr != nil {
 		return barrierErr
 	}
 	return t.request(ctx, call)

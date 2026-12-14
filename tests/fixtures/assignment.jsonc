@@ -77,13 +77,25 @@
     {"id":"check-advance-input-one","kind":"verify","handler":"Verify","request":{"actual":"{{steps.advance-input-one.response}}","expected":{"is_error":false,"structured":{"stage":{"id":"last","prompt":"Check"},"revision":2}},"mode":"partial"}},
     {"id":"advance-input-two","kind":"action","handler":"CallMCP","request":{"client":"second","tool":"workflow_transition","arguments":{"run_id":"{{steps.input-two.response.activation.run_id}}","revision":1,"to":"last","basis":"planned"}}},
     {"id":"check-advance-input-two","kind":"verify","handler":"Verify","request":{"actual":"{{steps.advance-input-two.response}}","expected":{"is_error":false,"structured":{"stage":{"id":"last","prompt":"Check"},"revision":2}},"mode":"partial"}},
+    // Act with a slash command at launch. Only Codex treats this command as an ordinary task.
     {"id":"three","kind":"prepare","handler":"$workspace","request":"$request"},
-    {"id":"fresh","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"fresh","cwd":"{{steps.three.response.cwd}}","prompt":"probe:fresh"}}},
+    {"id":"fresh","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"fresh","cwd":"{{steps.three.response.cwd}}","prompt":"$command"}}},
     {"id":"check-fresh","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fresh.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-3"}},"mode":"partial"}},
     {"id":"wait-fresh","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":5}}},
     {"id":"check-wait-fresh","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-fresh.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed"}]}},"mode":"partial"}},
+    {"id":"fresh-command","kind":"verify","handler":"ObserveDelivery","request":{"cwd":"{{steps.three.response.cwd}}"}},
+    // Assert the command reaches the peer, then send ordinary text.
+    {"id":"check-fresh-command","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fresh-command.response}}","expected":{"session_id":"sf-3","task":"$command"},"mode":"partial"}},
+    {"id":"first-task","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-3","message":"probe:fresh"}}},
+    {"id":"wait-task","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":5}}},
+    // Assert only the first ordinary input gets the new assignment and the journal contains just the two original inputs.
+    {"id":"check-task","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-task.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed"}]}},"mode":"partial"}},
     {"id":"fresh-input","kind":"verify","handler":"ObserveDelivery","request":{"cwd":"{{steps.three.response.cwd}}"}},
-    {"id":"check-fresh-input","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fresh-input.response}}","expected":{"session_id":{"$not_empty":true},"task":"probe:fresh","activation":{"workflow_id":"new","stage":{"prompt":"Verify"}}},"mode":"partial"}},
+    {"id":"check-fresh-input","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fresh-input.response}}","expected":{"session_id":"sf-3","task":"probe:fresh"},"mode":"partial"}},
+    {"id":"check-activation","kind":"verify","handler":"Verify","request":{"actual":"{{steps.$activation.response}}","expected":{"activation":{"run_id":{"$not_empty":true},"workflow_id":"new","stage":{"prompt":"Verify"},"map":{"stages":[{"id":"work"}]}}},"mode":"partial"}},
+    {"id":"check-other","kind":"verify","handler":"Verify","request":{"actual":"{{steps.$other.response}}","expected":{"activation":{"$absent":true},"run_id":"$otherRun","guidance":"$commandGuidance"},"mode":"partial"}},
+    {"id":"fresh-history","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.prompt') FROM session_events WHERE session_id='sf-3' AND kind='turn_accepted' ORDER BY seq","expected":{"values":["$command","probe:fresh"]}}},
+    // Act on the second sibling with a permitted replacement.
     {"id":"replace","kind":"action","handler":"CallMCP","request":{"client":"second","tool":"workflow_activate","arguments":{"run_id":"{{steps.input-two.response.activation.run_id}}","revision":2,"workflow_id":"new","cwd":"/tmp"}}},
     {"id":"check-replace","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replace.response}}","expected":{"is_error":false,"structured":{"workflow_id":"new","revision":1}},"mode":"partial"}},
     {"id":"withdrawn","kind":"action","handler":"CallMCP","request":{"client":"second","tool":"workflow_activate","arguments":{"run_id":"{{steps.replace.response.structured.run_id}}","revision":1,"workflow_id":"work"}}},

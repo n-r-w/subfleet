@@ -167,7 +167,7 @@ done
 					close(settled)
 					return
 				case session.LaunchBound, session.RuntimeBound, session.CheckpointSaved,
-					session.InputSent, session.InterruptIntent, session.TurnAccepted,
+					session.InputSent, session.GuidedInputSent, session.InterruptIntent, session.TurnAccepted,
 					session.SteeringQueued, session.SteeringDelivered, session.TurnConflict,
 					session.SubmissionRejected, session.Output, session.ProcessExit, session.ObservationLost:
 				}
@@ -398,12 +398,18 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	}
 
 	// Act: submit Turn 1, stream a suppressed failure notice, queue a steer, cross usage_update, then settle Turn 2.
-	require.NoError(t, st.Submit(t.Context(), "s1", "turn 1", false))
+	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		Text:    "turn 1",
+		Context: "",
+	}, false))
 	coalescer.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
 			`"content":{"type":"text","text":"⚠ agent executor error: stale turn 1 notice"}}}`,
 	), st.Active())
-	require.NoError(t, st.Submit(t.Context(), "s1", "steered turn 2", false))
+	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		Text:    "steered turn 2",
+		Context: "",
+	}, false))
 	evBoundary := coalescer.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"usage_update"}}`,
 	), st.Active())

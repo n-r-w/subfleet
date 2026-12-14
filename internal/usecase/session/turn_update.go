@@ -15,6 +15,7 @@ type TurnUpdate struct {
 	Event             state.EventKind
 	BackendID         string
 	Prompt            string
+	WithContext       bool // WithContext marks accepted input that carried workflow guidance.
 	Progress          state.Progress
 	Detail            string
 	SubmissionFailure mo.Option[state.FailureError]

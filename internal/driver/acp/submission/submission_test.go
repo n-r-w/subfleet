@@ -44,7 +44,10 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 	}
 
 	// Act by submitting the first prompt.
-	require.NoError(t, st.Submit(t.Context(), "s1", "hello", false))
+	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		Text:    "hello",
+		Context: "",
+	}, false))
 
 	// Assert InputSent and TurnAccepted were emitted and <system_instructions> was prepended.
 	require.True(t, st.Active())
@@ -54,7 +57,10 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 	require.Contains(t, buf.String(), "<system_instructions>\\nbe concise\\n</system_instructions>")
 
 	// Act by submitting an overlapping prompt while active without steering.
-	err := st.Submit(t.Context(), "s1", "overlap", false)
+	err := st.Submit(t.Context(), "s1", session.Input{
+		Text:    "overlap",
+		Context: "",
+	}, false)
 
 	// Assert RefusalError is returned and SubmissionRejected was emitted while turn stays active.
 	require.Error(t, err)
@@ -90,8 +96,14 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 	}
 
 	// Act: submit turn 1 (id=1), queue steer (id=2), deliver on step boundary, retire id=1, settle id=2.
-	require.NoError(t, st.Submit(t.Context(), "s1", "turn1", false))
-	require.NoError(t, st.Submit(t.Context(), "s1", "steer2", false))
+	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		Text:    "turn1",
+		Context: "",
+	}, false))
+	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		Text:    "steer2",
+		Context: "",
+	}, false))
 	require.NoError(t, st.HandleStepBoundary(t.Context()))
 
 	handled, err := st.HandleResponse(t.Context(), framing.Envelope{
@@ -162,8 +174,14 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 		},
 	}
 
-	require.NoError(t, st.Submit(t.Context(), "s1", "turn1", false))
-	require.NoError(t, st.Submit(t.Context(), "s1", "steer2", false))
+	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		Text:    "turn1",
+		Context: "",
+	}, false))
+	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		Text:    "steer2",
+		Context: "",
+	}, false))
 
 	// Act: steer RPC (id=2) fails asynchronously before SteeringDelivered.
 	handled, err := st.HandleResponse(t.Context(), framing.Envelope{

@@ -227,6 +227,7 @@ func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind stat
 		Event:             kind,
 		BackendID:         "",
 		Prompt:            "",
+		WithContext:       false,
 		Progress:          state.Progress{},
 		Detail:            "",
 		SubmissionFailure: mo.None[state.FailureError](),

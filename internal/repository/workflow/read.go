@@ -116,16 +116,18 @@ func (s *Service) Find(
 	return result, rows.Err()
 }
 
-// Current finds the single active reference for an accepted delegated session.
-func (s *Service) Current(ctx context.Context, id string) (mo.Option[string], error) {
-	const query = `SELECT id FROM workflow_runs WHERE status='` + workflow.Active + `' AND session_id=?`
+// Current finds the session's active run and whether it still awaits its initial activation.
+func (s *Service) Current(ctx context.Context, id string) (mo.Option[string], bool, error) {
+	const query = `SELECT w.id, w.id IS s.deferred_run_id FROM workflow_runs w
+ JOIN sessions s ON s.id=w.session_id WHERE w.status=? AND w.session_id=?`
 	var runID string
-	err := s.db.Reader.QueryRowContext(ctx, query, id).Scan(&runID)
+	var deferred bool
+	err := s.db.Reader.QueryRowContext(ctx, query, workflow.Active, id).Scan(&runID, &deferred)
 	if errors.Is(err, sql.ErrNoRows) {
-		return mo.None[string](), nil
+		return mo.None[string](), false, nil
 	}
 	if err != nil {
-		return mo.None[string](), fmt.Errorf("read session workflow: %w", err)
+		return mo.None[string](), false, fmt.Errorf("read session workflow: %w", err)
 	}
-	return mo.Some(runID), nil
+	return mo.Some(runID), deferred, nil
 }

@@ -27,6 +27,9 @@ const (
  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
 	advanceSession = `UPDATE sessions SET status=?, outcome=?,
  pending_run_id=CASE WHEN ? THEN NULL ELSE pending_run_id END,
+ deferred_run_id=CASE WHEN ? THEN NULL
+                      WHEN ? THEN COALESCE(pending_run_id,deferred_run_id)
+                      ELSE deferred_run_id END,
  last_failure_json=?, last_event_seq=?, prompt_number=?,
  backend_session_id=COALESCE(NULLIF(?,''),backend_session_id),
  handler_id=COALESCE(NULLIF(?,''),handler_id),installed_version=COALESCE(NULLIF(?,''),installed_version),
@@ -189,6 +192,8 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.T
 		view.Status,
 		view.Outcome,
 		terminal || started.Valid,
+		update.WithContext,
+		started.Valid,
 		failure,
 		view.LastSeq,
 		update.PromptNumber,

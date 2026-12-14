@@ -100,9 +100,13 @@ func assignmentCases() fstest.MapFS {
 		role, expanded := "  worker:", "  worker:"
 		command := "/fixture native turn"
 		commandRun, commandGuidance := `{"$absent":true}`, `{"$absent":true}`
+		activation, other := "fresh-input", "fresh-command"
+		otherRun := commandRun
 		switch peer.fixture {
 		case "codex":
 			commandRun, commandGuidance = `"{{steps.input-one.response.activation.run_id}}"`, `{"$not_empty":true}`
+			activation, other = other, activation
+			otherRun = `"{{steps.fresh-command.response.activation.run_id}}"`
 		case "antigravity":
 			command = "/help native turn"
 			base = "" // PrepareAntigravity writes the configuration with its private socket.
@@ -114,6 +118,7 @@ func assignmentCases() fstest.MapFS {
 			"$fixture", peer.fixture, `"$base",`, base, "$install", peer.install,
 			"$workspace", peer.workspace, `"$request"`, peer.request, "$role", role, "$expanded", expanded,
 			`"$commandRun"`, commandRun, `"$commandGuidance"`, commandGuidance, "$command", command,
+			"$activation", activation, `"$otherRun"`, otherRun, "$other", other,
 		).Replace(assignment)
 		variants[peer.fixture+".jsonc"] = &fstest.MapFile{
 			Data:    []byte(data),

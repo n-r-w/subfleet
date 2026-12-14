@@ -26,7 +26,7 @@ type operations struct {
 		ops operations,
 	) (*handle, error)
 	acquire       func(s *protocol, ctx context.Context, saved string) error
-	submit        func(s *protocol, handleCtx, ctx context.Context, prompt string) error
+	submit        func(s *protocol, handleCtx, ctx context.Context, input session.Input) error
 	observe       func(s *protocol, ctx context.Context) func(framing.Envelope) error
 	answerRequest func(method string) map[string]any
 	interrupt     func(s *protocol, ctx context.Context) error
@@ -108,8 +108,8 @@ func defaultOperations(clientVersion string) operations {
 			s.thread = id
 			return nil
 		},
-		submit: func(s *protocol, handleCtx, ctx context.Context, prompt string) error {
-			return s.submission.Submit(handleCtx, ctx, prompt)
+		submit: func(s *protocol, handleCtx, ctx context.Context, input session.Input) error {
+			return s.submission.Submit(handleCtx, ctx, input)
 		},
 		observe: func(s *protocol, ctx context.Context) func(framing.Envelope) error {
 			return func(frame framing.Envelope) error {

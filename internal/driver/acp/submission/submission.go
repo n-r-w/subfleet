@@ -128,11 +128,12 @@ func (s *State) Active() bool {
 }
 
 // Submit dispatches a prompt non-blockingly when idle or as a concurrent steer when active.
-func (s *State) Submit(ctx context.Context, sessionID, prompt string, command bool) error {
+func (s *State) Submit(ctx context.Context, sessionID string, input session.Input, command bool) error {
+	prompt, barrier := input.Message(command)
 	if s.activeID != 0 {
-		return s.submitSteer(ctx, sessionID, prompt)
+		return s.submitSteer(ctx, sessionID, prompt, barrier)
 	}
-	if err := s.Emit(ctx, session.NewBarrierEvent(session.InputSent, s.Epoch)); err != nil {
+	if err := s.Emit(ctx, session.NewBarrierEvent(barrier, s.Epoch)); err != nil {
 		return err
 	}
 	if s.BeforeTurn != nil {
@@ -156,7 +157,7 @@ func (s *State) Submit(ctx context.Context, sessionID, prompt string, command bo
 }
 
 // submitSteer handles a Submit arriving while a turn is already in flight.
-func (s *State) submitSteer(ctx context.Context, sessionID, prompt string) error {
+func (s *State) submitSteer(ctx context.Context, sessionID, prompt string, barrier session.DriverEventKind) error {
 	if !s.SupportsSteering {
 		refusal := session.RefusalError{
 			Cause: errors.New("active ACP session does not support concurrent steering"),
@@ -171,7 +172,7 @@ func (s *State) submitSteer(ctx context.Context, sessionID, prompt string) error
 		_ = s.emitRejected(ctx, refusal)
 		return refusal
 	}
-	if err := s.Emit(ctx, session.NewBarrierEvent(session.InputSent, s.Epoch)); err != nil {
+	if err := s.Emit(ctx, session.NewBarrierEvent(barrier, s.Epoch)); err != nil {
 		return err
 	}
 	id := s.NextID()

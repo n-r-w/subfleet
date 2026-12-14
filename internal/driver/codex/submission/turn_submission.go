@@ -66,12 +66,13 @@ func (p *earlyNotifications) collect(frame framing.Envelope) error {
 }
 
 // Submit commits acceptance before attributing early and subsequent notifications to the new input.
-func (s *State) Submit(handleCtx, ctx context.Context, prompt string) error {
+func (s *State) Submit(handleCtx, ctx context.Context, input session.Input) error {
 	if *s.Thread == "" {
 		if err := s.Acquire(ctx, s.Request.BackendID); err != nil {
 			return err
 		}
 	}
+	prompt, barrier := input.Message(false)
 	prior := s.Callbacks.ActiveTurnID()
 	var delivery steerDelivery
 	if prior != "" {
@@ -85,7 +86,7 @@ func (s *State) Submit(handleCtx, ctx context.Context, prompt string) error {
 		}
 	}
 	method, params := s.turnRequest(prompt, prior, delivery.ClientID)
-	if err := s.publishBarrier(ctx, session.InputSent); err != nil {
+	if err := s.publishBarrier(ctx, barrier); err != nil {
 		return err
 	}
 	var early earlyNotifications

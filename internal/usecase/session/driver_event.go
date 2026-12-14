@@ -18,7 +18,8 @@ const (
 	LaunchBound                                // LaunchBound saves the selected continuation handler before spawn.
 	RuntimeBound                               // RuntimeBound records the reserved target or its creation identity.
 	CheckpointSaved                            // CheckpointSaved advances observation without new output.
-	InputSent                                  // InputSent records intent to write input.
+	InputSent                                  // InputSent records intent to write plain input.
+	GuidedInputSent                            // GuidedInputSent records intent to write input with task context.
 	InterruptIntent                            // InterruptIntent records the current turn before a dependent interrupt.
 	TurnAccepted                               // TurnAccepted records correlated native acknowledgment.
 	SteeringQueued                             // SteeringQueued acknowledges insertion without transferring ownership.

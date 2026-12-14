@@ -49,11 +49,12 @@ func (h *handle) Submit(ctx context.Context, input session.Input, followUp bool)
 	if err != nil {
 		return err
 	}
-	if intentErr := h.publishRuntime(ctx, session.InputSent, true); intentErr != nil {
+	message, barrier := input.Message(command)
+	if intentErr := h.publishRuntime(ctx, barrier, true); intentErr != nil {
 		return intentErr
 	}
 	h.uncertain = true
-	if submitErr := h.terminal.submit(ctx, input.Message(command)); submitErr != nil {
+	if submitErr := h.terminal.submit(ctx, message); submitErr != nil {
 		return submitErr
 	}
 	id, checkpoint, err := h.awaitInput(ctx, observer, id)

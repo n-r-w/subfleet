@@ -39,7 +39,7 @@ func (a *actor) deliverSteering(ctx context.Context) error {
 	if !a.queued || a.view.Status != state.Running {
 		return ErrStaleHandle
 	}
-	if err := a.commit(ctx, a.update(state.TurnAccepted).accepted(a.prompt)); err != nil {
+	if err := a.commit(ctx, a.update(state.TurnAccepted).accepted(a.prompt, a.withContext)); err != nil {
 		return err
 	}
 	a.queued, a.accepted = false, true

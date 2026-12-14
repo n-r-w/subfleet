@@ -93,9 +93,9 @@ done
 		acquireCalls.Add(1)
 		return v1Ops.acquire(s, ctx, saved)
 	}
-	v2Ops.submit = func(s *protocol, handleCtx, ctx context.Context, prompt string) error {
+	v2Ops.submit = func(s *protocol, handleCtx, ctx context.Context, input session.Input) error {
 		submitCalls.Add(1)
-		return v1Ops.submit(s, handleCtx, ctx, prompt)
+		return v1Ops.submit(s, handleCtx, ctx, input)
 	}
 	v2Ops.observe = func(s *protocol, ctx context.Context) func(framing.Envelope) error {
 		base := v1Ops.observe(s, ctx)

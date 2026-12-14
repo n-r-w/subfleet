@@ -29,12 +29,12 @@ type Input struct {
 	Context string
 }
 
-// Message composes the wire text for an ordinary task and its native echo.
-func (in Input) Message(command bool) string {
-	if command {
-		return in.Text
+// Message pairs the wire text with the input barrier that records whether it includes task context.
+func (in Input) Message(command bool) (string, DriverEventKind) {
+	if command || in.Context == "" {
+		return in.Text, InputSent
 	}
-	return in.Context + in.Text
+	return in.Context + in.Text, GuidedInputSent
 }
 
 // submitWork optionally reopens the saved conversation before submitting exactly once.

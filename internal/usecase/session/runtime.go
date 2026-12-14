@@ -30,6 +30,7 @@ type actor struct {
 	release      *releaseRequest
 	idleSince    time.Time
 	prompt       string
+	withContext  bool
 	turnKind     string
 	attempted    bool
 	accepted     bool
@@ -59,6 +60,7 @@ func newActor(manager *Service, view state.View) *actor {
 		release:      nil,
 		idleSince:    time.Time{},
 		prompt:       "",
+		withContext:  false,
 		turnKind:     "",
 		attempted:    false,
 		accepted:     false,
@@ -242,6 +244,7 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 	a.cancelSubmit = cancel
 	a.prompt, a.startReply = cmd.prompt, cmd.reply
 	a.attempted, a.accepted, a.stopCanceled = false, false, false
+	a.withContext = false
 	a.busy = true
 	handle, adapter, saved, events := a.handle, a.adapter, a.saved, a.events
 	switch {

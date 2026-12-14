@@ -48,8 +48,8 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 		return a.commit(ctx, update)
 	case CheckpointSaved:
 		return a.recordCheckpoint(ctx, ev)
-	case InputSent:
-		return a.recordInputAttempt(ctx, ev.DriverState)
+	case InputSent, GuidedInputSent:
+		return a.recordInputAttempt(ctx, ev)
 	case InterruptIntent:
 		return a.recordInterruptIntent(ctx)
 	case TurnAccepted:
@@ -137,17 +137,18 @@ func (a *actor) commitObservation(
 }
 
 // recordInputAttempt writes the durability barrier before the worker can write a prompt.
-func (a *actor) recordInputAttempt(ctx context.Context, data DriverState) error {
+func (a *actor) recordInputAttempt(ctx context.Context, ev DriverEvent) error {
 	if a.stopCanceled {
 		return ErrStaleHandle
 	}
 	update := a.update(state.InputSent)
-	update.DriverState = data
+	update.DriverState = ev.DriverState
 	update.EventPromptNumber = update.nextPromptNumber()
 	if err := a.commit(ctx, update); err != nil {
 		return err
 	}
 	a.attempted = true
+	a.withContext = ev.Kind == GuidedInputSent
 	return nil
 }
 
@@ -177,7 +178,7 @@ func (a *actor) acceptTurn(ctx context.Context, ev DriverEvent) error {
 	if a.startReply == nil || a.stopCanceled {
 		return ErrStaleHandle
 	}
-	update := a.update(state.TurnAccepted).accepted(a.prompt)
+	update := a.update(state.TurnAccepted).accepted(a.prompt, a.withContext)
 	steered := update.Event == state.TurnSteered
 	update.DriverState = ev.DriverState
 	update.BackendID = ev.BackendID.OrEmpty()
@@ -194,7 +195,7 @@ func (a *actor) acceptTurn(ctx context.Context, ev DriverEvent) error {
 }
 
 // accepted starts the next turn from its predecessor without publishing either one.
-func (u TurnUpdate) accepted(prompt string) TurnUpdate {
+func (u TurnUpdate) accepted(prompt string, withContext bool) TurnUpdate {
 	u.PromptNumber = u.nextPromptNumber()
 	u.EventPromptNumber = u.PromptNumber
 	if u.View.Status == state.Running {
@@ -205,6 +206,7 @@ func (u TurnUpdate) accepted(prompt string) TurnUpdate {
 	u.View.Response = mo.None[string]()
 	u.View.Failure = mo.None[state.FailureError]()
 	u.Prompt = prompt
+	u.WithContext = withContext
 	u.StartedAt = u.At
 	return u
 }
@@ -219,7 +221,7 @@ func (a *actor) failOverlappingTurns(ctx context.Context, cause error) error {
 		return a.finishQueued(ctx, prior, cause)
 	}
 	failure := a.candidateFailure(codeSubmission, cause)
-	accepted := prior.followedBy(state.TurnAccepted).accepted(a.prompt)
+	accepted := prior.followedBy(state.TurnAccepted).accepted(a.prompt, a.withContext)
 	failed := accepted.followedBy(state.TurnFinished).failed(state.Suspended, failure)
 	if err := a.commit(ctx, prior, accepted, failed); err != nil {
 		return err

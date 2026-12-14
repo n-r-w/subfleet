@@ -202,7 +202,7 @@ func (p *protocol) submit(cmdCtx context.Context, input session.Input) error {
 	defer cancel()
 	profile, ok := p.profile.(CommandProfile)
 	command := (ok && profile.IsCommand(input.Text)) || p.coalescer.IsCommand(p.sessionID, input.Text)
-	err := p.sub.Submit(writeCtx, p.sessionID, input.Message(command), command)
+	err := p.sub.Submit(writeCtx, p.sessionID, input, command)
 	if err != nil && !isNonTransportRefusal(err) && p.loss == nil {
 		p.loss = p.withStderr(err)
 	}
