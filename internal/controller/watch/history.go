@@ -32,6 +32,7 @@ const (
 	answerEntry                    // answerEntry displays an assistant Markdown card.
 	toolEntry                      // toolEntry displays a compact tool step or its recorded detail.
 	workflowEntry                  // workflowEntry displays a server-recorded workflow lifecycle change.
+	subagentEntry                  // subagentEntry displays a structured subagent_* MCP tool call card.
 )
 
 // entry keeps its position when a tool result updates the corresponding call.
@@ -44,6 +45,7 @@ type entry struct {
 	result     string
 	args       []toolArgument
 	workflow   *operator.WorkflowEvent
+	subagent   *subagentCall
 	workflowOp string
 	matched    bool
 	hidden     bool
@@ -58,17 +60,18 @@ type toolCallKey struct {
 
 // history stores projected events and bookmarks the top visible row when following is off.
 type history struct {
-	entries      []entry
-	rows         []historyRow
-	width        int
-	formatted    int
-	answerPrompt int64
-	answer       []string
-	promptRows   map[int64]int
-	queued       map[int64]string
-	calls        map[toolCallKey]int
-	top          int
-	paused       bool
+	entries       []entry
+	rows          []historyRow
+	width         int
+	formatted     int
+	answerPrompt  int64
+	answer        []string
+	promptRows    map[int64]int
+	queued        map[int64]string
+	calls         map[toolCallKey]int
+	subagentRoles map[string]string
+	top           int
+	paused        bool
 }
 
 // apply projects one committed event without using historical outcomes as current session status.
@@ -157,8 +160,27 @@ func (h *history) output(prompt int64, p *operator.HistoryPayload) {
 			}] = len(h.entries)
 		}
 		name := cmp.Or(singleLine(mo.PointerToOption(p.Tool).OrEmpty()), toolFallback)
-		args := readToolArgs(p.Args)
 		detail := singleLine(mo.PointerToOption(p.Subject).OrEmpty())
+		if op := subagentToolOp(name, detail, p.Args); op != "" {
+			sub := newSubagentCall(op, p.Args)
+			h.entries = append(h.entries, entry{
+				kind:       subagentEntry,
+				prompt:     prompt,
+				title:      "",
+				settlement: "",
+				detail:     "",
+				result:     "",
+				args:       nil,
+				workflow:   nil,
+				subagent:   sub,
+				workflowOp: "",
+				matched:    false,
+				hidden:     false,
+				tone:       subagentCallTone(sub),
+			})
+			return
+		}
+		args := readToolArgs(p.Args)
 		wfOp := workflowToolOp(name, detail)
 		if detail == "" {
 			detail = cmp.Or(summarizeToolArgs(args), text)
@@ -172,6 +194,7 @@ func (h *history) output(prompt int64, p *operator.HistoryPayload) {
 			result:     "",
 			args:       args,
 			workflow:   nil,
+			subagent:   nil,
 			workflowOp: wfOp,
 			matched:    false,
 			hidden:     false,
@@ -197,6 +220,27 @@ func (h *history) setToolResult(prompt int64, p *operator.HistoryPayload, text s
 	if !found {
 		name := cmp.Or(singleLine(mo.PointerToOption(p.Tool).OrEmpty()), toolFallback)
 		subject := singleLine(mo.PointerToOption(p.Subject).OrEmpty())
+		if op := subagentToolOp(name, subject, p.Args); op != "" {
+			sub := newSubagentCall(op, p.Args)
+			sub.applyResult(text, failed)
+			h.recordSubagentRoles(sub)
+			h.entries = append(h.entries, entry{
+				kind:       subagentEntry,
+				prompt:     prompt,
+				title:      "",
+				settlement: "",
+				detail:     "",
+				result:     "",
+				args:       nil,
+				workflow:   nil,
+				subagent:   sub,
+				workflowOp: "",
+				matched:    false,
+				hidden:     false,
+				tone:       subagentCallTone(sub),
+			})
+			return
+		}
 		h.append(toolEntry, fmt.Sprintf(format, name), "", color)
 		call := &h.entries[len(h.entries)-1]
 		call.prompt = prompt
@@ -209,6 +253,16 @@ func (h *history) setToolResult(prompt int64, p *operator.HistoryPayload, text s
 	}
 	delete(h.calls, key)
 	call := &h.entries[i]
+	if call.kind == subagentEntry && call.subagent != nil {
+		if p.Args != nil {
+			call.subagent.applyArgs(p.Args)
+		}
+		call.subagent.applyResult(text, failed)
+		h.recordSubagentRoles(call.subagent)
+		call.tone = subagentCallTone(call.subagent)
+		h.width = 0
+		return
+	}
 	label := strings.TrimPrefix(call.title, "○  ")
 	call.title, call.tone = fmt.Sprintf(format, label), color
 	call.setResult(p, text, failed)
@@ -253,6 +307,7 @@ func (h *history) workflowEvent(prompt int64, ev *operator.WorkflowEvent) {
 		result:     "",
 		args:       nil,
 		workflow:   &copied,
+		subagent:   nil,
 		workflowOp: op,
 		matched:    matched,
 		hidden:     false,
@@ -386,12 +441,29 @@ func (h *history) append(kind entryKind, title, detail string, color tone) {
 			result:     "",
 			args:       nil,
 			workflow:   nil,
+			subagent:   nil,
 			workflowOp: "",
 			matched:    false,
 			hidden:     false,
 			tone:       color,
 		},
 	)
+}
+
+// recordSubagentRoles remembers session_id -> role mappings learned from subagent_start and subagent_status calls.
+func (h *history) recordSubagentRoles(call *subagentCall) {
+	if call == nil {
+		return
+	}
+	call.collectRoles(func(sessionID, role string) {
+		if h.subagentRoles == nil {
+			h.subagentRoles = make(map[string]string)
+		}
+		if h.subagentRoles[sessionID] != role {
+			h.subagentRoles[sessionID] = role
+			h.width = 0
+		}
+	})
 }
 
 // eventLabel turns an Operator event name into a readable diagnostic heading.

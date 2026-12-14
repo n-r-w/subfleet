@@ -60,7 +60,7 @@ func (h *history) addRows(expanded bool, colors *Theme) {
 		if renderer == nil && (item.kind == promptEntry || item.kind == answerEntry) {
 			renderer = colors.makeMarkdown(h.width)
 		}
-		for offset, line := range item.render(h.width, expanded, renderer, colors) {
+		for offset, line := range item.render(h.width, expanded, renderer, colors, h.subagentRoles) {
 			h.rows = append(h.rows, historyRow{
 				entry:  i,
 				offset: offset,

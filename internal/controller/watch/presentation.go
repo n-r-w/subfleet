@@ -71,7 +71,13 @@ func (p *Theme) fill(s string, width int, color tone) string {
 }
 
 // render produces one formatted history entry at the available pane width.
-func (e entry) render(width int, expand bool, markdown *glamour.TermRenderer, p *Theme) []string {
+func (e entry) render(
+	width int,
+	expand bool,
+	markdown *glamour.TermRenderer,
+	p *Theme,
+	roles map[string]string,
+) []string {
 	heading := bold(p.tint(e.title, e.tone))
 	switch e.kind {
 	case promptEntry, answerEntry:
@@ -84,6 +90,8 @@ func (e entry) render(width int, expand bool, markdown *glamour.TermRenderer, p 
 		return rows
 	case workflowEntry:
 		return p.renderWorkflowEvent(e.workflow, width, expand, false, false)
+	case subagentEntry:
+		return p.renderSubagentCall(e.subagent, roles, width, expand)
 	case plainEntry:
 		return append([]string{heading}, p.detailRows(e.detail, width, e.tone)...)
 	}

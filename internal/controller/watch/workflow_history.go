@@ -50,6 +50,11 @@ func workflowEventOp(kind operator.WorkflowEventKind) string {
 
 // workflowToolOp identifies mutating subfleet workflow MCP tool calls across backends and MCP modes.
 func workflowToolOp(tool, subject string) string {
+	return matchMCPToolOp(tool, subject, []string{workflowOpActivate, workflowOpTransition, workflowOpExit})
+}
+
+// matchMCPToolOp resolves a canonical Subfleet MCP tool name across backend naming conventions and MCP modes.
+func matchMCPToolOp(tool, subject string, ops []string) string {
 	candidate := strings.TrimSpace(strings.TrimPrefix(singleLine(tool), workflowRunTitlePrefix))
 	if candidate == workflowExecuteToolName {
 		trimmed := strings.TrimSpace(singleLine(subject))
@@ -57,15 +62,15 @@ func workflowToolOp(tool, subject string) string {
 			candidate = strings.TrimSpace(after)
 		}
 	}
-	for _, op := range []string{workflowOpActivate, workflowOpTransition, workflowOpExit} {
-		if matchesWorkflowOp(candidate, op) {
+	for _, op := range ops {
+		if matchesToolOp(candidate, op) {
 			return op
 		}
 	}
 	return ""
 }
 
-func matchesWorkflowOp(name, op string) bool {
+func matchesToolOp(name, op string) bool {
 	if name == op {
 		return true
 	}
