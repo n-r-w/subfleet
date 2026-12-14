@@ -17,32 +17,36 @@ const refreshInterval = 500 * time.Millisecond
 
 // model owns the terminal's selection, viewport and only active history subscription.
 type model struct {
-	project     string
-	palette     *Theme
-	width       int
-	height      int
-	focus       pane
-	mouse       bool
-	expanded    bool
-	loaded      bool
-	sessions    []operator.Session
-	listError   error
-	selection   *selection
-	runs        runPane
-	refreshRuns tea.Cmd
-	refresh     tea.Cmd
-	subscribe   func(string, int64) *subscription
+	project       string
+	palette       *Theme
+	width         int
+	height        int
+	focus         pane
+	mouse         bool
+	expanded      bool
+	loaded        bool
+	sessions      []operator.Session
+	listError     error
+	selection     *selection
+	view          listView
+	errors        errorPane
+	refreshErrors tea.Cmd
+	runs          runPane
+	refreshRuns   tea.Cmd
+	refresh       tea.Cmd
+	subscribe     func(string, int64) *subscription
 }
 
 var _ tea.Model = (*model)(nil)
 
 // selection keeps a global session ID and its stream generation, cursor and projected history.
 type selection struct {
-	summary operator.Session
-	stream  *subscription
-	cursor  int64
-	history history
-	err     error
+	summary  operator.Session
+	stream   *subscription
+	cursor   int64
+	faultTop int
+	history  history
+	err      error
 }
 
 // collection is the result of one Operator refresh.
@@ -55,7 +59,7 @@ type collection struct {
 type refreshDue struct{}
 
 // Init starts the first refresh asynchronously.
-func (m *model) Init() tea.Cmd { return tea.Batch(m.refresh, m.refreshRuns) }
+func (m *model) Init() tea.Cmd { return tea.Batch(m.refresh, m.refreshRuns, m.refreshErrors) }
 
 // Update routes terminal input and network results on the Bubble Tea event loop.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -69,10 +73,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		next = m.click(msg.Mouse())
 	case tea.MouseWheelMsg:
 		next = m.wheel(msg.Mouse())
+	case errorsDue:
+		return m, m.refreshErrors
+	case errorCollection:
+		m.errors.apply(msg.failures, msg.err, sameFailure)
+		next = tea.Tick(refreshInterval, func(time.Time) tea.Msg { return errorsDue{} })
 	case runsDue:
 		return m, m.refreshRuns
 	case runCollection:
-		m.runs.apply(msg)
+		m.runs.apply(msg.runs, msg.err, sameRun)
 		next = tea.Tick(refreshInterval, func(time.Time) tea.Msg { return runsDue{} })
 	case refreshDue:
 		return m, m.refresh
@@ -108,6 +117,10 @@ func (m *model) useCollection(msg collection) tea.Cmd {
 		return m.selectSession(m.sessions[0])
 	}
 	if i := m.selectedIndex(); i >= 0 {
+		if before, after := m.selection.summary.WriteFault, m.sessions[i].WriteFault; before == nil || after == nil ||
+			before.Message != after.Message {
+			m.selection.faultTop = 0
+		}
 		m.selection.summary = m.sessions[i]
 	}
 	if m.selection.stream == nil {
@@ -161,11 +174,12 @@ func (m *model) selectSession(selected operator.Session) tea.Cmd {
 		return nil
 	}
 	m.selection = &selection{
-		summary: selected,
-		stream:  nil,
-		cursor:  0,
-		history: history{},
-		err:     nil,
+		summary:  selected,
+		stream:   nil,
+		cursor:   0,
+		faultTop: 0,
+		history:  history{},
+		err:      nil,
 	}
 	return m.openSelected()
 }
@@ -192,9 +206,12 @@ func (m *model) layout() (layout, bool) {
 		if m.selection.err != nil {
 			l.history.headers++ // Reserve a row for the error without replacing the task description.
 		}
-		if l.history.bodyHeight() > 1 {
+		if fault := m.selection.summary.WriteFault; fault != nil {
+			l.showFault(fault.Message, m.selection.faultTop)
+		} else if l.history.bodyHeight() > 1 {
 			l.history.headers++ // Leave at least one row for the transcript.
 		}
+		l.history.headers = min(l.history.headers, l.history.innerHeight()-1)
 	}
 	return l, ok
 }
@@ -213,7 +230,16 @@ func newModel(ctx context.Context, client client, project string, colors *Theme)
 		sessions:  nil,
 		listError: nil,
 		selection: nil,
-		runs:      runPane{},
+		view:      sessionsView,
+		errors:    errorPane{},
+		refreshErrors: func() tea.Msg {
+			failures, err := client.listErrors(ctx)
+			return errorCollection{
+				failures: failures,
+				err:      err,
+			}
+		},
+		runs: runPane{},
 		refreshRuns: func() tea.Msg {
 			runs, err := client.listRuns(ctx)
 			return runCollection{

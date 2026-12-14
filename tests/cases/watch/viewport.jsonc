@@ -114,6 +114,14 @@
     {"id":"next-turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.newer.response.structured.session_id}}","message":"NEW_PASSAGE"}}},
     {"id":"after","kind":"await","handler":"CheckWatchScreen","request":{"divider":"ansi:8","contains":["[SCROLL +"],"absent":["NEW_PASSAGE"],"anchor":"Eighth passage","below_more_than":"{{steps.before.response.below}}"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     {"id":"same-row","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response.row}}","expected":"{{steps.before.response.row}}"}},
+    // Act and assert: the error pane takes list input without displacing the paused passage.
+    {"id":"inspect-errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e\u001b[B"}},
+    {"id":"error-view","kind":"await","handler":"CheckWatchScreen","request":{"contains":["No workflow errors","[SCROLL +"],"anchor":"Eighth passage"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"same-error-row","kind":"verify","handler":"Verify","request":{"actual":"{{steps.error-view.response.row}}","expected":"{{steps.before.response.row}}"}},
+    // Act by returning to the list and refocusing history. Assert that the same passage remains anchored.
+    {"id":"close-errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e\t"}},
+    {"id":"error-return","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Sessions (2)","[SCROLL +"],"anchor":"Eighth passage","absent":["NEW_PASSAGE"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    {"id":"same-return-row","kind":"verify","handler":"Verify","request":{"actual":"{{steps.error-return.response.row}}","expected":"{{steps.before.response.row}}"}},
     // Act by stacking the panes. Assert that the selected passage survives the reflow while paused.
     {"id":"stack","kind":"action","handler":"ResizeWatchScreen","request":{"columns":76,"rows":18}},
     {"id":"stacked-paused","kind":"await","handler":"CheckWatchScreen","request":{"divider":"ansi:8","layout":"stacked","heading":"orch-1: sf-2 · worker · fixture · idle","description":"reading task","background":{"▸":"ansi:8"},"contains":["[SCROLL +","Eighth passage"],"absent":["NEW_PASSAGE"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},

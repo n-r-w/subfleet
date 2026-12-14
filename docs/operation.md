@@ -172,15 +172,21 @@ For example, if an external client launches a role named `Orchestrator` which th
 Behavior notes:
 
 - `sfw` requires Git 2.31 or later on `PATH`, even when run outside a Git repository.
-- Inside a Git repository, `sfw` shows sessions and runs across its worktrees. Removing a worktree does not hide recorded work.
-- Outside a Git repository, `sfw` shows sessions and runs started in the current directory or its descendants.
+- Inside a Git repository, `sfw` shows sessions, runs and workflow errors across its worktrees. Removing a worktree does not hide recorded work.
+- Outside a Git repository, `sfw` shows sessions, runs and workflow errors in the current directory and its descendants.
 - The session list shows active sessions first, followed by up to 20 inactive sessions from the last 24 hours. The selected journal stays open when its session leaves that list. The header shows the selected initiator → executor. A lost connection resumes from the last displayed event; a denied or missing journal clears the selection.
 
 The summary at the top of the screen shows the number of active runs and the latest change, even before you start a session. Press `w` to replace the list with run details. Move between runs with the arrow keys and page through long details with `Page Up` and `Page Down`. Standalone details show only `orchestrator`. Delegated details show the initiator → executor and the global session ID. The selection follows the run as the order changes. Press `w` again to return to sessions. Your selected journal and scroll position stay in view. Run refreshes are independent of session updates. If a refresh fails, check the error in the footer before relying on the last displayed data.
 
+The header shows how many [recent workflow errors](#logs-and-saved-state) match the same filters, even with no sessions. On narrow screens, `e:2` means two matches. An ellipsis means the first refresh is pending. A `!` instead of a count means the refresh failed. Check the footer for the cause. Any retained details are from the last successful refresh.
+
+Press `e` to inspect failures, newest first. Each entry shows the operation, time, original message and any known initiator, directory, run ID and global session ID. Press `e` again to return to sessions or `w` to switch to runs. Browsing errors leaves the journal and its scroll position intact.
+
+A red **Storage error** above the selected journal means Subfleet could not save an update. This is a live warning, not a subagent failure or a lost connection. The journal still shows committed events. Focus it with `Tab` or a click and use `Page Up` and `Page Down` to read a long cause.
+
 ### Inspect work over HTTP
 
-The Operator API is for the local owner. `GET /api/v1/agents` lists every configured subagent, including hidden or unavailable roles, with its description, backend, driver and availability. `GET /api/v1/workflow-runs`, `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. The `agent` query uses the same case-sensitive selection as `sfw --agent`. An unmatched name returns no rows. An out-of-scope journal returns 404, even when resuming with `Last-Event-ID`. Removing roles or changing grants does not affect these reads or the scope of [workflow errors](#logs-and-saved-state).
+The Operator API is for the local owner. `GET /api/v1/agents` lists every configured subagent, including hidden or unavailable roles, with its description, backend, driver and availability. `GET /api/v1/workflow-runs`, `GET /api/v1/workflow-errors`, `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. The `agent` query uses the same case-sensitive selection as `sfw --agent`. An unmatched name returns no rows. An out-of-scope journal returns 404, even when resuming with `Last-Event-ID`. Removing roles or changing grants does not affect these reads or the scope of [workflow errors](#logs-and-saved-state).
 
 For example, to inspect work initiated by external clients in the current Git repository, including linked worktrees:
 
@@ -201,7 +207,8 @@ Use your daemon's port. The `runs` array includes all active runs, then all runs
 | Control | Effect |
 | --- | --- |
 | `w` | Switch between sessions and workflow runs. |
-| `Page Up`/`Page Down` | Page through the selected run’s details in the focused pane. |
+| `e` | Switch between sessions and recent workflow errors. |
+| `Page Up`/`Page Down` | Page through the selected run or error in the list pane, or the storage error when the journal has focus. |
 | `Tab` or left-click | Switch focus between the list and the transcript pane. Left-clicking a session row selects it. |
 | `Up`/`Down` or mouse wheel | Move selection or scroll the transcript. The mouse wheel acts on the pane under the pointer. |
 | `p` | Expand or fold long messages and recorded tool arguments. |
@@ -249,8 +256,8 @@ Keep logs, saved state and native transcripts private. Subfleet preserves origin
 
 - Foreground `subfleet serve` writes readable diagnostics to stderr. Check the client's `subfleet mcp` stderr for connection and protocol failures.
 - Rotating JSON logs are written to `<state_dir>/subfleet.log` (default: `~/.local/state/subfleet/subfleet.log`).
-- In `sfw`, press `p` to expand recorded arguments alongside the tool result. The session journal also includes tool data recovered after a restart. If a write failed before it reached the journal, check `write_fault` in `GET /api/v1/sessions` while the daemon is running.
-- `GET /api/v1/workflow-errors` returns the last 20 runtime failures since startup, newest first, even with no current catalog. Optional `agent` (immediate initiator), `project` (physical directory and descendants) and `git_common_dir` (recorded Git common directory) filters intersect. Omit all filters to include failures without known ownership. Logs retain earlier failures, subject to the logging threshold and rotation.
+- In `sfw`, press `p` to expand recorded arguments alongside the tool result. The session journal also includes tool data recovered after a restart. The live storage error above the journal comes from the selected session’s `write_fault` in `GET /api/v1/sessions`. It can appear without a new event and clears when the refreshed summary no longer reports it.
+- `sfw` and `GET /api/v1/workflow-errors` filter the same window of up to 20 most recent workflow failures since daemon startup, newest first, even with no current catalog. Optional `agent` (immediate initiator), `project` (physical directory and descendants) and `git_common_dir` (recorded Git common directory) filters intersect. Failures with no known project do not appear in `sfw`. Omit all API filters to include failures without known ownership. Logs retain earlier failures, subject to the logging threshold and rotation.
 - Reload failures are logged at error level. For verbose diagnostics, set `server.log_level: debug`, reload, reproduce the issue, and then switch back to `info`.
 - A client disconnect does not stop running subagent work, and completed history survives a daemon restart as long as you keep the same `state_dir` and native backend session files.
 

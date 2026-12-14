@@ -25,6 +25,11 @@ func clean(text string) string {
 	}, text)
 }
 
+// wrapDetails preserves multiline diagnostics and breaks long identifiers at terminal cell boundaries.
+func wrapDetails(fields []string, width int) []string {
+	return strings.Split(ansi.Hardwrap(clean(strings.Join(fields, "\n")), width, true), "\n")
+}
+
 // singleLine renders arbitrary metadata as one safe summary line.
 func singleLine(s string) string { return strings.Join(strings.Fields(clean(s)), " ") }
 

@@ -28,6 +28,20 @@
     {"id":"screen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}","agent":"orchestrator","sfw":true}},
     // Assert standalone visibility before any session exists. Open details, then start a delegated task.
     {"id":"summary","kind":"await","handler":"CheckWatchScreen","request":{"contains":["plan","first","1 active","{{steps.stand.response.structured.run_id}}"],"absent":["DefinitionOnly"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":120}},
+    // Act before delegation: refuse a standalone exit and inspect the original cause across pages.
+    {"id":"refuse-exit","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_exit BEFORE UPDATE ON workflow_runs BEGIN SELECT RAISE(ABORT,'\nSTANDALONE_REFUSED\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\nCAUSE_TAIL'); END"}},
+    {"id":"failed-exit","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"workflow_exit","arguments":{"run_id":"{{steps.stand.response.structured.run_id}}","revision":1,"reason":"stop"},"private":["STANDALONE_REFUSED","CAUSE_TAIL"]}},
+    {"id":"verify-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-exit.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"allow-exit","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER reject_exit"}},
+    // Assert a failed operation appears even with no session, without replacing the active run.
+    {"id":"first-error","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 active","No sessions","errors: 1"],"absent":[]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
+    {"id":"standalone-error","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1/1 save","orchestrator","{{steps.stand.response.structured.run_id}}","STANDALONE_REFUSED"],"absent":["Session sf-","CAUSE_TAIL"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":100}},
+    {"id":"read-end","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[6~"}},
+    {"id":"long-error","kind":"await","handler":"CheckWatchScreen","request":{"contains":["CAUSE_TAIL"],"absent":["STANDALONE_REFUSED"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"read-start","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[5~"}},
+    {"id":"top-error","kind":"await","handler":"CheckWatchScreen","request":{"contains":["STANDALONE_REFUSED"],"absent":["CAUSE_TAIL"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    // Act by switching directly from errors to runs.
     {"id":"toggle","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
     {"id":"details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["{{steps.stand.response.structured.run_id}}","plan","orchestrator"],"absent":["PrivateText","PrivateRetry","orchestrator →","Session sf-"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     {"id":"delegate","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"Orchestrator","cwd":"{{steps.linked.response.cwd}}","description":"Tracked","prompt":"probe:JOURNAL"}}},
@@ -75,7 +89,7 @@
     {"id":"exit","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_exit","arguments":{"run_id":"{{steps.replace.response.structured.run_id}}","revision":2,"reason":"PrivateReason"}}},
     {"id":"ended","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 active","exited","{{steps.replace.response.structured.run_id}}","ANSWER-probe:JOURNAL"],"absent":["{{steps.assigned.response.structured.runs.0.run_id}}","PrivateReason","Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     // Act on a nested assignment while writes fail. The client must not see the storage cause.
-    {"id":"reject-save","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_update BEFORE UPDATE ON workflow_runs WHEN OLD.session_id='sf-2' BEGIN SELECT RAISE(ABORT,'nested workflow write refused'); END"}},
+    {"id":"reject-save","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_update BEFORE UPDATE ON workflow_runs WHEN OLD.session_id='sf-2' BEGIN SELECT RAISE(ABORT,'\nnested workflow write refused'); END"}},
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"workflow_transition","arguments":{"run_id":"{{steps.nested-run.response.structured.runs.0.run_id}}","revision":1,"to":"done","basis":"try"},"private":["nested workflow write refused","SQLITE"]}},
     {"id":"check-failed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"restore-save","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER reject_update"}},
@@ -91,9 +105,9 @@
     {"id":"removed","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/agents","query":{}}},
     {"id":"check-removed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"agents":[]}}}},
     {"id":"cause","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["Orchestrator"],"project":["{{steps.root.response.cwd}}"]}}},
-    {"id":"check-cause","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cause.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"errors":[{"operation":"save","initiator":"Orchestrator","physical_cwd":"{{steps.root.response.cwd}}","session_id":"sf-2","run_id":"{{steps.nested-run.response.structured.runs.0.run_id}}","message":{"$matches":".*nested workflow write refused"},"occurred_at":{"$rfc3339":true}}]}}}},
+    {"id":"check-cause","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cause.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"errors":[{"operation":"save","initiator":"Orchestrator","physical_cwd":"{{steps.root.response.cwd}}","session_id":"sf-2","run_id":"{{steps.nested-run.response.structured.runs.0.run_id}}","message":{"$matches":"(?s).*nested workflow write refused"},"occurred_at":{"$rfc3339":true}}]}}}},
     {"id":"different-case","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["orchestrator"]}}},
-    {"id":"check-different-case","kind":"verify","handler":"Verify","request":{"actual":"{{steps.different-case.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"errors":[]}}}},
+    {"id":"check-different-case","kind":"verify","handler":"Verify","request":{"actual":"{{steps.different-case.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"errors":[{"operation":"save","initiator":"orchestrator","physical_cwd":"{{steps.root.response.cwd}}","run_id":"{{steps.stand.response.structured.run_id}}","message":{"$matches":"(?s)STANDALONE_REFUSED.*CAUSE_TAIL"},"occurred_at":{"$rfc3339":true}}]}}}},
     {"id":"no-errors","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["ORCHESTRATOR"]}}},
     {"id":"check-no-errors","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-errors.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"errors":[]}}}},
     {"id":"other-root","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["Orchestrator"],"project":["{{steps.linked.response.cwd}}"]}}},
@@ -170,6 +184,13 @@
     // Act and assert: unfiltered navigation selects the nested run without changing the displayed journal.
     {"id":"unfiltered","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}","sfw":true}},
     {"id":"all-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["2 total","2 active","Tracked","Other journal","orchestrator → Orchestrator","ANSWER-VISIBLE_AGAIN"],"absent":["NESTED_REPLY"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    // Act and assert: both failures are browsable while the selected journal stays visible.
+    {"id":"open-both","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
+    {"id":"newest","kind":"await","handler":"CheckWatchScreen","request":{"contains":["errors: 2","1/2 save","{{steps.nested-run.response.structured.runs.0.run_id}}","Session sf-2","nested workflow write refused","ANSWER-VISIBLE_AGAIN"],"absent":["STANDALONE_REFUSED"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"previous-error","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[B"}},
+    {"id":"older","kind":"await","handler":"CheckWatchScreen","request":{"contains":["2/2 save","{{steps.stand.response.structured.run_id}}","STANDALONE_REFUSED","ANSWER-VISIBLE_AGAIN"],"absent":["Session sf-2","nested workflow write refused"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"close-errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
+    {"id":"back-to-list","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Tracked","Other journal","ANSWER-VISIBLE_AGAIN"],"absent":["STANDALONE_REFUSED","NESTED_REPLY"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     {"id":"runs","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
     {"id":"nested-details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["{{steps.nested-run.response.structured.runs.0.run_id}}","1/4 nested","Session sf-2","Orchestrator → helper","ANSWER-VISIBLE_AGAIN","Created ","Updated "],"absent":["NESTED_REPLY"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     {"id":"list","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
@@ -181,6 +202,8 @@
     {"id":"only-child","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 total","1 active","Other journal","NESTED_REPLY","Orchestrator → helper"],"absent":["Tracked","JOURNAL"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     {"id":"only-run","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
     {"id":"only-details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1/1 nested","{{steps.nested-run.response.structured.runs.0.run_id}}","Session sf-2","NESTED_REPLY"],"absent":["{{steps.stand.response.structured.run_id}}","{{steps.replace.response.structured.run_id}}","{{steps.assigned.response.structured.runs.0.run_id}}","ANSWER-VISIBLE_AGAIN"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"only-error","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
+    {"id":"only-error-details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["errors: 1","1/1 save","{{steps.nested-run.response.structured.runs.0.run_id}}","Session sf-2","nested workflow write refused","NESTED_REPLY"],"absent":["STANDALONE_REFUSED","ANSWER-VISIBLE_AGAIN"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     {"id":"nested-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"nested-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     // Assert the unmatched spelling shows no sessions or runs, then reopen the top-level monitor.
@@ -188,6 +211,8 @@
     {"id":"empty","kind":"await","handler":"CheckWatchScreen","request":{"contains":["0 total","0 active","No sessions"],"absent":["Tracked","Other journal","JOURNAL","NESTED_REPLY"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     {"id":"no-details","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
     {"id":"empty-details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["No runs"],"absent":["{{steps.stand.response.structured.run_id}}","{{steps.nested-run.response.structured.runs.0.run_id}}","{{steps.replace.response.structured.run_id}}"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"empty-errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
+    {"id":"empty-errors-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["errors: 0","No workflow errors"],"absent":["STANDALONE_REFUSED","nested workflow write refused"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     {"id":"unknown-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"unknown-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     {"id":"top-filter","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}","agent":"orchestrator","sfw":true}},

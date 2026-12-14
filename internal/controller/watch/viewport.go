@@ -82,6 +82,20 @@ type viewRange struct {
 	total    int
 }
 
+// detailRange clamps the page to the last full set of detail rows after a resize.
+func detailRange(top, height, total int) viewRange {
+	return viewRange{
+		top:      min(top, max(0, total-height)),
+		capacity: height,
+		total:    total,
+	}
+}
+
+// page returns the top row after moving by whole pages in either direction.
+func (v viewRange) page(delta int) int {
+	return min(max(0, v.total-v.capacity), max(0, v.top+delta*v.capacity))
+}
+
 // below returns the count after the last visible item.
 func (v viewRange) below() int { return max(0, v.total-v.top-v.capacity) }
 
@@ -125,9 +139,20 @@ func (b bounds) contains(x, y int) bool {
 
 // layout describes one screen for both drawing and input hit testing.
 type layout struct {
-	list     bounds
-	history  bounds
-	itemRows int
+	list      bounds
+	history   bounds
+	itemRows  int
+	faultRows []string
+	faultPage viewRange
+}
+
+// showFault reserves a bounded part of the journal heading for the live storage cause.
+func (l *layout) showFault(message string, top int) {
+	const maxRows = 3
+	l.faultRows = wrapDetails([]string{message}, l.history.innerWidth())
+	height := min(maxRows, len(l.faultRows), max(1, l.history.bodyHeight()-1))
+	l.faultPage = detailRange(top, height, len(l.faultRows))
+	l.history.headers += height
 }
 
 // measure chooses side-by-side panes in wide terminals and stacks them otherwise.
@@ -174,9 +199,11 @@ func measure(width, height, pairWidth int) (layout, bool) {
 		transcript.height -= list.height
 	}
 	return layout{
-		list:     list,
-		history:  transcript,
-		itemRows: itemRows,
+		list:      list,
+		history:   transcript,
+		itemRows:  itemRows,
+		faultRows: nil,
+		faultPage: viewRange{},
 	}, true
 }
 

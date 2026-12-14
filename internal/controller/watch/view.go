@@ -18,13 +18,13 @@ const (
 	// dateLayout distinguishes same-numbered sessions by start time.
 	dateLayout = "02.01.2006 15:04"
 	// mouseHelp lists navigation controls.
-	mouseHelp = " q quit · w runs · p fold/expand · m select text · Tab/click focus · ↑/↓ move · wheel scroll"
+	mouseHelp = " q quit · w runs · e errors · p fold/expand · m select text · Tab/click focus · ↑/↓ move · wheel scroll"
 	// selectHelp identifies native text-selection mode.
-	selectHelp = " Drag to select · m mouse navigation · w runs · p fold/expand · Tab focus · ↑/↓ move · q quit"
+	selectHelp = " Drag to select · m mouse navigation · w runs · e errors · p fold/expand · Tab focus · ↑/↓ move · q quit"
 	// compactMouseHelp keeps the navigation keys visible in a narrow footer.
-	compactMouseHelp = " q quit · p fold · m text · Tab · ↑/↓"
+	compactMouseHelp = " q quit · p fold · m text · e errors · w runs · Tab · ↑/↓"
 	// compactSelectHelp keeps the selection toggle visible in a narrow footer.
-	compactSelectHelp = " Drag to select · m mouse · q quit"
+	compactSelectHelp = " Drag to select · m mouse · e errors · w runs · q quit"
 	// pendingList describes the initial refresh.
 	pendingList = " Loading sessions…"
 	// emptyList identifies a successful empty refresh.
@@ -56,8 +56,8 @@ func (m *model) screen() string {
 	}
 	header, caption := m.summary()
 	list := m.listFrame(layout, caption)
-	historyLines, visible := m.historyLines(layout.history)
-	transcript := layout.history.frame(historyLines, m.focus == historyPane, visible, m.palette, "")
+	historyLines, visible, alert := m.historyLines(layout)
+	transcript := layout.history.frame(historyLines, m.focus == historyPane, visible, m.palette, alert)
 	lines := make([]string, 0, m.height)
 	lines = append(lines, header)
 	if layout.history.x > 0 {
@@ -76,10 +76,14 @@ func (m *model) listFrame(l layout, caption string) []string {
 	b := l.list
 	var rows []string
 	var visible viewRange
-	if m.runs.open {
+	switch m.view {
+	case errorsView:
 		b.headers = 0
-		rows, visible = m.runs.lines(b, m.palette)
-	} else {
+		rows, visible = m.errors.lines(b, m.palette, m.errors.details(b.innerWidth()))
+	case runsView:
+		b.headers = 0
+		rows, visible = m.runs.lines(b, m.palette, m.runs.details(b.innerWidth()))
+	case sessionsView:
 		visible = m.listRange(l)
 		rows = m.listLines(l, visible)
 	}
@@ -95,6 +99,9 @@ func (m *model) summary() (header, caption string) {
 		}
 	}
 	const countsFormat = " · %d running · %d total"
+	const errorLabel, compact = " · e errors: ", " e:"
+	n := m.errors.count()
+	indicator := errorLabel + n
 	counts := fmt.Sprintf(countsFormat, running, len(m.sessions))
 	caption = m.runs.summary()
 	label := singleLine(m.project)
@@ -103,18 +110,28 @@ func (m *model) summary() (header, caption string) {
 		const attribution = " %s → %s · "
 		s := &m.selection.summary
 		prefix = fmt.Sprintf(attribution, singleLine(s.Initiator), singleLine(s.Agent))
-		if ansi.StringWidth(prefix+counts) >= m.width {
-			return m.palette.fill(
-				bold(m.palette.tint(fit(prefix, m.width), textTone)),
-				m.width,
-				summaryBackground,
-			), caption
-		}
-	} else if ansi.StringWidth(prefix+label+counts) > m.width {
+	} else if ansi.StringWidth(prefix+label+counts+indicator) > m.width {
 		prefix = " "
 	}
+	// Prefer retaining the session totals to spelling out the error label.
+	if ansi.StringWidth(prefix+counts+compact+n) > m.width {
+		counts = ""
+	}
+	if ansi.StringWidth(prefix+counts+indicator) > m.width {
+		indicator = compact + n
+	}
+	if m.selection != nil && ansi.StringWidth(prefix+indicator) > m.width {
+		const arrow, roles = "→", 2
+		s := &m.selection.summary
+		initiator, agent := singleLine(s.Initiator), singleLine(s.Agent)
+		budget := m.width - ansi.StringWidth(arrow+indicator)
+		left := fit(initiator, max(budget/roles, budget-ansi.StringWidth(agent)))
+		prefix = left + arrow + fit(agent, budget-ansi.StringWidth(left))
+		label = ""
+	}
+	counts += indicator
 	const separator = " ·"
-	if len(m.runs.runs) > 0 && ansi.StringWidth(prefix+counts+separator+caption) < m.width {
+	if len(m.runs.items) > 0 && ansi.StringWidth(prefix+counts+separator+caption) < m.width {
 		counts += separator + caption
 		caption = ""
 	}
@@ -138,13 +155,29 @@ func (m *model) footer() string {
 			help = compactSelectHelp
 		}
 	}
-	if m.runs.open {
-		const runHelp = " w sessions · ↑/↓ runs · PgUp/PgDn details · Tab focus · q quit"
+	if m.view == errorsView {
+		const errorHelp = " e sessions · ↑/↓ errors · PgUp/PgDn details · w runs · Tab focus · q quit"
+		const compactErrorHelp = " e back ↑↓ errors PgUp/Dn"
+		help = errorHelp
+		if m.width < compactFooterWidth {
+			help = compactErrorHelp
+		}
+	}
+	if m.view == runsView {
+		const runHelp = " w sessions · ↑/↓ runs · PgUp/PgDn details · e errors · Tab focus · q quit"
 		const compactRunHelp = " w back ↑↓ runs PgUp/Dn"
 		help = runHelp
 		if m.width < compactFooterWidth {
 			help = compactRunHelp
 		}
+	}
+	if m.errors.err != nil && (m.view == errorsView || (m.listError == nil && m.runs.err == nil)) {
+		const failedErrors = " Errors: "
+		return m.palette.fill(
+			m.palette.tint(failedErrors+diagnosticText(m.errors.err), failure),
+			m.width,
+			footerBackground,
+		)
 	}
 	if m.listError != nil {
 		const failedRefresh = " Session list: "

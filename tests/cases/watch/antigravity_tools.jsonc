@@ -31,10 +31,11 @@
     {"id":"results","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"tool-results"}},
     // Assert that updating the original rows preserves the argument detail and original diagnostic.
     {"id":"expanded-results","kind":"await","handler":"CheckWatchScreen","request":{"foreground":{"✓  run_command":"ansi:10","×  mcp_fixture_lookup failed":"ansi:9"},"contains":["✓  run_command","✓  read_file","×  mcp_fixture_lookup failed","AGY_NESTED","AGY_TOOL_ERROR sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","\"id\": 47","×  no_args failed","DETAIL_FREE_SECOND_LINE","WRAPPED_TAIL"],"absent":["○  run_command","○  read_file","○  mcp_fixture_lookup","×  Tool failed"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    // Act by refolding the live view after both failures.
+    // Act by opening workflow errors and refolding the live view after both tool failures.
+    {"id":"workflow-errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
     {"id":"refold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
     // Assert a failure without a subject still uses wrapped body rows, including the end of the long first line.
-    {"id":"folded-failure","kind":"await","handler":"CheckWatchScreen","request":{"contains":["×  no_args failed","   DETAIL_FREE_ERROR","WRAPPED_TAIL","DETAIL_FREE_SECOND_LINE"],"absent":["no_args failed ·","AGY_NESTED"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
+    {"id":"folded-failure","kind":"await","handler":"CheckWatchScreen","request":{"contains":["No workflow errors","×  no_args failed","   DETAIL_FREE_ERROR","WRAPPED_TAIL","DETAIL_FREE_SECOND_LINE"],"absent":["Storage error","no_args failed ·","AGY_NESTED"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
     // Act by settling the turn and requesting a bounded JSONL snapshot starting at the two calls without visible details.
     {"id":"answer","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
     {"id":"idle","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},

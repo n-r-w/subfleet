@@ -13,9 +13,10 @@ import (
 const historyHeaderRows = 2
 
 // historyLines composes the heading, scroll range and visible transcript without changing the model.
-func (m *model) historyLines(b bounds) ([]string, viewRange) {
+func (m *model) historyLines(l layout) (rows []string, v viewRange, caption string) {
+	b := l.history
 	p := m.palette
-	v := viewRange{
+	v = viewRange{
 		top:      0,
 		capacity: b.bodyHeight(),
 		total:    0,
@@ -23,15 +24,18 @@ func (m *model) historyLines(b bounds) ([]string, viewRange) {
 	s := m.selection
 	if s == nil {
 		const label = " History"
-		rows := make([]string, b.headers, b.innerHeight())
+		rows = make([]string, b.headers, b.innerHeight())
 		rows[0] = p.tint(label, focusTone(m.focus == historyPane))
-		return append(rows, p.tint(emptyHistory, muted)), v
+		return append(rows, p.tint(emptyHistory, muted)), v, ""
 	}
 	v.top, v.total = s.history.top, len(s.history.rows)
-	rows := p.historyHeader(&s.summary, b, m.focus == historyPane, v.below())
-	fixed := historyHeaderRows
+	rows = p.historyHeader(&s.summary, b, m.focus == historyPane, v.below())
+	fixed := historyHeaderRows + l.faultPage.capacity
 	if s.err != nil {
 		fixed++
+	}
+	if b.headers < fixed {
+		rows = rows[:len(rows)-(fixed-b.headers)]
 	}
 	if b.headers > fixed {
 		rows = append(rows, p.tint(strings.Repeat("─", b.innerWidth()), divider))
@@ -40,13 +44,25 @@ func (m *model) historyLines(b bounds) ([]string, viewRange) {
 		const unavailable = " × History unavailable: "
 		rows = append(rows, p.tint(unavailable+diagnosticText(s.err), failure))
 	}
+	if page := l.faultPage; page.total > 0 {
+		const title = "Storage error"
+		const paging = " PgUp/Dn"
+		caption = title
+		if page.total > page.capacity {
+			caption += paging
+		}
+		caption = p.tint(caption, failure)
+		for _, line := range l.faultRows[page.top : page.top+page.capacity] {
+			rows = append(rows, p.tint(line, failure))
+		}
+	}
 	for _, row := range s.history.rows[v.top:min(v.top+v.capacity, v.total)] {
 		rows = append(rows, row.text)
 	}
 	if v.total == 0 && s.err == nil {
 		rows = append(rows, p.tint(pendingHistory, muted))
 	}
-	return rows, v
+	return rows, v, caption
 }
 
 // headerSeparator distinguishes fields without competing with their content.

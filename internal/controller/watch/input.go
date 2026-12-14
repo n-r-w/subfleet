@@ -6,6 +6,7 @@ import tea "charm.land/bubbletea/v2"
 func (m *model) key(key string) tea.Cmd {
 	const (
 		runsKey      = "w"
+		errorsKey    = "e"
 		pageUp       = "pgup"
 		pageDown     = "pgdown"
 		quitKey      = "q"
@@ -17,16 +18,23 @@ func (m *model) key(key string) tea.Cmd {
 		downKey      = "down"
 	)
 	switch key {
-	case runsKey:
-		m.runs.open = !m.runs.open
+	case runsKey, errorsKey:
+		target := runsView
+		if key == errorsKey {
+			target = errorsView
+		}
+		if m.view == target {
+			target = sessionsView
+		}
+		m.view = target
 		m.focus = listPane
 	case pageUp, pageDown:
-		if l, ok := m.layout(); ok && m.runs.open && m.focus == listPane {
-			delta := l.list.innerHeight()
-			if key == pageUp {
-				delta = -delta
-			}
-			m.runs.page(delta, l.list)
+		delta := 1
+		if key == pageUp {
+			delta = -1
+		}
+		if l, ok := m.layout(); ok {
+			m.page(delta, l)
 		}
 	case quitKey, interruptKey:
 		return tea.Quit
@@ -51,6 +59,24 @@ func (m *model) key(key string) tea.Cmd {
 	return nil
 }
 
+// page scrolls only the focused detail viewport.
+func (m *model) page(delta int, l layout) {
+	if m.focus == historyPane {
+		if l.faultPage.total > 0 {
+			m.selection.faultTop = l.faultPage.page(delta)
+		}
+		return
+	}
+	switch m.view {
+	case sessionsView:
+		return
+	case runsView:
+		m.runs.page(delta, l.list, m.runs.details(l.list.innerWidth()))
+	case errorsView:
+		m.errors.page(delta, l.list, m.errors.details(l.list.innerWidth()))
+	}
+}
+
 // move navigates the requested pane independently of which pane currently has focus.
 func (m *model) move(target pane, delta int) tea.Cmd {
 	l, ok := m.layout()
@@ -58,13 +84,16 @@ func (m *model) move(target pane, delta int) tea.Cmd {
 		return nil
 	}
 	if target == listPane {
-		if m.runs.open {
+		switch m.view {
+		case errorsView:
+			m.errors.move(delta)
+		case runsView:
 			m.runs.move(delta)
-			return nil
-		}
-		i := m.selectedIndex() + delta
-		if i >= 0 && i < len(m.sessions) {
-			return m.selectSession(m.sessions[i])
+		case sessionsView:
+			i := m.selectedIndex() + delta
+			if i >= 0 && i < len(m.sessions) {
+				return m.selectSession(m.sessions[i])
+			}
 		}
 	} else if m.selection != nil {
 		m.selection.history.move(delta, l.history.bodyHeight())
@@ -86,7 +115,7 @@ func (m *model) click(mouse tea.Mouse) tea.Cmd {
 		return nil
 	}
 	m.focus = listPane
-	if m.runs.open || mouse.X == layout.list.x || mouse.X == layout.list.x+layout.list.width-1 {
+	if m.view != sessionsView || mouse.X == layout.list.x || mouse.X == layout.list.x+layout.list.width-1 {
 		return nil
 	}
 	v := m.listRange(layout)

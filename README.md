@@ -3,7 +3,7 @@
 > [!WARNING]
 > Subfleet is in early alpha. Configuration, APIs, and CLI behavior are under active development and may change in breaking ways between releases.
 
-Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any coding agent that supports stdio MCP. You can also share [workflows](docs/operation.md#workflows) across clients and resume a task by ID, even after restarting the daemon. Subfleet includes `sfw`, a terminal monitor for following subagent sessions and workflow runs.
+Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any coding agent that supports stdio MCP. You can also share [workflows](docs/operation.md#workflows) across clients and resume a task by ID, even after restarting the daemon. Subfleet includes `sfw`, a terminal monitor for following subagent sessions, workflow runs and recent failures.
 
 ![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
 
@@ -164,7 +164,7 @@ With the daemon running, open a terminal in your project directory and run:
 sfw
 ```
 
-`sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. Press `w` to inspect active and recently closed workflows without leaving the selected journal. In a Git repository, `sfw` shows work across all worktrees of that repository (requires Git 2.31 or later on `PATH`).
+`sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. Press `w` for active and recently closed workflows or `e` for recent workflow errors, even before a session starts. If Subfleet cannot save a session update, a red storage error appears above the selected journal. In a Git repository, `sfw` shows work across all worktrees of that repository (requires Git 2.31 or later on `PATH`).
 
 Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--agent orchestrator` to show only standalone work and first-level delegations. To follow work a subagent launches, use its exact role name with `--agent`. See [Monitor sessions and workflows](docs/operation.md#monitor-sessions-and-workflows) for examples, keyboard shortcuts and color themes.
 

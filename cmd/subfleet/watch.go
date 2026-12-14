@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	watchCommand = "watch" // watchCommand monitors project sessions and runs on an existing daemon.
+	watchCommand = "watch" // watchCommand monitors project sessions, runs and errors on an existing daemon.
 	agentFlag    = "agent" // agentFlag selects the initiating agent for watch only.
 	// agentFlagDescription explains how the optional watch agent affects visibility.
-	agentFlagDescription = "filter by the exact initiator (orchestrator for external clients)"
+	agentFlagDescription = "filter sessions, runs and errors by exact initiator (orchestrator for external clients)"
 	// listThemesFlag prints available monitor themes without starting watch.
 	listThemesFlag = "list-themes"
 	// listThemesDescription explains how to discover monitor themes.
@@ -31,6 +31,14 @@ const (
 // runWatch parses the monitor options and gives the terminal to the watch client.
 func runWatch(ctx context.Context, args []string, output io.Writer) error {
 	flags := flag.NewFlagSet(watchCommand, flag.ContinueOnError)
+	usageFlags := flags.Usage
+	flags.Usage = func() {
+		const controls = "\nw: workflow runs   e: recent workflow errors   p: expand/fold history   q: quit\n" +
+			"Up/Down: select or scroll   Tab: switch panes   Page Up/Down: read details\n" +
+			"Focus the journal to page through a storage error above the transcript."
+		usageFlags()
+		_, _ = fmt.Fprintln(flags.Output(), controls)
+	}
 	endpoint := flags.String(urlFlag, config.DefaultDaemonURL(), urlFlagDescription)
 	var agent string
 	flags.Func(agentFlag, agentFlagDescription, func(value string) error {
