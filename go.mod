@@ -16,6 +16,7 @@ require (
 	charm.land/bubbletea/v2 v2.2.0
 	charm.land/glamour/v2 v2.1.0
 	github.com/alecthomas/chroma/v2 v2.27.0
+	github.com/alecthomas/kong v1.17.0
 	github.com/armon/circbuf v0.0.0-20190214190532-5111143e8da2
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/cenkalti/backoff/v7 v7.0.3

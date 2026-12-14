@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -112,11 +113,11 @@ func TestResolveVersion(t *testing.T) {
 	}
 }
 
-// TestVersionFlag verifies that -version and --version print the current version to stdout and reject extra arguments.
+// TestVersionFlag verifies that -v and --version print the current version to stdout and reject extra arguments.
 func TestVersionFlag(t *testing.T) {
 	t.Parallel()
 
-	for _, flagArg := range []string{"-version", "--version"} {
+	for _, flagArg := range []string{"-v", "--version"} {
 		t.Run(flagArg, func(t *testing.T) {
 			t.Parallel()
 
@@ -133,17 +134,22 @@ func TestVersionFlag(t *testing.T) {
 		})
 	}
 
-	t.Run("unexpected trailing argument", func(t *testing.T) {
-		t.Parallel()
+	for _, extraArgs := range [][]string{
+		{"--version", "extra"},
+		{"-v", "extra"},
+	} {
+		t.Run("unexpected arguments/"+strings.Join(extraArgs, " "), func(t *testing.T) {
+			t.Parallel()
 
-		// Arrange separate stdout and stderr buffers for an invalid version invocation.
-		var stdout, stderr bytes.Buffer
+			// Arrange separate stdout and stderr buffers for an invalid version invocation.
+			var stdout, stderr bytes.Buffer
 
-		// Act by passing an extra argument after -version.
-		err := run(t.Context(), []string{"-version", "extra"}, &stdout, &stderr)
+			// Act by passing extra arguments alongside the version flag.
+			err := run(t.Context(), extraArgs, &stdout, &stderr)
 
-		// Assert the command rejects the trailing argument without writing to stdout.
-		require.ErrorContains(t, err, usage)
-		require.Empty(t, stdout.String())
-	})
+			// Assert the command rejects the extra arguments without writing to stdout.
+			require.Error(t, err)
+			require.Empty(t, stdout.String())
+		})
+	}
 }

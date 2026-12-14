@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+
+	"github.com/alecthomas/kong"
 
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/controller/watch"
@@ -18,45 +18,55 @@ import (
 )
 
 const (
-	watchCommand = "watch" // watchCommand monitors project sessions, runs and errors on an existing daemon.
-	agentFlag    = "agent" // agentFlag selects the initiating agent for watch only.
+	// agentFlag selects the initiating agent for watch only.
+	agentFlag = "agent"
+
 	// agentFlagDescription explains how the optional watch agent affects visibility.
-	agentFlagDescription = "filter sessions, runs and errors by exact initiator (orchestrator for external clients)"
+	agentFlagDescription = "Filter sessions, runs and errors by exact initiator (orchestrator for external clients)."
+
 	// listThemesFlag prints available monitor themes without starting watch.
 	listThemesFlag = "list-themes"
+
 	// listThemesDescription explains how to discover monitor themes.
-	listThemesDescription = "print available watch themes and exit"
+	listThemesDescription = "Print available watch themes and exit."
+
+	// watchControlsHelp documents interactive keybindings in watch --help output.
+	watchControlsHelp = "Controls:\n\n" +
+		"  w: workflow runs   e: recent workflow errors   p: expand/fold history   q: quit\n" +
+		"  Up/Down: select or scroll   Tab: switch panes   Page Up/Down: read details\n\n" +
+		"Focus the journal to page through a storage error above the transcript."
 )
 
-// runWatch parses the monitor options and gives the terminal to the watch client.
-func runWatch(ctx context.Context, args []string, output io.Writer) error {
-	flags := flag.NewFlagSet(watchCommand, flag.ContinueOnError)
-	usageFlags := flags.Usage
-	flags.Usage = func() {
-		const controls = "\nw: workflow runs   e: recent workflow errors   p: expand/fold history   q: quit\n" +
-			"Up/Down: select or scroll   Tab: switch panes   Page Up/Down: read details\n" +
-			"Focus the journal to page through a storage error above the transcript."
-		usageFlags()
-		_, _ = fmt.Fprintln(flags.Output(), controls)
-	}
-	endpoint := flags.String(urlFlag, config.DefaultDaemonURL(), urlFlagDescription)
-	var agent string
-	flags.Func(agentFlag, agentFlagDescription, func(value string) error {
-		if agent != "" || !policy.ValidAgentName(value) {
-			return errors.New("expected a single valid agent name")
-		}
-		agent = value
-		return nil
-	})
-	listThemes := flags.Bool(listThemesFlag, false, listThemesDescription)
-	if ok, err := parseFlags(flags, args, output); !ok {
+type agentFilter string
+
+// Decode validates one --agent value and rejects empty or repeated values.
+func (a *agentFilter) Decode(ctx *kong.DecodeContext) error {
+	var value string
+	if err := ctx.Scan.PopValueInto(agentFlag, &value); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 {
-		return fmt.Errorf("unexpected watch arguments %q; %s", flags.Args(), usage)
+	if *a != "" || !policy.ValidAgentName(value) {
+		return errors.New("expected a single valid agent name")
 	}
-	if *listThemes {
-		_, err := fmt.Fprintln(os.Stdout, strings.Join(watch.ThemeNames(), "\n"))
+	*a = agentFilter(value)
+	return nil
+}
+
+type watchCmd struct {
+	URL        string      `default:"${default_url}" help:"${url_help}"         short:"u"`
+	Agent      agentFilter `                         help:"${agent_help}"       short:"a" placeholder:"NAME"`
+	ListThemes bool        `                         help:"${list_themes_help}" short:"l"`
+}
+
+// Help appends interactive keybindings to the watch command help output.
+func (watchCmd) Help() string {
+	return watchControlsHelp
+}
+
+// Run prints available themes or gives the terminal to the watch client.
+func (c *watchCmd) Run(ctx context.Context, rt *cliRuntime) error {
+	if c.ListThemes {
+		_, err := fmt.Fprintln(rt.stdout, strings.Join(watch.ThemeNames(), "\n"))
 		return err
 	}
 	env, err := config.ReadEnvironment()
@@ -78,5 +88,5 @@ func runWatch(ctx context.Context, args []string, output io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGHUP)
 	defer stop()
-	return watch.Run(ctx, projectdir.New(), *endpoint, agent, theme, os.Stdin, os.Stdout)
+	return watch.Run(ctx, projectdir.New(), c.URL, string(c.Agent), theme, os.Stdin, os.Stdout)
 }

@@ -43,13 +43,13 @@ func TestWatchCLIConfig(t *testing.T) {
 	// Act and assert CLI help and flag parsing happen without opening the configured file.
 	out, err := invoke(t, client.Path, missing, "watch", "--help")
 	require.NoError(t, err)
-	require.Contains(t, out, "-url")
-	require.Contains(t, out, "-agent")
-	require.Contains(t, out, "-list-themes")
-	require.NotContains(t, out, "\n  -theme")
+	require.Contains(t, out, "--url")
+	require.Contains(t, out, "--agent")
+	require.Contains(t, out, "--list-themes")
+	require.NotContains(t, out, "--theme")
 	out, err = invoke(t, client.Path, missing, "watch", "--theme", "terminal")
 	require.Error(t, err)
-	require.Contains(t, out, "flag provided but not defined")
+	require.Contains(t, out, "--theme")
 
 	// Act and assert: theme discovery accepts one agent without loading the missing config.
 	_, err = invoke(t, client.Path, missing, "watch", "--list-themes", "--agent", "orchestrator")
@@ -64,10 +64,10 @@ func TestWatchCLIConfig(t *testing.T) {
 		require.Error(t, err, "args: %q", args)
 	}
 
-	// Act and assert the generic synopsis also advertises discovery as a separate invocation.
+	// Act and assert invoking subfleet without a command fails and directs the user to available commands.
 	out, err = invoke(t, client.Path, missing)
 	require.Error(t, err)
-	require.Contains(t, out, "| subfleet watch --list-themes")
+	require.Contains(t, out, "watch")
 
 	// Act without a TTY, a usable config file, or a daemon address.
 	out, err = invoke(t, launcher, missing, "--list-themes", "--url", ":unusable")

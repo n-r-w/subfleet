@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"flag"
-	"fmt"
-	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -16,27 +13,16 @@ import (
 )
 
 const (
-	// mcpCommand attaches a stdio host to an already-running daemon.
-	mcpCommand = "mcp"
-
-	// urlFlag selects the daemon listener for the stdio bridge.
-	urlFlag = "url"
-
-	// urlFlagDescription identifies the local endpoint for both clients.
-	urlFlagDescription = "URL of the running local daemon"
+	// urlFlagDescription identifies the local endpoint for client commands.
+	urlFlagDescription = "URL of the running local daemon."
 )
 
-// runMCP serves protocol frames on stdout and leaves daemon state untouched.
-func runMCP(ctx context.Context, args []string, output io.Writer) error {
-	flags := flag.NewFlagSet(mcpCommand, flag.ContinueOnError)
-	endpoint := flags.String(urlFlag, config.DefaultDaemonURL(), urlFlagDescription)
-	if ok, err := parseFlags(flags, args, output); !ok {
-		return err
-	}
-	if flags.NArg() != 0 {
-		return fmt.Errorf("unexpected mcp arguments %q; %s", flags.Args(), usage)
-	}
+type mcpCmd struct {
+	URL string `default:"${default_url}" help:"${url_help}" short:"u"`
+}
 
+// Run serves protocol frames on stdout and leaves daemon state untouched.
+func (c *mcpCmd) Run(ctx context.Context) error {
 	sessionID, err := config.BridgeSessionID()
 	if err != nil {
 		return err
@@ -48,7 +34,7 @@ func runMCP(ctx context.Context, args []string, output io.Writer) error {
 	return bridge.Run(
 		ctx,
 		bridge.Options{
-			Endpoint:  *endpoint,
+			Endpoint:  c.URL,
 			SessionID: sessionID,
 		},
 		transport,

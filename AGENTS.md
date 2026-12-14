@@ -53,6 +53,7 @@ Do not duplicate information. Instead, provide links to existing documents.
 10. `github.com/modelcontextprotocol/go-sdk` for MCP server implementation
 11. `github.com/n-r-w/itestkit` for end-to-end tests
 12. `bubbletea/v2` for building terminal user interfaces
+13. `github.com/alecthomas/kong` for CLI command and flag parsing
 
 ## Architecture
 

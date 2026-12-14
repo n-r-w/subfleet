@@ -2,67 +2,41 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/n-r-w/subfleet/internal/controller/client"
 	"github.com/n-r-w/subfleet/internal/controller/client/antigravity"
 )
 
 const (
-	// setupCommand configures an orchestrator client's MCP and hook files.
-	setupCommand = "setup"
+	// dryRunFlagDescription describes the dry-run option for setup.
+	dryRunFlagDescription = "Show planned changes without modifying files."
 
-	// dryRunFlag previews configuration changes without writing files.
-	dryRunFlag            = "dry-run"
-	dryRunFlagDescription = "show planned changes without modifying files"
+	// uninstallFlagDescription describes the uninstall option for setup.
+	uninstallFlagDescription = "Remove Subfleet entries from client configuration."
 
-	// uninstallFlag removes Subfleet entries from client configuration files.
-	uninstallFlag            = "uninstall"
-	uninstallFlagDescription = "remove Subfleet entries from client configuration"
-
-	// configDirFlag overrides the client's default configuration directory.
-	configDirFlag            = "config-dir"
-	configDirFlagDescription = "override the client configuration directory"
+	// configDirFlagDescription describes the configuration directory override for setup.
+	configDirFlagDescription = "Override the client configuration directory."
 )
+
+type setupCmd struct {
+	Client    string `arg:"" help:"Orchestrator client name."`
+	DryRun    bool   `       help:"${dry_run_help}"           short:"n"`
+	Uninstall bool   `       help:"${uninstall_help}"`
+	ConfigDir string `       help:"${config_dir_help}"        short:"c" placeholder:"PATH"`
+}
 
 // newClientRegistry returns the supported orchestrator client adapters.
 func newClientRegistry() *client.Registry {
 	return client.NewRegistry(antigravity.New())
 }
 
-// runSetup parses setup flags and dispatches to the selected client adapter.
-func runSetup(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	var clientName string
-	flagArgs := args
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		clientName = args[0]
-		flagArgs = args[1:]
-	}
-
-	flags := flag.NewFlagSet(setupCommand, flag.ContinueOnError)
-	dryRun := flags.Bool(dryRunFlag, false, dryRunFlagDescription)
-	uninstall := flags.Bool(uninstallFlag, false, uninstallFlagDescription)
-	configDir := flags.String(configDirFlag, "", configDirFlagDescription)
-	if ok, err := parseFlags(flags, flagArgs, stderr); !ok {
-		return err
-	}
-
-	remaining := flags.Args()
-	if clientName == "" && len(remaining) > 0 {
-		clientName = remaining[0]
-		remaining = remaining[1:]
-	}
-	if clientName == "" || len(remaining) != 0 {
-		return fmt.Errorf("expected <client>; %s", usage)
-	}
-
+// Run dispatches client setup or uninstall to the selected client adapter.
+func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 	binaryPath := ""
-	if !*uninstall {
+	if !c.Uninstall {
 		exe, err := resolveSubfleetBinary()
 		if err != nil {
 			return fmt.Errorf("resolve subfleet executable path: %w", err)
@@ -70,12 +44,12 @@ func runSetup(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		binaryPath = exe
 	}
 
-	return newClientRegistry().RunSetup(ctx, clientName, client.SetupOptions{
+	return newClientRegistry().RunSetup(ctx, c.Client, client.SetupOptions{
 		BinaryPath: binaryPath,
-		ConfigDir:  *configDir,
-		DryRun:     *dryRun,
-		Uninstall:  *uninstall,
-	}, stdout)
+		ConfigDir:  c.ConfigDir,
+		DryRun:     c.DryRun,
+		Uninstall:  c.Uninstall,
+	}, rt.stdout)
 }
 
 // resolveSubfleetBinary returns the absolute path of the current subfleet executable.

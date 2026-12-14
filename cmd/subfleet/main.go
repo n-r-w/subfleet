@@ -2,56 +2,79 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 
-	"github.com/n-r-w/subfleet/internal/app"
+	"github.com/alecthomas/kong"
+
 	"github.com/n-r-w/subfleet/internal/config"
-	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/controller/client"
 )
 
 // version is populated at build time via -ldflags "-X main.version=...".
 var version = ""
 
 const (
-	// serveCommand starts the local daemon.
-	serveCommand = "serve"
+	// appName is the CLI binary name displayed in help and errors.
+	appName = "subfleet"
 
-	// versionFlag prints the application version and exits.
-	versionFlag = "-version"
-
-	// versionLongFlag is the double-dash alias for versionFlag.
-	versionLongFlag = "--version"
-
-	// configFlag overrides the process configuration path.
-	configFlag = "config"
-
-	// configFlagDescription describes the path accepted by the CLI.
-	configFlagDescription = "path to the daemon YAML configuration"
-
-	// usage describes the implemented command line.
-	usage = "usage: subfleet serve [--config path] | subfleet mcp [--url daemon-url] | " +
-		"subfleet watch [--url daemon-url] [--agent name] | subfleet watch --" + listThemesFlag +
-		" | subfleet " + setupCommand + " <client> [--dry-run] [--uninstall] [--config-dir path]" +
-		" | subfleet " + hookCommand + " <client> <event> [--url daemon-url]" +
-		" | subfleet " + versionFlag
-
-	// listening is the startup event emitted once the daemon is ready to accept connections.
-	listening = "subfleet listening"
+	// appDescription summarizes the Subfleet CLI in root help output.
+	appDescription = "Local MCP daemon and CLI tools for heterogeneous coding subagents."
 )
+
+type cliRuntime struct {
+	stdin  io.Reader
+	stdout io.Writer
+	stderr io.Writer
+}
+
+type earlyExitError struct{}
+
+// Error implements error for clean non-failing exits such as --help and --version.
+func (earlyExitError) Error() string {
+	return ""
+}
+
+type helpFlag bool
+
+// BeforeReset prints context-sensitive usage to stderr and exits cleanly without calling os.Exit.
+func (helpFlag) BeforeReset(ctx *kong.Context) error {
+	if err := ctx.PrintUsage(false); err != nil {
+		return err
+	}
+	return earlyExitError{}
+}
+
+type versionFlag bool
+
+// BeforeReset prints the resolved application version to stdout and exits cleanly.
+func (versionFlag) BeforeReset(rt *cliRuntime) error {
+	if _, err := fmt.Fprintln(rt.stdout, currentVersion()); err != nil {
+		return err
+	}
+	return earlyExitError{}
+}
+
+type rootCLI struct {
+	Help    helpFlag    `help:"Show context-sensitive help."            name:"help"    short:"h"`
+	Version versionFlag `help:"Print the application version and exit." name:"version" short:"v"`
+
+	Serve serveCmd `cmd:"" help:"Start the local Subfleet daemon."`
+	MCP   mcpCmd   `cmd:"" help:"Run the MCP stdio bridge to a running daemon."`
+	Watch watchCmd `cmd:"" help:"Monitor project sessions and workflow runs."`
+	Setup setupCmd `cmd:"" help:"Configure an orchestrator client's MCP and hook files."`
+	Hook  hookCmd  `cmd:"" help:"Process one orchestrator client lifecycle hook event."`
+}
 
 // main ties the selected mode to process signals and reports startup or runtime errors.
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	err := runWithStdin(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	cancel()
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
@@ -59,85 +82,59 @@ func main() {
 	}
 }
 
-// run dispatches the selected mode without starting a daemon for client commands.
+// run dispatches the selected mode with process stdin.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 {
-		return errors.New(usage)
-	}
-	switch args[0] {
-	case serveCommand:
-		return runServe(ctx, args[1:], stderr)
-	case mcpCommand:
-		return runMCP(ctx, args[1:], stderr)
-	case watchCommand:
-		return runWatch(ctx, args[1:], stderr)
-	case setupCommand:
-		return runSetup(ctx, args[1:], stdout, stderr)
-	case hookCommand:
-		return runHook(ctx, args[1:], os.Stdin, stdout, stderr)
-	case versionFlag, versionLongFlag:
-		if len(args) != 1 {
-			return fmt.Errorf("unexpected version arguments %q; %s", args[1:], usage)
-		}
-		_, err := fmt.Fprintln(stdout, currentVersion())
-		return err
-	default:
-		return errors.New(usage)
-	}
+	return runWithStdin(ctx, args, os.Stdin, stdout, stderr)
 }
 
-// parseFlags reports whether the command should continue after parsing or printing help.
-func parseFlags(flags *flag.FlagSet, args []string, output io.Writer) (bool, error) {
-	// Let main print returned failures; only an explicit help request prints usage.
-	flags.SetOutput(io.Discard)
-	err := flags.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		flags.SetOutput(output)
-		flags.Usage()
-		return false, nil
+// runWithStdin parses arguments and dispatches the selected command without global stream mutations.
+func runWithStdin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if stdin == nil {
+		stdin = os.Stdin
 	}
-	return err == nil, err
-}
+	rt := &cliRuntime{
+		stdin:  stdin,
+		stdout: stdout,
+		stderr: stderr,
+	}
 
-// runServe selects the daemon configuration in CLI, environment, then default order.
-func runServe(ctx context.Context, args []string, output io.Writer) error {
-	env, err := config.ReadEnvironment()
-	if err != nil {
-		return fmt.Errorf("load process configuration: %w", err)
-	}
-	flags := flag.NewFlagSet(serveCommand, flag.ContinueOnError)
-	path := flags.String(configFlag, env.ConfigPath, configFlagDescription)
-	if ok, parseErr := parseFlags(flags, args, output); !ok {
-		return parseErr
-	}
-	if flags.NArg() != 0 {
-		return fmt.Errorf("unexpected serve arguments %q; %s", flags.Args(), usage)
-	}
-	configPath := cmp.Or(*path, config.DefaultPath)
-	load := func() (policy.Config, error) { return app.LoadConfig(configPath) }
-	cfg, err := load()
-	if err != nil {
-		return err
-	}
-	level, closeLogging, err := app.ConfigureLogging(cfg, output)
-	if err != nil {
-		return err
-	}
-	appVersion := currentVersion()
-	daemon, err := app.New(ctx, cfg, load, level, appVersion)
-	if err != nil {
-		return errors.Join(err, closeLogging())
-	}
-	slog.InfoContext(
-		ctx,
-		listening,
-		"address", daemon.Addr(),
-		"version", appVersion,
-		"config", configPath,
-		"state_dir", cfg.StateDir,
-		"log_level", cfg.LogLevel,
-		"backends", len(cfg.Backends),
-		"agents", len(cfg.Agents),
+	var cli rootCLI
+	parser, err := kong.New(
+		&cli,
+		kong.Name(appName),
+		kong.Description(appDescription),
+		kong.Writers(stderr, stderr),
+		kong.NoDefaultHelp(),
+		kong.Exit(func(int) {}),
+		kong.Bind(rt),
+		kong.BindTo(ctx, (*context.Context)(nil)),
+		kong.Vars{
+			"default_url":      config.DefaultDaemonURL(),
+			"config_help":      configFlagDescription,
+			"url_help":         urlFlagDescription,
+			"agent_help":       agentFlagDescription,
+			"list_themes_help": listThemesDescription,
+			"dry_run_help":     dryRunFlagDescription,
+			"uninstall_help":   uninstallFlagDescription,
+			"config_dir_help":  configDirFlagDescription,
+			"state_dir_help":   stateDirFlagDescription,
+		},
 	)
-	return errors.Join(daemon.Serve(ctx), closeLogging())
+	if err != nil {
+		return err
+	}
+
+	parsed, err := parser.Parse(args)
+	if err != nil {
+		if errors.Is(err, earlyExitError{}) {
+			return nil
+		}
+		if hookShouldFailOpen(err) {
+			_, _ = io.WriteString(stdout, client.EmptyHookReply)
+			return nil
+		}
+		return err
+	}
+
+	return parsed.Run()
 }

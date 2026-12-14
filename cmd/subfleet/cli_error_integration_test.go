@@ -15,6 +15,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	serveCommand = "serve"
+	configFlag   = "config"
+	mcpCommand   = "mcp"
+	watchCommand = "watch"
+	setupCommand = "setup"
+)
+
 // TestCLIErrorOutput checks that diagnostics and explicit help use stderr without affecting protocol stdout.
 func TestCLIErrorOutput(t *testing.T) {
 	t.Parallel()
@@ -66,8 +74,24 @@ func TestCLIErrorOutput(t *testing.T) {
 	require.Empty(t, stdout)
 	require.Contains(t, stderr, "SUBFLEET_SESSION_ID")
 
-	// Arrange an invalid flag and both help aliases for every command.
-	for _, command := range []string{serveCommand, mcpCommand, watchCommand} {
+	// Arrange root help aliases to verify help prints on stderr with exit 0 and empty stdout.
+	for _, arg := range []string{"-h", "--help"} {
+		t.Run("root/"+arg, func(t *testing.T) {
+			t.Parallel()
+			// Act through the CLI entry point with the root help flag.
+			stdout, stderr, err := runCLI(t, arg)
+
+			// Assert stdout stays empty and root help lists the subcommands on stderr.
+			require.NoError(t, err)
+			require.Empty(t, stdout)
+			for _, command := range []string{serveCommand, mcpCommand, watchCommand, setupCommand, hookCommand} {
+				require.Contains(t, stderr, command)
+			}
+		})
+	}
+
+	// Arrange an invalid flag and both help aliases for every subcommand.
+	for _, command := range []string{serveCommand, mcpCommand, watchCommand, setupCommand, hookCommand} {
 		for _, arg := range []string{"--not-an-option", "-h", "--help"} {
 			t.Run(command+"/"+arg, func(t *testing.T) {
 				t.Parallel()
@@ -80,23 +104,26 @@ func TestCLIErrorOutput(t *testing.T) {
 					var exit *exec.ExitError
 					require.ErrorAs(t, err, &exit)
 					require.Equal(t, 1, exit.ExitCode())
-					require.Equal(t, "flag provided but not defined: -not-an-option\n", stderr)
+					require.Equal(t, 1, strings.Count(stderr, "--not-an-option"))
 					return
 				}
-				// Assert explicit help succeeds and prints the command's flag usage.
+				// Assert explicit help succeeds and prints the command's flag usage on stderr.
 				require.NoError(t, err)
-				require.Equal(t, 1, strings.Count(stderr, "Usage of "+command+":\n"))
-				if command == serveCommand {
+				require.Contains(t, stderr, "Usage: "+appName+" "+command)
+				switch command {
+				case serveCommand:
 					require.Contains(t, stderr, configFlagDescription)
-				} else {
+				case mcpCommand, watchCommand, hookCommand:
 					require.Contains(t, stderr, urlFlagDescription)
+				case setupCommand:
+					require.Contains(t, stderr, configDirFlagDescription)
 				}
 			})
 		}
 	}
 
 	// Arrange version flag aliases to verify they print the version on stdout and exit cleanly.
-	for _, arg := range []string{"-version", "--version"} {
+	for _, arg := range []string{"-v", "--version"} {
 		t.Run("version/"+arg, func(t *testing.T) {
 			t.Parallel()
 			// Act through the CLI entry point with the version flag.

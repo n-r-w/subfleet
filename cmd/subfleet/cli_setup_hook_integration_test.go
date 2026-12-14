@@ -21,8 +21,12 @@ func TestSetupAndHookCLICommands(t *testing.T) {
 	cfgDir := filepath.Join(t.TempDir(), "gemini")
 	stateDir := filepath.Join(t.TempDir(), "state")
 
-	// Act & Assert subfleet setup antigravity --config-dir creates files and --uninstall removes them.
+	// Act & Assert subfleet setup accepts flags both before and after positional client name, including short aliases.
 	var stdout, stderr bytes.Buffer
+	require.NoError(t, run(t.Context(), []string{"setup", "-n", "-c", cfgDir, "antigravity"}, &stdout, &stderr))
+	require.Contains(t, stdout.String(), "create:")
+
+	stdout.Reset()
 	require.NoError(t, run(t.Context(), []string{"setup", "antigravity", "--config-dir", cfgDir}, &stdout, &stderr))
 	require.Contains(t, stdout.String(), "create:")
 
@@ -33,14 +37,41 @@ func TestSetupAndHookCLICommands(t *testing.T) {
 	)
 	require.Contains(t, stdout.String(), "remove:")
 
-	// Act & Assert subfleet hook fails open with "{}\n" and nil error when the daemon is unavailable.
+	// Act & Assert subfleet hook fails open with "{}\n" and nil error when the daemon is unavailable,
+	// including with flags interleaved between positional arguments.
 	stdout.Reset()
-	require.NoError(t, runHook(
+	require.NoError(t, runWithStdin(
 		t.Context(),
-		[]string{"antigravity", "session-start", "--url", "http://127.0.0.1:1", "--state-dir", stateDir},
+		[]string{"hook", "antigravity", "-u", "http://127.0.0.1:1", "session-start", "--state-dir", stateDir},
 		strings.NewReader(`{"conversationId":"cli-test"}`),
 		&stdout,
 		&stderr,
 	))
 	require.Equal(t, client.EmptyHookReply, stdout.String())
+
+	// Act & Assert subfleet hook fails open with "{}\n" on an unknown flag after <client> <event>.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "antigravity", "session-start", "--unknown-hook-flag"},
+		strings.NewReader(`{}`),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, client.EmptyHookReply, stdout.String())
+	require.Empty(t, stderr.String())
+
+	// Act & Assert subfleet hook still prints help on stderr without writing "{}\n" to stdout.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "antigravity", "session-start", "--help"},
+		strings.NewReader(`{}`),
+		&stdout,
+		&stderr,
+	))
+	require.Empty(t, stdout.String())
+	require.Contains(t, stderr.String(), "Usage: "+appName+" "+hookCommand)
 }
