@@ -124,7 +124,7 @@ No unresolved feasibility assumptions. The client prerequisite and limits of ear
 
 ## Open Questions
 
-None about the order or scope. Implementation and the dependency declaration change require authorization before work begins.
+None.
 
 ## Standards Deviations
 

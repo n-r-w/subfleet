@@ -126,7 +126,7 @@ Use existing SDK session binding, the catalog publication path, saved launch fac
 
 ## Open Questions
 
-None about the behavior or mechanism. Changing the pinned TOML dependency from indirect to direct requires approval before implementation.
+None.
 
 ## References
 
