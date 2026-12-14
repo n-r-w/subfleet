@@ -95,6 +95,43 @@ func TestSubagentInitRendering(t *testing.T) {
 	require.NotContains(t, expanded, token)
 	require.NotContains(t, expanded, "orchestrator_token")
 
+	// Arrange an init call returning subagents and workflows alongside orchestrator_token.
+	var richHist history
+	richCall := testSubagentEvent(1, operator.ToolCall, "mcp_subfleet_init", "c-rich", "", "", nil, nil)
+	richRes := testSubagentEvent(
+		2,
+		operator.ToolResult,
+		"mcp_subfleet_init",
+		"c-rich",
+		"",
+		`{"orchestrator_token":"`+token+`",`+
+			`"subagents":[{"name":"analyst","description":"Analyzes code"},`+
+			`{"name":"reviewer","description":"Reviews changes"}],`+
+			`"workflows":[{"id":"design","description":"Design"},`+
+			`{"id":"review","description":"Review"}]}`,
+		nil,
+		nil,
+	)
+
+	// Act by applying and rendering both modes.
+	richHist.apply(&richCall)
+	richHist.apply(&richRes)
+	richCollapsed := renderWatchHistory(t, &richHist, 100, false)
+	richExpanded := renderWatchHistory(t, &richHist, 100, true)
+
+	// Assert collapsed view stays compact without raw JSON or token, while expanded view lists roles and workflows.
+	require.Contains(t, richCollapsed, "◆  init · ready")
+	require.NotContains(t, richCollapsed, token)
+	require.NotContains(t, richCollapsed, "orchestrator_token")
+	require.NotContains(t, richCollapsed, `"subagents"`)
+	require.NotContains(t, richCollapsed, `"workflows"`)
+	require.Contains(t, richExpanded, "◆  init · ready")
+	require.Contains(t, richExpanded, "Status: ready")
+	require.Contains(t, richExpanded, "Subagents: analyst, reviewer")
+	require.Contains(t, richExpanded, "Workflows: design, review")
+	require.NotContains(t, richExpanded, token)
+	require.NotContains(t, richExpanded, "orchestrator_token")
+
 	// Arrange a failed init call.
 	var failedHist history
 	failCall := testSubagentEvent(1, operator.ToolCall, "init", "c-fail", "", "", nil, nil)

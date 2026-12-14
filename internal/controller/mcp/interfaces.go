@@ -115,6 +115,7 @@ type WaitResult struct {
 // Initialization is the credential an agent uses to address its orchestrator.
 type Initialization struct {
 	Token string
+	Actor session.Identity
 }
 
 // Subagent describes an available role permitted by the acting agent.

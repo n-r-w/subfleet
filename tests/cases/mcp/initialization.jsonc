@@ -27,11 +27,11 @@
     // Act by initializing two owners on separate connections.
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     // Assert that each call returns a compact credential and persists a distinct owner without storing the raw token.
-    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$matches": "^sfo_[0-9a-f]{16}$"}}}}},
+    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$matches": "^sfo_[0-9a-f]{16}$"}, "subagents": [], "workflows": []}}}},
     {"id": "first-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.first.response.structured.orchestrator_token}}"}},
     {"id": "check-first-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-committed.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}},
     {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "init", "arguments": {}}},
-    {"id": "check-second", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    {"id": "check-second", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [], "workflows": []}}}},
     {"id": "second-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}},
     {"id": "check-second-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-committed.response}}", "expected": {"owner": "orch-2", "raw_stored": false}}},
     // Require both credentials to authorize another operation before shutting down.
@@ -61,5 +61,5 @@
     {"id": "check-third-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.third-committed.response}}", "expected": {"owner": "orch-3", "raw_stored": false}}}
   ],
   // Assert that the third initialization returns a nonempty credential.
-  "assert": {"code": "OK", "response_from_step": "third", "response": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}
+  "assert": {"code": "OK", "response_from_step": "third", "response": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [], "workflows": []}}}
 }

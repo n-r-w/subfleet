@@ -10,9 +10,9 @@
     {"id": "connect-restricted", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "restricted"}},
 
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
-    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [{"name": "worker", "description": "Test role"}], "workflows": []}}}},
     {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
-    {"id": "check-second", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    {"id": "check-second", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [{"name": "worker", "description": "Test role"}], "workflows": []}}}},
     {"id": "alpha-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "beta-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id":"grants-restrict","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [worker]}","to":"orchestrator: {agents: []}"}},

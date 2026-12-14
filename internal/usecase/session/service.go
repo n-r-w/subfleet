@@ -93,5 +93,8 @@ func (s *Service) Initialize(ctx context.Context, sessionID mo.Option[string]) (
 	}); err != nil {
 		return mcp.Initialization{}, fmt.Errorf("initialize orchestrator: %w", err)
 	}
-	return mcp.Initialization{Token: token}, nil
+	return mcp.Initialization{
+		Token: token,
+		Actor: actor,
+	}, nil
 }

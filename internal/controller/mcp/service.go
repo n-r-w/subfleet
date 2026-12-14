@@ -43,12 +43,14 @@ const (
 	// serverName identifies the MCP implementation to clients.
 	serverName = "subfleet"
 
-	// initDescription explains how to use the returned credential.
+	// initDescription explains how to use the returned credential and embedded catalogs.
 	initDescription = "Call once per conversation to initialize your Subfleet session " +
 		"for subagents and standalone workflows. " +
-		"Pass the returned orchestrator_token to subagent_* tools and standalone workflow_* tools. " +
-		"Use subagent_list to choose a subagent, subagent_start to assign a task, subagent_wait to get its answer, " +
-		"and workflow_list/workflow_activate to run workflows."
+		"Returns orchestrator_token together with the subagents and workflows currently available to you " +
+		"(empty arrays when none are available or permitted), so you do not need to call " +
+		"subagent_list or workflow_list right after init. " +
+		"Pass orchestrator_token to subagent_* tools and standalone workflow_* tools; " +
+		"use subagent_start to assign a task, subagent_wait to get its answer, and workflow_activate to run a workflow."
 
 	// shuttingDown is the admission rejection reason once closing starts.
 	shuttingDown = "daemon is shutting down"
@@ -79,7 +81,9 @@ type connectionKey struct{}
 
 // initOutput is the public structured result of init.
 type initOutput struct {
-	Token string `json:"orchestrator_token"`
+	Token     string             `json:"orchestrator_token"`
+	Subagents []subagentOutput   `json:"subagents"`
+	Workflows []definitionOutput `json:"workflows"`
 }
 
 // New registers delegation and workflow tools on a shared stateful server.
@@ -190,7 +194,7 @@ func boundSession(ctx context.Context) mo.Option[string] {
 	return ctx.Value(connectionKey{}).(mo.Option[string])
 }
 
-// initialize runs the durable use case on an admitted session.
+// initialize runs the durable use case on an admitted session and embeds currently available catalogs.
 func (s *Service) initialize(
 	ctx context.Context,
 	req *mcp.CallToolRequest,
@@ -202,7 +206,27 @@ func (s *Service) initialize(
 	}
 	defer release()
 	result, err := s.delegation.Initialize(ctx, boundSession(ctx))
-	return initOutput(result), err
+	if err != nil {
+		return initOutput{}, err
+	}
+	access := s.catalog.ToolAccess(result.Actor)
+	subagents := make([]subagentOutput, 0)
+	if access.Subagents {
+		agents, listErr := s.catalog.ListSubagents(ctx, result.Actor)
+		if listErr != nil {
+			return initOutput{}, listErr
+		}
+		subagents = toSubagentOutputs(agents)
+	}
+	workflows := make([]definitionOutput, 0)
+	if access.Workflows {
+		workflows = listWorkflowOutputs(s.catalog.WorkflowCatalog(), result.Actor.Agent)
+	}
+	return initOutput{
+		Token:     result.Token,
+		Subagents: subagents,
+		Workflows: workflows,
+	}, nil
 }
 
 // admitTool tracks an initialized tool or prompt request until its handler releases it.

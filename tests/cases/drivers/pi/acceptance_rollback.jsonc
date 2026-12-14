@@ -8,7 +8,7 @@
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
-    {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
+    {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [{"name": "worker", "description": "Test role"}], "workflows": []}}}},
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     // Act and assert: a failed reservation leaves no session and consumes no ID.
     {"id":"reject-reservation","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_reservation BEFORE INSERT ON session_events WHEN NEW.kind = 'session_created' BEGIN SELECT RAISE(ABORT, 'fixture reservation fault'); END"}},

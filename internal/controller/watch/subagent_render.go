@@ -23,6 +23,8 @@ const (
 
 	subagentLabelStatus      = "Status"
 	subagentLabelSubagent    = "Subagent"
+	subagentLabelSubagents   = "Subagents"
+	subagentLabelWorkflows   = "Workflows"
 	subagentLabelSession     = "Session"
 	subagentLabelSessions    = "Sessions"
 	subagentLabelDescription = "Description"
@@ -265,12 +267,41 @@ func (p *Theme) renderSubagentInitExpanded(call *subagentCall, width int) []stri
 	case subagentPending:
 		return p.renderSubagentField(subagentLabelStatus, subagentInitPendingState, width, muted)
 	case subagentSucceeded:
-		return p.renderSubagentField(subagentLabelStatus, subagentInitReady, width, muted)
+		rows := p.renderSubagentField(subagentLabelStatus, subagentInitReady, width, muted)
+		rows = append(
+			rows,
+			p.renderSubagentField(subagentLabelSubagents, formatInitSubagents(call.initSubagents), width, textTone)...,
+		)
+		rows = append(
+			rows,
+			p.renderSubagentField(subagentLabelWorkflows, formatInitWorkflows(call.initWorkflows), width, textTone)...,
+		)
+		return rows
 	case subagentFailed:
 		return nil
 	default:
 		return nil
 	}
+}
+
+func formatInitSubagents(items []subagentListItem) string {
+	names := make([]string, 0, len(items))
+	for _, item := range items {
+		if name := singleLine(item.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+func formatInitWorkflows(items []subagentWorkflowItem) string {
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		if id := singleLine(item.ID); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return strings.Join(ids, ", ")
 }
 
 func (p *Theme) renderSubagentListExpanded(call *subagentCall, width int) []string {

@@ -1,0 +1,112 @@
+// Verify init embeds caller-scoped subagents and workflows across orchestrator, delegated, and reloaded profiles.
+{
+  "name": "Init returns caller-scoped subagents and workflows",
+  "steps": [
+    // Arrange a workflow catalog with two definitions and roles with distinct agent/workflow grants.
+    {"id": "directory", "kind": "prepare", "handler": "LinkReloadDirectory", "request": {"target": "flows", "alias": "catalog"}},
+    {"id": "flow-design", "kind": "prepare", "handler": "WriteReloadFile", "request": {"path": "flows/design.yaml", "content": "description: Design a feature\nstages: [{id: work, initial: true, final: true, goal: Done, prompt: Design}]\n"}},
+    {"id": "flow-review", "kind": "prepare", "handler": "WriteReloadFile", "request": {"path": "flows/review.yaml", "content": "description: Review a change\nstages: [{id: work, initial: true, final: true, goal: Done, prompt: Review}]\n"}},
+    {"id": "cfg", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state}\nworkflows_dir: flows\nmax_depth: 2\nbackends: {pi: {type: pi, bin: ./pi-fixture, session_dir: native}}\norchestrator: {agents: '*', workflows: '*'}\nagents:\n  analyst: {backend: pi, description: Analyzes code, agents: [reviewer], workflows: [review]}\n  reviewer: {backend: pi, description: Reviews changes, workflows: [review]}\n"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect-host", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "host"}},
+
+    // Act by calling init as the main orchestrator with both agents and workflows permitted.
+    {"id": "host-init", "kind": "action", "handler": "CallMCP", "request": {"client": "host", "tool": "init", "arguments": {}}},
+    // Assert init returns orchestrator_token along with all permitted subagents and workflows.
+    {"id": "check-host-init", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.host-init.response}}", "expected": {"is_error": false, "structured": {
+      "orchestrator_token": {"$matches": "^sfo_[0-9a-f]{16}$"},
+      "subagents": [
+        {"name": "analyst", "description": "Analyzes code"},
+        {"name": "reviewer", "description": "Reviews changes"}
+      ],
+      "workflows": [
+        {"id": "design", "description": "Design a feature"},
+        {"id": "review", "description": "Review a change"}
+      ]
+    }}}},
+
+    // Act by calling subagent_list and workflow_list explicitly to confirm they remain available.
+    {"id": "host-subagents", "kind": "action", "handler": "CallMCP", "request": {"client": "host", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.host-init.response.structured.orchestrator_token}}"}}},
+    {"id": "check-host-subagents", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.host-subagents.response}}", "expected": {"is_error": false, "structured": {"subagents": [
+      {"name": "analyst", "description": "Analyzes code"},
+      {"name": "reviewer", "description": "Reviews changes"}
+    ]}}}},
+    {"id": "host-workflows", "kind": "action", "handler": "CallMCP", "request": {"client": "host", "tool": "workflow_list", "arguments": {}}},
+    {"id": "check-host-workflows", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.host-workflows.response}}", "expected": {"is_error": false, "structured": {"workflows": [
+      {"id": "design", "description": "Design a feature"},
+      {"id": "review", "description": "Review a change"}
+    ]}}}},
+
+    // Arrange a delegated analyst session (depth 1, limited to reviewer + review) and a reviewer child (depth 2, workflows only).
+    {"id": "dir-analyst", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
+    {"id": "start-analyst", "kind": "action", "handler": "CallMCP", "request": {"client": "host", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.host-init.response.structured.orchestrator_token}}", "subagent": "analyst", "cwd": "{{steps.dir-analyst.response.cwd}}", "description": "analyze", "prompt": "analyze"}}},
+    {"id": "check-start-analyst", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-analyst.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    {"id": "seen-analyst", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.dir-analyst.response.cwd}}", "inspect_session": true}},
+    {"id": "connect-analyst", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "analyst", "session_id": "{{steps.seen-analyst.response.session_id}}"}},
+
+    // Act by calling init from the delegated analyst session.
+    {"id": "analyst-init", "kind": "action", "handler": "CallMCP", "request": {"client": "analyst", "tool": "init", "arguments": {}}},
+    // Assert analyst receives only its permitted subagent and workflow.
+    {"id": "check-analyst-init", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.analyst-init.response}}", "expected": {"is_error": false, "structured": {
+      "orchestrator_token": {"$matches": "^sfo_[0-9a-f]{16}$"},
+      "subagents": [
+        {"name": "reviewer", "description": "Reviews changes"}
+      ],
+      "workflows": [
+        {"id": "review", "description": "Review a change"}
+      ]
+    }}}},
+
+    // Arrange a nested reviewer session started by analyst (at max_depth, workflows only).
+    {"id": "dir-reviewer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
+    {"id": "start-reviewer", "kind": "action", "handler": "CallMCP", "request": {"client": "analyst", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.analyst-init.response.structured.orchestrator_token}}", "subagent": "reviewer", "cwd": "{{steps.dir-reviewer.response.cwd}}", "description": "review", "prompt": "review"}}},
+    {"id": "check-start-reviewer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-reviewer.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
+    {"id": "seen-reviewer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.dir-reviewer.response.cwd}}", "inspect_session": true}},
+    {"id": "connect-reviewer", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "reviewer", "session_id": "{{steps.seen-reviewer.response.session_id}}"}},
+
+    // Act by calling init from the workflows-only reviewer session.
+    {"id": "reviewer-init", "kind": "action", "handler": "CallMCP", "request": {"client": "reviewer", "tool": "init", "arguments": {}}},
+    // Assert reviewer receives empty subagents and its permitted workflow.
+    {"id": "check-reviewer-init", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.reviewer-init.response}}", "expected": {"is_error": false, "structured": {
+      "orchestrator_token": {"$matches": "^sfo_[0-9a-f]{16}$"},
+      "subagents": [],
+      "workflows": [
+        {"id": "review", "description": "Review a change"}
+      ]
+    }}}},
+
+    // Act by reloading config so the top-level orchestrator has workflows only (no agents).
+    {"id": "workflows-only-cfg", "kind": "prepare", "handler": "RewriteReloadConfig", "request": {"from": "orchestrator: {agents: '*', workflows: '*'}", "to": "orchestrator: {agents: [], workflows: '*'}"}},
+    {"id": "reload-workflows-only", "kind": "action", "handler": "HTTP", "request": {"path": "/api/v1/reload", "method": "POST"}},
+    {"id": "check-reload-workflows-only", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.reload-workflows-only.response}}", "expected": {"status": 200, "body": {"applied": true}, "media_type": "application/json", "session_id": ""}}},
+    {"id": "host-workflows-only-init", "kind": "action", "handler": "CallMCP", "request": {"client": "host", "tool": "init", "arguments": {}}},
+    // Assert init returns empty subagents and all permitted workflows.
+    {"id": "check-host-workflows-only-init", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.host-workflows-only-init.response}}", "expected": {"is_error": false, "structured": {
+      "orchestrator_token": {"$matches": "^sfo_[0-9a-f]{16}$"},
+      "subagents": [],
+      "workflows": [
+        {"id": "design", "description": "Design a feature"},
+        {"id": "review", "description": "Review a change"}
+      ]
+    }}}},
+
+    // Act by reloading config so the top-level orchestrator has agents only (workflow catalog disabled).
+    {"id": "agents-only-cfg", "kind": "prepare", "handler": "RewriteReloadConfig", "request": {"from": "orchestrator: {agents: [], workflows: '*'}", "to": "orchestrator: {agents: '*'}"}},
+    {"id": "clear-analyst-workflows", "kind": "prepare", "handler": "RewriteReloadConfig", "request": {"from": "agents: [reviewer], workflows: [review]", "to": "agents: [reviewer]"}},
+    {"id": "clear-reviewer-workflows", "kind": "prepare", "handler": "RewriteReloadConfig", "request": {"from": "description: Reviews changes, workflows: [review]", "to": "description: Reviews changes"}},
+    {"id": "disable-workflows-cfg", "kind": "prepare", "handler": "RewriteReloadConfig", "request": {"from": "workflows_dir: flows\n", "to": ""}},
+    {"id": "reload-agents-only", "kind": "action", "handler": "HTTP", "request": {"path": "/api/v1/reload", "method": "POST"}},
+    {"id": "check-reload-agents-only", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.reload-agents-only.response}}", "expected": {"status": 200, "body": {"applied": true}, "media_type": "application/json", "session_id": ""}}},
+    {"id": "host-agents-only-init", "kind": "action", "handler": "CallMCP", "request": {"client": "host", "tool": "init", "arguments": {}}}
+  ],
+  // Assert init returns permitted subagents and an empty workflows array when workflows are disabled.
+  "assert": {"code": "OK", "response_from_step": "host-agents-only-init", "response": {"is_error": false, "structured": {
+    "orchestrator_token": {"$matches": "^sfo_[0-9a-f]{16}$"},
+    "subagents": [
+      {"name": "analyst", "description": "Analyzes code"},
+      {"name": "reviewer", "description": "Reviews changes"}
+    ],
+    "workflows": []
+  }}}
+}

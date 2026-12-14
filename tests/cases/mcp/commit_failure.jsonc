@@ -22,5 +22,5 @@
     {"id": "check-retry-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.retry-committed.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}}
   ],
   // Assert that the retry returns a nonempty credential.
-  "assert": {"code": "OK", "response_from_step": "retry", "response": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}
+  "assert": {"code": "OK", "response_from_step": "retry", "response": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [], "workflows": []}}}
 }

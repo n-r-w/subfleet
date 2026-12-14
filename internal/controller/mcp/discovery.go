@@ -62,9 +62,14 @@ func (s *Service) discover(
 	if err != nil {
 		return discoveryOutput{}, err
 	}
-	output := discoveryOutput{Subagents: make([]subagentOutput, 0, len(agents))}
+	return discoveryOutput{Subagents: toSubagentOutputs(agents)}, nil
+}
+
+// toSubagentOutputs converts discovered roles into the public MCP slice, always non-nil.
+func toSubagentOutputs(agents []Subagent) []subagentOutput {
+	out := make([]subagentOutput, 0, len(agents))
 	for _, agent := range agents {
-		output.Subagents = append(output.Subagents, subagentOutput(agent))
+		out = append(out, subagentOutput(agent))
 	}
-	return output, nil
+	return out
 }

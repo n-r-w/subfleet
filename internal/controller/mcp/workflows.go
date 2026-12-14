@@ -229,7 +229,12 @@ func (s *Service) workflowCaller(ctx context.Context) (session.Identity, error) 
 // listWorkflows uses the same generation as middleware admission.
 func (s *Service) listWorkflows(ctx context.Context, actor session.Identity, _ struct{}) (workflowListOutput, error) {
 	catalog := ctx.Value(catalogKey{}).(config.WorkflowCatalog)
-	defs := catalog.List(actor.Agent)
+	return workflowListOutput{Workflows: listWorkflowOutputs(catalog, actor.Agent)}, nil
+}
+
+// listWorkflowOutputs formats permitted workflows for the caller, always non-nil.
+func listWorkflowOutputs(catalog config.WorkflowCatalog, agent string) []definitionOutput {
+	defs := catalog.List(agent)
 	out := make([]definitionOutput, 0, len(defs))
 	for i := range defs {
 		d := &defs[i]
@@ -238,7 +243,7 @@ func (s *Service) listWorkflows(ctx context.Context, actor session.Identity, _ s
 			Description: d.Description,
 		})
 	}
-	return workflowListOutput{Workflows: out}, nil
+	return out
 }
 
 // activate rejects mixed request modes before reading a run.

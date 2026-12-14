@@ -8,11 +8,11 @@ A delegated client may connect and list tools during startup. Acting or previewi
 
 ## `init`
 
-> Call once per conversation to initialize your Subfleet session for subagents and standalone workflows. Pass the returned orchestrator_token to subagent_* tools and standalone workflow_* tools. Use subagent_list to choose a subagent, subagent_start to assign a task, subagent_wait to get its answer, and workflow_list/workflow_activate to run workflows.
+> Call once per conversation to initialize your Subfleet session for subagents and standalone workflows. Returns orchestrator_token together with the subagents and workflows currently available to you (empty arrays when none are available or permitted), so you do not need to call subagent_list or workflow_list right after init. Pass orchestrator_token to subagent_* tools and standalone workflow_* tools; use subagent_start to assign a task, subagent_wait to get its answer, and workflow_activate to run a workflow.
 
 **Input:** `{}` in either context.
 
-**Output:** `{"orchestrator_token":"<token>"}`. Each call creates an independent owner (`orch-N`). Keep its token private and out of prompts to children. All six `subagent_*` tools require this token in the same context (external for a top-level owner, or the same delegated session for a nested owner). Standalone top-level `workflow_*` operations (except `workflow_list`) also require this token; delegated sessions omit it because they are already identified by their bound session. Reuse the token after reconnecting to manage existing children and standalone workflow runs, even after the role loses its grants or is removed. New discovery and launches require current permission and available depth.
+**Output:** `{"orchestrator_token":"<token>","subagents":[{"name":"reviewer","description":"Reviews code changes."}],"workflows":[{"id":"review","description":"Review a change"}]}`. Each call creates an independent owner (`orch-N`). Keep its token private and out of prompts to children. `subagents` and `workflows` match what `subagent_list` and `workflow_list` return for the caller at that moment, and are always present as arrays (`[]` when the caller lacks access to that family, has reached `max_depth`, or when the workflow catalog is disabled). All six `subagent_*` tools require this token in the same context (external for a top-level owner, or the same delegated session for a nested owner). Standalone top-level `workflow_*` operations (except `workflow_list`) also require this token; delegated sessions omit it because they are already identified by their bound session. Reuse the token after reconnecting to manage existing children and standalone workflow runs, even after the role loses its grants or is removed. New discovery and launches require current permission and available depth.
 
 ## `subagent_list`
 
@@ -153,7 +153,7 @@ Start an independent standalone task:
 {"orchestrator_token":"<token>","workflow_id":"review","cwd":"/work/project","description":"Review auth changes"}
 ```
 
-Choose a `workflow_id` from `workflow_list`. For standalone work, supply `orchestrator_token` (from `init`), the task's accessible absolute working directory as `cwd`, and an optional short `description`. For delegated work, omit `orchestrator_token` and `cwd`: the session uses its saved directory and permits at most one active run. Each orchestrator likewise permits at most one active standalone run.
+Choose a `workflow_id` from `init` or `workflow_list`. For standalone work, supply `orchestrator_token` (from `init`), the task's accessible absolute working directory as `cwd`, and an optional short `description`. For delegated work, omit `orchestrator_token` and `cwd`: the session uses its saved directory and permits at most one active run. Each orchestrator likewise permits at most one active standalone run.
 
 If a response is lost, check `workflow_find` before starting again.
 

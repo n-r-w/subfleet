@@ -43,9 +43,15 @@ const (
 	subagentFailed
 )
 
-// subagentListItem holds one role entry returned by subagent_list.
+// subagentListItem holds one role entry returned by subagent_list or init.
 type subagentListItem struct {
 	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// subagentWorkflowItem holds one workflow entry returned by init.
+type subagentWorkflowItem struct {
+	ID          string `json:"id"`
 	Description string `json:"description"`
 }
 
@@ -80,19 +86,21 @@ type subagentCall struct {
 	mode           string
 	timeoutSeconds mo.Option[float64]
 
-	hasResult    bool
-	rawResult    string
-	errorText    string
-	initReady    bool
-	listParsed   bool
-	listItems    []subagentListItem
-	startedID    string
-	waitParsed   bool
-	waitTimeout  bool
-	waitResults  []subagentWaitResult
-	statusParsed bool
-	sessions     []subagentStatusSession
-	stopOutcome  string
+	hasResult     bool
+	rawResult     string
+	errorText     string
+	initReady     bool
+	initSubagents []subagentListItem
+	initWorkflows []subagentWorkflowItem
+	listParsed    bool
+	listItems     []subagentListItem
+	startedID     string
+	waitParsed    bool
+	waitTimeout   bool
+	waitResults   []subagentWaitResult
+	statusParsed  bool
+	sessions      []subagentStatusSession
+	stopOutcome   string
 }
 
 // subagentToolOp identifies init and the six subagent_* MCP tools across backends and MCP modes.
@@ -163,6 +171,8 @@ func newSubagentCall(op string, args map[string]any) *subagentCall {
 		rawResult:      "",
 		errorText:      "",
 		initReady:      false,
+		initSubagents:  nil,
+		initWorkflows:  nil,
 		listParsed:     false,
 		listItems:      nil,
 		startedID:      "",
@@ -217,7 +227,7 @@ func (c *subagentCall) applyResult(text string, failed bool) {
 	raw := []byte(trimmed)
 	switch c.op {
 	case subagentOpInit:
-		c.initReady = true
+		c.applyInitResult(raw)
 	case subagentOpList:
 		var out struct {
 			Subagents []subagentListItem `json:"subagents"`
@@ -258,6 +268,19 @@ func (c *subagentCall) applyResult(text string, failed bool) {
 		if json.Unmarshal(raw, &out) == nil {
 			c.stopOutcome = singleLine(out.Outcome)
 		}
+	}
+}
+
+// applyInitResult marks init ready and records advertised subagents and workflows without storing the token.
+func (c *subagentCall) applyInitResult(raw []byte) {
+	c.initReady = true
+	var out struct {
+		Subagents []subagentListItem     `json:"subagents"`
+		Workflows []subagentWorkflowItem `json:"workflows"`
+	}
+	if json.Unmarshal(raw, &out) == nil {
+		c.initSubagents = out.Subagents
+		c.initWorkflows = out.Workflows
 	}
 }
 
