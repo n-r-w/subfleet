@@ -122,7 +122,9 @@ func observeBatch(batch []state.View, previous map[string]state.View) ([]state.V
 	changed := false
 	for i := range batch {
 		view := &batch[i]
-		if previous[view.LocalID] != *view {
+		// Reads rebuild failure causes, and a live fault can settle a turn without advancing LastSeq.
+		prior, seen := previous[view.LocalID]
+		if !seen || prior.LastSeq != view.LastSeq || prior.Status != view.Status || prior.Outcome != view.Outcome {
 			changed = true
 			previous[view.LocalID] = *view
 		}

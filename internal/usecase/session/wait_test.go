@@ -151,6 +151,87 @@ func TestWaitPreservesReadErrors(t *testing.T) {
 	}
 }
 
+// TestWaitProgress ignores rereads of a failed turn but reports new output and a live write fault.
+func TestWaitProgress(t *testing.T) {
+	t.Parallel()
+	// Arrange a failed turn and a running peer whose output advances only on the third read.
+	repo := NewMockSessionRepository(gomock.NewController(t))
+	svc := New(repo, nil, nil, nil, nil)
+	running := state.View{
+		ID:          "sf-8",
+		LocalID:     "sf-2",
+		Agent:       "worker",
+		Description: "test",
+		Status:      state.Running,
+		LastSeq:     4,
+		HasRuntime:  true,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	}
+	failed := running
+	failed.ID, failed.LocalID = "sf-7", "sf-1"
+	failed.Status, failed.Outcome = state.Error, mo.Some(state.Failed)
+	failed.HasRuntime = false
+	writeErr := errors.New("write failed")
+	var read int
+	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).Return("owner", nil)
+	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "").DoAndReturn(
+		func(_ context.Context, _, _ string) ([]state.View, error) {
+			read++
+			// Each read reconstructs the same persisted failure with a fresh cause.
+			failed.Failure = mo.Some(state.FailureError{
+				Code:           "turn_failed",
+				Cause:          errors.New("refused"),
+				Uncertain:      false,
+				MayHaveEffects: false,
+			})
+			switch read {
+			case 1:
+				svc.notify("sf-9")
+			case 2:
+				svc.notify(running.ID)
+			case 3:
+				running.LastSeq++
+				svc.notify("sf-9")
+			case 4:
+				fault := running
+				fault.Status, fault.Outcome = state.Error, mo.Some(state.Failed)
+				fault.Failure = mo.Some(state.FailureError{
+					Code:           "storage_write_failed",
+					Cause:          writeErr,
+					Uncertain:      false,
+					MayHaveEffects: false,
+				})
+				svc.publishFault(fault)
+			}
+			return []state.View{failed, running}, nil
+		},
+	).Times(4)
+	// Act on each wake until the write fault settles the second task without a new commit.
+	type update struct{ read, settled int }
+	var updates []update
+	result, err := svc.Wait(t.Context(), mcp.WaitRequest{
+		Credentials: testCredentials("token"),
+		LocalIDs:    []string{"sf-1", "sf-2"},
+		Any:         false,
+		Timeout:     time.Second,
+	}, func(_ context.Context, progress mcp.WaitProgress) {
+		require.Equal(t, 2, progress.Total)
+		updates = append(updates, update{
+			read:    read,
+			settled: progress.Settled,
+		})
+	})
+	// Assert only the initial snapshot, output and fault prompted updates, with both causes intact.
+	require.NoError(t, err)
+	require.Equal(t, []update{{read: 1, settled: 1}, {read: 3, settled: 1}, {read: 4, settled: 2}}, updates)
+	require.False(t, result.TimedOut)
+	require.Len(t, result.Results, 2)
+	require.ErrorIs(t, result.Results[0].Failure.MustGet(), failed.Failure.MustGet().Cause)
+	require.ErrorIs(t, result.Results[1].Failure.MustGet(), writeErr)
+}
+
 // TestWaitPreservesCommittedFailure checks that a later session fault does not replace the turn result.
 func TestWaitPreservesCommittedFailure(t *testing.T) {
 	t.Parallel()
