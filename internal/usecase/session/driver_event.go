@@ -24,7 +24,8 @@ const (
 	TurnAccepted                               // TurnAccepted records correlated native acknowledgment.
 	SteeringQueued                             // SteeringQueued acknowledges insertion without transferring ownership.
 	SteeringDelivered                          // SteeringDelivered confirms the queued prompt entered the active run.
-	TurnConflict                               // TurnConflict reports an accepted input with unattributable results.
+	TurnConflict                               // TurnConflict reports ambiguous ownership without confirmed delivery.
+	OverlappingStart                           // OverlappingStart confirms delivery but cannot attribute the two results.
 	SubmissionRejected                         // SubmissionRejected orders an unsuccessful reply before subsequent output.
 	Output                                     // Output carries normalized progress after acknowledgment.
 	TurnSettled                                // TurnSettled carries the observed terminal result.

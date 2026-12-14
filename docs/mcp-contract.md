@@ -52,7 +52,9 @@ A delegated client may connect and list tools during startup. Acting or previewi
 
 **Output:** `{"session_id":"sf-1"}`. The task was accepted. Use `subagent_wait` for the answer. A session ID is local to the orchestrator that received it.
 
-When the target has an `initial_workflow`, the subagent receives the [activation result](#workflow_activate) with its first ordinary task. It does not need to activate the run again. On later ordinary messages, including native resume, use the supplied run ID with `workflow_inspect` before acting. A disabled catalog suspends this guidance, not the conversation.
+When the target has an `initial_workflow`, the subagent receives the [activation result](#workflow_activate) with its first ordinary task. It does not need to activate the run again. If the session starts with a native command and the first ordinary task is queued without confirmed delivery, the next ordinary message carries the activation while that assignment remains active. Subfleet does not replay the uncertain task.
+
+After confirmed delivery, use the supplied run ID with `workflow_inspect` before acting on later ordinary messages, including native resume. A disabled catalog suspends this guidance, not the conversation.
 
 ## `subagent_send`
 

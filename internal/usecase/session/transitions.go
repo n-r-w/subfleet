@@ -58,8 +58,8 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 		return a.acknowledgeSteering(ctx)
 	case SteeringDelivered:
 		return a.deliverSteering(ctx)
-	case TurnConflict:
-		return a.failOverlappingTurns(ctx, ev.Cause)
+	case TurnConflict, OverlappingStart:
+		return a.failOverlappingTurns(ctx, ev)
 	case SubmissionRejected:
 		return a.rejectSubmission(ctx, ev.Cause)
 	case Output:
@@ -212,16 +212,18 @@ func (u TurnUpdate) accepted(prompt string, withContext bool) TurnUpdate {
 }
 
 // failOverlappingTurns records both acknowledged prompts without trusting their untagged output.
-func (a *actor) failOverlappingTurns(ctx context.Context, cause error) error {
+func (a *actor) failOverlappingTurns(ctx context.Context, ev DriverEvent) error {
 	if a.view.Status != state.Running || (!a.queued && (a.startReply == nil || a.stopCanceled)) {
 		return ErrStaleHandle
 	}
-	prior := a.failedTurn(state.Suspended, a.turnFailure(codeTurn, cause))
+	prior := a.failedTurn(state.Suspended, a.turnFailure(codeTurn, ev.Cause))
 	if a.queued {
-		return a.finishQueued(ctx, prior, cause)
+		return a.finishQueued(ctx, prior, ev.Cause)
 	}
-	failure := a.candidateFailure(codeSubmission, cause)
-	accepted := prior.followedBy(state.TurnAccepted).accepted(a.prompt, a.withContext)
+	failure := a.candidateFailure(codeSubmission, ev.Cause)
+	// The journal needs a turn for the failed candidate even when delivery is unconfirmed.
+	deliveredContext := ev.Kind == OverlappingStart && a.withContext
+	accepted := prior.followedBy(state.TurnAccepted).accepted(a.prompt, deliveredContext)
 	failed := accepted.followedBy(state.TurnFinished).failed(state.Suspended, failure)
 	if err := a.commit(ctx, prior, accepted, failed); err != nil {
 		return err

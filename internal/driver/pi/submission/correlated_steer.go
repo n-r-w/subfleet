@@ -167,7 +167,10 @@ func InterruptTurn(ctx context.Context, t *Transport) ([]session.DriverEvent, er
 }
 
 // turnAttributionError reports acknowledged input whose wire events cannot be attributed.
-type turnAttributionError struct{ cause error }
+type turnAttributionError struct {
+	kind  session.DriverEventKind
+	cause error
+}
 
 // Error returns the preserved explanation of the attribution failure.
 func (e turnAttributionError) Error() string { return e.cause.Error() }
@@ -325,7 +328,10 @@ func promptDisposition(ack framing.Acknowledgment, diagnostic string, steering b
 				"backend Pi started the follow-up before the prior turn settled; " +
 					"outcomes cannot be attributed and the follow-up may have run",
 			)
-			return turnAttributionError{cause: joinDiagnostic(cause, ack.Error)}
+			return turnAttributionError{
+				kind:  session.OverlappingStart,
+				cause: joinDiagnostic(cause, ack.Error),
+			}
 		}
 	case framing.DispositionHandled:
 		cause := errors.New("backend Pi handled the prompt without starting or queuing a turn")
@@ -340,7 +346,10 @@ func promptDisposition(ack framing.Acknowledgment, diagnostic string, steering b
 				"backend Pi did not identify delivery for a busy prompt: disposition %q",
 				ack.Data.Disposition,
 			)
-			return turnAttributionError{cause: joinDiagnostic(cause, ack.Error)}
+			return turnAttributionError{
+				kind:  session.TurnConflict,
+				cause: joinDiagnostic(cause, ack.Error),
+			}
 		}
 	}
 	return nil

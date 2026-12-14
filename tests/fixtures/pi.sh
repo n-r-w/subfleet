@@ -57,7 +57,7 @@ read_prompt() {
         action=control
       fi
       id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
-      printf '{"type":"response","command":"get_commands","id":"%s","success":true,"data":{"commands":[{"name":"fixture","source":"extension"}]}}\n' "$id"
+      printf '{"type":"response","command":"get_commands","id":"%s","success":true,"data":{"commands":[{"name":"fixture","source":"extension"},{"name":"template","source":"template"}]}}\n' "$id"
       read_prompt || return 1 ;;
     *'"type":"prompt"'*) printf '%s\n' "$command" >> submitted ;;
   esac
@@ -153,7 +153,7 @@ if [ -n "$action" ]; then
             fi
             if [ "$message" = no-ack ] || [ "$message" = no-ack-exit ]; then
               busy=true
-            elif [ "$message" = overlap ] && [ "$busy" = true ]; then
+            elif [ "${message#probe:}" = overlap ] && [ "$busy" = true ]; then
               printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"started"}}\n' "$id"
               printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"unattributable"}]}}' '{"type":"agent_settled"}'
               busy=false
@@ -167,12 +167,24 @@ if [ -n "$action" ]; then
               fi
               if [ "$busy" = true ]; then
                 case "$command" in *'"streamingBehavior":"steer"'*) ;; *) exit 12 ;; esac
-                printf '%s\n' '{"type":"queue_update","steering":["expanded fixture input"],"followUp":[]}'
-                printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"queued"}}\n' "$id"
-                if [ "$message" = queue-hold ]; then
+                if [ "$message" = probe:unspecified ]; then
+                  printf '{"type":"response","command":"prompt","id":"%s","success":true}\n' "$id"
                   read_prompt || exit 0
                   continue
                 fi
+                competing='{"type":"queue_update","steering":["expanded fixture input"],"followUp":["other work"]}'
+                if [ "$message" = probe:occupied ]; then
+                  printf '%s\n' "$competing"
+                else
+                  printf '%s\n' '{"type":"queue_update","steering":["expanded fixture input"],"followUp":[]}'
+                fi
+                printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"queued"}}\n' "$id"
+                case "$message" in
+                  queue-hold|probe:occupied|probe:compete)
+                    if [ "$message" = probe:compete ]; then printf '%s\n' "$competing"; fi
+                    read_prompt || exit 0
+                    continue ;;
+                esac
                 printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"previous answer"}]}}'
                 if [ "$message" = undelivered ]; then
                   printf '%s\n' '{"type":"agent_settled","aborted":false}'
@@ -187,7 +199,10 @@ if [ -n "$action" ]; then
                 printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"started"}}\n' "$id"
               fi
               case "$message" in
-                hold|race|exit-on-abort|fail-on-abort|eof-on-abort|complete-eof-on-abort|scanner-on-abort) busy=true ;;
+                '/template busy native turn')
+                  busy=true
+                  printf '%s\n' '{"type":"queue_update","steering":[],"followUp":["other work"]}' ;;
+                '/template native turn'|hold|race|exit-on-abort|fail-on-abort|eof-on-abort|complete-eof-on-abort|scanner-on-abort) busy=true ;;
                 scanner-while-running)
                   /usr/bin/head -c 16777217 /dev/zero || exit 17
                   while read_prompt; do :; done

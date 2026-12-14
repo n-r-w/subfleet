@@ -168,7 +168,7 @@ done
 					return
 				case session.LaunchBound, session.RuntimeBound, session.CheckpointSaved,
 					session.InputSent, session.GuidedInputSent, session.InterruptIntent, session.TurnAccepted,
-					session.SteeringQueued, session.SteeringDelivered, session.TurnConflict,
+					session.SteeringQueued, session.SteeringDelivered, session.TurnConflict, session.OverlappingStart,
 					session.SubmissionRejected, session.Output, session.ProcessExit, session.ObservationLost:
 				}
 			}

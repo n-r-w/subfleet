@@ -140,7 +140,7 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 // TestOverlapPublishesOnlyCommittedDecision verifies that the complete decision is one publication.
 func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 	t.Parallel()
-	// Arrange an active turn and a candidate whose earlier input intent is already committed.
+	// Arrange an active turn and a guided candidate whose input intent is already committed.
 	view := state.View{
 		ID:          "sf-7",
 		LocalID:     "sf-1",
@@ -155,6 +155,7 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 	}
 	a, repo, reply := newFaultActor(t, view)
 	a.prompt = "follow-up"
+	a.withContext = true
 	wake := a.manager.subscribe()
 	cause := errors.New("could not attribute the two runs")
 	repo.EXPECT().CommitTurn(
@@ -172,15 +173,17 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 		}),
 		gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnAccepted && u.View.LastSeq == 7 && u.PromptNumber == 2 &&
-				u.View.Outcome.IsNone() && u.Prompt == a.prompt
+				u.View.Outcome.IsNone() && u.Prompt == a.prompt && !u.WithContext
 		}),
 		gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnFinished && u.View.LastSeq == 8 && u.PromptNumber == 2 &&
 				u.View.Status == state.Suspended && u.View.Failure.OrEmpty().Message == cause.Error()
 		}),
 	).Return(nil)
-	// Act on a native acknowledgment that cannot be attributed to an independent run.
-	err := a.failOverlappingTurns(t.Context(), cause)
+	// Act on a conflict without evidence that the candidate started.
+	event := NewBarrierEvent(TurnConflict, a.epoch)
+	event.Cause = cause
+	err := a.applyCurrent(t.Context(), event)
 	// Assert the caller sees the failure and only the final view is published.
 	require.NoError(t, err)
 	require.EqualError(t, (<-reply).err, cause.Error())
@@ -213,8 +216,10 @@ func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
 	attributionErr := errors.New("could not attribute the two runs")
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(writeErr)
 
-	// Act on a native acknowledgment that cannot be attributed to an independent run.
-	err := a.failOverlappingTurns(t.Context(), attributionErr)
+	// Act on a confirmed start whose results cannot be attributed to either turn.
+	event := NewBarrierEvent(OverlappingStart, a.epoch)
+	event.Cause = attributionErr
+	err := a.applyCurrent(t.Context(), event)
 
 	// Assert the operator-facing fault and command error keep both causes and their own delivery facts.
 	require.ErrorIs(t, err, writeErr)

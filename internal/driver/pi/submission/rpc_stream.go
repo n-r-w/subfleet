@@ -185,8 +185,8 @@ func (s *Stream) applyPromptReply(ctx context.Context, t *Transport, err error) 
 		s.active = false
 	}
 	kind := session.SubmissionRejected
-	if _, overlap := errors.AsType[turnAttributionError](err); overlap {
-		kind = session.TurnConflict
+	if conflict, ok := errors.AsType[turnAttributionError](err); ok {
+		kind = conflict.kind
 	}
 	event := session.NewBarrierEvent(kind, t.epoch)
 	event.Cause = err
@@ -259,7 +259,10 @@ func (s *Stream) trackSteering(ctx context.Context, t *Transport, call *rpcCall,
 // acknowledgeQueue accepts insertion without attributing assistant progress to the candidate.
 func (s *Stream) acknowledgeQueue(ctx context.Context, t *Transport, id string) error {
 	if s.steering.id != id || s.steering.phase == queueAwaitingInsertion || s.steering.phase == queueAmbiguous {
-		return s.applyPromptReply(ctx, t, turnAttributionError{cause: errSteeringAmbiguous})
+		return s.applyPromptReply(ctx, t, turnAttributionError{
+			kind:  session.TurnConflict,
+			cause: errSteeringAmbiguous,
+		})
 	}
 	if err := session.NewBarrierEvent(session.SteeringQueued, t.epoch).Publish(ctx, t.events); err != nil {
 		return err

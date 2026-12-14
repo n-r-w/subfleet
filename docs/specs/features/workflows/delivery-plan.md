@@ -1,6 +1,6 @@
 # Delivery Plan: One MCP Registration for Delegation and Workflows
 
-Deliver one working installation that meets the [approved requirements and 17 critical scenarios](prd.md), starting from `8bc002f`. The archived specification is historical, not a second contract.
+Deliver one working installation that meets the [approved requirements and 19 critical scenarios](prd.md), starting from `8bc002f`. The archived specification is historical, not a second contract.
 
 ## Key definitions and abbreviations
 
@@ -12,7 +12,7 @@ See [Rollout and Data Migration](solution.md#rollout-and-data-migration).
 
 ## Main Changes
 
-Use one stdio registration, derive delegated access from the saved session, keep independent child owners and share standalone runs across external clients. Show the correct initiator and executor throughout operator inspection. Warn about a missing Codex forwarding setting.
+Use one stdio registration, derive delegated access from the saved session, keep independent child owners and share standalone runs across external clients. Show the correct initiator and executor throughout operator inspection. Warn about a missing Codex forwarding setting. Give agents actionable results and operators the original evidence, including session write failures and workflow errors in the monitor.
 
 ## Entities and Invariants
 
@@ -20,7 +20,7 @@ See [Identity and ownership](solution.md#identity-and-ownership), [First accepta
 
 ## New Folders and Components
 
-See [Stdio entry and transport binding](solution.md#stdio-entry-and-transport-binding), [Configuration and catalog publication](solution.md#configuration-and-catalog-publication) and [Codex forwarding diagnostic](solution.md#codex-forwarding-diagnostic).
+See [Stdio entry and transport binding](solution.md#stdio-entry-and-transport-binding), [Configuration and catalog publication](solution.md#configuration-and-catalog-publication), [Operator API and watch](solution.md#operator-api-and-watch) and [Codex forwarding diagnostic](solution.md#codex-forwarding-diagnostic).
 
 ## Backward Compatibility
 
@@ -34,7 +34,11 @@ Before code edits, time `task check` on the baseline, record coverage and any ex
 2. **Use and recover the right workflows.** With the same binding and role policy, exercise all six tools, both prompt methods and automatic assignment from an actual delegated launch. Update every dependent caller of the removed identity contract together with step 1, without an interim compatibility path. Check SCN.02-07, SCN.10-12, SCN.14-15: top-level hiding, separate bridges for same-role siblings, cross-client standalone continuation, competing retries and CAS changes, immutable progression, exits and replacements, rollback, disablement, re-enablement and daemon recovery. Across all drivers observe the initial assignment, later active ID, unmodified native commands and successful delegated access, not only delivered text. Verify the distinction between caller guidance and operator causes.
 3. **Inspect work by its actual initiator.** Use the actual sessions and runs from steps 1-2 to verify the generated Operator API, terminal display and filters together. Include configuration rejection of the reserved role name and successful selection of that label as an initiator. Check SCN.06, SCN.08-11 and SCN.13 across top-level, nested and case-distinct names, linked worktrees, history streams, scoped errors, removed roles and the `w` view. Verify no standalone executor is invented and no session selection is lost. Regenerate and check all affected contracts on the final combined model.
 4. **Report unsafe Codex forwarding settings.** Independently of steps 1-3, exercise Codex availability through the operator health response with isolated user configurations. Check SCN.16 for missing, disabled, non-stdio, allowed and missing-forwarding entries, file selection, local structured names and coexistence with a version warning. Confirm the warning does not block use. Verify the combined catalog response after step 3. Include the setup example and troubleshooting symptoms in both user guides.
-5. **Verify the installed paths together.** With steps 1-4 integrated, execute SCN.16-17 with the rebuilt binary as described in [Test Strategy](#test-strategy). Check user examples and active documentation against the actual interfaces. Finish the combined checks and independent assessments below before final acceptance.
+5. **Verify the installed paths together.** With steps 1-4 integrated, execute SCN.16-17 with the rebuilt binary as described in [Test Strategy](#test-strategy). Check user examples and active documentation against the actual interfaces. Keep the original results as a comparison point for the remaining work.
+6. **Keep the first assignment after an uncertain queued send.** Build on the verified command-first path in `f40c6bf`. Exercise SCN.07 through the Pi command inventory, concurrent steering, journal and explicit resume. When a competing queue obscures delivery, preserve the original uncertainty and both failure outcomes without replay. Verify full activation on the next ordinary delivery, then a reference. Check both orders of queue evidence, successful transfer and confirmed overlapping starts.
+7. **Correct the remaining Codex warning cases.** Independently of step 6, build on `e97b6d9`. Check the selected file and local allowlist through the two availability responses and operator logs (SCN.16). Include remote-source entries alone and mixed with local entries, a nonlocal registration, and an absolute home with a symlink followed by a parent component. Keep the existing valid, absent, malformed and relative cases and preserve availability. Update the troubleshooting guide.
+8. **Separate agent decisions from operator evidence.** With steps 6-7 integrated, exercise MCP calls, previews and failures against the actual daemon. For SCN.10, verify concise agent guidance and the complete unmodified operator result together. Include nested arguments, tool results, recovered batches, errors quoting token-shaped text, original causes in both logging destinations, workflow errors, stored events, live failures and expanded terminal details. Adapt old masking assertions to check preservation rather than deletion. Preserve owner checks, scope, protocol errors, uncertainty and ordinary answers. Update active developer and user documentation.
+9. **Diagnose failures in the terminal.** With original diagnostic values available, exercise SCN.18-19 through the generated client and real `sfw` terminal. Check the selected session after a failed write with no journal event. Exercise the error count and details with and without sessions, long messages, scope changes, failed refresh, navigation and return to the same journal. Keep the run view and its controls working (SCN.08-10, SCN.13). Update controls and operator guidance. Complete all combined checks and independent assessments on the resulting installation.
 
 ### Delivery Boundaries
 
@@ -50,7 +54,7 @@ Keep the current daemon, CLI, generated Operator contract and public test suite.
 
 #### Goal
 
-Meet [FRQ.01-13 and NRQ.01-02](prd.md#requirements) in one local installation. One client registration works at the top level and in a delegated process without a model-supplied session credential.
+Meet [FRQ.01-14 and NRQ.01-02](prd.md#requirements) in one local installation. One client registration works at the top level and in a delegated process without a model-supplied session credential.
 
 #### Behavior
 
@@ -58,12 +62,13 @@ An external client manages its children by owner token and can resume a selected
 
 #### Work
 
-Include steps 1-5. Replace the old behavior throughout the command, all runtime consumers, SQLite, TypeSpec and generated artifacts, watch, controlled peers and public scenarios. Keep `README.md`, `docs/operation.md`, `docs/mcp-contract.md`, `docs/examples/`, the architecture, glossaries, roadmap and active feature documents consistent. Keep historical material in `outdated/` separate. Preserve unrelated edits and previous local commits. Record the verified change in local Git history only; do not publish or alter any installed configuration or existing database.
+Include steps 1-9. Replace the old behavior throughout the command, all runtime consumers, SQLite, TypeSpec and generated artifacts, watch, controlled peers and public scenarios. Keep `README.md`, `docs/operation.md`, `docs/mcp-contract.md`, `docs/examples/`, the architecture, glossaries, roadmap and active feature documents consistent. Keep historical material in `outdated/` separate. Preserve unrelated edits and previous local commits. Record the verified change in local Git history only; do not publish or alter any installed configuration or existing database.
 
 #### Requirements for the performer
 
 - The identity change requires coordinating Go SDK transport binding, asynchronous first-turn failure and resume, current grants versus durable ownership, SQLite transactions and concurrent workflow updates. These decisions affect one another across real drivers, MCP and the operator views. Verification needs Go race tests, public JSONC cases, controlled CLI peers, protocol and terminal inspection, TypeSpec generation and documentation of client-visible behavior.
 - The Codex diagnostic requires local TOML decoding, correct backend settings precedence, preserving independent diagnostic causes and isolating user files in tests. It uses existing availability reporting; no change to the shared driver contract is necessary.
+- The remaining delivery corrections require distinguishing queue insertion, native delivery and durable acceptance, and checking actual local configuration semantics. The operator work requires following original and derived information across MCP, storage, logs and terminal display. The monitor must handle independent refresh results and shared navigation without losing journal state.
 - Live verification requires isolated process and network contexts, checking the actual child environment and distinguishing session startup from MCP authorization. The combined assessments need independent expertise in runtime behavior and Go code quality, respectively.
 
 #### Verification
@@ -76,7 +81,7 @@ All scenarios have supporting evidence at their stated level. Any remaining limi
 
 #### Relation
 
-Edits: steps 1-3 share identity types, storage, generated files and public fixtures. The isolated work in step 4 owns the Codex diagnostic, dependency declaration and its dedicated checks. Coordinate the Codex user documentation with the broader registration rewrite to avoid competing edits. Integrate before step 5.
+Edits: steps 1-3 share identity types, storage, generated files and public fixtures. The isolated work in step 4 owns the Codex diagnostic, dependency declaration and its dedicated checks. Coordinate the Codex user documentation with the broader registration rewrite to avoid competing edits. Integrate before step 5. Steps 6 and 7 can use separate working copies. Integrate in order. Step 8 uses the corrected outcomes of both; step 9 uses the resulting operator evidence. Keep changes to the common user guide sequential.
 
 Checks: the independent diagnostic can use a controlled executable and a separate temporary state directory. Final generation, formatting, full race and coverage measurements, and building the deliverable run once on the integrated checkout. Do not run competing measurements, generators or writers against the same checkout. Repeat affected checks after corrections.
 
@@ -86,15 +91,17 @@ Checks: the independent diagnostic can use a controlled executable and a separat
 - HIGH: A failed first write could leave usable work or a resumable conversation. Check pre-acceptance stop, write failure, retained resources and restart before relying on cleanup.
 - HIGH: A broader standalone scope could expose delegated runs or apply a retry to the wrong workspace. Check cross-scope reads and mutations, key conflicts and simultaneous changes through independent clients.
 - HIGH: An initiator collision could mix operator results. Check rejection, case sensitivity and matching across session, run, history and error views.
+- HIGH: Editing error text before storage destroys operator evidence, while returning it directly through MCP discloses irrelevant internal details. Compare both outcomes from the same failure using synthetic data.
+- HIGH: Showing a stale or unrelated fault can mislead the operator. Check failed refreshes, journal selection and exact filters, including when a workflow has no session.
 - MEDIUM: Starting many more bridge processes could slow the suite. Reuse the shared client executable, isolate state, wait on events and compare measured wall time with the baseline.
 
 ## Test Strategy
 
 ### Automated and manual evidence
 
-- Use focused unit and integration checks for domain invariants, catalog validation and publication, SDK admission and lifecycle, storage, diagnostic filtering, the Codex availability path and generated operator responses. Use mockgen for changed consumer interfaces. Keep existing end-to-end assertions, including persisted effects, adapting obsolete expectations to equivalent checks of the new contract.
+- Use focused unit and integration checks for domain invariants, catalog validation and publication, SDK admission and lifecycle, storage, diagnostic scope and original causes, the Codex availability path and generated operator responses. Use mockgen for changed consumer interfaces. Keep existing end-to-end assertions, including persisted effects, adapting obsolete expectations to equivalent checks of the new contract.
 - Exercise the public CLI and MCP tools with `itestkit` and the real daemon. Replace successful direct MCP clients with stdio clients; keep raw HTTP requests for explicit rejection and internal transport checks. Each delegated client uses its own bridge with the global ID observed at the launch boundary, not a token extracted from task text or a parent-local ID. Keep the two-owner, parallel sibling, disabled catalog, interrupted launch, worktree and restart cases. Use controlled backends, isolated SQLite state and event-driven waits. Do not contact a model.
-- Check tool names, input schemas, behavior, run IDs and authorization, never mutable descriptions, guidance or prompt wording. Review text, setup examples and troubleshooting manually. Check that internal HTTP usage, the archived feature documents and deliberate negative cases are not mistaken for supported public registration paths.
+- Check tool names, input schemas, behavior, run IDs and authorization, never mutable descriptions, guidance or prompt wording. Review text, setup examples and troubleshooting manually. Use only synthetic token values in diagnostic probes. Verify that only data appropriate to the caller is returned, without relying on fixed advice wording. Check that internal HTTP usage, the archived feature documents and deliberate negative cases are not mistaken for supported public registration paths.
 
 ### Live CLI verification
 
@@ -128,7 +135,7 @@ None.
 
 ## Standards Deviations
 
-None planned.
+The personal operator's diagnostic records retain original values, including credentials when present in errors and recorded tools. This is an explicit exception to general credential filtering, not authorization to expose internal diagnostics through MCP.
 
 ## References
 

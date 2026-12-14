@@ -10,14 +10,14 @@ See the [problem statement](problem.md#observed-problem). The same CLI may start
 
 ## Goal
 
-One registration works at either level. External clients can continue each other's standalone tasks without merging their delegated conversations. Subagents can work only within their own sessions and current permissions. The operator can follow who started and who performed each task.
+One registration works at either level. External clients can continue each other's standalone tasks without merging their delegated conversations. Subagents can work only within their own sessions and current permissions. The operator can follow who started and who performed each task and inspect the original diagnostic data. Agents can decide what to do next without knowing how the service works.
 
 ## Affected Scenarios
 
 - Configure a CLI once, launch another instance of it and continue after a restart.
 - Discover and delegate work with and without workflows, including nested delegation and changes to permissions.
 - Start, find, inspect, advance, replace or exit the intended workflow across clients and turns.
-- Inspect progress and failures for a project across worktrees.
+- Inspect progress, session write failures and recent workflow errors for a project across worktrees without leaving the terminal monitor.
 
 ## Scope and Non-Scope
 
@@ -96,15 +96,22 @@ Each origin identifies a problem or part of a problem in the [problem statement]
   - Origin: PRB.01, PRB.03.
   - Goal: Surface a setup error that can silently give a delegated client top-level access.
 
+- [X] FRQ.14: In `sfw`, show a live storage failure prominently above the selected session's journal while the daemon reports it, even when the failed write left no event. Preserve the journal and distinguish the failure from an error reported by the subagent.
+  - Show the count of recent workflow errors in the header. Pressing `e` opens or closes their details in the list pane without changing the selected session or journal position. Use the arrow keys to select an error and Page Up or Page Down to read long details. The operator can see the time, failed operation, original message and all available initiator, directory, run and session identifiers.
+  - Use the same project, Git and exact initiator filters as the other views. Include standalone failures even without a session. Use the existing recent error window, not a separate archive.
+  - Origin: PRB.05, PRB.06.
+  - Goal: Diagnose failures from the monitor even when a session journal cannot contain them.
+
 ### Non-Functional Requirements
 
 - [X] NRQ.01: A standard stdio MCP registration with the required tools and per-session environment forwarding suffices without duplicate CLI settings, workflow plugins or chat metadata. Document setup and troubleshooting for the supported paths. In both the README and user guide, show `env_vars = ["SUBFLEET_SESSION_ID"]` in `[mcp_servers.subfleet]` for Codex. Explain why omitting it can make a delegated run appear missing or silently expose top-level permissions when no initial workflow reveals the mistake.
   - Origin: PRB.01, PRB.03, PRB.04.
   - Goal: Make one registration practical and state the client prerequisite explicitly.
 
-- [X] NRQ.02: MCP callers receive concise corrective guidance without internal diagnostics. Operators retain original errors and causes in logs and applicable API responses, including `GET /api/v1/workflow-errors`. Preserve the existing protection of orchestrator credentials in structured observations and diagnostics.
-  - Origin: PRB.03, PRM.03, PRM.04.
-  - Goal: Let agents recover and operators diagnose failures without exposing private owner tokens.
+- [X] NRQ.02: MCP callers receive only what they need to understand the outcome and decide their next action. Describe failures in terms of the requested task, available tools and inputs. Preserve uncertainty when repeating an action could duplicate work. Do not require knowledge of Subfleet, its configuration, implementation or operator interfaces.
+  - Operators receive complete original errors and their causes, and the original arguments and results of recorded tool operations. Keep values intact in logs, saved history, applicable Operator API responses and the corresponding `sfw` views, including after recovery. Do not mask values or remove fields, including `orchestrator_token`. This does not grant an MCP caller access to another owner's data or require every operator view to duplicate every other view.
+  - Origin: PRB.03, PRM.03, PRM.04, PRM.05, PRB.05, PRB.06.
+  - Goal: Let the agent act on the outcome and the operator diagnose it from the original evidence.
 
 ## Justification of Requirements
 
@@ -116,12 +123,15 @@ Each origin identifies a problem or part of a problem in the [problem statement]
 | PRB.04: A shared registration cannot preview role-specific workflows. | FRQ.01-02 (catalog and previews), FRQ.08-09 (grants and session), NRQ.01 (client prerequisites) |
 | PRM.03: Another client cannot recover the standalone task. | FRQ.01-05 (shared lookup, immutable progress, explicit selection and concurrent changes), NRQ.02 (refusals) |
 | PRM.04: Operators cannot group top-level activity across clients. | FRQ.07 (watch and workspace), FRQ.10 (attribution and filters), NRQ.02 (diagnostics) |
+| PRM.05: The operator cannot reconstruct original diagnostic and tool data. | NRQ.02 (complete operator evidence, separate agent guidance) |
+| PRB.05: A write failure can leave no journal entry. | FRQ.14 (selected session), NRQ.02 (original cause) |
+| PRB.06: The operator cannot see workflow failures in the monitor. | FRQ.14 (error count, navigation and scope), NRQ.02 (complete details) |
 
 Sufficiency: Each failure has a corresponding outcome for external and delegated clients or for the operator. A missing environment variable is indistinguishable from an external launch at the bridge; client forwarding is a prerequisite, not an authentication guarantee.
 
 Necessity: Each requirement has a row. The Codex warning addresses a silent setup error, not the normal identity decision.
 
-Feasibility: The [catalog loader](../../../../internal/config/catalog.go) and [reload path](../../../../internal/usecase/daemon/service.go) validate before publication. The [drivers](../../../../internal/driver/common/process.go) already provide global IDs. The [bridge](../../../../internal/controller/bridge/http.go) carries context on requests and the [daemon](../../../../internal/controller/mcp/service.go) binds connections. [Saved sessions and runs](../../../../internal/repository/sqlite/migrations/001_initial.sql) distinguish owners, initial reservations, run revisions and workspaces. [Operator views](../../../../api/operator/main.tsp) already support warnings and initiator selection. [Codex](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/rmcp-client/src/utils.rs#L16-L58) can forward selected values. Pi 1.10.0's local MCP extension and the installed Pi wrapper inherit the process environment unless the registration overrides it. Live checks confirmed that one registration preserves the absence of the session variable, an explicitly empty value and distinct delegated IDs on all four tested launch paths. This establishes that the bridge can distinguish those cases, not that the new daemon enforces them yet.
+Feasibility: [MCP tool results](../../../../internal/controller/mcp/presentation.go) already distinguish caller advice from the underlying error. The [event history](../../../../internal/repository/session/records.go) carries errors, details and structured tool data that [the monitor](../../../../internal/controller/watch/history.go) can display. The [catalog loader](../../../../internal/config/catalog.go) and [reload path](../../../../internal/usecase/daemon/service.go) validate before publication. The [drivers](../../../../internal/driver/common/process.go) already provide global IDs. The [bridge](../../../../internal/controller/bridge/http.go) carries context on requests and the [daemon](../../../../internal/controller/mcp/service.go) binds connections. [Saved sessions and runs](../../../../internal/repository/sqlite/migrations/001_initial.sql) distinguish owners, initial reservations, run revisions and workspaces. [Operator views](../../../../api/operator/main.tsp) already expose live session write faults and the recent workflow errors with scope filters. The [monitor](../../../../internal/controller/watch/view.go) can switch the list pane independently of the journal. [Codex](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/rmcp-client/src/utils.rs#L16-L58) can forward selected values. Pi 1.10.0's local MCP extension and the installed Pi wrapper inherit the process environment unless the registration overrides it. Live checks confirmed that one registration preserves the absence of the session variable, an explicitly empty value and distinct delegated IDs on all four tested launch paths. This establishes that the bridge can distinguish those cases, not that the new daemon enforces them yet.
 
 ## Critical Scenarios
 
@@ -179,11 +189,11 @@ Feasibility: The [catalog loader](../../../../internal/config/catalog.go) and [r
   - Area: Terminal monitor and Operator API.
   - Flow: The operator opens workflow details with `w`, follows a nested run across linked worktrees, then returns to the selected session and history. Recently closed runs remain distinguishable from active ones. A standalone task is visible even without any delegated session.
 
-- SCN.10: Preserve diagnostics without exposing credentials
+- SCN.10: Give agents actionable outcomes and operators original evidence
   - Requirements: FRQ.04 (atomicity), FRQ.05, FRQ.06 (guidance lookup failure), NRQ.02.
   - Level: external.
-  - Area: MCP, persisted progress, logs, history and workflow errors.
-  - Flow: A failed save does not advance a run or leave a partial replacement. A failed lookup of active guidance prevents submission without destroying the accepted session. The agent sees concise guidance, while the operator can inspect the cause. Private owner tokens stay masked in recorded tool operations, including recovered observations.
+  - Area: MCP, persisted progress, logs, history, workflow errors and the terminal monitor.
+  - Flow: A failed save does not advance a run or leave a partial replacement. A failed lookup of active guidance prevents submission without destroying the accepted session. The agent can decide whether to correct an argument, inspect the current state or retry without seeing internal diagnostics. The operator can inspect the complete original cause, including any token-shaped text, in the applicable logs and API responses. A recorded tool call with nested arguments, including an owner token, and its result remain intact in history and in the monitor, including after recovery.
 
 - SCN.11: Configure only the roles that can run
   - Requirements: FRQ.01, FRQ.06 (optional selection), FRQ.08, FRQ.10 (catalog), FRQ.12 (availability).
@@ -227,6 +237,18 @@ Feasibility: The [catalog loader](../../../../internal/config/catalog.go) and [r
   - Area: Codex CLI 0.177.4, its local stdio MCP child and the daemon.
   - Flow: With `env_vars = ["SUBFLEET_SESSION_ID"]` in the shared registration and the variable absent from the host environment, Codex starts the bridge with the variable absent, not set to an empty string. The external orchestrator can use top-level tools. With the same registration and a valid delegated ID, the child receives the exact ID and acts only within that session.
 
+- SCN.18: Diagnose a write failure without a journal event
+  - Requirements: FRQ.14 (selected session), NRQ.02 (original error).
+  - Level: external.
+  - Area: Session persistence, Operator API and `sfw`.
+  - Flow: While following a session, the operator sees a write failure above the existing journal even though no new event could be saved. The original cause is readable and distinct from a task failure. Selecting another session does not carry the error over. Returning to the affected session shows the failure while the daemon still reports it.
+
+- SCN.19: Inspect recent workflow errors in the monitor
+  - Requirements: FRQ.14 (count, details, navigation and filters), FRQ.07 (journal selection), FRQ.10 (initiator), NRQ.02 (diagnostics).
+  - Level: external.
+  - Area: Operator workflow errors, linked worktrees and `sfw`.
+  - Flow: A standalone operation fails before any delegation. The monitor indicates the error and the operator can open its details with `e` without selecting a session. After a delegated workflow failure, the operator browses both errors, reads a long cause, then closes the view and finds the same session and journal position. Project, Git and case-sensitive initiator filters restrict both the count and the visible errors.
+
 ## Open Questions
 
 None.
@@ -245,7 +267,7 @@ These checks establish feasibility for the tested standalone processes. They do 
 
 ### Internal constraints
 
-The internal HTTP marker prevents accidental direct use, not impersonation. The bridge sends the global session ID only for delegated requests. SQLite is authoritative for session facts. Remove the former session credential from generation, storage, validation, masking, task delivery and schemas. Preserve `orchestrator_token` protections. The Operator API source and generated contracts must agree.
+The internal HTTP marker prevents accidental direct use, not impersonation. The bridge sends the global session ID only for delegated requests. SQLite is authoritative for session facts. Remove the former session credential from generation, storage, validation, masking, task delivery and schemas. Keep `orchestrator_token` ownership checks independent of what operators can inspect. The Operator API source and generated contracts must agree.
 
 ## References
 
