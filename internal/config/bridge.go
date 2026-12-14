@@ -12,12 +12,14 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/session"
 )
 
+// SessionIDEnv names the environment variable that binds a delegated bridge to its global session.
+const SessionIDEnv = "SUBFLEET_SESSION_ID"
+
 // BridgeSessionID distinguishes an external launch from a malformed delegated environment.
 func BridgeSessionID() (mo.Option[string], error) {
-	const key = "SUBFLEET_SESSION_ID"
-	id, present := os.LookupEnv(key)
+	id, present := os.LookupEnv(SessionIDEnv)
 	if present && !session.ValidID(id) {
-		return mo.None[string](), fmt.Errorf("%s must be absent or a valid global Subfleet session ID", key)
+		return mo.None[string](), fmt.Errorf("%s must be absent or a valid global Subfleet session ID", SessionIDEnv)
 	}
 	return mo.TupleToOption(id, present), nil
 }

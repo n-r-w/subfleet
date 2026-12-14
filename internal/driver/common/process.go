@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/armon/circbuf"
+
+	"github.com/n-r-w/subfleet/internal/config"
 )
 
 const (
@@ -27,9 +29,9 @@ const (
 	// processLaunchMarkerEnv tags opt-in stdio process trees for descendant teardown.
 	processLaunchMarkerEnv = "SUBFLEET_PROCESS_LAUNCH"
 
-	agentCallerEnv    = "SUBFLEET_CALLER="     // agentCallerEnv passes the nested caller role name.
-	agentSessionIDEnv = "SUBFLEET_SESSION_ID=" // agentSessionIDEnv passes the global session ID.
-	agentDepthEnv     = "SUBFLEET_DEPTH="      // agentDepthEnv passes the current delegation depth.
+	agentCallerEnv    = "SUBFLEET_CALLER="        // agentCallerEnv passes the nested caller role name.
+	agentSessionIDEnv = config.SessionIDEnv + "=" // agentSessionIDEnv passes the global session ID.
+	agentDepthEnv     = "SUBFLEET_DEPTH="         // agentDepthEnv passes the current delegation depth.
 
 	processStarted = "backend process started" // processStarted logs child process creation at debug level.
 	processExited  = "backend process exited"  // processExited logs child process termination at debug level.

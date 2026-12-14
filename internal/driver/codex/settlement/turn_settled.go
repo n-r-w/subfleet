@@ -377,16 +377,20 @@ func (i nativeItem) toolProgress(start bool) state.Progress {
 
 // searchArguments keeps the actual action even when the display query is abbreviated or missing.
 func (i nativeItem) searchArguments() map[string]any {
+	const (
+		queryKey  = "query"
+		actionKey = "action"
+	)
 	action := common.ToolArguments(i.Action)
 	if i.Query == "" && action == nil {
 		return nil
 	}
 	args := make(map[string]any)
 	if i.Query != "" {
-		args["query"] = i.Query
+		args[queryKey] = i.Query
 	}
 	if action != nil {
-		args["action"] = action
+		args[actionKey] = action
 	}
 	return args
 }
