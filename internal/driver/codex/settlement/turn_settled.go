@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/mo"
+
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/driver/common"
@@ -251,10 +253,11 @@ func (t ObservedTurn) answer(terminal framing.NativeTurn) string {
 	return answer.response()
 }
 
-// fileChange identifies an affected path for progress display.
+// fileChange pairs the operation on a path with any supplied diff.
 type fileChange struct {
-	Path string         `json:"path"`
-	Kind jsontext.Value `json:"kind"`
+	Path string            `json:"path"`
+	Kind jsontext.Value    `json:"kind"`
+	Diff mo.Option[string] `json:"diff"`
 }
 
 // nativeItem contains the observable portion of a Codex thread item.
@@ -276,6 +279,8 @@ type nativeItem struct {
 	Arguments jsontext.Value    `json:"arguments"`
 	Result    jsontext.Value    `json:"result"`
 	Query     string            `json:"query"`
+	Action    jsontext.Value    `json:"action"`
+	Results   jsontext.Value    `json:"results"`
 	Error     framing.TurnError `json:"error"`
 }
 
@@ -338,6 +343,8 @@ func (i nativeItem) toolProgress(start bool) state.Progress {
 		p.Tool, p.Text = i.Type, strings.Join(paths, ", ")
 		if start {
 			p.Subject, p.Args = p.Text, map[string]any{"changes": i.changeArguments()}
+		} else {
+			p.Text = i.changeResult(p.Text)
 		}
 	case mcpTool:
 		p.Tool = i.Tool
@@ -353,9 +360,9 @@ func (i nativeItem) toolProgress(start bool) state.Progress {
 		}
 	case searchTool:
 		p.Tool, p.Text = i.Type, i.Query
-		// A standalone search can first supply its query on completion.
-		if i.Query != "" {
-			p.Subject, p.Args = i.Query, map[string]any{"query": i.Query}
+		p.Subject, p.Args = i.Query, i.searchArguments()
+		if !start {
+			p.Text = i.searchResult()
 		}
 	default:
 		return p
@@ -366,6 +373,30 @@ func (i nativeItem) toolProgress(start bool) state.Progress {
 		p.Failed = i.Status == failed || i.Status == declined || i.ExitCode != 0 || i.Error.Text() != ""
 	}
 	return p
+}
+
+// searchArguments keeps the actual action even when the display query is abbreviated or missing.
+func (i nativeItem) searchArguments() map[string]any {
+	action := common.ToolArguments(i.Action)
+	if i.Query == "" && action == nil {
+		return nil
+	}
+	args := make(map[string]any)
+	if i.Query != "" {
+		args["query"] = i.Query
+	}
+	if action != nil {
+		args["action"] = action
+	}
+	return args
+}
+
+// searchResult retains the opaque result array or the query when no body was reported.
+func (i nativeItem) searchResult() string {
+	if len(i.Results) == 0 || i.Results.Kind() == jsontext.KindNull {
+		return i.Query
+	}
+	return string(i.Results)
 }
 
 // mcpResult keeps the entire result object alongside any independent item error.
@@ -403,6 +434,31 @@ func (i nativeItem) changeArguments() []map[string]any {
 		changes = append(changes, args)
 	}
 	return changes
+}
+
+// changeResult associates each supplied diff with its path, including empty file contents.
+func (i nativeItem) changeResult(paths string) string {
+	type fileDiff struct {
+		Path string `json:"path"`
+		Diff string `json:"diff"`
+	}
+	var diffs []fileDiff
+	for _, change := range i.Changes {
+		if diff, ok := change.Diff.Get(); ok {
+			diffs = append(diffs, fileDiff{
+				Path: change.Path,
+				Diff: diff,
+			})
+		}
+	}
+	if len(diffs) == 0 {
+		return paths
+	}
+	data, err := json.Marshal(diffs)
+	if err != nil {
+		return err.Error()
+	}
+	return string(data)
 }
 
 // commandResult keeps command output alongside a nonzero exit status.

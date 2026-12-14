@@ -59,6 +59,78 @@ func TestChangeArguments(t *testing.T) {
 	require.Contains(t, string(data), `"id":9007199254740993`)
 }
 
+// TestChangeCompletion associates each supplied diff with its path even on failure.
+func TestChangeCompletion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, changes, text string
+	}{
+		{"no diff", `[{"path":"a"},{"path":"b","diff":null}]`, "a, b"},
+		{"empty file", `[{"path":"a","diff":""}]`, `[{"path":"a","diff":""}]`},
+		{
+			"partial", `[{"path":"a"},{"path":"b","kind":{"type":"delete"},"diff":"old\n"}]`,
+			`[{"path":"b","diff":"old\n"}]`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a failed patch with the reported changes.
+			var item nativeItem
+			raw := `{"type":"fileChange","status":"failed","changes":` + tc.changes + `}`
+			require.NoError(t, json.Unmarshal([]byte(raw), &item))
+
+			// Act on the completed item.
+			result := item.progress(false)
+
+			// Assert the failure and only the supplied bodies, falling back to paths without diffs.
+			require.True(t, result.Failed)
+			require.Equal(t, tc.text, result.Text)
+		})
+	}
+}
+
+// TestSearchProgress keeps the reported action independent of the display label and result body.
+func TestSearchProgress(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, fields, args, text string
+	}{
+		{"query only", `"query":"label","action":null,"results":null`, `{"query":"label"}`, "label"},
+		{
+			"navigation", `"action":{"type":"findInPage","url":"https://example.org","pattern":"needle"}`,
+			`{"action":{"type":"findInPage","url":"https://example.org","pattern":"needle"}}`, "",
+		},
+		{
+			"empty label", `"query":"","action":{"type":"openPage","url":"https://example.org"},"results":[]`,
+			`{"action":{"type":"openPage","url":"https://example.org"}}`, "[]",
+		},
+		{
+			"opaque results", `"query":"q","action":{"type":"search","queries":["q","r"]},"results":[{"n":9007199254740993}]`,
+			`{"query":"q","action":{"type":"search","queries":["q","r"]}}`, `[{"n":9007199254740993}]`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a native search with optional navigation or search inputs.
+			var item nativeItem
+			require.NoError(t, json.Unmarshal([]byte(`{"type":"webSearch",`+tc.fields+`}`), &item))
+
+			// Act on start and completion with the same inputs.
+			start := item.progress(true)
+			result := item.progress(false)
+
+			// Assert only completion supplies output and neither phase loses inputs.
+			require.Equal(t, item.Query, start.Text)
+			require.Equal(t, item.Query, result.Subject)
+			require.Equal(t, tc.text, result.Text)
+			require.Equal(t, start.Args, result.Args)
+			args, err := json.Marshal(result.Args)
+			require.NoError(t, err)
+			require.JSONEq(t, tc.args, string(args))
+		})
+	}
+}
+
 // TestMCPCompletion keeps supplied result data separate from tool failure classification.
 func TestMCPCompletion(t *testing.T) {
 	t.Parallel()

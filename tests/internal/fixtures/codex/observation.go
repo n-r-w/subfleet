@@ -3,6 +3,7 @@
 package codex
 
 import (
+	"encoding/json/jsontext"
 	"testing"
 
 	"github.com/n-r-w/subfleet/tests/internal/harness"
@@ -87,6 +88,7 @@ func codexSteer(t *testing.T, thread, id, scenario, message, clientID string, ac
 		codexUserItem(t, thread, id, clientID, message)
 		file := map[string]any{"type": "fileChange", "id": "watch-file", "changes": []map[string]any{
 			{"path": "docs/codex.md", "kind": map[string]any{"type": "add"}, "diff": "not a tool argument"},
+			{"path": "notes.md", "kind": map[string]any{"type": "update"}, "diff": "-old\n+NEW_LINE\n"},
 		}}
 		mcp := map[string]any{
 			"type":   "mcpToolCall",
@@ -103,7 +105,15 @@ func codexSteer(t *testing.T, thread, id, scenario, message, clientID string, ac
 		command := watchCommand("/fixture")
 		command["exitCode"], command["status"], command["aggregatedOutput"] = 2, "failed", "LATE_COMMAND_ERROR"
 		codexItem(t, end, thread, id, command)
-		codexItem(t, end, thread, id, watchSearch("SEARCH_SUBJECT"))
+		search := watchSearch("SEARCH_SUBJECT ...")
+		search["action"] = map[string]any{
+			"type": "search", "query": nil, "queries": []string{"SEARCH_SUBJECT", "OTHER_SEARCH"},
+		}
+		search["results"] = jsontext.Value(
+			`[{"type":"text_result","snippet":"SEARCH_BODY","future":{"id":9007199254740993,"score":0.1234567890123456789}}]`,
+		)
+		codexItem(t, end, thread, id, search)
+		file["status"] = "completed"
 		codexItem(t, end, thread, id, file)
 		mcp["status"], mcp["error"] = "failed", map[string]any{"message": "CODEX_MCP_ERROR"}
 		mcp["result"] = map[string]any{"content": []map[string]string{{"type": "text", "text": "FAILED_RESULT"}}}
@@ -119,6 +129,11 @@ func codexSteer(t *testing.T, thread, id, scenario, message, clientID string, ac
 			"structuredContent": map[string]any{"nested": map[string]string{"orchestrator_token": "sfo_codex_owner"}},
 		}
 		codexItem(t, end, thread, id, read)
+		label := watchSearch("")
+		label["id"] = "watch-label"
+		codexItem(t, "item/started", thread, id, label)
+		label["query"] = "QUERY_ONLY"
+		codexItem(t, end, thread, id, label)
 		codexAssistant(t, thread, id, codexMessage("watch-answer", "CODEX_TOOL_ANSWER", "final_answer"))
 		codexSnapshot(t, thread, id, "notLoaded")
 	case "no-correlation":
