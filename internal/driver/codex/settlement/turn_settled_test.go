@@ -42,6 +42,50 @@ func TestNativeToolProgressKeepsStatus(t *testing.T) {
 	require.Contains(t, finished.Text, "code 2\nnative detail")
 }
 
+// TestMCPCompletion keeps supplied result data separate from tool failure classification.
+func TestMCPCompletion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, status, result, want string
+	}{
+		{"bodyless", "completed", "null", ""},
+		{
+			"failed", "failed", `{"content":[{"type":"text","text":"problem"}]}`,
+			`{"content":[{"type":"text","text":"problem"}]}`,
+		},
+		{
+			"structured", "completed", `{"structuredContent":{"n":9007199254740993},"_meta":{"flag":false}}`,
+			`{"structuredContent":{"n":9007199254740993},"_meta":{"flag":false}}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a native completion and its repeated notification.
+			var turn ObservedTurn
+			n := framing.Notification{
+				ThreadID:  "thread",
+				TurnID:    "turn",
+				Turn:      framing.NativeTurn{},
+				Error:     framing.TurnError{},
+				WillRetry: false,
+				Item: jsontext.Value(
+					`{"type":"mcpToolCall","id":"query","status":"` + tc.status + `","result":` + tc.result + "}",
+				),
+			}
+
+			// Act on both notifications.
+			result, _ := turn.progress(n, framing.ItemCompleted)
+			repeat, _ := turn.progress(n, framing.ItemCompleted)
+
+			// Assert each item supplies at most one result and the status survives intact.
+			require.Equal(t, state.ToolResult, result.Kind)
+			require.Equal(t, tc.want, result.Text)
+			require.Equal(t, tc.status == "failed", result.Failed)
+			require.Empty(t, repeat.Kind)
+		})
+	}
+}
+
 // TestAnswerSelectionPrefersExplicitFinal verifies final, fallback and unavailable snapshot evidence.
 func TestAnswerSelectionPrefersExplicitFinal(t *testing.T) {
 	t.Parallel()

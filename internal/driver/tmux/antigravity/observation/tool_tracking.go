@@ -25,7 +25,6 @@ const (
 	manageTaskKillAction  = "kill"        // manageTaskKillAction terminates a background task.
 	manageTaskIDKey       = "TaskId"      // manageTaskIDKey identifies the background task target.
 	systemSenderName      = "system"      // systemSenderName identifies runtime-level bulk notices.
-	systemMessageOpenTag  = "<SYSTEM_MESSAGE>"
 	systemMessageCloseTag = "</SYSTEM_MESSAGE>"
 	messageEnvelopePrefix = "[Message]"
 	senderFieldPrefix     = "sender="
@@ -90,40 +89,35 @@ func (c *checkpoint) applyGeneric(r transcript.RecordBody, progress *[]state.Pro
 	matched := c.PendingCalls[idx]
 	c.PendingCalls = slices.Delete(c.PendingCalls, idx, idx+1)
 
-	switch r.Status {
-	case statusDone:
-		*progress = append(*progress, state.Progress{
-			Kind:    state.ToolResult,
-			Text:    transcript.DiagnosticText(r.Error),
-			Tool:    "",
-			ToolID:  matched.ToolID,
-			Subject: "",
-			Args:    nil,
-			Failed:  false,
-		})
-		if matched.KillTaskID != "" {
-			c.resolveBackgroundTask(matched.KillTaskID, false, "", progress)
-		}
-	case statusRunning:
-		taskID := extractBackgroundTaskID(transcript.DiagnosticText(r.Content), r.StepIndex, matched.ToolID)
+	content := transcript.DiagnosticText(r.Content)
+	if r.Status == statusRunning {
+		taskID := extractBackgroundTaskID(content, r.StepIndex, matched.ToolID)
 		c.BackgroundTasks = append(c.BackgroundTasks, backgroundTask{
 			TaskID: taskID,
 			ToolID: matched.ToolID,
 		})
-	default:
-		detail := transcript.DiagnosticText(r.Error)
-		if detail == "" {
-			detail = r.Status
-		}
-		*progress = append(*progress, state.Progress{
-			Kind:    state.ToolResult,
-			Text:    detail,
-			Tool:    "",
-			ToolID:  matched.ToolID,
-			Subject: "",
-			Args:    nil,
-			Failed:  true,
-		})
+		return
+	}
+
+	failed := r.Status != statusDone
+	detail := transcript.DiagnosticText(r.Error)
+	if failed && detail == "" {
+		detail = r.Status
+	}
+	if detail != "" && content != "" {
+		detail += "\n"
+	}
+	*progress = append(*progress, state.Progress{
+		Kind:    state.ToolResult,
+		Text:    detail + content,
+		Tool:    "",
+		ToolID:  matched.ToolID,
+		Subject: "",
+		Args:    nil,
+		Failed:  failed,
+	})
+	if !failed && matched.KillTaskID != "" {
+		c.resolveBackgroundTask(matched.KillTaskID, false, "", progress)
 	}
 }
 
@@ -194,11 +188,11 @@ func (c *checkpoint) applySystemMessage(r transcript.RecordBody, progress *[]sta
 		c.BackgroundTasks = nil
 		return
 	}
-	closed, failed, text := classifyTaskCompletionNotice(body)
+	closed, failed := classifyTaskCompletionNotice(strings.TrimSpace(body))
 	if !closed {
 		return
 	}
-	c.resolveBackgroundTask(sender, failed, text, progress)
+	c.resolveBackgroundTask(sender, failed, body, progress)
 }
 
 // resolveBackgroundTask removes a tracked background task by exact ID or "/<target>" suffix and emits ToolResult.
@@ -223,12 +217,10 @@ func (c *checkpoint) resolveBackgroundTask(target string, failed bool, text stri
 
 // parseSystemMessageEnvelope unwraps optional <SYSTEM_MESSAGE> tags and extracts sender and content body.
 func parseSystemMessageEnvelope(raw string) (sender, body string, ok bool) {
-	trimmed := strings.TrimSpace(raw)
-	trimmed = strings.TrimPrefix(trimmed, systemMessageOpenTag)
-	trimmed = strings.TrimSuffix(trimmed, systemMessageCloseTag)
-	trimmed = strings.TrimSpace(trimmed)
-
-	_, rest, found := strings.Cut(trimmed, messageEnvelopePrefix)
+	if inner, wrapped := strings.CutSuffix(strings.TrimSpace(raw), systemMessageCloseTag); wrapped {
+		raw = strings.TrimSuffix(inner, "\n")
+	}
+	_, rest, found := strings.Cut(raw, messageEnvelopePrefix)
 	if !found {
 		return "", "", false
 	}
@@ -242,20 +234,20 @@ func parseSystemMessageEnvelope(raw string) (sender, body string, ok bool) {
 			break
 		}
 	}
-	body = strings.TrimSpace(content)
-	if sender == "" || body == "" {
+	body = content
+	if sender == "" || strings.TrimSpace(body) == "" {
 		return "", "", false
 	}
 	return sender, body, true
 }
 
 // classifyTaskCompletionNotice determines whether a background task notice reports completion and failure.
-func classifyTaskCompletionNotice(body string) (closed, failed bool, text string) {
+func classifyTaskCompletionNotice(body string) (closed, failed bool) {
 	firstLine, _, _ := strings.Cut(body, "\n")
 	firstLine = strings.TrimSpace(firstLine)
 	lowerFirst := strings.ToLower(firstLine)
 	if !strings.HasPrefix(lowerFirst, "task id ") {
-		return false, false, ""
+		return false, false
 	}
 	terminalTokens := []string{
 		"finished", "failed", "timed out", "stopped", "killed",
@@ -269,15 +261,15 @@ func classifyTaskCompletionNotice(body string) (closed, failed bool, text string
 		}
 	}
 	if !isTerminal {
-		return false, false, ""
+		return false, false
 	}
 	const captureGroups = 2
 	if match := exitCodePattern.FindStringSubmatch(body); len(match) == captureGroups && match[1] != "0" {
-		return true, true, "Command exited with code " + match[1]
+		return true, true
 	}
 	if strings.Contains(lowerFirst, "failed") || strings.Contains(lowerFirst, "timed out") ||
 		strings.Contains(lowerFirst, "error") {
-		return true, true, firstLine
+		return true, true
 	}
-	return true, false, ""
+	return true, false
 }

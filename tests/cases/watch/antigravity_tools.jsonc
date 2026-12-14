@@ -30,7 +30,7 @@
     // Act by sending terminal tool records while the expanded frame is active.
     {"id":"results","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"tool-results"}},
     // Assert that updating the original rows preserves the argument detail and original diagnostic.
-    {"id":"expanded-results","kind":"await","handler":"CheckWatchScreen","request":{"foreground":{"✓  run_command":"ansi:10","×  mcp_fixture_lookup failed":"ansi:9"},"contains":["✓  run_command","✓  read_file","×  mcp_fixture_lookup failed","AGY_NESTED","AGY_TOOL_ERROR sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","\"id\": 47","×  no_args failed","DETAIL_FREE_SECOND_LINE","WRAPPED_TAIL"],"absent":["○  run_command","○  read_file","○  mcp_fixture_lookup","×  Tool failed"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"expanded-results","kind":"await","handler":"CheckWatchScreen","request":{"foreground":{"✓  run_command":"ansi:10","×  mcp_fixture_lookup failed":"ansi:9"},"contains":["✓  run_command","✓  read_file","×  mcp_fixture_lookup failed","AGY_NESTED","AGY_CONTENT","AGY_PARTIAL","AGY_TOOL_ERROR sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","\"id\": 47","×  no_args failed","DETAIL_FREE_SECOND_LINE","WRAPPED_TAIL"],"absent":["○  run_command","○  read_file","○  mcp_fixture_lookup","×  Tool failed"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by opening workflow errors and refolding the live view after both tool failures.
     {"id":"workflow-errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
     {"id":"refold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
@@ -45,6 +45,9 @@
     // Assert exact payloads: no_args omits args, and empty_args supplies an object with no members.
     {"id":"check-no-args","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.0.payload}}","expected":{"kind":"tool_call","tool":"no_args","tool_id":{"$not_empty":true},"is_error":false}}},
     {"id":"check-empty-args","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.1.payload}}","expected":{"kind":"tool_call","tool":"empty_args","tool_id":{"$not_empty":true},"args":{},"is_error":false}}},
+    // Assert the same stream records the supplied result and leaves the bodyless command alone.
+    {"id":"bodyless","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.2.payload}}","expected":{"kind":"tool_result","tool_id":{"$not_empty":true},"is_error":false}}},
+    {"id":"read-body","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.3.payload.text}}","expected":"AGY_CONTENT"}},
     // Act by quitting watch and reopening a fresh monitor on the same committed history.
     {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
@@ -54,7 +57,7 @@
     // Act by expanding the replayed tool rows.
     {"id":"replay-expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
     // Assert that replay provides the original structured arguments and diagnostic, not just the subjects.
-    {"id":"replay-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["✓  run_command","✓  read_file","×  mcp_fixture_lookup failed","\"enabled\": false","\"id\": 47","AGY_NESTED","AGY_TOOL_ERROR","×  no_args failed","WRAPPED_TAIL","DETAIL_FREE_SECOND_LINE","controlled answer"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"replay-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["✓  run_command","✓  read_file","×  mcp_fixture_lookup failed","\"enabled\": false","\"id\": 47","AGY_NESTED","AGY_CONTENT","AGY_PARTIAL","AGY_TOOL_ERROR","×  no_args failed","WRAPPED_TAIL","DETAIL_FREE_SECOND_LINE","controlled answer"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by releasing the retained terminal after the answer. Assert that the history adds only the suspension and keeps the answer.
     {"id":"stop-after-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     {"id":"stop-keeps-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-after-answer.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},

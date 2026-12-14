@@ -18,13 +18,16 @@
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert recorded ownership directly: late command and search results belong to the old prompt.
     {"id":"ownership","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||json_extract(payload_json,'$.tool_id') FROM session_events WHERE json_extract(payload_json,'$.kind')='tool_result' ORDER BY seq"}},
-    {"id":"check-ownership","kind":"verify","handler":"Verify","request":{"actual":"{{steps.ownership.response}}","expected":{"values":["1:watch-command","1:watch-search","2:watch-file","2:watch-mcp"]}}},
+    {"id":"check-ownership","kind":"verify","handler":"Verify","request":{"actual":"{{steps.ownership.response}}","expected":{"values":["1:watch-command","1:watch-search","2:watch-file","2:watch-mcp","2:watch-read"]}}},
+    // Assert that SQLite keeps the error alongside its body and both blocks of the successful result.
+    {"id":"stored-results","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE json_extract(payload_json,'$.kind')='tool_result' AND json_extract(payload_json,'$.tool_id') IN ('watch-mcp','watch-read') ORDER BY seq","expected":{"values":[{"$matches":"^CODEX_MCP_ERROR\\n.*FAILED_RESULT"},{"$matches":"CODEX_OK.*MORE_DATA"}]}}},
     // Assert that the live view updates the original rows and retains both the old command and its failure text.
     {"id":"live-folded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["×  commandExecution failed · printf CODEX_COMMAND","LATE_COMMAND_ERROR","Prompt · Turn 2","✓  fileChange · docs/codex.md","✓  webSearch · SEARCH_SUBJECT","×  catalog/lookup failed · options:","CODEX_MCP_ERROR","CODEX_TOOL_ANSWER"],"absent":["○  commandExecution","○  fileChange","○  webSearch","×  Tool failed"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by expanding the same monitored history.
+    {"id":"room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":190,"rows":56}},
     {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
     // Assert that Codex shows the command, working directory, changed path and kind, and search query.
-    {"id":"live-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["×  commandExecution failed","command:","cwd:","printf CODEX_COMMAND","LATE_COMMAND_ERROR","changes:","\"path\": \"docs/codex.md\"","\"type\": \"add\"","query: SEARCH_SUBJECT","selector:","CODEX_SELECTOR","\"exact\": true","\"id\": 42","CODEX_MCP_ERROR"],"absent":["not a tool argument","   SEARCH_SUBJECT"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
+    {"id":"live-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["×  commandExecution failed","command:","cwd:","printf CODEX_COMMAND","LATE_COMMAND_ERROR","changes:","\"path\": \"docs/codex.md\"","\"type\": \"add\"","query: SEARCH_SUBJECT","selector:","CODEX_SELECTOR","\"exact\": true","\"id\": 42","CODEX_MCP_ERROR","FAILED_RESULT","CODEX_OK","MORE_DATA","sfo_codex_owner"],"absent":["not a tool argument","   SEARCH_SUBJECT"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
     // Act by reading the public JSONL replay around both search records.
     {"id":"search-cursors","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE json_extract(payload_json,'$.tool_id')='watch-search' ORDER BY seq"}},
     {"id":"started-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.search-cursors.response.values.0}}"]}}},
@@ -32,6 +35,8 @@
     // Assert that the public history has no start-time query but carries the typed query and original text at completion.
     {"id":"check-started-query","kind":"verify","handler":"Verify","request":{"actual":"{{steps.started-history.response.body.0}}","mode":"partial","expected":{"prompt_number":1,"payload":{"kind":"tool_call","tool":"webSearch","tool_id":"watch-search","subject":{"$absent":true},"args":{"$absent":true}}}}},
     {"id":"check-completed-query","kind":"verify","handler":"Verify","request":{"actual":"{{steps.completed-history.response.body.0}}","mode":"partial","expected":{"prompt_number":1,"payload":{"kind":"tool_result","tool":"webSearch","tool_id":"watch-search","subject":"SEARCH_SUBJECT","args":{"query":"SEARCH_SUBJECT"},"text":"SEARCH_SUBJECT"}}}},
+    // Assert the Operator stream preserves the nested owner field after the intervening file and failed lookup.
+    {"id":"check-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.completed-history.response.body.4.payload}}","expected":{"kind":"tool_result","tool":"catalog/read","tool_id":"watch-read","is_error":false,"text":{"$matches":"orchestrator_token.*sfo_codex_owner"}}}},
     // Act by reopening a fresh monitor on the recorded history.
     {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
@@ -40,7 +45,7 @@
     {"id":"recorded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["×  commandExecution failed · printf CODEX_COMMAND","LATE_COMMAND_ERROR","✓  fileChange · docs/codex.md","✓  webSearch · SEARCH_SUBJECT","CODEX_TOOL_ANSWER"],"absent":["○  commandExecution","○  webSearch","×  Tool failed"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by expanding the recorded result and assert that the query appears as an argument, not again as output.
     {"id":"expand-replay","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
-    {"id":"recorded-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["✓  webSearch","query: SEARCH_SUBJECT"],"absent":["   SEARCH_SUBJECT"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
+    {"id":"recorded-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["✓  webSearch","query: SEARCH_SUBJECT","sfo_codex_owner","FAILED_RESULT"],"absent":["   SEARCH_SUBJECT"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
     {"id":"replay-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"replay-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}}
   ],

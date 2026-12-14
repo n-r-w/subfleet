@@ -28,8 +28,8 @@
       {"session_id":"sf-1","seq":4,"prompt_number":1,"kind":"turn_accepted","created_at":{"$rfc3339":true},"payload":{"prompt":"RECORDED_QUESTION","is_error":false}},
       {"session_id":"sf-1","seq":5,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_call","tool":"InspectNotes","tool_id":"replay-first","subject":"printf archived","args":{"command":"printf archived","label":"REPLAY_COMMAND_DETAIL"},"is_error":false}},
       {"session_id":"sf-1","seq":6,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_call","tool":"CheckReport","tool_id":"replay-second","subject":"notes/report.md","args":{"path":"notes/report.md","options":{"include":false,"revision":17,"tags":["REPLAY_MCP_DETAIL",null]}},"is_error":false}},
-      {"session_id":"sf-1","seq":7,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_result","tool_id":"replay-second","is_error":true}},
-      {"session_id":"sf-1","seq":8,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_result","tool_id":"replay-first","is_error":false}},
+      {"session_id":"sf-1","seq":7,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_result","tool_id":"replay-second","is_error":true,"text":"PI_ERROR\nPI_ERROR_DETAIL"}},
+      {"session_id":"sf-1","seq":8,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"tool_result","tool_id":"replay-first","is_error":false,"text":"{\"content\":[{\"type\":\"text\",\"text\":\"PI_SUCCESS\"},{\"type\":\"image\",\"data\":\"AAAA\",\"mimeType\":\"image/png\"}],\"details\":{\"nested\":{\"orchestrator_token\":\"sfo_pi_owner\",\"value\":9007199254740993}}}"}},
       {"session_id":"sf-1","seq":9,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"text","text":"ARCHIVED_REPLY","is_error":false}},
       {"session_id":"sf-1","seq":10,"prompt_number":1,"kind":"turn_finished","created_at":{"$rfc3339":true},"payload":{"outcome":"completed","response":"ARCHIVED_REPLY","is_error":false}}
     ]}},
@@ -39,6 +39,12 @@
     // Assert that the accumulated PTY output through the replay answer contains the prompt body
     // separately from its heading, with the correct tool labels and no unrelated project markers.
     {"id":"replay-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"seen":["ARCHIVED_REPLY","project session","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","RECORDED_QUESTION","printf archived","notes/report.md"]}}},
+    // Act by expanding both replayed calls before the first tool ID is reused.
+    {"id":"details","kind":"action","handler":"ReadWatch","request":{"key":"p","until":"PI_SUCCESS","observe":["PI_SUCCESS","sfo_pi_owner","PI_ERROR_DETAIL"]}},
+    // Assert the result data stays attached to the original calls.
+    {"id":"details-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.details.response}}","expected":{"seen":["PI_SUCCESS","sfo_pi_owner","PI_ERROR_DETAIL"]}}},
+    // Act by returning to the folded view.
+    {"id":"fold","kind":"action","handler":"ReadWatch","request":{"key":"p","until":"printf archived"}},
     // Act by sending another turn while watch is already following the open stream.
     {"id":"follow-up","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.recorded.response.structured.session_id}}","message":"LIVE_MARKER"}}},
     {"id":"live","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-LIVE_MARKER","observe":["ANSWER-LIVE_MARKER","FOREIGN_MARKER","✓  read","notes/live.md","LIVE_FILE_DETAIL"]}},

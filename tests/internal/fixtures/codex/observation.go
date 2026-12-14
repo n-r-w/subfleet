@@ -106,7 +106,19 @@ func codexSteer(t *testing.T, thread, id, scenario, message, clientID string, ac
 		codexItem(t, end, thread, id, watchSearch("SEARCH_SUBJECT"))
 		codexItem(t, end, thread, id, file)
 		mcp["status"], mcp["error"] = "failed", map[string]any{"message": "CODEX_MCP_ERROR"}
+		mcp["result"] = map[string]any{"content": []map[string]string{{"type": "text", "text": "FAILED_RESULT"}}}
 		codexItem(t, end, thread, id, mcp)
+		read := map[string]any{"type": "mcpToolCall", "id": "watch-read", "server": "catalog", "tool": "read"}
+		codexItem(t, "item/started", thread, id, read)
+		read["status"] = "completed"
+		read["result"] = map[string]any{
+			"content": []map[string]string{
+				{"type": "text", "text": "CODEX_OK"},
+				{"type": "text", "text": "MORE_DATA"},
+			},
+			"structuredContent": map[string]any{"nested": map[string]string{"orchestrator_token": "sfo_codex_owner"}},
+		}
+		codexItem(t, end, thread, id, read)
 		codexAssistant(t, thread, id, codexMessage("watch-answer", "CODEX_TOOL_ANSWER", "final_answer"))
 		codexSnapshot(t, thread, id, "notLoaded")
 	case "no-correlation":

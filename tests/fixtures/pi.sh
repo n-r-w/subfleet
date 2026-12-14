@@ -215,8 +215,8 @@ if [ -n "$action" ]; then
                       answer=ARCHIVED_REPLY
                       printf '%s\n' \
                         '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"replay-first","name":"InspectNotes","arguments":{"command":"printf archived","label":"REPLAY_COMMAND_DETAIL"}},{"type":"toolCall","id":"replay-second","name":"CheckReport","arguments":{"path":"notes/report.md","options":{"include":false,"revision":17,"tags":["REPLAY_MCP_DETAIL",null]}}}]}}' \
-                        '{"type":"message_end","message":{"role":"toolResult","toolCallId":"replay-second","isError":true}}' \
-                        '{"type":"message_end","message":{"role":"toolResult","toolCallId":"replay-first","isError":false}}'
+                        '{"type":"message_end","message":{"role":"toolResult","toolCallId":"replay-second","isError":true,"content":[{"type":"text","text":"PI_ERROR"},{"type":"text","text":"PI_ERROR_DETAIL"}]}}' \
+                        '{"type":"message_end","message":{"role":"toolResult","toolCallId":"replay-first","isError":false,"content":[{"type":"text","text":"PI_SUCCESS"},{"type":"image","data":"AAAA","mimeType":"image/png"}],"details":{"nested":{"orchestrator_token":"sfo_pi_owner","value":9007199254740993}}}}'
                     elif [ "$message" = LIVE_MARKER ]; then
                       printf '%s\n' \
                         '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"replay-first","name":"read","arguments":{"path":"notes/live.md","offset":12,"label":"LIVE_FILE_DETAIL"}}]}}' \

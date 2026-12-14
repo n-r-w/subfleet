@@ -130,6 +130,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	require.Equal(t, "file does not exist", results[0].Text)
 	require.Equal(t, "300:0", results[1].ToolID)
 	require.False(t, results[1].Failed)
+	require.Equal(t, "package ok", results[1].Text)
 	require.Equal(t, "300:2", results[2].ToolID)
 	require.True(t, results[2].Failed)
 	require.Equal(t, "CANCELED", results[2].Text)
@@ -162,7 +163,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 		Content: jsontext.Value(
 			`"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-06T18:01:00Z sender=conv-1/task-37 ` +
 				`priority=MESSAGE_PRIORITY_HIGH content=Task id \"conv-1/task-37\" finished with result:\n` +
-				`Command exited with code 2.\n</SYSTEM_MESSAGE>"`,
+				`Command exited with code 2.\nbuild failed: original detail  \n</SYSTEM_MESSAGE>"`,
 		),
 		Error:  nil,
 		Status: "DONE",
@@ -177,6 +178,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	require.Equal(t, "100:0", progress[0].ToolID)
 	require.True(t, progress[0].Failed)
 	require.Contains(t, progress[0].Text, "code 2")
+	require.Contains(t, progress[0].Text, "build failed: original detail  ")
 }
 
 // TestBackgroundTaskKillBulkStopAndSettlementClosing verifies manage_task kill, bulk stop, and settlement closing.

@@ -42,12 +42,52 @@ type Observation struct {
 
 // message contains the final assistant or tool-result fields used by the adapter.
 type message struct {
-	Role         string         `json:"role"`
-	StopReason   string         `json:"stopReason"`
-	ErrorMessage string         `json:"errorMessage"`
-	Content      []block        `json:"content"`
-	ToolCallID   jsontext.Value `json:"toolCallId"`
-	IsError      bool           `json:"isError"`
+	Role         string `json:"role"`
+	StopReason   string `json:"stopReason"`
+	ErrorMessage string `json:"errorMessage"`
+	toolOutput
+	ToolCallID jsontext.Value `json:"toolCallId"`
+	IsError    bool           `json:"isError"`
+}
+
+// toolOutput retains Pi's content and optional details independently of the message envelope.
+type toolOutput struct {
+	Content jsontext.Value `json:"content,omitzero"`
+	Details jsontext.Value `json:"details,omitzero"`
+}
+
+// text joins plain text blocks and leaves structured or annotated output as JSON.
+func (r toolOutput) text() string {
+	if len(r.Details) != 0 && r.Details.Kind() != jsontext.KindNull {
+		return r.structuredText()
+	}
+	if len(r.Content) == 0 || r.Content.Kind() == jsontext.KindNull {
+		return ""
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(r.Content, &blocks, json.RejectUnknownMembers(true)); err != nil {
+		return r.structuredText()
+	}
+	parts := make([]string, 0, len(blocks))
+	for _, b := range blocks {
+		if b.Type != blockText {
+			return r.structuredText()
+		}
+		parts = append(parts, b.Text)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// structuredText keeps the native block boundaries and details together for the operator.
+func (r toolOutput) structuredText() string {
+	encoded, err := json.Marshal(r)
+	if err != nil {
+		return string(r.Content) + "\n" + string(r.Details)
+	}
+	return string(encoded)
 }
 
 // block is one Pi message content record.
@@ -105,7 +145,15 @@ func (o *Observation) observeMessage(m message) []state.Progress {
 			id = string(m.ToolCallID)
 		}
 		return []state.Progress{
-			{Kind: state.ToolResult, Text: "", Tool: "", ToolID: id, Subject: "", Args: nil, Failed: m.IsError},
+			{
+				Kind:    state.ToolResult,
+				Text:    m.text(),
+				Tool:    "",
+				ToolID:  id,
+				Subject: "",
+				Args:    nil,
+				Failed:  m.IsError,
+			},
 		}
 	case roleAssistant:
 		return o.observeAssistant(m)
@@ -116,10 +164,14 @@ func (o *Observation) observeMessage(m message) []state.Progress {
 
 // observeAssistant clears failed-attempt text when a later successful message establishes recovery.
 func (o *Observation) observeAssistant(m message) []state.Progress {
-	progress := make([]state.Progress, 0, len(m.Content))
+	var blocks []block
+	if len(m.Content) != 0 && json.Unmarshal(m.Content, &blocks) != nil {
+		return nil
+	}
+	progress := make([]state.Progress, 0, len(blocks))
 	var text []string
 	valid, tools := true, false
-	for _, b := range m.Content {
+	for _, b := range blocks {
 		switch b.Type {
 		case blockText:
 			progress = append(

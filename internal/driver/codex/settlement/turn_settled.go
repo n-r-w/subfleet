@@ -273,6 +273,7 @@ type nativeItem struct {
 	Server    string            `json:"server"`
 	Tool      string            `json:"tool"`
 	Arguments jsontext.Value    `json:"arguments"`
+	Result    jsontext.Value    `json:"result"`
 	Query     string            `json:"query"`
 	Error     framing.TurnError `json:"error"`
 }
@@ -338,13 +339,16 @@ func (i nativeItem) toolProgress(start bool) state.Progress {
 			p.Subject, p.Args = p.Text, map[string]any{"changes": i.changeArguments()}
 		}
 	case mcpTool:
-		p.Tool, p.Text = i.Tool, i.Error.Text()
+		p.Tool = i.Tool
 		if i.Server != "" {
 			p.Tool = i.Server + "/" + i.Tool
 		}
 		if start {
+			p.Text = i.Error.Text()
 			p.Args = common.ToolArguments(i.Arguments)
 			p.Subject = common.DefaultToolSubject(p.Args)
+		} else {
+			p.Text = i.mcpResult()
 		}
 	case searchTool:
 		p.Tool, p.Text = i.Type, i.Query
@@ -361,6 +365,18 @@ func (i nativeItem) toolProgress(start bool) state.Progress {
 		p.Failed = i.Status == failed || i.Status == declined || i.ExitCode != 0 || i.Error.Text() != ""
 	}
 	return p
+}
+
+// mcpResult keeps the entire result object alongside any independent item error.
+func (i nativeItem) mcpResult() string {
+	detail := i.Error.Text()
+	if len(i.Result) == 0 || i.Result.Kind() == jsontext.KindNull {
+		return detail
+	}
+	if detail != "" {
+		detail += "\n"
+	}
+	return detail + string(i.Result)
 }
 
 // commandArguments preserves the command and its working directory when reported.

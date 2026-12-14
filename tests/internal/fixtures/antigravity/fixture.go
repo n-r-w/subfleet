@@ -478,7 +478,11 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 		const records = `{"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[` +
 			`{"name":"subagent_list","args":{"orchestrator_token":"%[1]s",` +
 			`"nested":[{"keep":"case","orchestrator_token":"private","detail":"%[1]s"}]}}]}` + "\n" +
-			`{"type":"GENERIC","source":"MODEL","status":"ERROR","error":"refused %[1]s"}` + "\n"
+			`{"type":"GENERIC","source":"MODEL","status":"ERROR","error":"refused %[1]s",` +
+			`"content":"AGY_RECOVERED_ERROR"}` + "\n" +
+			`{"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[{"name":"read"}]}` + "\n" +
+			`{"type":"GENERIC","source":"MODEL","status":"DONE",` +
+			`"content":{"nested":{"orchestrator_token":"sfo_recovered"}}}` + "\n"
 		return nil, appendAgyRecord(path, fmt.Sprintf(records, token))
 	case "tool-calls":
 		const calls = `{"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[` +
@@ -491,11 +495,13 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 		return nil, appendAgyRecord(path, fmt.Sprintf(calls+"\n", token))
 	case "tool-results":
 		const done = `{"type":"GENERIC","source":"MODEL","status":"DONE"}` + "\n"
-		const failed = `{"type":"GENERIC","source":"MODEL","status":"ERROR","error":{"message":"AGY_TOOL_ERROR %s"}}` + "\n"
+		const success = `{"type":"GENERIC","source":"MODEL","status":"DONE","content":"AGY_CONTENT"}` + "\n"
+		const failed = `{"type":"GENERIC","source":"MODEL","status":"ERROR","content":"AGY_PARTIAL",` +
+			`"error":{"message":"AGY_TOOL_ERROR %s"}}` + "\n"
 		const noArgsFailure = `{"type":"GENERIC","source":"MODEL","status":"ERROR",` +
 			`"error":"DETAIL_FREE_ERROR This first line is long enough to extend past the edge of the history pane ` +
 			`and carry its own WRAPPED_TAIL\nDETAIL_FREE_SECOND_LINE"}` + "\n"
-		return nil, appendAgyRecord(path, done+done+fmt.Sprintf(failed, token)+noArgsFailure+done)
+		return nil, appendAgyRecord(path, done+success+fmt.Sprintf(failed, token)+noArgsFailure+done)
 	case "invalid-planner":
 		return nil, appendAgyRecord(path, `{"type":"PLANNER_RESPONSE","source":"MODEL","content":{"not":"text"}}`+"\n")
 	case "idle":
