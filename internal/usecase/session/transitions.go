@@ -249,9 +249,7 @@ func (a *actor) settle(ctx context.Context, ev DriverEvent) error {
 	result := ev.Result.OrEmpty()
 	update := a.update(state.TurnFinished)
 	update.DriverState = ev.DriverState
-	if ev.Cause != nil {
-		update.Detail = ev.Cause.Error()
-	}
+	update.Detail = ev.Cause
 	update.View.Status = state.Idle
 	switch {
 	case result.Stopped:
@@ -269,7 +267,7 @@ func (a *actor) settle(ctx context.Context, ev DriverEvent) error {
 		update.View.Failure = mo.Some(
 			state.FailureError{
 				Code:           code,
-				Message:        result.Failure.Error(),
+				Cause:          result.Failure,
 				Uncertain:      false,
 				MayHaveEffects: false,
 			},
@@ -333,7 +331,7 @@ func (a *actor) backendLoss(ctx context.Context, code string, kind state.EventKi
 		return nil
 	}
 	update := a.update(kind)
-	update.Detail = cause.Error()
+	update.Detail = cause
 	update.PaneScreen = ev.PaneScreen
 	if err := a.commit(ctx, update); err != nil {
 		return err

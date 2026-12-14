@@ -390,6 +390,7 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 	Action string `json:"action"`
 },
 ) (any, error) {
+	const token = "sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	path := agyTranscript(h.dir, in.ID)
 	switch in.Action {
 	case "ack":
@@ -478,22 +479,23 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 			`{"name":"subagent_list","args":{"orchestrator_token":"%[1]s",` +
 			`"nested":[{"keep":"case","orchestrator_token":"private","detail":"%[1]s"}]}}]}` + "\n" +
 			`{"type":"GENERIC","source":"MODEL","status":"ERROR","error":"refused %[1]s"}` + "\n"
-		return nil, appendAgyRecord(path, fmt.Sprintf(records, "sfo_"+strings.Repeat("a", 64)))
+		return nil, appendAgyRecord(path, fmt.Sprintf(records, token))
 	case "tool-calls":
 		const calls = `{"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[` +
 			`{"name":"run_command","args":{"CommandLine":"printf AGY_COMMAND","Cwd":"/fixture"}},` +
 			`{"name":"read_file","args":{"Path":"docs/agy.md","StartLine":3}},` +
 			`{"name":"mcp_fixture_lookup","args":{"ToolName":"lookup_record",` +
-			`"Arguments":{"enabled":false,"id":47,"filters":["AGY_NESTED",null]}}},` +
+			`"Arguments":{"enabled":false,"id":47,"filters":["AGY_NESTED",null],` +
+			`"orchestrator_token":"%s"}}},` +
 			`{"name":"no_args"},{"name":"empty_args","args":{}}]}`
-		return nil, appendAgyRecord(path, calls+"\n")
+		return nil, appendAgyRecord(path, fmt.Sprintf(calls+"\n", token))
 	case "tool-results":
 		const done = `{"type":"GENERIC","source":"MODEL","status":"DONE"}` + "\n"
-		const failed = `{"type":"GENERIC","source":"MODEL","status":"ERROR","error":{"message":"AGY_TOOL_ERROR"}}` + "\n"
+		const failed = `{"type":"GENERIC","source":"MODEL","status":"ERROR","error":{"message":"AGY_TOOL_ERROR %s"}}` + "\n"
 		const noArgsFailure = `{"type":"GENERIC","source":"MODEL","status":"ERROR",` +
 			`"error":"DETAIL_FREE_ERROR This first line is long enough to extend past the edge of the history pane ` +
 			`and carry its own WRAPPED_TAIL\nDETAIL_FREE_SECOND_LINE"}` + "\n"
-		return nil, appendAgyRecord(path, done+done+failed+noArgsFailure+done)
+		return nil, appendAgyRecord(path, done+done+fmt.Sprintf(failed, token)+noArgsFailure+done)
 	case "invalid-planner":
 		return nil, appendAgyRecord(path, `{"type":"PLANNER_RESPONSE","source":"MODEL","content":{"not":"text"}}`+"\n")
 	case "idle":

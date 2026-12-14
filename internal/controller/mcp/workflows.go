@@ -119,6 +119,7 @@ func (s *Service) registerWorkflows() {
 	const (
 		list     = "List workflows you can start."
 		activate = "Start a workflow with a fresh start_key to get a run_id and revision. " +
+			"If the start is uncertain, repeat the same key and arguments. " +
 			"To replace an active run, supply its run_id and revision instead. " +
 			"If replacement is uncertain, call workflow_inspect before retrying."
 		find       = "Find unfinished runs. Choose a run_id explicitly and call workflow_inspect."
@@ -152,6 +153,10 @@ func addWorkflow[In, Out any](
 	}
 	addTool(s, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (Out, error) {
 		var zero Out
+		if !ctx.Value(catalogKey{}).(config.WorkflowCatalog).Enabled() {
+			const unavailable invalidToolArgumentError = "Workflows are unavailable."
+			return zero, unavailable
+		}
 		ctx, release, err := s.admitTool(ctx, req)
 		if err != nil {
 			return zero, err

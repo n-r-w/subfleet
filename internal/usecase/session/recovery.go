@@ -197,7 +197,7 @@ func (a *actor) recordRecovery(
 		candidate.PaneScreen = recovered.PaneScreen
 		candidate.SubmissionFailure = mo.Some(state.FailureError{
 			Code:           codeSubmission,
-			Message:        errors.Join(errors.New(pendingCause), cause).Error(),
+			Cause:          errors.Join(errors.New(pendingCause), cause),
 			Uncertain:      true,
 			MayHaveEffects: false,
 		})
@@ -210,7 +210,7 @@ func (a *actor) recordRecovery(
 		}
 		blocked := last.followedBy(state.RuntimeCleanupBlocked)
 		blocked.View.Status = state.Error
-		blocked.Detail = cause.Error()
+		blocked.Detail = cause
 		following = append(following, blocked)
 	}
 	if len(following) == 0 && update.Event == state.SessionSuspended && update.View.Status == a.view.Status {
@@ -236,9 +236,9 @@ func (a *actor) recoveryTransition(record RecoveryRecord, recovered RecoveredHan
 	}
 	update := a.update(state.SessionSuspended)
 	update.View.Status = status
-	update.Detail = recoveryCause
+	update.Detail = errors.New(recoveryCause)
 	if cause != nil && !record.inputPending() {
-		update.Event, update.Detail = state.ObservationLost, cause.Error()
+		update.Event, update.Detail = state.ObservationLost, cause
 		update.PaneScreen = recovered.PaneScreen
 		if recovered.Exited {
 			update.Event = state.ProcessExited
@@ -271,7 +271,7 @@ func (a *actor) recoveryFailure(record RecoveryRecord, recovered RecoveredHandle
 	}
 	return state.FailureError{
 		Code:           code,
-		Message:        errors.Join(errors.New(detail), cause).Error(),
+		Cause:          errors.Join(errors.New(detail), cause),
 		Uncertain:      pendingStart,
 		MayHaveEffects: false,
 	}

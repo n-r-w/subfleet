@@ -1,0 +1,34 @@
+// Compare errors seen by the caller and operator, including the recorded physical directory.
+{
+  "name":"Workflow diagnostics preserve original paths and causes",
+  "steps":[
+    // Arrange a catalog and a directory whose physical name looks like an owner token.
+    {"id":"dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","alias":"catalog"}},
+    {"id":"link","kind":"prepare","handler":"LinkWorkspace","request":{"target":"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+    {"id":"cfg","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nworkflows_dir: catalog\n"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"client","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
+    // Act with a malformed cursor and an unavailable workflow preview.
+    {"id":"cursor","kind":"action","handler":"Prompt","request":{"client":"host","cursor":"!sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","private":["sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","base64"]}},
+    {"id":"preview","kind":"action","handler":"Prompt","request":{"client":"host","name":"private-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","private":["private-","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
+    // Assert both preview operations return errors without diagnostics or caller data.
+    {"id":"check-cursor","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cursor.response}}","expected":{"error":{"$not_empty":true}}}},
+    {"id":"check-preview","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preview.response}}","expected":{"error":{"$not_empty":true}}}},
+    // Act on a missing directory, first as an agent and then as an operator.
+    {"id":"find","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"cwd":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"private":["missing-","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","no such file"]}},
+    {"id":"filter","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"project":["/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}}},
+    // Assert that only the operator gets the rejected path and filesystem cause.
+    {"id":"check-find","kind":"verify","handler":"Verify","request":{"actual":"{{steps.find.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"check-filter","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter.response}}","expected":{"status":400,"body":{"error":{"$matches":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.*no such file or directory"}},"media_type":"application/json","session_id":""}}},
+    // Act after the directory resolves but storage no longer answers.
+    {"id":"offline","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE workflow_runs RENAME TO offline"}},
+    {"id":"storage","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"cwd":"{{steps.link.response.cwd}}"},"private":["workflow_runs","no such table","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
+    // Assert the same diagnosis is scoped to the original physical directory, not the failed lookup.
+    {"id":"check-storage","kind":"verify","handler":"Verify","request":{"actual":"{{steps.storage.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"scope","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"project":["{{steps.link.response.cwd}}"]}}},
+    {"id":"check-scope","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope.response}}","expected":{"status":200,"body":{"errors":[{"initiator":"orchestrator","operation":"find","physical_cwd":{"$matches":"/sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa$"},"message":{"$matches":"no such table: workflow_runs"},"occurred_at":{"$rfc3339":true}}]},"media_type":"application/json","session_id":""}}},
+    {"id":"all","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors"}}
+  ],
+  // Assert the unfiltered view also has the original directory failure without a fabricated physical path.
+  "assert":{"code":"OK","response_from_step":"all","response":{"status":200,"body":{"errors":[{"initiator":"orchestrator","operation":"find","physical_cwd":{"$matches":"/sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa$"},"message":{"$matches":"no such table: workflow_runs"},"occurred_at":{"$rfc3339":true}},{"initiator":"orchestrator","operation":"resolve search directory","message":{"$matches":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.*no such file or directory"},"occurred_at":{"$rfc3339":true}}]},"media_type":"application/json","session_id":""}}
+}

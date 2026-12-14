@@ -3,7 +3,9 @@ package mcp
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -31,28 +33,29 @@ func (s *Service) workflowRequests(next mcp.MethodHandler) mcp.MethodHandler {
 			}
 			return result, err
 		case *mcp.ListPromptsRequest, *mcp.GetPromptRequest:
+			const unavailable = "Could not access workflow previews."
 			admitted, release, err := s.admitTool(ctx, req)
 			if err != nil {
-				return nil, err
+				const failed = "admit workflow preview"
+				slog.WarnContext(ctx, failed, "error", err)
+				return nil, protocolAdvice(jsonrpc.CodeInternalError, unavailable)
 			}
 			defer release()
 			actor, err := s.workflowCaller(admitted)
 			if err != nil {
-				return nil, promptError(toolErrorMessage(method, err))
+				if rejected, ok := errors.AsType[delegationRejectionError](err); ok {
+					return nil, protocolAdvice(jsonrpc.CodeInvalidParams, rejected.reason.agentAdvice())
+				}
+				return nil, protocolAdvice(jsonrpc.CodeInternalError, unavailable)
 			}
 			catalog := s.catalog.WorkflowCatalog()
 			if list, ok := call.(*mcp.ListPromptsRequest); ok {
-				return listPrompts(catalog, actor, list.Params)
+				return listPrompts(admitted, catalog, actor, list.Params)
 			}
 			return getPrompt(catalog, actor, call.(*mcp.GetPromptRequest).Params)
 		case *mcp.CallToolRequest:
 			if strings.HasPrefix(call.Params.Name, workflowPrefix) {
-				catalog := s.catalog.WorkflowCatalog()
-				if !catalog.Enabled() {
-					const unavailable = "Workflows are unavailable."
-					return presentToolError(unavailable, invalidToolArgumentError(unavailable)), nil
-				}
-				ctx = context.WithValue(ctx, catalogKey{}, catalog)
+				ctx = context.WithValue(ctx, catalogKey{}, s.catalog.WorkflowCatalog())
 			}
 		}
 		return next(ctx, method, req)
@@ -64,6 +67,7 @@ const promptPageSize = 100
 
 // listPrompts paginates only the definitions permitted for the verified caller.
 func listPrompts(
+	ctx context.Context,
 	catalog config.WorkflowCatalog,
 	actor session.Identity,
 	params *mcp.ListPromptsParams,
@@ -73,7 +77,9 @@ func listPrompts(
 	if params != nil && params.Cursor != "" {
 		id, err := base64.RawURLEncoding.DecodeString(params.Cursor)
 		if err != nil {
-			return nil, promptError(invalidCursor)
+			const failed = "decode workflow preview cursor"
+			slog.WarnContext(ctx, failed, "error", err)
+			return nil, protocolAdvice(jsonrpc.CodeInvalidParams, invalidCursor)
 		}
 		after = string(id)
 	}
@@ -110,7 +116,7 @@ func getPrompt(
 	)
 	def, ok := catalog.Lookup(actor.Agent, params.Name)
 	if !ok || len(params.Arguments) != 0 {
-		return nil, promptError(unavailable)
+		return nil, protocolAdvice(jsonrpc.CodeInvalidParams, unavailable)
 	}
 	guidance := standalone
 	if actor.SessionID.IsSome() {
@@ -122,9 +128,4 @@ func getPrompt(
 		Description: def.Description,
 		Messages:    []*mcp.PromptMessage{{Role: userRole, Content: &mcp.TextContent{Text: text}}},
 	}, nil
-}
-
-// promptError uses protocol errors without quoting caller-controlled values.
-func promptError(message string) error {
-	return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: message, Data: nil}
 }

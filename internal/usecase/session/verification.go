@@ -14,6 +14,9 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
+// ownerPrefix identifies issued orchestrator tokens.
+const ownerPrefix = "sfo_"
+
 // bearerBytes provides 256 bits of randomness for each orchestrator token.
 const bearerBytes = 32
 
@@ -21,7 +24,7 @@ const bearerBytes = 32
 func newBearer() string {
 	var bytes [bearerBytes]byte
 	rand.Read(bytes[:])
-	return state.OwnerPrefix + hex.EncodeToString(bytes[:])
+	return ownerPrefix + hex.EncodeToString(bytes[:])
 }
 
 // Identify resolves the bridge binding against durable session facts before each privileged call.

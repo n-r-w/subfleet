@@ -6,7 +6,6 @@ import (
 	"github.com/samber/mo"
 
 	controller "github.com/n-r-w/subfleet/internal/controller/http"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // WorkflowErrors filters the bounded failure view without consulting current permissions.
@@ -25,10 +24,10 @@ func (s *Service) WorkflowErrors(
 		if scope.includes(f.Origin) {
 			failures = append(failures, controller.WorkflowError{
 				Operation:   f.Operation,
-				Message:     f.Message,
+				Message:     f.Cause.Error(),
 				OccurredAt:  f.OccurredAt,
 				Initiator:   mo.EmptyableToOption(f.Origin.Initiator),
-				PhysicalCWD: mo.EmptyableToOption(state.MaskBearers(f.Origin.PhysicalCWD)),
+				PhysicalCWD: mo.EmptyableToOption(f.Origin.PhysicalCWD),
 				SessionID:   f.SessionID,
 				RunID:       f.RunID,
 			})

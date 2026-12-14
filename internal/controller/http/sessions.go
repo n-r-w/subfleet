@@ -47,7 +47,7 @@ func listError(err error) operator.GetSessionsResponseObject {
 	}
 }
 
-// sessionResponse maps the inspected data without exposing credentials or opaque launch state.
+// sessionResponse maps the inspected session and its independent live write fault.
 func sessionResponse(summary *SessionSummary) operator.Session {
 	view := &summary.View
 	var outcome *operator.SessionOutcome
@@ -100,15 +100,15 @@ func failureResponse(failure mo.Option[state.FailureError]) *operator.Failure {
 	}
 	return &operator.Failure{
 		Code:           value.Code,
-		Message:        value.Message,
+		Message:        value.Error(),
 		Uncertain:      value.Uncertain,
 		MayHaveEffects: mo.EmptyableToOption(value.MayHaveEffects).ToPointer(),
 	}
 }
 
-// inspectionError preserves the operator diagnosis without credentials echoed by invalid selectors.
+// inspectionError preserves the operator diagnostic, including rejected selectors.
 func inspectionError(err error) operator.ErrorDetail {
-	return operator.ErrorDetail{Error: state.MaskBearers(err.Error())}
+	return operator.ErrorDetail{Error: err.Error()}
 }
 
 // inspectionStatus maps inspection failures before any success response has started.

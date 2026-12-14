@@ -3,10 +3,14 @@
 package bridge
 
 import (
+	"bytes"
+	"encoding/json/v2"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -17,10 +21,13 @@ import (
 )
 
 // TestPostFailures checks request-scoped errors from HTTP status and disconnected responses.
+//
+//nolint:paralleltest // Observe the bridge's process-wide diagnostic sink.
 func TestPostFailures(t *testing.T) {
-	t.Parallel()
+	diagnostics := captureDiagnostics(t)
 
 	// Arrange a fixture with SSE initialization, no GET stream, and multiple POST outcomes.
+	const admission = "  original admission cause sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const initFrame = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`
 	unsupportedGET := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +59,11 @@ func TestPostFailures(t *testing.T) {
 			case "notifications/initialized", "unexpected-accepted":
 				w.WriteHeader(http.StatusAccepted)
 			case "rejected":
-				http.Error(w, "original admission cause", http.StatusForbidden)
+				http.Error(w, admission, http.StatusForbidden)
+			case "prompts/get":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":"preview","error":`+
+					`{"code":-32602,"message":"invalid private-preview","data":{"detail":"internal"}}}`)
 			case "truncated-json", "truncated-sse":
 				media := "application/json"
 				if req.Method == "truncated-sse" {
@@ -90,7 +101,7 @@ func TestPostFailures(t *testing.T) {
 	h.send(t, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 	observe(t, h.ctx, unsupportedGET)
 	for _, tc := range []struct{ method, cause string }{
-		{method: "rejected", cause: "HTTP 403 Forbidden: original admission cause"},
+		{method: "rejected", cause: "HTTP 403 Forbidden: " + admission + "\n"},
 		{method: "truncated-json", cause: io.ErrUnexpectedEOF.Error()},
 		{method: "truncated-sse", cause: io.ErrUnexpectedEOF.Error()},
 		{method: "unexpected-accepted", cause: "HTTP 202 Accepted"},
@@ -103,9 +114,13 @@ func TestPostFailures(t *testing.T) {
 			`{"jsonrpc":"2.0","id":"`+tc.method+`","method":"`+tc.method+`",`+
 				`"params":{"orchestrator_token":"never-in-transport-errors"}}`,
 		)
-		// Assert that the error is correlated, carries the cause, and does not include call arguments.
-		assertRPCFailure(t, h, tc.method, tc.cause)
+		// Assert only the operator gets the cause; the host gets a correlated error without call arguments.
+		assertRPCFailure(t, h, diagnostics, tc.method, tc.cause)
 	}
+	// Act on a protocol rejection before preview dispatch, where SDK errors can quote raw parameters.
+	h.send(t, `{"jsonrpc":"2.0","id":"preview","method":"prompts/get","params":{"name":1}}`)
+	// Assert its original code and correlation survive without raw error details.
+	assertProtocolFailure(t, h, diagnostics, "preview", "private-preview", jsonrpc.CodeInvalidParams)
 	// Act by sending another call on the same connection.
 	h.send(t, `{"jsonrpc":"2.0","id":9,"method":"ping"}`)
 	// Assert that the failed requests and optional GET rejection did not end the session.
@@ -115,8 +130,10 @@ func TestPostFailures(t *testing.T) {
 }
 
 // TestUnreachableListener checks the original dial cause without contacting a user daemon.
+//
+//nolint:paralleltest // Observe the bridge's process-wide diagnostic sink.
 func TestUnreachableListener(t *testing.T) {
-	t.Parallel()
+	diagnostics := captureDiagnostics(t)
 
 	// Arrange a private ephemeral address with no listener remaining on it.
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
@@ -134,15 +151,17 @@ func TestUnreachableListener(t *testing.T) {
 		`{"jsonrpc":"2.0","id":"dial","method":"initialize","params":{"orchestrator_token":"never-in-transport-errors"}}`,
 	)
 
-	// Assert that the JSON-RPC transport error retains the dial cause and the original ID.
-	assertRPCFailure(t, h, "dial", syscall.ECONNREFUSED.Error())
+	// Assert the operator retains the dial cause and the host gets the original ID.
+	assertRPCFailure(t, h, diagnostics, "dial", syscall.ECONNREFUSED.Error())
 	require.NoError(t, h.input.Close())
 	require.NoError(t, bridgeResult(t, h))
 }
 
 // TestRetryInitialization checks that a failed handshake cannot leak its provisional HTTP session on retry.
+//
+//nolint:paralleltest // Observe the bridge's process-wide diagnostic sink.
 func TestRetryInitialization(t *testing.T) {
-	t.Parallel()
+	diagnostics := captureDiagnostics(t)
 
 	// Arrange a fixture that creates a session on both attempts but omits the first negotiated version.
 	const (
@@ -186,7 +205,7 @@ func TestRetryInitialization(t *testing.T) {
 	// Act by attempting the handshake without a usable upstream version.
 	h.send(t, first)
 	// Assert that the first request gets its transport error instead of a successful handshake.
-	assertRPCFailure(t, h, "first", "omitted the MCP protocol version")
+	assertRPCFailure(t, h, diagnostics, "first", "omitted the MCP protocol version")
 
 	// Act by retrying initialization on the same connection.
 	h.send(t, second)
@@ -230,8 +249,24 @@ func TestDisconnectDuringInitialize(t *testing.T) {
 	require.NoError(t, bridgeResult(t, h))
 }
 
-// assertRPCFailure checks correlated transport failures and excludes credentials from the reply.
-func assertRPCFailure(t *testing.T, h bridgePeer, id, cause string) {
+// captureDiagnostics records the original causes sent to the bridge operator.
+func captureDiagnostics(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &output
+}
+
+// assertRPCFailure checks a transport failure with its own code and the caller's original ID.
+func assertRPCFailure(t *testing.T, h bridgePeer, diagnostics *bytes.Buffer, id, cause string) {
+	t.Helper()
+	assertProtocolFailure(t, h, diagnostics, id, cause, -32000)
+}
+
+// assertProtocolFailure compares a public JSON-RPC reply with the same failure on the operator channel.
+func assertProtocolFailure(t *testing.T, h bridgePeer, diagnostics *bytes.Buffer, id, cause string, code int64) {
 	t.Helper()
 	response, ok := h.read(t).(*jsonrpc.Response)
 	require.True(t, ok)
@@ -239,7 +274,16 @@ func assertRPCFailure(t *testing.T, h bridgePeer, id, cause string) {
 	require.Empty(t, response.Result)
 	var rpc *jsonrpc.Error
 	require.ErrorAs(t, response.Error, &rpc)
-	require.EqualValues(t, -32000, rpc.Code)
-	require.Contains(t, rpc.Message, cause)
+	require.Equal(t, code, rpc.Code)
+	require.NotEmpty(t, rpc.Message)
+	require.Empty(t, rpc.Data)
+	require.NotContains(t, rpc.Message, strings.TrimSpace(cause))
+	require.NotContains(t, rpc.Message, "sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 	require.NotContains(t, rpc.Message, "never-in-transport-errors")
+	var entry struct {
+		Error string `json:"error"`
+	}
+	lines := bytes.Split(bytes.TrimSpace(diagnostics.Bytes()), []byte("\n"))
+	require.NoError(t, json.Unmarshal(lines[len(lines)-1], &entry))
+	require.Contains(t, entry.Error, cause)
 }

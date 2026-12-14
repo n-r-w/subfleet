@@ -28,16 +28,19 @@ const (
 // CodePromptHandled classifies input handled by the backend outside a managed turn.
 const CodePromptHandled = "prompt_handled"
 
-// FailureError preserves a machine-readable cause and delivery uncertainty.
+// FailureError classifies a failure without replacing its original cause or delivery facts.
 type FailureError struct {
 	Code           string
-	Message        string
+	Cause          error
 	Uncertain      bool
 	MayHaveEffects bool
 }
 
 // Error returns the preserved failure text.
-func (f FailureError) Error() string { return f.Message }
+func (f FailureError) Error() string { return f.Cause.Error() }
+
+// Unwrap exposes the original failure to internal callers.
+func (f FailureError) Unwrap() error { return f.Cause }
 
 // View is a committed session summary or its live write-fault replacement.
 type View struct {

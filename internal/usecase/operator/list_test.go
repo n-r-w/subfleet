@@ -54,21 +54,21 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	row.Outcome, row.Response = mo.Some(state.Failed), mo.Some("original")
 	row.Failure = mo.Some(state.FailureError{
 		Code:           "turn_failed",
-		Message:        "original backend cause",
+		Cause:          errors.New("original backend cause"),
 		Uncertain:      false,
 		MayHaveEffects: false,
 	})
 	another.Outcome = mo.Some(state.Failed)
 	another.Failure = mo.Some(state.FailureError{
 		Code:           "turn_failed",
-		Message:        "another original backend cause",
+		Cause:          errors.New("another original backend cause"),
 		Uncertain:      true,
 		MayHaveEffects: false,
 	})
 	fault.Outcome, fault.Response = row.Outcome, row.Response
 	fault.Failure = mo.Some(state.FailureError{
 		Code:           "storage_write_failed",
-		Message:        "original SQLite cause",
+		Cause:          errors.New("original SQLite cause"),
 		Uncertain:      false,
 		MayHaveEffects: false,
 	})

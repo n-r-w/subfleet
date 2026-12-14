@@ -100,14 +100,11 @@ func TestForegroundDiagnostics(t *testing.T) {
 	slog.DebugContext(t.Context(), "launch", "description", "check "+credential)
 	slog.WarnContext(t.Context(), msg, "error", failure)
 
-	// Assert both sinks preserve the non-secret metadata and cause.
+	// Assert both sinks retain the full original description and cause.
 	file, err = os.ReadFile(filepath.Join(stateDir, "subfleet.log"))
 	require.NoError(t, err)
 	for _, output := range []string{foreground.String(), string(file)} {
-		require.NotContains(t, output, credential)
-		require.NotContains(t, output, owner)
-		require.Contains(t, output, "check ")
-		require.Contains(t, output, "open /work/")
-		require.Contains(t, output, ": permission denied")
+		require.Contains(t, output, "check "+credential)
+		require.Contains(t, output, failure.Error())
 	}
 }

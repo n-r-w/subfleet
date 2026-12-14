@@ -28,7 +28,7 @@ A delegated client may connect and list tools during startup. Acting or previewi
 
 ## `subagent_start`
 
-> Start a subagent on a task in the background and return its session_id.
+> Start a subagent on a task in the background and return its session_id. If the result is lost, check subagent_status before starting the same work again.
 
 **Input fields:**
 
@@ -50,7 +50,7 @@ A delegated client may connect and list tools during startup. Acting or previewi
 }
 ```
 
-**Output:** `{"session_id":"sf-1"}`. The task was accepted. Use `subagent_wait` for the answer. A session ID is local to the orchestrator that received it.
+**Output:** `{"session_id":"sf-1"}`. The task was accepted. Use `subagent_wait` for the answer. A session ID is local to the orchestrator that received it. If the start is uncertain, use `subagent_status` without `session_id` to check your sessions. Do not start the same task again unless you can rule out duplicate work.
 
 When the target has an `initial_workflow`, the subagent receives the [activation result](#workflow_activate) with its first ordinary task. It does not need to activate the run again. If the session starts with a native command and the first ordinary task is queued without confirmed delivery, the next ordinary message carries the activation while that assignment remains active. Subfleet does not replay the uncertain task.
 
@@ -58,7 +58,7 @@ After confirmed delivery, use the supplied run ID with `workflow_inspect` before
 
 ## `subagent_send`
 
-> Send a follow-up message to the subagent in an existing session.
+> Send a follow-up message to the subagent in an existing session. If the result is lost, repeat only if you can confirm the message was not processed.
 
 **Input fields:**
 
@@ -124,7 +124,7 @@ Only completed tasks include `response`, even when the answer is an empty string
 
 ## `subagent_stop`
 
-> Stop work in a subagent session. Use subagent_send to continue a resumable session.
+> Stop work in a subagent session. If the result is lost, check subagent_status. Use subagent_send to continue a resumable session.
 
 **Input fields:**
 
@@ -191,12 +191,12 @@ A final stage stays active until explicit exit or replacement and may offer rewo
 
 Use the returned revision for the next change. Only one competing change at a given revision can succeed. A refused move or exit on an accessible active run includes its actual stage, goal and choices. If a transition, exit or replacement has an uncertain result, call `workflow_inspect` on the original run before retrying. No request selects an active run implicitly.
 
-MCP requests are limited to 1 MiB. The stdio bridge accepts up to 16 MiB per JSON response or event, including escaped framing and both copies of tool results. A response too large for the bridge does not undo a change. If the bridge cannot carry the result, ask the operator to inspect the recorded state before starting another run.
+MCP requests are limited to 1 MiB. The stdio bridge accepts up to 16 MiB per JSON response or event, including escaped framing and both copies of tool results. A response too large for the bridge does not undo a change. If you cannot confirm the result, check the original run with `workflow_inspect`. For a new activation with no returned run ID, reuse the exact original arguments, including `start_key`.
 
 ## Tool errors and operator diagnostics
 
-A tool-level failure returns `isError: true` and a payload with one string field, `error`. JSON-RPC protocol errors (for example, an unknown tool) and transport failures are reported separately, outside this tool result. The text and structured MCP representations communicate the same information.
+A tool-level failure returns `isError: true` and a payload with one string field, `error`. JSON-RPC protocol errors (for example, an unknown tool) and transport failures are reported separately, outside this tool result. The text and structured MCP representations communicate the same information. If a tool is unknown, choose one from `tools/list`. For a preview, use a name from `prompts/list` and omit arguments.
 
 Base guidance on the task, tool inputs and results the calling agent can see. Name the correction it can make, without referring to connection settings, operators, logs or diagnostic APIs. For example, an empty wait list returns `{"error":"session_ids must not be empty"}`. If there is no corrective action, report the failure without speculating about its cause or recommending a retry. For example, a failed workflow lookup returns `{"error":"Could not read the workflow."}`.
 
-Do not add `code`, `uncertain`, `retry_guidance`, backend or process names, exit status, stderr, or storage diagnostics to the tool reply. Preserve the underlying facts for operators in logs, history and monitoring. This separation applies to daemon-generated messages; it does not rewrite workflow content or a subagent's answer.
+Do not add `code`, `uncertain`, `retry_guidance`, backend or process names, exit status, stderr, or storage diagnostics to the tool reply. See [logs and saved state](operation.md#logs-and-saved-state) for the operator's original evidence. This separation applies to daemon-generated messages; it does not rewrite workflow content or a subagent's answer.

@@ -177,7 +177,7 @@ func (a *actor) logSettledFailure(ctx context.Context, view state.View, startedA
 		slog.String(logKeyStatus, string(view.Status)),
 	)
 	attrs = appendDuration(attrs, startedAt, settledAt)
-	attrs = appendOptionalString(attrs, logKeyError, failure.Message)
+	attrs = append(attrs, slog.Any(logKeyError, failure))
 	slog.LogAttrs(ctx, slog.LevelWarn, sessionFailed, attrs...)
 }
 
@@ -189,8 +189,8 @@ func (a *actor) logTurnFailure(ctx context.Context, failure state.FailureError) 
 		slog.String(logKeyCode, failure.Code),
 		slog.String(logKeyStatus, string(a.view.Status)),
 		slog.Bool(logKeyUncertain, failure.Uncertain),
+		slog.Any(logKeyError, failure),
 	)
-	attrs = appendOptionalString(attrs, logKeyError, failure.Message)
 	slog.LogAttrs(ctx, slog.LevelWarn, sessionFailed, attrs...)
 }
 

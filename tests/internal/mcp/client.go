@@ -15,6 +15,7 @@ import (
 
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/n-r-w/itestkit"
 )
@@ -106,6 +107,7 @@ type toolRequest struct {
 	Tool          string         `json:"tool"`
 	Arguments     map[string]any `json:"arguments"`
 	ProgressToken string         `json:"progress_token"`
+	ProtocolError bool           `json:"protocol_error"`
 	Private       []string       `json:"private"` // Fixture data that a tool error must not disclose.
 }
 
@@ -137,6 +139,16 @@ func (h *Clients) Check(ctx context.Context, in struct {
 	return actual, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModeExact)
 }
 
+// checkDisclosure rejects fixture data in public errors independently of advice wording.
+func checkDisclosure(message string, private []string) error {
+	for _, value := range private {
+		if strings.Contains(message, value) {
+			return errors.New("MCP error disclosed private data")
+		}
+	}
+	return nil
+}
+
 // invokeTool checks that text-only clients observe the same payload as structured clients.
 func invokeTool(ctx context.Context, session *mcp.ClientSession, in toolRequest) (any, error) {
 	//nolint:exhaustruct_v5 // Leave unrelated optional SDK request metadata at its defaults.
@@ -145,6 +157,12 @@ func invokeTool(ctx context.Context, session *mcp.ClientSession, in toolRequest)
 		params.SetProgressToken(in.ProgressToken)
 	}
 	result, err := session.CallTool(ctx, params)
+	if rpc, ok := errors.AsType[*jsonrpc.Error](err); ok && in.ProtocolError {
+		if len(rpc.Data) != 0 {
+			return nil, errors.New("unexpected protocol error details")
+		}
+		return map[string]any{"code": rpc.Code, "message": rpc.Message}, checkDisclosure(rpc.Message, in.Private)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -172,10 +190,8 @@ func invokeTool(ctx context.Context, session *mcp.ClientSession, in toolRequest)
 		if !ok || len(payload) != 1 || strings.TrimSpace(detail) == "" {
 			return nil, fmt.Errorf("%s: expected one nonblank error string", in.Tool)
 		}
-		for _, private := range in.Private {
-			if strings.Contains(detail, private) {
-				return nil, fmt.Errorf("%s: tool error disclosed private data", in.Tool)
-			}
+		if err := checkDisclosure(detail, in.Private); err != nil {
+			return nil, err
 		}
 	}
 	return map[string]any{"is_error": result.IsError, "structured": payload}, nil

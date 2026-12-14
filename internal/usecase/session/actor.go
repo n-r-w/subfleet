@@ -115,7 +115,7 @@ func (a *actor) submissionFailure(err error) state.FailureError {
 	}
 	return state.FailureError{
 		Code:           code,
-		Message:        err.Error(),
+		Cause:          err,
 		Uncertain:      code == codeSubmission,
 		MayHaveEffects: code == state.CodePromptHandled || code == codeQueued,
 	}
@@ -125,7 +125,7 @@ func (a *actor) submissionFailure(err error) state.FailureError {
 func (a *actor) turnFailure(code string, cause error) state.FailureError {
 	return state.FailureError{
 		Code:           code,
-		Message:        cause.Error(),
+		Cause:          cause,
 		MayHaveEffects: false,
 		Uncertain:      a.view.Status == state.Starting && a.attempted && !a.accepted,
 	}
@@ -135,7 +135,7 @@ func (a *actor) turnFailure(code string, cause error) state.FailureError {
 func (a *actor) candidateFailure(code string, cause error) state.FailureError {
 	return state.FailureError{
 		Code:           code,
-		Message:        cause.Error(),
+		Cause:          cause,
 		MayHaveEffects: false,
 		Uncertain:      a.startReply != nil && a.attempted && !a.accepted,
 	}
@@ -229,7 +229,7 @@ func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind stat
 		Prompt:            "",
 		WithContext:       false,
 		Progress:          state.Progress{},
-		Detail:            "",
+		Detail:            nil,
 		SubmissionFailure: mo.None[state.FailureError](),
 		Binding:           PreparedLaunch{},
 		DriverState:       DriverState{},
@@ -254,10 +254,10 @@ func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply stat
 			current.Uncertain, current.MayHaveEffects = failure.Uncertain, failure.MayHaveEffects
 		}
 	}
-	if update.Detail != "" {
-		cause = errors.Join(cause, errors.New(update.Detail))
+	if update.Detail != nil {
+		cause = errors.Join(cause, update.Detail)
 	}
-	current.Message, reply.Message = cause.Error(), cause.Error()
+	current.Cause, reply.Cause = cause, cause
 	if a.view.Status == state.Starting {
 		return current, current, cause
 	}
@@ -266,10 +266,6 @@ func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply stat
 
 // commit publishes a transition only after SQLite succeeds, or installs a live failure overlay.
 func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error {
-	update.protectObservation()
-	for i := range following {
-		following[i].protectObservation()
-	}
 	if err := a.manager.repo.CommitTurn(ctx, update, following...); err != nil {
 		diagnostic := update
 		if update.Event == state.Output && len(following) != 0 {

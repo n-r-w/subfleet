@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/samber/mo"
@@ -222,7 +223,7 @@ func (a *actor) retainedReleaseUpdate(status state.Status, closeErr error) TurnU
 		if a.view.Status != state.Starting {
 			update.View.Status = state.Error
 		}
-		update.Detail = closeErr.Error()
+		update.Detail = closeErr
 		return update
 	}
 	a.clearReleasedRuntime(&update, closeErr)
@@ -249,11 +250,11 @@ func (a *actor) hasResumableBinding() bool {
 }
 
 // releaseDetail preserves why a release was requested and the original cleanup or drain error.
-func releaseDetail(reason releaseReason, cause error) string {
+func releaseDetail(reason releaseReason, cause error) error {
 	if cause == nil {
-		return string(reason)
+		return errors.New(string(reason))
 	}
-	return string(reason) + ": " + cause.Error()
+	return fmt.Errorf("%s: %w", reason, cause)
 }
 
 // commitStop records the outcome of an unfinished turn after explicit interruption and cleanup.
@@ -268,9 +269,7 @@ func (a *actor) commitStop(ctx context.Context, status state.Status, cause error
 	if a.view.Status == state.Starting && a.attempted {
 		update.View.Failure = mo.Some(a.turnFailure(codeSubmission, errors.New("stopped before backend acceptance")))
 	}
-	if cause != nil {
-		update.Detail = cause.Error()
-	}
+	update.Detail = cause
 	if a.queued {
 		return a.finishQueued(ctx, update, cause)
 	}

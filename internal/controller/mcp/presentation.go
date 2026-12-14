@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,7 +22,7 @@ type errorOutput struct {
 const (
 	// toolCallLogged logs incoming MCP tool requests at debug level.
 	toolCallLogged = "MCP tool call"
-	// toolFailureLogged logs failed MCP tool calls with safe request context.
+	// toolFailureLogged logs failed MCP tool calls with selected request context.
 	toolFailureLogged = "MCP tool call failed"
 
 	logKeyTool      = "tool"
@@ -65,6 +64,14 @@ func addTool[In, Out any](
 	)
 }
 
+// ProtocolAdvice marks a caller-facing protocol message on the private daemon-to-bridge hop.
+const ProtocolAdvice = `"agent-advice"`
+
+// protocolAdvice distinguishes intentional guidance from SDK errors that can quote entire requests.
+func protocolAdvice(code int64, message string) error {
+	return &jsonrpc.Error{Code: code, Message: message, Data: []byte(ProtocolAdvice)}
+}
+
 // presentSDKToolErrors converts SDK argument errors without parsing their diagnostic text.
 func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -76,40 +83,37 @@ func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		tool := call.Params.Name
 		if err != nil {
 			if protocol, protocolError := errors.AsType[*jsonrpc.Error](err); protocolError {
-				// The SDK quotes unknown tool names in otherwise valid calls.
-				if safe := session.MaskBearers(protocol.Message); safe != protocol.Message {
-					reply := *protocol
-					reply.Message = safe
-					return result, &reply
-				}
-				return result, err
+				logToolFailure(ctx, tool, err)
+				const unknown = "Choose a tool from tools/list and use its listed arguments."
+				return nil, protocolAdvice(protocol.Code, unknown)
 			}
 			return reportToolFailure(ctx, tool, err), nil
 		}
 		reply, isToolResult := result.(*mcp.CallToolResult)
 		if isToolResult && reply.IsError && reply.StructuredContent == nil {
 			const invalid = "For %s, supply all required arguments, match the listed types and omit extra arguments."
-			const noArguments = "subagent_init takes no arguments."
-			message := noArguments
-			if tool != toolInit {
-				message = fmt.Sprintf(invalid, tool)
+			const noArguments = "%s takes no arguments."
+			message := fmt.Sprintf(invalid, tool)
+			if tool == toolInit || tool == toolWorkflowList {
+				message = fmt.Sprintf(noArguments, tool)
 			}
-			// SDK validation errors can quote argument values. Only the server gets the diagnostic.
-			return presentToolError(message, reply.GetError()), nil
+			// SDK validation errors can quote argument values. Only the operator gets the diagnostic.
+			logToolFailure(ctx, tool, reply.GetError())
+			return errorOutput{Error: message}.result(reply.GetError()), nil
 		}
 		return result, nil
 	}
 }
 
-// logToolCall emits a debug log entry for an incoming MCP tool invocation without secrets.
+// logToolCall emits selected metadata for an incoming tool invocation.
 func logToolCall(ctx context.Context, tool string, extra []slog.Attr) {
 	attrs := make([]slog.Attr, 0, 1+len(extra))
-	attrs = append(attrs, slog.String(logKeyTool, session.MaskBearers(tool)))
+	attrs = append(attrs, slog.String(logKeyTool, tool))
 	attrs = append(attrs, extra...)
 	slog.LogAttrs(ctx, slog.LevelDebug, toolCallLogged, attrs...)
 }
 
-// callLogAttrs extracts non-secret operator context from the connection and tool input.
+// callLogAttrs selects operator context without collecting whole prompts or requests.
 func callLogAttrs(ctx context.Context, in any) []slog.Attr {
 	attrs := make([]slog.Attr, 0, callLogAttrCap)
 	if id, ok := ctx.Value(connectionKey{}).(mo.Option[string]); ok && id.IsSome() {
@@ -118,30 +122,26 @@ func callLogAttrs(ctx context.Context, in any) []slog.Attr {
 	switch v := in.(type) {
 	case startInput:
 		attrs = append(attrs,
-			slog.String(logKeyAgent, session.MaskBearers(v.Agent)),
-			slog.String(logKeyCWD, session.MaskBearers(v.CWD)),
-			slog.String(logKeyDescription, session.MaskBearers(v.Description)),
+			slog.String(logKeyAgent, v.Agent),
+			slog.String(logKeyCWD, v.CWD),
+			slog.String(logKeyDescription, v.Description),
 			slog.Int(logKeyPromptLen, len(v.Prompt)),
 		)
 	case sendInput:
 		attrs = append(attrs,
-			slog.String(logKeyLocalSessionID, session.MaskBearers(v.ID)),
+			slog.String(logKeyLocalSessionID, v.ID),
 			slog.Int(logKeyMessageLen, len(v.Message)),
 		)
 	case controlInput:
-		attrs = append(attrs, slog.String(logKeyLocalSessionID, session.MaskBearers(v.ID)))
+		attrs = append(attrs, slog.String(logKeyLocalSessionID, v.ID))
 	case statusInput:
 		if v.ID != nil {
-			attrs = append(attrs, slog.String(logKeyLocalSessionID, session.MaskBearers(*v.ID)))
+			attrs = append(attrs, slog.String(logKeyLocalSessionID, *v.ID))
 		}
 	case waitInput:
-		ids := slices.Clone(v.IDs)
-		for i, id := range ids {
-			ids[i] = session.MaskBearers(id)
-		}
-		attrs = append(attrs, slog.Any(logKeyLocalIDs, ids))
+		attrs = append(attrs, slog.Any(logKeyLocalIDs, v.IDs))
 		if v.Mode != nil {
-			attrs = append(attrs, slog.String(logKeyMode, session.MaskBearers(*v.Mode)))
+			attrs = append(attrs, slog.String(logKeyMode, *v.Mode))
 		}
 		if v.Seconds != nil {
 			attrs = append(attrs, slog.Float64(logKeyTimeoutSeconds, *v.Seconds))
@@ -156,29 +156,22 @@ func reportToolFailure(ctx context.Context, tool string, cause error, extra ...s
 	if failure, ok := errors.AsType[WorkflowError](cause); ok {
 		return errorOutput{Error: failure.message()}.result(cause)
 	}
+	logToolFailure(ctx, tool, cause, extra...)
+	return errorOutput{Error: toolErrorMessage(tool, cause)}.result(cause)
+}
+
+// logToolFailure records the original cause independently of the caller's reply.
+func logToolFailure(ctx context.Context, tool string, cause error, extra ...slog.Attr) {
 	const fixedFailureAttrs = 2
 	attrs := make([]slog.Attr, 0, fixedFailureAttrs+len(extra))
-	result := presentToolError(toolErrorMessage(tool, cause), cause)
-	attrs = append(attrs, slog.String(logKeyTool, session.MaskBearers(tool)))
+	attrs = append(attrs, slog.String(logKeyTool, tool))
 	attrs = append(attrs, extra...)
-	attrs = append(attrs, slog.Any(logKeyError, result.GetError()))
+	attrs = append(attrs, slog.Any(logKeyError, cause))
 	slog.LogAttrs(ctx, slog.LevelWarn, toolFailureLogged, attrs...)
-	return result
 }
 
-// presentToolError protects common validation advice before building a tool reply.
-func presentToolError(message string, cause error) *mcp.CallToolResult {
-	return errorOutput{Error: session.MaskBearers(message)}.result(cause)
-}
-
-// result sends identical public representations and retains the non-secret diagnostic on the server.
+// result sends identical public representations and retains the original error on the server.
 func (payload errorOutput) result(cause error) *mcp.CallToolResult {
-	if cause != nil {
-		original := cause.Error()
-		if safe := session.MaskBearers(original); safe != original {
-			cause = errors.New(safe)
-		}
-	}
 	// Public messages are valid UTF-8 strings and cannot fail to marshal.
 	body, _ := json.Marshal(payload)
 	//nolint:exhaustruct_v5 // The SDK defaults optional metadata and multi-round-trip fields.
@@ -193,6 +186,11 @@ const (
 	// uncertainSendAdvice tells the orchestrator how to handle unconfirmed delivery.
 	uncertainSendAdvice = "Could not confirm message delivery. Check the session with subagent_status. " +
 		"Retry only if you can confirm the message was not processed."
+	// uncertainStartAdvice covers lost acknowledgments and submissions that may already have taken effect.
+	uncertainStartAdvice = "Could not confirm the start. Use subagent_status to check your sessions. " +
+		"Do not repeat the task unless you can rule out duplicate work."
+	// uncertainStopAdvice avoids claiming that a stop did or did not complete.
+	uncertainStopAdvice = "Could not confirm the stop. Check the session with subagent_status."
 	// callFailed reports an error without a more specific action.
 	callFailed = "Could not complete the tool call."
 )
@@ -206,16 +204,15 @@ func toolErrorMessage(tool string, cause error) string {
 		return rejection.reason.agentAdvice()
 	}
 	if failure, ok := errors.AsType[session.FailureError](cause); ok {
-		const verifySentEffects = "The message did not start a new task. " +
-			"Check the session with subagent_status before repeating it."
-		const verifyStartEffects = "Could not start the subagent. Check for effects before submitting the task again."
+		const verifySentEffects = "The message may have taken effect without starting a new task. " +
+			"Check for effects before repeating it."
 		switch {
 		case tool == toolSend && failure.Uncertain:
 			return uncertainSendAdvice
 		case tool == toolSend && failure.MayHaveEffects:
 			return verifySentEffects
 		case tool == toolStart && (failure.Uncertain || failure.MayHaveEffects):
-			return verifyStartEffects
+			return uncertainStartAdvice
 		}
 	}
 	return toolFailureMessage(tool)
@@ -255,6 +252,8 @@ func (reason RejectionReason) agentAdvice() string {
 		SessionNotResumable:      cannotResume,
 		PreviousMessagePending:   pendingMessage,
 		SendDeliveryUnknown:      uncertainSendAdvice,
+		StartOutcomeUnknown:      uncertainStartAdvice,
+		StopOutcomeUnknown:       uncertainStopAdvice,
 	}
 	if reason == 0 || int(reason) >= len(advice) {
 		return callFailed
@@ -271,7 +270,7 @@ func toolFailureMessage(tool string) string {
 		sendFailed      = "Could not send the message."
 		statusFailed    = "Could not read session status."
 		waitFailed      = "Could not wait for session results."
-		stopFailed      = "Could not stop the session."
+		stopFailed      = "Could not stop the session. Use subagent_status to check whether work is still running."
 	)
 	switch tool {
 	case toolInit:

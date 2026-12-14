@@ -10,11 +10,23 @@
     {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     // Act by calling init and status with arguments outside their schemas.
-    {"id": "init-extra", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {"unexpected": true}}},
+    {"id": "init-extra", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {"private-surplus": "sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "private": ["private-surplus", "sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
     // Assert that init and status reject extra arguments.
     {"id": "check-init-extra", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.init-extra.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "status-surplus", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "timeout_seconds": 1}}},
     {"id": "check-status-surplus", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-surplus.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
+    // Act on an unknown name with the disabled workflow prefix.
+    {"id":"unknown-workflow","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"workflow_unlisted","arguments":{},"protocol_error":true,"private":["workflow_unlisted"]}},
+    // Assert the prefix alone cannot turn an unknown tool into an application refusal.
+    {"id":"check-unknown-workflow","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown-workflow.response}}","expected":{"code":-32602,"message":{"$not_empty":true}}}},
+    // Act with an unknown tool, a forbidden target and an unknown session, all containing synthetic owner data.
+    {"id":"unknown","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"private-unknown-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","arguments":{"value":"private-argument"},"protocol_error":true,"private":["private-unknown","private-argument","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
+    {"id":"denied","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"private-role-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","prompt":"task","description":"check","cwd":"{{steps.workspace.response.cwd}}"},"private":["private-role","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
+    {"id":"missing","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"private-session-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"private":["private-session","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
+    // Assert only the unknown tool is a protocol failure. Caller corrections never quote the rejected values.
+    {"id":"check-unknown","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown.response}}","expected":{"code":-32602,"message":{"$not_empty":true}}}},
+    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"check-missing","kind":"verify","handler":"Verify","request":{"actual":"{{steps.missing.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by trying to start with a missing description, blank text, or a relative directory.
     {"id": "start-description-missing", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "subagent": "worker", "prompt": "task", "cwd": "{{steps.workspace.response.cwd}}"}}},
     // Assert that missing fields and invalid values prevent launch.

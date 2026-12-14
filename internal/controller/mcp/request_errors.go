@@ -19,6 +19,8 @@ const (
 	SessionNotResumable
 	PreviousMessagePending
 	SendDeliveryUnknown
+	StartOutcomeUnknown
+	StopOutcomeUnknown
 )
 
 // WithCause identifies the reason without altering the diagnostic or its chain.

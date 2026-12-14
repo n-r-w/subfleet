@@ -32,10 +32,11 @@ type WorkflowDiagnostics interface {
 
 // WorkflowFailure is an operational error with the context known at failure time.
 type WorkflowFailure struct {
-	Origin             state.Origin
-	SessionID, RunID   mo.Option[string]
-	OccurredAt         time.Time
-	Operation, Message string
+	Origin           state.Origin
+	SessionID, RunID mo.Option[string]
+	OccurredAt       time.Time
+	Operation        string
+	Cause            error
 }
 
 // SessionSource exposes live state independently of the lifetime of a particular actor.

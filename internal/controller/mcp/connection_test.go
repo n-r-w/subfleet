@@ -3,10 +3,13 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -144,6 +147,70 @@ func TestConnectionBinding(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestSDKDiagnostics compares SDK failures on the daemon and agent channels.
+//
+//nolint:paralleltest // Capture the process log during SDK dispatch.
+func TestSDKDiagnostics(t *testing.T) {
+	// Arrange an initialized session that cannot dispatch the malformed calls to a use case.
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	mocks := gomock.NewController(t)
+	catalog := NewMockCatalogUsecase(mocks)
+	delegation := NewMockDelegationUsecase(mocks)
+	delegation.EXPECT().Identify(gomock.Any(), mo.None[string]()).Return(state.Identity{}, nil)
+	catalog.EXPECT().WorkflowCatalog().Return(config.WorkflowCatalog{})
+	service := New(catalog, delegation, nil, "test")
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer subfleet-bridge")
+	const handshake = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
+		`{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+	status, reply, _ := sendMCPRequest(t, t.Context(), server, http.MethodPost, headers, handshake)
+	require.Equal(t, http.StatusOK, status)
+	headers.Set(sessionHeader, reply.Get(sessionHeader))
+	headers.Set(protocolHeader, "2025-11-25")
+	const initialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+	status, _, _ = sendMCPRequest(t, t.Context(), server, http.MethodPost, headers, initialized)
+	require.Equal(t, http.StatusAccepted, status)
+
+	const (
+		token   = "sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		extra   = "extra-" + token
+		unknown = "unknown-" + token
+	)
+	for _, tc := range []struct{ name, arguments, original string }{
+		{"subagent_init", `{"` + extra + `":true}`, extra},
+		{unknown, "{}", unknown},
+	} {
+		// Act on an extra field or an unknown tool.
+		log.Reset()
+		const frame = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":%q,"arguments":%s}}`
+		request := fmt.Sprintf(frame, tc.name, tc.arguments)
+		status, _, body := sendMCPRequest(t, t.Context(), server, http.MethodPost, headers, request)
+
+		// Assert the operator can diagnose the original failure without the caller receiving its input back.
+		require.Equal(t, http.StatusOK, status)
+		require.NotContains(t, string(body), tc.original)
+		require.Contains(t, log.String(), tc.original)
+	}
+
+	// Act by requesting a prompt page using a malformed cursor.
+	log.Reset()
+	const list = `{"jsonrpc":"2.0","id":3,"method":"prompts/list","params":{"cursor":"!` + token + `"}}`
+	status, _, body := sendMCPRequest(t, t.Context(), server, http.MethodPost, headers, list)
+
+	// Assert the operator retains the decoder cause, and the protocol error omits both it and the cursor.
+	cause := base64.CorruptInputError(0).Error()
+	require.Equal(t, http.StatusOK, status)
+	require.NotContains(t, string(body), token)
+	require.NotContains(t, string(body), cause)
+	require.Contains(t, log.String(), cause)
 }
 
 // sendMCPRequest sends one Streamable HTTP request and reads its full response.

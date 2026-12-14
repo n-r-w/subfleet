@@ -4,6 +4,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -69,7 +70,7 @@ func TestIdentifyReservation(t *testing.T) {
 	var fault state.View
 	fault.ID = id
 	var failure state.FailureError
-	failure.Message = "acceptance write failed"
+	failure.Cause = errors.New("acceptance write failed")
 	fault.Failure = mo.Some(failure)
 	svc.publishFault(fault)
 	_, failed := svc.Identify(t.Context(), actor.SessionID)
@@ -87,8 +88,8 @@ func TestIdentifyReservation(t *testing.T) {
 	require.NotEqual(t, pending, err)
 }
 
-// TestPrivateObservations checks credential omission and masking before a recovered batch reaches storage.
-func TestPrivateObservations(t *testing.T) {
+// TestToolObservations checks that the entire recovered batch reaches storage unchanged.
+func TestToolObservations(t *testing.T) {
 	t.Parallel()
 	// Arrange a structured observation with nested secrets and a tool result echoing credentials.
 	a, repo, _ := newFaultActor(t, state.View{})
@@ -98,11 +99,12 @@ func TestPrivateObservations(t *testing.T) {
 	progress := state.Progress{
 		Kind:    state.ToolCall,
 		Text:    owner,
-		Tool:    "subagent_start",
-		ToolID:  "t",
+		Tool:    "subagent_start-" + owner,
+		ToolID:  "t-" + credential,
 		Subject: credential,
 		Args: map[string]any{
 			"orchestrator_token": credential,
+			credential:           owner,
 			"nested":             []any{map[string]any{"orchestrator_token": owner, "task": "keep"}},
 		},
 		Failed: false,
@@ -119,17 +121,18 @@ func TestPrivateObservations(t *testing.T) {
 	result := progress
 	result.Kind = state.ToolResult
 	err := a.commitObservation(t.Context(), []state.Progress{progress, result}, a.update(state.CheckpointSaved))
-	// Assert no credential remains in arguments, labels or results.
+	// Assert both updates retain labels, nested fields, values and original result text.
 	require.NoError(t, err)
 	require.Len(t, saved, 2)
-	for _, u := range saved {
-		require.Equal(t, map[string]any{"nested": []any{map[string]any{"task": "keep"}}}, u.Progress.Args)
-		require.NotContains(t, u.Progress.Text, owner)
-		require.NotContains(t, u.Progress.Subject, credential)
-	}
+	require.Equal(t, progress, saved[0].Progress)
+	require.Equal(t, result, saved[1].Progress)
+	require.Equal(t, credential, saved[0].Progress.Args["orchestrator_token"])
+	require.Equal(t, owner, saved[0].Progress.Args[credential])
+	nested := []any{map[string]any{"orchestrator_token": owner, "task": "keep"}}
+	require.Equal(t, nested, saved[0].Progress.Args["nested"])
 }
 
-// TestMisplacedOwnerToken checks the lookup uses the original ID but the refusal omits the credential.
+// TestMisplacedOwnerToken checks the lookup uses the original ID and preserves it in the diagnostic.
 func TestMisplacedOwnerToken(t *testing.T) {
 	t.Parallel()
 	// Arrange an authenticated owner that confuses its owner token with an ID.
@@ -142,9 +145,8 @@ func TestMisplacedOwnerToken(t *testing.T) {
 	// Act by looking up the misplaced credential.
 	_, err := svc.Status(t.Context(), testCredentials("token"), credential)
 
-	// Assert the rejection does not quote the credential.
-	require.Error(t, err)
-	require.NotContains(t, err.Error(), credential)
+	// Assert the rejection retains the complete identifier for the operator.
+	require.ErrorContains(t, err, credential)
 }
 
 // testCredentials pairs an owner token with the external connection used in session tests.

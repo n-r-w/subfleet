@@ -102,8 +102,9 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			require.Equal(t, committed[0].LastSeq, live[0].LastSeq)
 			failure, ok := live[0].Failure.Get()
 			require.True(t, ok)
-			require.Contains(t, failure.Message, tc.cause)
-			require.Equal(t, startErr.Error(), failure.Message)
+			require.ErrorContains(t, failure, tc.cause)
+			require.EqualError(t, startErr, failure.Error())
+			require.ErrorIs(t, startErr, failure.Cause)
 		})
 	}
 }

@@ -230,8 +230,10 @@ func TestFirstWaitAfterGETAdmission(t *testing.T) {
 }
 
 // TestGETHeaderTimeout checks that hung response headers fail the first call without timing out an admitted stream.
+//
+//nolint:paralleltest // Observe the bridge's process-wide diagnostic sink.
 func TestGETHeaderTimeout(t *testing.T) {
-	t.Parallel()
+	diagnostics := captureDiagnostics(t)
 
 	// Arrange one admitted stream and another GET that never sends headers.
 	const liveSession = "sf-2"
@@ -284,7 +286,7 @@ func TestGETHeaderTimeout(t *testing.T) {
 	// Act by submitting the first wait while the second GET has no headers.
 	h.send(t, firstWait)
 	// Assert that the wait receives its own transport error and the hung GET is canceled.
-	assertRPCFailure(t, h, "wait-1", context.DeadlineExceeded.Error())
+	assertRPCFailure(t, h, diagnostics, "wait-1", context.DeadlineExceeded.Error())
 	observe(t, h.ctx, closed)
 
 	// Act by sending progress on the older stream after the second stream's setup deadline expires.
@@ -298,8 +300,10 @@ func TestGETHeaderTimeout(t *testing.T) {
 }
 
 // TestGETAdmissionError checks that a successful HTTP status alone does not admit a non-SSE GET.
+//
+//nolint:paralleltest // Observe the bridge's process-wide diagnostic sink.
 func TestGETAdmissionError(t *testing.T) {
-	t.Parallel()
+	diagnostics := captureDiagnostics(t)
 
 	// Arrange a fixture that replies to GET with the wrong media type.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -325,8 +329,8 @@ func TestGETAdmissionError(t *testing.T) {
 
 	// Act by sending the first wait after the handshake.
 	h.send(t, firstWait)
-	// Assert that the response names the GET failure on the wait's original ID.
-	assertRPCFailure(t, h, "wait-1", `MCP GET returned unsupported content type "text/plain"`)
+	// Assert the wait keeps its ID and the operator can diagnose the failed GET.
+	assertRPCFailure(t, h, diagnostics, "wait-1", `MCP GET returned unsupported content type "text/plain"`)
 	require.NoError(t, h.input.Close())
 	require.NoError(t, bridgeResult(t, h))
 }

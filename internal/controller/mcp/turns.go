@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	toolStart         = "subagent_start"  // toolStart submits the first turn.
-	toolStatus        = "subagent_status" // toolStatus reads owner-scoped session state.
-	toolWait          = "subagent_wait"   // toolWait observes owner-scoped results.
-	startDescription  = "Start a subagent on a task in the background and return its session_id."
+	toolStart        = "subagent_start"  // toolStart submits the first turn.
+	toolStatus       = "subagent_status" // toolStatus reads owner-scoped session state.
+	toolWait         = "subagent_wait"   // toolWait observes owner-scoped results.
+	startDescription = "Start a subagent on a task in the background and return its session_id. " +
+		"If the result is lost, check subagent_status before starting the same work again."
 	statusDescription = "Show the status of one subagent session or list all your sessions."
 	waitDescription   = "Wait for results from one or more subagents. If timed_out is true, " +
 		"call subagent_wait again for the remaining sessions. Do not poll subagent_status or other tools."

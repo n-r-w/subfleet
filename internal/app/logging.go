@@ -6,7 +6,6 @@ import (
 	"log/slog"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/infra/logging"
 )
 
@@ -23,7 +22,7 @@ func ConfigureLogging(cfg config.Config, foreground io.Writer) (*slog.LevelVar, 
 	options := &slog.HandlerOptions{
 		AddSource:   false,
 		Level:       level,
-		ReplaceAttr: maskLogBearers,
+		ReplaceAttr: nil,
 	}
 	previous := slog.Default()
 	slog.SetDefault(
@@ -38,15 +37,4 @@ func ConfigureLogging(cfg config.Config, foreground io.Writer) (*slog.LevelVar, 
 		slog.SetDefault(previous)
 		return writer.Close()
 	}, nil
-}
-
-// maskLogBearers protects both sinks when lifecycle logs or backend errors echo task metadata.
-func maskLogBearers(_ []string, attr slog.Attr) slog.Attr {
-	switch value := attr.Value.Any().(type) {
-	case string:
-		attr.Value = slog.StringValue(session.MaskBearers(value))
-	case error:
-		attr.Value = slog.StringValue(session.MaskBearers(value.Error()))
-	}
-	return attr
 }

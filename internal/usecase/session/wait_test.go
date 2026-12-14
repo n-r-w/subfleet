@@ -159,7 +159,7 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 	svc := New(repo, nil, nil, nil, nil)
 	turnFailure := state.FailureError{
 		Code:           "turn_failed",
-		Message:        "original failure",
+		Cause:          errors.New("original failure"),
 		Uncertain:      false,
 		MayHaveEffects: false,
 	}
@@ -180,7 +180,7 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 	fault.Failure = mo.Some(
 		state.FailureError{
 			Code:           "storage_write_failed",
-			Message:        "later exit fault",
+			Cause:          errors.New("later exit fault"),
 			Uncertain:      false,
 			MayHaveEffects: false,
 		},
@@ -233,7 +233,7 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	settled.Failure = mo.Some(
 		state.FailureError{
 			Code:           "turn_failed",
-			Message:        "original failure",
+			Cause:          errors.New("original failure"),
 			Uncertain:      false,
 			MayHaveEffects: false,
 		},
@@ -243,7 +243,7 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	fault.Failure = mo.Some(
 		state.FailureError{
 			Code:           "storage_write_failed",
-			Message:        "exit write failed\noriginal failure",
+			Cause:          errors.New("exit write failed\noriginal failure"),
 			Uncertain:      false,
 			MayHaveEffects: false,
 		},

@@ -245,11 +245,14 @@ Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
 
 ### Logs and saved state
 
-- Foreground `subfleet serve` writes readable diagnostics to stderr.
+Keep logs, saved state and native transcripts private. Subfleet preserves original errors and recorded tool data, including nested `orchestrator_token` values. Sharing logs, journal exports or screenshots can give someone a usable token.
+
+- Foreground `subfleet serve` writes readable diagnostics to stderr. Check the client's `subfleet mcp` stderr for connection and protocol failures.
 - Rotating JSON logs are written to `<state_dir>/subfleet.log` (default: `~/.local/state/subfleet/subfleet.log`).
+- In `sfw`, press `p` to expand recorded arguments alongside the tool result. The session journal also includes tool data recovered after a restart. If a write failed before it reached the journal, check `write_fault` in `GET /api/v1/sessions` while the daemon is running.
 - `GET /api/v1/workflow-errors` returns the last 20 runtime failures since startup, newest first, even with no current catalog. Optional `agent` (immediate initiator), `project` (physical directory and descendants) and `git_common_dir` (recorded Git common directory) filters intersect. Omit all filters to include failures without known ownership. Logs retain earlier failures, subject to the logging threshold and rotation.
 - Reload failures are logged at error level. For verbose diagnostics, set `server.log_level: debug`, reload, reproduce the issue, and then switch back to `info`.
-- A client disconnect does not stop running subagent work, and completed history survives a daemon restart as long as you keep the same `state_dir` and native backend session files. Protect `state_dir` and native transcripts. Screens and model replies can contain tokens and project data.
+- A client disconnect does not stop running subagent work, and completed history survives a daemon restart as long as you keep the same `state_dir` and native backend session files.
 
 ## Run as a background service
 

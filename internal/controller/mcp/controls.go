@@ -11,8 +11,10 @@ import (
 const (
 	toolSend        = "subagent_send" // toolSend submits a follow-up to an owned conversation.
 	toolStop        = "subagent_stop" // toolStop releases an owned conversation.
-	sendDescription = "Send a follow-up message to the subagent in an existing session."
-	stopDescription = "Stop work in a subagent session. Use subagent_send to continue a resumable session."
+	sendDescription = "Send a follow-up message to the subagent in an existing session. " +
+		"If the result is lost, repeat only if you can confirm the message was not processed."
+	stopDescription = "Stop work in a subagent session. If the result is lost, check subagent_status. " +
+		"Use subagent_send to continue a resumable session."
 )
 
 // controlInput selects an owned conversation.

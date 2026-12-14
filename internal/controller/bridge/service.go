@@ -14,6 +14,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/mo"
+
+	daemonmcp "github.com/n-r-w/subfleet/internal/controller/mcp"
 )
 
 const (
@@ -29,7 +31,7 @@ const (
 	// controlTimeout bounds each session control phase, not tool execution or the live GET.
 	controlTimeout = 5 * time.Second
 
-	// diagnostic reports a forwarding failure that has no JSON-RPC request ID.
+	// diagnostic identifies operator-side forwarding failures.
 	diagnostic = "subfleet MCP bridge transport failure"
 )
 
@@ -97,7 +99,7 @@ func (p proxy) run(ctx context.Context) error {
 	cancelErr := p.cancelOutstanding(teardown, state, pending.ids)
 	closeErr := p.release(teardown, state)
 	if cancelErr != nil {
-		p.report(teardown, nil, cancelErr)
+		logTransportFailure(teardown, cancelErr)
 	}
 	cause := context.Cause(ctx)
 	if errors.Is(cause, io.EOF) || errors.Is(cause, context.Canceled) {
@@ -126,10 +128,10 @@ func (p proxy) dispatch(
 				admissionAttempted = true
 				admissionErr = p.admit(ctx, request, workers)
 				if admissionErr != nil {
-					p.report(ctx, nil, admissionErr)
+					logTransportFailure(ctx, admissionErr)
 				}
 			case admissionErr != nil:
-				p.report(ctx, request, admissionErr)
+				p.reject(ctx, request, admissionErr, notSent)
 			default:
 				pending.track(request)
 				workers.Go(func() { p.forward(ctx, msg, request, pending, workers) })
@@ -141,11 +143,11 @@ func (p proxy) dispatch(
 // negotiate accepts an initialize call and releases any session left by a failed handshake before retrying.
 func (p proxy) negotiate(ctx context.Context, state session, request *jsonrpc.Request) {
 	if request == nil || request.Method != initializeMethod || !request.IsCall() {
-		p.report(ctx, request, errors.New("initialize the MCP session first"))
+		p.reject(ctx, request, errors.New("initialize the MCP session first"), notSent)
 		return
 	}
 	if err := p.release(ctx, state); err != nil {
-		p.report(ctx, nil, err)
+		logTransportFailure(ctx, err)
 		if ctx.Err() != nil {
 			return
 		}
@@ -176,12 +178,13 @@ func (p proxy) read(ctx context.Context, frames chan<- jsonrpc.Message) {
 	}
 }
 
-// initialize captures upstream session metadata before sending the unchanged reply to the host.
+// initialize captures upstream session metadata before responding to the host.
 func (p proxy) initialize(ctx context.Context, request *jsonrpc.Request) {
 	response, state, err := p.negotiateSession(ctx, request)
 	if err != nil {
 		p.session.set(state, nil)
-		p.report(ctx, request, err)
+		const unavailable = "Could not establish a connection."
+		p.reject(ctx, request, err, unavailable)
 		return
 	}
 	var retained *jsonrpc.Request
@@ -189,7 +192,7 @@ func (p proxy) initialize(ctx context.Context, request *jsonrpc.Request) {
 		retained = request
 	}
 	p.session.set(state, retained)
-	_ = p.write(ctx, response)
+	p.reply(ctx, request, response)
 }
 
 // negotiateSession posts an initialize call and extracts the negotiated protocol version.
@@ -234,9 +237,53 @@ func (p proxy) forward(
 		pending.finish(request)
 	}
 	if err != nil {
-		p.report(ctx, request, err)
+		p.reject(ctx, request, err, uncertainResult)
 	} else if response != nil {
-		_ = p.write(ctx, response)
+		p.reply(ctx, request, response)
+	}
+}
+
+// reply separates SDK diagnostics from protocol advice while forwarding cancellation responses intact.
+func (p proxy) reply(ctx context.Context, request *jsonrpc.Request, response *jsonrpc.Response) {
+	const requestCanceled = -32800
+	if rpc, ok := errors.AsType[*jsonrpc.Error](response.Error); ok && rpc.Code != requestCanceled {
+		message := rpc.Message
+		if string(rpc.Data) != daemonmcp.ProtocolAdvice {
+			slog.WarnContext(ctx, diagnostic, "error", rpc, "code", rpc.Code, "data", string(rpc.Data))
+			message = protocolMessage(request.Method, rpc.Code)
+		}
+		response.Error = &jsonrpc.Error{Code: rpc.Code, Message: message, Data: nil}
+	}
+	_ = p.write(ctx, response)
+}
+
+// protocolMessage describes malformed calls without copying the SDK's decoding diagnostics.
+func protocolMessage(method string, code int64) string {
+	const (
+		invalid     = "Check the request method and parameter types."
+		unknown     = "Choose a supported method."
+		preview     = "Choose a name from prompts/list and omit arguments."
+		list        = "List prompts without a cursor, or use the previous nextCursor."
+		tools       = "Use a name from tools/list and pass arguments as an object."
+		getPrompt   = "prompts/get"
+		listPrompts = "prompts/list"
+		callTool    = "tools/call"
+	)
+	switch code {
+	case jsonrpc.CodeInvalidParams, jsonrpc.CodeInvalidRequest, jsonrpc.CodeParseError:
+		switch method {
+		case getPrompt:
+			return preview
+		case listPrompts:
+			return list
+		case callTool:
+			return tools
+		}
+		return invalid
+	case jsonrpc.CodeMethodNotFound:
+		return unknown
+	default:
+		return uncertainResult
 	}
 }
 
@@ -256,15 +303,25 @@ func (p proxy) write(ctx context.Context, msg jsonrpc.Message) error {
 	return nil
 }
 
-// report matches a transport error to the original call without including its arguments.
-func (p proxy) report(ctx context.Context, request *jsonrpc.Request, err error) {
-	if ctx.Err() != nil {
-		return
-	}
-	if request == nil || !request.IsCall() {
+// notSent distinguishes failed admission from loss of a reply after dispatch.
+const notSent = "The request was not sent. Establish a connection first."
+
+// uncertainResult warns that losing a reply does not roll back the work.
+const uncertainResult = "Could not confirm the result. Check for effects before repeating the request."
+
+// logTransportFailure keeps the original diagnostic on the bridge's stderr.
+func logTransportFailure(ctx context.Context, err error) {
+	if ctx.Err() == nil {
 		slog.WarnContext(ctx, diagnostic, "error", err)
+	}
+}
+
+// reject reports a transport failure to the operator and sends only the selected guidance on stdio.
+func (p proxy) reject(ctx context.Context, request *jsonrpc.Request, err error, message string) {
+	logTransportFailure(ctx, err)
+	if ctx.Err() != nil || request == nil || !request.IsCall() {
 		return
 	}
-	rpc := &jsonrpc.Error{Code: transportErrorCode, Message: err.Error(), Data: nil}
+	rpc := &jsonrpc.Error{Code: transportErrorCode, Message: message, Data: nil}
 	_ = p.write(ctx, &jsonrpc.Response{ID: request.ID, Error: rpc, Result: nil, Extra: nil})
 }

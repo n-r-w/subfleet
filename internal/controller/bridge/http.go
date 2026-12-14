@@ -85,10 +85,6 @@ func parseEndpoint(value string) (*url.URL, error) {
 	}
 	target, err := url.Parse(value)
 	if err != nil {
-		// The parser's underlying cause describes what is invalid without quoting the whole URL.
-		if invalid, ok := errors.AsType[*url.Error](err); ok {
-			err = invalid.Err
-		}
 		return nil, fmt.Errorf("invalid daemon MCP listener URL: %w", err)
 	}
 	const localhost = "localhost"
@@ -134,9 +130,6 @@ func (u upstream) request(ctx context.Context, method string, state session, bod
 	}
 	resp, err := u.client.Do(req)
 	if err != nil {
-		if failed, ok := errors.AsType[*url.Error](err); ok {
-			err = failed.Err
-		}
 		return nil, fmt.Errorf("MCP %s to %s: %w", method, u.endpoint.Host, err)
 	}
 	return resp, nil
@@ -282,11 +275,11 @@ func (e unknownSessionError) Unwrap() []error { return []error{e.cause, errUnkno
 func httpFailure(method string, response *http.Response) error {
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
 	cause := fmt.Errorf("MCP %s: HTTP %s", method, response.Status)
-	text := strings.TrimSpace(string(body))
+	text := string(body)
 	if text != "" {
 		cause = fmt.Errorf("%w: %s", cause, text)
 	}
-	if err == nil && response.StatusCode == http.StatusNotFound && text == unknownSessionMessage {
+	if err == nil && response.StatusCode == http.StatusNotFound && strings.TrimSpace(text) == unknownSessionMessage {
 		if media, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type")); media == plainTextMediaType {
 			return unknownSessionError{cause: cause}
 		}

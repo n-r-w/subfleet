@@ -7,7 +7,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -54,7 +53,7 @@ func (e WorkflowError) agentAdvice() string {
 	const (
 		accessFailure = "Could not verify session access."
 		readFailure   = "Could not read the workflow."
-		writeFailure  = "Could not save the change. Use workflow_inspect before retrying."
+		writeFailure  = "Could not confirm the change. Use workflow_inspect on the original run before retrying."
 		startFailure  = "Could not confirm activation. If you retry, use the same start_key and arguments."
 		badDirectory  = "Use an accessible absolute directory as cwd."
 		unavailable   = "Run unavailable. Choose a run from workflow_find."
@@ -104,8 +103,7 @@ func (e WorkflowError) agentAdvice() string {
 
 // message provides the actual stage and choices only for an authorized refusal.
 func (e WorkflowError) message() string {
-	// Mask the advice before adding the workflow author's stage content.
-	advice := session.MaskBearers(e.agentAdvice())
+	advice := e.agentAdvice()
 	run, ok := e.Current.Get()
 	if !ok {
 		return advice

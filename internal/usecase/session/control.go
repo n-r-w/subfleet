@@ -51,8 +51,13 @@ func (c command) wait(ctx context.Context) (state.Outcome, error) {
 	case result := <-c.reply:
 		return result.outcome, result.err
 	case <-ctx.Done():
-		if c.kind == sendCommand {
-			// The command was already admitted and can finish after the caller stops waiting.
+		// An admitted command can finish after its caller stops waiting.
+		switch c.kind {
+		case startCommand:
+			return "", mcp.StartOutcomeUnknown.WithCause(ctx.Err())
+		case stopCommand:
+			return "", mcp.StopOutcomeUnknown.WithCause(ctx.Err())
+		case sendCommand:
 			return "", mcp.SendDeliveryUnknown.WithCause(ctx.Err())
 		}
 		return "", ctx.Err()

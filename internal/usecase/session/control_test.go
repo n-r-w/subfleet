@@ -16,21 +16,27 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-// TestCanceledAdmittedSendHasUnknownDelivery verifies that losing the reply does not imply the message was refused.
-func TestCanceledAdmittedSendHasUnknownDelivery(t *testing.T) {
+// TestCanceledAdmittedCommand distinguishes an unknown outcome from a rejected command.
+func TestCanceledAdmittedCommand(t *testing.T) {
 	t.Parallel()
-	// Arrange an admitted command with no reply and a canceled caller.
-	cmd := newCommand(sendCommand, "follow-up")
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	for kind, reason := range map[commandKind]mcp.RejectionReason{
+		startCommand: mcp.StartOutcomeUnknown,
+		sendCommand:  mcp.SendDeliveryUnknown,
+		stopCommand:  mcp.StopOutcomeUnknown,
+	} {
+		// Arrange an admitted command that can complete after its caller disconnects.
+		cmd := newCommand(kind, "follow-up")
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
 
-	// Act by waiting for the admitted command's acknowledgment.
-	outcome, err := cmd.wait(ctx)
+		// Act by waiting for an acknowledgment that cannot arrive in time.
+		outcome, err := cmd.wait(ctx)
 
-	// Assert the caller has no outcome and receives the delivery issue with its original cause.
-	require.Empty(t, outcome)
-	require.Equal(t, mcp.SendDeliveryUnknown.WithCause(context.Canceled), err)
-	require.ErrorIs(t, err, context.Canceled)
+		// Assert the operator retains the cause and the caller can identify uncertainty.
+		require.Empty(t, outcome)
+		require.ErrorIs(t, err, context.Canceled)
+		require.Equal(t, reason.WithCause(context.Canceled), err)
+	}
 }
 
 // TestBlankSendKeepsItsOwnDiagnostic checks that input denial does not invent an underlying error.
@@ -239,11 +245,11 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 	terminal.Cause = refusal
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnFinished && u.Detail == refusal.Error() &&
+			return u.Event == state.TurnFinished && u.Detail.Error() == refusal.Error() &&
 				u.View.Outcome.OrEmpty() == state.Completed
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.SessionSuspended && u.Detail == "stop: "+closeErr.Error() &&
+			return u.Event == state.SessionSuspended && u.Detail.Error() == "stop: "+closeErr.Error() &&
 				u.View.Status == state.Error
 		})),
 	)
@@ -293,12 +299,12 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnFinished && u.View.LastSeq == 6 && u.View.Outcome.OrEmpty() == state.Failed &&
-				u.View.Failure.OrEmpty().Code == codeTurn && u.View.Failure.OrEmpty().Message == readerErr.Error() &&
+				u.View.Failure.OrEmpty().Code == codeTurn && u.View.Failure.OrEmpty().Error() == readerErr.Error() &&
 				!u.View.Failure.OrEmpty().Uncertain
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.SessionSuspended && u.View.LastSeq == 7 &&
-				u.Detail == "stop: independent interrupt write failure\nindependent process close failure"
+				u.Detail.Error() == "stop: independent interrupt write failure\nindependent process close failure"
 		})),
 	)
 	// Act on the live loss, then the release result that repeats it and adds separate failures.

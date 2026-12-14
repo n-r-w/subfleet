@@ -61,7 +61,7 @@ func TestFilteredPromptPages(t *testing.T) {
 	var params *mcp.ListPromptsParams
 	for len(want) > 0 {
 		// Act by listing the first page or following the previous cursor.
-		page, err := listPrompts(catalog, actor, params)
+		page, err := listPrompts(ctx, catalog, actor, params)
 		// Assert each page contains the next permitted IDs in order.
 		require.NoError(t, err)
 		size := min(promptPageSize, len(want))
@@ -80,7 +80,7 @@ func TestFilteredPromptPages(t *testing.T) {
 	}
 
 	// Act with a malformed cursor and an existing but ungranted ID.
-	_, invalid := listPrompts(catalog, actor, &mcp.ListPromptsParams{Meta: nil, Cursor: "!"})
+	_, invalid := listPrompts(ctx, catalog, actor, &mcp.ListPromptsParams{Meta: nil, Cursor: "!"})
 	//nolint:exhaustruct_v5 // The SDK defaults prompt arguments and metadata.
 	_, denied := getPrompt(catalog, actor, &mcp.GetPromptParams{Name: fmt.Sprintf(idFormat, width, 2)})
 	// Act with a granted ID but unexpected arguments.

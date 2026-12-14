@@ -269,7 +269,7 @@ func (p proxy) listen(ctx context.Context, body io.ReadCloser) {
 	defer func() { _ = body.Close() }()
 	for msg, err := range streamMessages(body) {
 		if err != nil {
-			p.report(ctx, nil, fmt.Errorf("read MCP GET stream: %w", err))
+			logTransportFailure(ctx, fmt.Errorf("read MCP GET stream: %w", err))
 			return
 		}
 		if writeErr := p.write(ctx, msg); writeErr != nil {

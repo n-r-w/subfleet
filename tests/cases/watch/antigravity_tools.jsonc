@@ -22,14 +22,15 @@
     {"id":"calls","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"tool-calls"}},
     // Assert that the live folded frame has all subjects, but no expanded-only fields.
     {"id":"pending","kind":"await","handler":"CheckWatchScreen","request":{"background":{"○  run_command":"ansi:8"},"foreground":{"○  run_command":"ansi:14"},"contains":["○  run_command · printf AGY_COMMAND","○  read_file · docs/agy.md","○  mcp_fixture_lookup · lookup_record","○  no_args","○  empty_args"],"absent":["AGY_NESTED","StartLine"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    // Act by pressing p in the real PTY before any tool result arrives.
+    // Act by expanding the arguments before results arrive, with room for one full owner field.
+    {"id":"room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":168,"rows":42}},
     {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
     // Assert that the structured arguments retain their nested values and types.
-    {"id":"live-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["CommandLine","/fixture","StartLine","ToolName","lookup_record","\"enabled\": false","\"id\": 47","AGY_NESTED","null"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"live-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["orchestrator_token","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","CommandLine","/fixture","StartLine","ToolName","lookup_record","\"enabled\": false","\"id\": 47","AGY_NESTED","null"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by sending terminal tool records while the expanded frame is active.
     {"id":"results","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"tool-results"}},
     // Assert that updating the original rows preserves the argument detail and original diagnostic.
-    {"id":"expanded-results","kind":"await","handler":"CheckWatchScreen","request":{"foreground":{"✓  run_command":"ansi:10","×  mcp_fixture_lookup failed":"ansi:9"},"contains":["✓  run_command","✓  read_file","×  mcp_fixture_lookup failed","AGY_NESTED","AGY_TOOL_ERROR","\"id\": 47","×  no_args failed","DETAIL_FREE_SECOND_LINE","WRAPPED_TAIL"],"absent":["○  run_command","○  read_file","○  mcp_fixture_lookup","×  Tool failed"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"expanded-results","kind":"await","handler":"CheckWatchScreen","request":{"foreground":{"✓  run_command":"ansi:10","×  mcp_fixture_lookup failed":"ansi:9"},"contains":["✓  run_command","✓  read_file","×  mcp_fixture_lookup failed","AGY_NESTED","AGY_TOOL_ERROR sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","\"id\": 47","×  no_args failed","DETAIL_FREE_SECOND_LINE","WRAPPED_TAIL"],"absent":["○  run_command","○  read_file","○  mcp_fixture_lookup","×  Tool failed"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by refolding the live view after both failures.
     {"id":"refold","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
     // Assert a failure without a subject still uses wrapped body rows, including the end of the long first line.

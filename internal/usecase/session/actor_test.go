@@ -41,15 +41,21 @@ func TestRefusalWriteFaultKeepsCertainty(t *testing.T) {
 			Failure:     mo.None[state.FailureError](),
 		},
 	)
-	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(errors.New("original write fault!"))
+	writeErr := errors.New("original write fault!")
+	backend := errors.New("backend refused!\nsecond line.")
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(writeErr)
 	// Act on a definitive rejection from the backend.
-	a.failJob(t.Context(), RefusalError{Cause: errors.New("backend refused!\nsecond line.")})
+	a.failJob(t.Context(), RefusalError{Cause: backend})
 	// Assert the live failure preserves both causes and the last committed boundary without uncertainty.
 	failure := a.manager.faults["sf-7"]
 	require.Equal(t, int64(3), failure.LastSeq)
 	require.Equal(t, state.Failed, failure.Outcome.OrEmpty())
 	require.False(t, failure.Failure.OrEmpty().Uncertain)
-	require.EqualError(t, (<-reply).err, "original write fault!\nbackend refused!\nsecond line.")
+	for _, err := range []error{(<-reply).err, failure.Failure.OrEmpty()} {
+		require.EqualError(t, err, "original write fault!\nbackend refused!\nsecond line.")
+		require.ErrorIs(t, err, writeErr)
+		require.ErrorIs(t, err, backend)
+	}
 }
 
 // TestExitWriteFaultKeepsCommittedOutcome verifies an exit fault does not replace a settled turn.
@@ -75,7 +81,8 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(errors.New("original write fault!"))
 	// Act on backend exit and then on a durability event from the detached epoch.
 	oldEpoch := a.epoch
-	err := a.applyCurrent(t.Context(), NewExitEvent(a.epoch, errors.New("original backend exit!")))
+	exit := errors.New("original backend exit!")
+	err := a.applyCurrent(t.Context(), NewExitEvent(a.epoch, exit))
 	stale := NewBarrierEvent(TurnAccepted, oldEpoch)
 	a.applyEvent(t.Context(), stale)
 	// Assert exit diagnostics accompany, rather than replace, the committed answer.
@@ -84,7 +91,8 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 	require.Equal(t, int64(7), failure.LastSeq)
 	require.Equal(t, state.Completed, failure.Outcome.OrEmpty())
 	require.Equal(t, "settled answer", failure.Response.OrEmpty())
-	require.Equal(t, "original write fault!\noriginal backend exit!", failure.Failure.OrEmpty().Message)
+	require.Equal(t, "original write fault!\noriginal backend exit!", failure.Failure.OrEmpty().Error())
+	require.ErrorIs(t, failure.Failure.OrEmpty(), exit)
 	require.ErrorIs(t, <-stale.Ack, ErrStaleHandle)
 }
 
@@ -169,7 +177,7 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 			default:
 			}
 			return u.Event == state.TurnFinished && u.View.LastSeq == 6 && u.PromptNumber == 1 &&
-				u.View.Failure.OrEmpty().Message == cause.Error()
+				u.View.Failure.OrEmpty().Error() == cause.Error()
 		}),
 		gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnAccepted && u.View.LastSeq == 7 && u.PromptNumber == 2 &&
@@ -177,7 +185,7 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 		}),
 		gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnFinished && u.View.LastSeq == 8 && u.PromptNumber == 2 &&
-				u.View.Status == state.Suspended && u.View.Failure.OrEmpty().Message == cause.Error()
+				u.View.Status == state.Suspended && u.View.Failure.OrEmpty().Error() == cause.Error()
 		}),
 	).Return(nil)
 	// Act on a conflict without evidence that the candidate started.
@@ -225,15 +233,19 @@ func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
 	require.ErrorIs(t, err, writeErr)
 	view := a.manager.faults["sf-7"]
 	require.Equal(t, int64(5), view.LastSeq)
-	expected := state.FailureError{
-		Code:           codeStorage,
-		Message:        errors.Join(writeErr, attributionErr).Error(),
-		Uncertain:      false,
-		MayHaveEffects: false,
+	for _, check := range []struct {
+		err       error
+		uncertain bool
+	}{{view.Failure.OrEmpty(), false}, {(<-reply).err, true}} {
+		var failure state.FailureError
+		require.ErrorAs(t, check.err, &failure)
+		require.Equal(t, codeStorage, failure.Code)
+		require.Equal(t, check.uncertain, failure.Uncertain)
+		require.False(t, failure.MayHaveEffects)
+		require.EqualError(t, failure, errors.Join(writeErr, attributionErr).Error())
+		require.ErrorIs(t, failure, attributionErr)
+		require.ErrorIs(t, failure, writeErr)
 	}
-	require.Equal(t, expected, view.Failure.OrEmpty())
-	expected.Uncertain = true
-	require.Equal(t, expected, (<-reply).err)
 }
 
 // TestWriteFaultSeparatesCurrentTurnAndCandidate verifies each reply and view keeps its own delivery facts.
@@ -299,10 +311,14 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 			require.Equal(t, codeStorage, fault.Code)
 			require.False(t, fault.Uncertain)
 			require.False(t, fault.MayHaveEffects)
-			require.Contains(t, fault.Message, writeErr.Error())
+			require.ErrorContains(t, fault, writeErr.Error())
+			require.ErrorIs(t, fault, writeErr)
+			require.ErrorIs(t, sendFault, writeErr)
 			if tc.candidateErr != nil {
-				require.Contains(t, sendFault.Message, tc.candidateErr.Error())
-				require.Contains(t, fault.Message, tc.candidateErr.Error())
+				require.ErrorContains(t, sendFault, tc.candidateErr.Error())
+				require.ErrorContains(t, fault, tc.candidateErr.Error())
+				require.ErrorIs(t, sendFault, tc.candidateErr)
+				require.ErrorIs(t, fault, tc.candidateErr)
 			}
 		})
 	}
@@ -328,11 +344,11 @@ func TestLossSeparatesActiveTurnAndPendingCandidate(t *testing.T) {
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.SubmissionFailed && u.EventPromptNumber == 2 && u.PromptNumber == 1 &&
-				u.SubmissionFailure.OrEmpty().Uncertain && u.SubmissionFailure.OrEmpty().Message == cause.Error()
+				u.SubmissionFailure.OrEmpty().Uncertain && u.SubmissionFailure.OrEmpty().Error() == cause.Error()
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnFinished && u.EventPromptNumber == 1 && u.PromptNumber == 1 &&
-				!u.View.Failure.OrEmpty().Uncertain && u.View.Failure.OrEmpty().Message == cause.Error()
+				!u.View.Failure.OrEmpty().Uncertain && u.View.Failure.OrEmpty().Error() == cause.Error()
 		})),
 	)
 	// Act on a process exit reaching the actor before a submission result or abort.
@@ -375,7 +391,7 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 			u.View.Status == state.Error &&
 			u.View.Outcome.OrEmpty() == state.Failed &&
 			failure.Code == codeCorrupted &&
-			failure.Message == cause.Error()
+			failure.Error() == cause.Error()
 	})).Return(nil)
 
 	// Act by applying a non-resumable TurnSettled failure event.
@@ -394,6 +410,7 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 	require.Equal(t, releaseFailure, a.release.reason)
 	require.Empty(t, a.manager.hints[a.view.ID])
 	sendErr := a.canSubmit(sendCommand)
+	require.ErrorIs(t, sendErr, cause)
 	require.Equal(
 		t,
 		mcp.SessionNotResumable.WithCause(
@@ -532,7 +549,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 	})))
 	a.reportFailure(t.Context(), state.FailureError{
 		Code:           codeExit,
-		Message:        "backend exited with status 1",
+		Cause:          errors.New("backend exited with status 1"),
 		Uncertain:      true,
 		MayHaveEffects: false,
 	})

@@ -24,11 +24,11 @@ import (
 func TestPresentToolErrorKeepsServerCause(t *testing.T) {
 	t.Parallel()
 	// Arrange a failure with a nested storage cause and an independently chosen public message.
-	cause := errors.New("original write error\nsecond line")
+	cause := errors.New("original write error\nsecond line sfo_" + strings.Repeat("a", 64))
 	original := fmt.Errorf("reserve session: %w", cause)
 
 	// Act by building the tool error.
-	result := presentToolError("Could not start the subagent.", original)
+	result := reportToolFailure(t.Context(), toolStart, original)
 
 	// Assert the SDK retains the original error for server-side inspection.
 	require.Same(t, original, result.GetError())
@@ -67,23 +67,28 @@ func TestWorkflowRefusal(t *testing.T) {
 	require.Contains(t, payload.Error, goal)
 }
 
-// TestMisplacedBearerAdvice keeps credentials out of validation errors on both sides of the tool call.
+// TestMisplacedBearerAdvice keeps a rejected ID intact on the server and out of both public representations.
 func TestMisplacedBearerAdvice(t *testing.T) {
 	t.Parallel()
-	// Arrange a validation diagnostic with a misplaced bearer and non-secret context.
+	// Arrange a misplaced owner token inside a longer invalid session ID.
 	token := "sfo_" + strings.Repeat("b", 64)
-	cause := invalidToolArgumentError("invalid input " + token + " for sf-1")
+	id := "private-session-" + token
+	original := errors.New("unknown session " + id)
+	cause := UnknownSession.WithCause(original)
 
-	// Act through the common validation error path.
-	result := presentToolError(string(cause), cause)
+	// Act through the same rejection path as an authenticated status lookup.
+	result := reportToolFailure(t.Context(), toolStatus, cause)
 
-	// Assert only the credential is withheld in both representations and the server diagnostic.
+	// Assert the operator retains the complete diagnosis, while the caller receives no part of the bad ID.
 	require.True(t, result.IsError)
+	require.ErrorIs(t, result.GetError(), original)
+	require.EqualError(t, result.GetError(), original.Error())
 	for _, message := range []string{
-		result.StructuredContent.(errorOutput).Error, result.Content[0].(*mcp.TextContent).Text, result.GetError().Error(),
+		result.StructuredContent.(errorOutput).Error, result.Content[0].(*mcp.TextContent).Text,
 	} {
+		require.NotEmpty(t, message)
+		require.NotContains(t, message, "private-session-")
 		require.NotContains(t, message, token)
-		require.Contains(t, message, "sf-1")
 	}
 }
 
@@ -95,7 +100,7 @@ func TestDelegationRejectionWithoutCause(t *testing.T) {
 	rejection := BlankMessage.WithDiagnostic(diagnostic)
 
 	// Act by presenting that rejection.
-	result := presentToolError(toolErrorMessage(toolSend, rejection), rejection)
+	result := reportToolFailure(t.Context(), toolSend, rejection)
 
 	// Assert the operator still sees the cause-less diagnostic, while the caller receives a correction.
 	require.EqualError(t, result.GetError(), diagnostic)
@@ -112,20 +117,20 @@ func TestPresentSendErrorWithKnownEffects(t *testing.T) {
 	// Arrange a follow-up handled without starting a managed task.
 	failure := session.FailureError{
 		Code:           session.CodePromptHandled,
-		Message:        "original extension diagnostic",
+		Cause:          errors.New("original extension diagnostic"),
 		Uncertain:      false,
 		MayHaveEffects: true,
 	}
 
 	// Act by presenting the failed send.
-	result := presentToolError(toolErrorMessage(toolSend, failure), failure)
+	result := reportToolFailure(t.Context(), toolSend, failure)
 
 	// Assert the public payloads agree and only the server retains the driver failure.
 	require.True(t, result.IsError)
 	payload, ok := result.StructuredContent.(errorOutput)
 	require.True(t, ok)
 	require.NotEmpty(t, payload.Error)
-	require.NotContains(t, payload.Error, failure.Message)
+	require.NotContains(t, payload.Error, failure.Error())
 	body, err := json.Marshal(payload)
 	require.NoError(t, err)
 	require.Len(t, result.Content, 1)
@@ -135,10 +140,10 @@ func TestPresentSendErrorWithKnownEffects(t *testing.T) {
 	require.Equal(t, failure, result.GetError())
 }
 
-// TestReportToolFailureLogsContextWithoutToken verifies MCP error logs include safe call metadata and omit secrets.
+// TestReportToolFailureLogsContext records original diagnostics and selected metadata without dumping inputs.
 //
 //nolint:paralleltest // Replaces the process-wide slog default logger for the duration of the test.
-func TestReportToolFailureLogsContextWithoutToken(t *testing.T) {
+func TestReportToolFailureLogsContext(t *testing.T) {
 	// Arrange a JSON slog default logger and a bound connection with a secret token in the tool input.
 	var buf bytes.Buffer
 	prev := slog.Default()
@@ -156,10 +161,10 @@ func TestReportToolFailureLogsContextWithoutToken(t *testing.T) {
 		Prompt:         "inspect changes",
 	})
 
-	// Act by logging the tool failure with the extracted safe attributes.
+	// Act by logging the tool failure with the selected attributes.
 	reportToolFailure(ctx, toolStart, errors.New("backend unavailable"), attrs...)
 
-	// Assert the warning includes session ID, agent, cwd, description and error while excluding the token.
+	// Assert the warning includes call metadata and the error without collecting the owner credential.
 	require.NotContains(t, buf.String(), secretToken)
 	var entry map[string]any
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
@@ -187,11 +192,12 @@ func TestReportToolFailureLogsContextWithoutToken(t *testing.T) {
 	reportToolFailure(ctx, toolWait, errors.New("bad ID "+otherToken), attrs...)
 
 	// Assert the logged batch preserves ordinary IDs and leaves the original arguments untouched.
-	require.NotContains(t, buf.String(), otherToken)
-	require.NotContains(t, buf.String(), ownerValue)
+	require.NotContains(t, buf.String(), secretToken)
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
 	batch := entry["local_session_ids"].([]any)
 	require.Len(t, batch, len(ids))
-	require.Equal(t, "sf-1", batch[0])
+	require.Equal(t, []any{"sf-1", otherToken, ownerValue}, batch)
+	require.Equal(t, ownerValue, entry["mode"])
+	require.Equal(t, "bad ID "+otherToken, entry["error"])
 	require.Equal(t, []string{"sf-1", otherToken, ownerValue}, ids)
 }

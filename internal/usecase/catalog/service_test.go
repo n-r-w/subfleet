@@ -30,9 +30,8 @@ func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 	// Act with a misplaced credential in a subagent name.
 	token := "sfo_" + strings.Repeat("b", 64)
 	_, _, err = svc.SelectLaunch(actor, "worker-"+token)
-	// Assert the refusal keeps the ordinary identifier but not the credential.
-	require.ErrorContains(t, err, "worker-")
-	require.NotContains(t, err.Error(), token)
+	// Assert a refused launch retains the entire requested name.
+	require.ErrorContains(t, err, "worker-"+token)
 	// Act at the configured depth limit.
 	candidate := discoveryConfig("other")
 	candidate.MaxDepth = 0

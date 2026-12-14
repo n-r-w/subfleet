@@ -4,6 +4,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -58,7 +59,7 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 		Failure: mo.Some(
 			session.FailureError{
 				Code:           "storage_write_failed",
-				Message:        "original diagnostic write failure",
+				Cause:          errors.New("original diagnostic write failure"),
 				Uncertain:      false,
 				MayHaveEffects: false,
 			},

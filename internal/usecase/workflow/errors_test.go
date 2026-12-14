@@ -35,17 +35,16 @@ func TestRecentFailures(t *testing.T) {
 	// Assert logs and the API source retain both the context and cause.
 	require.ErrorIs(t, err, original)
 	require.Contains(t, log.String(), "read failed: source diagnostic")
-	require.Equal(t, err.Error(), service.RecentFailures()[0].Message)
+	require.EqualError(t, service.RecentFailures()[0].Cause, err.Error())
 	// Act with a path error that echoes a misplaced credential.
 	credential := "sfo_" + strings.Repeat("a", 64)
 	err = service.ReportIdentityFailure(t.Context(), fmt.Errorf("open /work/%s: %w", credential, original))
-	// Assert the retained diagnostic excludes the credential and preserves the underlying cause.
+	// Assert the retained diagnostic and log preserve the complete path and original cause.
 	require.ErrorIs(t, err, original)
-	message := service.RecentFailures()[0].Message
-	require.NotContains(t, message, credential)
-	require.NotContains(t, log.String(), credential)
-	require.Contains(t, message, "open /work/")
-	require.Contains(t, message, original.Error())
+	require.Equal(t, "open /work/"+credential+": "+original.Error(), err.Error())
+	require.ErrorIs(t, service.RecentFailures()[0].Cause, original)
+	require.EqualError(t, service.RecentFailures()[0].Cause, err.Error())
+	require.Contains(t, log.String(), err.Error())
 	// Act by suppressing the log and filling the recent view beyond its limit.
 	level.Set(slog.LevelError + 1)
 	for i := range 21 {
@@ -54,7 +53,7 @@ func TestRecentFailures(t *testing.T) {
 	// Assert the latest twenty diagnostics remain, independent of the logging threshold.
 	recent := service.RecentFailures()
 	require.Len(t, recent, 20)
-	require.Equal(t, "storage failure 20", recent[0].Message)
-	require.Equal(t, "storage failure 1", recent[19].Message)
+	require.EqualError(t, recent[0].Cause, "storage failure 20")
+	require.EqualError(t, recent[19].Cause, "storage failure 1")
 	require.NotContains(t, log.String(), "storage failure")
 }

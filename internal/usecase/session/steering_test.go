@@ -50,20 +50,21 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 			require.Equal(t, int64(1), prior.PromptNumber)
 			require.Equal(t, prior.PromptNumber, prior.EventPromptNumber)
 			require.Equal(t, state.Stopped, prior.View.Outcome.OrEmpty())
-			require.Equal(t, closeErr.Error(), prior.Detail)
+			require.EqualError(t, prior.Detail, closeErr.Error())
+			require.ErrorIs(t, prior.Detail, closeErr)
 			require.Equal(t, started, prior.StartedAt)
 			require.Equal(t, state.SteeringFailed, candidate.Event)
 			require.Equal(t, int64(7), candidate.View.LastSeq)
 			require.Equal(t, int64(2), candidate.PromptNumber)
 			require.Equal(t, candidate.PromptNumber, candidate.EventPromptNumber)
 			require.Equal(t, state.Failed, candidate.View.Outcome.OrEmpty())
-			require.Equal(t, state.FailureError{
-				Code:           codeSteeringUnconfirmed,
-				Message:        steeringUnconfirmed + "\n" + closeErr.Error(),
-				Uncertain:      true,
-				MayHaveEffects: false,
-			}, candidate.View.Failure.OrEmpty())
-			require.Empty(t, candidate.Detail)
+			failure := candidate.View.Failure.OrEmpty()
+			require.Equal(t, codeSteeringUnconfirmed, failure.Code)
+			require.True(t, failure.Uncertain)
+			require.False(t, failure.MayHaveEffects)
+			require.EqualError(t, failure, steeringUnconfirmed+"\n"+closeErr.Error())
+			require.ErrorIs(t, failure, closeErr)
+			require.NoError(t, candidate.Detail)
 			require.True(t, candidate.StartedAt.IsZero())
 			require.Equal(t, prior.At, candidate.At)
 			return nil

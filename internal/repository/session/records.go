@@ -33,6 +33,16 @@ type failureRecord struct {
 	MayHaveEffects bool   `json:"may_have_effects,omitempty"`
 }
 
+// newFailureRecord captures the original diagnostic at the serialization boundary.
+func newFailureRecord(failure state.FailureError) failureRecord {
+	return failureRecord{
+		Code:           failure.Code,
+		Message:        failure.Error(),
+		Uncertain:      failure.Uncertain,
+		MayHaveEffects: failure.MayHaveEffects,
+	}
+}
+
 // eventRecord holds the optional facts of one normalized history event.
 type eventRecord struct {
 	BackendID        string           `json:"backend_session_id,omitempty"`
@@ -57,6 +67,9 @@ type eventRecord struct {
 func encodeEvent(update session.TurnUpdate) (string, error) {
 	var row eventRecord
 	row.PaneScreen = update.PaneScreen
+	if update.Detail != nil {
+		row.Detail = update.Detail.Error()
+	}
 	switch update.Event {
 	case state.BackendBound:
 		row.BackendID = update.BackendID
@@ -72,11 +85,10 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 		row.ToolArgs = update.Progress.Args
 		row.Failed = update.Progress.Failed
 	case state.TurnFinished, state.SteeringFailed:
-		row.Detail = update.Detail
 		row.Outcome = update.View.Outcome.OrEmpty()
 		row.Response = update.View.Response.ToPointer()
 		if failure, ok := update.View.Failure.Get(); ok {
-			record := failureRecord(failure)
+			record := newFailureRecord(failure)
 			row.Failure = &record
 		}
 	case state.LaunchBound:
@@ -88,10 +100,10 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 		state.RuntimeReleased,
 		state.RuntimeReleaseFailed,
 		state.RuntimeCleanupBlocked:
-		row.Detail = update.Detail
+		// Only the common details apply.
 	case state.SubmissionFailed:
 		if failure, ok := update.SubmissionFailure.Get(); ok {
-			record := failureRecord(failure)
+			record := newFailureRecord(failure)
 			row.Failure = &record
 		}
 	case state.SessionCreated, state.InputSent, state.InterruptIntent, state.RuntimeBound, state.CheckpointSaved:
@@ -107,7 +119,7 @@ func encodeFailure(value mo.Option[state.FailureError]) (sql.NullString, error) 
 	if !ok {
 		return sql.NullString{}, nil
 	}
-	body, err := json.Marshal(failureRecord(failure))
+	body, err := json.Marshal(newFailureRecord(failure))
 	if err != nil {
 		return sql.NullString{}, fmt.Errorf("encode turn failure: %w", err)
 	}
@@ -162,7 +174,12 @@ func scanView(rows *sql.Rows, extra ...any) (state.View, error) {
 		if err := json.Unmarshal([]byte(failure.String), &record); err != nil {
 			return state.View{}, fmt.Errorf("decode session %s failure: %w", view.ID, err)
 		}
-		view.Failure = mo.Some(state.FailureError(record))
+		view.Failure = mo.Some(state.FailureError{
+			Code:           record.Code,
+			Cause:          errors.New(record.Message),
+			Uncertain:      record.Uncertain,
+			MayHaveEffects: record.MayHaveEffects,
+		})
 	}
 	return view, nil
 }
