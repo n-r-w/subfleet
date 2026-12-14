@@ -134,7 +134,7 @@ done
 		Profile:   "",
 		Bin:       bin,
 		ExtraArgs: []string{"--v1-only"},
-		Env:       nil,
+		Env:       map[string]string{"CODEX_HOME": dir},
 		Settings:  []byte(`{}`),
 	}
 	settings := session.LaunchSettings{
@@ -162,16 +162,22 @@ done
 		Backend: backend,
 	}
 
-	// Act and Assert minimum rejection, unverified warning, and newest-route ConfigDecoder validation.
+	// Arrange missing session forwarding for both the availability probes and subsequent launches.
+	const registration = "[mcp_servers.subfleet]\ncommand = 'subfleet'\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.toml"), []byte(registration), 0o600))
+
+	// Act and Assert that forwarding diagnostics preserve the minimum version failure and compatibility warning.
 	require.NoError(t, os.WriteFile(versionFile, []byte("codex 0.135.0\n"), 0o600))
 	lowAvail := svc.CheckAvailability(t.Context(), backend)
 	require.ErrorContains(t, lowAvail.Failure, "below the minimum supported version 0.136.0")
+	require.Contains(t, lowAvail.Warning, "SUBFLEET_SESSION_ID")
 
 	require.NoError(t, os.WriteFile(versionFile, []byte("codex 0.173.0\n"), 0o600))
 	warnAvail := svc.CheckAvailability(t.Context(), backend)
 	require.NoError(t, warnAvail.Failure)
 	require.Equal(t, "v1-rpc", warnAvail.HandlerID)
 	require.Contains(t, warnAvail.Warning, "0.173.0")
+	require.Contains(t, warnAvail.Warning, "SUBFLEET_SESSION_ID")
 
 	// Assert ConfigDecoder validates via the newest route without executing a version probe.
 	probeMarker := filepath.Join(dir, "codex-decoder-probed")

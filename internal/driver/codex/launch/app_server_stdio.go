@@ -30,6 +30,9 @@ const (
 	longConfig  = "--config"
 )
 
+// HomeEnv selects the Codex user directory for both version probes and launches.
+const HomeEnv = "CODEX_HOME"
+
 // BackendSettings stores the native Codex directory selected for this installation.
 type BackendSettings struct {
 	Home string `json:"codex_home"`
@@ -53,7 +56,6 @@ type Snapshot struct {
 
 // Env applies the configured Codex home to both the probe and the app-server.
 func Env(backend config.Backend) (map[string]string, error) {
-	const nativeHome = "CODEX_HOME"
 	var options BackendSettings
 	if err := json.Unmarshal(backend.Settings, &options); err != nil {
 		return nil, fmt.Errorf("read Codex backend options: %w", err)
@@ -63,7 +65,7 @@ func Env(backend config.Backend) (map[string]string, error) {
 	}
 	env := make(map[string]string, len(backend.Env)+1)
 	maps.Copy(env, backend.Env)
-	env[nativeHome] = options.Home
+	env[HomeEnv] = options.Home
 	return env, nil
 }
 

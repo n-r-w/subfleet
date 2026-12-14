@@ -64,7 +64,14 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 		}
 	}
 	backend.Env = env
-	return common.ProbeVersion(ctx, backend, s.compatibility)
+	status := common.ProbeVersion(ctx, backend, s.compatibility)
+	if warning := forwardingWarning(env); warning != "" {
+		if status.Warning != "" {
+			status.Warning += " "
+		}
+		status.Warning += warning
+	}
+	return status
 }
 
 // defaultCompatibility returns the production Codex CLI version-routing table.
