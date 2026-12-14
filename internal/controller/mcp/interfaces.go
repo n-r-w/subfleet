@@ -16,7 +16,14 @@ import (
 // CatalogUsecase selects the available launch targets for a verified agent.
 type CatalogUsecase interface {
 	WorkflowCatalog() config.WorkflowCatalog
+	ToolAccess(actor session.Identity) ToolAccess
 	ListSubagents(ctx context.Context, actor session.Identity) ([]Subagent, error)
+}
+
+// ToolAccess reports which MCP tool families a caller may discover.
+type ToolAccess struct {
+	Subagents bool
+	Workflows bool
 }
 
 // Credentials identifies the owner and the agent acting for it.
@@ -28,6 +35,7 @@ type Credentials struct {
 // DelegationUsecase identifies callers and runs owner-scoped operations.
 type DelegationUsecase interface {
 	Identify(context.Context, mo.Option[string]) (session.Identity, error)
+	IdentifyForDiscovery(context.Context, mo.Option[string]) (session.Identity, error)
 	Initialize(ctx context.Context, sessionID mo.Option[string]) (Initialization, error)
 	VerifyOrchestrator(ctx context.Context, credentials Credentials) (session.Identity, error)
 	Start(ctx context.Context, request StartRequest) (string, error)

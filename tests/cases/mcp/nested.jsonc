@@ -19,6 +19,10 @@
     // Assert the original task reached the peer without extra input. No owner may act yet.
     {"id":"check-startup","kind":"verify","handler":"Verify","request":{"actual":"{{steps.startup.response}}","expected":{"gone":false,"submissions":1,"session_id":"sf-1","input":"/tmp/repo check"}}},
     {"id":"connect-named","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"named","session_id":"{{steps.startup.response.session_id}}"}},
+    // Act by listing tools before first-turn acceptance.
+    {"id":"tools-before-accept","kind":"action","handler":"ListTools","request":{"client":"named"}},
+    // Assert tools/list resolves the starting role and advertises only its permitted subagent tools.
+    {"id":"check-tools-before-accept","kind":"verify","handler":"Verify","request":{"actual":"{{steps.tools-before-accept.response}}","expected":{"subagent_init":{"$present":true},"subagent_list":{"$present":true},"subagent_send":{"$present":true},"subagent_start":{"$present":true},"subagent_status":{"$present":true},"subagent_stop":{"$present":true},"subagent_wait":{"$present":true}}}},
     {"id":"before-accept","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_init","arguments":{}}},
     {"id":"check-before-accept","kind":"verify","handler":"Verify","request":{"actual":"{{steps.before-accept.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"no-extra","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM orchestrators","expected":{"values":["1"]}}},

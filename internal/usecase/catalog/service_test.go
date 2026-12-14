@@ -9,7 +9,10 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TestDiscoveryRequiresCurrentEligibility checks executor eligibility and the shared depth bound.
@@ -50,4 +53,188 @@ func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 	// Assert an unbound agent cannot borrow the wildcard.
 	require.ErrorContains(t, err, "reader")
 	require.Nil(t, agents)
+}
+
+// TestToolAccessByRoleAndDepth checks that tool family visibility reflects role grants, depth, and catalog state.
+func TestToolAccessByRoleAndDepth(t *testing.T) {
+	t.Parallel()
+	// Arrange a config with roles spanning all four grant combinations and a depth bound of 2.
+	var review workflow.Definition
+	review.ID = "review"
+	var analyst, wfOnly, agOnly, extractor config.Agent
+	analyst.Agents = config.Grants{
+		All:   false,
+		Names: map[string]struct{}{"extractor": {}},
+	}
+	analyst.Workflows = config.Grants{
+		All:   false,
+		Names: map[string]struct{}{"review": {}},
+	}
+	wfOnly.Workflows = config.Grants{
+		All:   false,
+		Names: map[string]struct{}{"review": {}},
+	}
+	agOnly.Agents = config.Grants{
+		All:   false,
+		Names: map[string]struct{}{"extractor": {}},
+	}
+	cfg := discoveryConfig("fixture")
+	cfg.MaxDepth = 2
+	cfg.Orchestrator = config.Permissions{
+		Agents: config.Grants{
+			All:   true,
+			Names: nil,
+		},
+		Workflows: config.Grants{
+			All:   true,
+			Names: nil,
+		},
+	}
+	cfg.Workflows = map[string]workflow.Definition{"review": review}
+	cfg.Agents = map[string]config.Agent{
+		"analyst":       analyst,
+		"workflow_only": wfOnly,
+		"agents_only":   agOnly,
+		"extractor":     extractor,
+	}
+	svc := New(cfg, nil)
+
+	cases := []struct {
+		name  string
+		actor state.Identity
+		want  mcp.ToolAccess
+	}{
+		{
+			name: "orchestrator",
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     config.Orchestrator,
+				SessionID: mo.None[string](),
+				Depth:     0,
+			},
+			want: mcp.ToolAccess{
+				Subagents: true,
+				Workflows: true,
+			},
+		},
+		{
+			name: "analyst_below_max_depth",
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     "analyst",
+				SessionID: mo.Some("sf-1"),
+				Depth:     1,
+			},
+			want: mcp.ToolAccess{
+				Subagents: true,
+				Workflows: true,
+			},
+		},
+		{
+			name: "analyst_at_max_depth",
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     "analyst",
+				SessionID: mo.Some("sf-2"),
+				Depth:     2,
+			},
+			want: mcp.ToolAccess{
+				Subagents: false,
+				Workflows: true,
+			},
+		},
+		{
+			name: "workflow_only",
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     "workflow_only",
+				SessionID: mo.Some("sf-3"),
+				Depth:     1,
+			},
+			want: mcp.ToolAccess{
+				Subagents: false,
+				Workflows: true,
+			},
+		},
+		{
+			name: "agents_only",
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     "agents_only",
+				SessionID: mo.Some("sf-4"),
+				Depth:     1,
+			},
+			want: mcp.ToolAccess{
+				Subagents: true,
+				Workflows: false,
+			},
+		},
+		{
+			name: "extractor",
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     "extractor",
+				SessionID: mo.Some("sf-5"),
+				Depth:     1,
+			},
+			want: mcp.ToolAccess{
+				Subagents: false,
+				Workflows: false,
+			},
+		},
+		{
+			name: "removed_role",
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     "removed",
+				SessionID: mo.Some("sf-6"),
+				Depth:     1,
+			},
+			want: mcp.ToolAccess{
+				Subagents: false,
+				Workflows: false,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Act by evaluating tool family access for the role.
+			got := svc.ToolAccess(tc.actor)
+			// Assert the expected tool families are advertised.
+			require.Equal(t, tc.want, got)
+		})
+	}
+
+	// Act by disabling the workflow catalog.
+	disabled := cfg
+	disabled.Workflows = nil
+	svcDisabled := New(disabled, nil)
+	// Assert workflow tools disappear even for roles with workflow grants.
+	require.Equal(
+		t,
+		mcp.ToolAccess{
+			Subagents: true,
+			Workflows: false,
+		},
+		svcDisabled.ToolAccess(state.Identity{
+			Origin:    state.Origin{},
+			Agent:     config.Orchestrator,
+			SessionID: mo.None[string](),
+			Depth:     0,
+		}),
+	)
+	require.Equal(
+		t,
+		mcp.ToolAccess{
+			Subagents: false,
+			Workflows: false,
+		},
+		svcDisabled.ToolAccess(state.Identity{
+			Origin:    state.Origin{},
+			Agent:     "workflow_only",
+			SessionID: mo.Some("sf-7"),
+			Depth:     1,
+		}),
+	)
 }

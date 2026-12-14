@@ -33,6 +33,11 @@ func (g Grants) Allows(name string) bool {
 	return g.All || ok
 }
 
+// Any reports whether the grant permits at least one target.
+func (g Grants) Any() bool {
+	return g.All || len(g.Names) > 0
+}
+
 // Orchestrator names the external initiator and is reserved outside the role catalog.
 const Orchestrator = "orchestrator"
 

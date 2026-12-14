@@ -61,6 +61,20 @@ func (mr *MockCatalogUsecaseMockRecorder) ListSubagents(ctx, actor any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSubagents", reflect.TypeOf((*MockCatalogUsecase)(nil).ListSubagents), ctx, actor)
 }
 
+// ToolAccess mocks base method.
+func (m *MockCatalogUsecase) ToolAccess(actor session.Identity) ToolAccess {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ToolAccess", actor)
+	ret0, _ := ret[0].(ToolAccess)
+	return ret0
+}
+
+// ToolAccess indicates an expected call of ToolAccess.
+func (mr *MockCatalogUsecaseMockRecorder) ToolAccess(actor any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ToolAccess", reflect.TypeOf((*MockCatalogUsecase)(nil).ToolAccess), actor)
+}
+
 // WorkflowCatalog mocks base method.
 func (m *MockCatalogUsecase) WorkflowCatalog() config.WorkflowCatalog {
 	m.ctrl.T.Helper()
@@ -112,6 +126,21 @@ func (m *MockDelegationUsecase) Identify(arg0 context.Context, arg1 mo.Option[st
 func (mr *MockDelegationUsecaseMockRecorder) Identify(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Identify", reflect.TypeOf((*MockDelegationUsecase)(nil).Identify), arg0, arg1)
+}
+
+// IdentifyForDiscovery mocks base method.
+func (m *MockDelegationUsecase) IdentifyForDiscovery(arg0 context.Context, arg1 mo.Option[string]) (session.Identity, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IdentifyForDiscovery", arg0, arg1)
+	ret0, _ := ret[0].(session.Identity)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IdentifyForDiscovery indicates an expected call of IdentifyForDiscovery.
+func (mr *MockDelegationUsecaseMockRecorder) IdentifyForDiscovery(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IdentifyForDiscovery", reflect.TypeOf((*MockDelegationUsecase)(nil).IdentifyForDiscovery), arg0, arg1)
 }
 
 // Initialize mocks base method.

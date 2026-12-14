@@ -17,8 +17,8 @@ import (
 // ownerPrefix identifies issued orchestrator tokens.
 const ownerPrefix = "sfo_"
 
-// bearerBytes provides 256 bits of randomness for each orchestrator token.
-const bearerBytes = 32
+// bearerBytes provides 64 bits of randomness for each orchestrator token.
+const bearerBytes = 8
 
 // newBearer allocates independent credentials from cryptographic randomness.
 func newBearer() string {
@@ -29,6 +29,20 @@ func newBearer() string {
 
 // Identify resolves the bridge binding against durable session facts before each privileged call.
 func (s *Service) Identify(ctx context.Context, sessionID mo.Option[string]) (state.Identity, error) {
+	return s.identify(ctx, sessionID, true)
+}
+
+// IdentifyForDiscovery resolves the caller identity for capability discovery, including starting delegated sessions.
+func (s *Service) IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (state.Identity, error) {
+	return s.identify(ctx, sessionID, false)
+}
+
+// identify resolves the bridge binding and optionally requires first-turn acceptance.
+func (s *Service) identify(
+	ctx context.Context,
+	sessionID mo.Option[string],
+	requireAccepted bool,
+) (state.Identity, error) {
 	id, delegated := sessionID.Get()
 	if !delegated {
 		return state.Identity{
@@ -53,7 +67,9 @@ func (s *Service) Identify(ctx context.Context, sessionID mo.Option[string]) (st
 		if failed {
 			return state.Identity{}, mcp.InvalidSession.WithCause(fault.Failure.OrEmpty())
 		}
-		return state.Identity{}, mcp.PendingSession.WithDiagnostic("first input not accepted yet")
+		if requireAccepted {
+			return state.Identity{}, mcp.PendingSession.WithDiagnostic("first input not accepted yet")
+		}
 	}
 	return identity, nil
 }

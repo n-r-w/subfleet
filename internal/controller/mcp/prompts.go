@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -19,19 +18,12 @@ import (
 // catalogKey carries the generation that admitted this request across SDK schema validation.
 type catalogKey struct{}
 
-// workflowRequests applies catalog availability without mutating the shared SDK registry.
+// workflowRequests applies caller-scoped tool and workflow availability without mutating the shared SDK registry.
 func (s *Service) workflowRequests(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		switch call := req.(type) {
 		case *mcp.ListToolsRequest:
-			result, err := next(ctx, method, req)
-			if list, ok := result.(*mcp.ListToolsResult); ok && err == nil && !s.catalog.WorkflowCatalog().Enabled() {
-				list.Tools = slices.DeleteFunc(
-					list.Tools,
-					func(tool *mcp.Tool) bool { return strings.HasPrefix(tool.Name, workflowPrefix) },
-				)
-			}
-			return result, err
+			return s.listTools(ctx, method, req, next)
 		case *mcp.ListPromptsRequest, *mcp.GetPromptRequest:
 			const unavailable = "Could not access workflow previews."
 			admitted, release, err := s.admitTool(ctx, req)
@@ -60,6 +52,52 @@ func (s *Service) workflowRequests(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		return next(ctx, method, req)
 	}
+}
+
+// listTools filters the advertised tool inventory for the admitted caller without mutating the SDK slice.
+func (s *Service) listTools(
+	ctx context.Context,
+	method string,
+	req mcp.Request,
+	next mcp.MethodHandler,
+) (mcp.Result, error) {
+	const unavailable = "Could not list tools."
+	admitted, release, err := s.admitTool(ctx, req)
+	if err != nil {
+		const failed = "admit tool list"
+		slog.WarnContext(ctx, failed, "error", err)
+		return nil, protocolAdvice(jsonrpc.CodeInternalError, unavailable)
+	}
+	defer release()
+	actor, err := s.delegation.IdentifyForDiscovery(admitted, boundSession(admitted))
+	if err != nil {
+		if rejected, ok := errors.AsType[delegationRejectionError](err); ok {
+			return nil, protocolAdvice(jsonrpc.CodeInvalidParams, rejected.reason.agentAdvice())
+		}
+		const failed = "identify tool list caller"
+		slog.WarnContext(ctx, failed, "error", err)
+		return nil, protocolAdvice(jsonrpc.CodeInternalError, unavailable)
+	}
+	result, err := next(admitted, method, req)
+	if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
+		list.Tools = filterTools(list.Tools, s.catalog.ToolAccess(actor))
+	}
+	return result, err
+}
+
+// filterTools returns a fresh slice containing only tools from permitted families.
+func filterTools(tools []*mcp.Tool, access ToolAccess) []*mcp.Tool {
+	filtered := make([]*mcp.Tool, 0, len(tools))
+	for _, tool := range tools {
+		if !access.Subagents && strings.HasPrefix(tool.Name, subagentPrefix) {
+			continue
+		}
+		if !access.Workflows && strings.HasPrefix(tool.Name, workflowPrefix) {
+			continue
+		}
+		filtered = append(filtered, tool)
+	}
+	return filtered
 }
 
 // promptPageSize limits the number of permitted prompts per page.

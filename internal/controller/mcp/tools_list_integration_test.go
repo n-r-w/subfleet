@@ -1,0 +1,266 @@
+//go:build integration
+
+package mcp
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+)
+
+// TestListToolsFilteredByCallerAccess checks dynamic tools/list filtering across roles and concurrent sessions.
+func TestListToolsFilteredByCallerAccess(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a shared MCP server with concurrent sessions representing different roles and access levels.
+	type roleCase struct {
+		name      string
+		boundID   mo.Option[string]
+		actor     state.Identity
+		access    ToolAccess
+		wantSub   bool
+		wantFlow  bool
+		wantCount int
+	}
+	cases := []roleCase{
+		{
+			name:    "orchestrator",
+			boundID: mo.None[string](),
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     config.Orchestrator,
+				SessionID: mo.None[string](),
+				Depth:     0,
+			},
+			access: ToolAccess{
+				Subagents: true,
+				Workflows: true,
+			},
+			wantSub:   true,
+			wantFlow:  true,
+			wantCount: 13,
+		},
+		{
+			name:    "analyst",
+			boundID: mo.Some("sf-1"),
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     "analyst",
+				SessionID: mo.Some("sf-1"),
+				Depth:     1,
+			},
+			access: ToolAccess{
+				Subagents: true,
+				Workflows: true,
+			},
+			wantSub:   true,
+			wantFlow:  true,
+			wantCount: 13,
+		},
+		{
+			name:    "workflow_only",
+			boundID: mo.Some("sf-2"),
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     "workflow_only",
+				SessionID: mo.Some("sf-2"),
+				Depth:     1,
+			},
+			access: ToolAccess{
+				Subagents: false,
+				Workflows: true,
+			},
+			wantSub:   false,
+			wantFlow:  true,
+			wantCount: 6,
+		},
+		{
+			name:    "agents_only",
+			boundID: mo.Some("sf-3"),
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     "agents_only",
+				SessionID: mo.Some("sf-3"),
+				Depth:     1,
+			},
+			access: ToolAccess{
+				Subagents: true,
+				Workflows: false,
+			},
+			wantSub:   true,
+			wantFlow:  false,
+			wantCount: 7,
+		},
+		{
+			name:    "extractor",
+			boundID: mo.Some("sf-4"),
+			actor: state.Identity{
+				Origin:    state.Origin{},
+				Agent:     "extractor",
+				SessionID: mo.Some("sf-4"),
+				Depth:     1,
+			},
+			access: ToolAccess{
+				Subagents: false,
+				Workflows: false,
+			},
+			wantSub:   false,
+			wantFlow:  false,
+			wantCount: 0,
+		},
+	}
+
+	mocks := gomock.NewController(t)
+	catalog := NewMockCatalogUsecase(mocks)
+	delegation := NewMockDelegationUsecase(mocks)
+	for _, tc := range cases {
+		delegation.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
+		catalog.EXPECT().ToolAccess(tc.actor).Return(tc.access).AnyTimes()
+	}
+
+	service := New(catalog, delegation, nil, "v0.2.0")
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+
+	// Act by listing tools across all roles concurrently to verify no shared slice mutation.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	const iterations = 4
+	var wg sync.WaitGroup
+	for _, tc := range cases {
+		wg.Go(func() {
+			headers := initTestMCPSession(t, ctx, server, tc.boundID)
+			const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
+			for range iterations {
+				status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, listTools)
+				// Assert each role receives only its permitted tool families and a non-null tools array.
+				require.Equal(t, http.StatusOK, status, "%s: %s", tc.name, body)
+				var listed struct {
+					Result struct {
+						Tools []mcp.Tool `json:"tools"`
+					} `json:"result"`
+				}
+				require.NoError(t, json.Unmarshal(body, &listed), "%s: %s", tc.name, body)
+				require.NotNil(t, listed.Result.Tools, "%s: %s", tc.name, body)
+				require.Len(t, listed.Result.Tools, tc.wantCount, "%s: %s", tc.name, body)
+				names := make([]string, 0, len(listed.Result.Tools))
+				for i := range listed.Result.Tools {
+					name := listed.Result.Tools[i].Name
+					names = append(names, name)
+					if !tc.wantSub {
+						require.False(t, strings.HasPrefix(name, subagentPrefix), "%s leaked %s", tc.name, name)
+					}
+					if !tc.wantFlow {
+						require.False(t, strings.HasPrefix(name, workflowPrefix), "%s leaked %s", tc.name, name)
+					}
+				}
+				if tc.wantSub {
+					require.True(t, slices.Contains(names, toolInit), "%s missing %s", tc.name, toolInit)
+				}
+				if tc.wantFlow {
+					require.True(
+						t,
+						slices.Contains(names, toolWorkflowList),
+						"%s missing %s",
+						tc.name,
+						toolWorkflowList,
+					)
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// TestListToolsIdentityFailures checks protocol error mapping when caller discovery fails.
+func TestListToolsIdentityFailures(t *testing.T) {
+	t.Parallel()
+
+	// Arrange two delegated sessions: one rejected as invalid and one failing with a storage error.
+	mocks := gomock.NewController(t)
+	catalog := NewMockCatalogUsecase(mocks)
+	delegation := NewMockDelegationUsecase(mocks)
+	const invalidID, brokenID = "sf-91", "sf-92"
+	delegation.EXPECT().
+		IdentifyForDiscovery(gomock.Any(), mo.Some(invalidID)).
+		Return(state.Identity{}, InvalidSession.WithDiagnostic("unknown session"))
+	delegation.EXPECT().
+		IdentifyForDiscovery(gomock.Any(), mo.Some(brokenID)).
+		Return(state.Identity{}, errors.New("sqlite locked"))
+
+	service := New(catalog, delegation, nil, "v0.2.0")
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
+
+	// Act by requesting tools/list on the invalid session.
+	invalidHeaders := initTestMCPSession(t, ctx, server, mo.Some(invalidID))
+	status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, invalidHeaders, listTools)
+	// Assert invalid sessions receive InvalidParams without leaking internal diagnostics.
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var rpcErr struct {
+		Error jsonrpc.Error `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(body, &rpcErr))
+	require.Equal(t, int64(jsonrpc.CodeInvalidParams), rpcErr.Error.Code)
+	require.NotContains(t, rpcErr.Error.Message, "unknown session")
+
+	// Act by requesting tools/list on the session with a storage error.
+	brokenHeaders := initTestMCPSession(t, ctx, server, mo.Some(brokenID))
+	status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, brokenHeaders, listTools)
+	// Assert storage failures receive InternalError without leaking the SQLite error.
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	rpcErr = struct {
+		Error jsonrpc.Error `json:"error"`
+	}{}
+	require.NoError(t, json.Unmarshal(body, &rpcErr))
+	require.Equal(t, int64(jsonrpc.CodeInternalError), rpcErr.Error.Code)
+	require.NotContains(t, rpcErr.Error.Message, "sqlite locked")
+}
+
+// initTestMCPSession performs the MCP initialize handshake and returns headers for subsequent requests.
+func initTestMCPSession(
+	t *testing.T,
+	ctx context.Context,
+	server *httptest.Server,
+	boundID mo.Option[string],
+) http.Header {
+	t.Helper()
+	headers := make(http.Header)
+	headers.Set(AuthorizationHeader, BridgeMarker)
+	if id, present := boundID.Get(); present {
+		headers.Set(DelegatedSessionHeader, id)
+	}
+	const handshake = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
+		`{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+	status, reply, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, handshake)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	session := reply.Get(sessionHeader)
+	require.NotEmpty(t, session)
+	headers.Set(sessionHeader, session)
+	const initialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+	status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, headers, initialized)
+	require.Equal(t, http.StatusAccepted, status, "%s", body)
+	return headers
+}

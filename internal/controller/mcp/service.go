@@ -34,6 +34,9 @@ const (
 	// unsupportedProtocol is the rejection reason for explicit versions outside the stateful set.
 	unsupportedProtocol = "unsupported stateful MCP protocol version"
 
+	// subagentPrefix identifies delegation tools filtered when subagents are unavailable.
+	subagentPrefix = "subagent_"
+
 	// toolInit registers orchestrator initialization.
 	toolInit = "subagent_init"
 

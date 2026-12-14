@@ -4,6 +4,7 @@ package session
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -151,6 +152,87 @@ func TestMisplacedOwnerToken(t *testing.T) {
 
 	// Assert the rejection retains the complete identifier for the operator.
 	require.ErrorContains(t, err, credential)
+}
+
+// TestIdentifyForDiscoveryReservation verifies that discovery resolves a starting delegated session before acceptance.
+func TestIdentifyForDiscoveryReservation(t *testing.T) {
+	t.Parallel()
+	// Arrange a starting reservation that has not accepted its first prompt yet.
+	repo := NewMockSessionRepository(gomock.NewController(t))
+	svc := New(repo, nil, nil, nil, nil)
+	const id = "sf-9"
+	actor := testActor()
+	actor.Agent, actor.SessionID, actor.Depth = "analyst", mo.Some(id), 1
+	gomock.InOrder(
+		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, nil).Times(2),
+		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-missing").Return(state.Identity{}, false, nil),
+	)
+	// Act by identifying an external caller.
+	external, err := svc.IdentifyForDiscovery(t.Context(), mo.None[string]())
+	// Assert external callers resolve to orchestrator without storage access.
+	require.NoError(t, err)
+	require.Equal(t, testActor(), external)
+
+	// Act by identifying the starting delegated session before first-turn acceptance.
+	resolved, err := svc.IdentifyForDiscovery(t.Context(), actor.SessionID)
+	// Assert discovery succeeds with the role and depth instead of returning PendingSession.
+	require.NoError(t, err)
+	require.Equal(t, actor, resolved)
+
+	// Arrange a failed acceptance write for the same session.
+	var fault state.View
+	fault.ID = id
+	var failure state.FailureError
+	failure.Cause = errors.New("acceptance write failed")
+	fault.Failure = mo.Some(failure)
+	svc.publishFault(fault)
+
+	// Act after the write fault and with an unknown session ID.
+	_, failed := svc.IdentifyForDiscovery(t.Context(), actor.SessionID)
+	_, unknown := svc.IdentifyForDiscovery(t.Context(), mo.Some("sf-missing"))
+	// Assert both are rejected as invalid sessions.
+	require.ErrorIs(t, failed, failure)
+	require.Equal(t, mcp.InvalidSession.WithCause(failure), failed)
+	require.Error(t, unknown)
+	require.Equal(t, mcp.InvalidSession.WithDiagnostic(unknown.Error()), unknown)
+}
+
+// TestShortOrchestratorToken verifies compact 20-character token generation and SHA-256 verification.
+func TestShortOrchestratorToken(t *testing.T) {
+	t.Parallel()
+	// Arrange an orchestrator repository that stores only the token hash.
+	repo := NewMockSessionRepository(gomock.NewController(t))
+	svc := New(repo, nil, nil, nil, nil)
+	var savedHash string
+	repo.EXPECT().CreateOrchestrator(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, record NewOrchestrator) error {
+			savedHash = record.TokenHash
+			return nil
+		},
+	)
+	// Act by initializing an orchestrator.
+	init, err := svc.Initialize(t.Context(), mo.None[string]())
+	// Assert the issued token uses the compact sfo_ + 16 hex character format.
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(init.Token, ownerPrefix))
+	suffix := strings.TrimPrefix(init.Token, ownerPrefix)
+	require.Len(t, suffix, 2*bearerBytes)
+	require.Len(t, init.Token, len(ownerPrefix)+2*bearerBytes)
+	raw, err := hex.DecodeString(suffix)
+	require.NoError(t, err)
+	require.Len(t, raw, bearerBytes)
+	require.Equal(t, tokenVerifier(init.Token), savedHash)
+	require.NotEqual(t, init.Token, newBearer())
+
+	// Act by verifying the issued token and an invalid token.
+	repo.EXPECT().OrchestratorID(gomock.Any(), savedHash, mo.None[string]()).Return("orch-1", nil)
+	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("sfo_0000000000000000"), mo.None[string]()).Return("", nil)
+	actor, err := svc.VerifyOrchestrator(t.Context(), testCredentials(init.Token))
+	// Assert the valid short token authorizes the caller.
+	require.NoError(t, err)
+	require.Equal(t, testActor(), actor)
+	_, rejected := svc.VerifyOrchestrator(t.Context(), testCredentials("sfo_0000000000000000"))
+	require.Error(t, rejected)
 }
 
 // testCredentials pairs an owner token with the external connection used in session tests.

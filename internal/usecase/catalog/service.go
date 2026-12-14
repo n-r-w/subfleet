@@ -50,6 +50,23 @@ func (s *Service) WorkflowCatalog() config.WorkflowCatalog {
 	return s.active.Load().Catalog()
 }
 
+// ToolAccess reports which tool families the caller may discover under the active configuration.
+func (s *Service) ToolAccess(actor state.Identity) mcp.ToolAccess {
+	cfg := s.active.Load()
+	catalog := cfg.Catalog()
+	permissions, ok := catalog.PermissionsFor(actor.Agent)
+	if !ok {
+		return mcp.ToolAccess{
+			Subagents: false,
+			Workflows: false,
+		}
+	}
+	return mcp.ToolAccess{
+		Subagents: actor.Depth < cfg.MaxDepth && permissions.Agents.Any(),
+		Workflows: catalog.Enabled() && permissions.Workflows.Any(),
+	}
+}
+
 // grants returns only the current permissions of the acting identity.
 func grants(cfg *config.Config, actor state.Identity) (config.Grants, error) {
 	permissions, ok := cfg.Catalog().PermissionsFor(actor.Agent)

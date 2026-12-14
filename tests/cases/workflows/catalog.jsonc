@@ -33,6 +33,9 @@
       "workflow_list": {"type":"object","additionalProperties":false},
       "workflow_transition": {"type":"object","additionalProperties":false,"properties":{"run_id":{"type":"string"},"revision":{"type":"integer"},"to":{"type":"string"},"basis":{"type":"string"},"ground":{"type":"string"}},"required":["run_id","revision","to","basis"]}
     }}},
+    // Act and assert a delegated role with neither agent nor workflow grants receives an empty tool list.
+    {"id":"none-tools","kind":"action","handler":"ListTools","request":{"client":"none"}},
+    {"id":"check-none-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.none-tools.response}}","expected":{}}},
     {"id":"empty","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_list","arguments":{}}},
     {"id":"check-empty","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty.response}}","expected":{"is_error":false,"structured":{"workflows":[]}}}},
     // Arrange two files, then reject a conflicting stem, invalid graph and unpermitted selection.

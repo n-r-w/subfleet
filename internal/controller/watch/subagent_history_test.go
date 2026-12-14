@@ -59,7 +59,7 @@ func TestSubagentInitRendering(t *testing.T) {
 
 	// Arrange an in-progress subagent_init call.
 	var h history
-	const token = "sfo_98814a56_secret_token"
+	const token = "sfo_a1b2c3d4e5f60718"
 	call := testSubagentEvent(1, operator.ToolCall, "mcp_subfleet_subagent_init", "c-init", "", "", nil, nil)
 
 	// Act by rendering the pending call.
