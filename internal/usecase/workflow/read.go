@@ -22,6 +22,12 @@ func (s *Service) Find(ctx context.Context, actor session.Identity, cwd string) 
 	}
 	rows, err := s.repo.Find(ctx, actor.SessionID, actor.Origin.PhysicalCWD)
 	if err != nil {
+		if actor.SessionID.IsNone() {
+			// Git scopes operator diagnostics only. A failed lookup must not replace the search error.
+			if git, gitErr := s.dirs.ResolveGitCommonDir(ctx, actor.Origin.PhysicalCWD); gitErr == nil {
+				actor.Origin.GitCommonDir = git
+			}
+		}
 		return nil, s.failure(ctx, opFind, actor, "", err, mcp.ErrWorkflowRead)
 	}
 	result := make([]mcp.Candidate, 0, len(rows))

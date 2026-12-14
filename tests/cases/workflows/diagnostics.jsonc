@@ -20,6 +20,11 @@
     // Assert that only the operator gets the rejected path and filesystem cause.
     {"id":"check-find","kind":"verify","handler":"Verify","request":{"actual":"{{steps.find.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"check-filter","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter.response}}","expected":{"status":400,"body":{"error":{"$matches":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.*no such file or directory"}},"media_type":"application/json","session_id":""}}},
+    // Arrange broken Git metadata in the physical directory behind the alias.
+    {"id":"broken-git","kind":"prepare","handler":"WriteReloadFile","request":{"path":"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/.git","content":"invalid gitfile\n"}},
+    // Act and assert: a physical search succeeds independently of Git discovery.
+    {"id":"available","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"cwd":"{{steps.link.response.cwd}}"}}},
+    {"id":"check-available","kind":"verify","handler":"Verify","request":{"actual":"{{steps.available.response}}","expected":{"is_error":false,"structured":{"runs":[]}}}},
     // Act after the directory resolves but storage no longer answers.
     {"id":"offline","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE workflow_runs RENAME TO offline"}},
     {"id":"storage","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"cwd":"{{steps.link.response.cwd}}"},"private":["workflow_runs","no such table","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},

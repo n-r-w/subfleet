@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -41,7 +42,8 @@ func prepareWatchCheckout(ctx context.Context, _ *runtimeCase, in struct {
 	}
 	const nestedPrefix = "nested-"
 	cwd, err := os.MkdirTemp(in.Root, nestedPrefix)
-	return map[string]string{"cwd": cwd}, err
+	const gitDirectory = ".git"
+	return map[string]string{"cwd": cwd, "git_common_dir": filepath.Join(in.Root, gitDirectory)}, err
 }
 
 // addWatchWorktree adds a sibling checkout prepared for the controlled Pi peer.
