@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/n-r-w/itestkit"
+
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 	"github.com/n-r-w/subfleet/tests/internal/mcp"
 )
@@ -76,16 +78,19 @@ func Call(ctx context.Context, endpoint string, in Request) (any, error) {
 	return result, nil
 }
 
-// readRecords decodes the JSONL records returned by a finite history request.
+// readRecords preserves JSON numbers and field access in history request templates.
 func readRecords(body []byte) ([]any, error) {
 	records := make([]any, 0)
 	decoder := jsontext.NewDecoder(bytes.NewReader(body))
 	for {
-		var record any
-		err := json.UnmarshalDecode(decoder, &record)
+		raw, err := decoder.ReadValue()
 		if errors.Is(err, io.EOF) {
 			return records, nil
 		}
+		if err != nil {
+			return nil, err
+		}
+		record, err := itestkit.DecodeExpectedJSON(raw)
 		if err != nil {
 			return nil, err
 		}

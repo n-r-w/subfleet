@@ -4,6 +4,7 @@ package settlement
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -40,6 +41,22 @@ func TestNativeToolProgressKeepsStatus(t *testing.T) {
 	require.Equal(t, started.ToolID, finished.ToolID)
 	require.True(t, finished.Failed)
 	require.Contains(t, finished.Text, "code 2\nnative detail")
+}
+
+// TestChangeArguments preserves numeric values in the recorded file change kind.
+func TestChangeArguments(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a structured change kind with a number beyond float64 precision.
+	var item nativeItem
+	require.NoError(t, json.Unmarshal([]byte(`{"changes":[{"path":"notes","kind":{"id":9007199254740993}}]}`), &item))
+
+	// Act by encoding the arguments as journal data.
+	data, err := json.Marshal(item.changeArguments())
+
+	// Assert the number survives without rounding or quoting.
+	require.NoError(t, err)
+	require.Contains(t, string(data), `"id":9007199254740993`)
 }
 
 // TestMCPCompletion keeps supplied result data separate from tool failure classification.

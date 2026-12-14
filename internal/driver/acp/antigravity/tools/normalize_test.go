@@ -172,12 +172,18 @@ func TestNormalizeResult(t *testing.T) {
 	t.Parallel()
 
 	// Arrange structured object results with mixed-case keys and a plain string result.
-	camel := jsontext.Value(`{"combinedOutput":"hello world","exitCode":2}`)
+	camel := jsontext.Value(`{"combinedOutput":"hello world","exitCode":2,"meta":[null,{"id":9007199254740993}]}`)
 	snake := jsontext.Value(`{"combined_output":"ok","exit_code":0}`)
 	plain := jsontext.Value(`"plain text output"`)
 
-	// Act and assert structured objects normalize keys deterministically and preserve exit_code.
-	require.JSONEq(t, `{"exit_code":2,"output":"hello world"}`, NormalizeResult(camel))
+	// Act on the result with a nested numeric ID.
+	result := NormalizeResult(camel)
+
+	// Assert the ID separately because JSONEq can round both numbers to the same float64.
+	require.Contains(t, result, `"id":9007199254740993}`)
+	require.JSONEq(t, `{"exit_code":2,"meta":[null,{"id":9007199254740993}],"output":"hello world"}`, result)
+
+	// Act and assert the other spellings and plain string handling.
 	require.JSONEq(t, `{"exit_code":0,"output":"ok"}`, NormalizeResult(snake))
 	require.Empty(t, NormalizeResult(plain))
 }

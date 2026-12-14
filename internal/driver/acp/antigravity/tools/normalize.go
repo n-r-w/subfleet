@@ -73,11 +73,8 @@ func applyTitleFallback(payload updates.ToolCallPayload, title, kind string) upd
 
 // NormalizeResult rewrites structured rawOutput objects into lowercase snake_case JSON, leaving strings untouched.
 func NormalizeResult(raw jsontext.Value) string {
-	if len(raw) == 0 || raw.Kind() != jsontext.KindBeginObject {
-		return ""
-	}
-	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err != nil || len(obj) == 0 {
+	obj := common.ToolArguments(raw)
+	if len(obj) == 0 {
 		return ""
 	}
 	normalized := normalizeArgs(obj)

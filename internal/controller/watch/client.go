@@ -17,6 +17,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/utils/jsonopts"
 )
 
 const (
@@ -220,7 +221,7 @@ func readEvent(reader *bufio.Reader) (operator.HistoryEvent, error) {
 			continue
 		}
 		var event operator.HistoryEvent
-		if decodeErr := json.Unmarshal([]byte(data), &event); decodeErr != nil {
+		if decodeErr := json.Unmarshal([]byte(data), &event, jsonopts.PreserveNumbers()); decodeErr != nil {
 			return operator.HistoryEvent{}, fmt.Errorf("decode history frame: %w", decodeErr)
 		}
 		return event, nil

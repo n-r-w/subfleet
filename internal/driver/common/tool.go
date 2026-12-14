@@ -3,6 +3,8 @@ package common
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+
+	"github.com/n-r-w/subfleet/internal/utils/jsonopts"
 )
 
 // ToolArguments extracts arguments from an already decoded native field when it contains an object.
@@ -11,7 +13,7 @@ func ToolArguments(value jsontext.Value) map[string]any {
 		return nil
 	}
 	var object map[string]any
-	if err := json.Unmarshal(value, &object); err != nil {
+	if err := json.Unmarshal(value, &object, jsonopts.PreserveNumbers()); err != nil {
 		return nil
 	}
 	return object

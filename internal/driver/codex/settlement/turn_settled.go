@@ -14,6 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/driver/common"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/utils/jsonopts"
 )
 
 const (
@@ -395,7 +396,7 @@ func (i nativeItem) changeArguments() []map[string]any {
 		args := map[string]any{"path": change.Path}
 		if len(change.Kind) != 0 {
 			var kind any
-			if err := json.Unmarshal(change.Kind, &kind); err == nil {
+			if err := json.Unmarshal(change.Kind, &kind, jsonopts.PreserveNumbers()); err == nil {
 				args["kind"] = kind
 			}
 		}

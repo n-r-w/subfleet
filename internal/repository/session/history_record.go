@@ -6,6 +6,7 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/utils/jsonopts"
 )
 
 // savedHistoryRecord reads optional members without changing the existing event writer's omission rules.
@@ -39,7 +40,7 @@ type savedHistoryFailure struct {
 // decodeHistoryFacts converts the persisted representation to neutral values for inspection.
 func decodeHistoryFacts(data []byte) (state.HistoryFacts, error) {
 	var record savedHistoryRecord
-	if err := json.Unmarshal(data, &record); err != nil {
+	if err := json.Unmarshal(data, &record, jsonopts.PreserveNumbers()); err != nil {
 		return state.HistoryFacts{}, err
 	}
 	var failure mo.Option[state.HistoryFailure]
