@@ -37,6 +37,7 @@ func TestForwardingSettings(t *testing.T) {
 		stdio + "env_vars = [{name = 'SUBFLEET_SESSION_ID', bad = true}]",
 		stdio + "env_vars = [{name = 'OTHER', source = 'remote', bad = true}]",
 		stdio + "env_vars = ['SUBFLEET_SESSION_ID', false]",
+		stdio + "env_vars = [{name = 'OTHER', source = 'remote'}, 'SUBFLEET_SESSION_ID']",
 	} {
 		// Act on the selected file contents.
 		warning := checkForwarding([]byte(data))

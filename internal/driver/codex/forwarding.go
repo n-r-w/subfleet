@@ -33,14 +33,12 @@ func forwardingWarning(env map[string]string) string {
 	} else if !filepath.IsAbs(home) {
 		return relativeHome
 	}
-	data, err := readUserConfig(filepath.Join(home, fileName))
+	//nolint:gocritic // filepath.Join collapses ".." before the filesystem can follow symlinks.
+	data, err := readUserConfig(home + string(os.PathSeparator) + fileName)
 	if errors.Is(err, os.ErrNotExist) {
 		return ""
 	}
 	if err != nil {
-		if failure, ok := errors.AsType[*os.PathError](err); ok {
-			err = fmt.Errorf("%s: %w", failure.Op, failure.Err)
-		}
 		return fmt.Sprintf(inspectionFailed, err)
 	}
 	return checkForwarding(data)
@@ -62,40 +60,41 @@ func readUserConfig(path string) ([]byte, error) {
 	return os.ReadFile(path) //nolint:gosec // Codex home is selected by the operator.
 }
 
+// invalidConfig identifies settings that prevent checking local forwarding.
+const invalidConfig = "Cannot check Subfleet forwarding: invalid Codex user config.toml"
+
 // checkForwarding distinguishes invalid settings from confirmed missing local forwarding.
 func checkForwarding(data []byte) string {
 	const (
-		invalid  = "Cannot check Subfleet forwarding: invalid Codex user config.toml"
-		location = invalid + " at line %d, column %d."
+		location = invalidConfig + " at line %d, column %d: %v"
 		missing  = "Codex user config.toml: add SUBFLEET_SESSION_ID to env_vars in [mcp_servers.subfleet]. " +
 			"Without it, a delegated session may appear as a top-level client."
 	)
 	// TOML keys are case-sensitive; struct decoding can also match case-insensitively.
 	var settings map[string]any
 	if err := toml.Unmarshal(data, &settings); err != nil {
-		// Parser messages can quote private configuration values.
 		if decode, ok := errors.AsType[*toml.DecodeError](err); ok {
 			row, column := decode.Position()
-			return fmt.Sprintf(location, row, column)
+			return fmt.Sprintf(location, row, column, err)
 		}
-		return invalid
+		return invalidConfig + ": " + err.Error()
 	}
 	server, valid := selectLocalServer(settings)
 	if !valid {
-		return invalid
+		return invalidConfig
 	}
 	if server == nil {
 		return ""
 	}
 	entries, ok := server[varsKey].([]any)
 	if !ok && server[varsKey] != nil {
-		return invalid
+		return invalidConfig
 	}
 	warning := missing
 	for _, entry := range entries {
-		local, validEntry := isLocalSessionID(entry)
-		if !validEntry {
-			return invalid
+		local, problem := isLocalSessionID(entry)
+		if problem != "" {
+			return problem
 		}
 		if local {
 			warning = ""
@@ -177,31 +176,36 @@ func hasTransportConflict(server map[string]any, keys ...string) bool {
 	return false
 }
 
-// isLocalSessionID recognizes Codex string and named env_vars entries and reports whether the entry is valid.
-func isLocalSessionID(entry any) (local, valid bool) {
+// isLocalSessionID reports whether the entry forwards the session ID or prevents local startup.
+func isLocalSessionID(entry any) (local bool, problem string) {
 	const (
 		sessionID    = "SUBFLEET_SESSION_ID"
 		nameKey      = "name"
 		sourceKey    = "source"
 		localSource  = "local"
 		remoteSource = "remote"
+		incompatible = "Codex user config.toml: source = 'remote' in [mcp_servers.subfleet].env_vars " +
+			"prevents Codex from starting the local stdio server."
 	)
 	switch value := entry.(type) {
 	case string:
-		return value == sessionID, true
+		return value == sessionID, ""
 	case map[string]any:
 		for key := range value {
 			if key != nameKey && key != sourceKey {
-				return false, false
+				return false, invalidConfig
 			}
 		}
 		name, ok := value[nameKey].(string)
+		if !ok {
+			return false, invalidConfig
+		}
 		switch value[sourceKey] {
 		case nil, localSource:
-			return name == sessionID, ok
+			return name == sessionID, ""
 		case remoteSource:
-			return false, ok
+			return false, incompatible
 		}
 	}
-	return false, false
+	return false, invalidConfig
 }
