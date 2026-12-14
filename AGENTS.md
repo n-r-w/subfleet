@@ -4,6 +4,9 @@
 
 `subfleet` is a local MCP daemon for managing heterogeneous CLI coding subagents. Describe and test Subfleet as a standalone product.
 
+## Antigravity authentication
+Only Antigravity itself may use its authentication token during a standard `agy` or `agy acp` launch. Never access or handle the token or its file separately, even for testing or diagnostics. This includes reading, copying, mounting or passing either one to another process.
+
 ## Language
 1. All documentation and code comments must be written in English.
 
