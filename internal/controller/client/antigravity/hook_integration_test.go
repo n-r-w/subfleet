@@ -344,10 +344,12 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, mainState.OrchestratorToken)
 	require.Equal(t, client.NoCheckpoint, mainState.LastCheckpointStep)
-	require.Contains(t, mainMsg, mainState.OrchestratorToken)
-	require.Contains(t, mainMsg, "feature")
-	require.Contains(t, mainMsg, "analyst")
-	require.Contains(t, mainMsg, "extractor")
+	require.Contains(t, mainMsg, "<subfleet>")
+	require.Contains(t, mainMsg, "<orchestrator_token>"+mainState.OrchestratorToken+"</orchestrator_token>")
+	require.Contains(t, mainMsg, `<workflow id="feature"`)
+	require.Contains(t, mainMsg, `<subagent name="analyst"`)
+	require.Contains(t, mainMsg, `<subagent name="extractor"`)
+	require.Contains(t, mainMsg, "</subfleet>")
 
 	// Resolve main orchestrator identity to create a standalone workflow run and child sessions.
 	mainActor, err := h.sessions.VerifyOrchestrator(t.Context(), mcpcontroller.Credentials{
@@ -375,10 +377,10 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	analystState, err := h.store.Load("conv-analyst")
 	require.NoError(t, err)
 	require.NotEmpty(t, analystState.OrchestratorToken)
-	require.Contains(t, analystMsg, analystState.OrchestratorToken)
-	require.Contains(t, analystMsg, "extractor")
-	require.Contains(t, analystMsg, "extra-wf")
-	require.NotContains(t, analystMsg, "- analysis:")
+	require.Contains(t, analystMsg, "<orchestrator_token>"+analystState.OrchestratorToken+"</orchestrator_token>")
+	require.Contains(t, analystMsg, `<subagent name="extractor"`)
+	require.Contains(t, analystMsg, `<workflow id="extra-wf"`)
+	require.NotContains(t, analystMsg, `<workflow id="analysis"`)
 
 	// --- 3. SessionStart for delegated extractor -> {} ---
 	// Arrange a delegated extractor session in starting state (no permitted agents, no extra workflows).
@@ -454,14 +456,15 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	restoreMainReply := h.runHook(t, EventPreInvocation, noCpPayload, mo.None[string](), h.daemon)
 	restoreMainMsg := decodeInjectedMessage(t, restoreMainReply)
 
-	// Assert restored message contains token, full workflow_inspect fields, and live child subagents.
-	require.Contains(t, restoreMainMsg, mainState.OrchestratorToken)
-	require.Contains(t, restoreMainMsg, mainRun.ID)
-	require.Contains(t, restoreMainMsg, "Shared feature prompt.")
+	// Assert restored message contains pseudo-XML token, workflow state, and live child subagents.
+	require.Contains(t, restoreMainMsg, `<subfleet_restored reason="compaction">`)
+	require.Contains(t, restoreMainMsg, "<orchestrator_token>"+mainState.OrchestratorToken+"</orchestrator_token>")
+	require.Contains(t, restoreMainMsg, `<active_workflow run_id="`+mainRun.ID+`"`)
+	require.Contains(t, restoreMainMsg, "<shared_prompt>\nShared feature prompt.\n</shared_prompt>")
 	require.Contains(t, restoreMainMsg, "Write a concise design plan.")
-	require.Contains(t, restoreMainMsg, "plan_ready")
-	require.Contains(t, restoreMainMsg, analystView.LocalID)
-	require.Contains(t, restoreMainMsg, "analyst")
+	require.Contains(t, restoreMainMsg, `<ground id="plan_ready">`)
+	require.Contains(t, restoreMainMsg, `<subagent session_id="`+analystView.LocalID+`" agent="analyst"`)
+	require.Contains(t, restoreMainMsg, "</subfleet_restored>")
 
 	// Act & Assert repeated pre-invocation on the same CHECKPOINT returns {} without hitting the daemon.
 	beforeReqs = h.requests.Load()
@@ -516,11 +519,17 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	restoreAnalystReply := h.runHook(t, EventPreInvocation, analystPrePayload, mo.Some(analystView.ID), h.daemon)
 	restoreAnalystMsg := decodeInjectedMessage(t, restoreAnalystReply)
 
-	// Assert delegated restore contains token and full delegated workflow run state.
-	require.Contains(t, restoreAnalystMsg, analystState.OrchestratorToken)
-	require.Contains(t, restoreAnalystMsg, delegatedRun.ID)
-	require.Contains(t, restoreAnalystMsg, "Shared analysis prompt.")
+	// Assert delegated restore contains pseudo-XML token and full delegated workflow run state.
+	require.Contains(t, restoreAnalystMsg, `<subfleet_restored reason="compaction">`)
+	require.Contains(
+		t,
+		restoreAnalystMsg,
+		"<orchestrator_token>"+analystState.OrchestratorToken+"</orchestrator_token>",
+	)
+	require.Contains(t, restoreAnalystMsg, `<active_workflow run_id="`+delegatedRun.ID+`"`)
+	require.Contains(t, restoreAnalystMsg, "<shared_prompt>\nShared analysis prompt.\n</shared_prompt>")
 	require.Contains(t, restoreAnalystMsg, "Inspect code and produce findings.")
+	require.Contains(t, restoreAnalystMsg, "</subfleet_restored>")
 
 	// --- 8. Unavailable daemon -> fail-open {} and checkpoint cursor does not advance ---
 	// Arrange a new CHECKPOINT (step_index=15) and an unreachable daemon client.
