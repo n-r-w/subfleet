@@ -117,18 +117,13 @@ args = ["mcp"]
 env_vars = ["SUBFLEET_SESSION_ID"]
 ```
 
-**Antigravity CLI** (`~/.gemini/config/mcp_config.json`):
+**Antigravity CLI:**
 
-```json
-{
-  "mcpServers": {
-    "subfleet": {
-      "command": "/absolute/path/to/subfleet",
-      "args": ["mcp"]
-    }
-  }
-}
+```sh
+subfleet setup antigravity
 ```
+
+This idempotently updates only the `subfleet` entries in `~/.gemini/config/mcp_config.json` and `~/.gemini/config/hooks.json`, leaving other MCP servers, hook groups, and `AGENTS.md` untouched. It enables automatic startup initialization (`SessionStart`, injecting `orchestrator_token` and available catalogs without extra tool calls) and automatic state restoration after context compaction (`PreInvocation`). Use `--dry-run` to preview changes or `--uninstall` to remove only Subfleet's entries. See [the user guide](docs/operation.md#antigravity-setup-and-hooks) for details.
 
 ### Troubleshooting the connection
 

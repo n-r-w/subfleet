@@ -26,6 +26,7 @@ import (
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
@@ -116,10 +117,11 @@ func New(
 			listener.Close(), db.Close())
 	}
 	controller := mcpcontroller.New(agents, sessions, workflows, appVersion)
+	hooks := hook.New(agents, sessions, workflows)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
 		listener: listener,
-		http:     httpcontroller.New(port, mcpcontroller.Path, controller, agents, inspection, lifecycle),
+		http:     httpcontroller.New(port, mcpcontroller.Path, controller, agents, inspection, lifecycle, hooks),
 		mcp:      controller,
 		db:       db,
 		daemon:   lifecycle,

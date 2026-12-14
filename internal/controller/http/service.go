@@ -42,6 +42,7 @@ type Service struct {
 	catalog    CatalogUsecase
 	inspection OperatorUsecase
 	reloader   ReloadUsecase
+	hooks      HookUsecase
 }
 
 // Service provides the daemon's HTTP handler.
@@ -57,6 +58,7 @@ func New(
 	catalog CatalogUsecase,
 	inspection OperatorUsecase,
 	reloader ReloadUsecase,
+	hooks HookUsecase,
 ) *Service {
 	mux := http.NewServeMux()
 	mux.Handle(mcpPath, mcp)
@@ -66,6 +68,7 @@ func New(
 		catalog:    catalog,
 		inspection: inspection,
 		reloader:   reloader,
+		hooks:      hooks,
 	}
 	mux.HandleFunc(historyPattern, s.serveHistory)
 	operator.HandlerWithOptions(operator.NewStrictHandler(s, nil), operator.StdHTTPServerOptions{

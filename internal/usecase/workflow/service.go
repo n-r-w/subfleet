@@ -9,6 +9,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
@@ -32,6 +33,7 @@ var (
 	_ mcp.WorkflowUsecase          = (*Service)(nil)
 	_ session.WorkflowSupport      = (*Service)(nil)
 	_ operator.WorkflowDiagnostics = (*Service)(nil)
+	_ hook.Workflows               = (*Service)(nil)
 )
 
 // New binds run persistence, workspace resolution and catalog publication.

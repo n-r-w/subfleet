@@ -63,6 +63,7 @@ Do not duplicate information. Instead, provide links to existing documents.
 4. Preserve the complete original error and its causes for operators across internal layers, diagnostics and the Operator API. Machine-readable codes supplement that text. MCP tool replies follow [the agent-facing contract](docs/mcp-contract.md) instead of exposing internal diagnostics.
 5. All operations that may take a noticeable amount of time must be asynchronous. Always prefer async over sync APIs.
 6. If an import cycle appears, stop and inspect the full dependency chain and responsibility boundaries. Resolve the architectural cause; do not bypass the cycle, for example by moving interfaces away from consumers.
+7. Define all custom daemon HTTP/REST endpoints in TypeSpec (`api/operator/main.tsp`) and generate their types, server handlers, and clients with `oapi-codegen` (`task generate`). Do not add hand-written REST endpoints outside the generated contract; only protocol transports owned by an external SDK (such as MCP via `modelcontextprotocol/go-sdk`) bypass OpenAPI generation, while streaming endpoints must still be specified in TypeSpec.
 
 ### Architecture Principles
 1. Clean Architecture

@@ -96,7 +96,29 @@ args = ["mcp"]
 env_vars = ["SUBFLEET_SESSION_ID"]
 ```
 
-Each chat calls `init` without arguments for its own private `orchestrator_token` along with its currently available subagents and workflows. Keep that token for managing its children and standalone workflow runs; never put it in a task or URL. A session stopped or interrupted before its first accepted input cannot resume. Check for possible effects before starting a replacement.
+Each chat calls `init` without arguments for its own private `orchestrator_token` along with its currently available subagents and workflows. Keep that token for managing its children and standalone workflow runs; never put it in a task or URL. Clients configured with lifecycle hooks receive this startup context automatically and only fall back to `init` if the daemon was unavailable when the chat started. A session stopped or interrupted before its first accepted input cannot resume. Check for possible effects before starting a replacement.
+
+#### Antigravity setup and hooks
+
+Run one command to configure Antigravity's `~/.gemini/config/mcp_config.json` and `~/.gemini/config/hooks.json`:
+
+```sh
+subfleet setup antigravity
+```
+
+Supported flags:
+
+- `--dry-run`: print planned file actions without writing changes.
+- `--uninstall`: remove only the `"subfleet"` keys from `mcp_config.json` and `hooks.json`.
+- `--config-dir <path>`: target a custom configuration directory instead of `~/.gemini/config`.
+
+Setup is idempotent and non-destructive: it manages only `mcpServers.subfleet` (with `args: ["mcp"]`, `timeoutSeconds: -1`, eager loading for all 13 Subfleet tools, and `"background": "always"` for `subagent_wait`) and the top-level `"subfleet"` hook group, leaving all other MCP servers, hook groups, `AGENTS.md`, `agents/`, and `rules/` untouched.
+
+The registered hooks run fail-open (returning `{}` with exit code `0` if the daemon is stopped, unreachable, or times out):
+
+- **`SessionStart`** (`subfleet hook antigravity session-start`): initializes an orchestrator with the running daemon and injects a compact system message containing `orchestrator_token` and permitted workflows/subagents, eliminating redundant `init`, `subagent_list`, and `workflow_list` calls. Delegated subagents that can delegate further receive their own startup token and permitted subagents without duplicating `initial_workflow`; leaf subagents with no permitted subagents or extra workflows receive `{}`.
+- **`PostToolUse`** (`subfleet hook antigravity post-tool`): captures `orchestrator_token` from eager (`mcp_subfleet_*`) or lazy (`call_mcp_tool`) Subfleet calls as a fallback if the daemon was unavailable during `SessionStart` and the agent later called `init` manually.
+- **`PreInvocation`** (`subfleet hook antigravity pre-invocation`): checks the transcript for a new `CHECKPOINT` record. When no new compaction occurred, it returns `{}` immediately without contacting the daemon. After compaction, it queries the daemon and re-injects `orchestrator_token`, the active workflow run's full `workflow_inspect` state, and a compact summary of active or suspended subagents.
 
 Recognized native commands retain their arguments. Pi checks its command inventory. ACP uses advertised commands and preserves Antigravity’s bare `/compact`, and Codex app-server receives task text. The Antigravity terminal profile recognizes known built-ins, but cannot discover every dynamic command. For path-first tasks that could be mistaken for a command, put the action first, for example `Inspect /help`.
 

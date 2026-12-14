@@ -29,3 +29,8 @@ func DefaultDaemonURL() string {
 	const scheme = "http://"
 	return scheme + net.JoinHostPort(policy.Loopback, strconv.Itoa(defaultPort))
 }
+
+// DefaultStateDir returns the resolved default directory for local daemon and client state.
+func DefaultStateDir() (string, error) {
+	return resolvePath(defaultStateDir, "")
+}

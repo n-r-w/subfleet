@@ -1,0 +1,548 @@
+//go:build !integration
+
+package hook
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+)
+
+func testWorkflowCatalog() config.WorkflowCatalog {
+	return config.WorkflowCatalog{
+		Definitions: map[string]workflow.Definition{
+			"analysis": {
+				ID:          "analysis",
+				Description: "Analyst initial workflow",
+				Prompt:      mo.None[string](),
+				Initial:     "",
+				Stages:      nil,
+				Order:       nil,
+				Transitions: nil,
+			},
+			"extra": {
+				ID:          "extra",
+				Description: "Extra workflow",
+				Prompt:      mo.None[string](),
+				Initial:     "",
+				Stages:      nil,
+				Order:       nil,
+				Transitions: nil,
+			},
+			"feature": {
+				ID:          "feature",
+				Description: "Feature workflow",
+				Prompt:      mo.None[string](),
+				Initial:     "",
+				Stages:      nil,
+				Order:       nil,
+				Transitions: nil,
+			},
+		},
+		Orchestrator: config.Permissions{
+			Agents: config.Grants{
+				All:   true,
+				Names: nil,
+			},
+			Workflows: config.Grants{
+				All:   true,
+				Names: nil,
+			},
+		},
+		Agents: map[string]config.Agent{
+			"analyst": {
+				Permissions: config.Permissions{
+					Agents: config.Grants{
+						All:   false,
+						Names: map[string]struct{}{"extractor": {}},
+					},
+					Workflows: config.Grants{
+						All:   false,
+						Names: map[string]struct{}{"analysis": {}, "extra": {}},
+					},
+				},
+				InitialWorkflow:  mo.Some("analysis"),
+				Backend:          "pi",
+				Description:      "Analyst role",
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				Settings:         nil,
+			},
+			"wf-only": {
+				Permissions: config.Permissions{
+					Agents: config.Grants{},
+					Workflows: config.Grants{
+						All:   false,
+						Names: map[string]struct{}{"analysis": {}, "extra": {}},
+					},
+				},
+				InitialWorkflow:  mo.Some("analysis"),
+				Backend:          "pi",
+				Description:      "Workflow-only role",
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				Settings:         nil,
+			},
+			"initial-only": {
+				Permissions: config.Permissions{
+					Agents: config.Grants{},
+					Workflows: config.Grants{
+						All:   false,
+						Names: map[string]struct{}{"analysis": {}},
+					},
+				},
+				InitialWorkflow:  mo.Some("analysis"),
+				Backend:          "pi",
+				Description:      "Initial-workflow-only role",
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				Settings:         nil,
+			},
+		},
+	}
+}
+
+// TestSessionStartPermissionsAndErrors verifies startup initialization across main, delegated, and error cases.
+func TestSessionStartPermissionsAndErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("main chat initializes orchestrator and returns permitted catalogs", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange top-level orchestrator with both subagents and workflows allowed.
+		ctrl := gomock.NewController(t)
+		cat := NewMockCatalog(ctrl)
+		sess := NewMockSessions(ctrl)
+		wfs := NewMockWorkflows(ctrl)
+		svc := New(cat, sess, wfs)
+
+		actor := session.Identity{
+			Agent:          config.Orchestrator,
+			Origin:         session.Origin{},
+			SessionID:      mo.None[string](),
+			OrchestratorID: mo.None[string](),
+			Depth:          0,
+		}
+		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
+		cat.EXPECT().ToolAccess(actor).Return(mcp.ToolAccess{
+			Subagents: true,
+			Workflows: true,
+		})
+		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+		cat.EXPECT().ListSubagents(gomock.Any(), actor).Return([]mcp.Subagent{
+			{Name: "analyst", Description: "Analyst role"},
+		}, nil)
+		sess.EXPECT().InitializeForStartup(gomock.Any(), mo.None[string]()).Return(mcp.Initialization{
+			Token: "sfo_main",
+			Actor: actor,
+		}, nil)
+
+		// Act: run SessionStart for main chat.
+		got, err := svc.SessionStart(t.Context(), mo.None[string]())
+
+		// Assert token, subagents, and all workflows are returned.
+		require.NoError(t, err)
+		require.Equal(t, "sfo_main", got.OrchestratorToken)
+		require.Equal(t, []httpcontroller.HookSubagent{{Name: "analyst", Description: "Analyst role"}}, got.Subagents)
+		require.Len(t, got.Workflows, 3)
+	})
+
+	t.Run("main chat without permissions skips initialization", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange top-level orchestrator with neither subagents nor workflows allowed.
+		ctrl := gomock.NewController(t)
+		cat := NewMockCatalog(ctrl)
+		sess := NewMockSessions(ctrl)
+		wfs := NewMockWorkflows(ctrl)
+		svc := New(cat, sess, wfs)
+
+		actor := session.Identity{
+			Agent:          config.Orchestrator,
+			Origin:         session.Origin{},
+			SessionID:      mo.None[string](),
+			OrchestratorID: mo.None[string](),
+			Depth:          0,
+		}
+		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
+		cat.EXPECT().ToolAccess(actor).Return(mcp.ToolAccess{
+			Subagents: false,
+			Workflows: false,
+		})
+		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+
+		// Act: run SessionStart and assert empty result without calling InitializeForStartup.
+		got, err := svc.SessionStart(t.Context(), mo.None[string]())
+		require.NoError(t, err)
+		require.Equal(t, httpcontroller.HookSessionStartResult{}, got)
+	})
+
+	t.Run("delegated analyst omits initial_workflow and initializes orchestrator", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange delegated analyst with subagents, initial_workflow "analysis", and extra workflow "extra".
+		ctrl := gomock.NewController(t)
+		cat := NewMockCatalog(ctrl)
+		sess := NewMockSessions(ctrl)
+		wfs := NewMockWorkflows(ctrl)
+		svc := New(cat, sess, wfs)
+
+		sid := mo.Some("sf-aaaaaaaaaaaaaaaaaaaaaaaaaa")
+		actor := session.Identity{
+			Agent:          "analyst",
+			Origin:         session.Origin{},
+			SessionID:      sid,
+			OrchestratorID: mo.None[string](),
+			Depth:          1,
+		}
+		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
+		cat.EXPECT().ToolAccess(actor).Return(mcp.ToolAccess{
+			Subagents: true,
+			Workflows: true,
+		})
+		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+		cat.EXPECT().ListSubagents(gomock.Any(), actor).Return([]mcp.Subagent{
+			{Name: "extractor", Description: "Extractor role"},
+		}, nil)
+		sess.EXPECT().InitializeForStartup(gomock.Any(), sid).Return(mcp.Initialization{
+			Token: "sfo_analyst",
+			Actor: actor,
+		}, nil)
+
+		// Act: run SessionStart for delegated analyst.
+		got, err := svc.SessionStart(t.Context(), sid)
+
+		// Assert initial_workflow is excluded while extra workflow and subagent are returned.
+		require.NoError(t, err)
+		require.Equal(t, "sfo_analyst", got.OrchestratorToken)
+		require.Equal(
+			t,
+			[]httpcontroller.HookSubagent{{Name: "extractor", Description: "Extractor role"}},
+			got.Subagents,
+		)
+		require.Equal(t, []httpcontroller.HookWorkflow{{ID: "extra", Description: "Extra workflow"}}, got.Workflows)
+	})
+
+	t.Run("delegated workflow-only role skips orchestrator init", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange delegated role with an extra workflow but no subagents.
+		ctrl := gomock.NewController(t)
+		cat := NewMockCatalog(ctrl)
+		sess := NewMockSessions(ctrl)
+		wfs := NewMockWorkflows(ctrl)
+		svc := New(cat, sess, wfs)
+
+		sid := mo.Some("sf-bbbbbbbbbbbbbbbbbbbbbbbbbb")
+		actor := session.Identity{
+			Agent:          "wf-only",
+			Origin:         session.Origin{},
+			SessionID:      sid,
+			OrchestratorID: mo.None[string](),
+			Depth:          1,
+		}
+		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
+		cat.EXPECT().ToolAccess(actor).Return(mcp.ToolAccess{
+			Subagents: false,
+			Workflows: true,
+		})
+		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+
+		// Act & Assert extra workflow is returned without issuing an orchestrator token.
+		got, err := svc.SessionStart(t.Context(), sid)
+		require.NoError(t, err)
+		require.Empty(t, got.OrchestratorToken)
+		require.Equal(t, []httpcontroller.HookWorkflow{{ID: "extra", Description: "Extra workflow"}}, got.Workflows)
+	})
+
+	t.Run("delegated role with only initial_workflow returns empty", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange delegated role whose only granted workflow is its initial_workflow.
+		ctrl := gomock.NewController(t)
+		cat := NewMockCatalog(ctrl)
+		sess := NewMockSessions(ctrl)
+		wfs := NewMockWorkflows(ctrl)
+		svc := New(cat, sess, wfs)
+
+		sid := mo.Some("sf-cccccccccccccccccccccccccc")
+		actor := session.Identity{
+			Agent:          "initial-only",
+			Origin:         session.Origin{},
+			SessionID:      sid,
+			OrchestratorID: mo.None[string](),
+			Depth:          1,
+		}
+		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
+		cat.EXPECT().ToolAccess(actor).Return(mcp.ToolAccess{
+			Subagents: false,
+			Workflows: true,
+		})
+		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+
+		// Act & Assert empty result with no orchestrator initialization.
+		got, err := svc.SessionStart(t.Context(), sid)
+		require.NoError(t, err)
+		require.Equal(t, httpcontroller.HookSessionStartResult{}, got)
+	})
+
+	t.Run("identity and downstream errors propagate with classification", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange failing IdentifyForDiscovery.
+		ctrl := gomock.NewController(t)
+		cat := NewMockCatalog(ctrl)
+		sess := NewMockSessions(ctrl)
+		wfs := NewMockWorkflows(ctrl)
+		svc := New(cat, sess, wfs)
+
+		sid := mo.Some("sf-dddddddddddddddddddddddddd")
+		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(session.Identity{}, errors.New("unknown"))
+
+		// Act & Assert forbidden error classification.
+		_, err := svc.SessionStart(t.Context(), sid)
+		require.ErrorIs(t, err, httpcontroller.ErrHookForbidden)
+
+		// Arrange failing ListSubagents.
+		actor := session.Identity{
+			Agent:          config.Orchestrator,
+			Origin:         session.Origin{},
+			SessionID:      mo.None[string](),
+			OrchestratorID: mo.None[string](),
+			Depth:          0,
+		}
+		listErr := errors.New("list failed")
+		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
+		cat.EXPECT().ToolAccess(actor).Return(mcp.ToolAccess{
+			Subagents: true,
+			Workflows: false,
+		})
+		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+		cat.EXPECT().ListSubagents(gomock.Any(), actor).Return(nil, listErr)
+
+		_, err = svc.SessionStart(t.Context(), mo.None[string]())
+		require.ErrorIs(t, err, listErr)
+
+		// Arrange failing InitializeForStartup.
+		initErr := errors.New("db write failed")
+		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
+		cat.EXPECT().ToolAccess(actor).Return(mcp.ToolAccess{
+			Subagents: false,
+			Workflows: true,
+		})
+		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+		sess.EXPECT().InitializeForStartup(gomock.Any(), mo.None[string]()).Return(mcp.Initialization{}, initErr)
+
+		_, err = svc.SessionStart(t.Context(), mo.None[string]())
+		require.ErrorIs(t, err, initErr)
+	})
+}
+
+// TestRestoreMainAndDelegated verifies compaction recovery for main chats and delegated sessions.
+func TestRestoreMainAndDelegated(t *testing.T) {
+	t.Parallel()
+
+	activeRun := workflow.Run{
+		ID:         "run-active",
+		Definition: workflow.Definition{},
+		Revision:   2,
+		Status:     workflow.Active,
+		Route:      []string{"plan"},
+		Visited:    map[string]bool{"plan": true},
+		LastGround: mo.None[string](),
+		LastBasis:  mo.None[string](),
+		Reason:     mo.None[string](),
+		Successor:  mo.None[string](),
+		UpdatedAt:  time.Time{},
+	}
+
+	t.Run("main chat empty and invalid tokens return empty without error", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange mocks expecting only VerifyOrchestrator on non-empty invalid token.
+		ctrl := gomock.NewController(t)
+		svc := New(NewMockCatalog(ctrl), NewMockSessions(ctrl), NewMockWorkflows(ctrl))
+
+		// Act & Assert empty token short-circuits.
+		got, err := svc.Restore(t.Context(), mo.None[string](), "")
+		require.NoError(t, err)
+		require.Equal(t, httpcontroller.HookRestoreResult{}, got)
+
+		// Arrange invalid token rejection.
+		sess := NewMockSessions(ctrl)
+		svc2 := New(NewMockCatalog(ctrl), sess, NewMockWorkflows(ctrl))
+		sess.EXPECT().VerifyOrchestrator(gomock.Any(), mcp.Credentials{
+			SessionID: mo.None[string](),
+			Token:     "sfo_stale",
+		}).Return(session.Identity{}, errors.New("invalid token"))
+
+		// Act & Assert stale token returns empty without error.
+		got, err = svc2.Restore(t.Context(), mo.None[string](), "sfo_stale")
+		require.NoError(t, err)
+		require.Equal(t, httpcontroller.HookRestoreResult{}, got)
+	})
+
+	t.Run("main chat restores active run and filters error subagents", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange verified main orchestrator with one active run and mixed-status child sessions.
+		ctrl := gomock.NewController(t)
+		cat := NewMockCatalog(ctrl)
+		sess := NewMockSessions(ctrl)
+		wfs := NewMockWorkflows(ctrl)
+		svc := New(cat, sess, wfs)
+
+		creds := mcp.Credentials{
+			SessionID: mo.None[string](),
+			Token:     "sfo_valid",
+		}
+		actor := session.Identity{
+			Agent:          config.Orchestrator,
+			Origin:         session.Origin{},
+			SessionID:      mo.None[string](),
+			OrchestratorID: mo.Some("orch-1"),
+			Depth:          0,
+		}
+		sess.EXPECT().VerifyOrchestrator(gomock.Any(), creds).Return(actor, nil)
+		wfs.EXPECT().Find(gomock.Any(), actor, "").Return([]mcp.Candidate{
+			{
+				ID:          "run-active",
+				WorkflowID:  "feature",
+				StageID:     "plan",
+				CWD:         "",
+				Description: "",
+				UpdatedAt:   time.Time{},
+			},
+		}, nil)
+		wfs.EXPECT().Inspect(gomock.Any(), actor, "run-active").Return(activeRun, nil)
+		sess.EXPECT().Status(gomock.Any(), creds, "").Return([]session.View{
+			{
+				ID:          "sf-1",
+				LocalID:     "s1",
+				Agent:       "analyst",
+				Description: "running task",
+				Status:      session.Running,
+				LastSeq:     1,
+				HasRuntime:  true,
+				Outcome:     mo.None[session.Outcome](),
+				Response:    mo.None[string](),
+				Failure:     mo.None[session.FailureError](),
+			},
+			{
+				ID:          "sf-2",
+				LocalID:     "s2",
+				Agent:       "coder",
+				Description: "suspended task",
+				Status:      session.Suspended,
+				LastSeq:     1,
+				HasRuntime:  false,
+				Outcome:     mo.None[session.Outcome](),
+				Response:    mo.None[string](),
+				Failure:     mo.None[session.FailureError](),
+			},
+			{
+				ID:          "sf-3",
+				LocalID:     "s3",
+				Agent:       "extractor",
+				Description: "failed task",
+				Status:      session.Error,
+				LastSeq:     1,
+				HasRuntime:  false,
+				Outcome:     mo.None[session.Outcome](),
+				Response:    mo.None[string](),
+				Failure:     mo.None[session.FailureError](),
+			},
+		}, nil)
+
+		// Act: restore main chat state.
+		got, err := svc.Restore(t.Context(), mo.None[string](), "sfo_valid")
+
+		// Assert token, active run, and only non-error subagents are restored.
+		require.NoError(t, err)
+		require.Equal(t, "sfo_valid", got.OrchestratorToken)
+		require.True(t, got.WorkflowRun.IsPresent())
+		require.Equal(t, "run-active", got.WorkflowRun.MustGet().ID)
+		require.Equal(t, []httpcontroller.HookSubagentStatus{
+			{SessionID: "s1", Agent: "analyst", Status: "running", Description: "running task"},
+			{SessionID: "s2", Agent: "coder", Status: "suspended", Description: "suspended task"},
+		}, got.Subagents)
+	})
+
+	t.Run("delegated restore returns workflow and optional verified token", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange delegated session with an active workflow run and an invalid saved token.
+		ctrl := gomock.NewController(t)
+		cat := NewMockCatalog(ctrl)
+		sess := NewMockSessions(ctrl)
+		wfs := NewMockWorkflows(ctrl)
+		svc := New(cat, sess, wfs)
+
+		sid := mo.Some("sf-eeeeeeeeeeeeeeeeeeeeeeeeee")
+		actor := session.Identity{
+			Agent:          "analyst",
+			Origin:         session.Origin{},
+			SessionID:      sid,
+			OrchestratorID: mo.None[string](),
+			Depth:          1,
+		}
+		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
+		wfs.EXPECT().Find(gomock.Any(), actor, "").Return([]mcp.Candidate{
+			{
+				ID:          "run-active",
+				WorkflowID:  "analysis",
+				StageID:     "plan",
+				CWD:         "",
+				Description: "",
+				UpdatedAt:   time.Time{},
+			},
+		}, nil)
+		wfs.EXPECT().Inspect(gomock.Any(), actor, "run-active").Return(activeRun, nil)
+		sess.EXPECT().VerifyOrchestrator(gomock.Any(), mcp.Credentials{
+			SessionID: sid,
+			Token:     "sfo_bad",
+		}).Return(session.Identity{}, errors.New("stale"))
+
+		// Act: restore delegated state.
+		got, err := svc.Restore(t.Context(), sid, "sfo_bad")
+
+		// Assert active delegated workflow is restored while invalid token is omitted.
+		require.NoError(t, err)
+		require.Empty(t, got.OrchestratorToken)
+		require.True(t, got.WorkflowRun.IsPresent())
+		require.Empty(t, got.Subagents)
+
+		// Arrange unknown delegated session returning ErrHookForbidden.
+		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(session.Identity{}, errors.New("missing"))
+		_, err = svc.Restore(t.Context(), sid, "")
+		require.ErrorIs(t, err, httpcontroller.ErrHookForbidden)
+	})
+}

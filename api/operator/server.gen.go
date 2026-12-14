@@ -21,6 +21,12 @@ type ServerInterface interface {
 	// (GET /api/v1/agents)
 	GetAgents(w http.ResponseWriter, r *http.Request)
 
+	// (POST /api/v1/hooks/restore)
+	PostHookRestore(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/hooks/session-start)
+	PostHookSessionStart(w http.ResponseWriter, r *http.Request)
+
 	// (POST /api/v1/reload)
 	PostReload(w http.ResponseWriter, r *http.Request)
 
@@ -51,6 +57,34 @@ func (siw *ServerInterfaceWrapper) GetAgents(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAgents(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostHookRestore operation middleware
+func (siw *ServerInterfaceWrapper) PostHookRestore(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostHookRestore(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostHookSessionStart operation middleware
+func (siw *ServerInterfaceWrapper) PostHookSessionStart(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostHookSessionStart(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -386,6 +420,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/agents", wrapper.GetAgents)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/hooks/restore", wrapper.PostHookRestore)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/hooks/session-start", wrapper.PostHookSessionStart)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/reload", wrapper.PostReload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions", wrapper.GetSessions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/workflow-errors", wrapper.GetWorkflowErrors)
@@ -433,6 +469,134 @@ func (response GetAgents400JSONResponse) VisitGetAgentsResponse(w http.ResponseW
 type GetAgents500JSONResponse ErrorDetail
 
 func (response GetAgents500JSONResponse) VisitGetAgentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostHookRestoreRequestObject struct {
+	Body *PostHookRestoreJSONRequestBody
+}
+
+type PostHookRestoreResponseObject interface {
+	VisitPostHookRestoreResponse(w http.ResponseWriter) error
+}
+
+type PostHookRestore200JSONResponse HookRestoreResponse
+
+func (response PostHookRestore200JSONResponse) VisitPostHookRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostHookRestore400JSONResponse ErrorDetail
+
+func (response PostHookRestore400JSONResponse) VisitPostHookRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostHookRestore403JSONResponse ErrorDetail
+
+func (response PostHookRestore403JSONResponse) VisitPostHookRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostHookRestore500JSONResponse ErrorDetail
+
+func (response PostHookRestore500JSONResponse) VisitPostHookRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostHookSessionStartRequestObject struct {
+	Body *PostHookSessionStartJSONRequestBody
+}
+
+type PostHookSessionStartResponseObject interface {
+	VisitPostHookSessionStartResponse(w http.ResponseWriter) error
+}
+
+type PostHookSessionStart200JSONResponse HookSessionStartResponse
+
+func (response PostHookSessionStart200JSONResponse) VisitPostHookSessionStartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostHookSessionStart400JSONResponse ErrorDetail
+
+func (response PostHookSessionStart400JSONResponse) VisitPostHookSessionStartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostHookSessionStart403JSONResponse ErrorDetail
+
+func (response PostHookSessionStart403JSONResponse) VisitPostHookSessionStartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostHookSessionStart500JSONResponse ErrorDetail
+
+func (response PostHookSessionStart500JSONResponse) VisitPostHookSessionStartResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -684,6 +848,12 @@ type StrictServerInterface interface {
 	// (GET /api/v1/agents)
 	GetAgents(ctx context.Context, request GetAgentsRequestObject) (GetAgentsResponseObject, error)
 
+	// (POST /api/v1/hooks/restore)
+	PostHookRestore(ctx context.Context, request PostHookRestoreRequestObject) (PostHookRestoreResponseObject, error)
+
+	// (POST /api/v1/hooks/session-start)
+	PostHookSessionStart(ctx context.Context, request PostHookSessionStartRequestObject) (PostHookSessionStartResponseObject, error)
+
 	// (POST /api/v1/reload)
 	PostReload(ctx context.Context, request PostReloadRequestObject) (PostReloadResponseObject, error)
 
@@ -759,6 +929,68 @@ func (sh *strictHandler) GetAgents(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAgentsResponseObject); ok {
 		if err := validResponse.VisitGetAgentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostHookRestore operation middleware
+func (sh *strictHandler) PostHookRestore(w http.ResponseWriter, r *http.Request) {
+	var request PostHookRestoreRequestObject
+
+	var body PostHookRestoreJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostHookRestore(ctx, request.(PostHookRestoreRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostHookRestore")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostHookRestoreResponseObject); ok {
+		if err := validResponse.VisitPostHookRestoreResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostHookSessionStart operation middleware
+func (sh *strictHandler) PostHookSessionStart(w http.ResponseWriter, r *http.Request) {
+	var request PostHookSessionStartRequestObject
+
+	var body PostHookSessionStartJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostHookSessionStart(ctx, request.(PostHookSessionStartRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostHookSessionStart")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostHookSessionStartResponseObject); ok {
+		if err := validResponse.VisitPostHookSessionStartResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -40,6 +40,46 @@ type Agent struct {
 
 //go:generate go tool mockgen -destination=inspection_mock_test.go -package=http github.com/n-r-w/subfleet/internal/controller/http OperatorUsecase,HistoryStream
 
+// HookUsecase initializes startup credentials and restores post-compaction state for client hooks.
+type HookUsecase interface {
+	SessionStart(ctx context.Context, sessionID mo.Option[string]) (HookSessionStartResult, error)
+	Restore(ctx context.Context, sessionID mo.Option[string], token string) (HookRestoreResult, error)
+}
+
+// HookSessionStartResult holds startup credentials and permitted catalogs for a client hook.
+type HookSessionStartResult struct {
+	OrchestratorToken string
+	Subagents         []HookSubagent
+	Workflows         []HookWorkflow
+}
+
+// HookSubagent describes one launchable subagent role for a client hook.
+type HookSubagent struct {
+	Name        string
+	Description string
+}
+
+// HookWorkflow describes one permitted workflow definition for a client hook.
+type HookWorkflow struct {
+	ID          string
+	Description string
+}
+
+// HookRestoreResult holds live workflow and subagent state restored after compaction.
+type HookRestoreResult struct {
+	OrchestratorToken string
+	WorkflowRun       mo.Option[workflow.Run]
+	Subagents         []HookSubagentStatus
+}
+
+// HookSubagentStatus summarizes one live or suspended child session owned by an orchestrator.
+type HookSubagentStatus struct {
+	SessionID   string
+	Agent       string
+	Status      string
+	Description string
+}
+
 // OperatorUsecase supplies session state, committed history and workflow inspection.
 type OperatorUsecase interface {
 	ListWorkflowRuns(context.Context, SessionSelection) ([]RunSummary, error)
@@ -111,4 +151,5 @@ type HistoryStream interface {
 var (
 	ErrInvalidProject = errors.New("invalid project")
 	ErrUnknownSession = errors.New("session not found")
+	ErrHookForbidden  = errors.New("hook caller not permitted")
 )

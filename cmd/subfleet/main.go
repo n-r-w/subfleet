@@ -40,6 +40,8 @@ const (
 	// usage describes the implemented command line.
 	usage = "usage: subfleet serve [--config path] | subfleet mcp [--url daemon-url] | " +
 		"subfleet watch [--url daemon-url] [--agent name] | subfleet watch --" + listThemesFlag +
+		" | subfleet " + setupCommand + " <client> [--dry-run] [--uninstall] [--config-dir path]" +
+		" | subfleet " + hookCommand + " <client> <event> [--url daemon-url]" +
 		" | subfleet " + versionFlag
 
 	// listening is the startup event emitted once the daemon is ready to accept connections.
@@ -69,6 +71,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runMCP(ctx, args[1:], stderr)
 	case watchCommand:
 		return runWatch(ctx, args[1:], stderr)
+	case setupCommand:
+		return runSetup(ctx, args[1:], stdout, stderr)
+	case hookCommand:
+		return runHook(ctx, args[1:], os.Stdin, stdout, stderr)
 	case versionFlag, versionLongFlag:
 		if len(args) != 1 {
 			return fmt.Errorf("unexpected version arguments %q; %s", args[1:], usage)

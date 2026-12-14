@@ -402,3 +402,101 @@ op events(
   | { @statusCode status: 404; @body detail: ErrorDetail; }
   | { @statusCode status: 406; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+/** Caller session binding sent by a client SessionStart hook. */
+model HookSessionStartRequest {
+  session_id?: string;
+}
+
+/** One launchable subagent role advertised to a client hook. */
+model HookSubagent {
+  name: string;
+  description: string;
+}
+
+/** One permitted workflow definition advertised to a client hook. */
+model HookWorkflow {
+  id: string;
+  description: string;
+}
+
+/** Startup credentials and permitted catalogs returned to a client SessionStart hook. */
+model HookSessionStartResponse {
+  orchestrator_token?: string;
+  subagents?: HookSubagent[];
+  workflows?: HookWorkflow[];
+}
+
+/** Caller identity and saved orchestrator token sent after transcript compaction. */
+model HookRestoreRequest {
+  session_id?: string;
+  orchestrator_token?: string;
+}
+
+/** One transition ground in a restored workflow stage. */
+model HookWorkflowGround {
+  id: string;
+  when: string;
+}
+
+/** One eligible transition from the current stage of a restored workflow run. */
+model HookWorkflowEdge {
+  to: string;
+  type: string;
+  grounds: HookWorkflowGround[];
+}
+
+/** Current stage details of a restored active workflow run (workflow_inspect level). */
+model HookWorkflowStage {
+  id: string;
+  goal?: string;
+  prompt?: string;
+  final: boolean;
+  transitions: HookWorkflowEdge[];
+}
+
+/** Full workflow_inspect view of an active run restored after compaction. */
+model HookWorkflowRun {
+  run_id: string;
+  workflow_id: string;
+  revision: int64;
+  status: string;
+  shared_prompt?: string;
+  guidance?: string;
+  stage: HookWorkflowStage;
+}
+
+/** Compact status of one active or suspended child session owned by the orchestrator. */
+model HookSubagentStatus {
+  session_id: string;
+  agent: string;
+  status: string;
+  description?: string;
+}
+
+/** Live orchestrator state returned to a client hook after compaction. */
+model HookRestoreResponse {
+  orchestrator_token?: string;
+  workflow_run?: HookWorkflowRun;
+  subagents?: HookSubagentStatus[];
+}
+
+@post
+@route("/api/v1/hooks/session-start")
+@operationId("PostHookSessionStart")
+@tag("hooks")
+@doc("Initialize startup credentials and permitted catalogs for a client SessionStart hook.")
+op hookSessionStart(@body body: HookSessionStartRequest): HookSessionStartResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@post
+@route("/api/v1/hooks/restore")
+@operationId("PostHookRestore")
+@tag("hooks")
+@doc("Resolve live workflow and subagent state for a client hook after context compaction.")
+op hookRestore(@body body: HookRestoreRequest): HookRestoreResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };

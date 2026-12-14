@@ -158,6 +158,21 @@ func (mr *MockDelegationUsecaseMockRecorder) Initialize(ctx, sessionID any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockDelegationUsecase)(nil).Initialize), ctx, sessionID)
 }
 
+// InitializeForStartup mocks base method.
+func (m *MockDelegationUsecase) InitializeForStartup(ctx context.Context, sessionID mo.Option[string]) (Initialization, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InitializeForStartup", ctx, sessionID)
+	ret0, _ := ret[0].(Initialization)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InitializeForStartup indicates an expected call of InitializeForStartup.
+func (mr *MockDelegationUsecaseMockRecorder) InitializeForStartup(ctx, sessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InitializeForStartup", reflect.TypeOf((*MockDelegationUsecase)(nil).InitializeForStartup), ctx, sessionID)
+}
+
 // Send mocks base method.
 func (m *MockDelegationUsecase) Send(ctx context.Context, credentials Credentials, localID, message string) error {
 	m.ctrl.T.Helper()

@@ -4,6 +4,7 @@
 package operator
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -90,6 +91,30 @@ type ClientInterface interface {
 	// GetAgents performs a GET /api/v1/agents (the `GetAgents` operationId) request.
 	GetAgents(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PostHookRestoreWithBody performs a POST /api/v1/hooks/restore (the `PostHookRestore` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Resolve live workflow and subagent state for a client hook after context compaction.
+	PostHookRestoreWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PostHookRestore performs a POST /api/v1/hooks/restore (the `PostHookRestore` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Resolve live workflow and subagent state for a client hook after context compaction.
+	PostHookRestore(ctx context.Context, body PostHookRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PostHookSessionStartWithBody performs a POST /api/v1/hooks/session-start (the `PostHookSessionStart` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Initialize startup credentials and permitted catalogs for a client SessionStart hook.
+	PostHookSessionStartWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PostHookSessionStart performs a POST /api/v1/hooks/session-start (the `PostHookSessionStart` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Initialize startup credentials and permitted catalogs for a client SessionStart hook.
+	PostHookSessionStart(ctx context.Context, body PostHookSessionStartJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// PostReload performs a POST /api/v1/reload (the `PostReload` operationId) request.
 	//
 	// Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
@@ -126,6 +151,70 @@ type ClientInterface interface {
 // GetAgents performs a GET /api/v1/agents (the `GetAgents` operationId) request.
 func (c *Client) GetAgents(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetAgentsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PostHookRestoreWithBody performs a POST /api/v1/hooks/restore (the `PostHookRestore` operationId) request,
+// with any type of body and a specified content type.
+//
+// Resolve live workflow and subagent state for a client hook after context compaction.
+func (c *Client) PostHookRestoreWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostHookRestoreRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PostHookRestore performs a POST /api/v1/hooks/restore (the `PostHookRestore` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Resolve live workflow and subagent state for a client hook after context compaction.
+func (c *Client) PostHookRestore(ctx context.Context, body PostHookRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostHookRestoreRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PostHookSessionStartWithBody performs a POST /api/v1/hooks/session-start (the `PostHookSessionStart` operationId) request,
+// with any type of body and a specified content type.
+//
+// Initialize startup credentials and permitted catalogs for a client SessionStart hook.
+func (c *Client) PostHookSessionStartWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostHookSessionStartRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PostHookSessionStart performs a POST /api/v1/hooks/session-start (the `PostHookSessionStart` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Initialize startup credentials and permitted catalogs for a client SessionStart hook.
+func (c *Client) PostHookSessionStart(ctx context.Context, body PostHookSessionStartJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostHookSessionStartRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -251,6 +340,86 @@ func NewGetAgentsRequest(server string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewPostHookRestoreRequest calls the generic PostHookRestore builder with application/json body
+func NewPostHookRestoreRequest(server string, body PostHookRestoreJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostHookRestoreRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostHookRestoreRequestWithBody constructs an http.Request for the PostHookRestore method, with any body, and a specified content type
+func NewPostHookRestoreRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/hooks/restore"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPostHookSessionStartRequest calls the generic PostHookSessionStart builder with application/json body
+func NewPostHookSessionStartRequest(server string, body PostHookSessionStartJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostHookSessionStartRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostHookSessionStartRequestWithBody constructs an http.Request for the PostHookSessionStart method, with any body, and a specified content type
+func NewPostHookSessionStartRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/hooks/session-start"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -704,6 +873,34 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetAgentsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentsResponse, error)
 
+	// PostHookRestoreWithBodyWithResponse performs a POST /api/v1/hooks/restore (the `PostHookRestore` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Resolve live workflow and subagent state for a client hook after context compaction.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PostHookRestoreWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostHookRestoreResponse, error)
+
+	// PostHookRestoreWithResponse performs a POST /api/v1/hooks/restore (the `PostHookRestore` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Resolve live workflow and subagent state for a client hook after context compaction.
+	PostHookRestoreWithResponse(ctx context.Context, body PostHookRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*PostHookRestoreResponse, error)
+
+	// PostHookSessionStartWithBodyWithResponse performs a POST /api/v1/hooks/session-start (the `PostHookSessionStart` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Initialize startup credentials and permitted catalogs for a client SessionStart hook.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PostHookSessionStartWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostHookSessionStartResponse, error)
+
+	// PostHookSessionStartWithResponse performs a POST /api/v1/hooks/session-start (the `PostHookSessionStart` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Initialize startup credentials and permitted catalogs for a client SessionStart hook.
+	PostHookSessionStartWithResponse(ctx context.Context, body PostHookSessionStartJSONRequestBody, reqEditors ...RequestEditorFn) (*PostHookSessionStartResponse, error)
+
 	// PostReloadWithResponse performs a POST /api/v1/reload (the `PostReload` operationId) request.
 	//
 	// Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
@@ -798,6 +995,130 @@ func (r GetAgentsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetAgentsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostHookRestoreResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *HookRestoreResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PostHookRestoreResponse) GetJSON200() *HookRestoreResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PostHookRestoreResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PostHookRestoreResponse) GetJSON403() *ErrorDetail {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r PostHookRestoreResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r PostHookRestoreResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PostHookRestoreResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostHookRestoreResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostHookRestoreResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostHookSessionStartResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *HookSessionStartResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PostHookSessionStartResponse) GetJSON200() *HookSessionStartResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PostHookSessionStartResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PostHookSessionStartResponse) GetJSON403() *ErrorDetail {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r PostHookSessionStartResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r PostHookSessionStartResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PostHookSessionStartResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostHookSessionStartResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostHookSessionStartResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -1145,6 +1466,58 @@ func (c *ClientWithResponses) GetAgentsWithResponse(ctx context.Context, reqEdit
 	return ParseGetAgentsResponse(rsp)
 }
 
+// PostHookRestoreWithBodyWithResponse performs a POST /api/v1/hooks/restore (the `PostHookRestore` operationId) request,
+// with any type of body and a specified content type.
+//
+// Resolve live workflow and subagent state for a client hook after context compaction.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PostHookRestoreWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostHookRestoreResponse, error) {
+	rsp, err := c.PostHookRestoreWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostHookRestoreResponse(rsp)
+}
+
+// PostHookRestoreWithResponse performs a POST /api/v1/hooks/restore (the `PostHookRestore` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Resolve live workflow and subagent state for a client hook after context compaction.
+func (c *ClientWithResponses) PostHookRestoreWithResponse(ctx context.Context, body PostHookRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*PostHookRestoreResponse, error) {
+	rsp, err := c.PostHookRestore(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostHookRestoreResponse(rsp)
+}
+
+// PostHookSessionStartWithBodyWithResponse performs a POST /api/v1/hooks/session-start (the `PostHookSessionStart` operationId) request,
+// with any type of body and a specified content type.
+//
+// Initialize startup credentials and permitted catalogs for a client SessionStart hook.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PostHookSessionStartWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostHookSessionStartResponse, error) {
+	rsp, err := c.PostHookSessionStartWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostHookSessionStartResponse(rsp)
+}
+
+// PostHookSessionStartWithResponse performs a POST /api/v1/hooks/session-start (the `PostHookSessionStart` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Initialize startup credentials and permitted catalogs for a client SessionStart hook.
+func (c *ClientWithResponses) PostHookSessionStartWithResponse(ctx context.Context, body PostHookSessionStartJSONRequestBody, reqEditors ...RequestEditorFn) (*PostHookSessionStartResponse, error) {
+	rsp, err := c.PostHookSessionStart(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostHookSessionStartResponse(rsp)
+}
+
 // PostReloadWithResponse performs a POST /api/v1/reload (the `PostReload` operationId) request.
 //
 // Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
@@ -1252,6 +1625,100 @@ func ParseGetAgentsResponse(rsp *http.Response) (*GetAgentsResponse, error) {
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostHookRestoreResponse parses an HTTP response from a PostHookRestoreWithResponse call
+func ParsePostHookRestoreResponse(rsp *http.Response) (*PostHookRestoreResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostHookRestoreResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest HookRestoreResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostHookSessionStartResponse parses an HTTP response from a PostHookSessionStartWithResponse call
+func ParsePostHookSessionStartResponse(rsp *http.Response) (*PostHookSessionStartResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostHookSessionStartResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest HookSessionStartResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorDetail

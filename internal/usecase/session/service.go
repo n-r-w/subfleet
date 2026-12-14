@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
@@ -46,6 +47,7 @@ var (
 	_ mcp.DelegationUsecase   = (*Service)(nil)
 	_ operator.SessionSource  = (*Service)(nil)
 	_ daemon.SessionLifecycle = (*Service)(nil)
+	_ hook.Sessions           = (*Service)(nil)
 )
 
 // New constructs the service for owner-scoped delegation.
@@ -85,8 +87,22 @@ func (s *Service) Initialize(ctx context.Context, sessionID mo.Option[string]) (
 	if err != nil {
 		return mcp.Initialization{}, err
 	}
+	return s.createOrchestrator(ctx, actor)
+}
+
+// InitializeForStartup issues a credential during startup hooks, including starting delegated sessions.
+func (s *Service) InitializeForStartup(ctx context.Context, sessionID mo.Option[string]) (mcp.Initialization, error) {
+	actor, err := s.IdentifyForDiscovery(ctx, sessionID)
+	if err != nil {
+		return mcp.Initialization{}, err
+	}
+	return s.createOrchestrator(ctx, actor)
+}
+
+// createOrchestrator commits a fresh bearer verifier for the resolved actor.
+func (s *Service) createOrchestrator(ctx context.Context, actor state.Identity) (mcp.Initialization, error) {
 	token := newBearer()
-	if err = s.repo.CreateOrchestrator(ctx, NewOrchestrator{
+	if err := s.repo.CreateOrchestrator(ctx, NewOrchestrator{
 		ParentSessionID: actor.SessionID,
 		TokenHash:       tokenVerifier(token),
 		InitializedAt:   time.Now(),

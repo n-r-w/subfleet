@@ -1,0 +1,541 @@
+//go:build integration
+
+package antigravity
+
+import (
+	"bytes"
+	"encoding/json/v2"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/controller/client"
+	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
+	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
+	domaincat "github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/repository/projectdir"
+	sessionrepo "github.com/n-r-w/subfleet/internal/repository/session"
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
+	cataloguc "github.com/n-r-w/subfleet/internal/usecase/catalog"
+	hookuc "github.com/n-r-w/subfleet/internal/usecase/hook"
+	sessionuc "github.com/n-r-w/subfleet/internal/usecase/session"
+	workflowuc "github.com/n-r-w/subfleet/internal/usecase/workflow"
+)
+
+type hookHarness struct {
+	server    *httptest.Server
+	requests  *atomic.Int64
+	store     *client.StateStore
+	registry  *client.Registry
+	daemon    *client.Daemon
+	sessions  *sessionuc.Service
+	workflows *workflowuc.Service
+	repo      *sessionrepo.Service
+	catalog   *cataloguc.Service
+	workDir   string
+}
+
+func newHookHarness(t *testing.T) *hookHarness {
+	t.Helper()
+
+	stateDir := t.TempDir()
+	workDir := t.TempDir()
+
+	wfFeature := workflow.Definition{
+		ID:          "feature",
+		Description: "Feature implementation workflow",
+		Prompt:      mo.Some("Shared feature prompt."),
+		Initial:     "plan",
+		Order:       []string{"plan", "done"},
+		Stages: map[string]workflow.Stage{
+			"plan": {
+				ID:          "plan",
+				Description: mo.Some("Planning stage"),
+				Goal:        "Design the change",
+				Prompt:      "Write a concise design plan.",
+				Initial:     true,
+				Final:       false,
+				Outgoing:    nil,
+			},
+			"done": {
+				ID:          "done",
+				Description: mo.Some("Final stage"),
+				Goal:        "Wrap up",
+				Prompt:      "Finish and exit.",
+				Initial:     false,
+				Final:       true,
+				Outgoing:    nil,
+			},
+		},
+		Transitions: []workflow.Transition{
+			{
+				From: "plan",
+				To:   "done",
+				Type: "advance",
+				Grounds: []workflow.Ground{
+					{ID: "plan_ready", When: "Design is approved"},
+				},
+			},
+		},
+	}
+	wfAnalysis := workflow.Definition{
+		ID:          "analysis",
+		Description: "Analyst initial workflow",
+		Prompt:      mo.Some("Shared analysis prompt."),
+		Initial:     "inspect",
+		Order:       []string{"inspect"},
+		Stages: map[string]workflow.Stage{
+			"inspect": {
+				ID:          "inspect",
+				Description: mo.Some("Inspect stage"),
+				Goal:        "Analyze the problem",
+				Prompt:      "Inspect code and produce findings.",
+				Initial:     true,
+				Final:       true,
+				Outgoing:    nil,
+			},
+		},
+		Transitions: nil,
+	}
+	wfExtra := workflow.Definition{
+		ID:          "extra-wf",
+		Description: "Extra permitted workflow",
+		Prompt:      mo.None[string](),
+		Initial:     "start",
+		Order:       []string{"start"},
+		Stages: map[string]workflow.Stage{
+			"start": {
+				ID:          "start",
+				Description: mo.None[string](),
+				Goal:        "Run extra flow",
+				Prompt:      "Execute extra flow.",
+				Initial:     true,
+				Final:       true,
+				Outgoing:    nil,
+			},
+		},
+		Transitions: nil,
+	}
+
+	piBackend := config.Backend{
+		Driver:    driver.PiRPC,
+		Profile:   "",
+		Bin:       "pi",
+		ExtraArgs: nil,
+		Env:       nil,
+		Settings:  nil,
+	}
+	cfg := config.Config{
+		Port:           7337,
+		StateDir:       stateDir,
+		MaxDepth:       2,
+		IdleTTLSeconds: 0,
+		LogLevel:       "",
+		LogMaxSizeMiB:  0,
+		LogMaxArchives: 0,
+		ManagedAgents:  nil,
+		Orchestrator: config.Permissions{
+			Agents: config.Grants{
+				All:   true,
+				Names: nil,
+			},
+			Workflows: config.Grants{
+				All:   true,
+				Names: nil,
+			},
+		},
+		Backends: map[string]config.Backend{
+			"pi": piBackend,
+		},
+		Agents: map[string]config.Agent{
+			"analyst": {
+				Permissions: config.Permissions{
+					Agents: config.Grants{
+						All:   false,
+						Names: map[string]struct{}{"extractor": {}},
+					},
+					Workflows: config.Grants{
+						All:   false,
+						Names: map[string]struct{}{"analysis": {}, "extra-wf": {}},
+					},
+				},
+				InitialWorkflow:  mo.Some("analysis"),
+				Backend:          "pi",
+				Description:      "Analyzes architecture",
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				Settings:         nil,
+			},
+			"extractor": {
+				Permissions: config.Permissions{
+					Agents:    config.Grants{},
+					Workflows: config.Grants{},
+				},
+				InitialWorkflow:  mo.None[string](),
+				Backend:          "pi",
+				Description:      "Extracts facts",
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				Settings:         nil,
+			},
+		},
+		Workflows: map[string]workflow.Definition{
+			"feature":  wfFeature,
+			"analysis": wfAnalysis,
+			"extra-wf": wfExtra,
+		},
+		ServerDriverSettings: nil,
+	}
+
+	db, err := sqlite.New(t.Context(), stateDir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	checker := NewMockAvailabilityChecker(ctrl)
+	checker.EXPECT().CheckAvailability(gomock.Any(), gomock.Any()).Return(domaincat.Availability{
+		Version:   "1.0.0",
+		HandlerID: "test",
+		Failure:   nil,
+		Warning:   "",
+	}).AnyTimes()
+
+	agents := cataloguc.New(cfg, map[driver.Kind]cataloguc.AvailabilityChecker{
+		driver.PiRPC: checker,
+	})
+	dirs := projectdir.New()
+	runs := runstore.New(db)
+	repo := sessionrepo.New(db, runs)
+	workflows := workflowuc.New(runs, dirs, agents, mcpcontroller.FormatActivation)
+	sessions := sessionuc.New(repo, dirs, agents, workflows, map[driver.Kind]sessionuc.Driver{})
+	hooks := hookuc.New(agents, sessions, workflows)
+
+	var reqCount atomic.Int64
+	srv := httptest.NewUnstartedServer(nil)
+	port := strconv.Itoa(srv.Listener.Addr().(*net.TCPAddr).Port)
+	httpSvc := httpcontroller.New(port, mcpcontroller.Path, http.NotFoundHandler(), agents, nil, nil, hooks)
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqCount.Add(1)
+		httpSvc.ServeHTTP(w, r)
+	})
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	return &hookHarness{
+		server:    srv,
+		requests:  &reqCount,
+		store:     client.NewStateStore(filepath.Join(stateDir, "client-hooks")),
+		registry:  client.NewRegistry(New()),
+		daemon:    client.NewDaemon(srv.URL, 2*time.Second),
+		sessions:  sessions,
+		workflows: workflows,
+		repo:      repo,
+		catalog:   agents,
+		workDir:   workDir,
+	}
+}
+
+func (h *hookHarness) runHook(
+	t *testing.T,
+	event, stdinJSON string,
+	boundSession mo.Option[string],
+	daemon *client.Daemon,
+) string {
+	t.Helper()
+	var out bytes.Buffer
+	err := h.registry.RunHook(t.Context(), ClientName, event, client.HookEnv{
+		Stdin:        strings.NewReader(stdinJSON),
+		BoundSession: boundSession,
+		Daemon:       daemon,
+		Store:        h.store,
+	}, &out)
+	require.NoError(t, err)
+	return out.String()
+}
+
+func (h *hookHarness) createStartingSession(t *testing.T, owner, agent, desc string) state.View {
+	t.Helper()
+	view, err := h.repo.CreateSession(t.Context(), sessionuc.NewSession{
+		Assignment:   mo.None[workflow.Run](),
+		Owner:        owner,
+		CWD:          h.workDir,
+		PhysicalCWD:  h.workDir,
+		GitCommonDir: mo.None[string](),
+		Description:  desc,
+		Settings: sessionuc.LaunchSettings{
+			Initiator:      config.Orchestrator,
+			Agent:          agent,
+			Depth:          1,
+			IdleTTLSeconds: 0,
+			Role:           config.Agent{},
+			Backend: config.Backend{
+				Driver:    driver.PiRPC,
+				Profile:   "",
+				Bin:       "pi",
+				ExtraArgs: nil,
+				Env:       nil,
+				Settings:  nil,
+			},
+			ServerSettings: nil,
+			ManagedAgent:   "",
+		},
+		Prepared: sessionuc.PreparedLaunch{
+			Driver:           driver.PiRPC,
+			HandlerID:        "test",
+			InstalledVersion: "1.0.0",
+			Snapshot:         nil,
+			ManagedAgent:     "",
+		},
+		CreatedAt: time.Now(),
+	})
+	require.NoError(t, err)
+	return view
+}
+
+func decodeInjectedMessage(t *testing.T, raw string) string {
+	t.Helper()
+	var reply injectReply
+	require.NoError(t, json.Unmarshal([]byte(raw), &reply))
+	require.Len(t, reply.InjectSteps, 1)
+	return reply.InjectSteps[0].SystemMessage.SystemMessage
+}
+
+// TestAntigravityHookSessionStartPostToolAndCompactionRestore exercises all Antigravity hooks end-to-end.
+func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
+	t.Parallel()
+
+	h := newHookHarness(t)
+
+	// --- 1. SessionStart for main chat ---
+	// Act: trigger session-start for a main conversation.
+	mainReply := h.runHook(t, EventSessionStart, `{"conversationId":"conv-main"}`, mo.None[string](), h.daemon)
+
+	// Assert injected message has orchestrator token, workflows, and subagents, and state was persisted.
+	mainMsg := decodeInjectedMessage(t, mainReply)
+	mainState, err := h.store.Load("conv-main")
+	require.NoError(t, err)
+	require.NotEmpty(t, mainState.OrchestratorToken)
+	require.Equal(t, client.NoCheckpoint, mainState.LastCheckpointStep)
+	require.Contains(t, mainMsg, mainState.OrchestratorToken)
+	require.Contains(t, mainMsg, "feature")
+	require.Contains(t, mainMsg, "analyst")
+	require.Contains(t, mainMsg, "extractor")
+
+	// Resolve main orchestrator identity to create a standalone workflow run and child sessions.
+	mainActor, err := h.sessions.VerifyOrchestrator(t.Context(), mcpcontroller.Credentials{
+		SessionID: mo.None[string](),
+		Token:     mainState.OrchestratorToken,
+	})
+	require.NoError(t, err)
+
+	// --- 2. SessionStart for delegated analyst in `starting` status (before first-turn acceptance) ---
+	// Arrange a delegated analyst session created in starting state (not yet TurnAccepted).
+	analystView := h.createStartingSession(t, mainActor.OrchestratorID.MustGet(), "analyst", "analyze design")
+	require.Equal(t, state.Starting, analystView.Status)
+
+	// Act: trigger session-start for starting delegated analyst.
+	analystReply := h.runHook(
+		t,
+		EventSessionStart,
+		`{"conversationId":"conv-analyst"}`,
+		mo.Some(analystView.ID),
+		h.daemon,
+	)
+
+	// Assert analyst receives orchestrator token, extractor subagent, extra-wf, and does NOT duplicate initial_workflow.
+	analystMsg := decodeInjectedMessage(t, analystReply)
+	analystState, err := h.store.Load("conv-analyst")
+	require.NoError(t, err)
+	require.NotEmpty(t, analystState.OrchestratorToken)
+	require.Contains(t, analystMsg, analystState.OrchestratorToken)
+	require.Contains(t, analystMsg, "extractor")
+	require.Contains(t, analystMsg, "extra-wf")
+	require.NotContains(t, analystMsg, "- analysis:")
+
+	// --- 3. SessionStart for delegated extractor -> {} ---
+	// Arrange a delegated extractor session in starting state (no permitted agents, no extra workflows).
+	extractorView := h.createStartingSession(t, mainActor.OrchestratorID.MustGet(), "extractor", "extract details")
+
+	// Act & Assert extractor gets empty fail-open reply "{}\n" with zero extra tokens.
+	extractorReply := h.runHook(
+		t,
+		EventSessionStart,
+		`{"conversationId":"conv-extractor"}`,
+		mo.Some(extractorView.ID),
+		h.daemon,
+	)
+	require.Equal(t, client.EmptyHookReply, extractorReply)
+
+	// --- 4. SessionStart for unknown delegated session -> fail-open {} ---
+	unknownReply := h.runHook(
+		t,
+		EventSessionStart,
+		`{"conversationId":"conv-unknown"}`,
+		mo.Some("sf-aaaaaaaaaaaaaaaaaaaaaaaaaa"),
+		h.daemon,
+	)
+	require.Equal(t, client.EmptyHookReply, unknownReply)
+
+	// --- 5. PostToolUse fallback for eager and lazy calls ---
+	// Act: eager init result captures token into state and returns {}.
+	eagerPayload := `{"conversationId":"conv-fallback-eager","toolCall":` +
+		`{"name":"mcp_subfleet_init","args":{},"result":{"orchestrator_token":"sfo_captured_eager"}}}`
+	require.Equal(t, client.EmptyHookReply, h.runHook(t, EventPostTool, eagerPayload, mo.None[string](), h.daemon))
+	eagerSt, err := h.store.Load("conv-fallback-eager")
+	require.NoError(t, err)
+	require.Equal(t, "sfo_captured_eager", eagerSt.OrchestratorToken)
+
+	// Act: lazy call_mcp_tool args capture token into state and return {}.
+	lazyPayload := `{"conversationId":"conv-fallback-lazy","toolCall":` +
+		`{"name":"call_mcp_tool","args":{"ServerName":"subfleet","ToolName":"workflow_find",` +
+		`"Arguments":{"orchestrator_token":"sfo_captured_lazy"}}}}`
+	require.Equal(t, client.EmptyHookReply, h.runHook(t, EventPostTool, lazyPayload, mo.None[string](), h.daemon))
+	lazySt, err := h.store.Load("conv-fallback-lazy")
+	require.NoError(t, err)
+	require.Equal(t, "sfo_captured_lazy", lazySt.OrchestratorToken)
+
+	// --- 6. PreInvocation compaction recovery ---
+	// Arrange an active standalone workflow run for main chat.
+	mainRun, err := h.workflows.Activate(t.Context(), mainActor, mcpcontroller.Activation{
+		Catalog:     h.catalog.WorkflowCatalog(),
+		WorkflowID:  "feature",
+		CWD:         mo.Some(h.workDir),
+		Description: mo.Some("implement hooks"),
+		Replace:     mo.None[mcpcontroller.Selection](),
+	})
+	require.NoError(t, err)
+
+	// Arrange transcript without CHECKPOINT.
+	mainTranscript := filepath.Join(t.TempDir(), "main.jsonl")
+	require.NoError(t, os.WriteFile(mainTranscript, []byte("{\"type\":\"USER\",\"text\":\"hi\"}\n"), 0o600))
+
+	// Act & Assert pre-invocation with no CHECKPOINT returns {} without contacting the daemon.
+	beforeReqs := h.requests.Load()
+	noCpPayload := `{"conversationId":"conv-main","transcriptPath":` + strconv.Quote(mainTranscript) + `}`
+	require.Equal(t, client.EmptyHookReply, h.runHook(t, EventPreInvocation, noCpPayload, mo.None[string](), h.daemon))
+	require.Equal(t, beforeReqs, h.requests.Load())
+
+	// Arrange a new CHECKPOINT with step_index=7 in main transcript.
+	f, err := os.OpenFile(mainTranscript, os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f.WriteString("{\"type\":\"CHECKPOINT\",\"step_index\":7}\n")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+
+	// Act: trigger pre-invocation for main chat.
+	restoreMainReply := h.runHook(t, EventPreInvocation, noCpPayload, mo.None[string](), h.daemon)
+	restoreMainMsg := decodeInjectedMessage(t, restoreMainReply)
+
+	// Assert restored message contains token, full workflow_inspect fields, and live child subagents.
+	require.Contains(t, restoreMainMsg, mainState.OrchestratorToken)
+	require.Contains(t, restoreMainMsg, mainRun.ID)
+	require.Contains(t, restoreMainMsg, "Shared feature prompt.")
+	require.Contains(t, restoreMainMsg, "Write a concise design plan.")
+	require.Contains(t, restoreMainMsg, "plan_ready")
+	require.Contains(t, restoreMainMsg, analystView.LocalID)
+	require.Contains(t, restoreMainMsg, "analyst")
+
+	// Act & Assert repeated pre-invocation on the same CHECKPOINT returns {} without hitting the daemon.
+	beforeReqs = h.requests.Load()
+	require.Equal(t, client.EmptyHookReply, h.runHook(t, EventPreInvocation, noCpPayload, mo.None[string](), h.daemon))
+	require.Equal(t, beforeReqs, h.requests.Load())
+
+	// --- 7. PreInvocation compaction recovery for delegated analyst (line-number fallback) ---
+	// Arrange first-turn acceptance and an active delegated workflow run for analyst.
+	acceptedView := analystView
+	acceptedView.Status = state.Running
+	acceptedView.LastSeq++
+	require.NoError(t, h.repo.CommitTurn(t.Context(), sessionuc.TurnUpdate{
+		FailedAssignment:  mo.None[string](),
+		View:              acceptedView,
+		Event:             state.TurnAccepted,
+		BackendID:         "",
+		Prompt:            "",
+		WithContext:       false,
+		Progress:          state.Progress{},
+		Workflow:          mo.None[workflow.Event](),
+		Detail:            nil,
+		SubmissionFailure: mo.None[state.FailureError](),
+		Binding:           sessionuc.PreparedLaunch{},
+		DriverState:       sessionuc.DriverState{},
+		PaneScreen:        "",
+		PromptNumber:      0,
+		EventPromptNumber: 0,
+		At:                time.Now(),
+		StartedAt:         time.Time{},
+	}))
+	analystActor, err := h.sessions.Identify(t.Context(), mo.Some(analystView.ID))
+	require.NoError(t, err)
+	delegatedRun, err := h.workflows.Activate(t.Context(), analystActor, mcpcontroller.Activation{
+		Catalog:     h.catalog.WorkflowCatalog(),
+		WorkflowID:  "analysis",
+		CWD:         mo.None[string](),
+		Description: mo.None[string](),
+		Replace:     mo.None[mcpcontroller.Selection](),
+	})
+	require.NoError(t, err)
+
+	// Arrange transcript with CHECKPOINT lacking step_index (falls back to line number 2).
+	analystTranscript := filepath.Join(t.TempDir(), "analyst.jsonl")
+	require.NoError(t, os.WriteFile(
+		analystTranscript,
+		[]byte("{\"type\":\"USER\"}\n{\"type\":\"CHECKPOINT\"}\n"),
+		0o600,
+	))
+	analystPrePayload := `{"conversationId":"conv-analyst","transcriptPath":` + strconv.Quote(analystTranscript) + `}`
+
+	// Act: trigger pre-invocation for delegated analyst.
+	restoreAnalystReply := h.runHook(t, EventPreInvocation, analystPrePayload, mo.Some(analystView.ID), h.daemon)
+	restoreAnalystMsg := decodeInjectedMessage(t, restoreAnalystReply)
+
+	// Assert delegated restore contains token and full delegated workflow run state.
+	require.Contains(t, restoreAnalystMsg, analystState.OrchestratorToken)
+	require.Contains(t, restoreAnalystMsg, delegatedRun.ID)
+	require.Contains(t, restoreAnalystMsg, "Shared analysis prompt.")
+	require.Contains(t, restoreAnalystMsg, "Inspect code and produce findings.")
+
+	// --- 8. Unavailable daemon -> fail-open {} and checkpoint cursor does not advance ---
+	// Arrange a new CHECKPOINT (step_index=15) and an unreachable daemon client.
+	f, err = os.OpenFile(mainTranscript, os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f.WriteString("{\"type\":\"CHECKPOINT\",\"step_index\":15}\n")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+
+	deadDaemon := client.NewDaemon("http://127.0.0.1:1", 200*time.Millisecond)
+	deadReply := h.runHook(t, EventPreInvocation, noCpPayload, mo.None[string](), deadDaemon)
+	require.Equal(t, client.EmptyHookReply, deadReply)
+
+	// Assert checkpoint step remained at 7 so recovery can retry once daemon returns.
+	stAfterFail, err := h.store.Load("conv-main")
+	require.NoError(t, err)
+	require.Equal(t, int64(7), stAfterFail.LastCheckpointStep)
+}

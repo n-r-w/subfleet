@@ -37,6 +37,7 @@ type DelegationUsecase interface {
 	Identify(context.Context, mo.Option[string]) (session.Identity, error)
 	IdentifyForDiscovery(context.Context, mo.Option[string]) (session.Identity, error)
 	Initialize(ctx context.Context, sessionID mo.Option[string]) (Initialization, error)
+	InitializeForStartup(ctx context.Context, sessionID mo.Option[string]) (Initialization, error)
 	VerifyOrchestrator(ctx context.Context, credentials Credentials) (session.Identity, error)
 	Start(ctx context.Context, request StartRequest) (string, error)
 	Send(ctx context.Context, credentials Credentials, localID, message string) error

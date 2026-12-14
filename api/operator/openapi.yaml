@@ -4,6 +4,7 @@ info:
   version: 0.0.0
 tags:
   - name: streaming
+  - name: hooks
 paths:
   /api/v1/agents:
     get:
@@ -28,6 +29,82 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
+  /api/v1/hooks/restore:
+    post:
+      operationId: PostHookRestore
+      description: Resolve live workflow and subagent state for a client hook after context compaction.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HookRestoreResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - hooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HookRestoreRequest'
+  /api/v1/hooks/session-start:
+    post:
+      operationId: PostHookSessionStart
+      description: Initialize startup credentials and permitted catalogs for a client SessionStart hook.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HookSessionStartResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - hooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HookSessionStartRequest'
   /api/v1/reload:
     post:
       operationId: PostReload
@@ -537,6 +614,156 @@ components:
         workflow:
           $ref: '#/components/schemas/WorkflowEvent'
       description: Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object.
+    HookRestoreRequest:
+      type: object
+      properties:
+        session_id:
+          type: string
+        orchestrator_token:
+          type: string
+      description: Caller identity and saved orchestrator token sent after transcript compaction.
+    HookRestoreResponse:
+      type: object
+      properties:
+        orchestrator_token:
+          type: string
+        workflow_run:
+          $ref: '#/components/schemas/HookWorkflowRun'
+        subagents:
+          type: array
+          items:
+            $ref: '#/components/schemas/HookSubagentStatus'
+      description: Live orchestrator state returned to a client hook after compaction.
+    HookSessionStartRequest:
+      type: object
+      properties:
+        session_id:
+          type: string
+      description: Caller session binding sent by a client SessionStart hook.
+    HookSessionStartResponse:
+      type: object
+      properties:
+        orchestrator_token:
+          type: string
+        subagents:
+          type: array
+          items:
+            $ref: '#/components/schemas/HookSubagent'
+        workflows:
+          type: array
+          items:
+            $ref: '#/components/schemas/HookWorkflow'
+      description: Startup credentials and permitted catalogs returned to a client SessionStart hook.
+    HookSubagent:
+      type: object
+      required:
+        - name
+        - description
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+      description: One launchable subagent role advertised to a client hook.
+    HookSubagentStatus:
+      type: object
+      required:
+        - session_id
+        - agent
+        - status
+      properties:
+        session_id:
+          type: string
+        agent:
+          type: string
+        status:
+          type: string
+        description:
+          type: string
+      description: Compact status of one active or suspended child session owned by the orchestrator.
+    HookWorkflow:
+      type: object
+      required:
+        - id
+        - description
+      properties:
+        id:
+          type: string
+        description:
+          type: string
+      description: One permitted workflow definition advertised to a client hook.
+    HookWorkflowEdge:
+      type: object
+      required:
+        - to
+        - type
+        - grounds
+      properties:
+        to:
+          type: string
+        type:
+          type: string
+        grounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/HookWorkflowGround'
+      description: One eligible transition from the current stage of a restored workflow run.
+    HookWorkflowGround:
+      type: object
+      required:
+        - id
+        - when
+      properties:
+        id:
+          type: string
+        when:
+          type: string
+      description: One transition ground in a restored workflow stage.
+    HookWorkflowRun:
+      type: object
+      required:
+        - run_id
+        - workflow_id
+        - revision
+        - status
+        - stage
+      properties:
+        run_id:
+          type: string
+        workflow_id:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        status:
+          type: string
+        shared_prompt:
+          type: string
+        guidance:
+          type: string
+        stage:
+          $ref: '#/components/schemas/HookWorkflowStage'
+      description: Full workflow_inspect view of an active run restored after compaction.
+    HookWorkflowStage:
+      type: object
+      required:
+        - id
+        - final
+        - transitions
+      properties:
+        id:
+          type: string
+        goal:
+          type: string
+        prompt:
+          type: string
+        final:
+          type: boolean
+        transitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/HookWorkflowEdge'
+      description: Current stage details of a restored active workflow run (workflow_inspect level).
     ReloadResult:
       type: object
       required:

@@ -361,6 +361,88 @@ type HistoryPayload struct {
 	Workflow *WorkflowEvent `json:"workflow,omitempty"`
 }
 
+// HookRestoreRequest Caller identity and saved orchestrator token sent after transcript compaction.
+type HookRestoreRequest struct {
+	OrchestratorToken *string `json:"orchestrator_token,omitempty"`
+	SessionId         *string `json:"session_id,omitempty"`
+}
+
+// HookRestoreResponse Live orchestrator state returned to a client hook after compaction.
+type HookRestoreResponse struct {
+	OrchestratorToken *string               `json:"orchestrator_token,omitempty"`
+	Subagents         *[]HookSubagentStatus `json:"subagents,omitempty"`
+
+	// WorkflowRun Full workflow_inspect view of an active run restored after compaction.
+	WorkflowRun *HookWorkflowRun `json:"workflow_run,omitempty"`
+}
+
+// HookSessionStartRequest Caller session binding sent by a client SessionStart hook.
+type HookSessionStartRequest struct {
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// HookSessionStartResponse Startup credentials and permitted catalogs returned to a client SessionStart hook.
+type HookSessionStartResponse struct {
+	OrchestratorToken *string         `json:"orchestrator_token,omitempty"`
+	Subagents         *[]HookSubagent `json:"subagents,omitempty"`
+	Workflows         *[]HookWorkflow `json:"workflows,omitempty"`
+}
+
+// HookSubagent One launchable subagent role advertised to a client hook.
+type HookSubagent struct {
+	Description string `json:"description"`
+	Name        string `json:"name"`
+}
+
+// HookSubagentStatus Compact status of one active or suspended child session owned by the orchestrator.
+type HookSubagentStatus struct {
+	Agent       string  `json:"agent"`
+	Description *string `json:"description,omitempty"`
+	SessionId   string  `json:"session_id"`
+	Status      string  `json:"status"`
+}
+
+// HookWorkflow One permitted workflow definition advertised to a client hook.
+type HookWorkflow struct {
+	Description string `json:"description"`
+	Id          string `json:"id"`
+}
+
+// HookWorkflowEdge One eligible transition from the current stage of a restored workflow run.
+type HookWorkflowEdge struct {
+	Grounds []HookWorkflowGround `json:"grounds"`
+	To      string               `json:"to"`
+	Type    string               `json:"type"`
+}
+
+// HookWorkflowGround One transition ground in a restored workflow stage.
+type HookWorkflowGround struct {
+	Id   string `json:"id"`
+	When string `json:"when"`
+}
+
+// HookWorkflowRun Full workflow_inspect view of an active run restored after compaction.
+type HookWorkflowRun struct {
+	Guidance     *string `json:"guidance,omitempty"`
+	Revision     int64   `json:"revision"`
+	RunId        string  `json:"run_id"`
+	SharedPrompt *string `json:"shared_prompt,omitempty"`
+
+	// Stage Current stage details of a restored active workflow run (workflow_inspect level).
+	Stage      HookWorkflowStage `json:"stage"`
+	Status     string            `json:"status"`
+	WorkflowId string            `json:"workflow_id"`
+}
+
+// HookWorkflowStage Current stage details of a restored active workflow run (workflow_inspect level).
+type HookWorkflowStage struct {
+	Final       bool               `json:"final"`
+	Goal        *string            `json:"goal,omitempty"`
+	Id          string             `json:"id"`
+	Prompt      *string            `json:"prompt,omitempty"`
+	Transitions []HookWorkflowEdge `json:"transitions"`
+}
+
 // ReloadResult Publication result with an optional cleanup warning.
 type ReloadResult struct {
 	Applied ReloadResultApplied `json:"applied"`
@@ -568,3 +650,9 @@ type GetWorkflowRunsParams struct {
 	Project      *string `form:"project,omitempty" json:"project,omitempty"`
 	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`
 }
+
+// PostHookRestoreJSONRequestBody defines body for PostHookRestore for application/json ContentType.
+type PostHookRestoreJSONRequestBody = HookRestoreRequest
+
+// PostHookSessionStartJSONRequestBody defines body for PostHookSessionStart for application/json ContentType.
+type PostHookSessionStartJSONRequestBody = HookSessionStartRequest

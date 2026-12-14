@@ -1,0 +1,210 @@
+package hook
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/samber/mo"
+
+	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
+	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+)
+
+// Service orchestrates daemon-side responses for client SessionStart and compaction-restore hooks.
+type Service struct {
+	catalog   Catalog
+	sessions  Sessions
+	workflows Workflows
+}
+
+var _ httpcontroller.HookUsecase = (*Service)(nil)
+
+// New binds catalog, session, and workflow use cases for client hook endpoints.
+func New(catalog Catalog, sessions Sessions, workflows Workflows) *Service {
+	return &Service{
+		catalog:   catalog,
+		sessions:  sessions,
+		workflows: workflows,
+	}
+}
+
+// SessionStart resolves caller permissions (including starting delegated sessions) and initializes an orchestrator.
+func (s *Service) SessionStart(
+	ctx context.Context,
+	sessionID mo.Option[string],
+) (httpcontroller.HookSessionStartResult, error) {
+	actor, err := s.sessions.IdentifyForDiscovery(ctx, sessionID)
+	if err != nil {
+		return httpcontroller.HookSessionStartResult{}, fmt.Errorf("%w: %w", httpcontroller.ErrHookForbidden, err)
+	}
+	access := s.catalog.ToolAccess(actor)
+	workflows := permittedWorkflows(s.catalog.WorkflowCatalog(), actor, access, sessionID.IsPresent())
+	var subagents []httpcontroller.HookSubagent
+	if access.Subagents {
+		agents, listErr := s.catalog.ListSubagents(ctx, actor)
+		if listErr != nil {
+			return httpcontroller.HookSessionStartResult{}, listErr
+		}
+		subagents = make([]httpcontroller.HookSubagent, 0, len(agents))
+		for _, a := range agents {
+			subagents = append(subagents, httpcontroller.HookSubagent{
+				Name:        a.Name,
+				Description: a.Description,
+			})
+		}
+	}
+	needInit := access.Subagents || (!sessionID.IsPresent() && access.Workflows)
+	if !needInit && len(workflows) == 0 {
+		return httpcontroller.HookSessionStartResult{}, nil
+	}
+	result := httpcontroller.HookSessionStartResult{
+		OrchestratorToken: "",
+		Subagents:         subagents,
+		Workflows:         workflows,
+	}
+	if needInit {
+		initRes, initErr := s.sessions.InitializeForStartup(ctx, sessionID)
+		if initErr != nil {
+			return httpcontroller.HookSessionStartResult{}, initErr
+		}
+		result.OrchestratorToken = initRes.Token
+	}
+	return result, nil
+}
+
+// Restore resolves the active workflow run and live/suspended subagents after transcript compaction.
+func (s *Service) Restore(
+	ctx context.Context,
+	sessionID mo.Option[string],
+	token string,
+) (httpcontroller.HookRestoreResult, error) {
+	if sessionID.IsPresent() {
+		return s.restoreDelegated(ctx, sessionID, token)
+	}
+	return s.restoreMain(ctx, token)
+}
+
+// restoreDelegated restores a delegated session's active workflow and any verified child subagents.
+func (s *Service) restoreDelegated(
+	ctx context.Context,
+	sessionID mo.Option[string],
+	token string,
+) (httpcontroller.HookRestoreResult, error) {
+	actor, err := s.sessions.IdentifyForDiscovery(ctx, sessionID)
+	if err != nil {
+		return httpcontroller.HookRestoreResult{}, fmt.Errorf("%w: %w", httpcontroller.ErrHookForbidden, err)
+	}
+	res := httpcontroller.HookRestoreResult{
+		OrchestratorToken: "",
+		WorkflowRun:       s.findActiveWorkflow(ctx, actor),
+		Subagents:         nil,
+	}
+	if token != "" {
+		creds := mcp.Credentials{
+			SessionID: sessionID,
+			Token:     token,
+		}
+		if _, verifyErr := s.sessions.VerifyOrchestrator(ctx, creds); verifyErr == nil {
+			res.OrchestratorToken = token
+			res.Subagents = s.activeSubagents(ctx, creds)
+		}
+	}
+	return res, nil
+}
+
+// restoreMain restores a verified top-level orchestrator's active standalone run and child subagents.
+func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller.HookRestoreResult, error) {
+	if token == "" {
+		return httpcontroller.HookRestoreResult{}, nil
+	}
+	creds := mcp.Credentials{
+		SessionID: mo.None[string](),
+		Token:     token,
+	}
+	actor, err := s.sessions.VerifyOrchestrator(ctx, creds)
+	if err != nil {
+		//nolint:nilerr // Invalid or stale orchestrator tokens restore no state.
+		return httpcontroller.HookRestoreResult{}, nil
+	}
+	return httpcontroller.HookRestoreResult{
+		OrchestratorToken: token,
+		WorkflowRun:       s.findActiveWorkflow(ctx, actor),
+		Subagents:         s.activeSubagents(ctx, creds),
+	}, nil
+}
+
+// findActiveWorkflow returns the full active run for actor when one exists.
+func (s *Service) findActiveWorkflow(ctx context.Context, actor session.Identity) mo.Option[workflow.Run] {
+	candidates, err := s.workflows.Find(ctx, actor, "")
+	if err != nil || len(candidates) == 0 {
+		return mo.None[workflow.Run]()
+	}
+	run, err := s.workflows.Inspect(ctx, actor, candidates[0].ID)
+	if err != nil || run.Status != workflow.Active {
+		return mo.None[workflow.Run]()
+	}
+	return mo.Some(run)
+}
+
+// activeSubagents returns active and suspended child sessions owned by creds.
+func (s *Service) activeSubagents(ctx context.Context, creds mcp.Credentials) []httpcontroller.HookSubagentStatus {
+	views, err := s.sessions.Status(ctx, creds, "")
+	if err != nil || len(views) == 0 {
+		return nil
+	}
+	out := make([]httpcontroller.HookSubagentStatus, 0, len(views))
+	for i := range views {
+		v := &views[i]
+		switch v.Status {
+		case session.Starting, session.Running, session.Idle, session.Suspended:
+			out = append(out, httpcontroller.HookSubagentStatus{
+				SessionID:   v.LocalID,
+				Agent:       v.Agent,
+				Status:      string(v.Status),
+				Description: v.Description,
+			})
+		case session.Error:
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// permittedWorkflows lists workflows allowed for actor, omitting initial_workflow for delegated roles.
+func permittedWorkflows(
+	catalog config.WorkflowCatalog,
+	actor session.Identity,
+	access mcp.ToolAccess,
+	delegated bool,
+) []httpcontroller.HookWorkflow {
+	if !access.Workflows {
+		return nil
+	}
+	var initialID string
+	if delegated {
+		if role, ok := catalog.Agents[actor.Agent]; ok {
+			initialID = role.InitialWorkflow.OrEmpty()
+		}
+	}
+	defs := catalog.List(actor.Agent)
+	out := make([]httpcontroller.HookWorkflow, 0, len(defs))
+	for i := range defs {
+		d := &defs[i]
+		if delegated && initialID != "" && d.ID == initialID {
+			continue
+		}
+		out = append(out, httpcontroller.HookWorkflow{
+			ID:          d.ID,
+			Description: d.Description,
+		})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
