@@ -55,6 +55,7 @@ func TestRunNavigation(t *testing.T) {
 		Events:       nil,
 	}
 	closed := run
+	closed.Agent = new("qa")
 	closed.RunId, closed.WorkflowId = "TWO", "new"
 	closed.Status, closed.UpdatedAt = operator.WorkflowRunStatusReplaced, time.Unix(3, 0).UTC()
 	closed.SuccessorId = new("ONE")
@@ -294,6 +295,8 @@ func TestRunsPanelListChronologyAndSessionJump(t *testing.T) {
 	} {
 		require.Contains(t, collapsed, want)
 	}
+	require.NotContains(t, collapsed, "run-del")
+	require.NotContains(t, collapsed, "run-stand")
 	require.NotContains(t, collapsed, "Directory: /very/long/project/workspace")
 	require.NotContains(t, collapsed, "Git: /very/long/project/.git")
 
@@ -320,4 +323,245 @@ func TestRunsPanelListChronologyAndSessionJump(t *testing.T) {
 	require.Equal(t, sessionsView, m.view)
 	require.Equal(t, historyPane, m.focus)
 	require.Equal(t, "sf-42", openedID)
+}
+
+// TestRunSummaryFormatting checks the compact workflow header across active, closed, delegated, and standalone runs.
+func TestRunSummaryFormatting(t *testing.T) {
+	t.Parallel()
+
+	// Arrange representative runs with full 26-character ULIDs that must stay out of the header summary.
+	const (
+		delegatedRunID  = "TJLHG3CIJIVSMJGHGQIEH7U6D6"
+		standaloneRunID = "01JABCDEFGHJKMNPQRSTVWXYZ1"
+		replacedRunID   = "01JABCDEFGHJKMNPQRSTVWXYZ2"
+	)
+	baseTime := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
+	makeRun := func(
+		runID, workflow, stage string,
+		status operator.WorkflowRunStatus,
+		agent, sessionID *string,
+		updatedAt time.Time,
+	) operator.WorkflowRun {
+		return operator.WorkflowRun{
+			Agent:        agent,
+			CreatedAt:    baseTime,
+			Cwd:          "/project",
+			Events:       nil,
+			GitCommonDir: nil,
+			Initiator:    "orchestrator",
+			PhysicalCwd:  "/project",
+			Revision:     1,
+			RunId:        runID,
+			SessionId:    sessionID,
+			StageId:      stage,
+			StageSummary: nil,
+			Status:       status,
+			SuccessorId:  nil,
+			UpdatedAt:    updatedAt,
+			WorkflowId:   workflow,
+		}
+	}
+
+	cases := []struct {
+		name      string
+		pane      runPane
+		want      string
+		forbidden []string
+	}{
+		{
+			name: "pending",
+			pane: runPane{},
+			want: " w runs… ",
+			forbidden: []string{
+				delegatedRunID,
+			},
+		},
+		{
+			name: "unavailable",
+			pane: runPane{
+				workflowPane: workflowPane[operator.WorkflowRun]{
+					loaded: true,
+					items:  nil,
+					index:  0,
+					top:    0,
+					err:    io.ErrUnexpectedEOF,
+				},
+			},
+			want: " w runs ! ",
+			forbidden: []string{
+				delegatedRunID,
+			},
+		},
+		{
+			name: "empty",
+			pane: runPane{
+				workflowPane: workflowPane[operator.WorkflowRun]{
+					loaded: true,
+					items:  nil,
+					index:  0,
+					top:    0,
+					err:    nil,
+				},
+			},
+			want: " w runs: 0 active ",
+			forbidden: []string{
+				delegatedRunID,
+			},
+		},
+		{
+			name: "active delegated omits duplicate status and run id",
+			pane: runPane{
+				workflowPane: workflowPane[operator.WorkflowRun]{
+					loaded: true,
+					items: []operator.WorkflowRun{
+						makeRun(
+							delegatedRunID,
+							"subagent-analysis",
+							"gather",
+							operator.WorkflowRunStatusActive,
+							new("analyst"),
+							new("sf-1"),
+							baseTime.Add(time.Minute),
+						),
+					},
+					index: 0,
+					top:   0,
+					err:   nil,
+				},
+			},
+			want: " w 1 active · analyst: subagent-analysis/gather ",
+			forbidden: []string{
+				delegatedRunID,
+				"gather active",
+			},
+		},
+		{
+			name: "active standalone uses standalone owner without duplicate status",
+			pane: runPane{
+				workflowPane: workflowPane[operator.WorkflowRun]{
+					loaded: true,
+					items: []operator.WorkflowRun{
+						makeRun(
+							standaloneRunID,
+							"task",
+							"scope",
+							operator.WorkflowRunStatusActive,
+							nil,
+							nil,
+							baseTime.Add(time.Minute),
+						),
+					},
+					index: 0,
+					top:   0,
+					err:   nil,
+				},
+			},
+			want: " w 1 active · standalone: task/scope ",
+			forbidden: []string{
+				standaloneRunID,
+				"scope active",
+			},
+		},
+		{
+			name: "exited run keeps status suffix",
+			pane: runPane{
+				workflowPane: workflowPane[operator.WorkflowRun]{
+					loaded: true,
+					items: []operator.WorkflowRun{
+						makeRun(
+							delegatedRunID,
+							"subagent-analysis",
+							"deliver",
+							operator.WorkflowRunStatusExited,
+							new("analyst"),
+							new("sf-2"),
+							baseTime.Add(2*time.Minute),
+						),
+					},
+					index: 0,
+					top:   0,
+					err:   nil,
+				},
+			},
+			want: " w 0 active · analyst: subagent-analysis/deliver exited ",
+			forbidden: []string{
+				delegatedRunID,
+			},
+		},
+		{
+			name: "replaced latest run keeps status while counting active runs",
+			pane: runPane{
+				workflowPane: workflowPane[operator.WorkflowRun]{
+					loaded: true,
+					items: []operator.WorkflowRun{
+						makeRun(
+							delegatedRunID,
+							"subagent-analysis",
+							"gather",
+							operator.WorkflowRunStatusActive,
+							new("analyst"),
+							new("sf-1"),
+							baseTime.Add(time.Minute),
+						),
+						makeRun(
+							replacedRunID,
+							"draft",
+							"check",
+							operator.WorkflowRunStatusReplaced,
+							new("reviewer"),
+							new("sf-3"),
+							baseTime.Add(3*time.Minute),
+						),
+					},
+					index: 0,
+					top:   0,
+					err:   nil,
+				},
+			},
+			want: " w 1 active · reviewer: draft/check replaced ",
+			forbidden: []string{
+				delegatedRunID,
+				replacedRunID,
+			},
+		},
+		{
+			name: "delegated run without agent falls back to session id",
+			pane: runPane{
+				workflowPane: workflowPane[operator.WorkflowRun]{
+					loaded: true,
+					items: []operator.WorkflowRun{
+						makeRun(
+							delegatedRunID,
+							"plan",
+							"verify",
+							operator.WorkflowRunStatusFailed,
+							nil,
+							new("sf-7"),
+							baseTime.Add(time.Minute),
+						),
+					},
+					index: 0,
+					top:   0,
+					err:   nil,
+				},
+			},
+			want: " w 0 active · sf-7: plan/verify failed ",
+			forbidden: []string{
+				delegatedRunID,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Act by rendering the workflow header summary.
+			got := tc.pane.summary()
+			// Assert the summary matches the expected compact wording without raw run identifiers.
+			require.Equal(t, tc.want, got)
+			for _, bad := range tc.forbidden {
+				require.NotContains(t, got, bad)
+			}
+		})
+	}
 }

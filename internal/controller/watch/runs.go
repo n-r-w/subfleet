@@ -50,10 +50,11 @@ func (p *runPane) selectIndex(i int) {
 // summary compares both status groups because the latest change may be a closure.
 func (p *runPane) summary() string {
 	const (
-		pending     = " w runs… "
-		unavailable = " w runs ! "
-		none        = " w runs: 0 active "
-		format      = " w %d active · %s/%s %s %s "
+		pending      = " w runs… "
+		unavailable  = " w runs ! "
+		none         = " w runs: 0 active "
+		activeFormat = " w %d active · %s: %s/%s "
+		closedFormat = " w %d active · %s: %s/%s %s "
 	)
 	switch {
 	case p.err != nil:
@@ -74,14 +75,13 @@ func (p *runPane) summary() string {
 			latest = run
 		}
 	}
-	return fmt.Sprintf(
-		format,
-		active,
-		singleLine(latest.WorkflowId),
-		singleLine(latest.StageId),
-		singleLine(string(latest.Status)),
-		singleLine(latest.RunId),
-	)
+	owner := runOwner(latest)
+	workflow := singleLine(latest.WorkflowId)
+	stage := singleLine(latest.StageId)
+	if latest.Status == operator.WorkflowRunStatusActive {
+		return fmt.Sprintf(activeFormat, active, owner, workflow, stage)
+	}
+	return fmt.Sprintf(closedFormat, active, owner, workflow, stage, singleLine(string(latest.Status)))
 }
 
 // listRange keeps the selected run in view in the left pane.
@@ -297,6 +297,21 @@ func (p *Theme) runHeader(r *operator.WorkflowRun, b bounds, focused bool, below
 		rows = append(rows, fit(second, width))
 	}
 	return rows
+}
+
+func runOwner(r *operator.WorkflowRun) string {
+	const standaloneOwner = "standalone"
+	if r.Agent != nil {
+		if agent := singleLine(*r.Agent); agent != "" {
+			return agent
+		}
+	}
+	if r.SessionId != nil {
+		if session := singleLine(*r.SessionId); session != "" {
+			return session
+		}
+	}
+	return standaloneOwner
 }
 
 func runAttribution(r *operator.WorkflowRun) string {

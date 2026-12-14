@@ -32,7 +32,7 @@
     // Assert the caller gets an error and the sibling checkout shows its cause without a session.
     {"id":"verify-find","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-find.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"screen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}","agent":"orchestrator","sfw":true}},
-    {"id":"summary","kind":"await","handler":"CheckWatchScreen","request":{"contains":["plan","first","1 active","No sessions","errors: 1","{{steps.stand.response.structured.run_id}}"],"absent":["DefinitionOnly"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":120}},
+    {"id":"summary","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 active","standalone: plan/first","No sessions","errors: 1"],"absent":["DefinitionOnly","{{steps.stand.response.structured.run_id}}"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":120}},
     {"id":"find-errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
     {"id":"find-details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1/1 find","orchestrator","Directory ","find workflow runs","no such","table: workflow_runs"],"absent":["Session sf-","Run "]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":120}},
     {"id":"close-find","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
@@ -52,7 +52,7 @@
     {"id":"top-error","kind":"await","handler":"CheckWatchScreen","request":{"contains":["STANDALONE_REFUSED"],"absent":["CAUSE_TAIL"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     // Act by switching directly from errors to runs.
     {"id":"toggle","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
-    {"id":"details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["{{steps.stand.response.structured.run_id}}","plan","orchestrator"],"absent":["PrivateText","PrivateRetry","orchestrator →","Session sf-"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["plan","orchestrator","standalone","workflow_activate"],"absent":["PrivateText","PrivateRetry","orchestrator →","Session sf-","{{steps.stand.response.structured.run_id}}"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     {"id":"delegate","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"Orchestrator","cwd":"{{steps.linked.response.cwd}}","description":"Tracked","prompt":"probe:JOURNAL"}}},
     {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
     {"id":"peer","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.linked.response.cwd}}","inspect_session":true}},
