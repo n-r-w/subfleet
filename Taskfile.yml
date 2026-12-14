@@ -96,7 +96,7 @@ tasks:
   check:
     desc: "Run unit and integration tests with race detection and check combined coverage"
     vars:
-      COVERAGE_MIN: '{{default "85" .COVERAGE_MIN}}'
+      COVERAGE_MIN: '{{default "88" .COVERAGE_MIN}}'
     cmds:
       - |
         set -euo pipefail
