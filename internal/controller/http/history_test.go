@@ -15,6 +15,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TestSelectHistoryMedia verifies defaults, wildcards, quality and explicit exclusions.
@@ -110,6 +111,7 @@ func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 			PaneScreen:       mo.Some("screen\nlast line  "),
 			HandlerID:        mo.Some("handler"),
 			InstalledVersion: mo.Some("1.2.3"),
+			Workflow:         mo.None[workflow.Event](),
 			Failure: mo.Some(state.HistoryFailure{
 				Code:           "turn_failed",
 				Message:        "outer: inner!\nsecond line.\n{\"original\":true}",

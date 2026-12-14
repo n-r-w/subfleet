@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // ReloadUsecase applies configuration independently of the connection after admission.
@@ -50,10 +51,12 @@ type OperatorUsecase interface {
 // RunSummary identifies a run and its last committed stage for the local operator.
 type RunSummary struct {
 	RunID, WorkflowID, StageID, Status          string
+	StageSummary                                mo.Option[string]
 	Initiator, CWD, PhysicalCWD                 string
 	Agent, SessionID, SuccessorID, GitCommonDir mo.Option[string]
 	Revision                                    int64
 	CreatedAt, UpdatedAt                        time.Time
+	Events                                      []workflow.Event
 }
 
 // WorkflowError includes only known ownership and the complete operational failure.

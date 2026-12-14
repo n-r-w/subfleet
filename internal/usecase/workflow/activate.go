@@ -48,6 +48,7 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 		return workflow.Run{}, s.failure(ctx, opActivate, actor, run.ID, err, mcp.ErrWorkflowStart)
 	}
 	if created {
+		s.emitSessionEvent(ctx, actor.SessionID, workflow.NewStartEvent(run, workflow.EventActivate))
 		return run, nil
 	}
 	// Only a competing key or active-session constraint can decline the insert.
@@ -102,8 +103,10 @@ func (s *Service) replace(
 		return workflow.Run{}, deny(mcp.ErrWorkflowForbidden)
 	}
 	next := record.Run.Replace(def)
-	if saveErr := s.save(ctx, actor, record, mo.Some(next)); saveErr != nil {
+	event := workflow.NewReplaceEvent(record.Run, next)
+	if saveErr := s.save(ctx, actor, record, event, mo.Some(next)); saveErr != nil {
 		return workflow.Run{}, saveErr
 	}
+	s.emitSessionEvent(ctx, actor.SessionID, event)
 	return next, nil
 }

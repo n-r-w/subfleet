@@ -42,6 +42,7 @@ func TestRunNavigation(t *testing.T) {
 		RunId:        "ONE",
 		WorkflowId:   "draft",
 		StageId:      "check",
+		StageSummary: nil,
 		Status:       operator.WorkflowRunStatusActive,
 		Revision:     2,
 		Cwd:          "/alias",
@@ -51,6 +52,7 @@ func TestRunNavigation(t *testing.T) {
 		UpdatedAt:    time.Unix(2, 0).UTC(),
 		SessionId:    new("sf-88"),
 		SuccessorId:  nil,
+		Events:       nil,
 	}
 	closed := run
 	closed.RunId, closed.WorkflowId = "TWO", "new"
@@ -135,4 +137,187 @@ func TestRunNavigation(t *testing.T) {
 	// Assert the affected data clears, but the omitted journal stays pinned.
 	require.NotContains(t, frame(), "new")
 	require.Same(t, resumed, m.selection.stream)
+}
+
+// TestRunsPanelListChronologyAndSessionJump checks the runs list, chronology pane, expand toggle, and Enter jump.
+func TestRunsPanelListChronologyAndSessionJump(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a wide terminal with one delegated run and one standalone run, each with transition history.
+	m := newModel(t.Context(), client{}, "/project", testWatchTheme(t))
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 30})
+	stream := newWatchTestStream(t)
+	var openedID string
+	m.subscribe = func(id string, _ int64) *subscription {
+		openedID = id
+		return stream
+	}
+	sess := watchTestSession("sf-42", 10)
+	m.Update(collection{
+		sessions: []operator.Session{sess},
+		err:      nil,
+	})
+	ts := time.Date(2026, 12, 14, 15, 4, 5, 0, time.UTC)
+	delegated := operator.WorkflowRun{
+		RunId:        "run-del",
+		WorkflowId:   "subagent-analysis",
+		StageId:      "deliver",
+		StageSummary: new("Deliver the verified analysis"),
+		Status:       operator.WorkflowRunStatusActive,
+		Revision:     2,
+		Initiator:    "orchestrator",
+		Agent:        new("analyst"),
+		SessionId:    new("sf-42"),
+		SuccessorId:  nil,
+		Cwd:          "/very/long/project/workspace",
+		PhysicalCwd:  "/very/long/project/workspace",
+		GitCommonDir: new("/very/long/project/.git"),
+		CreatedAt:    ts,
+		UpdatedAt:    ts.Add(time.Minute),
+		Events: []operator.WorkflowEvent{
+			{
+				RunId:      "run-del",
+				WorkflowId: "subagent-analysis",
+				Revision:   1,
+				Kind:       operator.InitialWorkflow,
+				From:       nil,
+				To: &operator.WorkflowStage{
+					Id:      "synthesize",
+					Summary: "Synthesize findings",
+				},
+				Ground:              nil,
+				Basis:               nil,
+				Reason:              nil,
+				SuccessorId:         nil,
+				SuccessorWorkflowId: nil,
+				SuccessorStage:      nil,
+				CreatedAt:           ts,
+			},
+			{
+				RunId:      "run-del",
+				WorkflowId: "subagent-analysis",
+				Revision:   2,
+				Kind:       operator.Transition,
+				From: &operator.WorkflowStage{
+					Id:      "synthesize",
+					Summary: "Synthesize findings",
+				},
+				To: &operator.WorkflowStage{
+					Id:      "deliver",
+					Summary: "Deliver the verified analysis",
+				},
+				Ground:              nil,
+				Basis:               new("Checked all call sites"),
+				Reason:              nil,
+				SuccessorId:         nil,
+				SuccessorWorkflowId: nil,
+				SuccessorStage:      nil,
+				CreatedAt:           ts.Add(time.Minute),
+			},
+		},
+	}
+	standalone := operator.WorkflowRun{
+		RunId:        "run-stand",
+		WorkflowId:   "plan",
+		StageId:      "done",
+		StageSummary: new("Plan ready"),
+		Status:       operator.WorkflowRunStatusExited,
+		Revision:     2,
+		Initiator:    "orchestrator",
+		Agent:        nil,
+		SessionId:    nil,
+		SuccessorId:  nil,
+		Cwd:          "/very/long/standalone/path",
+		PhysicalCwd:  "/very/long/standalone/path",
+		GitCommonDir: nil,
+		CreatedAt:    ts,
+		UpdatedAt:    ts.Add(2 * time.Minute),
+		Events: []operator.WorkflowEvent{
+			{
+				RunId:      "run-stand",
+				WorkflowId: "plan",
+				Revision:   1,
+				Kind:       operator.Activate,
+				From:       nil,
+				To: &operator.WorkflowStage{
+					Id:      "done",
+					Summary: "Plan ready",
+				},
+				Ground:              nil,
+				Basis:               nil,
+				Reason:              nil,
+				SuccessorId:         nil,
+				SuccessorWorkflowId: nil,
+				SuccessorStage:      nil,
+				CreatedAt:           ts,
+			},
+			{
+				RunId:      "run-stand",
+				WorkflowId: "plan",
+				Revision:   2,
+				Kind:       operator.Exit,
+				From: &operator.WorkflowStage{
+					Id:      "done",
+					Summary: "Plan ready",
+				},
+				To:                  nil,
+				Ground:              nil,
+				Basis:               nil,
+				Reason:              new("User approved plan"),
+				SuccessorId:         nil,
+				SuccessorWorkflowId: nil,
+				SuccessorStage:      nil,
+				CreatedAt:           ts.Add(2 * time.Minute),
+			},
+		},
+	}
+	m.Update(runCollection{
+		runs: []operator.WorkflowRun{delegated, standalone},
+		err:  nil,
+	})
+
+	// Act by opening the runs view in default (collapsed) mode.
+	m.key("w")
+	frame := func() string { return ansi.Strip(m.View().Content) }
+	collapsed := frame()
+
+	// Assert both runs are visible in the left list and the selected run's chronology is shown without path clutter.
+	for _, want := range []string{
+		"Runs (2)",
+		"subagent-analysis · deliver",
+		"plan · done",
+		"standalone",
+		"From: synthesize · Synthesize findings",
+		"To: deliver · Deliver the verified analysis",
+		"Basis: Checked all call sites",
+		"Enter: session",
+	} {
+		require.Contains(t, collapsed, want)
+	}
+	require.NotContains(t, collapsed, "Directory: /very/long/project/workspace")
+	require.NotContains(t, collapsed, "Git: /very/long/project/.git")
+
+	// Act by pressing p to reveal technical paths and identifiers.
+	m.key("p")
+	expanded := frame()
+	require.Contains(t, expanded, "Run: run-del")
+	require.Contains(t, expanded, "Session: sf-42")
+	require.Contains(t, expanded, "Directory: /very/long/project/workspace")
+	require.Contains(t, expanded, "Git: /very/long/project/.git")
+	m.key("p")
+
+	// Act by selecting the standalone run and pressing Enter.
+	m.key("down")
+	require.Contains(t, frame(), "Reason: User approved plan")
+	m.key("enter")
+	// Assert Enter on a standalone run stays in runsView.
+	require.Equal(t, runsView, m.view)
+
+	// Act by moving back to the delegated run and pressing Enter.
+	m.key("up")
+	m.key("enter")
+	// Assert Enter switches to sessionsView focused on the linked session's journal.
+	require.Equal(t, sessionsView, m.view)
+	require.Equal(t, historyPane, m.focus)
+	require.Equal(t, "sf-42", openedID)
 }

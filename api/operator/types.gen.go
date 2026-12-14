@@ -29,6 +29,7 @@ const (
 	TurnAccepted          HistoryEventKind = "turn_accepted"
 	TurnFinished          HistoryEventKind = "turn_finished"
 	TurnSteered           HistoryEventKind = "turn_steered"
+	Workflow              HistoryEventKind = "workflow"
 )
 
 // Valid indicates whether the value is a known member of the HistoryEventKind enum.
@@ -73,6 +74,8 @@ func (e HistoryEventKind) Valid() bool {
 	case TurnFinished:
 		return true
 	case TurnSteered:
+		return true
+	case Workflow:
 		return true
 	default:
 		return false
@@ -184,6 +187,33 @@ func (e SessionStatus) Valid() bool {
 	case Starting:
 		return true
 	case Suspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowEventKind.
+const (
+	Activate        WorkflowEventKind = "activate"
+	Exit            WorkflowEventKind = "exit"
+	InitialWorkflow WorkflowEventKind = "initial_workflow"
+	Replace         WorkflowEventKind = "replace"
+	Transition      WorkflowEventKind = "transition"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowEventKind enum.
+func (e WorkflowEventKind) Valid() bool {
+	switch e {
+	case Activate:
+		return true
+	case Exit:
+		return true
+	case InitialWorkflow:
+		return true
+	case Replace:
+		return true
+	case Transition:
 		return true
 	default:
 		return false
@@ -326,6 +356,9 @@ type HistoryPayload struct {
 
 	// ToolId Identifies an invocation and its result within a turn.
 	ToolId *string `json:"tool_id,omitzero"`
+
+	// Workflow Structured facts for one workflow lifecycle change.
+	Workflow *WorkflowEvent `json:"workflow,omitempty"`
 }
 
 // ReloadResult Publication result with an optional cleanup warning.
@@ -415,13 +448,44 @@ type WorkflowErrors struct {
 	Errors []WorkflowError `json:"errors"`
 }
 
+// WorkflowEvent Structured facts for one workflow lifecycle change.
+type WorkflowEvent struct {
+	Basis     *string   `json:"basis,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// From A stage identifier paired with its human-readable summary (description or goal).
+	From   *WorkflowStage `json:"from,omitempty"`
+	Ground *string        `json:"ground,omitempty"`
+
+	// Kind One lifecycle mutation recorded for a workflow run.
+	Kind        WorkflowEventKind `json:"kind"`
+	Reason      *string           `json:"reason,omitempty"`
+	Revision    int64             `json:"revision"`
+	RunId       string            `json:"run_id"`
+	SuccessorId *string           `json:"successor_id,omitempty"`
+
+	// SuccessorStage A stage identifier paired with its human-readable summary (description or goal).
+	SuccessorStage      *WorkflowStage `json:"successor_stage,omitempty"`
+	SuccessorWorkflowId *string        `json:"successor_workflow_id,omitempty"`
+
+	// To A stage identifier paired with its human-readable summary (description or goal).
+	To         *WorkflowStage `json:"to,omitempty"`
+	WorkflowId string         `json:"workflow_id"`
+}
+
+// WorkflowEventKind One lifecycle mutation recorded for a workflow run.
+type WorkflowEventKind string
+
 // WorkflowRun Saved progress, independent of the current catalog and session activity.
 type WorkflowRun struct {
 	// Agent Executing subagent, present only for a delegated run.
-	Agent        *string   `json:"agent,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-	Cwd          string    `json:"cwd"`
-	GitCommonDir *string   `json:"git_common_dir,omitempty"`
+	Agent     *string   `json:"agent,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	Cwd       string    `json:"cwd"`
+
+	// Events Chronological lifecycle history recorded for this run.
+	Events       []WorkflowEvent `json:"events"`
+	GitCommonDir *string         `json:"git_common_dir,omitempty"`
 
 	// Initiator Immediate launcher, or orchestrator for standalone work.
 	Initiator   string `json:"initiator"`
@@ -433,8 +497,11 @@ type WorkflowRun struct {
 	SessionId *string `json:"session_id,omitempty"`
 
 	// StageId Current stage, or the last stage reached before closure.
-	StageId string            `json:"stage_id"`
-	Status  WorkflowRunStatus `json:"status"`
+	StageId string `json:"stage_id"`
+
+	// StageSummary Human-readable description or goal of the current stage, when recorded.
+	StageSummary *string           `json:"stage_summary,omitempty"`
+	Status       WorkflowRunStatus `json:"status"`
 
 	// SuccessorId Run started in place of this replaced run.
 	SuccessorId *string `json:"successor_id,omitempty"`
@@ -450,6 +517,12 @@ type WorkflowRunStatus string
 // WorkflowRuns All matching active runs followed by runs closed in the last 24 hours.
 type WorkflowRuns struct {
 	Runs []WorkflowRun `json:"runs"`
+}
+
+// WorkflowStage A stage identifier paired with its human-readable summary (description or goal).
+type WorkflowStage struct {
+	Id      string `json:"id"`
+	Summary string `json:"summary"`
 }
 
 // GetSessionsParams defines parameters for GetSessions.

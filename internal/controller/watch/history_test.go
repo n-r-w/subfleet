@@ -40,6 +40,7 @@ func TestHistoryJoinsToolAndResult(t *testing.T) {
 			InstalledVersion: nil,
 			Subject:          nil,
 			Args:             nil,
+			Workflow:         nil,
 		},
 	}
 	result := call

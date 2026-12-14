@@ -32,7 +32,7 @@ type Repository interface {
 	Find(context.Context, mo.Option[string], string) ([]Candidate, error)
 	Current(context.Context, string) (runID mo.Option[string], deferred bool, err error)
 	Create(context.Context, mo.Option[string], session.Origin, string, workflow.Run) (bool, error)
-	Save(context.Context, mo.Option[string], Record, mo.Option[workflow.Run]) (bool, error)
+	Save(context.Context, mo.Option[string], Record, workflow.Event, mo.Option[workflow.Run]) (bool, error)
 }
 
 // Record binds a saved run to its original initiating agent and workspace.

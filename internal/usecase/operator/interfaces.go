@@ -7,6 +7,7 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 //go:generate go tool mockgen -destination=interfaces_mock_test.go -package=operator -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/operator SessionSource,SessionQueryRepository,ProjectDirResolver
@@ -20,9 +21,11 @@ type RunQueryRepository interface {
 type RunRecord struct {
 	Origin                             state.Origin
 	RunID, WorkflowID, StageID, Status string
+	StageSummary                       mo.Option[string]
 	Agent, SessionID, SuccessorID      mo.Option[string]
 	Revision                           int64
 	CreatedAt, UpdatedAt               time.Time
+	Events                             []workflow.Event
 }
 
 // WorkflowDiagnostics supplies recent runtime failures independently of durable queries.

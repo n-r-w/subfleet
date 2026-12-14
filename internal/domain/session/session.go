@@ -89,6 +89,9 @@ const RuntimeCleanupBlocked EventKind = "runtime_cleanup_blocked"
 // RuntimeReleaseFailed records why a retained resource remains.
 const RuntimeReleaseFailed EventKind = "runtime_release_failed"
 
+// WorkflowEvent records one server-side workflow lifecycle change for this session.
+const WorkflowEvent EventKind = "workflow"
+
 // RecordsTurnAcceptance reports whether the event marks input as accepted, including steering.
 func (kind EventKind) RecordsTurnAcceptance() bool {
 	return kind == TurnAccepted || kind == TurnSteered

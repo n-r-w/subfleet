@@ -6,6 +6,7 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/utils/jsonopts"
 )
 
@@ -27,6 +28,7 @@ type savedHistoryRecord struct {
 	PaneScreen       *string              `json:"pane_screen"`
 	HandlerID        *string              `json:"handler_id"`
 	InstalledVersion *string              `json:"installed_version"`
+	Workflow         *workflowEventRecord `json:"workflow"`
 }
 
 // savedHistoryFailure reads the original diagnostic and retains the presence of its optional classification.
@@ -52,6 +54,24 @@ func decodeHistoryFacts(data []byte) (state.HistoryFacts, error) {
 			MayHaveEffects: mo.PointerToOption(saved.MayHaveEffects),
 		})
 	}
+	var wf mo.Option[workflow.Event]
+	if saved := record.Workflow; saved != nil {
+		wf = mo.Some(workflow.Event{
+			RunID:             saved.RunID,
+			WorkflowID:        saved.WorkflowID,
+			Revision:          saved.Revision,
+			Kind:              saved.Kind,
+			From:              decodeWorkflowStage(saved.From),
+			To:                decodeWorkflowStage(saved.To),
+			Ground:            mo.PointerToOption(saved.Ground),
+			Basis:             mo.PointerToOption(saved.Basis),
+			Reason:            mo.PointerToOption(saved.Reason),
+			SuccessorID:       mo.PointerToOption(saved.SuccessorID),
+			SuccessorWorkflow: mo.PointerToOption(saved.SuccessorWorkflow),
+			SuccessorStage:    decodeWorkflowStage(saved.SuccessorStage),
+			CreatedAt:         saved.CreatedAt,
+		})
+	}
 	return state.HistoryFacts{
 		BackendID:        mo.PointerToOption(record.BackendID),
 		Prompt:           mo.PointerToOption(record.Prompt),
@@ -69,5 +89,16 @@ func decodeHistoryFacts(data []byte) (state.HistoryFacts, error) {
 		PaneScreen:       mo.PointerToOption(record.PaneScreen),
 		HandlerID:        mo.PointerToOption(record.HandlerID),
 		InstalledVersion: mo.PointerToOption(record.InstalledVersion),
+		Workflow:         wf,
 	}, nil
+}
+
+func decodeWorkflowStage(stage *workflowStageRecord) mo.Option[workflow.StageRef] {
+	if stage == nil {
+		return mo.None[workflow.StageRef]()
+	}
+	return mo.Some(workflow.StageRef{
+		ID:      stage.ID,
+		Summary: stage.Summary,
+	})
 }

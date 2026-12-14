@@ -27,6 +27,7 @@ func (s *Service) ListWorkflowRuns(
 			RunID:        run.RunID,
 			WorkflowID:   run.WorkflowID,
 			StageID:      run.StageID,
+			StageSummary: run.StageSummary,
 			Status:       run.Status,
 			Revision:     run.Revision,
 			Agent:        run.Agent,
@@ -38,6 +39,7 @@ func (s *Service) ListWorkflowRuns(
 			GitCommonDir: run.Origin.GitCommonDir,
 			CreatedAt:    run.CreatedAt,
 			UpdatedAt:    run.UpdatedAt,
+			Events:       run.Events,
 		})
 	}
 	return summaries, nil

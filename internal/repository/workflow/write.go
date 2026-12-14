@@ -27,7 +27,10 @@ func (s *Service) Create(
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		var writeErr error
 		inserted, writeErr = insert(ctx, tx, sessionID, origin, mo.Some(key), run)
-		return writeErr
+		if writeErr != nil || !inserted {
+			return writeErr
+		}
+		return insertEvent(ctx, tx, workflow.NewStartEvent(run, workflow.EventActivate))
 	})
 	return inserted && err == nil, err
 }
@@ -47,7 +50,7 @@ func (s *Service) CreateAssignment(
 	if !inserted {
 		return fmt.Errorf("session %s already has an active run", sessionID)
 	}
-	return nil
+	return insertEvent(ctx, tx, workflow.NewStartEvent(run, workflow.EventInitialWorkflow))
 }
 
 // FailAssignment closes only the run reserved for this unaccepted session.
@@ -108,6 +111,7 @@ func (s *Service) Save(
 	ctx context.Context,
 	sessionID mo.Option[string],
 	record usecase.Record,
+	event workflow.Event,
 	next mo.Option[workflow.Run],
 ) (bool, error) {
 	const update = `UPDATE workflow_runs SET route_json=?,visited_json=?,stage_id=?,revision=?,status=?,
@@ -145,6 +149,9 @@ func (s *Service) Save(
 			return countErr
 		}
 		changed = true
+		if eventErr := insertEvent(ctx, tx, event); eventErr != nil {
+			return eventErr
+		}
 		if successor, ok := next.Get(); ok {
 			created, writeErr := insert(ctx, tx, sessionID, record.Origin, mo.None[string](), successor)
 			if writeErr != nil {
@@ -153,6 +160,7 @@ func (s *Service) Save(
 			if !created {
 				return errors.New("replacement workflow was not inserted")
 			}
+			return insertEvent(ctx, tx, workflow.NewStartEvent(successor, workflow.EventActivate))
 		}
 		return nil
 	})

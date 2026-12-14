@@ -445,6 +445,7 @@ components:
         - interrupt_intent
         - runtime_cleanup_blocked
         - runtime_release_failed
+        - workflow
       description: The transition or observation recorded in history.
     HistoryOutcome:
       type: string
@@ -533,6 +534,8 @@ components:
           type: string
           x-omitzero: true
           x-omitempty: false
+        workflow:
+          $ref: '#/components/schemas/WorkflowEvent'
       description: Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object.
     ReloadResult:
       type: object
@@ -691,6 +694,53 @@ components:
           items:
             $ref: '#/components/schemas/WorkflowError'
       description: The most recent matching failures, newest first.
+    WorkflowEvent:
+      type: object
+      required:
+        - run_id
+        - workflow_id
+        - revision
+        - kind
+        - created_at
+      properties:
+        run_id:
+          type: string
+        workflow_id:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        kind:
+          $ref: '#/components/schemas/WorkflowEventKind'
+        from:
+          $ref: '#/components/schemas/WorkflowStage'
+        to:
+          $ref: '#/components/schemas/WorkflowStage'
+        ground:
+          type: string
+        basis:
+          type: string
+        reason:
+          type: string
+        successor_id:
+          type: string
+        successor_workflow_id:
+          type: string
+        successor_stage:
+          $ref: '#/components/schemas/WorkflowStage'
+        created_at:
+          type: string
+          format: date-time
+      description: Structured facts for one workflow lifecycle change.
+    WorkflowEventKind:
+      type: string
+      enum:
+        - initial_workflow
+        - activate
+        - transition
+        - replace
+        - exit
+      description: One lifecycle mutation recorded for a workflow run.
     WorkflowRun:
       type: object
       required:
@@ -704,6 +754,7 @@ components:
         - physical_cwd
         - created_at
         - updated_at
+        - events
       properties:
         run_id:
           type: string
@@ -712,6 +763,9 @@ components:
         stage_id:
           type: string
           description: Current stage, or the last stage reached before closure.
+        stage_summary:
+          type: string
+          description: Human-readable description or goal of the current stage, when recorded.
         status:
           type: string
           enum:
@@ -747,6 +801,11 @@ components:
           type: string
           format: date-time
           description: Last change, including closure.
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowEvent'
+          description: Chronological lifecycle history recorded for this run.
       description: Saved progress, independent of the current catalog and session activity.
     WorkflowRuns:
       type: object
@@ -758,3 +817,14 @@ components:
           items:
             $ref: '#/components/schemas/WorkflowRun'
       description: All matching active runs followed by runs closed in the last 24 hours.
+    WorkflowStage:
+      type: object
+      required:
+        - id
+        - summary
+      properties:
+        id:
+          type: string
+        summary:
+          type: string
+      description: A stage identifier paired with its human-readable summary (description or goal).

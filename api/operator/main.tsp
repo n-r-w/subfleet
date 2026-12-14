@@ -119,6 +119,7 @@ enum HistoryEventKind {
   interrupt_intent,
   runtime_cleanup_blocked,
   runtime_release_failed,
+  workflow,
 }
 
 /** The content of an output event. */
@@ -188,6 +189,7 @@ model HistoryPayload {
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
   installed_version?: string;
+  workflow?: WorkflowEvent;
 }
 
 /** A committed event, encoded as one JSONL record or the data of one SSE message. */
@@ -231,12 +233,46 @@ op sessions(
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
+/** One lifecycle mutation recorded for a workflow run. */
+enum WorkflowEventKind {
+  initial_workflow,
+  activate,
+  transition,
+  replace,
+  exit,
+}
+
+/** A stage identifier paired with its human-readable summary (description or goal). */
+model WorkflowStage {
+  id: string;
+  summary: string;
+}
+
+/** Structured facts for one workflow lifecycle change. */
+model WorkflowEvent {
+  run_id: string;
+  workflow_id: string;
+  revision: int64;
+  kind: WorkflowEventKind;
+  from?: WorkflowStage;
+  to?: WorkflowStage;
+  ground?: string;
+  basis?: string;
+  reason?: string;
+  successor_id?: string;
+  successor_workflow_id?: string;
+  successor_stage?: WorkflowStage;
+  created_at: utcDateTime;
+}
+
 /** Saved progress, independent of the current catalog and session activity. */
 model WorkflowRun {
   run_id: string;
   workflow_id: string;
   /** Current stage, or the last stage reached before closure. */
   stage_id: string;
+  /** Human-readable description or goal of the current stage, when recorded. */
+  stage_summary?: string;
   status: "active" | "exited" | "replaced" | "failed";
   revision: int64;
   /** Immediate launcher, or orchestrator for standalone work. */
@@ -253,6 +289,8 @@ model WorkflowRun {
   created_at: utcDateTime;
   /** Last change, including closure. */
   updated_at: utcDateTime;
+  /** Chronological lifecycle history recorded for this run. */
+  events: WorkflowEvent[];
 }
 
 /** All matching active runs followed by runs closed in the last 24 hours. */

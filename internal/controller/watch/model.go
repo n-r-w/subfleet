@@ -199,9 +199,63 @@ func (m *model) selectedIndex() int {
 	return slices.IndexFunc(m.sessions, func(s operator.Session) bool { return s.Id == m.selection.summary.Id })
 }
 
+// openRunSession jumps from a delegated workflow run to its session journal.
+func (m *model) openRunSession() tea.Cmd {
+	r, ok := m.runs.selected()
+	if !ok || r.SessionId == nil || *r.SessionId == "" {
+		return nil
+	}
+	sessionID := *r.SessionId
+	m.view = sessionsView
+	m.focus = historyPane
+	if i := slices.IndexFunc(m.sessions, func(s operator.Session) bool { return s.Id == sessionID }); i >= 0 {
+		return m.selectSession(m.sessions[i])
+	}
+	agent := r.Initiator
+	if r.Agent != nil && *r.Agent != "" {
+		agent = *r.Agent
+	}
+	return m.selectSession(operator.Session{
+		Id:               sessionID,
+		OrchestratorId:   "",
+		LocalSessionId:   sessionID,
+		Initiator:        r.Initiator,
+		Agent:            agent,
+		Backend:          "",
+		BackendAgent:     nil,
+		Model:            nil,
+		Driver:           "",
+		Description:      r.WorkflowId,
+		Cwd:              r.Cwd,
+		PhysicalCwd:      r.PhysicalCwd,
+		Status:           operator.Idle,
+		Outcome:          nil,
+		Response:         nil,
+		Failure:          nil,
+		WriteFault:       nil,
+		HasRuntime:       false,
+		AttachHint:       nil,
+		BackendSessionId: nil,
+		HandlerId:        nil,
+		InstalledVersion: nil,
+		PromptNumber:     0,
+		LastEventSeq:     0,
+		CreatedAt:        r.CreatedAt,
+		UpdatedAt:        r.UpdatedAt,
+		LastTurnAt:       nil,
+	})
+}
+
 // layout gives input and view one set of pane rectangles.
 func (m *model) layout() (layout, bool) {
 	l, ok := measure(m.width, m.height, maxPairWidth(m.sessions))
+	if ok && m.view == runsView {
+		if l.history.bodyHeight() > 1 {
+			l.history.headers++
+		}
+		l.history.headers = min(l.history.headers, l.history.innerHeight()-1)
+		return l, true
+	}
 	if ok && m.selection != nil {
 		if m.selection.err != nil {
 			l.history.headers++ // Reserve a row for the error without replacing the task description.

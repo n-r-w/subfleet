@@ -240,6 +240,7 @@ func watchTestAnswer(id string, seq int64, answer string) operator.HistoryEvent 
 			InstalledVersion: nil,
 			Subject:          nil,
 			Args:             nil,
+			Workflow:         nil,
 		},
 	}
 }

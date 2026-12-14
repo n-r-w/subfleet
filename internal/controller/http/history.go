@@ -163,6 +163,11 @@ func historyPayload(facts *state.HistoryFacts) operator.HistoryPayload {
 			MayHaveEffects: value.MayHaveEffects.ToPointer(),
 		}
 	}
+	var wf *operator.WorkflowEvent
+	if value, ok := facts.Workflow.Get(); ok {
+		encoded := encodeWorkflowEvent(&value)
+		wf = &encoded
+	}
 	return operator.HistoryPayload{
 		BackendSessionId: facts.BackendID.ToPointer(),
 		Prompt:           facts.Prompt.ToPointer(),
@@ -180,6 +185,7 @@ func historyPayload(facts *state.HistoryFacts) operator.HistoryPayload {
 		PaneScreen:       facts.PaneScreen.ToPointer(),
 		HandlerId:        facts.HandlerID.ToPointer(),
 		InstalledVersion: facts.InstalledVersion.ToPointer(),
+		Workflow:         wf,
 	}
 }
 

@@ -10,65 +10,74 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-// actor owns transitions and the handle; only pending is shared under the manager lock.
+// workflowEventRequest queues one committed workflow lifecycle event for the resident actor to record.
+type workflowEventRequest struct {
+	event workflow.Event
+	done  chan struct{}
+}
+
+// actor owns transitions and the handle; only pending and workflowEvents are shared under the manager lock.
 type actor struct {
-	pendingRunID mo.Option[string]
-	manager      *Service
-	view         state.View
-	saved        SavedLaunch
-	adapter      Driver
-	pending      []command
-	wake         chan struct{}
-	events       chan DriverEvent
-	epoch        uint64
-	handle       AgentHandle
-	cancelHandle context.CancelFunc
-	cancelSubmit context.CancelFunc
-	busy         bool
-	release      *releaseRequest
-	idleSince    time.Time
-	prompt       string
-	withContext  bool
-	turnKind     string
-	attempted    bool
-	accepted     bool
-	stopCanceled bool
-	queued       bool
-	startedAt    time.Time
-	runtime      string
-	startReply   chan commandResult
+	pendingRunID   mo.Option[string]
+	manager        *Service
+	view           state.View
+	saved          SavedLaunch
+	adapter        Driver
+	pending        []command
+	workflowEvents []workflowEventRequest
+	wake           chan struct{}
+	events         chan DriverEvent
+	epoch          uint64
+	handle         AgentHandle
+	cancelHandle   context.CancelFunc
+	cancelSubmit   context.CancelFunc
+	busy           bool
+	release        *releaseRequest
+	idleSince      time.Time
+	prompt         string
+	withContext    bool
+	turnKind       string
+	attempted      bool
+	accepted       bool
+	stopCanceled   bool
+	queued         bool
+	startedAt      time.Time
+	runtime        string
+	startReply     chan commandResult
 }
 
 // newActor allocates the actor mailbox and its lifetime event stream.
 func newActor(manager *Service, view state.View) *actor {
 	return &actor{
-		pendingRunID: mo.None[string](),
-		manager:      manager,
-		view:         view,
-		saved:        SavedLaunch{},
-		adapter:      nil,
-		pending:      nil,
-		wake:         make(chan struct{}, 1),
-		events:       make(chan DriverEvent),
-		epoch:        0,
-		handle:       nil,
-		cancelHandle: nil,
-		cancelSubmit: nil,
-		busy:         false,
-		release:      nil,
-		idleSince:    time.Time{},
-		prompt:       "",
-		withContext:  false,
-		turnKind:     "",
-		attempted:    false,
-		accepted:     false,
-		stopCanceled: false,
-		queued:       false,
-		startedAt:    time.Time{},
-		runtime:      "",
-		startReply:   nil,
+		pendingRunID:   mo.None[string](),
+		manager:        manager,
+		view:           view,
+		saved:          SavedLaunch{},
+		adapter:        nil,
+		pending:        nil,
+		workflowEvents: nil,
+		wake:           make(chan struct{}, 1),
+		events:         make(chan DriverEvent),
+		epoch:          0,
+		handle:         nil,
+		cancelHandle:   nil,
+		cancelSubmit:   nil,
+		busy:           false,
+		release:        nil,
+		idleSince:      time.Time{},
+		prompt:         "",
+		withContext:    false,
+		turnKind:       "",
+		attempted:      false,
+		accepted:       false,
+		stopCanceled:   false,
+		queued:         false,
+		startedAt:      time.Time{},
+		runtime:        "",
+		startReply:     nil,
 	}
 }
 
@@ -86,6 +95,7 @@ func (a *actor) run(ctx context.Context) {
 
 	shutdown := a.manager.shutdown
 	for {
+		a.drainWorkflowEvents(ctx)
 		if shutdown != nil {
 			select {
 			case <-shutdown:

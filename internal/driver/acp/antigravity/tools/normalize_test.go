@@ -246,3 +246,147 @@ func TestCoalescerPreservesNormalizedOtherToolOnUpdate(t *testing.T) {
 	require.Equal(t, "mcp_pi-workflows_workflow_transition", ev2.Outputs[0].Tool)
 	require.Equal(t, "stage activated", ev2.Outputs[0].Text)
 }
+
+// TestNormalizeLazyMatchesEagerMCP verifies lazy call_mcp_tool wrappers normalize identically to eager MCP calls.
+func TestNormalizeLazyMatchesEagerMCP(t *testing.T) {
+	t.Parallel()
+
+	// Arrange equivalent eager and lazy payloads for subagent_start.
+	eagerStart := updates.ToolCallPayload{
+		ToolID:  "tc-start",
+		Tool:    "Run mcp_subfleet_subagent_start",
+		Subject: "",
+		Args: map[string]any{
+			"agent":       "coder",
+			"prompt":      "implement feature",
+			"toolSummary": "Start coder subagent",
+		},
+		Raw: jsontext.Value(`{"sessionUpdate":"tool_call","title":"Run mcp_subfleet_subagent_start","kind":"other"}`),
+	}
+	lazyStart := updates.ToolCallPayload{
+		ToolID:  "tc-start",
+		Tool:    "MCP Tool subagent_start",
+		Subject: "",
+		Args: map[string]any{
+			"ServerName": "subfleet",
+			"ToolName":   "subagent_start",
+			"Arguments": map[string]any{
+				"agent":       "coder",
+				"prompt":      "implement feature",
+				"toolSummary": "Start coder subagent",
+			},
+		},
+		Raw: jsontext.Value(`{"sessionUpdate":"tool_call","title":"MCP Tool subagent_start","kind":"execute"}`),
+	}
+
+	// Act by normalizing both payloads.
+	gotEager := Normalize(eagerStart)
+	gotLazy := Normalize(lazyStart)
+
+	// Assert identical tool name, subject, and flattened arguments.
+	require.Equal(t, "mcp_subfleet_subagent_start", gotLazy.Tool)
+	require.Equal(t, gotEager.Tool, gotLazy.Tool)
+	require.Equal(t, gotEager.Subject, gotLazy.Subject)
+	require.Equal(t, gotEager.Args, gotLazy.Args)
+
+	// Arrange equivalent eager and lazy payloads with a default subject key (file_path).
+	eagerAsteria := updates.ToolCallPayload{
+		ToolID:  "tc-asteria",
+		Tool:    "Run mcp_asteria_get_symbols_overview",
+		Subject: "",
+		Args: map[string]any{
+			"file_path":   "internal/app/service.go",
+			"toolSummary": "Inspect service symbols",
+		},
+		Raw: jsontext.Value(
+			`{"sessionUpdate":"tool_call","title":"Run mcp_asteria_get_symbols_overview","kind":"other"}`,
+		),
+	}
+	lazyAsteria := updates.ToolCallPayload{
+		ToolID:  "tc-asteria",
+		Tool:    "MCP Tool get_symbols_overview",
+		Subject: "",
+		Args: map[string]any{
+			"ServerName": "asteria",
+			"ToolName":   "get_symbols_overview",
+			"Arguments": map[string]any{
+				"file_path":   "internal/app/service.go",
+				"toolSummary": "Inspect service symbols",
+			},
+		},
+		Raw: jsontext.Value(`{"sessionUpdate":"tool_call","title":"MCP Tool get_symbols_overview","kind":"execute"}`),
+	}
+
+	// Act and assert identical normalization with default subject precedence.
+	gotEager = Normalize(eagerAsteria)
+	gotLazy = Normalize(lazyAsteria)
+	require.Equal(t, gotEager.Tool, gotLazy.Tool)
+	require.Equal(t, gotEager.Subject, gotLazy.Subject)
+	require.Equal(t, gotEager.Args, gotLazy.Args)
+
+	// Arrange a lazy MCP call with empty Arguments and no ServerName.
+	lazyNoArgs := updates.ToolCallPayload{
+		ToolID:  "tc-empty",
+		Tool:    "MCP Tool workflow_list",
+		Subject: "",
+		Args: map[string]any{
+			"ToolName":  "workflow_list",
+			"Arguments": map[string]any{},
+		},
+		Raw: jsontext.Value(`{"sessionUpdate":"tool_call","title":"MCP Tool workflow_list","kind":"execute"}`),
+	}
+
+	// Act and assert the tool name is unwrapped without falling back to execute.
+	gotNoArgs := Normalize(lazyNoArgs)
+	require.Equal(t, "workflow_list", gotNoArgs.Tool)
+	require.Empty(t, gotNoArgs.Subject)
+	require.Empty(t, gotNoArgs.Args)
+
+	// Arrange a lazy MCP call with title only and no rawInput.
+	lazyTitleOnly := updates.ToolCallPayload{
+		ToolID:  "tc-title",
+		Tool:    "MCP Tool subagent_list",
+		Subject: "",
+		Args:    nil,
+		Raw:     jsontext.Value(`{"sessionUpdate":"tool_call","title":"MCP Tool subagent_list","kind":"execute"}`),
+	}
+
+	// Act and assert the MCP Tool prefix is stripped instead of becoming execute.
+	gotTitleOnly := Normalize(lazyTitleOnly)
+	require.Equal(t, "subagent_list", gotTitleOnly.Tool)
+	require.Empty(t, gotTitleOnly.Subject)
+}
+
+// TestCoalescerLazyAndEagerMCPEquality verifies coalesced ToolCall and ToolResult match between lazy and eager MCP.
+func TestCoalescerLazyAndEagerMCPEquality(t *testing.T) {
+	t.Parallel()
+
+	// Arrange two coalescers wired with Antigravity's normalizers.
+	eagerCoalescer := updates.NewCoalescer(Normalize, NormalizeResult, nil, nil)
+	lazyCoalescer := updates.NewCoalescer(Normalize, NormalizeResult, nil, nil)
+
+	// Act: replay the same subagent_send invocation in eager mode and lazy mode.
+	eagerInit := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1",` +
+		`"title":"Run mcp_subfleet_subagent_send","kind":"other","status":"in_progress",` +
+		`"rawInput":{"session_id":"sf-1","message":"continue"}}}`
+	eagerTerm := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-1",` +
+		`"title":"Run mcp_subfleet_subagent_send","kind":"other","status":"completed",` +
+		`"rawOutput":"accepted"}}`
+
+	lazyInit := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1",` +
+		`"title":"MCP Tool subagent_send","kind":"execute","status":"in_progress",` +
+		`"rawInput":{"ServerName":"subfleet","ToolName":"subagent_send",` +
+		`"Arguments":{"session_id":"sf-1","message":"continue"}}}}`
+	lazyTerm := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-1",` +
+		`"title":"MCP Tool subagent_send","kind":"execute","status":"completed",` +
+		`"rawOutput":"accepted"}}`
+
+	e1 := eagerCoalescer.Handle(jsontext.Value(eagerInit), true)
+	e2 := eagerCoalescer.Handle(jsontext.Value(eagerTerm), true)
+	l1 := lazyCoalescer.Handle(jsontext.Value(lazyInit), true)
+	l2 := lazyCoalescer.Handle(jsontext.Value(lazyTerm), true)
+
+	// Assert identical emitted ToolCall and ToolResult outputs in both modes.
+	require.Equal(t, e1.Outputs, l1.Outputs)
+	require.Equal(t, e2.Outputs, l2.Outputs)
+}

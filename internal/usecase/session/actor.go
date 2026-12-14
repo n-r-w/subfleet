@@ -8,6 +8,7 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 const (
@@ -229,6 +230,7 @@ func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind stat
 		Prompt:            "",
 		WithContext:       false,
 		Progress:          state.Progress{},
+		Workflow:          mo.None[workflow.Event](),
 		Detail:            nil,
 		SubmissionFailure: mo.None[state.FailureError](),
 		Binding:           PreparedLaunch{},

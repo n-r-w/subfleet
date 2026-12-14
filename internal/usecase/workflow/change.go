@@ -28,13 +28,16 @@ func (s *Service) Transition(ctx context.Context, actor session.Identity, in mcp
 	if err != nil {
 		return workflow.Run{}, false, err
 	}
+	from := record.Run.Stage()
 	first, err := record.Run.Move(in.To, in.Basis, in.Ground)
 	if err != nil {
 		return workflow.Run{}, false, refused(err, mo.Some(record.Run))
 	}
-	if saveErr := s.save(ctx, actor, record, mo.None[workflow.Run]()); saveErr != nil {
+	event := workflow.NewTransitionEvent(record.Run, from)
+	if saveErr := s.save(ctx, actor, record, event, mo.None[workflow.Run]()); saveErr != nil {
 		return workflow.Run{}, false, saveErr
 	}
+	s.emitSessionEvent(ctx, actor.SessionID, event)
 	return record.Run, first, nil
 }
 
@@ -52,16 +55,24 @@ func (s *Service) Exit(
 	if err = record.Run.Exit(reason); err != nil {
 		return workflow.Run{}, refused(err, mo.Some(record.Run))
 	}
-	if saveErr := s.save(ctx, actor, record, mo.None[workflow.Run]()); saveErr != nil {
+	event := workflow.NewExitEvent(record.Run)
+	if saveErr := s.save(ctx, actor, record, event, mo.None[workflow.Run]()); saveErr != nil {
 		return workflow.Run{}, saveErr
 	}
+	s.emitSessionEvent(ctx, actor.SessionID, event)
 	return record.Run, nil
 }
 
 // save re-reads the winner after a lost race instead of presenting uncommitted state.
-func (s *Service) save(ctx context.Context, actor session.Identity, record Record, next mo.Option[workflow.Run]) error {
+func (s *Service) save(
+	ctx context.Context,
+	actor session.Identity,
+	record Record,
+	event workflow.Event,
+	next mo.Option[workflow.Run],
+) error {
 	actor.Origin = record.Origin
-	saved, err := s.repo.Save(ctx, actor.SessionID, record, next)
+	saved, err := s.repo.Save(ctx, actor.SessionID, record, event, next)
 	if err != nil {
 		return s.failure(ctx, opSave, actor, record.Run.ID, err, mcp.ErrWorkflowSave)
 	}

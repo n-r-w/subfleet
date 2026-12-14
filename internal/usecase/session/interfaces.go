@@ -33,6 +33,7 @@ type SessionRepository interface {
 	ReadIdentity(ctx context.Context, id string) (state.Identity, bool, error)
 	CreateSession(ctx context.Context, data NewSession) (state.View, error)
 	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error
+	AppendWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event) error
 	ReadSessions(ctx context.Context, owner, localID string) ([]state.View, error)
 	ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error)
 	ReadRecovery(ctx context.Context) ([]RecoveryRecord, error)

@@ -12,35 +12,105 @@ import (
 )
 
 const (
-	keyCommand     = "command"
-	keyWorkingDir  = "working_dir"
-	keyOutput      = "output"
-	keyExitCode    = "exit_code"
-	keyToolSummary = "toolSummary"
-	kindExecute    = "execute"
-	kindOther      = "other"
-	runTitlePrefix = "Run "
+	keyCommand         = "command"
+	keyWorkingDir      = "working_dir"
+	keyOutput          = "output"
+	keyExitCode        = "exit_code"
+	keyToolSummary     = "toolSummary"
+	keyServerName      = "ServerName"
+	keyToolName        = "ToolName"
+	keyArguments       = "Arguments"
+	kindExecute        = "execute"
+	kindOther          = "other"
+	runTitlePrefix     = "Run "
+	mcpToolTitlePrefix = "MCP Tool "
+	mcpToolNamePrefix  = "mcp_"
 )
 
-// rawToolMeta extracts title and kind from a raw ACP tool_call update object for subject fallback.
+// rawToolMeta extracts title, kind, and update type from a raw ACP tool_call object.
 type rawToolMeta struct {
-	Title string `json:"title"`
-	Kind  string `json:"kind"`
+	SessionUpdate string `json:"sessionUpdate"`
+	Title         string `json:"title"`
+	Kind          string `json:"kind"`
 }
 
 // Normalize rewrites Antigravity mixed-case tool keys to lowercase snake_case and resolves tool name and subject.
 func Normalize(payload updates.ToolCallPayload) updates.ToolCallPayload {
+	meta := decodeRawToolMeta(payload.Raw)
+	if unwrapped, ok := unwrapLazyMCP(payload, meta); ok {
+		return unwrapped
+	}
 	if len(payload.Args) > 0 {
 		payload.Args = normalizeArgs(payload.Args)
 	}
 	if payload.Subject == "" {
 		payload.Subject = common.DefaultToolSubject(payload.Args)
 	}
-	title, kind := decodeRawToolMeta(payload.Raw)
-	if kind == kindOther {
-		return normalizeOther(payload, title)
+	if meta.Kind == kindOther {
+		return normalizeOther(payload, meta.Title)
 	}
-	return applyTitleFallback(payload, title, kind)
+	return applyTitleFallback(payload, meta.Title, meta.Kind)
+}
+
+// unwrapLazyMCP normalizes Antigravity's lazy call_mcp_tool wrapper to match eager MCP tool calls.
+func unwrapLazyMCP(payload updates.ToolCallPayload, meta rawToolMeta) (updates.ToolCallPayload, bool) {
+	if unwrapped, ok := unwrapLazyMCPArgs(payload, meta.Title); ok {
+		return unwrapped, true
+	}
+	return unwrapLazyMCPTitle(payload, meta)
+}
+
+func unwrapLazyMCPArgs(payload updates.ToolCallPayload, title string) (updates.ToolCallPayload, bool) {
+	toolName, ok := payload.Args[keyToolName].(string)
+	toolName = strings.TrimSpace(toolName)
+	if !ok || toolName == "" {
+		return payload, false
+	}
+	serverName, hasServer := payload.Args[keyServerName].(string)
+	_, hasArgs := payload.Args[keyArguments]
+	if !hasServer && !hasArgs && !strings.HasPrefix(title, mcpToolTitlePrefix) {
+		return payload, false
+	}
+	serverName = strings.TrimSpace(serverName)
+	canonical := toolName
+	if serverName != "" && !strings.HasPrefix(toolName, mcpToolNamePrefix+serverName+"_") {
+		canonical = mcpToolNamePrefix + serverName + "_" + toolName
+	}
+	payload.Tool = canonical
+	payload.Args = flattenLazyArguments(payload.Args[keyArguments])
+	payload.Subject = common.DefaultToolSubject(payload.Args)
+	if payload.Subject == "" {
+		payload.Subject = strings.TrimSpace(common.ToolSubject(payload.Args, keyToolSummary))
+	}
+	return payload, true
+}
+
+func flattenLazyArguments(raw any) map[string]any {
+	rawArgs, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+	if len(rawArgs) == 0 {
+		return map[string]any{}
+	}
+	return normalizeArgs(rawArgs)
+}
+
+func unwrapLazyMCPTitle(payload updates.ToolCallPayload, meta rawToolMeta) (updates.ToolCallPayload, bool) {
+	after, ok := strings.CutPrefix(meta.Title, mcpToolTitlePrefix)
+	if !ok {
+		return payload, false
+	}
+	// Terminal updates for lazy MCP calls omit rawInput; leave Tool empty so the coalescer keeps the canonical name.
+	if meta.SessionUpdate == updates.KindToolCallUpdate && len(payload.Args) == 0 {
+		payload.Tool = ""
+		return payload, true
+	}
+	stripped := strings.TrimSpace(after)
+	if stripped != "" && payload.Tool == meta.Title {
+		payload.Tool = stripped
+	}
+	return payload, true
 }
 
 // normalizeOther preserves the tool name for kind="other" calls and falls back to toolSummary for Subject.
@@ -115,14 +185,17 @@ func promoteKey(args map[string]any, target string, aliases ...string) {
 	}
 }
 
-// decodeRawToolMeta reads title and kind from the raw tool_call JSON object.
-func decodeRawToolMeta(raw jsontext.Value) (title, kind string) {
+// decodeRawToolMeta reads sessionUpdate, title, and kind from the raw tool_call JSON object.
+func decodeRawToolMeta(raw jsontext.Value) rawToolMeta {
 	if len(raw) == 0 || raw.Kind() != jsontext.KindBeginObject {
-		return "", ""
+		return rawToolMeta{}
 	}
 	var meta rawToolMeta
 	if err := json.Unmarshal(raw, &meta); err != nil {
-		return "", ""
+		return rawToolMeta{}
 	}
-	return strings.TrimSpace(meta.Title), strings.TrimSpace(meta.Kind)
+	meta.SessionUpdate = strings.TrimSpace(meta.SessionUpdate)
+	meta.Title = strings.TrimSpace(meta.Title)
+	meta.Kind = strings.TrimSpace(meta.Kind)
+	return meta
 }

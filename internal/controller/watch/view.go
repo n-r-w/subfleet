@@ -56,7 +56,14 @@ func (m *model) screen() string {
 	}
 	header, caption := m.summary()
 	list := m.listFrame(layout, caption)
-	historyLines, visible, alert := m.historyLines(layout)
+	var historyLines []string
+	var visible viewRange
+	var alert string
+	if m.view == runsView {
+		historyLines, visible = m.runs.detailLines(layout.history, m.focus == historyPane, m.expanded, m.palette)
+	} else {
+		historyLines, visible, alert = m.historyLines(layout)
+	}
 	transcript := layout.history.frame(historyLines, m.focus == historyPane, visible, m.palette, alert)
 	lines := make([]string, 0, m.height)
 	lines = append(lines, header)
@@ -81,8 +88,7 @@ func (m *model) listFrame(l layout, caption string) []string {
 		b.headers = 0
 		rows, visible = m.errors.lines(b, m.palette, m.errors.details(b.innerWidth()))
 	case runsView:
-		b.headers = 0
-		rows, visible = m.runs.lines(b, m.palette, m.runs.details(b.innerWidth()))
+		rows, visible = m.runs.listLines(b, m.focus == listPane, m.palette)
 	case sessionsView:
 		visible = m.listRange(l)
 		rows = m.listLines(l, visible)
@@ -164,8 +170,8 @@ func (m *model) footer() string {
 		}
 	}
 	if m.view == runsView {
-		const runHelp = " w sessions · ↑/↓ runs · PgUp/PgDn details · e errors · Tab focus · q quit"
-		const compactRunHelp = " w back ↑↓ runs PgUp/Dn"
+		const runHelp = " w sessions · ↑/↓ move · Enter session · p details · Tab focus · e errors · q quit"
+		const compactRunHelp = " w back ↑↓ Enter p Tab"
 		help = runHelp
 		if m.width < compactFooterWidth {
 			help = compactRunHelp

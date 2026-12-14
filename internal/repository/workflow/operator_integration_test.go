@@ -10,8 +10,11 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
 // TestRunWindow checks the cutoff and tie order without loading private payloads or applying the session cap.
@@ -45,4 +48,169 @@ func TestRunWindow(t *testing.T) {
 	require.Equal(t, "old", runs[2].RunID)
 	require.Equal(t, "recent21", runs[3].RunID)
 	require.Equal(t, "recent01", runs[23].RunID)
+}
+
+// TestRunEventsHistory verifies persisted transition history for both standalone and delegated runs.
+func TestRunEventsHistory(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a migrated SQLite store with a two-stage workflow definition and a replacement definition.
+	db, err := sqlite.New(t.Context(), t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	repo := New(db)
+	mainDef, err := workflow.Compile(
+		"analysis",
+		"Analyze code",
+		mo.None[string](),
+		[]workflow.Stage{
+			{
+				ID:          "discover",
+				Goal:        "Find files",
+				Description: mo.Some("Inspect codebase"),
+				Prompt:      "p1",
+				Initial:     true,
+				Final:       false,
+				Outgoing:    nil,
+			},
+			{
+				ID:          "deliver",
+				Goal:        "Write answer",
+				Description: mo.None[string](),
+				Prompt:      "p2",
+				Initial:     false,
+				Final:       true,
+				Outgoing:    nil,
+			},
+		},
+		[]workflow.Transition{
+			{
+				From: "discover",
+				To:   "deliver",
+				Type: "advance",
+				Grounds: []workflow.Ground{
+					{ID: "verified", When: "Evidence confirmed"},
+					{ID: "blocked", When: "Cannot proceed"},
+				},
+			},
+		},
+	)
+	require.NoError(t, err)
+	nextDef, err := workflow.Compile(
+		"followup",
+		"Follow up",
+		mo.None[string](),
+		[]workflow.Stage{
+			{
+				ID:          "start",
+				Goal:        "Begin follow-up",
+				Description: mo.None[string](),
+				Prompt:      "p3",
+				Initial:     true,
+				Final:       true,
+				Outgoing:    nil,
+			},
+		},
+		nil,
+	)
+	require.NoError(t, err)
+	origin := session.Origin{
+		Initiator:    "orchestrator",
+		CWD:          "/repo",
+		PhysicalCWD:  "/repo",
+		GitCommonDir: mo.None[string](),
+	}
+
+	// Act: create a standalone run, advance it with a ground and basis, then replace it and exit the successor.
+	standalone := mainDef.Start()
+	created, err := repo.Create(t.Context(), mo.None[string](), origin, "k1", standalone)
+	require.NoError(t, err)
+	require.True(t, created)
+
+	fromStage := standalone.Stage()
+	_, err = standalone.Move("deliver", "Checked all files", mo.Some("verified"))
+	require.NoError(t, err)
+	saved, err := repo.Save(
+		t.Context(),
+		mo.None[string](),
+		usecase.Record{
+			Origin: origin,
+			Run:    standalone,
+		},
+		workflow.NewTransitionEvent(standalone, fromStage),
+		mo.None[workflow.Run](),
+	)
+	require.NoError(t, err)
+	require.True(t, saved)
+
+	successor := standalone.Replace(nextDef)
+	saved, err = repo.Save(
+		t.Context(),
+		mo.None[string](),
+		usecase.Record{
+			Origin: origin,
+			Run:    standalone,
+		},
+		workflow.NewReplaceEvent(standalone, successor),
+		mo.Some(successor),
+	)
+	require.NoError(t, err)
+	require.True(t, saved)
+
+	require.NoError(t, successor.Exit("All done"))
+	saved, err = repo.Save(
+		t.Context(),
+		mo.None[string](),
+		usecase.Record{
+			Origin: origin,
+			Run:    successor,
+		},
+		workflow.NewExitEvent(successor),
+		mo.None[workflow.Run](),
+	)
+	require.NoError(t, err)
+	require.True(t, saved)
+
+	// Act: list runs through the Operator query.
+	runs, err := repo.ListOperatorRuns(t.Context(), operator.Scope{}, time.Unix(0, 0))
+	require.NoError(t, err)
+
+	// Assert both runs carry their complete chronological event history and current stage summaries.
+	byID := make(map[string]operator.RunRecord, len(runs))
+	for _, r := range runs {
+		byID[r.RunID] = r
+	}
+	orig := byID[standalone.ID]
+	require.Equal(t, mo.Some("Write answer"), orig.StageSummary)
+	require.Len(t, orig.Events, 3)
+	require.Equal(t, workflow.EventActivate, orig.Events[0].Kind)
+	require.Equal(t, mo.Some(workflow.StageRef{
+		ID:      "discover",
+		Summary: "Inspect codebase",
+	}), orig.Events[0].To)
+	require.Equal(t, workflow.EventTransition, orig.Events[1].Kind)
+	require.Equal(t, mo.Some(workflow.StageRef{
+		ID:      "discover",
+		Summary: "Inspect codebase",
+	}), orig.Events[1].From)
+	require.Equal(t, mo.Some(workflow.StageRef{
+		ID:      "deliver",
+		Summary: "Write answer",
+	}), orig.Events[1].To)
+	require.Equal(t, mo.Some("verified"), orig.Events[1].Ground)
+	require.Equal(t, mo.Some("Checked all files"), orig.Events[1].Basis)
+	require.Equal(t, workflow.EventReplace, orig.Events[2].Kind)
+	require.Equal(t, mo.Some(successor.ID), orig.Events[2].SuccessorID)
+	require.Equal(t, mo.Some("followup"), orig.Events[2].SuccessorWorkflow)
+	require.Equal(t, mo.Some(workflow.StageRef{
+		ID:      "start",
+		Summary: "Begin follow-up",
+	}), orig.Events[2].SuccessorStage)
+
+	succ := byID[successor.ID]
+	require.Equal(t, mo.Some("Begin follow-up"), succ.StageSummary)
+	require.Len(t, succ.Events, 2)
+	require.Equal(t, workflow.EventActivate, succ.Events[0].Kind)
+	require.Equal(t, workflow.EventExit, succ.Events[1].Kind)
+	require.Equal(t, mo.Some("All done"), succ.Events[1].Reason)
 }

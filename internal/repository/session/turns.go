@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -87,20 +88,24 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 		if allocationErr := tx.QueryRowContext(ctx, allocateLocal, data.Owner).Scan(&local); allocationErr != nil {
 			return fmt.Errorf("allocate owner-local session ID: %w", allocationErr)
 		}
+		run, assigned := data.Assignment.Get()
+		lastSeq := int64(createdSequence)
+		if assigned {
+			lastSeq = createdSequence + 1
+		}
 		view = state.View{
 			ID:          fmt.Sprintf(sessionID, global),
 			LocalID:     fmt.Sprintf(sessionID, local),
 			Agent:       data.Settings.Agent,
 			Description: data.Description,
 			Status:      state.Starting,
-			LastSeq:     createdSequence,
+			LastSeq:     lastSeq,
 			HasRuntime:  false,
 			Outcome:     mo.None[state.Outcome](),
 			Response:    mo.None[string](),
 			Failure:     mo.None[state.FailureError](),
 		}
 		ms := data.CreatedAt.UnixMilli()
-		run, assigned := data.Assignment.Get()
 		_, insertErr := tx.ExecContext(
 			ctx,
 			insertSession,
@@ -131,12 +136,29 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 		if insertErr != nil {
 			return fmt.Errorf("insert session %s: %w", view.ID, insertErr)
 		}
+		if appendErr := appendEvent(
+			ctx,
+			tx,
+			view.ID,
+			createdSequence,
+			firstTurn,
+			state.SessionCreated,
+			emptyPayload,
+			ms,
+		); appendErr != nil {
+			return appendErr
+		}
 		if assigned {
 			if assignErr := s.assignments.CreateAssignment(ctx, tx, view.ID, data.Origin(), run); assignErr != nil {
 				return assignErr
 			}
+			wfBody, encodeErr := encodeWorkflowEventPayload(workflow.NewStartEvent(run, workflow.EventInitialWorkflow))
+			if encodeErr != nil {
+				return fmt.Errorf("encode initial workflow event: %w", encodeErr)
+			}
+			return appendEvent(ctx, tx, view.ID, view.LastSeq, firstTurn, state.WorkflowEvent, wfBody, ms)
 		}
-		return appendEvent(ctx, tx, view.ID, view.LastSeq, firstTurn, state.SessionCreated, emptyPayload, ms)
+		return nil
 	})
 	if err != nil {
 		return state.View{}, err
@@ -258,6 +280,24 @@ func (s *Service) appendResult(
 		return s.assignments.FailAssignment(ctx, tx, view.ID, runID, update.At)
 	}
 	return nil
+}
+
+// AppendWorkflowEvent atomically appends a workflow lifecycle event for an idle or suspended session.
+func (s *Service) AppendWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event) error {
+	const bumpSeq = `UPDATE sessions SET last_event_seq=last_event_seq+1,updated_at_ms=? WHERE id=?
+ RETURNING last_event_seq,prompt_number`
+	body, err := encodeWorkflowEventPayload(event)
+	if err != nil {
+		return fmt.Errorf("encode workflow session history: %w", err)
+	}
+	ms := event.CreatedAt.UnixMilli()
+	return s.db.Transact(ctx, func(tx *sql.Tx) error {
+		var seq, promptNumber int64
+		if scanErr := tx.QueryRowContext(ctx, bumpSeq, ms, sessionID).Scan(&seq, &promptNumber); scanErr != nil {
+			return fmt.Errorf("advance session %s sequence for workflow event: %w", sessionID, scanErr)
+		}
+		return appendEvent(ctx, tx, sessionID, seq, promptNumber, state.WorkflowEvent, body, ms)
+	})
 }
 
 // appendEvent extends the transaction's ordered session history.

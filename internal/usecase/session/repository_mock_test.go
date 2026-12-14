@@ -17,6 +17,7 @@ import (
 
 	driver "github.com/n-r-w/subfleet/internal/domain/driver"
 	session "github.com/n-r-w/subfleet/internal/domain/session"
+	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -43,6 +44,20 @@ func NewMockSessionRepository(ctrl *gomock.Controller) *MockSessionRepository {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockSessionRepository) EXPECT() *MockSessionRepositoryMockRecorder {
 	return m.recorder
+}
+
+// AppendWorkflowEvent mocks base method.
+func (m *MockSessionRepository) AppendWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AppendWorkflowEvent", ctx, sessionID, event)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AppendWorkflowEvent indicates an expected call of AppendWorkflowEvent.
+func (mr *MockSessionRepositoryMockRecorder) AppendWorkflowEvent(ctx, sessionID, event any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AppendWorkflowEvent", reflect.TypeOf((*MockSessionRepository)(nil).AppendWorkflowEvent), ctx, sessionID, event)
 }
 
 // CommitTurn mocks base method.

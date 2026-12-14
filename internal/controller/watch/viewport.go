@@ -54,6 +54,9 @@ func (h *history) addRows(expanded bool, colors *Theme) {
 	var renderer *glamour.TermRenderer
 	for i := h.formatted; i < len(h.entries); i++ {
 		item := h.entries[i]
+		if item.hidden {
+			continue
+		}
 		if renderer == nil && (item.kind == promptEntry || item.kind == answerEntry) {
 			renderer = colors.makeMarkdown(h.width)
 		}

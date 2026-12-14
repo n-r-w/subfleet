@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // AttachHint names a verified local tmux endpoint and pane while its handle is attached.
@@ -40,6 +42,7 @@ type HistoryFacts struct {
 	PaneScreen       mo.Option[string]
 	HandlerID        mo.Option[string]
 	InstalledVersion mo.Option[string]
+	Workflow         mo.Option[workflow.Event]
 }
 
 // HistoryFailure is the original failure and the classification recorded with it.

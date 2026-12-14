@@ -79,7 +79,7 @@ func TestHistorySuccessSchemaSeparatesFramingFromRecords(t *testing.T) {
 	payload := contract.Components.Schemas["HistoryPayload"]
 	require.Equal(t, "object", payload.Type)
 	require.Empty(t, payload.Required)
-	require.Len(t, payload.Properties, 16)
+	require.Len(t, payload.Properties, 17)
 	require.Equal(t, "object", payload.Properties["args"].Type)
 	for _, name := range []string{
 		"backend_session_id", "prompt", "text", "tool", "tool_id", "response", "detail", "pane_screen",
@@ -91,6 +91,7 @@ func TestHistorySuccessSchemaSeparatesFramingFromRecords(t *testing.T) {
 	require.Equal(t, "#/components/schemas/HistoryOutputKind", payload.Properties["kind"].Ref)
 	require.Equal(t, "#/components/schemas/HistoryOutcome", payload.Properties["outcome"].Ref)
 	require.Equal(t, "#/components/schemas/Failure", payload.Properties["failure"].Ref)
+	require.Equal(t, "#/components/schemas/WorkflowEvent", payload.Properties["workflow"].Ref)
 	failure := contract.Components.Schemas["Failure"]
 	require.Equal(t, "object", failure.Type)
 	require.Len(t, failure.Properties, 4)
@@ -106,8 +107,9 @@ func TestHistorySuccessSchemaSeparatesFramingFromRecords(t *testing.T) {
 			"session_created", "backend_session_bound", "input_sent", "turn_accepted", "output", "turn_finished",
 			"steering_failed", "input_queued", "turn_steered", "observation_lost", "process_exit", "session_suspended",
 			"submission_failed", "launch_bound", "runtime_bound", "runtime_released", "checkpoint_saved",
-			"interrupt_intent", "runtime_cleanup_blocked", "runtime_release_failed",
+			"interrupt_intent", "runtime_cleanup_blocked", "runtime_release_failed", "workflow",
 		},
+		"WorkflowEventKind": {"initial_workflow", "activate", "transition", "replace", "exit"},
 		"HistoryOutputKind": {"text", "thinking", "tool_call", "tool_result", "diagnostic"},
 		"HistoryOutcome":    {"completed", "failed", "stopped"},
 	} {

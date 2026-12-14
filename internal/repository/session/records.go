@@ -6,10 +6,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -43,24 +45,100 @@ func newFailureRecord(failure state.FailureError) failureRecord {
 	}
 }
 
+// workflowStageRecord is the stable JSON form of a workflow stage reference in session history.
+type workflowStageRecord struct {
+	ID      string `json:"id"`
+	Summary string `json:"summary"`
+}
+
+// workflowEventRecord is the stable JSON form of a workflow lifecycle event in session history.
+type workflowEventRecord struct {
+	RunID             string               `json:"run_id"`
+	WorkflowID        string               `json:"workflow_id"`
+	Revision          int64                `json:"revision"`
+	Kind              workflow.EventKind   `json:"kind"`
+	From              *workflowStageRecord `json:"from,omitempty"`
+	To                *workflowStageRecord `json:"to,omitempty"`
+	Ground            *string              `json:"ground,omitempty"`
+	Basis             *string              `json:"basis,omitempty"`
+	Reason            *string              `json:"reason,omitempty"`
+	SuccessorID       *string              `json:"successor_id,omitempty"`
+	SuccessorWorkflow *string              `json:"successor_workflow_id,omitempty"`
+	SuccessorStage    *workflowStageRecord `json:"successor_stage,omitempty"`
+	CreatedAt         time.Time            `json:"created_at"`
+}
+
+func newWorkflowStageRecord(stage mo.Option[workflow.StageRef]) *workflowStageRecord {
+	ref, ok := stage.Get()
+	if !ok {
+		return nil
+	}
+	return &workflowStageRecord{
+		ID:      ref.ID,
+		Summary: ref.Summary,
+	}
+}
+
+func newWorkflowEventRecord(event workflow.Event) *workflowEventRecord {
+	return &workflowEventRecord{
+		RunID:             event.RunID,
+		WorkflowID:        event.WorkflowID,
+		Revision:          event.Revision,
+		Kind:              event.Kind,
+		From:              newWorkflowStageRecord(event.From),
+		To:                newWorkflowStageRecord(event.To),
+		Ground:            event.Ground.ToPointer(),
+		Basis:             event.Basis.ToPointer(),
+		Reason:            event.Reason.ToPointer(),
+		SuccessorID:       event.SuccessorID.ToPointer(),
+		SuccessorWorkflow: event.SuccessorWorkflow.ToPointer(),
+		SuccessorStage:    newWorkflowStageRecord(event.SuccessorStage),
+		CreatedAt:         event.CreatedAt,
+	}
+}
+
+func encodeWorkflowEventPayload(event workflow.Event) (string, error) {
+	body, err := json.Marshal(eventRecord{
+		BackendID:        "",
+		Prompt:           "",
+		Kind:             "",
+		Text:             "",
+		Tool:             "",
+		ToolID:           "",
+		ToolSubject:      "",
+		ToolArgs:         nil,
+		Failed:           false,
+		Outcome:          "",
+		Response:         nil,
+		Failure:          nil,
+		Detail:           "",
+		PaneScreen:       "",
+		HandlerID:        "",
+		InstalledVersion: "",
+		Workflow:         newWorkflowEventRecord(event),
+	})
+	return string(body), err
+}
+
 // eventRecord holds the optional facts of one normalized history event.
 type eventRecord struct {
-	BackendID        string           `json:"backend_session_id,omitempty"`
-	Prompt           string           `json:"prompt,omitempty"`
-	Kind             state.OutputKind `json:"kind,omitempty"`
-	Text             string           `json:"text,omitempty"`
-	Tool             string           `json:"tool,omitempty"`
-	ToolID           string           `json:"tool_id,omitempty"`
-	ToolSubject      string           `json:"tool_subject,omitempty"`
-	ToolArgs         map[string]any   `json:"tool_args,omitzero"`
-	Failed           bool             `json:"is_error,omitempty"`
-	Outcome          state.Outcome    `json:"outcome,omitempty"`
-	Response         *string          `json:"response,omitempty"`
-	Failure          *failureRecord   `json:"failure,omitempty"`
-	Detail           string           `json:"detail,omitempty"`
-	PaneScreen       string           `json:"pane_screen,omitempty"`
-	HandlerID        string           `json:"handler_id,omitempty"`
-	InstalledVersion string           `json:"installed_version,omitempty"`
+	BackendID        string               `json:"backend_session_id,omitempty"`
+	Prompt           string               `json:"prompt,omitempty"`
+	Kind             state.OutputKind     `json:"kind,omitempty"`
+	Text             string               `json:"text,omitempty"`
+	Tool             string               `json:"tool,omitempty"`
+	ToolID           string               `json:"tool_id,omitempty"`
+	ToolSubject      string               `json:"tool_subject,omitempty"`
+	ToolArgs         map[string]any       `json:"tool_args,omitzero"`
+	Failed           bool                 `json:"is_error,omitempty"`
+	Outcome          state.Outcome        `json:"outcome,omitempty"`
+	Response         *string              `json:"response,omitempty"`
+	Failure          *failureRecord       `json:"failure,omitempty"`
+	Detail           string               `json:"detail,omitempty"`
+	PaneScreen       string               `json:"pane_screen,omitempty"`
+	HandlerID        string               `json:"handler_id,omitempty"`
+	InstalledVersion string               `json:"installed_version,omitempty"`
+	Workflow         *workflowEventRecord `json:"workflow,omitempty"`
 }
 
 // encodeEvent stores only the facts of the event, not the whole session view.
@@ -105,6 +183,10 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 		if failure, ok := update.SubmissionFailure.Get(); ok {
 			record := newFailureRecord(failure)
 			row.Failure = &record
+		}
+	case state.WorkflowEvent:
+		if event, ok := update.Workflow.Get(); ok {
+			row.Workflow = newWorkflowEventRecord(event)
 		}
 	case state.SessionCreated, state.InputSent, state.InterruptIntent, state.RuntimeBound, state.CheckpointSaved:
 		return emptyPayload, nil

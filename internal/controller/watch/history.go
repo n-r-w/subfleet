@@ -27,20 +27,26 @@ const (
 type entryKind uint8
 
 const (
-	plainEntry  entryKind = iota // plainEntry displays a heading and optional diagnostic text.
-	promptEntry                  // promptEntry displays an authored Markdown card.
-	answerEntry                  // answerEntry displays an assistant Markdown card.
-	toolEntry                    // toolEntry displays a compact tool step or its recorded detail.
+	plainEntry    entryKind = iota // plainEntry displays a heading and optional diagnostic text.
+	promptEntry                    // promptEntry displays an authored Markdown card.
+	answerEntry                    // answerEntry displays an assistant Markdown card.
+	toolEntry                      // toolEntry displays a compact tool step or its recorded detail.
+	workflowEntry                  // workflowEntry displays a server-recorded workflow lifecycle change.
 )
 
 // entry keeps its position when a tool result updates the corresponding call.
 type entry struct {
 	kind       entryKind
+	prompt     int64
 	title      string
 	settlement string
 	detail     string
 	result     string
 	args       []toolArgument
+	workflow   *operator.WorkflowEvent
+	workflowOp string
+	matched    bool
+	hidden     bool
 	tone       tone
 }
 
@@ -79,6 +85,8 @@ func (h *history) apply(event *operator.HistoryEvent) {
 		h.queued[prompt] = mo.PointerToOption(payload.Prompt).OrEmpty()
 	case operator.Output:
 		h.output(prompt, payload)
+	case operator.Workflow:
+		h.workflowEvent(prompt, payload.Workflow)
 	case operator.TurnFinished:
 		h.finish(prompt, payload)
 	case operator.SessionCreated:
@@ -151,16 +159,22 @@ func (h *history) output(prompt int64, p *operator.HistoryPayload) {
 		name := cmp.Or(singleLine(mo.PointerToOption(p.Tool).OrEmpty()), toolFallback)
 		args := readToolArgs(p.Args)
 		detail := singleLine(mo.PointerToOption(p.Subject).OrEmpty())
+		wfOp := workflowToolOp(name, detail)
 		if detail == "" {
 			detail = cmp.Or(summarizeToolArgs(args), text)
 		}
 		h.entries = append(h.entries, entry{
 			kind:       toolEntry,
+			prompt:     prompt,
 			title:      fmt.Sprintf(toolWaiting, name),
 			settlement: "",
 			detail:     clean(detail),
 			result:     "",
 			args:       args,
+			workflow:   nil,
+			workflowOp: wfOp,
+			matched:    false,
+			hidden:     false,
 			tone:       accent,
 		})
 	case operator.ToolResult:
@@ -182,8 +196,15 @@ func (h *history) setToolResult(prompt int64, p *operator.HistoryPayload, text s
 	i, found := h.calls[key]
 	if !found {
 		name := cmp.Or(singleLine(mo.PointerToOption(p.Tool).OrEmpty()), toolFallback)
+		subject := singleLine(mo.PointerToOption(p.Subject).OrEmpty())
 		h.append(toolEntry, fmt.Sprintf(format, name), "", color)
-		h.entries[len(h.entries)-1].setResult(p, text, failed)
+		call := &h.entries[len(h.entries)-1]
+		call.prompt = prompt
+		call.workflowOp = workflowToolOp(name, subject)
+		call.setResult(p, text, failed)
+		if !failed {
+			h.suppressMatchingTool(len(h.entries) - 1)
+		}
 		return
 	}
 	delete(h.calls, key)
@@ -191,7 +212,73 @@ func (h *history) setToolResult(prompt int64, p *operator.HistoryPayload, text s
 	label := strings.TrimPrefix(call.title, "○  ")
 	call.title, call.tone = fmt.Sprintf(format, label), color
 	call.setResult(p, text, failed)
+	if failed {
+		call.hidden = false
+	} else {
+		h.suppressMatchingTool(i)
+	}
 	h.width = 0
+}
+
+// workflowEvent appends a structured workflow lifecycle card and hides any matching raw MCP workflow tool call.
+func (h *history) workflowEvent(prompt int64, ev *operator.WorkflowEvent) {
+	if ev == nil {
+		return
+	}
+	op := workflowEventOp(ev.Kind)
+	copied := *ev
+	matched := false
+	if op != "" {
+		for i := len(h.entries) - 1; i >= 0; i-- {
+			candidate := &h.entries[i]
+			if candidate.prompt != prompt {
+				continue
+			}
+			if candidate.kind == toolEntry && candidate.workflowOp == op &&
+				candidate.tone != failure && !candidate.matched {
+				candidate.hidden = true
+				candidate.matched = true
+				matched = true
+				h.width = 0
+				break
+			}
+		}
+	}
+	h.entries = append(h.entries, entry{
+		kind:       workflowEntry,
+		prompt:     prompt,
+		title:      workflowEventHeading(&copied, false),
+		settlement: "",
+		detail:     "",
+		result:     "",
+		args:       nil,
+		workflow:   &copied,
+		workflowOp: op,
+		matched:    matched,
+		hidden:     false,
+		tone:       workflowEventTone(copied.Kind),
+	})
+}
+
+// suppressMatchingTool hides a completed workflow MCP tool call when an unmatched workflow card already exists.
+func (h *history) suppressMatchingTool(index int) {
+	call := &h.entries[index]
+	if call.workflowOp == "" || call.hidden || call.matched {
+		return
+	}
+	for i := len(h.entries) - 1; i >= 0; i-- {
+		candidate := &h.entries[i]
+		if candidate.prompt != call.prompt {
+			continue
+		}
+		if candidate.kind == workflowEntry && candidate.workflowOp == call.workflowOp && !candidate.matched {
+			call.hidden = true
+			call.matched = true
+			candidate.matched = true
+			h.width = 0
+			return
+		}
+	}
 }
 
 // setResult applies final call facts and keeps failure text in the wrapped result body.
@@ -292,11 +379,16 @@ func (h *history) append(kind entryKind, title, detail string, color tone) {
 		h.entries,
 		entry{
 			kind:       kind,
+			prompt:     0,
 			title:      title,
 			settlement: "",
 			detail:     clean(detail),
 			result:     "",
 			args:       nil,
+			workflow:   nil,
+			workflowOp: "",
+			matched:    false,
+			hidden:     false,
 			tone:       color,
 		},
 	)

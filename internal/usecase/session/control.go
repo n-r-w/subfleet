@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/samber/mo"
@@ -218,10 +219,12 @@ func (a *actor) nextCommand() (command, bool) {
 }
 
 // evict retires an unused actor only if no command arrived during cleanup.
+// evict removes an idle actor only when no commands, workflow events, or faults remain pending.
 func (a *actor) evict(shutdown bool) bool {
 	a.manager.mu.Lock()
 	defer a.manager.mu.Unlock()
-	if !shutdown && (len(a.pending) != 0 || a.manager.faults[a.view.ID].Failure.IsSome()) {
+	if !shutdown &&
+		(len(a.pending) != 0 || len(a.workflowEvents) != 0 || a.manager.faults[a.view.ID].Failure.IsSome()) {
 		return false
 	}
 	for i := range a.pending {
@@ -230,6 +233,42 @@ func (a *actor) evict(shutdown bool) bool {
 			err:     errClosing,
 		}
 	}
+	for i := range a.workflowEvents {
+		close(a.workflowEvents[i].done)
+	}
+	a.workflowEvents = nil
 	delete(a.manager.resident, a.view.ID)
 	return true
+}
+
+// nextWorkflowEvent pops the oldest queued workflow event for this actor.
+func (a *actor) nextWorkflowEvent() (workflowEventRequest, bool) {
+	a.manager.mu.Lock()
+	defer a.manager.mu.Unlock()
+	if len(a.workflowEvents) == 0 {
+		return workflowEventRequest{}, false
+	}
+	req := a.workflowEvents[0]
+	a.workflowEvents[0] = workflowEventRequest{}
+	a.workflowEvents = a.workflowEvents[1:]
+	return req, true
+}
+
+// drainWorkflowEvents commits all queued workflow events in order without interfering with active turns.
+func (a *actor) drainWorkflowEvents(ctx context.Context) {
+	for {
+		req, ok := a.nextWorkflowEvent()
+		if !ok {
+			return
+		}
+		update := a.update(state.WorkflowEvent)
+		update.Workflow = mo.Some(req.event)
+		if !req.event.CreatedAt.IsZero() {
+			update.At = req.event.CreatedAt
+		}
+		if err := a.commit(ctx, update); err != nil {
+			slog.WarnContext(ctx, "commit workflow event in session actor", "session_id", a.view.ID, "error", err)
+		}
+		close(req.done)
+	}
 }

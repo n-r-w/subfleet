@@ -6,6 +6,7 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TurnUpdate commits one ordered event, the resulting view, and any terminal result together.
@@ -17,6 +18,7 @@ type TurnUpdate struct {
 	Prompt            string
 	WithContext       bool // WithContext marks accepted input that carried workflow guidance.
 	Progress          state.Progress
+	Workflow          mo.Option[workflow.Event]
 	Detail            error
 	SubmissionFailure mo.Option[state.FailureError]
 	Binding           PreparedLaunch

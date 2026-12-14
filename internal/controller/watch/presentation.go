@@ -82,6 +82,8 @@ func (e entry) render(width int, expand bool, markdown *glamour.TermRenderer, p 
 			rows[i] = p.fill(line, width, toolBackground)
 		}
 		return rows
+	case workflowEntry:
+		return p.renderWorkflowEvent(e.workflow, width, expand, false, false)
 	case plainEntry:
 		return append([]string{heading}, p.detailRows(e.detail, width, e.tone)...)
 	}

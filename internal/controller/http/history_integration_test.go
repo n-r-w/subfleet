@@ -23,6 +23,7 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TestHistoryReportsTruncation verifies snapshot failure after the first event is not a successful EOF.
@@ -349,6 +350,7 @@ func testEvent(text string) state.HistoryEvent {
 			PaneScreen:       mo.None[string](),
 			HandlerID:        mo.None[string](),
 			InstalledVersion: mo.None[string](),
+			Workflow:         mo.None[workflow.Event](),
 		},
 	}
 }

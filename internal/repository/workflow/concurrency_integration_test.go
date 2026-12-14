@@ -119,7 +119,7 @@ transitions: [{from: first, to: last, type: advance}]
 	changed, err := New(db).Save(ctx, wrongScope, usecase.Record{
 		Origin: actor.Origin,
 		Run:    current,
-	}, mo.None[workflow.Run]())
+	}, workflow.NewExitEvent(current), mo.None[workflow.Run]())
 	// Assert a delegated save cannot close a standalone run even after a successful read.
 	require.NoError(t, err)
 	require.False(t, changed)

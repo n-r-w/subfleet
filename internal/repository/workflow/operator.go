@@ -55,5 +55,21 @@ func (s *Service) ListOperatorRuns(
 		run.CreatedAt, run.UpdatedAt = time.UnixMilli(created).UTC(), time.UnixMilli(updated).UTC()
 		runs = append(runs, run)
 	}
-	return runs, rows.Err()
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return nil, rowsErr
+	}
+	ids := make([]string, len(runs))
+	for i := range runs {
+		ids[i] = runs[i].RunID
+	}
+	eventsByRun, err := s.loadRunEvents(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range runs {
+		events := eventsByRun[runs[i].RunID]
+		runs[i].Events = events
+		runs[i].StageSummary = currentStageSummary(events)
+	}
+	return runs, nil
 }
