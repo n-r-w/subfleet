@@ -336,9 +336,25 @@ func handlePrompt(
 				"toolCallId":    "tc-1",
 				"status":        "completed",
 				"rawOutput":     "ok",
+				"content":       jsontext.Value(`[{"type":"content","content":{"type":"text","text":"preview"}}]`),
 			},
 		},
 	})
+	// Interleave a delayed search query with an already completed patch replay.
+	for _, update := range []string{
+		`{"sessionUpdate":"tool_call","toolCallId":"search","title":"web_search","status":"in_progress"}`,
+		`{"sessionUpdate":"tool_call_update","toolCallId":"search","rawInput":{"query":"late-query"}}`,
+		`{"sessionUpdate":"tool_call","toolCallId":"patch","title":"apply_patch","status":"completed",` +
+			`"content":[{"type":"diff","path":"a.go","oldText":"before-edit","newText":"after-edit"}]}`,
+		`{"sessionUpdate":"tool_call_update","toolCallId":"search","status":"failed","content":[` +
+			`{"type":"content","content":{"type":"text","text":"search-error"}},{"type":"terminal","terminalId":"term-42"}]}`,
+	} {
+		send(framing.Notification{
+			Version: framing.RPCVersion,
+			Method:  framing.MethodSessionUpdate,
+			Params:  map[string]any{"sessionId": "acp-sess-1", "update": jsontext.Value(update)},
+		})
+	}
 	sendChunk(send, "agent_message_chunk", "reply: ")
 	sendChunk(send, "agent_message_chunk", userText)
 

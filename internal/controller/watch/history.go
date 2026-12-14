@@ -194,15 +194,15 @@ func (h *history) setToolResult(prompt int64, p *operator.HistoryPayload, text s
 	h.width = 0
 }
 
-// setResult fills missing call facts and keeps failure text in the wrapped result body.
+// setResult applies final call facts and keeps failure text in the wrapped result body.
 func (e *entry) setResult(p *operator.HistoryPayload, text string, failed bool) {
 	subject := mo.PointerToOption(p.Subject).OrEmpty()
 	preview := singleLine(subject)
-	if len(e.args) == 0 {
+	if p.Args != nil {
 		e.args = readToolArgs(p.Args)
-	}
-	if e.detail == "" {
-		e.detail = cmp.Or(preview, summarizeToolArgs(e.args))
+		e.detail = clean(cmp.Or(preview, summarizeToolArgs(e.args)))
+	} else if e.detail == "" {
+		e.detail = preview
 	}
 	e.result = clean(text)
 	if failed {

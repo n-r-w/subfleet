@@ -346,6 +346,11 @@ func handleAgyLifecyclePrompt(send func(any), id jsontext.Value, promptText stri
 				"sessionUpdate": "tool_call_update",
 				"toolCallId":    "agy-tc-1",
 				"status":        "completed",
+				"rawInput": map[string]any{
+					"commandLine": "echo agy-ok",
+					"Cwd":         "/repo",
+					"options":     map[string]any{"orchestrator_token": "sfo_acp_owner"},
+				},
 				"rawOutput": map[string]any{
 					"combinedOutput": "agy-ok",
 					"exitCode":       0,

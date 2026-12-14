@@ -60,11 +60,25 @@
     {"id":"sql-outputs","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.kind')||':'||COALESCE(NULLIF(json_extract(payload_json,'$.text'),''),json_extract(payload_json,'$.tool_subject'),'') FROM session_events WHERE session_id='sf-1' AND kind='output' ORDER BY seq"}},
     {"id":"check-sql-outputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-outputs.response}}","expected":{"values":["thinking:thinking step","tool_call:echo agy-ok","tool_result:{\"exit_code\":0,\"output\":\"agy-ok\"}","text:agy: hello agy"]}}},
 
+    // Assert the final nested input reached SQLite on the correlated result.
+    {"id":"stored-input","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.tool_args.options.orchestrator_token') FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.kind')='tool_result'","expected":{"values":["sfo_acp_owner"]}}},
+
+    // Act: Replay committed events from the first relevant tool call.
+    {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='agy-tc-1' ORDER BY seq LIMIT 1"}},
+    {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.wd-life.response.cwd}}"],"after_seq":["{{steps.cursor.response.values.0}}"]}}},
+    // Assert the initial call stays unchanged and each completion carries its own final facts.
+    {"id":"payload-0","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.0.payload}}","expected":{"kind":"tool_call","is_error":false,"tool":"run_command","tool_id":"agy-tc-1","subject":"echo agy-ok","args":{"command":"echo agy-ok","working_dir":"/repo"}}}},
+    {"id":"payload-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.1.payload}}","expected":{"kind":"tool_result","tool":"run_command","tool_id":"agy-tc-1","subject":"echo agy-ok","args":{"command":"echo agy-ok","working_dir":"/repo","options":{"orchestrator_token":"sfo_acp_owner"}},"is_error":false,"text":"{\"exit_code\":0,\"output\":\"agy-ok\"}"}}},
+
     // Act: Render Antigravity ACP session through real watch TUI and inspect Operator HTTP API.
     {"id":"http-sessions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-life.response.cwd}}"]}}},
     {"id":"check-http-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-sessions.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"agy-model-1","response":"agy: hello agy"}]}}}},
     {"id":"watch-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.wd-life.response.cwd}}","agent":"orchestrator"}},
     {"id":"watch-check","kind":"await","handler":"CheckWatchScreen","request":{"contains":["run_command · echo agy-ok","agy: hello agy"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act: Expand the saved tool rows and verify final arguments and results together.
+    {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert the replay retains the original values.
+    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["working_dir","/repo","sfo_acp_owner","agy-ok"],"absent":["commandLine","Cwd"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"watch-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"watch-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
 

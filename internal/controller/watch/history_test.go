@@ -74,6 +74,40 @@ func TestHistoryJoinsToolAndResult(t *testing.T) {
 	require.Equal(t, 1, strings.Count(expanded, "inspect failed"))
 }
 
+// TestHistoryRefinedInput checks replacement of provisional arguments in both display modes.
+func TestHistoryRefinedInput(t *testing.T) {
+	t.Parallel()
+	// Arrange a call whose argument object changes before completion.
+	var replay history
+	var call operator.HistoryEvent
+	call.Kind = operator.Output
+	call.Payload.Kind = new(operator.ToolCall)
+	call.Payload.ToolId = new("id")
+	call.Payload.Subject = new("draft")
+	call.Payload.Args = map[string]any{"query": "draft"}
+	result := call
+	result.Payload.Kind = new(operator.ToolResult)
+	result.Payload.Subject = new("final")
+	result.Payload.Args = map[string]any{"query": "final", "scope": "all"}
+	result.Payload.Text = new("found")
+
+	// Act: settle the existing row.
+	replay.apply(&call)
+	replay.apply(&result)
+	replay.format(55, 10, false, testWatchTheme(t))
+	// Assert the compact preview reflects the final query.
+	require.Contains(t, visibleHistory(replay.rows), "final")
+
+	// Act: expand the same row.
+	replay.width = 0
+	replay.format(55, 10, true, testWatchTheme(t))
+	// Assert the final object replaces the draft and retains the result.
+	expanded := visibleHistory(replay.rows)
+	require.NotContains(t, expanded, "draft")
+	require.Contains(t, expanded, "all")
+	require.Contains(t, expanded, "found")
+}
+
 // TestHistoryCorrelatesReusedID matches each result to the prompt that recorded its call.
 func TestHistoryCorrelatesReusedID(t *testing.T) {
 	t.Parallel()

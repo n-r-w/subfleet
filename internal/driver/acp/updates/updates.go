@@ -61,6 +61,7 @@ type Event struct {
 type toolState struct {
 	name          string
 	subject       string
+	updatedArgs   map[string]any
 	rawOutput     string
 	contentOutput string
 	settled       bool
@@ -236,14 +237,9 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 			Outputs:      c.appendChunk(state.Thinking, extractTextContent(body.Content)),
 			StepBoundary: false,
 		}
-	case KindToolCall:
+	case KindToolCall, KindToolCallUpdate:
 		return Event{
 			Outputs:      c.handleToolCall(body, params.Update),
-			StepBoundary: false,
-		}
-	case KindToolCallUpdate:
-		return Event{
-			Outputs:      c.handleToolCallUpdate(body, params.Update),
 			StepBoundary: false,
 		}
 	case KindUsageUpdate:
@@ -273,19 +269,60 @@ func (c *Coalescer) appendChunk(kind state.OutputKind, text string) []state.Prog
 	return flushed
 }
 
-// handleToolCall flushes buffered prose, emits ToolCall, and emits ToolResult if already terminal.
+// handleToolCall publishes the initial call immediately and its merged result once at settlement.
 func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []state.Progress {
-	out := c.Flush()
-	toolName := body.Title
-	if toolName == "" {
-		toolName = body.Kind
+	payload := c.toolPayload(body, raw)
+	st := c.mergeToolState(body, payload)
+	var out []state.Progress
+	if body.SessionUpdate == KindToolCall {
+		out = append(c.Flush(), state.Progress{
+			Kind:    state.ToolCall,
+			Text:    "",
+			Tool:    payload.Tool,
+			ToolID:  payload.ToolID,
+			Subject: payload.Subject,
+			Args:    payload.Args,
+			Failed:  false,
+		})
 	}
+	if !isTerminalStatus(body.Status) || st.settled {
+		return out
+	}
+	st.settled = true
+	if body.SessionUpdate == KindToolCallUpdate {
+		out = c.Flush()
+	}
+	subject := ""
+	if st.updatedArgs != nil {
+		subject = st.subject
+	}
+	return append(out, state.Progress{
+		Kind:    state.ToolResult,
+		Text:    cmp.Or(st.rawOutput, st.contentOutput),
+		Tool:    st.name,
+		ToolID:  payload.ToolID,
+		Subject: subject,
+		Args:    st.updatedArgs,
+		Failed:  body.Status == StatusFailed,
+	})
+}
+
+// toolPayload applies the same profile rules to initial and refined arguments.
+func (c *Coalescer) toolPayload(body updateBody, raw jsontext.Value) ToolCallPayload {
 	payload := ToolCallPayload{
 		ToolID:  body.ToolCallID,
-		Tool:    toolName,
+		Tool:    cmp.Or(body.Title, body.Kind),
 		Subject: "",
 		Args:    common.ToolArguments(body.RawInput),
 		Raw:     raw,
+	}
+	if body.SessionUpdate == KindToolCallUpdate && payload.Args == nil {
+		if payload.Tool == "" {
+			return payload
+		}
+		if existing := c.tools[body.ToolCallID]; existing != nil {
+			payload.Subject = existing.subject
+		}
 	}
 	if c.normalize != nil {
 		payload = c.normalize(payload)
@@ -293,94 +330,33 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []state.
 	if payload.Subject == "" {
 		payload.Subject = common.DefaultToolSubject(payload.Args)
 	}
-	st := c.mergeToolState(payload.ToolID, payload.Tool, payload.Subject, body.RawOutput, body.Content)
-	out = append(out, state.Progress{
-		Kind:    state.ToolCall,
-		Text:    "",
-		Tool:    payload.Tool,
-		ToolID:  payload.ToolID,
-		Subject: payload.Subject,
-		Args:    payload.Args,
-		Failed:  false,
-	})
-	if isTerminalStatus(body.Status) && !st.settled {
-		st.settled = true
-		out = append(out, state.Progress{
-			Kind:    state.ToolResult,
-			Text:    cmp.Or(st.rawOutput, st.contentOutput),
-			Tool:    st.name,
-			ToolID:  payload.ToolID,
-			Subject: "",
-			Args:    nil,
-			Failed:  body.Status == StatusFailed,
-		})
-	}
-	return out
+	return payload
 }
 
-// handleToolCallUpdate merges partial patches and emits one ToolResult when a terminal status arrives.
-func (c *Coalescer) handleToolCallUpdate(body updateBody, raw jsontext.Value) []state.Progress {
-	patchName := body.Title
-	if patchName == "" {
-		patchName = body.Kind
-	}
-	existingSubject := ""
-	if existing, ok := c.tools[body.ToolCallID]; ok {
-		existingSubject = existing.subject
-	}
-	if c.normalize != nil && patchName != "" {
-		normalized := c.normalize(ToolCallPayload{
-			ToolID:  body.ToolCallID,
-			Tool:    patchName,
-			Subject: existingSubject,
-			Args:    nil,
-			Raw:     raw,
-		})
-		patchName = normalized.Tool
-	}
-	st := c.mergeToolState(body.ToolCallID, patchName, "", body.RawOutput, body.Content)
-	if !isTerminalStatus(body.Status) || st.settled {
-		return nil
-	}
-	st.settled = true
-	out := c.Flush()
-	return append(out, state.Progress{
-		Kind:    state.ToolResult,
-		Text:    cmp.Or(st.rawOutput, st.contentOutput),
-		Tool:    st.name,
-		ToolID:  body.ToolCallID,
-		Subject: "",
-		Args:    nil,
-		Failed:  body.Status == StatusFailed,
-	})
-}
-
-// mergeToolState applies non-empty name, subject, and output patches to the tracked state for one toolCallId.
-func (c *Coalescer) mergeToolState(toolID, name, subject string, rawOutput, content jsontext.Value) *toolState {
-	st, ok := c.tools[toolID]
-	if !ok {
-		st = &toolState{
-			name:          "",
-			subject:       "",
-			rawOutput:     "",
-			contentOutput: "",
-			settled:       false,
-		}
-		if toolID != "" {
-			c.tools[toolID] = st
+// mergeToolState applies the supplied fields to the tracked state for one toolCallId.
+func (c *Coalescer) mergeToolState(body updateBody, payload ToolCallPayload) *toolState {
+	st := c.tools[payload.ToolID]
+	if st == nil {
+		st = &toolState{}
+		if payload.ToolID != "" {
+			c.tools[payload.ToolID] = st
 		}
 	}
-	if name != "" {
-		st.name = name
+	if payload.Tool != "" {
+		st.name = payload.Tool
 	}
-	if subject != "" {
-		st.subject = subject
+	if body.SessionUpdate == KindToolCall {
+		st.subject = payload.Subject
+	} else if payload.Args != nil {
+		// ACP patches replace the whole input, even when the new object is empty.
+		st.updatedArgs = payload.Args
+		st.subject = payload.Subject
 	}
-	if len(rawOutput) != 0 && rawOutput.Kind() != jsontext.KindNull {
-		st.rawOutput = c.formatRawOutput(rawOutput)
+	if len(body.RawOutput) != 0 && body.RawOutput.Kind() != jsontext.KindNull {
+		st.rawOutput = c.formatRawOutput(body.RawOutput)
 	}
-	if len(content) != 0 && content.Kind() != jsontext.KindNull {
-		st.contentOutput = extractContentText(content)
+	if len(body.Content) != 0 && body.Content.Kind() != jsontext.KindNull {
+		st.contentOutput = extractContentText(body.Content)
 	}
 	return st
 }
@@ -426,35 +402,42 @@ func extractJSONText(raw jsontext.Value) string {
 	return strings.TrimSpace(string(raw))
 }
 
-// extractContentText joins text from an ACP tool_call_update content array or object.
+// isPlain reports whether a content block carries only text, including untyped text blocks.
+func (b textContent) isPlain() bool {
+	const plain = "text"
+	return b.Type == "" || b.Type == plain
+}
+
+// extractContentText joins plain text but keeps the whole payload when flattening would lose fields.
 func extractContentText(raw jsontext.Value) string {
-	if len(raw) == 0 || raw.Kind() == jsontext.KindNull {
-		return ""
-	}
+	const wrapped = "content"
 	if raw.Kind() == jsontext.KindBeginObject {
-		return extractTextContent(raw)
+		var block textContent
+		if err := json.Unmarshal(raw, &block, json.RejectUnknownMembers(true)); err != nil || !block.isPlain() {
+			return string(raw)
+		}
+		return block.Text
 	}
-	if raw.Kind() != jsontext.KindBeginArray {
-		return ""
+	var items []struct {
+		textContent
+		Content textContent `json:"content"`
 	}
-	type contentWrapper struct {
-		Type    string         `json:"type"`
-		Text    string         `json:"text"`
-		Content jsontext.Value `json:"content"`
-	}
-	var items []contentWrapper
-	if err := json.Unmarshal(raw, &items); err != nil {
-		return ""
+	if err := json.Unmarshal(raw, &items, json.RejectUnknownMembers(true)); err != nil {
+		return string(raw)
 	}
 	parts := make([]string, 0, len(items))
 	for _, item := range items {
 		switch {
-		case item.Text != "":
-			parts = append(parts, item.Text)
-		case len(item.Content) != 0:
-			if nested := extractTextContent(item.Content); nested != "" {
-				parts = append(parts, nested)
+		case item.isPlain() && item.Content == (textContent{}):
+			if item.Text != "" {
+				parts = append(parts, item.Text)
 			}
+		case (item.Type == wrapped || item.Type == "") && item.Text == "" && item.Content.isPlain():
+			if item.Content.Text != "" {
+				parts = append(parts, item.Content.Text)
+			}
+		default:
+			return string(raw)
 		}
 	}
 	return strings.Join(parts, "\n")

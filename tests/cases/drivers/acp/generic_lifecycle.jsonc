@@ -28,12 +28,25 @@
     {"id":"check-http-events-std","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-events-std.response}}","mode":"partial","expected":{"status":200,"body":[{"session_id":"sf-1","prompt_number":1,"kind":"turn_finished","payload":{"outcome":"completed","response":"reply: hello acp"}}]}}},
     {"id":"sql-outputs","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.kind')||':'||COALESCE(NULLIF(json_extract(payload_json,'$.text'),''),json_extract(payload_json,'$.tool_subject'),'') FROM session_events WHERE session_id='sf-1' AND kind='output' ORDER BY seq"}},
     // Assert coalesced thinking, tool_call with subject, tool_result, and coalesced text (no idle noise).
-    {"id":"check-sql-outputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-outputs.response}}","expected":{"values":["thinking:plan ready","tool_call:echo ok","tool_result:ok","text:reply: hello acp"]}}},
+    {"id":"check-sql-outputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-outputs.response}}","expected":{"values":["thinking:plan ready","tool_call:echo ok","tool_result:ok","tool_call:","tool_call:","tool_result:[{\"type\":\"diff\",\"path\":\"a.go\",\"oldText\":\"before-edit\",\"newText\":\"after-edit\"}]","tool_result:[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"search-error\"}},{\"type\":\"terminal\",\"terminalId\":\"term-42\"}]","text:reply: hello acp"]}}},
+
+    // Act: Replay committed events from the first relevant tool call.
+    {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='search' ORDER BY seq LIMIT 1"}},
+    {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.wd-std.response.cwd}}"],"after_seq":["{{steps.cursor.response.values.0}}"]}}},
+    // Assert the initial call stays unchanged and each completion carries its own final facts.
+    {"id":"payload-0","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.0.payload}}","expected":{"kind":"tool_call","is_error":false,"tool":"web_search","tool_id":"search"}}},
+    {"id":"payload-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.1.payload}}","expected":{"kind":"tool_call","is_error":false,"tool":"apply_patch","tool_id":"patch"}}},
+    {"id":"payload-2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.2.payload}}","expected":{"kind":"tool_result","tool":"apply_patch","tool_id":"patch","is_error":false,"text":"[{\"type\":\"diff\",\"path\":\"a.go\",\"oldText\":\"before-edit\",\"newText\":\"after-edit\"}]"}}},
+    {"id":"payload-3","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.3.payload}}","expected":{"kind":"tool_result","tool":"web_search","tool_id":"search","is_error":true,"text":"[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"search-error\"}},{\"type\":\"terminal\",\"terminalId\":\"term-42\"}]","args":{"query":"late-query"},"subject":"late-query"}}},
 
     // Act: Render the completed ACP session through the real watch TUI harness.
     {"id":"watch-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.wd-std.response.cwd}}","agent":"orchestrator"}},
     // Assert watch renders the coalesced ACP answer and terminal tool result cleanly.
     {"id":"watch-check","kind":"await","handler":"CheckWatchScreen","request":{"contains":["bash · echo ok","reply: hello acp"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act: Expand the saved tool rows and verify final arguments and results together.
+    {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert the replay retains the original values.
+    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["late-query","before-edit","after-edit","search-error","term-42"],"absent":["preview"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"watch-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"watch-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
 
