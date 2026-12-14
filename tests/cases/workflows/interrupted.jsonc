@@ -8,7 +8,7 @@
     {"id":"base","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
     {"id":"install","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"catalog","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:","to":"workflows_dir: flows\nbackends:"}},
-    {"id":"role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"worker: {","to":"worker: { workflows: [work], initial_workflow: work,"}},
+    {"id":"role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"worker: {","to":"worker: {workflows: [work], initial_workflow: work,"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect-host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_init","arguments":{}}},
@@ -44,6 +44,14 @@
     {"id":"pending-shutdown","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.status||':'||(s.pending_run_id IS NULL)||':'||(s.turn_started_at_ms IS NULL)||':'||w.status||':'||w.revision FROM sessions s JOIN workflow_runs w ON w.session_id=s.id ORDER BY s.rowid LIMIT 1 OFFSET 2","expected":{"values":["starting:0:1:active:1"]}}},
     {"id":"halt","kind":"action","handler":"Stop","request":{}},
     {"id":"join","kind":"verify","handler":"JoinMCP","request":{"client":"host"}},
+    // Act after reconnect with workflows still enabled. Neither first submission may be reused.
+    {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
+    {"id":"cannot-retry","kind":"action","handler":"CallMCP","request":{"client":"shutdown","tool":"workflow_find","arguments":{},"private":["\"goal\"","\"transitions\""]}},
+    {"id":"check-cannot-retry","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cannot-retry.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"cannot-preview","kind":"action","handler":"Prompt","request":{"client":"stop","name":"work"}},
+    {"id":"check-cannot-preview","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cannot-preview.response}}","expected":{"error":{"$not_empty":true}}}},
+    {"id":"no-replay","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.shutdown.response.cwd}}","expect_submissions":1,"await_release":true}},
+    {"id":"check-no-replay","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-replay.response}}","expected":{"submissions":1,"gone":true}}},
     // Assert closure retained actual outcomes and native identity without accepting the task.
     {"id":"closed","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.status||':'||(s.pending_run_id IS NULL)||':'||(s.turn_started_at_ms IS NULL)||':'||w.status||':'||w.revision FROM sessions s JOIN workflow_runs w ON w.session_id=s.id ORDER BY s.rowid","expected":{"values":["error:1:1:failed:2","error:1:1:failed:2","error:1:1:failed:2"]}}},
     {"id":"outcomes","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT outcome||':'||json_extract(last_failure_json,'$.uncertain') FROM sessions WHERE backend_session_id IS NOT NULL ORDER BY rowid","expected":{"values":["failed:0","stopped:1","failed:1"]}}}

@@ -151,9 +151,9 @@ Start an independent standalone task:
 {"workflow_id":"review","start_key":"review-63f4d","cwd":"/work/project"}
 ```
 
-Choose a `workflow_id` from `workflow_list` and a fresh nonblank `start_key` for each new task. Supply the task's accessible absolute working directory as `cwd`. For delegated work, omit `cwd`: the session uses its saved directory and permits only one active run.
+Choose a `workflow_id` from `workflow_list` and a fresh nonblank `start_key` for each new task. All external clients share one key namespace across directories. Each delegated session has its own. Supply the task's accessible absolute working directory as `cwd`. For delegated work, omit `cwd`: the session uses its saved directory and permits only one active run.
 
-If a response is lost, retry the same key with the same workflow and exact original standalone directory string. This returns the accepted run's ID and current state even after closure, directory removal or revocation. A different path, including an alias, conflicts. A new key can create duplicate work.
+If a response is lost, retry the same key with the same workflow and exact original standalone directory string. This returns the accepted run's ID and current state even after closure, directory removal or revocation. A different standalone path, including an alias, conflicts. Matching concurrent starts return one run. A new key can create duplicate work.
 
 To replace an active run instead, supply its `run_id` and the latest `revision` returned for it. Omit `start_key` and `cwd`:
 
@@ -161,7 +161,7 @@ To replace an active run instead, supply its `run_id` and the latest `revision` 
 {"workflow_id":"review","run_id":"<existing-run>","revision":2}
 ```
 
-Only a different currently permitted workflow can replace the selected run. The new run has its own ID and keeps the original working directory.
+Only a different currently permitted workflow can replace the selected run. The new run has its own ID and keeps the original workspace, initiator and session binding. Retrying the predecessor's start key returns the closed predecessor with its `successor_id`.
 
 Activation returns `run_id`, `revision` (integer), `status`, `workflow_id`, `shared_prompt` when defined, a `map` of stages and transitions, and the active `stage` with its ID, goal, full prompt, final flag and eligible transitions. Each transition lists its destination (`to`), type and grounds.
 
@@ -187,9 +187,9 @@ A final stage stays active until explicit exit or replacement and may offer rewo
 {"run_id":"<run>","revision":3,"reason":"Reported findings."}
 ```
 
-Use the returned revision for the next change. A refused move or exit on an accessible active run includes its actual stage, goal and choices. If a transition, exit or replacement has an uncertain result, call `workflow_inspect` on the original run before retrying. No request selects an active run implicitly.
+Use the returned revision for the next change. Only one competing change at a given revision can succeed. A refused move or exit on an accessible active run includes its actual stage, goal and choices. If a transition, exit or replacement has an uncertain result, call `workflow_inspect` on the original run before retrying. No request selects an active run implicitly.
 
-MCP requests are limited to 1 MiB. The stdio bridge accepts up to 16 MiB per JSON response or event, including escaped framing and both copies of tool results. A response too large for the bridge does not undo a change. Use a client and transport that can receive the complete result with the original identity, key or ID.
+MCP requests are limited to 1 MiB. The stdio bridge accepts up to 16 MiB per JSON response or event, including escaped framing and both copies of tool results. A response too large for the bridge does not undo a change. If the bridge cannot carry the result, ask the operator to inspect the recorded state before starting another run.
 
 ## Tool errors and operator diagnostics
 

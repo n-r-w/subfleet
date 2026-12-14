@@ -49,11 +49,11 @@ type OperatorUsecase interface {
 
 // RunSummary identifies a run and its last committed stage for the local operator.
 type RunSummary struct {
-	RunID, WorkflowID, StageID, Status   string
-	Agent, Initiator, CWD, PhysicalCWD   string
-	SessionID, SuccessorID, GitCommonDir mo.Option[string]
-	Revision                             int64
-	CreatedAt, UpdatedAt                 time.Time
+	RunID, WorkflowID, StageID, Status          string
+	Initiator, CWD, PhysicalCWD                 string
+	Agent, SessionID, SuccessorID, GitCommonDir mo.Option[string]
+	Revision                                    int64
+	CreatedAt, UpdatedAt                        time.Time
 }
 
 // WorkflowError includes only known ownership and the complete operational failure.

@@ -58,7 +58,7 @@ func RunPeer(t *testing.T) {
 	require.Contains(t, string(definition), "Original role evidence.")
 	require.Contains(t, string(definition), "read_file")
 	require.NotContains(t, string(definition), "write_file")
-	digest := sha256.Sum256([]byte(cwd))
+	digest := sha256.Sum256([]byte(cwd + "\x00" + os.Getenv("SUBFLEET_SESSION_ID")))
 	id := hex.EncodeToString(digest[:16])
 	path := agyTranscript(root, id)
 	resume := agyArg(args, "--resume")

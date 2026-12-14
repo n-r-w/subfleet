@@ -20,7 +20,7 @@ func (s *Service) Find(ctx context.Context, actor session.Identity, cwd string) 
 		}
 		actor.Origin.PhysicalCWD = dir
 	}
-	rows, err := s.repo.Find(ctx, actor)
+	rows, err := s.repo.Find(ctx, actor.SessionID, actor.Origin.PhysicalCWD)
 	if err != nil {
 		return nil, s.failure(ctx, opFind, actor, "", err, mcp.ErrWorkflowRead)
 	}
@@ -39,7 +39,7 @@ func (s *Service) Inspect(ctx context.Context, actor session.Identity, id string
 
 // load returns the same refusal for an absent run and another owner's run.
 func (s *Service) load(ctx context.Context, actor session.Identity, id string) (Record, error) {
-	result, err := s.repo.Read(ctx, actor, id)
+	result, err := s.repo.Read(ctx, actor.SessionID, id)
 	record, found := result.Get()
 	if err != nil {
 		var knownID string

@@ -271,7 +271,7 @@ flowchart TD
 
 All durable data is stored in a single SQLite database (`state_dir/subfleet.db`) using typed columns for indexed/queried attributes, `INTEGER` UTC timestamps (milliseconds or nanoseconds) for exact ordering, and JSON columns (`encoding/json/v2`) for extensible or driver-owned payloads:
 
-- `workflow_runs` (owned by `repository/workflow`): owner, immediate initiator, original and physical workspace, Git identity, timestamps, status, revision and retry key. The expanded definition is immutable. The route and all visits persist separately from it.
+- `workflow_runs` (owned by `repository/workflow`): nullable session reference, immediate initiator, original and physical workspace, Git identity, timestamps, status, revision and retry key. The operator query reads the executor from the linked session, not the current role catalog. The expanded definition is immutable. The route and all visits persist separately from it.
 - `sequences` (owned by `repository/session`):
   - `name` (TEXT PK, e.g. `orchestrator`, `session`), `last_value` (INTEGER) for atomic monotonic allocation of `orch-N` and global `sf-N` without lexicographical `MAX(id)` bugs.
 - `orchestrators` (owned by `repository/session`):
@@ -351,7 +351,7 @@ Interfaces and their command/response types are owned by the consuming package a
 
 ## Key Behavior
 
-Each workflow request uses one immutable publication of definitions and grants. External clients share standalone runs. A delegated session owns at most one active run. A start key identifies a task independently of the connection. Changes require the active revision; a conditional update and any replacement commit together. Session workers obtain guidance before follow-ups and preserve accepted conversations if lookup fails.
+Each workflow request uses one immutable publication of definitions and grants. External clients share standalone runs. A delegated session owns at most one active run. The session reference alone scopes run access, including guarded writes: null selects standalone work. Start keys are unique across all standalone directories or within one delegated session. An exact retry reads the saved run before applying new-start grants or checking the directory. Changes require the active revision; a conditional update and any replacement commit together. Session workers obtain guidance before follow-ups and preserve accepted conversations if lookup fails.
 
 Launch selection takes the target role and optional initial workflow from one catalog generation. The session repository reserves the session and any assignment in one transaction. The first ordinary message carries the saved activation. Until acceptance commits, the session tracks the pending run for recovery. A terminal failure or stop before acceptance prevents delegated access and marks the assignment failed in the same commit, even without a current catalog. The session use case reports transaction failures to the workflow error view with the original scope, even if reservation rolled back.
 

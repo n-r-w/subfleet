@@ -61,7 +61,7 @@ func (s *Service) Exit(
 // save re-reads the winner after a lost race instead of presenting uncommitted state.
 func (s *Service) save(ctx context.Context, actor session.Identity, record Record, next mo.Option[workflow.Run]) error {
 	actor.Origin = record.Origin
-	saved, err := s.repo.Save(ctx, actor, record.Run, next)
+	saved, err := s.repo.Save(ctx, actor.SessionID, record, next)
 	if err != nil {
 		return s.failure(ctx, opSave, actor, record.Run.ID, err, mcp.ErrWorkflowSave)
 	}

@@ -696,7 +696,6 @@ components:
         - status
         - revision
         - initiator
-        - agent
         - cwd
         - physical_cwd
         - created_at
@@ -721,10 +720,10 @@ components:
           format: int64
         initiator:
           type: string
-          description: Immediate parent of the executing agent, or the main agent for standalone work.
+          description: Immediate launcher, or orchestrator for standalone work.
         agent:
           type: string
-          description: Executing agent.
+          description: Executing subagent, present only for a delegated run.
         session_id:
           type: string
           description: Global journal identifier for delegated work.

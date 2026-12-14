@@ -18,10 +18,11 @@ func (s *Service) ListOperatorRuns(
 	closedSince time.Time,
 ) (_ []operator.RunRecord, err error) {
 	const active = "s.status='" + workflow.Active + "'"
-	const query = `SELECT id,workflow_id,stage_id,status,revision,agent,session_id,successor_id,
- initiator,cwd,physical_cwd,git_common_dir,created_at_ms,updated_at_ms FROM workflow_runs s
- WHERE %s AND (` + active + ` OR updated_at_ms>=?)
- ORDER BY (` + active + `) DESC,updated_at_ms DESC,id`
+	const query = `SELECT s.id,s.workflow_id,s.stage_id,s.status,s.revision,executor.agent,s.session_id,s.successor_id,
+ s.initiator,s.cwd,s.physical_cwd,s.git_common_dir,s.created_at_ms,s.updated_at_ms
+ FROM workflow_runs s LEFT JOIN sessions executor ON executor.id=s.session_id
+ WHERE %s AND (` + active + ` OR s.updated_at_ms>=?)
+ ORDER BY (` + active + `) DESC,s.updated_at_ms DESC,s.id`
 	filter, args := sqlite.VisibilityFilter(scope)
 	rows, err := s.db.Reader.QueryContext(ctx, fmt.Sprintf(query, filter), append(args, closedSince.UnixMilli())...)
 	if err != nil {

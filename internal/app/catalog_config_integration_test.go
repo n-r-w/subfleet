@@ -115,6 +115,32 @@ agents:
 	require.Empty(t, next)
 }
 
+// TestRejectWorkflowSelection checks startup against an existing definition and both supported file extensions.
+func TestRejectWorkflowSelection(t *testing.T) {
+	t.Parallel()
+	// Arrange a role with no grant for the requested initial workflow.
+	const settings = `workflows_dir: .
+backends: {b: {type: pi}}
+agents: {worker: {backend: b, description: Worker, initial_workflow: review}}
+`
+	const definition = "description: Review\nstages: [{id: work, initial: true, final: true, goal: Review, prompt: Check}]"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "service.conf")
+	require.NoError(t, os.WriteFile(path, []byte(settings), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "review.yml"), []byte(definition), 0o600))
+	// Act and assert: a known workflow still needs a grant on the role.
+	_, err := LoadConfig(path)
+	require.ErrorContains(t, err, "initial_workflow")
+	require.ErrorContains(t, err, "review")
+	// Act with both extensions defining the same workflow ID and no role restrictions.
+	require.NoError(t, os.WriteFile(path, []byte("workflows_dir: ."), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "review.yaml"), []byte(definition), 0o600))
+	_, err = LoadConfig(path)
+	// Assert startup fails before publishing an ambiguous catalog.
+	require.ErrorContains(t, err, "duplicate")
+	require.ErrorContains(t, err, "review")
+}
+
 // TestRejectInvalidCatalogConfig checks field-specific diagnostics from the production loader.
 func TestRejectInvalidCatalogConfig(t *testing.T) {
 	t.Parallel()
@@ -197,6 +223,12 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 			"invalid allowed role",
 			"orchestrator: {agents: [not-configured]}",
 			`agents refers to unknown agent "not-configured"`,
+		},
+		{"missing catalog", "workflows_dir: missing-directory", "missing-directory"},
+		{
+			"invalid role grant",
+			"backends: {p: {type: pi}}\nagents: {a: {backend: p, description: Test, workflows: [missing]}}",
+			"missing",
 		},
 		{"invalid allowlist", "orchestrator: {agents: reviewer}", "decode agents:"},
 		{

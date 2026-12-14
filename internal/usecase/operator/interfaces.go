@@ -18,11 +18,11 @@ type RunQueryRepository interface {
 
 // RunRecord pairs saved progress with the original workspace and ownership.
 type RunRecord struct {
-	Origin                                    state.Origin
-	RunID, WorkflowID, StageID, Status, Agent string
-	SessionID, SuccessorID                    mo.Option[string]
-	Revision                                  int64
-	CreatedAt, UpdatedAt                      time.Time
+	Origin                             state.Origin
+	RunID, WorkflowID, StageID, Status string
+	Agent, SessionID, SuccessorID      mo.Option[string]
+	Revision                           int64
+	CreatedAt, UpdatedAt               time.Time
 }
 
 // WorkflowDiagnostics supplies recent runtime failures independently of durable queries.

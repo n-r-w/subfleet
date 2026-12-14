@@ -35,7 +35,7 @@ func (s *Service) GetWorkflowRuns(
 			StageId:      run.StageID,
 			Status:       operator.WorkflowRunStatus(run.Status),
 			Revision:     run.Revision,
-			Agent:        run.Agent,
+			Agent:        run.Agent.ToPointer(),
 			SessionId:    run.SessionID.ToPointer(),
 			SuccessorId:  run.SuccessorID.ToPointer(),
 			Initiator:    run.Initiator,

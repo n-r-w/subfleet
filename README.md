@@ -152,7 +152,7 @@ To guide a task through a set of stages, enable a [workflow catalog](docs/operat
 
 > Use Subfleet's review workflow for the changes in this directory. Give me the run ID so I can resume later.
 
-The client needs the workflow tools enabled. Prompt menus are optional. To continue in a new chat, ask any external client to inspect the run by ID. If you lost the ID, ask it to find unfinished runs in that directory.
+The client needs the workflow tools enabled. Prompt menus are optional. To continue in a new chat, ask any external client to inspect the run by ID. If you lost the ID, ask it to find unfinished runs in that exact directory, then choose the one to continue. Only the delegated session itself can continue its assigned run.
 
 To assign the same workflow to new delegated tasks, set `initial_workflow: review` on a subagent that has the `review` grant and [delegated MCP access](docs/operation.md#workflows).
 

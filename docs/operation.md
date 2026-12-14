@@ -136,7 +136,12 @@ Use `{{relative/path}}` in either kind of prompt to insert a UTF-8 file relative
 
 ### Continue work after changes
 
-Use [the workflow tools](mcp-contract.md#workflow-tools) to start, find and inspect a run, change stages, replace a task or explicitly exit. A client disconnect, completed delegated turn or daemon restart does not end a run. Keep the same state directory and version. On ordinary follow-ups, including a native resume, Subfleet supplies the delegated client with its current run reference. If that lookup fails, the input is refused before submission. Check workflow errors and retry after correcting the cause.
+Use [the workflow tools](mcp-contract.md#workflow-tools) to start, find and inspect a run, change stages, replace a task or explicitly exit.
+
+- **Standalone tasks:** External clients share runs and start keys. Choose a fresh key for each task, even in a different project. Another client can find all unfinished runs in the exact directory, including through a symlink, or inspect a specific run by ID. The search does not include subdirectories or sibling worktrees. Select a run by ID before continuing.
+- **Delegated tasks:** Each session has its own keys and at most one active run, even when two sessions use the same role and directory. Neither the parent nor a sibling can inspect or change that run. Use the same session to continue it. Stopping a later turn does not close it.
+
+A client disconnect, completed delegated turn or daemon restart does not end a run. Keep the same state directory and version. On ordinary follow-ups, including a native resume, Subfleet supplies the delegated client with its current run reference. If that lookup fails, the input is refused before submission. Check workflow errors and retry after correcting the cause.
 
 [Reload](#reload-configuration-and-logs) after changing definitions, fragments or grants. Remove named grants and initial selections in the same edit as their definition. A rejected candidate changes nothing. A permitted request already in progress may complete under the previous settings. Subsequent requests use the new catalog, though a client may cache its menu.
 
@@ -183,7 +188,7 @@ Use your daemon's port. The `runs` array includes all active runs, then all runs
 
 - Use `run_id` to track a run. Check `workflow_id`, `stage_id`, `revision`, `created_at` and `updated_at` for progress. Closed runs keep the last stage. A `replaced` run links to its `successor_id`; `exited` indicates explicit closure and `failed` indicates an assignment that ended before first acceptance.
 - Compare `cwd`, `physical_cwd` and, when present, `git_common_dir` to distinguish workspaces.
-- For standalone work, `initiator` is `orchestrator`. For delegated work, `initiator` names the immediate parent and `agent` names the executor. The optional `session_id` links to the global journal, even outside the session list. A task launched by a subagent appears under that subagent's name, not the original host's.
+- For standalone work, `initiator` is `orchestrator` and both `agent` and `session_id` are absent. For delegated work, `initiator` names the immediate parent and `agent` names the executor. The optional `session_id` links to the global journal, even outside the session list. A task launched by a subagent appears under that subagent's name, not the original host's.
 
 ### Controls
 

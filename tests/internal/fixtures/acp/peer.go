@@ -395,11 +395,8 @@ func recordLine(path, line string) {
 
 // taskOrCommand distinguishes a native command from ordinary input at the peer boundary.
 func taskOrCommand(text, command string) string {
-	if text == command {
-		return text
-	}
 	task := harness.Task(text)
-	if task == command {
+	if text != command && task == command {
 		return "native command was modified"
 	}
 	return task

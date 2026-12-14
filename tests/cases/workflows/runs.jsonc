@@ -119,9 +119,18 @@
     {"id":"check-disabled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.disabled.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"off","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_transition","arguments":{"run_id":"{{steps.start-1.response.structured.run_id}}","revision":4,"to":"left","basis":"checked"}}},
     {"id":"check-off","kind":"verify","handler":"Verify","request":{"actual":"{{steps.off.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    // Act and assert: a cached exact retry cannot bypass disablement.
+    {"id":"off-retry","kind":"action","handler":"CallMCP","request":{"client":"cli","tool":"workflow_activate","arguments":{"workflow_id":"route","cwd":"/tmp","start_key":"key"},"private":["\"goal\"","\"transitions\""]}},
+    {"id":"check-off-retry","kind":"verify","handler":"Verify","request":{"actual":"{{steps.off-retry.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"empty-dir","kind":"prepare","handler":"RenameReloadPath","request":{"from":"flows/other.yml","to":"gone-other"}},
     {"id":"enable","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents:","to":"workflows_dir: flows\nagents:"}},
     {"id":"enabled","kind":"action","handler":"HTTP","request":{"path":"/api/v1/reload","method":"POST"}},
     {"id":"check-enabled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.enabled.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    // Act and assert: even an empty enabled catalog permits saved reads and exact retries.
+    {"id":"empty-list","kind":"action","handler":"CallMCP","request":{"client":"cli","tool":"workflow_list","arguments":{}}},
+    {"id":"check-empty-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-list.response}}","expected":{"is_error":false,"structured":{"workflows":[]}}}},
+    {"id":"empty-retry","kind":"action","handler":"CallMCP","request":{"client":"cli","tool":"workflow_activate","arguments":{"workflow_id":"route","cwd":"/tmp","start_key":"key"}}},
+    {"id":"check-empty-retry","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-retry.response}}","expected":{"is_error":false,"structured":{"run_id":"{{steps.start-1.response.structured.run_id}}","revision":4,"status":"active"}},"mode":"partial"}},
     {"id":"stop","kind":"action","handler":"Stop","request":{}},
     {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
     // Assert inspection over the surviving bridge, a fresh bridge and a restarted CLI uses saved text and route.
@@ -149,6 +158,7 @@
     {"id":"closed","kind":"action","handler":"CallMCP","request":{"client":"cli","tool":"workflow_activate","arguments":{"workflow_id":"route","cwd":"/tmp","start_key":"key"}}},
     {"id":"check-closed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.closed.response}}","expected":{"is_error":false,"structured":{"run_id":"{{steps.start-1.response.structured.run_id}}","revision":7,"status":"exited"}},"mode":"partial"}},
     // Act by replacing only the second task and exiting the third task early.
+    {"id":"restore-choice","kind":"prepare","handler":"RenameReloadPath","request":{"from":"gone-other","to":"flows/other.yml"}},
     {"id":"grant","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {workflows: []}","to":"orchestrator: {workflows: '*'}"}},
     {"id":"grant-applied","kind":"action","handler":"HTTP","request":{"path":"/api/v1/reload","method":"POST"}},
     {"id":"check-grant-applied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.grant-applied.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
@@ -162,6 +172,8 @@
     {"id":"check-replay","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"is_error":true,"structured":{"error":{"$matches":"{{steps.replacement.response.structured.run_id}}"}}}}},
     {"id":"early","kind":"action","handler":"CallMCP","request":{"client":"fresh","tool":"workflow_exit","arguments":{"run_id":"{{steps.start-3.response.structured.run_id}}","revision":1,"reason":"cancelled"}}},
     {"id":"check-early","kind":"verify","handler":"Verify","request":{"actual":"{{steps.early.response}}","expected":{"is_error":false,"structured":{"status":"exited","revision":2}},"mode":"partial"}},
+    // Assert the standalone replacement copies the original scope but has no manual start key.
+    {"id":"original-scope","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT (p.cwd=n.cwd AND p.physical_cwd=n.physical_cwd AND p.git_common_dir IS n.git_common_dir AND p.initiator=n.initiator AND n.start_key IS NULL AND n.session_id IS NULL) FROM workflow_runs p JOIN workflow_runs n ON p.successor_id=n.id WHERE p.start_key='another'","expected":{"values":["1"]}}},
     // Assert all outcomes, last stages and original directory persisted.
     {"id":"saved","kind":"action","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||cwd||':'||stage_id||':'||revision FROM workflow_runs ORDER BY rowid"}}
   ],

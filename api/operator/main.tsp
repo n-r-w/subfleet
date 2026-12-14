@@ -238,10 +238,10 @@ model WorkflowRun {
   stage_id: string;
   status: "active" | "exited" | "replaced" | "failed";
   revision: int64;
-  /** Immediate parent of the executing agent, or the main agent for standalone work. */
+  /** Immediate launcher, or orchestrator for standalone work. */
   initiator: string;
-  /** Executing agent. */
-  agent: string;
+  /** Executing subagent, present only for a delegated run. */
+  agent?: string;
   /** Global journal identifier for delegated work. */
   session_id?: string;
   /** Run started in place of this replaced run. */

@@ -8,7 +8,7 @@
     {"id":"base","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
     {"id":"install","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"catalog","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:","to":"workflows_dir: flows\nbackends:"}},
-    {"id":"role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"worker: {","to":"worker: { workflows: [work], initial_workflow: work,"}},
+    {"id":"role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"worker: {","to":"worker: {workflows: [work], initial_workflow: work,"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect-host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_init","arguments":{}}},
@@ -39,6 +39,14 @@
     {"id":"connect-close","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"close","session_id":"{{steps.peer-close.response.session_id}}"}},
     {"id":"denied-close","kind":"action","handler":"CallMCP","request":{"private":["closure fault"],"client":"close","tool":"workflow_find","arguments":{}}},
     {"id":"check-denied-close","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied-close.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}},"mode":"partial"}},
+    // Act and assert: the parent sees both failures, while even a known assignment ID is unusable.
+    {"id":"failed-children","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"check-failed-children","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-children.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","status":"error","outcome":"failed","subagent":"worker","description":"accept"}]}}}},
+    {"id":"failed-preview","kind":"action","handler":"Prompt","request":{"client":"accept","name":"work"}},
+    {"id":"check-failed-preview","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-preview.response}}","expected":{"error":{"$not_empty":true}}}},
+    {"id":"reserved","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT pending_run_id FROM sessions WHERE id='sf-1'"}},
+    {"id":"denied-load","kind":"action","handler":"CallMCP","request":{"client":"accept","tool":"workflow_inspect","arguments":{"run_id":"{{steps.reserved.response.values.0}}"},"private":["\"goal\"","\"transitions\""]}},
+    {"id":"check-denied-load","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied-load.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Assert one full diagnostic per failing transaction, scoped even before a session exists.
     {"id":"all","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","query":{"agent":["orchestrator"]}}},
     {"id":"check-all","kind":"verify","handler":"Verify","request":{"actual":"{{steps.all.response}}","expected":{"status":200,"body":{"errors":[{"initiator":"orchestrator","physical_cwd":"{{steps.close.response.cwd}}","session_id":"sf-2","operation":{"$matches":"turn_finished"},"message":{"$matches":"(?s)closure fault.*refused!.*original condition"}},{"initiator":"orchestrator","physical_cwd":"{{steps.accept.response.cwd}}","session_id":"sf-1","operation":{"$matches":"turn_accepted"},"message":{"$matches":"acceptance fault"}},{"initiator":"orchestrator","physical_cwd":"{{steps.reserve.response.cwd}}","session_id":{"$absent":true},"message":{"$matches":"commit SQLite write.*FOREIGN KEY constraint failed"}}]}},"mode":"partial"}},

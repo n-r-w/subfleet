@@ -37,7 +37,7 @@ func TestRunNavigation(t *testing.T) {
 	top := m.selection.history.top
 	require.Positive(t, top)
 	run := operator.WorkflowRun{
-		Agent:        "reviewer",
+		Agent:        new("reviewer"),
 		Initiator:    "parent",
 		RunId:        "ONE",
 		WorkflowId:   "draft",

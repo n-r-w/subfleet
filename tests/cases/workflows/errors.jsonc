@@ -18,6 +18,9 @@
     {"id":"check-activate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.activate.response}}","expected":{"is_error":false,"structured":{"status":"active"}},"mode":"partial"}},
     {"id":"git","kind":"action","handler":"ReadSQLite","request":{"sql":"SELECT git_common_dir FROM workflow_runs"}},
     {"id":"check-git","kind":"verify","handler":"Verify","request":{"actual":"{{steps.git.response}}","expected":{"values":[{"$matches":"/[.]git$"}]}}},
+    // Act from the sibling worktree. A shared Git common directory is not an exact directory match.
+    {"id":"other-tree","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"workflow_find","arguments":{"cwd":"{{steps.workspace.response.cwd}}"}}},
+    {"id":"check-other-tree","kind":"verify","handler":"Verify","request":{"actual":"{{steps.other-tree.response}}","expected":{"is_error":false,"structured":{"runs":[]}}}},
     // Act with the run table unavailable for search, inspection and an exact start retry.
     {"id":"hide-runs","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE workflow_runs RENAME TO offline"}},
     // Assert a failed collection read preserves the storage cause rather than returning an empty list.
@@ -50,7 +53,7 @@
     {"id":"check-disabled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.disabled.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     // Assert exact public fields without start keys, credentials or private definition content.
     {"id":"runs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"agent":["orchestrator"],"project":["{{steps.linked.response.cwd}}"],"git_common_dir":["{{steps.git.response.values.0}}"]}}},
-    {"id":"check-runs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.runs.response}}","expected":{"status":200,"body":{"runs":[{"workflow_id":"small","agent":"orchestrator","initiator":"orchestrator","cwd":"{{steps.linked.response.cwd}}","physical_cwd":"{{steps.linked.response.cwd}}","stage_id":"work","revision":1,"status":"active","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"run_id":"{{steps.activate.response.structured.run_id}}","git_common_dir":"{{steps.git.response.values.0}}"}]},"media_type":"application/json","session_id":""}}},
+    {"id":"check-runs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.runs.response}}","expected":{"status":200,"body":{"runs":[{"workflow_id":"small","initiator":"orchestrator","cwd":"{{steps.linked.response.cwd}}","physical_cwd":"{{steps.linked.response.cwd}}","stage_id":"work","revision":1,"status":"active","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"run_id":"{{steps.activate.response.structured.run_id}}","git_common_dir":"{{steps.git.response.values.0}}"}]},"media_type":"application/json","session_id":""}}},
     {"id":"wrong-project","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"project":["{{steps.workspace.response.cwd}}"],"git_common_dir":["{{steps.git.response.values.0}}"]}}},
     {"id":"check-wrong-project","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong-project.response}}","expected":{"status":200,"body":{"runs":[]},"media_type":"application/json","session_id":""}}},
     {"id":"wrong-git","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"project":["{{steps.linked.response.cwd}}"],"git_common_dir":["/tmp"]}}},
@@ -92,6 +95,24 @@
     {"id":"check-bad-directory","kind":"verify","handler":"Verify","request":{"actual":"{{steps.bad-directory.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
     {"id":"invalid-git","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","raw_query":"git_common_dir=relative"}},
     {"id":"check-invalid-git","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-git.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
+    // Act after the failed commit: two independent bridges race to replace the same revision.
+    {"id":"repair","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER reject_replace"}},
+    {"id":"reenable","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents: {}","to":"workflows_dir: flows"}},
+    {"id":"published","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-published","kind":"verify","handler":"Verify","request":{"actual":"{{steps.published.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"external","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"fresh"}},
+    {"id":"first-replace","kind":"action","handler":"BeginMCP","request":{"client":"fresh","tool":"workflow_activate","arguments":{"workflow_id":"other","run_id":"{{steps.activate.response.structured.run_id}}","revision":1,"cwd":"/"}}},
+    {"id":"second-replace","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"workflow_activate","arguments":{"workflow_id":"other","run_id":"{{steps.activate.response.structured.run_id}}","revision":1,"cwd":"/"}}},
+    {"id":"join","kind":"action","handler":"FinishMCP","request":{"client":"fresh"}},
+    // Assert a single linked successor inherited the stored origin, even though both callers supplied a different directory.
+    {"id":"one-winner","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*)||':'||sum(status='replaced')||':'||sum(status='active') FROM workflow_runs","expected":{"values":["2:1:1"]}}},
+    {"id":"where","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT n.id FROM workflow_runs p JOIN workflow_runs n ON p.successor_id=n.id WHERE p.revision=2 AND p.cwd=n.cwd AND p.physical_cwd=n.physical_cwd AND p.git_common_dir=n.git_common_dir AND p.initiator=n.initiator AND n.start_key IS NULL AND n.session_id IS NULL","expected":{"values":[{"$not_empty":true}]}}},
+    {"id":"winner","kind":"action","handler":"CallMCP","request":{"client":"fresh","tool":"workflow_inspect","arguments":{"run_id":"{{steps.activate.response.structured.run_id}}"}}},
+    {"id":"check-winner","kind":"verify","handler":"Verify","request":{"actual":"{{steps.winner.response}}","expected":{"is_error":false,"structured":{"status":"replaced","successor_id":{"$not_empty":true},"revision":2}},"mode":"partial"}},
+    // Act and assert: exact retry after removing the original worktree finds the closed predecessor.
+    {"id":"delete-tree","kind":"action","handler":"RemoveWatchWorktree","request":{"root":"{{steps.workspace.response.cwd}}","cwd":"{{steps.linked.response.cwd}}"}},
+    {"id":"lost-cwd","kind":"action","handler":"CallMCP","request":{"client":"fresh","tool":"workflow_activate","arguments":{"workflow_id":"small","cwd":"{{steps.linked.response.cwd}}","start_key":"stable"}}},
+    {"id":"check-lost-cwd","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost-cwd.response}}","expected":{"is_error":false,"structured":{"run_id":"{{steps.activate.response.structured.run_id}}","revision":2,"status":"replaced","successor_id":"{{steps.winner.response.structured.successor_id}}"}},"mode":"partial"}},
     // Assert unfiltered diagnostics include the unattributed failure, without an invented owner.
     {"id":"all","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET"}}
   ],

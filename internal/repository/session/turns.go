@@ -129,13 +129,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			return fmt.Errorf("insert session %s: %w", view.ID, insertErr)
 		}
 		if assigned {
-			owner := state.Identity{
-				Agent:     view.Agent,
-				SessionID: mo.Some(view.ID),
-				Depth:     data.Settings.Depth,
-				Origin:    data.Origin(),
-			}
-			if assignErr := s.assignments.CreateAssignment(ctx, tx, owner, run); assignErr != nil {
+			if assignErr := s.assignments.CreateAssignment(ctx, tx, view.ID, data.Origin(), run); assignErr != nil {
 				return assignErr
 			}
 		}

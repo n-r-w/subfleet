@@ -19,20 +19,20 @@ type Catalog interface {
 	WorkflowCatalog() config.WorkflowCatalog
 }
 
-// ProjectDirResolver records the physical and Git identities of a main task.
+// ProjectDirResolver records the physical and Git identities of a standalone task.
 type ProjectDirResolver interface {
 	ResolveWorkingDirectory(string) (string, error)
 	ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)
 }
 
-// Repository scopes reads by owner and commits each start or revision change atomically.
+// Repository scopes access by optional session ID and commits starts and revision changes atomically.
 type Repository interface {
-	Started(context.Context, session.Identity, string) (mo.Option[Record], error)
-	Read(context.Context, session.Identity, string) (mo.Option[Record], error)
-	Find(context.Context, session.Identity) ([]Candidate, error)
+	Started(context.Context, mo.Option[string], string) (mo.Option[Record], error)
+	Read(context.Context, mo.Option[string], string) (mo.Option[Record], error)
+	Find(context.Context, mo.Option[string], string) ([]Candidate, error)
 	Current(context.Context, string) (mo.Option[string], error)
-	Create(context.Context, session.Identity, string, workflow.Run) (bool, error)
-	Save(context.Context, session.Identity, workflow.Run, mo.Option[workflow.Run]) (bool, error)
+	Create(context.Context, mo.Option[string], session.Origin, string, workflow.Run) (bool, error)
+	Save(context.Context, mo.Option[string], Record, mo.Option[workflow.Run]) (bool, error)
 }
 
 // Record binds a saved run to its original initiating agent and workspace.

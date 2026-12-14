@@ -50,6 +50,12 @@ read_prompt() {
   IFS= read -r command || return 1
   case "$command" in
     *'"type":"get_commands"'*)
+      if [ "$action" = control-before-input ]; then
+        # The daemon has reserved this session but cannot submit until command discovery completes.
+        : > submitted
+        IFS= read -r signal < gate && [ "$signal" = accept ] || exit 18
+        action=control
+      fi
       id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
       printf '{"type":"response","command":"get_commands","id":"%s","success":true,"data":{"commands":[{"name":"fixture","source":"extension"}]}}\n' "$id"
       read_prompt || return 1 ;;
@@ -134,8 +140,10 @@ if [ -n "$action" ]; then
             message=$(printf '%s\n' "$command" | /usr/bin/grep -o '"message":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
             # Assignment probes keep the JSON envelope in submitted and echo just the task.
             case "$command" in
-              *'"message":"probe:'*) printf '%s\n' "$command" > delivered ;;
-              *' | probe:'*) printf '%s\n' "$command" > delivered; message=${command##* | }; message=${message%%\"*} ;;
+              *'"message":"probe:'*|*' | probe:'*|*' native turn"'*)
+                printf '%s' "$SUBFLEET_SESSION_ID" > session-id
+                printf '%s\n' "$command" > delivered
+                case "$command" in *' | probe:'*) message=${command##* | }; message=${message%%\"*} ;; esac ;;
               *' | no-ack"'*) message=no-ack ;;
               *' | refuse"'*) message=refuse ;;
             esac

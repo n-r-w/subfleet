@@ -23,7 +23,7 @@ func Task(message string) string {
 	if separated && (strings.HasSuffix(prefix, "}") || runID.MatchString(prefix)) {
 		task = text
 	}
-	if strings.HasPrefix(task, "probe:") {
+	if strings.HasPrefix(task, "probe:") || strings.HasSuffix(task, " native turn") {
 		if err := os.WriteFile("session-id", []byte(os.Getenv("SUBFLEET_SESSION_ID")), 0o600); err != nil {
 			return err.Error()
 		}

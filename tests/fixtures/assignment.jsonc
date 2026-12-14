@@ -2,7 +2,7 @@
 {
   "name": "Workflow assignment on $fixture",
   "steps": [
-    // Arrange a role with an initial workflow, and two independent native workspaces.
+    // Arrange a role with an initial workflow, and two independent sessions in one workspace.
     {"id":"directory","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
     {"id":"flow","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/work.yaml","content":"description: Work\nprompt: Shared\nstages:\n - {id: first, initial: true, goal: Plan, prompt: Think}\n - {id: last, final: true, goal: Done, prompt: Check}\ntransitions: [{from: first, to: last, type: advance, grounds: [{id: ready, when: Planned}]}]\n"}},
     {"id":"other","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/new.yaml","content":"description: New\nstages: [{id: work, initial: true, final: true, goal: Done, prompt: Verify}]\n"}},
@@ -26,16 +26,21 @@
     {"id":"connect-child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.input-one.response.session_id}}"}},
     {"id":"find-one","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_find","arguments":{}}},
     {"id":"check-find-one","kind":"verify","handler":"Verify","request":{"actual":"{{steps.find-one.response}}","expected":{"is_error":false,"structured":{"runs":[{"run_id":"{{steps.input-one.response.activation.run_id}}","cwd":"{{steps.one.response.cwd}}"}]}},"mode":"partial"}},
-    {"id":"two","kind":"prepare","handler":"$workspace","request":"$request"},
-    {"id":"launch-two","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"launch-two","cwd":"{{steps.two.response.cwd}}","prompt":"probe:launch-two"}}},
+    {"id":"launch-two","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"launch-two","cwd":"{{steps.one.response.cwd}}","prompt":"probe:launch-two"}}},
     {"id":"check-launch-two","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch-two.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-2"}},"mode":"partial"}},
     {"id":"wait-two","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"],"timeout_seconds":5}}},
     {"id":"check-wait-two","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-two.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed"}]}},"mode":"partial"}},
-    {"id":"input-two","kind":"verify","handler":"ObserveDelivery","request":{"cwd":"{{steps.two.response.cwd}}"}},
+    {"id":"input-two","kind":"verify","handler":"ObserveDelivery","request":{"cwd":"{{steps.one.response.cwd}}"}},
     {"id":"check-input-two","kind":"verify","handler":"Verify","request":{"actual":"{{steps.input-two.response}}","expected":{"session_id":{"$not_empty":true},"task":"probe:launch-two","activation":{"workflow_id":"work","status":"active","revision":1,"shared_prompt":"Shared","run_id":{"$not_empty":true},"stage":{"id":"first","goal":"Plan","prompt":"Think","transitions":[{"to":"last","type":"advance","grounds":[{"id":"ready","when":"Planned"}]}]},"map":{"stages":[{"id":"first","initial":true},{"id":"last","final":true}],"transitions":[{"from":"first","to":"last","type":"advance","grounds":[{"id":"ready","when":"Planned"}]}]}}},"mode":"partial"}},
     {"id":"connect-second","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"second","session_id":"{{steps.input-two.response.session_id}}"}},
     {"id":"find-two","kind":"action","handler":"CallMCP","request":{"client":"second","tool":"workflow_find","arguments":{}}},
-    {"id":"check-find-two","kind":"verify","handler":"Verify","request":{"actual":"{{steps.find-two.response}}","expected":{"is_error":false,"structured":{"runs":[{"run_id":"{{steps.input-two.response.activation.run_id}}","cwd":"{{steps.two.response.cwd}}"}]}},"mode":"partial"}},
+    {"id":"check-find-two","kind":"verify","handler":"Verify","request":{"actual":"{{steps.find-two.response}}","expected":{"is_error":false,"structured":{"runs":[{"run_id":"{{steps.input-two.response.activation.run_id}}","cwd":"{{steps.one.response.cwd}}"}]}},"mode":"partial"}},
+    // Assert the launch and assignment IDs are independent within one directory.
+    {"id":"distinct","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(DISTINCT physical_cwd)||':'||count(DISTINCT session_id)||':'||count(DISTINCT id)||':'||count(start_key) FROM workflow_runs","expected":{"values":["1:2:2:0"]}}},
+    {"id":"own-inspect","kind":"action","handler":"CallMCP","request":{"client":"second","tool":"workflow_inspect","arguments":{"run_id":"{{steps.input-two.response.activation.run_id}}"}}},
+    {"id":"check-own-inspect","kind":"verify","handler":"Verify","request":{"actual":"{{steps.own-inspect.response}}","expected":{"is_error":false,"structured":{"revision":1,"status":"active","run_id":"{{steps.input-two.response.activation.run_id}}"}},"mode":"partial"}},
+    {"id":"sibling-inspect","kind":"action","handler":"CallMCP","request":{"client":"second","tool":"workflow_inspect","arguments":{"run_id":"{{steps.input-one.response.activation.run_id}}"},"private":["\"goal\"","\"transitions\""]}},
+    {"id":"check-sibling-inspect","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sibling-inspect.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Assert sibling and external isolation, and no inherited grants.
     {"id":"delegator","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_init","arguments":{}}},
     {"id":"restricted","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.delegator.response.structured.orchestrator_token}}"}}},
@@ -60,6 +65,14 @@
     {"id":"check-change","kind":"verify","handler":"Verify","request":{"actual":"{{steps.change.response}}","expected":{"status":200,"body":{"applied":true}},"mode":"partial"}},
     {"id":"choices","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_list","arguments":{}}},
     {"id":"check-choices","kind":"verify","handler":"Verify","request":{"actual":"{{steps.choices.response}}","expected":{"is_error":false,"structured":{"workflows":[{"id":"new"}]}},"mode":"partial"}},
+    // Act with a permitted replacement definition but an inaccessible run.
+    {"id":"deny-host","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_activate","arguments":{"workflow_id":"new","run_id":"{{steps.input-one.response.activation.run_id}}","revision":1},"private":["\"goal\"","\"transitions\""]}},
+    {"id":"check-deny-host","kind":"verify","handler":"Verify","request":{"actual":"{{steps.deny-host.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"deny-direct","kind":"action","handler":"CallMCP","request":{"client":"direct","tool":"workflow_activate","arguments":{"workflow_id":"new","run_id":"{{steps.input-one.response.activation.run_id}}","revision":1},"private":["\"goal\"","\"transitions\""]}},
+    {"id":"check-deny-direct","kind":"verify","handler":"Verify","request":{"actual":"{{steps.deny-direct.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"deny-second","kind":"action","handler":"CallMCP","request":{"client":"second","tool":"workflow_activate","arguments":{"workflow_id":"new","run_id":"{{steps.input-one.response.activation.run_id}}","revision":1},"private":["\"goal\"","\"transitions\""]}},
+    {"id":"check-deny-second","kind":"verify","handler":"Verify","request":{"actual":"{{steps.deny-second.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    // Act on each sibling's own assignment, despite revocation.
     {"id":"advance-input-one","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_transition","arguments":{"run_id":"{{steps.input-one.response.activation.run_id}}","revision":1,"to":"last","basis":"planned"}}},
     {"id":"check-advance-input-one","kind":"verify","handler":"Verify","request":{"actual":"{{steps.advance-input-one.response}}","expected":{"is_error":false,"structured":{"stage":{"id":"last","prompt":"Check"},"revision":2}},"mode":"partial"}},
     {"id":"advance-input-two","kind":"action","handler":"CallMCP","request":{"client":"second","tool":"workflow_transition","arguments":{"run_id":"{{steps.input-two.response.activation.run_id}}","revision":1,"to":"last","basis":"planned"}}},
@@ -75,6 +88,13 @@
     {"id":"check-replace","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replace.response}}","expected":{"is_error":false,"structured":{"workflow_id":"new","revision":1}},"mode":"partial"}},
     {"id":"withdrawn","kind":"action","handler":"CallMCP","request":{"client":"second","tool":"workflow_activate","arguments":{"run_id":"{{steps.replace.response.structured.run_id}}","revision":1,"workflow_id":"work"}}},
     {"id":"check-withdrawn","kind":"verify","handler":"Verify","request":{"actual":"{{steps.withdrawn.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}},"mode":"partial"}},
+    // Act with a native command while the run is active. Codex app-server treats slash text as ordinary input.
+    {"id":"slash","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"$command"}}},
+    {"id":"check-slash","kind":"verify","handler":"Verify","request":{"actual":"{{steps.slash.response}}","expected":{"is_error":false,"structured":{}}}},
+    {"id":"wait-slash","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":5}}},
+    {"id":"check-wait-slash","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-slash.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed"}]}},"mode":"partial"}},
+    {"id":"slash-input","kind":"verify","handler":"ObserveDelivery","request":{"cwd":"{{steps.one.response.cwd}}"}},
+    {"id":"check-slash-input","kind":"verify","handler":"Verify","request":{"actual":"{{steps.slash-input.response}}","expected":{"session_id":"sf-1","task":"$command","run_id":"$commandRun","guidance":"$commandGuidance","activation":{"$absent":true}},"mode":"partial"}},
     // Act on the live conversation with and without a catalog. Assert session continuity without implicit moves.
     {"id":"live","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"probe:live"}}},
     {"id":"check-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","expected":{"is_error":false,"structured":{}},"mode":"partial"}},
@@ -111,7 +131,8 @@
     {"id":"check-finish","kind":"verify","handler":"Verify","request":{"actual":"{{steps.finish.response}}","expected":{"is_error":false,"structured":{"status":"exited","revision":3}},"mode":"partial"}},
     {"id":"new-start-denied","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_activate","arguments":{"workflow_id":"work","start_key":"again"}}},
     {"id":"check-new-start-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.new-start-denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}},"mode":"partial"}},
-    {"id":"saved","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT w.session_id||':'||w.initiator||':'||w.agent||':'||w.status||':'||w.stage_id||':'||(w.physical_cwd=s.physical_cwd AND w.cwd=s.cwd AND w.git_common_dir IS s.git_common_dir AND s.pending_run_id IS NULL AND s.turn_started_at_ms IS NOT NULL) FROM workflow_runs w JOIN sessions s ON w.session_id=s.id ORDER BY w.rowid","expected":{"values":["sf-1:orchestrator:worker:exited:last:1","sf-2:orchestrator:worker:replaced:last:1","sf-3:orchestrator:worker:active:work:1","sf-2:orchestrator:worker:active:work:1"]}}},
+    {"id":"history","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.prompt') FROM session_events WHERE session_id='sf-1' AND kind='turn_accepted' ORDER BY seq","expected":{"values":["probe:launch-one","$command","probe:live","probe:ordinary","probe:resume"]}}},
+    {"id":"saved","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT w.session_id||':'||w.initiator||':'||s.agent||':'||w.status||':'||w.stage_id||':'||(w.physical_cwd=s.physical_cwd AND w.cwd=s.cwd AND w.git_common_dir IS s.git_common_dir AND s.pending_run_id IS NULL AND s.turn_started_at_ms IS NOT NULL) FROM workflow_runs w JOIN sessions s ON w.session_id=s.id ORDER BY w.rowid","expected":{"values":["sf-1:orchestrator:worker:exited:last:1","sf-2:orchestrator:worker:replaced:last:1","sf-3:orchestrator:worker:active:work:1","sf-2:orchestrator:worker:active:work:1"]}}},
     // Act without an initial selection. Assert a single grant leaves the choice to the new session.
     {"id":"write-manual","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    initial_workflow: new","to":""}},
     {"id":"manual","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
@@ -128,7 +149,7 @@
     {"id":"check-empty-four","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-four.response}}","expected":{"is_error":false,"structured":{"runs":[]}},"mode":"partial"}},
     {"id":"choose","kind":"action","handler":"CallMCP","request":{"client":"plain","tool":"workflow_activate","arguments":{"workflow_id":"new","start_key":"chosen"}}},
     {"id":"check-choose","kind":"verify","handler":"Verify","request":{"actual":"{{steps.choose.response}}","expected":{"is_error":false,"structured":{"status":"active","workflow_id":"new"}},"mode":"partial"}},
-    {"id":"explicit","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT agent||':'||initiator||':'||start_key FROM workflow_runs WHERE session_id='sf-4'","expected":{"values":["worker:orchestrator:chosen"]}}},
+    {"id":"explicit","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.agent||':'||w.initiator||':'||w.start_key FROM workflow_runs w JOIN sessions s ON s.id=w.session_id WHERE w.session_id='sf-4'","expected":{"values":["worker:orchestrator:chosen"]}}},
     {"id":"after","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_find","arguments":{}}}
   ],
   "assert": {"code":"OK","response_from_step":"after","response":{"is_error":false,"structured":{"runs":[]}}}

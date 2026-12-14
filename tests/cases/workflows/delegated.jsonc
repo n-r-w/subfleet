@@ -16,7 +16,7 @@
     {"id":"start-one","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.one.response.cwd}}","description":"one","prompt":"answer"}}},
     {"id":"check-start-one","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-one.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"peer-one","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_session":true}},
-    {"id":"two","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"two","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-missing"}},
     {"id":"start-two","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.two.response.cwd}}","description":"two","prompt":"hold"}}},
     {"id":"check-start-two","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-two.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-2"}}}},
     {"id":"peer-two","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.two.response.cwd}}","inspect_session":true}},
@@ -79,7 +79,7 @@
     {"id":"check-revoked-retry","kind":"verify","handler":"Verify","request":{"actual":"{{steps.revoked-retry.response}}","expected":{"is_error":false,"structured":{"run_id":"{{steps.manual.response.structured.run_id}}","revision":1}},"mode":"partial"}},
     {"id":"replace","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_activate","arguments":{"run_id":"{{steps.manual.response.structured.run_id}}","revision":1,"workflow_id":"other","cwd":"/tmp"}}},
     {"id":"check-replace","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replace.response}}","expected":{"is_error":false,"structured":{"status":"active","workflow_id":"other"}},"mode":"partial"}},
-    {"id":"saved","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT w.initiator||':'||w.agent||':'||w.status||':'||(w.physical_cwd=s.physical_cwd) FROM workflow_runs w JOIN sessions s ON s.id=w.session_id ORDER BY w.rowid","expected":{"values":["orchestrator:worker:replaced:1","orchestrator:worker:active:1"]}}},
+    {"id":"saved","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT w.initiator||':'||s.agent||':'||w.status||':'||(w.physical_cwd=s.physical_cwd) FROM workflow_runs w JOIN sessions s ON s.id=w.session_id ORDER BY w.rowid","expected":{"values":["orchestrator:worker:replaced:1","orchestrator:worker:active:1"]}}},
     // Act and assert the live follow-up contains a run reference but native arguments remain intact.
     {"id":"live","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"session_id":"sf-1","orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","message":"continue"}}},
     {"id":"check-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","expected":{"is_error":false,"structured":{}}}},
@@ -91,14 +91,14 @@
     {"id":"check-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.native.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"wait-native","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
     {"id":"check-wait-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-native.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed"}]}},"mode":"partial"}},
-    {"id":"observe-native","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_input":true}},
-    {"id":"check-observe-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observe-native.response}}","expected":{"session_id":{"$absent":true},"input":"/fixture sample","submissions":3,"run_id":{"$absent":true}},"mode":"partial"}},
+    {"id":"observe-native","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_input":true,"inspect_session":true}},
+    {"id":"check-observe-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observe-native.response}}","expected":{"session_id":"{{steps.peer-one.response.session_id}}","input":"/fixture sample","submissions":3,"run_id":{"$absent":true}},"mode":"partial"}},
     // Arrange broken run lookup and assert no submission, scoped causes and successful ordinary disabled operation.
     {"id":"break","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE workflow_runs RENAME TO offline"}},
     {"id":"refuse","kind":"action","handler":"CallMCP","request":{"private":["workflow_runs","no such table"],"client":"host","tool":"subagent_send","arguments":{"session_id":"sf-1","orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","message":"not delivered"}}},
     {"id":"check-refuse","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refuse.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    {"id":"observe-refuse","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_input":true}},
-    {"id":"check-observe-refuse","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observe-refuse.response}}","expected":{"session_id":{"$absent":true},"input":"/fixture sample","submissions":3,"run_id":{"$absent":true}},"mode":"partial"}},
+    {"id":"observe-refuse","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_input":true,"inspect_session":true}},
+    {"id":"check-observe-refuse","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observe-refuse.response}}","expected":{"session_id":"{{steps.peer-one.response.session_id}}","input":"/fixture sample","submissions":3,"run_id":{"$absent":true}},"mode":"partial"}},
     {"id":"diag","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","raw_query":"agent=orchestrator"}},
     {"id":"check-diag","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diag.response}}","expected":{"status":200,"body":{"errors":[{"message":{"$matches":"workflow_runs"},"session_id":"sf-1","physical_cwd":"{{steps.one.response.cwd}}"}]}},"mode":"partial"}},
     {"id":"executor","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","raw_query":"agent=worker"}},
@@ -134,6 +134,14 @@
     {"id":"check-refuse-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refuse-resume.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"resumable","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT status||':'||outcome FROM sessions WHERE id='sf-1'","expected":{"values":["suspended:completed"]}}},
     {"id":"restore","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE offline RENAME TO workflow_runs"}},
+    // Act through both original bridges after restoring storage. Each can see only its own scope.
+    {"id":"external-recovery","kind":"action","handler":"CallMCP","request":{"client":"same","tool":"workflow_find","arguments":{"cwd":"/tmp"}}},
+    {"id":"check-external-recovery","kind":"verify","handler":"Verify","request":{"actual":"{{steps.external-recovery.response}}","expected":{"is_error":false,"structured":{"runs":[{"run_id":"{{steps.standalone.response.structured.run_id}}","stage_id":"work"}]}},"mode":"partial"}},
+    {"id":"delegated-only","kind":"action","handler":"CallMCP","request":{"client":"same","tool":"workflow_inspect","arguments":{"run_id":"{{steps.replace.response.structured.run_id}}"},"private":["\"goal\"","\"transitions\""]}},
+    {"id":"check-delegated-only","kind":"verify","handler":"Verify","request":{"actual":"{{steps.delegated-only.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"external-only","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_inspect","arguments":{"run_id":"{{steps.standalone.response.structured.run_id}}"},"private":["\"goal\"","\"transitions\""]}},
+    {"id":"check-external-only","kind":"verify","handler":"Verify","request":{"actual":"{{steps.external-only.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    // Act and assert the live session retains its replaced run on resume.
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resume"}}},
     {"id":"check-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"wait-resume","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
@@ -156,9 +164,30 @@
     {"id":"age-runs","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE workflow_runs SET created_at_ms=0, updated_at_ms=(unixepoch()-3600*(CASE status WHEN 'exited' THEN 23 WHEN 'replaced' THEN 25 ELSE 30 END))*1000"}},
     // Act without filters and assert the one-day horizon applies only to closures.
     {"id":"window","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{}}},
-    {"id":"check-window","kind":"verify","handler":"Verify","request":{"actual":"{{steps.window.response}}","expected":{"status":200,"body":{"runs":[{"agent":"orchestrator","initiator":"orchestrator","workflow_id":"small","run_id":"{{steps.standalone.response.structured.run_id}}","stage_id":"work","status":"active","revision":1,"cwd":"/tmp","physical_cwd":{"$not_empty":true},"created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true}},{"agent":"worker","initiator":"orchestrator","workflow_id":"other","run_id":"{{steps.replace.response.structured.run_id}}","stage_id":"finish","status":"exited","revision":3,"cwd":"{{steps.one.response.cwd}}","physical_cwd":"{{steps.one.response.cwd}}","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"session_id":"sf-1"}]},"media_type":"application/json","session_id":""}}},
+    {"id":"check-window","kind":"verify","handler":"Verify","request":{"actual":"{{steps.window.response}}","expected":{"status":200,"body":{"runs":[{"initiator":"orchestrator","workflow_id":"small","run_id":"{{steps.standalone.response.structured.run_id}}","stage_id":"work","status":"active","revision":1,"cwd":"/tmp","physical_cwd":{"$not_empty":true},"created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true}},{"agent":"worker","initiator":"orchestrator","workflow_id":"other","run_id":"{{steps.replace.response.structured.run_id}}","stage_id":"finish","status":"exited","revision":3,"cwd":"{{steps.one.response.cwd}}","physical_cwd":"{{steps.one.response.cwd}}","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"session_id":"sf-1"}]},"media_type":"application/json","session_id":""}}},
+    // Act and assert: an equivalent manual key in a sibling creates a separate binding, even with the same role.
+    {"id":"permit-sibling","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"workflows: []","to":"workflows: [small]"}},
+    {"id":"reload-sibling","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-reload-sibling","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-sibling.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"shared-key","kind":"action","handler":"CallMCP","request":{"client":"sibling","tool":"workflow_activate","arguments":{"workflow_id":"small","start_key":"start","cwd":"/tmp"}}},
+    {"id":"check-shared-key","kind":"verify","handler":"Verify","request":{"actual":"{{steps.shared-key.response}}","expected":{"is_error":false,"structured":{"status":"active","revision":1}},"mode":"partial"}},
+    {"id":"key-scopes","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT coalesce(session_id,'external') FROM workflow_runs WHERE start_key='start' ORDER BY rowid","expected":{"values":["external","sf-1","sf-2"]}}},
+    // Act by attempting a cold follow-up on the sibling whose native conversation is missing.
+    {"id":"lost","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-2","message":"blocked"}}},
+    {"id":"check-lost","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"no-native","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.message') FROM session_events WHERE session_id='sf-2' AND kind='submission_failed' ORDER BY seq DESC LIMIT 1","expected":{"values":[{"$matches":"saved Pi conversation has no loaded messages"}]}}},
+    // Assert a lost conversation and removed role do not revoke or transfer accepted workflow access.
+    {"id":"remove-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents:\n  worker: {description: Worker, backend: pi, workflows: [small]}","to":"agents: {}"}},
+    {"id":"removed-role","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-removed-role","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed-role.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"retained","kind":"action","handler":"CallMCP","request":{"client":"sibling","tool":"workflow_inspect","arguments":{"run_id":"{{steps.shared-key.response.structured.run_id}}"}}},
+    {"id":"check-retained","kind":"verify","handler":"Verify","request":{"actual":"{{steps.retained.response}}","expected":{"is_error":false,"structured":{"revision":1,"status":"active","workflow_id":"small"}},"mode":"partial"}},
+    {"id":"empty-grant","kind":"action","handler":"CallMCP","request":{"client":"sibling","tool":"workflow_list","arguments":{}}},
+    {"id":"check-empty-grant","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-grant.response}}","expected":{"is_error":false,"structured":{"workflows":[]}}}},
+    {"id":"cannot-transfer","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_inspect","arguments":{"run_id":"{{steps.shared-key.response.structured.run_id}}"},"private":["\"goal\"","\"transitions\""]}},
+    {"id":"check-cannot-transfer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cannot-transfer.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"final","kind":"action","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||revision FROM workflow_runs ORDER BY rowid"}}
   ],
   // Assert the final observable result.
-  "assert": {"code":"OK","response_from_step":"final","response":{"values":["active:1","replaced:2","exited:3"]}}
+  "assert": {"code":"OK","response_from_step":"final","response":{"values":["active:1","replaced:2","exited:3","active:1"]}}
 }

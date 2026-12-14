@@ -415,13 +415,13 @@ type WorkflowErrors struct {
 
 // WorkflowRun Saved progress, independent of the current catalog and session activity.
 type WorkflowRun struct {
-	// Agent Executing agent.
-	Agent        string    `json:"agent"`
+	// Agent Executing subagent, present only for a delegated run.
+	Agent        *string   `json:"agent,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 	Cwd          string    `json:"cwd"`
 	GitCommonDir *string   `json:"git_common_dir,omitempty"`
 
-	// Initiator Immediate parent of the executing agent, or the main agent for standalone work.
+	// Initiator Immediate launcher, or orchestrator for standalone work.
 	Initiator   string `json:"initiator"`
 	PhysicalCwd string `json:"physical_cwd"`
 	Revision    int64  `json:"revision"`

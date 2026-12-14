@@ -98,8 +98,13 @@ func assignmentCases() fstest.MapFS {
 		const prepare = `{"id":"base","kind":"prepare","handler":"Prepare","request":{"fixture":"%s"}},`
 		base := fmt.Sprintf(prepare, peer.fixture)
 		role, expanded := "  worker:", "  worker:"
+		command := "/fixture native turn"
+		commandRun, commandGuidance := `{"$absent":true}`, `{"$absent":true}`
 		switch peer.fixture {
+		case "codex":
+			commandRun, commandGuidance = `"{{steps.input-one.response.activation.run_id}}"`, `{"$not_empty":true}`
 		case "antigravity":
+			command = "/help native turn"
 			base = "" // PrepareAntigravity writes the configuration with its private socket.
 		case "pi":
 			role = "  worker: {backend: fixture, description: Test role}"
@@ -108,6 +113,7 @@ func assignmentCases() fstest.MapFS {
 		data := strings.NewReplacer(
 			"$fixture", peer.fixture, `"$base",`, base, "$install", peer.install,
 			"$workspace", peer.workspace, `"$request"`, peer.request, "$role", role, "$expanded", expanded,
+			`"$commandRun"`, commandRun, `"$commandGuidance"`, commandGuidance, "$command", command,
 		).Replace(assignment)
 		variants[peer.fixture+".jsonc"] = &fstest.MapFile{
 			Data:    []byte(data),

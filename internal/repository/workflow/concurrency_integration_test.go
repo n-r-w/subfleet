@@ -48,15 +48,11 @@ transitions: [{from: first, to: last, type: advance}]
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	s := usecase.New(New(db), projectdir.New(), nil, nil)
 	var actor session.Identity
-	actor.Agent = "orchestrator"
+	actor.Agent = config.Orchestrator
 	alias := filepath.Join(root, "link")
 	require.NoError(t, os.Symlink(root, alias))
 	start := mcp.Activation{
-		Catalog: config.WorkflowCatalog{
-			Definitions:  cfg.Workflows,
-			Agents:       cfg.Agents,
-			Orchestrator: cfg.Orchestrator,
-		},
+		Catalog:    cfg.Catalog(),
 		CWD:        mo.Some(alias),
 		WorkflowID: "work",
 		StartKey:   mo.Some("first"),
@@ -114,6 +110,19 @@ transitions: [{from: first, to: last, type: advance}]
 	require.ErrorAs(t, err, &rejected)
 	require.ErrorIs(t, err, mcp.ErrStartKeyConflict)
 	require.True(t, rejected.Current.IsNone())
+
+	// Act by using the right revision with a delegated binding at the storage barrier.
+	wrongScope := mo.Some("sf-7")
+	current, err := s.Inspect(ctx, actor, selected.ID)
+	require.NoError(t, err)
+	require.NoError(t, current.Exit("wrong scope"))
+	changed, err := New(db).Save(ctx, wrongScope, usecase.Record{
+		Origin: actor.Origin,
+		Run:    current,
+	}, mo.None[workflow.Run]())
+	// Assert a delegated save cannot close a standalone run even after a successful read.
+	require.NoError(t, err)
+	require.False(t, changed)
 
 	// Act on an inaccessible run and a missing run.
 	other := actor
@@ -191,5 +200,10 @@ transitions: [{from: first, to: last, type: advance}]
 	require.Len(t, remaining, 1)
 	require.Equal(t, old.Successor.MustGet(), remaining[0].ID)
 	require.Equal(t, alias, remaining[0].CWD)
+	// Act after replacement with the revoked grant and now missing directory.
+	closed, err := s.Activate(ctx, actor, retry)
+	// Assert the exact retry still returns the predecessor, not its successor.
+	require.NoError(t, err)
+	require.Equal(t, old, closed)
 	require.Empty(t, s.RecentFailures())
 }

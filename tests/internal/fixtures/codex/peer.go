@@ -30,7 +30,7 @@ func RunPeer(t *testing.T) {
 	log, err := os.OpenFile("codex-requests", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, log.Close()) })
-	thread := filepath.Base(dir)
+	thread := filepath.Base(dir) + "-" + os.Getenv("SUBFLEET_SESSION_ID")
 	nativeState := filepath.Join(os.Getenv("CODEX_HOME"), thread+".thread")
 	scanner := bufio.NewScanner(os.Stdin)
 	var step, turn int

@@ -43,7 +43,7 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 		actor.Origin.GitCommonDir = git
 	}
 	run := def.Start()
-	created, err := s.repo.Create(ctx, actor, key, run)
+	created, err := s.repo.Create(ctx, actor.SessionID, actor.Origin, key, run)
 	if err != nil {
 		return workflow.Run{}, s.failure(ctx, opActivate, actor, run.ID, err, mcp.ErrWorkflowStart)
 	}
@@ -65,7 +65,7 @@ func (s *Service) retry(
 	in mcp.Activation,
 	key string,
 ) (mo.Option[workflow.Run], error) {
-	result, err := s.repo.Started(ctx, actor, key)
+	result, err := s.repo.Started(ctx, actor.SessionID, key)
 	record, found := result.Get()
 	if err != nil {
 		if found {

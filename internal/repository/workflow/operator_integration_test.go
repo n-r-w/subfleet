@@ -22,9 +22,9 @@ func TestRunWindow(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	const seed = `WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<21)
- INSERT INTO workflow_runs(id,workflow_id,agent,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,
+ INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,
  stage_id,revision,status,created_at_ms,updated_at_ms)
- SELECT key,'test','main','main',path,path,'invalid','invalid','invalid','stage',1,state,0,changed FROM (
+ SELECT key,'test','orchestrator',path,path,'invalid','invalid','invalid','stage',1,state,0,changed FROM (
  SELECT 'old' key,'/p' path,'active' state,0 changed
  UNION ALL SELECT 'b','/p','active',1 UNION ALL SELECT 'a','/p/sub','active',1
  UNION ALL SELECT 'expired','/p','exited',99 UNION ALL SELECT 'neighbor','/p2','active',101

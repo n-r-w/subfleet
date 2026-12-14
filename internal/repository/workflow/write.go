@@ -12,27 +12,40 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
 // Create declines a competing owner key or an occupied delegated session without consuming either.
-func (s *Service) Create(ctx context.Context, actor session.Identity, key string, run workflow.Run) (bool, error) {
+func (s *Service) Create(
+	ctx context.Context,
+	sessionID mo.Option[string],
+	origin session.Origin,
+	key string,
+	run workflow.Run,
+) (bool, error) {
 	var inserted bool
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		var writeErr error
-		inserted, writeErr = insert(ctx, tx, actor, mo.Some(key), run)
+		inserted, writeErr = insert(ctx, tx, sessionID, origin, mo.Some(key), run)
 		return writeErr
 	})
 	return inserted && err == nil, err
 }
 
 // CreateAssignment adds the initial run to the session reservation.
-func (s *Service) CreateAssignment(ctx context.Context, tx *sql.Tx, owner session.Identity, run workflow.Run) error {
-	inserted, err := insert(ctx, tx, owner, mo.None[string](), run)
+func (s *Service) CreateAssignment(
+	ctx context.Context,
+	tx *sql.Tx,
+	sessionID string,
+	origin session.Origin,
+	run workflow.Run,
+) error {
+	inserted, err := insert(ctx, tx, mo.Some(sessionID), origin, mo.None[string](), run)
 	if err != nil {
 		return err
 	}
 	if !inserted {
-		return fmt.Errorf("session %s already has an active run", owner.SessionID.OrEmpty())
+		return fmt.Errorf("session %s already has an active run", sessionID)
 	}
 	return nil
 }
@@ -59,15 +72,16 @@ func (s *Service) FailAssignment(ctx context.Context, tx *sql.Tx, sessionID, run
 func insert(
 	ctx context.Context,
 	tx *sql.Tx,
-	actor session.Identity,
+	sessionID mo.Option[string],
+	origin session.Origin,
 	key mo.Option[string],
 	run workflow.Run,
 ) (bool, error) {
 	const query = `INSERT INTO workflow_runs(
- id,workflow_id,agent,session_id,initiator,cwd,physical_cwd,git_common_dir,start_key,
+ id,workflow_id,session_id,initiator,cwd,physical_cwd,git_common_dir,start_key,
  definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
- ON CONFLICT(agent,start_key) WHERE session_id IS NULL DO NOTHING
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ ON CONFLICT(start_key) WHERE session_id IS NULL DO NOTHING
  ON CONFLICT(session_id,start_key) DO NOTHING
  ON CONFLICT(session_id) WHERE status='` + workflow.Active + `' DO NOTHING`
 	def, err := json.Marshal(run.Definition)
@@ -78,9 +92,8 @@ func insert(
 	if err != nil {
 		return false, err
 	}
-	origin := actor.Origin
 	ms := run.UpdatedAt.UnixMilli()
-	res, err := tx.ExecContext(ctx, query, run.ID, run.Definition.ID, actor.Agent, actor.SessionID.ToPointer(),
+	res, err := tx.ExecContext(ctx, query, run.ID, run.Definition.ID, sessionID.ToPointer(),
 		origin.Initiator, origin.CWD, origin.PhysicalCWD, origin.GitCommonDir.ToPointer(), key.ToPointer(),
 		string(def), route, visited, run.Stage().ID, run.Revision, run.Status, ms, ms)
 	if err != nil {
@@ -93,13 +106,14 @@ func insert(
 // Save changes a single active revision and inserts any successor in the same commit.
 func (s *Service) Save(
 	ctx context.Context,
-	actor session.Identity,
-	run workflow.Run,
+	sessionID mo.Option[string],
+	record usecase.Record,
 	next mo.Option[workflow.Run],
 ) (bool, error) {
 	const update = `UPDATE workflow_runs SET route_json=?,visited_json=?,stage_id=?,revision=?,status=?,
  last_ground=?,last_basis=?,reason=?,successor_id=?,updated_at_ms=?
- WHERE id=? AND agent=? AND session_id IS ? AND status='` + workflow.Active + `' AND revision=?`
+ WHERE id=? AND session_id IS ? AND status='` + workflow.Active + `' AND revision=?`
+	run := record.Run
 	route, visited, err := encodeProgress(run)
 	if err != nil {
 		return false, err
@@ -120,8 +134,7 @@ func (s *Service) Save(
 			run.Successor.ToPointer(),
 			run.UpdatedAt.UnixMilli(),
 			run.ID,
-			actor.Agent,
-			actor.SessionID.ToPointer(),
+			sessionID.ToPointer(),
 			run.Revision-1,
 		)
 		if execErr != nil {
@@ -133,7 +146,7 @@ func (s *Service) Save(
 		}
 		changed = true
 		if successor, ok := next.Get(); ok {
-			created, writeErr := insert(ctx, tx, actor, mo.None[string](), successor)
+			created, writeErr := insert(ctx, tx, sessionID, record.Origin, mo.None[string](), successor)
 			if writeErr != nil {
 				return writeErr
 			}

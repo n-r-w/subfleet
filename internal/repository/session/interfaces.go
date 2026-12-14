@@ -11,6 +11,6 @@ import (
 
 // AssignmentWriter binds the initial run and its failed-start disposition to session transactions.
 type AssignmentWriter interface {
-	CreateAssignment(ctx context.Context, tx *sql.Tx, owner session.Identity, run workflow.Run) error
+	CreateAssignment(ctx context.Context, tx *sql.Tx, sessionID string, origin session.Origin, run workflow.Run) error
 	FailAssignment(ctx context.Context, tx *sql.Tx, sessionID, runID string, at time.Time) error
 }

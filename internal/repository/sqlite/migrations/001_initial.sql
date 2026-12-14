@@ -74,7 +74,6 @@ CREATE INDEX sessions_last_turn ON sessions (last_turn_at_ms);
 CREATE TABLE workflow_runs (
     id TEXT PRIMARY KEY NOT NULL,
     workflow_id TEXT NOT NULL,
-    agent TEXT NOT NULL,
     session_id TEXT REFERENCES sessions(id),
     initiator TEXT NOT NULL,
     cwd TEXT NOT NULL,
@@ -97,8 +96,8 @@ CREATE TABLE workflow_runs (
 
 CREATE INDEX workflow_active ON workflow_runs (status) WHERE status = 'active';
 CREATE INDEX workflow_changes ON workflow_runs (updated_at_ms);
-CREATE UNIQUE INDEX workflow_main_key ON workflow_runs (agent, start_key) WHERE session_id IS NULL;
+CREATE UNIQUE INDEX workflow_standalone_key ON workflow_runs (start_key) WHERE session_id IS NULL;
 CREATE UNIQUE INDEX workflow_session_key ON workflow_runs (session_id, start_key);
 CREATE UNIQUE INDEX workflow_session_active ON workflow_runs (session_id) WHERE status = 'active';
-CREATE INDEX workflow_directory ON workflow_runs (agent, physical_cwd, updated_at_ms DESC)
+CREATE INDEX workflow_directory ON workflow_runs (physical_cwd, updated_at_ms DESC)
     WHERE status = 'active' AND session_id IS NULL;

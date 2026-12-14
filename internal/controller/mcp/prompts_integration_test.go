@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -49,6 +50,14 @@ func TestFilteredPromptPages(t *testing.T) {
 	var actor session.Identity
 	actor.Agent = "reader"
 	actor.SessionID = mo.Some("sf-1")
+	// Act and assert: workflow_list offers exactly the same ordered names as the permitted preview set.
+	ctx := context.WithValue(t.Context(), catalogKey{}, catalog)
+	list, listErr := new(Service).listWorkflows(ctx, actor, struct{}{})
+	require.NoError(t, listErr)
+	require.Len(t, list.Workflows, granted)
+	for i, item := range list.Workflows {
+		require.Equal(t, want[i], item.ID)
+	}
 	var params *mcp.ListPromptsParams
 	for len(want) > 0 {
 		// Act by listing the first page or following the previous cursor.
@@ -74,7 +83,20 @@ func TestFilteredPromptPages(t *testing.T) {
 	_, invalid := listPrompts(catalog, actor, &mcp.ListPromptsParams{Meta: nil, Cursor: "!"})
 	//nolint:exhaustruct_v5 // The SDK defaults prompt arguments and metadata.
 	_, denied := getPrompt(catalog, actor, &mcp.GetPromptParams{Name: fmt.Sprintf(idFormat, width, 2)})
-	// Assert both requests fail.
+	// Act with a granted ID but unexpected arguments.
+	_, extra := getPrompt(
+		catalog,
+		actor,
+		&mcp.GetPromptParams{
+			Meta:           nil,
+			Name:           fmt.Sprintf(idFormat, width, 1),
+			Arguments:      map[string]string{"agent": "other"},
+			InputResponses: nil,
+			RequestState:   "",
+		},
+	)
+	// Assert each request fails.
+	require.Error(t, extra)
 	require.Error(t, invalid)
 	require.Error(t, denied)
 }

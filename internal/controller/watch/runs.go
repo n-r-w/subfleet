@@ -118,10 +118,14 @@ func (p *runPane) details(width int) []string {
 		}
 	}
 	r := &p.runs[p.index]
+	attribution := r.Initiator
+	if r.Agent != nil {
+		attribution = fmt.Sprintf(agents, r.Initiator, *r.Agent)
+	}
 	fields := []string{
 		fmt.Sprintf(heading, p.index+1, len(p.runs), r.WorkflowId, r.StageId, r.Status),
 		fmt.Sprintf(identity, r.RunId, r.Revision),
-		fmt.Sprintf(agents, r.Initiator, r.Agent),
+		attribution,
 	}
 	if r.SessionId != nil {
 		fields = append(fields, session+*r.SessionId)
