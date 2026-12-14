@@ -172,7 +172,7 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.T
 	}
 	ms := update.At.UnixMilli()
 	var started, last sql.NullInt64
-	if update.Event == state.TurnAccepted || update.Event == state.TurnSteered {
+	if update.Event.RecordsTurnAcceptance() {
 		started = sql.NullInt64{
 			Int64: update.StartedAt.UnixMilli(),
 			Valid: true,

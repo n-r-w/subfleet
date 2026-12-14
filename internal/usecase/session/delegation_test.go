@@ -65,19 +65,23 @@ func TestIdentifyReservation(t *testing.T) {
 		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, true, nil),
 		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-8").Return(state.Identity{}, false, nil),
 	)
-	// Act before acceptance and then after a failed write with the same persisted state.
+	// Act before acceptance.
 	_, pending := svc.Identify(t.Context(), actor.SessionID)
+	// Assert the caller can retry while startup is pending.
+	require.Error(t, pending)
+	require.Equal(t, mcp.PendingSession.WithDiagnostic(pending.Error()), pending)
+	// Arrange a failed write with the same persisted state.
 	var fault state.View
 	fault.ID = id
 	var failure state.FailureError
 	failure.Cause = errors.New("acceptance write failed")
 	fault.Failure = mo.Some(failure)
 	svc.publishFault(fault)
+	// Act after the write fault.
 	_, failed := svc.Identify(t.Context(), actor.SessionID)
-	// Assert only the pending call can retry, and operators retain the write cause.
-	require.Error(t, pending)
-	require.NotEqual(t, pending, failed)
+	// Assert the refusal is permanent and operators retain the write cause.
 	require.ErrorIs(t, failed, failure)
+	require.Equal(t, mcp.InvalidSession.WithCause(failure), failed)
 	// Act and assert: a later write fault does not invalidate an accepted identity.
 	actual, err := svc.Identify(t.Context(), actor.SessionID)
 	require.NoError(t, err)
@@ -85,7 +89,7 @@ func TestIdentifyReservation(t *testing.T) {
 	// Act and assert: an unknown ID cannot become an external caller.
 	_, err = svc.Identify(t.Context(), mo.Some("sf-8"))
 	require.Error(t, err)
-	require.NotEqual(t, pending, err)
+	require.Equal(t, mcp.InvalidSession.WithDiagnostic(err.Error()), err)
 }
 
 // TestToolObservations checks that the entire recovered batch reaches storage unchanged.

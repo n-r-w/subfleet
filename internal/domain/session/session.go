@@ -89,6 +89,11 @@ const RuntimeCleanupBlocked EventKind = "runtime_cleanup_blocked"
 // RuntimeReleaseFailed records why a retained resource remains.
 const RuntimeReleaseFailed EventKind = "runtime_release_failed"
 
+// RecordsTurnAcceptance reports whether the event marks input as accepted, including steering.
+func (kind EventKind) RecordsTurnAcceptance() bool {
+	return kind == TurnAccepted || kind == TurnSteered
+}
+
 // OutputKind describes the content of a progress record.
 type OutputKind string
 
