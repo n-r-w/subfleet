@@ -33,7 +33,7 @@ model Agent {
   ...Availability;
 }
 
-/** All configured agents, independent of grants. */
+/** All configured subagents, including unavailable roles and those hidden by grants. */
 model Agents {
   agents: Agent[];
 }
@@ -59,7 +59,7 @@ model Session {
   orchestrator_id: string;
   /** The session ID visible to its MCP orchestrator. */
   local_session_id: string;
-  /** Agent that directly launched this session. */
+  /** Immediate launcher: orchestrator for an external client, otherwise the parent role. */
   initiator: string;
   /** Subfleet role selected for the session. */
   agent: string;
@@ -90,8 +90,9 @@ model Session {
   last_turn_at?: utcDateTime;
 }
 
-/** Sessions visible under the requested project and initiating agent filters. */
+/** Sessions visible under the requested workspace and initiator filters. */
 model Sessions {
+  /** Requested initiator, absent for an unfiltered listing. */
   agent?: string;
   sessions: Session[];
 }
@@ -221,7 +222,7 @@ op agents(): Agents
 @operationId("GetSessions")
 @doc("With a directory or Git repository filter, select all visible starting or running sessions and up to 20 visible inactive sessions from the last 24 hours, then apply any live write-fault state. Without either filter, return all visible sessions.")
 op sessions(
-  @doc("Match the exact recorded name of the initiating agent.")
+  @doc("Match the recorded initiator exactly, including case. Use orchestrator for first-level delegations.")
   @query agent?: string,
   @query project?: string,
   @doc("Match sessions recorded for this absolute Git common directory.")
@@ -264,6 +265,7 @@ model WorkflowRuns {
 @operationId("GetWorkflowRuns")
 @doc("Intersect the recorded workspace and exact initiator filters. Within active and closed groups, order by latest change first, then ascending run ID.")
 op workflowRuns(
+  @doc("Match the exact, case-sensitive initiator. Use orchestrator for standalone and first-level runs.")
   @query agent?: string,
   @query project?: string,
   @query git_common_dir?: string,
@@ -276,6 +278,7 @@ model WorkflowError {
   occurred_at: utcDateTime;
   operation: string;
   message: string;
+  /** Recorded initiator, absent if ownership could not be established. */
   initiator?: string;
   physical_cwd?: string;
   session_id?: string;
@@ -292,6 +295,7 @@ model WorkflowErrors {
 @operationId("GetWorkflowErrors")
 @doc("Filter the last 20 workflow failures since startup. Only unfiltered queries include failures without known ownership.")
 op workflowErrors(
+  @doc("Match the recorded initiator exactly, including case, even after role removal.")
   @query agent?: string,
   @query project?: string,
   @query git_common_dir?: string,
@@ -342,7 +346,7 @@ Entries are in ascending sequence order. Resume exclusively after after_seq or t
 """)
 op events(
   @path id: string,
-  @doc("Match the exact recorded name of the initiating agent.")
+  @doc("Match the recorded initiator exactly, including case. A mismatch returns 404, even with a valid cursor.")
   @query agent?: string,
   @query project?: string,
   @doc("Match sessions recorded for this absolute Git common directory.")

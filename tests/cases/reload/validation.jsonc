@@ -48,7 +48,7 @@
     {"id":"reload-5","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"check-5","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-5.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"type"}}}}},
     // Act and assert: reject the invalid role without publishing the candidate.
-    {"id":"candidate-6","kind":"prepare","handler":"Prepare","request":{"yaml":"agents: {orchestrator: {backend: named, description: Test}}"}},
+    {"id":"candidate-6","kind":"prepare","handler":"Prepare","request":{"yaml":"backends: {named: {type: pi}}\nagents: {orchestrator: {backend: named, description: Test}}"}},
     {"id":"reload-6","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"check-6","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-6.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"orchestrator"}}}}},
     // Act and assert: reject the invalid role without publishing the candidate.

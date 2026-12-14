@@ -161,7 +161,13 @@ sfw
 Useful options:
 
 - `--url http://127.0.0.1:<port>` - connect to a daemon on a custom port
-- `--agent <name>` - match the immediate initiating agent exactly, even after removal. Omit for all work in scope.
+- `--agent <name>` - match the immediate initiator exactly, including case, even after role removal. Omit for all work in scope.
+
+For example, if an external client launches a role named `Orchestrator` which then launches `helper`:
+
+- `sfw --agent orchestrator` shows standalone runs and the first delegation, including any workflow assigned to `Orchestrator`.
+- `sfw --agent Orchestrator` shows the session and runs it launched for `helper`. The filter selects the launcher, not the executor.
+- `sfw --agent ORCHESTRATOR` shows no work unless that exact name also initiated work.
 
 Behavior notes:
 
@@ -170,11 +176,11 @@ Behavior notes:
 - Outside a Git repository, `sfw` shows sessions and runs started in the current directory or its descendants.
 - The session list shows active sessions first, followed by up to 20 inactive sessions from the last 24 hours. The selected journal stays open when its session leaves that list. The header shows the selected initiator → executor. A lost connection resumes from the last displayed event; a denied or missing journal clears the selection.
 
-The summary at the top of the screen shows the number of active runs and the latest change, even before you start a session. Press `w` to replace the list with run details. Move between runs with the arrow keys and page through long details with `Page Up` and `Page Down`. The selection follows the run as the order changes. Press `w` again to return to sessions. Your selected journal and scroll position stay in view. Run refreshes are independent of session updates. If a refresh fails, check the error in the footer before relying on the last displayed data.
+The summary at the top of the screen shows the number of active runs and the latest change, even before you start a session. Press `w` to replace the list with run details. Move between runs with the arrow keys and page through long details with `Page Up` and `Page Down`. Standalone details show only `orchestrator`. Delegated details show the initiator → executor and the global session ID. The selection follows the run as the order changes. Press `w` again to return to sessions. Your selected journal and scroll position stay in view. Run refreshes are independent of session updates. If a refresh fails, check the error in the footer before relying on the last displayed data.
 
 ### Inspect work over HTTP
 
-The Operator API is for the local owner. `GET /api/v1/agents` lists every configured subagent, including hidden or unavailable roles, with its description, backend, driver and availability. `GET /api/v1/workflow-runs`, `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. An unmatched name returns no rows and an out-of-scope journal returns 404. Changing grants does not affect these reads.
+The Operator API is for the local owner. `GET /api/v1/agents` lists every configured subagent, including hidden or unavailable roles, with its description, backend, driver and availability. `GET /api/v1/workflow-runs`, `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. The `agent` query uses the same case-sensitive selection as `sfw --agent`. An unmatched name returns no rows. An out-of-scope journal returns 404, even when resuming with `Last-Event-ID`. Removing roles or changing grants does not affect these reads or the scope of [workflow errors](#logs-and-saved-state).
 
 For example, to inspect work initiated by external clients in the current Git repository, including linked worktrees:
 

@@ -60,7 +60,7 @@ paths:
         - name: agent
           in: query
           required: false
-          description: Match the exact recorded name of the initiating agent.
+          description: Match the recorded initiator exactly, including case. Use orchestrator for first-level delegations.
           schema:
             type: string
           explode: false
@@ -114,7 +114,7 @@ paths:
         - name: agent
           in: query
           required: false
-          description: Match the exact recorded name of the initiating agent.
+          description: Match the recorded initiator exactly, including case. A mismatch returns 404, even with a valid cursor.
           schema:
             type: string
           explode: false
@@ -190,6 +190,7 @@ paths:
         - name: agent
           in: query
           required: false
+          description: Match the recorded initiator exactly, including case, even after role removal.
           schema:
             type: string
           explode: false
@@ -232,6 +233,7 @@ paths:
         - name: agent
           in: query
           required: false
+          description: Match the exact, case-sensitive initiator. Use orchestrator for standalone and first-level runs.
           schema:
             type: string
           explode: false
@@ -329,7 +331,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Agent'
-      description: All configured agents, independent of grants.
+      description: All configured subagents, including unavailable roles and those hidden by grants.
     AttachHint:
       type: object
       required:
@@ -574,7 +576,7 @@ components:
           description: The session ID visible to its MCP orchestrator.
         initiator:
           type: string
-          description: Agent that directly launched this session.
+          description: 'Immediate launcher: orchestrator for an external client, otherwise the parent role.'
         agent:
           type: string
           description: Subfleet role selected for the session.
@@ -649,11 +651,12 @@ components:
       properties:
         agent:
           type: string
+          description: Requested initiator, absent for an unfiltered listing.
         sessions:
           type: array
           items:
             $ref: '#/components/schemas/Session'
-      description: Sessions visible under the requested project and initiating agent filters.
+      description: Sessions visible under the requested workspace and initiator filters.
     WorkflowError:
       type: object
       required:
@@ -670,6 +673,7 @@ components:
           type: string
         initiator:
           type: string
+          description: Recorded initiator, absent if ownership could not be established.
         physical_cwd:
           type: string
         session_id:

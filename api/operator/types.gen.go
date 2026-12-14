@@ -229,7 +229,7 @@ type Agent struct {
 	Warning          *string  `json:"warning,omitempty"`
 }
 
-// Agents All configured agents, independent of grants.
+// Agents All configured subagents, including unavailable roles and those hidden by grants.
 type Agents struct {
 	Agents []Agent `json:"agents"`
 }
@@ -362,7 +362,7 @@ type Session struct {
 	// Id Global identifier used by Operator routes.
 	Id string `json:"id"`
 
-	// Initiator Agent that directly launched this session.
+	// Initiator Immediate launcher: orchestrator for an external client, otherwise the parent role.
 	Initiator        string     `json:"initiator"`
 	InstalledVersion *string    `json:"installed_version,omitempty"`
 	LastEventSeq     int64      `json:"last_event_seq"`
@@ -391,14 +391,16 @@ type SessionOutcome string
 // SessionStatus defines model for Session.Status.
 type SessionStatus string
 
-// Sessions Sessions visible under the requested project and initiating agent filters.
+// Sessions Sessions visible under the requested workspace and initiator filters.
 type Sessions struct {
+	// Agent Requested initiator, absent for an unfiltered listing.
 	Agent    *string   `json:"agent,omitempty"`
 	Sessions []Session `json:"sessions"`
 }
 
 // WorkflowError A workflow operation that failed, with its known ownership and original diagnostic.
 type WorkflowError struct {
+	// Initiator Recorded initiator, absent if ownership could not be established.
 	Initiator   *string   `json:"initiator,omitempty"`
 	Message     string    `json:"message"`
 	OccurredAt  time.Time `json:"occurred_at"`
@@ -452,7 +454,7 @@ type WorkflowRuns struct {
 
 // GetSessionsParams defines parameters for GetSessions.
 type GetSessionsParams struct {
-	// Agent Match the exact recorded name of the initiating agent.
+	// Agent Match the recorded initiator exactly, including case. Use orchestrator for first-level delegations.
 	Agent   *string `form:"agent,omitempty" json:"agent,omitempty"`
 	Project *string `form:"project,omitempty" json:"project,omitempty"`
 
@@ -462,7 +464,7 @@ type GetSessionsParams struct {
 
 // GetSessionEventsParams defines parameters for GetSessionEvents.
 type GetSessionEventsParams struct {
-	// Agent Match the exact recorded name of the initiating agent.
+	// Agent Match the recorded initiator exactly, including case. A mismatch returns 404, even with a valid cursor.
 	Agent   *string `form:"agent,omitempty" json:"agent,omitempty"`
 	Project *string `form:"project,omitempty" json:"project,omitempty"`
 
@@ -474,6 +476,7 @@ type GetSessionEventsParams struct {
 
 // GetWorkflowErrorsParams defines parameters for GetWorkflowErrors.
 type GetWorkflowErrorsParams struct {
+	// Agent Match the recorded initiator exactly, including case, even after role removal.
 	Agent        *string `form:"agent,omitempty" json:"agent,omitempty"`
 	Project      *string `form:"project,omitempty" json:"project,omitempty"`
 	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`
@@ -481,6 +484,7 @@ type GetWorkflowErrorsParams struct {
 
 // GetWorkflowRunsParams defines parameters for GetWorkflowRuns.
 type GetWorkflowRunsParams struct {
+	// Agent Match the exact, case-sensitive initiator. Use orchestrator for standalone and first-level runs.
 	Agent        *string `form:"agent,omitempty" json:"agent,omitempty"`
 	Project      *string `form:"project,omitempty" json:"project,omitempty"`
 	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`

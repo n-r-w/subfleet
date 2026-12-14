@@ -230,6 +230,11 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 			"backends: {p: {type: pi}}\nagents: {a: {backend: p, description: Test, workflows: [missing]}}",
 			"missing",
 		},
+		{
+			"reserved role with valid launch settings",
+			"backends: {pi: {type: pi}}\nagents: {orchestrator: {backend: pi, description: Test}}",
+			"orchestrator",
+		},
 		{"invalid allowlist", "orchestrator: {agents: reviewer}", "decode agents:"},
 		{
 			"invalid role mode",

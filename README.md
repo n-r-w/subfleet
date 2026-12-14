@@ -166,7 +166,7 @@ sfw
 
 `sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. Press `w` to inspect active and recently closed workflows without leaving the selected journal. In a Git repository, `sfw` shows work across all worktrees of that repository (requires Git 2.31 or later on `PATH`).
 
-Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--agent orchestrator` to show only work initiated by external clients. See [Terminal controls](docs/operation.md#controls) for keyboard shortcuts and color themes.
+Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--agent orchestrator` to show only standalone work and first-level delegations. To follow work a subagent launches, use its exact role name with `--agent`. See [Monitor sessions and workflows](docs/operation.md#monitor-sessions-and-workflows) for examples, keyboard shortcuts and color themes.
 
 ## Next steps
 
