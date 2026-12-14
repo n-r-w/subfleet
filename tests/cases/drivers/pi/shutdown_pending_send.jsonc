@@ -6,7 +6,7 @@
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "conn"}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
     {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_init", "arguments": {}}},
     {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "shutdown", "prompt": "first", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
@@ -27,7 +27,7 @@
     {"id": "check-previous", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.previous.response}}", "expected": {"values": ["1:completed:first"]}}},
     // Act by restarting and waiting on the same session with the original credential.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "new"}},
+    {"id": "reconnect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "new"}},
     {"id": "reopened", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
     // Assert that restart leaves the old peer released and does not replay the candidate.

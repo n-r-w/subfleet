@@ -2,14 +2,13 @@
 
 - **subfleet**: Local MCP daemon, stdio bridge, and terminal monitor for delegating coding tasks to heterogeneous CLI subagents.
 - **daemon**: Long-running local server process (`subfleet serve`) that owns active backend processes, durable state, and loopback HTTP and MCP endpoints.
-- **agent**: A named coding assistant with its own permissions to delegate tasks and use workflows. The same agent can work as a main agent, a subagent or both.
-- **main agent (host agent)**: An agent that connects to Subfleet from a client started outside the daemon, directly over Streamable HTTP or through the stdio bridge.
+- **agent**: A coding assistant using Subfleet as an external orchestrator or a subagent.
+- **external orchestrator**: An agent working at the top level, outside a delegated session. All such clients share one set of permissions.
 - **operator**: The person who configures Subfleet and inspects work through the Operator API or terminal monitor.
-- **orchestrator**: Owner of delegated conversations created by `subagent_init`, bound to a main agent or a specific delegated session and identified publicly by `orch-N`.
-- **registration**: An MCP client configuration selecting a main agent or restricting access to delegated sessions.
-- **initiator**: The agent that directly launched a session, or the main agent that started a standalone workflow run.
-- **executor**: The agent that runs the delegated task.
-- **session proof**: A private bearer (`session_token`) identifying one delegated session independently of its MCP connection.
+- **orchestrator**: Owner of a group of delegated conversations, created by `subagent_init` at the top level or within one delegated session. Its public ID is `orch-N`; its private `orchestrator_token` selects that owner's conversations.
+- **registration**: The MCP client configuration that launches the stdio bridge.
+- **initiator**: The external orchestrator or subagent that directly launched a session, including its workflow runs. The external orchestrator initiates standalone runs.
+- **executor**: The subagent that performs a delegated task.
 - [Workflow terms](specs/features/workflows/terms.md): workflow, catalog, stage, transition and run.
 - **ACP (Agent Client Protocol)**: Standard JSON-RPC 2.0 protocol over `stdin`/`stdout` used by coding-agent CLIs to expose session creation, resumption, prompting, cancellation, structured progress updates, and permission requests.
 - **backend**: Configured CLI installation (for example, `pi`, `codex`, `acp`, or `tmux`) bound to a driver kind, optional profile, executable path, arguments, and environment.
@@ -17,7 +16,7 @@
 - **profile**: CLI-specific strategy plugged into a multi-CLI driver (`tmux_session` or `acp`, for example `antigravity` or `generic`) to handle CLI-specific launch conventions, capabilities, instruction delivery, permissions, error classification, or observation.
 - **generic profile**: Built-in baseline ACP `profile` used when a `backend` connects an ACP-compatible CLI without a dedicated CLI-specific profile.
 - **subagent**: An agent that Subfleet launches on a configured backend to perform a delegated task. Its role describes the work it does.
-- **session**: Durable conversation owned by one orchestrator, identified globally by `sf-N` and locally within its orchestrator by an owner-local `sf-N` ID.
+- **session**: A durable delegated conversation owned by one orchestrator. Its global ID identifies the conversation across Subfleet; the ID returned to its owner is local to that orchestrator. Both use the form `sf-N`.
 - **turn**: Single accepted prompt-response cycle inside a session, numbered sequentially (`prompt_number`).
 - **settlement**: Terminal outcome of a turn (`completed`, `failed`, or `stopped`) together with its response text or structured failure facts.
 - **failure facts**: Structured error metadata (original message, source codes, submission certainty, failure kind, related diagnostics, optional screen snapshot) preserved alongside raw error text.

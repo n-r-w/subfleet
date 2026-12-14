@@ -3,7 +3,7 @@
 > [!WARNING]
 > Subfleet is in early alpha. Configuration, APIs, and CLI behavior are under active development and may change in breaking ways between releases.
 
-Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any MCP-compatible coding agent. You can also share [workflows](docs/operation.md#workflows) across clients and resume a task by ID, even after restarting the daemon. Subfleet includes `sfw`, a terminal monitor for following subagent sessions and workflow runs.
+Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any coding agent that supports stdio MCP. You can also share [workflows](docs/operation.md#workflows) across clients and resume a task by ID, even after restarting the daemon. Subfleet includes `sfw`, a terminal monitor for following subagent sessions and workflow runs.
 
 ![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
 
@@ -41,7 +41,7 @@ Create `~/.config/subfleet/config.yaml`:
 mkdir -p ~/.config/subfleet
 ```
 
-Here is a minimal configuration with one main agent (`host`) and one subagent (`analyst`) on Pi. Replace `backends` with `codex` or a two-level `type` + `profile` entry (`type: acp` with `profile: antigravity` for Antigravity, `type: acp` with `profile: generic` or omitted `profile` for any standard ACP-compatible CLI, or `type: tmux` with `profile: antigravity`):
+This minimal configuration lets any external client delegate to the Pi subagent `analyst`. Only roles Subfleet can launch belong in `agents`. Put `type` on the backend, not on the role. By default external clients can start all configured roles, while subagents cannot delegate further. See [Agent permissions](docs/operation.md#agent-permissions) to change these grants.
 
 ```yaml
 backends:
@@ -50,20 +50,17 @@ backends:
     bin: pi
 
 agents:
-  host:
-    type: main
-    agents: [analyst]
   analyst:
-    type: subagent
     backend: pi
     description: Reviews code and explains findings.
     instructions: Review the requested code without editing it. Report concrete findings with file references.
-
 ```
 
-For a multi-backend starting point (`pi`, `acp` for Antigravity, and `codex`), copy [docs/examples/config.yaml](docs/examples/config.yaml) and keep only the backends you have installed. For every available option and default, see [docs/examples/config.full.yaml](docs/examples/config.full.yaml) and the [Configuration guide](docs/operation.md#configuration).
+For a multi-backend starting point (`pi`, `acp` for Antigravity, and `codex`), copy [docs/examples/config.yaml](docs/examples/config.yaml) and keep only installed backends and the roles that use them. For every available option and default, see [docs/examples/config.full.yaml](docs/examples/config.full.yaml) and the [Configuration guide](docs/operation.md#configuration).
 
 ## Run the daemon
+
+Use matching daemon, bridge and monitor versions. If replacing an earlier installation, stop it and choose a fresh `server.state_dir` for this version. Do not reuse or delete the old database.
 
 Start Subfleet in the foreground:
 
@@ -86,48 +83,9 @@ After editing the YAML file, [reload the configuration](docs/operation.md#reload
 
 ## Connect to an MCP client
 
-Use the registration for the main agent you configured, here `host`. Both transports support nested delegation. If a delegated CLI needs Subfleet tools, give it a **separate delegated registration** such as `http://127.0.0.1:7337/mcp?delegated=*` instead of the host registration. Check project settings as well as global settings. See [Agent permissions](docs/operation.md#agent-permissions).
+Register one **stdio** server running `subfleet mcp`. Use the same entry when the client runs as a subagent. The bridge connects to `http://127.0.0.1:7337` by default. For another port, use arguments such as `["mcp", "--url", "http://127.0.0.1:7444"]`. Supply only the loopback base URL. Direct HTTP, paths and query parameters are unsupported.
 
-### Direct HTTP
-
-Point your MCP client at `http://127.0.0.1:7337/mcp?agent=host` (or your configured port).
-
-**VS Code** (`.vscode/mcp.json` in a trusted workspace):
-
-```json
-{
-  "servers": {
-    "subfleet": { "type": "http", "url": "http://127.0.0.1:7337/mcp?agent=host" }
-  }
-}
-```
-
-**Claude Code** (run in your project):
-
-```sh
-claude mcp add --transport http --scope local subfleet 'http://127.0.0.1:7337/mcp?agent=host'
-```
-
-**Codex CLI** (`~/.codex/config.toml`):
-
-```toml
-[mcp_servers.subfleet]
-url = "http://127.0.0.1:7337/mcp?agent=host"
-```
-
-**Antigravity CLI** (`~/.gemini/config/mcp_config.json`):
-
-```json
-{
-  "mcpServers": {
-    "subfleet": { "serverUrl": "http://127.0.0.1:7337/mcp?agent=host" }
-  }
-}
-```
-
-### Stdio bridge (`subfleet mcp`)
-
-Set the client command to the absolute path to `subfleet`. Supply `mcp`, `--url` and the full registration URL as arguments.
+Leave `SUBFLEET_SESSION_ID` unset for external clients. For delegated work the CLI must start a separate bridge for each session and forward that process's inherited `SUBFLEET_SESSION_ID` unchanged, including on resume. Never set a fixed value. For Pi, use an MCP extension or wrapper that forwards the environment.
 
 **VS Code** (`.vscode/mcp.json`):
 
@@ -137,7 +95,7 @@ Set the client command to the absolute path to `subfleet`. Supply `mcp`, `--url`
     "subfleet": {
       "type": "stdio",
       "command": "/absolute/path/to/subfleet",
-      "args": ["mcp", "--url", "http://127.0.0.1:7337/mcp?agent=host"]
+      "args": ["mcp"]
     }
   }
 }
@@ -147,7 +105,7 @@ Set the client command to the absolute path to `subfleet`. Supply `mcp`, `--url`
 
 ```sh
 claude mcp add --transport stdio --scope local subfleet -- \
-  /absolute/path/to/subfleet mcp --url 'http://127.0.0.1:7337/mcp?agent=host'
+  /absolute/path/to/subfleet mcp
 ```
 
 **Codex CLI** (`~/.codex/config.toml`):
@@ -155,7 +113,8 @@ claude mcp add --transport stdio --scope local subfleet -- \
 ```toml
 [mcp_servers.subfleet]
 command = "/absolute/path/to/subfleet"
-args = ["mcp", "--url", "http://127.0.0.1:7337/mcp?agent=host"]
+args = ["mcp"]
+env_vars = ["SUBFLEET_SESSION_ID"]
 ```
 
 **Antigravity CLI** (`~/.gemini/config/mcp_config.json`):
@@ -165,11 +124,17 @@ args = ["mcp", "--url", "http://127.0.0.1:7337/mcp?agent=host"]
   "mcpServers": {
     "subfleet": {
       "command": "/absolute/path/to/subfleet",
-      "args": ["mcp", "--url", "http://127.0.0.1:7337/mcp?agent=host"]
+      "args": ["mcp"]
     }
   }
 }
 ```
+
+### Troubleshooting the connection
+
+If the bridge cannot connect, check the daemon port and remove old URL registrations. An empty `SUBFLEET_SESSION_ID` is invalid. If the variable is missing from a delegated bridge, the client appears external. It cannot see its assigned run. Without an assignment it may silently gain top-level permissions.
+
+For Codex, check the `warning` on the backend in `/health`. Missing forwarding in the enabled user registration does not block launch. Add the `env_vars` entry shown above and restart the client. Check project overrides and wrappers even if there is no warning.
 
 ## Delegate a task
 
@@ -183,11 +148,11 @@ Asking a role not to edit files is only an instruction. To enforce read-only acc
 
 ## Run a workflow
 
-To guide a task through a set of stages, enable a [workflow catalog](docs/operation.md#workflows) and grant the main agent access to the example `review` workflow. Ask your client:
+To guide a task through a set of stages, enable a [workflow catalog](docs/operation.md#workflows) that includes the example `review` workflow. Ask your client:
 
 > Use Subfleet's review workflow for the changes in this directory. Give me the run ID so I can resume later.
 
-The client needs the workflow tools enabled. Prompt menus are optional. To continue in a new chat, use the same main agent and ask it to inspect the run by ID. If you lost the ID, ask it to find unfinished runs in that directory.
+The client needs the workflow tools enabled. Prompt menus are optional. To continue in a new chat, ask any external client to inspect the run by ID. If you lost the ID, ask it to find unfinished runs in that directory.
 
 To assign the same workflow to new delegated tasks, set `initial_workflow: review` on a subagent that has the `review` grant and [delegated MCP access](docs/operation.md#workflows).
 
@@ -201,7 +166,7 @@ sfw
 
 `sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. Press `w` to inspect active and recently closed workflows without leaving the selected journal. In a Git repository, `sfw` shows work across all worktrees of that repository (requires Git 2.31 or later on `PATH`).
 
-Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--agent host` to show only work initiated directly by `host`. See [Terminal controls](docs/operation.md#controls) for keyboard shortcuts and color themes.
+Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--agent orchestrator` to show only work initiated by external clients. See [Terminal controls](docs/operation.md#controls) for keyboard shortcuts and color themes.
 
 ## Next steps
 

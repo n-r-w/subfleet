@@ -14,7 +14,7 @@
 
 See `docs/terms.md` for the full domain glossary. Key terms used in this document:
 
-- **MCP**: Model Context Protocol served over Streamable HTTP (`/mcp`) and adapted to stdio via `subfleet mcp`.
+- **MCP**: Model Context Protocol served to clients over stdio via `subfleet mcp`.
 - **Session actor**: Lazily spawned per-session goroutine that owns mutable session state, consumes driver events, commits SQLite transactions, and coordinates a serialized command worker for long-running driver I/O.
 - **Driver event**: Concrete discriminated struct (`usecase/session.DriverEvent`) sent by a driver to a session actor over a session-scoped channel, with `HandleEpoch` and an optional `Ack` channel for durability barriers.
 - **WAL**: SQLite Write-Ahead Logging mode enabling concurrent reads alongside a single active write transaction.
@@ -23,7 +23,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 
 - **System boundary**: `subfleet` runs on the developer's local machine as one daemon process (`subfleet serve`) plus short-lived CLI clients (`subfleet mcp`, `subfleet watch`).
 - **External consumers**:
-  - Local host agents (IDEs, CLI coding agents) connecting over MCP Streamable HTTP (`/mcp`) or `subfleet mcp` stdio bridge.
+  - Local host agents (IDEs, CLI coding agents) connecting through the `subfleet mcp` stdio bridge.
   - Human operators inspecting sessions and workflows, reloading configuration, or running `subfleet watch` over the loopback Operator HTTP API (`/health`, `/api/v1/...`).
 - **Neighbor systems**:
   - Backend CLI executables (`pi`, `codex`, ACP CLIs such as `agy` or standard ACP binaries, and `antigravity` via `tmux`) launched as detached POSIX process groups.
@@ -47,14 +47,14 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 ## Components
 
 - `cmd/subfleet`:
-  - Purpose: minimal CLI entry point dispatching `serve`, `mcp`, and `watch`, loading CLI/process env vars (`SUBFLEET_CONFIG`) via `caarlos0/env/v11`.
+  - Purpose: minimal CLI entry point dispatching `serve`, `mcp`, and `watch`, loading process settings through `internal/config`.
   - Project dependencies: `internal/app`, `internal/config`, `internal/domain/config`, `internal/controller/bridge` and `internal/controller/watch`.
 - `internal/app`:
   - Purpose: composition root wiring concrete implementations across all layers: first wires stateless driver config decoders (`NewConfigDecoder`) into `internal/config` to parse the initial YAML and learn `server.state_dir`, then constructs runtime drivers (`driver/tmux.New(terminalProfiles(<state_dir>/tmux-logs))`, `driver/acp.New(acpProfiles(<state_dir>/acp-logs))`, `driver/pi.New`, `driver/codex.New`), invokes `acpDriver.SweepStaleArtifacts(ctx)` after `sqlite.New` and loopback `listen` succeed (so a second daemon failing to bind the port cannot delete live artifacts), passes maps (`map[driver.Kind]Driver`, `map[driver.Kind]AvailabilityChecker`, `map[driver.Kind]daemon.ManagedAgentManager`) directly into use-case constructors with no wrapper types in `internal/app`, configures `internal/infra/logging` with a shared `*slog.LevelVar` injected directly into `usecase/daemon`, mounts the concrete MCP handler into `controller/http` after session restore, and orchestrates the 4-phase graceful shutdown sequence.
   - Interfaces: none (uses concrete types only).
 - `internal/config`:
   - Purpose: loads and validates reloadable YAML daemon configuration and CLI/process env vars (`caarlos0/env/v11`), owns the two-level mapping from authored YAML backend `type` (`pi`, `codex`, `tmux`, `acp`) and `profile` (`tmux` requires an explicit `profile`; `acp` defaults `profile` to `generic` when omitted and supports `antigravity`; `pi` and `codex` reject `profile`) to the typed `(driver.Kind, driver.ProfileKind)` values defined by `internal/domain/driver`, uses `ServerConfigDecoder` for driver-owned server settings (such as `server.tmux_socket`), uses `DriverConfigDecoder` for backend and role settings, resolves YAML-relative `instructions_file` paths, and supplies the same validated `internal/domain/config` snapshot on startup and reload. Driver settings are carried as opaque JSON bytes.
-  - Contracts: YAML config file, process environment variables (`SUBFLEET_CONFIG`).
+  - Contracts: YAML config file, process environment variables (`SUBFLEET_CONFIG`, `SUBFLEET_SESSION_ID`).
 - `internal/domain`:
   - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`config`, `session`, `catalog`, `driver`, `workflow`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/session`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
 - `internal/usecase/daemon`:
@@ -62,11 +62,11 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Consumes: `SessionLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
   - Provides: `controller/http.ReloadUsecase`.
 - `internal/usecase/catalog`:
-  - Purpose: single atomic owner of the active `domain/config.Config` snapshot (updated by `CatalogLifecycle.Publish`); checks current registration eligibility, grants, depth and backend availability for discovery and launch.
+  - Purpose: single atomic owner of the active `domain/config.Config` snapshot (updated by `CatalogLifecycle.Publish`); checks current grants, depth and backend availability for discovery and launch.
   - Consumes: `AvailabilityChecker` (wired as `map[driver.Kind]AvailabilityChecker` from `internal/app`).
   - Provides: `controller/mcp.CatalogUsecase`, `controller/http.CatalogUsecase`, `usecase/daemon.CatalogLifecycle`, `usecase/session.CatalogPolicy`, `usecase/workflow.Catalog`.
 - `internal/usecase/session`:
-  - Purpose: owns registration admission, session proof issuance and verification, orchestrator authentication, owner-local and global session ID resolution, lazy session actors and serialized command workers with race-free manager-to-actor handoff, handle-epoch isolation, turn ordering, manager-level `subagent_wait` broadcast notifications and SSE coalescing wakeup registry, idle TTL release, retained-resource cleanup for cold sessions, atomic managed-agent reference sweeps during reloads, live in-memory overlay (`AttachHint` + write-fault states), and startup recovery.
+  - Purpose: resolves the acting identity and owns orchestrator authentication, owner-local and global session ID resolution, lazy session actors and serialized command workers with race-free manager-to-actor handoff, handle-epoch isolation, turn ordering, manager-level `subagent_wait` broadcast notifications and SSE coalescing wakeup registry, idle TTL release, retained-resource cleanup for cold sessions, atomic managed-agent reference sweeps during reloads, live in-memory overlay (`AttachHint` + write-fault states), and startup recovery.
   - Consumes: `SessionRepository`, `ProjectDirResolver`, `Driver` (wired as `map[driver.Kind]Driver`), `CatalogPolicy`, `WorkflowSupport`.
   - Provides: `controller/mcp.DelegationUsecase`, `usecase/daemon.SessionLifecycle`, `usecase/operator.SessionSource`.
 - `internal/usecase/workflow`:
@@ -80,9 +80,9 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/controller/http`:
   - Purpose: enforces loopback-only `Host`/`Origin` checks, implements `api/operator.StrictServerInterface` for JSON REST routes (`/health`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/workflow-runs`, `/api/v1/workflow-errors`, and `/api/v1/reload`), serves on the HTTP context supplied and canceled by `internal/app`, while the daemon use case detaches a reload from request cancellation only after admitting it, mounts a dedicated `http.Handler` on the same `http.ServeMux` for streaming `GET /api/v1/sessions/{id}/events` (chunked JSONL snapshot by default or live SSE with keepalives, backpressure, pre-header auth errors, and disconnect handling), and mounts `/mcp` as a standard-library `http.Handler` supplied by `internal/app`.
 - `internal/controller/mcp`:
-  - Purpose: binds one registration to a negotiated session on the shared SDK server. Middleware filters tool availability and prompt previews by the published catalog. Tool and prompt handlers participate in cancellation and drain. The [MCP tool contract](mcp-contract.md) separates corrective guidance from operator diagnostics.
+  - Purpose: checks the bridge marker and binds the SDK transport session to the external context or one global session ID. Middleware filters tool availability and prompt previews by the published catalog. Tool and prompt handlers participate in cancellation and drain. The [MCP tool contract](mcp-contract.md) separates corrective guidance from operator diagnostics.
 - `internal/controller/bridge`:
-  - Purpose: implements `subfleet mcp` using `mcp.IOTransport` (wrapping `os.Stdin`/`os.Stdout` in production and injectable streams in tests) on the stdio side and a thin dedicated Streamable HTTP JSON-RPC proxy client on the HTTP side that completes `initialize` synchronously first (capturing `Mcp-Session-Id` and negotiated `protocolVersion` to send `Mcp-Protocol-Version` on subsequent requests), then dispatches outbound `POST /mcp` calls concurrently (with serialized writes back to stdio to avoid head-of-line blocking `notifications/cancelled` behind `subagent_wait`), preserves the registered endpoint URL across reconnects, handles SSE-framed `POST /mcp` responses (`text/event-stream`), `application/json`, `202 Accepted`, and standalone `GET` SSE streams, translates upstream HTTP/transport failures into JSON-RPC `-32000` replies on stdio, and sends HTTP `DELETE` on close.
+  - Purpose: implements `subfleet mcp` using `mcp.IOTransport` (wrapping `os.Stdin`/`os.Stdout` in production and injectable streams in tests) on the stdio side and a thin dedicated Streamable HTTP JSON-RPC proxy client on the HTTP side that completes `initialize` synchronously first (capturing `Mcp-Session-Id` and negotiated `protocolVersion` to send `Mcp-Protocol-Version` on subsequent requests), then dispatches outbound `POST /mcp` calls concurrently (with serialized writes back to stdio to avoid head-of-line blocking `notifications/cancelled` behind `subagent_wait`), preserves the base URL and optional delegated session ID across reconnects, handles SSE-framed `POST /mcp` responses (`text/event-stream`), `application/json`, `202 Accepted`, and standalone `GET` SSE streams, translates upstream HTTP/transport failures into JSON-RPC `-32000` replies on stdio, and sends HTTP `DELETE` on close.
 - `internal/controller/watch`:
   - Purpose: implements `subfleet watch` terminal UI on `bubbletea/v2`, selects the local Git repository at startup, or scopes requests to the working directory outside Git, uses `api/operator` `ClientWithResponses` for JSON endpoints, and uses raw `Client` (`*http.Response`) with an SSE reader for `GET /api/v1/sessions/{id}/events`.
 - `internal/repository/session`:
@@ -166,7 +166,6 @@ flowchart TD
 
     Host -->|MCP stdio| Bridge
     Bridge -->|MCP HTTP| HTTP
-    Host -->|MCP HTTP| HTTP
     Operator -->|TUI| Watch
     Watch -->|Operator HTTP and SSE| HTTP
     Operator -->|Operator HTTP and SSE| HTTP
@@ -238,13 +237,13 @@ flowchart TD
     - driver/ - new; driver kind, profile kind, version binding, managed agent snapshot, process exit, opaque driver state value objects
   - usecase/ - new; business scenarios and consumer-owned dependency interfaces
     - daemon/ - new; serialized reload, managed-agent sweep, log-level reload, shutdown phases
-    - catalog/ - new; registration eligibility and agent permissions, agent discovery, availability probing
+    - catalog/ - new; current grants, agent discovery, availability probing
     - workflow/ - authorization, continuation and diagnostics
-    - session/ - new; registration admission, orchestrator auth, `SessionManager` (wait/SSE registries, write-fault overlay), lazy actors + command workers, `DriverEvent`, turn execution, idle TTL, recovery
+    - session/ - new; caller identification, orchestrator auth, `SessionManager` (wait/SSE registries, write-fault overlay), lazy actors + command workers, `DriverEvent`, turn execution, idle TTL, recovery
     - operator/ - new; operator session and run projections, SQLite project watch queries + write-fault overlay merge, history streaming
   - controller/ - new; external input/output adapters and transport validation
     - http/ - new; loopback HTTP server, strict `/api/v1/...` + `/health` handlers, dedicated streaming handler for `/api/v1/sessions/{id}/events`, `/mcp` handler mount
-    - mcp/ - new; shared `*mcp.Server` Streamable HTTP handler with `initialize`-context registration binding, handler drain tracking, and handlers for 7 delegation tools plus 6 workflow tools when a catalog is configured
+    - mcp/ - new; shared `*mcp.Server` Streamable HTTP handler with SDK transport identity binding, handler drain tracking, and handlers for 7 delegation tools plus 6 workflow tools when a catalog is configured
     - bridge/ - new; `mcp.IOTransport` + dedicated Streamable HTTP JSON-RPC proxy client
     - watch/ - new; bubbletea/v2 interactive terminal monitor and project selection
   - repository/ - new; persistence and filesystem adapters
@@ -276,9 +275,9 @@ All durable data is stored in a single SQLite database (`state_dir/subfleet.db`)
 - `sequences` (owned by `repository/session`):
   - `name` (TEXT PK, e.g. `orchestrator`, `session`), `last_value` (INTEGER) for atomic monotonic allocation of `orch-N` and global `sf-N` without lexicographical `MAX(id)` bugs.
 - `orchestrators` (owned by `repository/session`):
-  - `id` (TEXT PK, `orch-N`), `token_hash` (TEXT UNIQUE, SHA-256 verifier), `agent` (TEXT), `parent_session_id` (nullable global ID for delegated owners), `initialized_at_ms` (INTEGER), `last_local_seq` (INTEGER).
+  - `id` (TEXT PK, `orch-N`), `token_hash` (TEXT UNIQUE, SHA-256 verifier), `parent_session_id` (nullable global ID for delegated owners), `initialized_at_ms` (INTEGER), `last_local_seq` (INTEGER).
 - `sessions` (owned by `repository/session`):
-  - `id` (TEXT PK, global `sf-N`), `orchestrator_id` (TEXT FK -> `orchestrators.id`), `local_session_id` (TEXT, owner-local `sf-N`), `agent` (TEXT), `backend` (TEXT), `driver` (TEXT), `initiator` (TEXT), `session_token` (private unique bearer, cleared if first input fails), `cwd` (TEXT), `physical_cwd` (TEXT), `git_common_dir` (TEXT NULL, recorded for Git sessions at creation), `description` (TEXT NOT NULL DEFAULT `''`), `status` (TEXT: `starting|running|idle|suspended|error`), `outcome` (TEXT NULL: `completed|failed|stopped`), `prompt_number` (INTEGER), `last_event_seq` (INTEGER NOT NULL DEFAULT 0), `backend_session_id` (TEXT NULL), `handler_id` (TEXT NULL, mutable active-launch CLI handler binding), `installed_version` (TEXT NULL, mutable active-launch CLI version), `created_at_ms` (INTEGER), `updated_at_ms` (INTEGER), `last_activity_at_ms` (INTEGER), `turn_started_at_ms` (INTEGER), `last_turn_at_ms` (INTEGER, completion time of last settled turn or `turn_started_at_ms`, used for the 24-hour watch window).
+  - `id` (TEXT PK, global `sf-N`), `orchestrator_id` (TEXT FK -> `orchestrators.id`), `local_session_id` (TEXT, owner-local `sf-N`), `agent` (TEXT), `backend` (TEXT), `driver` (TEXT), `initiator` (TEXT), `cwd` (TEXT), `physical_cwd` (TEXT), `git_common_dir` (TEXT NULL, recorded for Git sessions at creation), `description` (TEXT NOT NULL DEFAULT `''`), `status` (TEXT: `starting|running|idle|suspended|error`), `outcome` (TEXT NULL: `completed|failed|stopped`), `prompt_number` (INTEGER), `last_event_seq` (INTEGER NOT NULL DEFAULT 0), `backend_session_id` (TEXT NULL), `handler_id` (TEXT NULL, mutable active-launch CLI handler binding), `installed_version` (TEXT NULL, mutable active-launch CLI version), `created_at_ms` (INTEGER), `updated_at_ms` (INTEGER), `last_activity_at_ms` (INTEGER), `turn_started_at_ms` (INTEGER), `last_turn_at_ms` (INTEGER, completion time of last settled turn or `turn_started_at_ms`, used for the 24-hour watch window).
   - Constraints: `UNIQUE (orchestrator_id, local_session_id)`.
   - Session-owned JSON columns: `launch_settings_json` (write-once immutable common launch settings: backend, agent, `idle_ttl_seconds`, `depth`, saved role options), `managed_agent_json` (nullable `ManagedAgentSnapshot` queryable directly by `SessionRepository` during `SweepManagedAgents` for cold resumable sessions), `last_failure_json` (structured `FailureFacts`).
   - Driver-owned opaque JSON columns (decoded solely by the owning driver): `driver_launch_json` (write-once immutable driver-specific launch snapshot), `runtime_json` (retained backend resource state), `observation_json` (driver observation checkpoint).
@@ -294,7 +293,7 @@ All durable data is stored in a single SQLite database (`state_dir/subfleet.db`)
 
 Interfaces and their command/response types are owned by the consuming package and verified with compile-time assertions in implementing packages. All exported constructors (`controller/mcp.New`, `controller/http.New`, `infra/logging.New`, `driver/*.New`, etc.) return concrete pointer types while their packages declare compile-time assertions for every implemented interface (including standard-library `http.Handler` and `slog.Handler`). When one provider satisfies multiple consumer interfaces (`usecase/catalog`, `repository/projectdir`), consumers either use distinct method names for distinct views or share `internal/domain/*` / standard-library types to avoid Go method-name collisions:
 
-- `controller/mcp.DelegationUsecase` (registration admission and owner operations with `onProgress` callback on `Wait`), `controller/mcp.CatalogUsecase` (acting agent discovery), `controller/mcp.WorkflowUsecase`:
+- `controller/mcp.DelegationUsecase` (caller identification and owner operations with `onProgress` callback on `Wait`), `controller/mcp.CatalogUsecase` (acting agent discovery), `controller/mcp.WorkflowUsecase`:
   - Location: `internal/controller/mcp/interfaces.go`
   - Consumer: `controller/mcp`; Providers: `usecase/session`, `usecase/catalog`, `usecase/workflow`.
 - `controller/http.ReloadUsecase`, `controller/http.CatalogUsecase`, `controller/http.OperatorUsecase`:
@@ -334,7 +333,7 @@ Interfaces and their command/response types are owned by the consuming package a
 ## Contracts
 
 - **MCP Tool Contract**:
-  - Type: MCP over Streamable HTTP (`/mcp`) and dedicated Streamable HTTP stdio proxy (`subfleet mcp`).
+  - Type: stdio (`subfleet mcp`) with internal Streamable HTTP (`/mcp`) to the daemon.
   - Operations: seven `subagent_*` tools and, with a catalog, six `workflow_*` tools plus prompt discovery and preview.
   - Tool descriptions, input fields, outputs and tool errors: [MCP tool contract](mcp-contract.md).
   - Location: `internal/controller/mcp/`.
@@ -352,11 +351,15 @@ Interfaces and their command/response types are owned by the consuming package a
 
 ## Key Behavior
 
-Each workflow request uses one immutable publication of definitions and grants. Main agents own standalone runs by name. A delegated session owns at most one active run. A start key identifies a task independently of the connection. Changes require the active revision; a conditional update and any replacement commit together. Session workers obtain guidance before follow-ups and preserve accepted conversations if lookup fails.
+Each workflow request uses one immutable publication of definitions and grants. External clients share standalone runs. A delegated session owns at most one active run. A start key identifies a task independently of the connection. Changes require the active revision; a conditional update and any replacement commit together. Session workers obtain guidance before follow-ups and preserve accepted conversations if lookup fails.
 
-Launch selection takes the target role and optional initial workflow from one catalog generation. The session repository reserves the session, proof and any assignment in one transaction. The first ordinary message carries the saved activation. Until acceptance commits, the session tracks the pending run for recovery. A terminal failure or stop before acceptance invalidates the proof and marks the assignment failed in the same commit, even without a current catalog. The session use case reports transaction failures to the workflow error view with the original scope, even if reservation rolled back.
+Launch selection takes the target role and optional initial workflow from one catalog generation. The session repository reserves the session and any assignment in one transaction. The first ordinary message carries the saved activation. Until acceptance commits, the session tracks the pending run for recovery. A terminal failure or stop before acceptance prevents delegated access and marks the assignment failed in the same commit, even without a current catalog. The session use case reports transaction failures to the workflow error view with the original scope, even if reservation rolled back.
 
-A non-null committed turn start time enables the session proof; a native ID alone cannot authorize delegation or resume. If the catalog rejects a named delegated registration, the session use case allows negotiation only for an executor with an accepted session. This exception never applies to main registrations or grants for new work. An orchestrator belongs to a named main agent or a specific global session. Delegated calls verify the proof and registration before applying owner or grant checks. The worker gives the driver original input and extra context separately. Drivers preserve recognized native commands and use the composed ordinary message for submission and native echo matching. The actor journals the original input and filters credentials from structured tool observations.
+The bridge reads the optional global session ID once. Every internal request carries the fixed bridge marker and the same optional ID. SDK bearer middleware binds a nonempty user ID to the negotiated transport so later requests cannot change context. Only an unknown transport session permits reinitialization and a single retry before dispatch.
+
+The session use case resolves the delegated executor, origin and depth from SQLite for each privileged operation. A non-null committed turn start time proves first acceptance. A still-starting session can retry unless a live write fault invalidated its reservation. A native ID alone cannot authorize delegation or resume. An owner token is valid only in its original external context or its exact parent session. Changes to grants affect new discovery and launch, not existing ownership.
+
+The worker gives the driver original input and extra context separately. Drivers preserve recognized native commands and use the composed ordinary message for submission and native echo matching. The actor journals the original input and filters owner credentials from structured tool observations.
 
 - **Deadlock-free lazy session actor, manager-owned registries, and race-free handoff**:
   - During startup, the session manager selects inspection for cleanup, settled reattachment, active observation, or a read-only drain of interrupted work. It calls the retained-resource driver directly and activates local actors and watchers only after reconciliation succeeds. During normal operation actors are spawned lazily on `subagent_start`, `subagent_send`, or explicit `subagent_stop` of a cold session with `runtime_json IS NOT NULL`. Startup restore also transitions any persisted `status = 'idle'` sessions (`runtime_json IS NULL`) to `suspended` after an ungraceful daemon exit; cold `suspended`/`error` sessions with no retained resource are read directly from SQLite for `subagent_status`/`subagent_wait`.
@@ -391,11 +394,12 @@ A non-null committed turn start time enables the session proof; a native ID alon
 
 ## Configuration
 
-- **Process/CLI environment variables** (loaded once at startup via `caarlos0/env/v11`): `SUBFLEET_CONFIG`.
+- **Process/CLI environment variables**: `SUBFLEET_CONFIG` selects the configuration file. The bridge checks `SUBFLEET_SESSION_ID` separately so that absence selects external access and an empty value fails.
 - **Daemon configuration** (loaded from reloadable YAML file via `internal/config` into `internal/domain/config`):
   - `server`: `host` (`127.0.0.1`), `port` (default `7337`), `state_dir`, `idle_ttl_seconds`, `max_depth`, `log_level`, `log_max_size_mib` (positive integer, default `10`), `log_max_archives` (positive integer, default `3`), plus driver-owned server fields (`server.tmux_socket` validated by `driver/tmux` even when no tmux backend is configured).
   - `backends`: driver `type`, optional `profile`, executable `bin`, `extra_args`, `env`, and driver/profile-specific backend settings validated by `DriverConfigDecoder` and carried as opaque JSON bytes.
-  - `agents`: named `main`, `subagent` and `both` entries with independent grants. Delegatable entries bind a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, and driver-specific per-agent options validated against the selected backend and carried as opaque JSON bytes.
+  - `orchestrator`: optional top-level grants for roles and workflows, each defaulting to all configured targets.
+  - `agents`: launchable roles with their own grants, each defaulting to none. Roles bind a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, and driver-specific per-agent options validated against the selected backend and carried as opaque JSON bytes.
   - `workflows_dir`: optional directory of workflow definitions. Validation and literal prompt expansion precede publication; omission disables workflow requests without changing saved runs.
 - **Restore validation**: persisted `launch_settings_json`, `driver_launch_json`, and `runtime_json` are validated on startup via `Driver.ValidateSaved` without applying YAML-only defaults or path normalization. Start with an empty state directory for a new installation; recovery applies to the same version.
 - **Reload behavior**: listener address, `state_dir`, and log rotation limits remain fixed after startup; `POST /api/v1/reload` reads the startup YAML path and updates discovery, agent permissions, managed agents, the log level and settings for new launches, including the tmux socket. Existing conversations keep their saved launch settings. A request accepted before shutdown finishes independently of the connection. The `200` response with `{"applied":true}` confirms that the candidate was published, even if a later reload has already superseded it; if the sweep fails, the same response also includes `warning` with the original error, independently of log level. The daemon logs that error at warning severity under the active threshold. Validation and materialization failures log at error level and return `400` with the original error and leave the active snapshot unchanged. A valid local reload request dispatched after admission closes returns `503` with a JSON error.
@@ -405,7 +409,7 @@ A non-null committed turn start time enables the session proof; a native ID alon
 
 - **Reliability**: Dual-pool SQLite WAL with per-connection `foreign_keys = 1` and `busy_timeout = 5000`; detached POSIX process groups (`Setpgid`) with escalating `SIGTERM` -> `SIGKILL` termination; explicit crash recovery and adoption.
 - **Scaling and performance**: Local single-machine workload (tens of concurrent subagent sessions). Dedicated writer and reader pools allow unblocked operator/SSE reads during active session writes; SQLite indexes on `physical_cwd`, `last_turn_at_ms`, and `(session_id, seq)` serve project watch queries and incremental history reads without archive scans.
-- **Security**: Loopback-only listener (`127.0.0.1`) with strict `Host` and `Origin` header validation; orchestrator bearer tokens stored only as SHA-256 hashes; session proofs stored privately for redelivery; `HOME` environment variable never overwritten; secrets omitted from structured logs.
+- **Security**: Loopback-only listener (`127.0.0.1`) with strict `Host` and `Origin` header validation; orchestrator bearer tokens stored only as SHA-256 hashes; the public bridge marker and global session IDs do not authenticate local processes; `HOME` environment variable never overwritten; secrets omitted from structured logs.
 - **Observability**: Global `log/slog` with context (`slog.InfoContext`, `slog.WarnContext`, `slog.ErrorContext`), constant log messages with structured attributes, rotating JSONL log file in `state_dir` via `internal/infra/logging` (omitting raw terminal screen snapshots), optional foreground stderr output, and hot-reloadable log severity via `*slog.LevelVar`.
 
 ## Architectural Decisions

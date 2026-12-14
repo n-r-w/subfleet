@@ -138,7 +138,7 @@ func (d document) resolveAgents(
 ) (map[string]policy.Agent, error) {
 	result := make(map[string]policy.Agent, len(d.Agents))
 	for name, nodes := range d.Agents {
-		if !policy.ValidAgentName(name) {
+		if name == policy.Orchestrator || !policy.ValidAgentName(name) {
 			return nil, fmt.Errorf("invalid agent name %q", name)
 		}
 		fields := Fields{
@@ -148,10 +148,6 @@ func (d document) resolveAgents(
 		agent, err := readAgent(fields, workflows)
 		if err != nil {
 			return nil, fmt.Errorf("agents.%s: %w", name, err)
-		}
-		if !agent.Type.Delegatable() {
-			result[name] = agent
-			continue
 		}
 		backend, ok := backends[agent.Backend]
 		if !ok {
@@ -164,42 +160,22 @@ func (d document) resolveAgents(
 		result[name] = agent
 	}
 	for name := range result {
-		for target := range result[name].Agents.Names {
-			role, ok := result[target]
-			if !ok {
-				return nil, fmt.Errorf("agents.%s.agents refers to unknown agent %q", name, target)
-			}
-			if !role.Type.Delegatable() {
-				return nil, fmt.Errorf("agents.%s.agents cannot target main agent %q", name, target)
-			}
+		if err := result[name].Validate(result, workflows); err != nil {
+			return nil, fmt.Errorf("agents.%s.%w", name, err)
 		}
 	}
 	return result, nil
 }
 
-// readAgent decodes identity and grants before any launch fields.
+// readAgent decodes the role's own permissions and initial assignment.
 func readAgent(fields Fields, workflows map[string]workflow.Definition) (policy.Agent, error) {
-	const (
-		typeKey      = "type"
-		agentsKey    = "agents"
-		workflowsKey = "workflows"
-		initialKey   = "initial_workflow"
-	)
+	const typeKey, initialKey = "type", "initial_workflow"
+	if _, ok := fields.nodes[typeKey]; ok {
+		return policy.Agent{}, errors.New("agent type is not supported")
+	}
 	var agent policy.Agent
-	var kind string
-	if err := fields.ReadNonempty(typeKey, &kind); err != nil {
-		return policy.Agent{}, err
-	}
-	agent.Type = policy.AgentType(kind)
-	if !agent.Type.Delegatable() && !agent.Type.Direct() {
-		return policy.Agent{}, fmt.Errorf("invalid agent type %q", kind)
-	}
 	var err error
-	agent.Agents, err = fields.readGrants(agentsKey)
-	if err != nil {
-		return policy.Agent{}, err
-	}
-	agent.Workflows, err = fields.readGrants(workflowsKey)
+	agent.Permissions, err = fields.readPermissions(false)
 	if err != nil {
 		return policy.Agent{}, err
 	}
@@ -208,15 +184,12 @@ func readAgent(fields Fields, workflows map[string]workflow.Definition) (policy.
 		return policy.Agent{}, initialErr
 	}
 	agent.InitialWorkflow = mo.EmptyableToOption(initial)
-	if grantErr := agent.ValidateWorkflows(workflows); grantErr != nil {
+	if grantErr := agent.ValidateInitialWorkflow(workflows); grantErr != nil {
 		return policy.Agent{}, grantErr
 	}
 
 	if descriptionErr := fields.ReadNonempty(descriptionKey, &agent.Description); descriptionErr != nil {
 		return policy.Agent{}, descriptionErr
-	}
-	if !agent.Type.Delegatable() {
-		return agent, fields.CheckEmpty()
 	}
 	return readLaunch(fields, agent)
 }

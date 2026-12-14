@@ -68,7 +68,7 @@ func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, erro
 	}
 	launch := SavedLaunch{
 		GitCommonDir: reservation.GitCommonDir,
-		SessionToken: reservation.SessionToken,
+		Accepted:     false,
 		Request: LaunchRequest{
 			ID:          view.ID,
 			PhysicalCWD: reservation.PhysicalCWD,
@@ -141,7 +141,6 @@ func (s *Service) prepareStart(
 	}
 	return NewSession{
 		Assignment:   assignment,
-		SessionToken: newBearer(state.SessionPrefix),
 		Owner:        owner,
 		CWD:          req.CWD,
 		PhysicalCWD:  physical,

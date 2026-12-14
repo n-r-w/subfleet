@@ -7,7 +7,7 @@
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"private_socket_dir":true}},
     {"id":"old-dir","kind":"prepare","handler":"TerminalDirectory","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
@@ -24,7 +24,7 @@
     {"id":"new-dir","kind":"prepare","handler":"TerminalDirectory","request":{"relocated":true}},
     // Act by restarting from the relocated directory and checking both owner views.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"state","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     // Assert that the owner sees the idle session and its original answer, with the checkpoint unchanged.
     {"id":"check-state","kind":"verify","handler":"Verify","request":{"actual":"{{steps.state.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"fixture","status":"idle","outcome":"completed"}]}}}},

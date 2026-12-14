@@ -300,9 +300,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 
 	// Assert NeedsManagedDefinition triggers only when tools or exclude_tools is non-nil.
 	require.False(t, p.NeedsManagedDefinition(policy.Agent{
-		Type:             policy.Subagent,
-		Agents:           policy.Grants{},
-		Workflows:        policy.Grants{},
+		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),
 		Backend:          "",
 		Description:      "",
@@ -317,9 +315,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		Settings:         nil,
 	}))
 	require.True(t, p.NeedsManagedDefinition(policy.Agent{
-		Type:             policy.Subagent,
-		Agents:           policy.Grants{},
-		Workflows:        policy.Grants{},
+		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),
 		Backend:          "",
 		Description:      "",
@@ -334,9 +330,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		Settings:         nil,
 	}))
 	require.True(t, p.NeedsManagedDefinition(policy.Agent{
-		Type:             policy.Subagent,
-		Agents:           policy.Grants{},
-		Workflows:        policy.Grants{},
+		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),
 		Backend:          "",
 		Description:      "",

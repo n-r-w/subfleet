@@ -218,7 +218,7 @@ func (a *actor) canSubmit(kind commandKind) error {
 	if kind == startCommand || a.handle != nil {
 		return nil
 	}
-	if a.view.Status == state.Suspended && a.saved.Request.BackendID != "" {
+	if a.view.Status == state.Suspended && a.saved.Accepted && a.saved.Request.BackendID != "" {
 		return nil
 	}
 	if cause, ok := a.view.Failure.Get(); ok {

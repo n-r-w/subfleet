@@ -22,19 +22,15 @@ model Health {
   backends: Record<Availability>;
 }
 
-/** An agent can work directly, by delegation, or in both modes. */
-enum AgentType { main, subagent, both }
-
-/** Availability and launch details apply only to delegation targets. */
+/** A configured subagent with its backend's current availability. */
 model Agent {
   name: string;
-  type: AgentType;
-  description?: string;
-  backend?: string;
-  driver?: string;
+  description: string;
+  backend: string;
+  driver: string;
   `model`?: string;
   tags: string[];
-  ...OptionalProperties<Availability>;
+  ...Availability;
 }
 
 /** All configured agents, independent of grants. */

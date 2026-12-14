@@ -37,7 +37,6 @@ backends:
     bin: /bin/true
 agents:
   worker:
-    type: subagent
     backend: std
     description: test worker
     model: test-model
@@ -69,77 +68,77 @@ server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp }
 agents:
-  w: {type: subagent, backend: std, description: d }
+  w: {backend: std, description: d }
 `,
 		"tools_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, bin: /bin/true }
 agents:
-  w: {type: subagent, backend: std, description: d, tools: [bash] }
+  w: {backend: std, description: d, tools: [bash] }
 `,
 		"exclude_tools_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, bin: /bin/true }
 agents:
-  w: {type: subagent, backend: std, description: d, exclude_tools: [bash] }
+  w: {backend: std, description: d, exclude_tools: [bash] }
 `,
 		"agents_dir_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, bin: /bin/true, agents_dir: /tmp }
 agents:
-  w: {type: subagent, backend: std, description: d }
+  w: {backend: std, description: d }
 `,
 		"data_dir_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, bin: /bin/true, data_dir: /tmp }
 agents:
-  w: {type: subagent, backend: std, description: d }
+  w: {backend: std, description: d }
 `,
 		"use_agent_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, bin: /bin/true }
 agents:
-  w: {type: subagent, backend: std, description: d, use_agent: custom }
+  w: {backend: std, description: d, use_agent: custom }
 `,
 		"unknown_profile": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: nonexistent, bin: /bin/true }
 agents:
-  w: {type: subagent, backend: std, description: d }
+  w: {backend: std, description: d }
 `,
 		"startup_retry_max_attempts_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: generic, bin: /bin/true, startup_retry_max_attempts: 2 }
 agents:
-  w: {type: subagent, backend: std, description: d }
+  w: {backend: std, description: d }
 `,
 		"startup_retry_initial_delay_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: generic, bin: /bin/true, startup_retry_initial_delay_seconds: 0.5 }
 agents:
-  w: {type: subagent, backend: std, description: d }
+  w: {backend: std, description: d }
 `,
 		"startup_retry_multiplier_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: generic, bin: /bin/true, startup_retry_multiplier: 2 }
 agents:
-  w: {type: subagent, backend: std, description: d }
+  w: {backend: std, description: d }
 `,
 		"startup_retry_timeout_rejected": `
 server: {port: 0, state_dir: state, max_depth: 2}
 backends:
   std: { type: acp, profile: generic, bin: /bin/true, startup_retry_timeout_seconds: 10 }
 agents:
-  w: {type: subagent, backend: std, description: d }
+  w: {backend: std, description: d }
 `,
 	}
 

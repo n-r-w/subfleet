@@ -45,29 +45,16 @@ func (s *Service) Publish(cfg config.Config) {
 	s.active.Store(&cfg)
 }
 
-// Admits checks a named registration against the current catalog at negotiation.
-func (s *Service) Admits(reg state.Registration) bool {
-	if reg.Delegated && reg.Name == config.Wildcard {
-		return true
-	}
-	role := s.active.Load().Agents[reg.Name]
-	return role.Type.Eligible(reg.Delegated)
-}
-
 // WorkflowCatalog selects a consistent generation for discovery, activation or continuation.
 func (s *Service) WorkflowCatalog() config.WorkflowCatalog {
-	cfg := s.active.Load()
-	return config.WorkflowCatalog{
-		Definitions: cfg.Workflows,
-		Agents:      cfg.Agents,
-	}
+	return s.active.Load().Catalog()
 }
 
 // grants returns only the current permissions of the acting identity.
 func grants(cfg *config.Config, actor state.Identity) (config.Grants, error) {
-	role := cfg.Agents[actor.Agent]
-	if !role.Type.Eligible(actor.SessionID.IsSome()) {
-		return config.Grants{}, fmt.Errorf("agent %q no longer supports this registration", actor.Agent)
+	permissions, ok := cfg.Catalog().PermissionsFor(actor.Agent)
+	if !ok {
+		return config.Grants{}, fmt.Errorf("agent %q is no longer configured", actor.Agent)
 	}
-	return role.Agents, nil
+	return permissions.Agents, nil
 }

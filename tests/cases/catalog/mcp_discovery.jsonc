@@ -1,11 +1,11 @@
 // Probe only allowed roles; rejected credentials do not invoke external probes. Reuse the credential after restart.
 {
-  "name": "MCP discovery uses the bound agent and durable credential",
+  "name": "MCP discovery uses the top-level grants and durable credential",
   "steps": [
-    // Arrange a mixed-version catalog and a limited connection whose role grant excludes private.
+    // Arrange a mixed-version catalog and a external connection whose role grant excludes private.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "catalog"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=limited","client": "a"}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     // Act by attempting discovery with an omitted, empty, and unissued credential.
@@ -21,17 +21,21 @@
     {"id": "check-before-auth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.before-auth.response}}", "expected": {"probe-started": false, "1.7.0": false, "1.8.0": false}}},
     // Act by discovering roles with the issued credential.
     {"id": "authorized", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}},
-    // Assert that only the three available roles for the bound agent are returned.
+    // Assert that only the three available roles for the top-level grants are returned.
     {"id": "check-authorized", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.authorized.response}}", "expected": {"is_error": false, "structured": {"subagents": [{"name": "reviewer", "description": "Review"}, {"name": "term", "description": "Terminal"}, {"name": "term-colon", "description": "Terminal with colon"}]}}}},
     // Assert that the allowed Pi version was probed but the private one was not.
     {"id": "after-auth", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started", "1.7.0", "1.8.0"]}},
     {"id": "check-after-auth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.after-auth.response}}", "expected": {"probe-started": true, "1.7.0": false, "1.8.0": true}}},
-    // Act by restarting the daemon and using the original credential on a new limited connection.
+    // Act and assert: a permitted but unavailable role cannot reserve a session.
+    {"id":"unavailable","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_start","private":["./absent","no such file"],"arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"unavailable","description":"Unavailable","prompt":"check","cwd":"/"}}},
+    {"id":"check-unavailable","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unavailable.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"no-start","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM sessions","expected":{"values":["0"]}}},
+    // Act by restarting the daemon and using the original credential on a new external connection.
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect-b", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=limited","client": "b"}},
+    {"id": "connect-b", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "b"}},
     {"id": "after-restart", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}}
   ],
-  // Assert that the original credential still returns the same agent-filtered catalog.
+  // Assert that the original credential still returns the same grant-filtered catalog.
   "assert": {"code": "OK", "response_from_step": "after-restart", "response": {"is_error": false, "structured": {"subagents": [{"name": "reviewer", "description": "Review"}, {"name": "term", "description": "Terminal"}, {"name": "term-colon", "description": "Terminal with colon"}]}}}
 }

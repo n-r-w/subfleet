@@ -21,15 +21,14 @@ type CatalogUsecase interface {
 
 // Credentials identifies the owner and the agent acting for it.
 type Credentials struct {
-	Access session.Access
-	Token  string
+	SessionID mo.Option[string]
+	Token     string
 }
 
-// DelegationUsecase admits registrations and runs owner-scoped operations.
+// DelegationUsecase identifies callers and runs owner-scoped operations.
 type DelegationUsecase interface {
-	Identify(context.Context, session.Access) (session.Identity, error)
-	AdmitRegistration(ctx context.Context, reg session.Registration) (bool, error)
-	Initialize(ctx context.Context, access session.Access) (Initialization, error)
+	Identify(context.Context, mo.Option[string]) (session.Identity, error)
+	Initialize(ctx context.Context, sessionID mo.Option[string]) (Initialization, error)
 	VerifyOrchestrator(ctx context.Context, credentials Credentials) (session.Identity, error)
 	Start(ctx context.Context, request StartRequest) (string, error)
 	Send(ctx context.Context, credentials Credentials, localID, message string) error

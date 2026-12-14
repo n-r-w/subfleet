@@ -12,7 +12,7 @@ import (
 )
 
 // progressOptions observes SDK notifications only on connections that request a transcript.
-func (h *Clients) progressOptions(in ConnectRequest) *mcp.ClientOptions {
+func (h *Clients) progressOptions(in StdioRequest) *mcp.ClientOptions {
 	if !in.ObserveProgress {
 		return nil
 	}

@@ -29,9 +29,8 @@ type ProjectDirResolver interface {
 //nolint:revive // SessionRepository is the architecture's named storage port.
 type SessionRepository interface {
 	CreateOrchestrator(ctx context.Context, data NewOrchestrator) error
-	OrchestratorID(ctx context.Context, tokenHash string, actor state.Identity) (string, error)
-	HasAcceptedSession(ctx context.Context, agent string) (bool, error)
-	ReadIdentity(ctx context.Context, proof string) (state.Identity, bool, error)
+	OrchestratorID(ctx context.Context, tokenHash string, parentSessionID mo.Option[string]) (string, error)
+	ReadIdentity(ctx context.Context, id string) (state.Identity, bool, error)
 	CreateSession(ctx context.Context, data NewSession) (state.View, error)
 	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error
 	ReadSessions(ctx context.Context, owner, localID string) ([]state.View, error)
@@ -53,9 +52,8 @@ type WorkflowSupport interface {
 	Guidance(context.Context, string, state.Origin, mo.Option[workflow.Run]) (string, error)
 }
 
-// CatalogPolicy checks registrations and selects launches against the active configuration.
+// CatalogPolicy selects launches against the active configuration.
 type CatalogPolicy interface {
-	Admits(reg state.Registration) bool
 	SelectLaunch(actor state.Identity, agent string) (LaunchSettings, mo.Option[workflow.Definition], error)
 }
 
@@ -205,7 +203,7 @@ type LaunchRequest struct {
 
 // NewOrchestrator contains only the data that may be persisted for an initialization.
 type NewOrchestrator struct {
-	Actor         state.Identity
-	TokenHash     string
-	InitializedAt time.Time
+	ParentSessionID mo.Option[string]
+	TokenHash       string
+	InitializedAt   time.Time
 }

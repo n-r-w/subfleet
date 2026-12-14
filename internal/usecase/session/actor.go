@@ -314,6 +314,9 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 
 // rememberDriverState tracks persisted resource and observation state for explicit continuation.
 func (a *actor) rememberDriverState(update TurnUpdate) {
+	if update.Event == state.TurnAccepted || update.Event == state.TurnSteered {
+		a.saved.Accepted = true
+	}
 	if update.Event == state.RuntimeCleanupBlocked {
 		a.saved.CleanupBlocked = true
 	}

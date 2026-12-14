@@ -38,6 +38,7 @@ func TestForegroundDiagnostics(t *testing.T) {
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
 		Workflows:            nil,
+		Orchestrator:         config.Permissions{},
 	}, &foreground)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, closeLogging()) })
@@ -90,20 +91,20 @@ func TestForegroundDiagnostics(t *testing.T) {
 	require.Equal(t, del, unquoted["error"])
 
 	// Arrange credentials copied into launch metadata and a backend error.
-	proof := "sfs_" + strings.Repeat("a", 64)
+	credential := "sfo_" + strings.Repeat("a", 64)
 	owner := "sfo_" + strings.Repeat("b", 64)
 	failure := errors.New("open /work/" + owner + ": permission denied")
 
 	// Act through the same handlers for a launch and its failure.
 	level.Set(slog.LevelDebug)
-	slog.DebugContext(t.Context(), "launch", "description", "check "+proof)
+	slog.DebugContext(t.Context(), "launch", "description", "check "+credential)
 	slog.WarnContext(t.Context(), msg, "error", failure)
 
 	// Assert both sinks preserve the non-secret metadata and cause.
 	file, err = os.ReadFile(filepath.Join(stateDir, "subfleet.log"))
 	require.NoError(t, err)
 	for _, output := range []string{foreground.String(), string(file)} {
-		require.NotContains(t, output, proof)
+		require.NotContains(t, output, credential)
 		require.NotContains(t, output, owner)
 		require.Contains(t, output, "check ")
 		require.Contains(t, output, "open /work/")

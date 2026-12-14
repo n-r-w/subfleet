@@ -18,13 +18,13 @@ const (
 		ON CONFLICT(name) DO UPDATE SET last_value = last_value + 1 RETURNING last_value`
 
 	// insertOrchestrator stores a new owner with its credential verifier.
-	insertOrchestrator = `INSERT INTO orchestrators (id, token_hash, initialized_at_ms, agent, parent_session_id)
- VALUES (?, ?, ?, ?, ?)`
+	insertOrchestrator = `INSERT INTO orchestrators (id, token_hash, initialized_at_ms, parent_session_id)
+ VALUES (?, ?, ?, ?)`
 
 	// verifyOrchestrator checks the indexed verifier without exposing it.
-	verifyOrchestrator = `SELECT id FROM orchestrators WHERE token_hash = ? AND agent=? AND parent_session_id IS ?`
+	verifyOrchestrator = `SELECT id FROM orchestrators WHERE token_hash = ? AND parent_session_id IS ?`
 
-	// acceptedSession identifies a durable first acceptance for registration and proof checks.
+	// acceptedSession identifies a durable first acceptance independent of current status.
 	acceptedSession = `turn_started_at_ms IS NOT NULL`
 
 	// orchestratorID formats the public owner identifier.
@@ -45,8 +45,7 @@ func (s *Service) CreateOrchestrator(ctx context.Context, data session.NewOrches
 			id,
 			data.TokenHash,
 			data.InitializedAt.UnixMilli(),
-			data.Actor.Agent,
-			data.Actor.SessionID.ToPointer(),
+			data.ParentSessionID.ToPointer(),
 		); err != nil {
 			return fmt.Errorf("insert orchestrator %s: %w", id, err)
 		}
@@ -55,9 +54,13 @@ func (s *Service) CreateOrchestrator(ctx context.Context, data session.NewOrches
 }
 
 // OrchestratorID resolves a verifier to its committed owner, or empty if absent.
-func (s *Service) OrchestratorID(ctx context.Context, tokenHash string, actor state.Identity) (string, error) {
+func (s *Service) OrchestratorID(
+	ctx context.Context,
+	tokenHash string,
+	parentSessionID mo.Option[string],
+) (string, error) {
 	var id string
-	err := s.db.Reader.QueryRowContext(ctx, verifyOrchestrator, tokenHash, actor.Agent, actor.SessionID.ToPointer()).
+	err := s.db.Reader.QueryRowContext(ctx, verifyOrchestrator, tokenHash, parentSessionID.ToPointer()).
 		Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
@@ -68,25 +71,14 @@ func (s *Service) OrchestratorID(ctx context.Context, tokenHash string, actor st
 	return id, nil
 }
 
-// HasAcceptedSession reports whether the named executor has accepted delegated work.
-func (s *Service) HasAcceptedSession(ctx context.Context, agent string) (bool, error) {
-	const lookup = `SELECT EXISTS(SELECT 1 FROM sessions WHERE agent=? AND ` + acceptedSession + `)`
-	var found bool
-	if err := s.db.Reader.QueryRowContext(ctx, lookup, agent).Scan(&found); err != nil {
-		return false, fmt.Errorf("check accepted sessions for agent %q: %w", agent, err)
-	}
-	return found, nil
-}
-
-// ReadIdentity returns the session bound to the bearer and whether its first acceptance committed.
-func (s *Service) ReadIdentity(ctx context.Context, proof string) (state.Identity, bool, error) {
-	const lookup = `SELECT id,agent,initiator,cwd,physical_cwd,git_common_dir,
+// ReadIdentity returns an accepted or still-starting session and its first acceptance evidence.
+func (s *Service) ReadIdentity(ctx context.Context, id string) (state.Identity, bool, error) {
+	const lookup = `SELECT agent,initiator,cwd,physical_cwd,git_common_dir,
  json_extract(launch_settings_json,'$.depth'),` + acceptedSession + `
- FROM sessions WHERE session_token=?`
+ FROM sessions WHERE id=? AND (status=? OR ` + acceptedSession + `)`
 	var actor state.Identity
-	var id string
 	var accepted bool
-	err := s.db.Reader.QueryRowContext(ctx, lookup, proof).Scan(&id, &actor.Agent,
+	err := s.db.Reader.QueryRowContext(ctx, lookup, id, state.Starting).Scan(&actor.Agent,
 		&actor.Origin.Initiator, &actor.Origin.CWD, &actor.Origin.PhysicalCWD, &actor.Origin.GitCommonDir,
 		&actor.Depth, &accepted)
 	if errors.Is(err, sql.ErrNoRows) {

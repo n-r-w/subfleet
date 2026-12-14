@@ -8,12 +8,12 @@
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Review history","prompt":"FIRST_QUESTION"}}},
     {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"completed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-FIRST_QUESTION"}]}}}},
-    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
     {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Prompt · Turn 1","ANSWER-FIRST_QUESTION"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by stopping the idle session. Assert that the live frame keeps the answer and shows only the suspension.
     {"id":"idle-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
@@ -37,7 +37,7 @@
     {"id":"continued-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"closed","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
+    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
     // Assert that replay reconstructs the distinct annotations and subsequent answer.
     {"id":"replay","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-FIRST_QUESTION","Session suspended","Prompt · Turn 2 · interrupted","drained","Prompt · Turn 3 · canceled before start","queue-hold","Prompt · Turn 4","ANSWER-NEXT_QUESTION"],"absent":["│   stop ","Turn 2 stopped","Turn 3 stopped"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by narrowing the replay to the minimum supported width. Assert that both prompt cards retain their full outcome and text.

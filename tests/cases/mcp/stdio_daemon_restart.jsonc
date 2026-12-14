@@ -1,27 +1,27 @@
-// An already running stdio bridge recovers its upstream MCP HTTP session after a daemon restart on the same address.
+// An already running stdio bridge recovers its upstream MCP session after a daemon restart on the same address.
 {
   "name": "MCP stdio bridge recovers after daemon restart on same address",
   "steps": [
-    // Arrange a private daemon, two Pi workspaces, and three stdio bridges with distinct agent and depth policies.
+    // Arrange a private daemon, two Pi workspaces, and three stdio bridges with external and delegated contexts.
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
-    {"id":"grant","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"type: subagent","to":"type: subagent, agents: '*'"}},
+    {"id":"grant","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"worker: {","to":"worker: {agents: '*', "}},
     {"id":"limit","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"max_depth: 2","to":"max_depth: 1"}},
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"workspace-a","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"workspace-b","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
-    {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=default","client":"stdio","observe_progress":true}},
-    {"id":"limited","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=restricted","client":"limited"}},
-    {"id":"deep","kind":"action","handler":"ConnectStdioMCP","request":{"query":"delegated=*","client":"deep"}},
+    {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"stdio","observe_progress":true}},
     // Act by initializing an orchestrator, running one completed turn, and waiting for its stored answer.
     {"id":"owner-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_init","arguments":{}}},
     {"id":"start-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-a.response.cwd}}","description":"resumable","prompt":"first answer"}}},
     {"id":"check-start-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-1.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"wait-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-wait-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-1.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}}},
-    // Arrange a delegated bridge using the first task's actual session proof.
-    {"id":"before","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_proof":true}},
-    {"id":"child","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"subagent_init","arguments":{"session_token":"{{steps.before.response.proof}}"}}},
+    // Arrange a delegated bridge using the first task's global ID.
+    {"id":"before","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_session":true}},
+    {"id":"deep","kind":"prepare","handler":"ConnectStdioMCP","request":{"session_id":"{{steps.before.response.session_id}}","client":"deep"}},
+    {"id":"limited","kind":"prepare","handler":"ConnectStdioMCP","request":{"session_id":"{{steps.before.response.session_id}}","client":"limited"}},
+    {"id":"child","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"subagent_init","arguments":{}}},
     {"id":"limited-owner","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_init","arguments":{}}},
     // Act by restarting only the daemon on the same address and state directory while leaving all stdio bridges running.
     {"id":"stop-daemon","kind":"action","handler":"Stop","request":{}},
@@ -40,8 +40,8 @@
     {"id":"wait-resumed","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that send continued the conversation exactly once.
     {"id":"check-wait-resumed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-resumed.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"resumed follow-up"}]}}}},
-    {"id":"peer-after-send","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_commands":true,"inspect_proof":true}},
-    {"id":"check-peer-after-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer-after-send.response}}","mode":"partial","expected":{"submissions":2,"launches":2}}},
+    {"id":"peer-after-send","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_commands":true,"inspect_session":true}},
+    {"id":"check-peer-after-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer-after-send.response}}","mode":"partial","expected":{"submissions":2,"launches":2,"session_id":"{{steps.before.response.session_id}}"}}},
     // Act by creating a new orchestrator on the same stdio connection and testing progress and cancellation.
     {"id":"owner-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_init","arguments":{}}},
     {"id":"start-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-b.response.cwd}}","description":"held after restart","prompt":"hold"}}},
@@ -55,11 +55,11 @@
     {"id":"check-cancel-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cancel-wait.response}}","expected":{"canceled":true}}},
     {"id":"stop-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     {"id":"check-stop-2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-2.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
-    // Act by exercising the restricted agent and max-depth stdio bridges without reconnecting them.
+    // Act by exercising two max-depth bridges without reconnecting them.
     {"id":"limited-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.limited-owner.response.structured.orchestrator_token}}"}}},
     // Assert that agent policy is preserved across upstream session recovery.
     {"id":"check-limited-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.limited-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
-    {"id":"deep-start","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"subagent_start","arguments":{"session_token":"{{steps.before.response.proof}}","orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-b.response.cwd}}","description":"depth check","prompt":"hold"}}}
+    {"id":"deep-start","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-b.response.cwd}}","description":"depth check","prompt":"hold"}}}
   ],
   // Assert that nesting-depth policy is preserved across upstream session recovery.
   "assert":{"code":"OK","response_from_step":"deep-start","response":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}

@@ -45,20 +45,6 @@ func (m *MockCatalogPolicy) EXPECT() *MockCatalogPolicyMockRecorder {
 	return m.recorder
 }
 
-// Admits mocks base method.
-func (m *MockCatalogPolicy) Admits(reg session.Registration) bool {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Admits", reg)
-	ret0, _ := ret[0].(bool)
-	return ret0
-}
-
-// Admits indicates an expected call of Admits.
-func (mr *MockCatalogPolicyMockRecorder) Admits(reg any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Admits", reflect.TypeOf((*MockCatalogPolicy)(nil).Admits), reg)
-}
-
 // SelectLaunch mocks base method.
 func (m *MockCatalogPolicy) SelectLaunch(actor session.Identity, agent string) (LaunchSettings, mo.Option[workflow.Definition], error) {
 	m.ctrl.T.Helper()

@@ -1,4 +1,4 @@
-// Exercise discovery, ownership, early notifications, warm input, explicit stop and a cold launch through real MCP HTTP.
+// Exercise discovery, ownership, early notifications, warm input, explicit stop and a cold launch through real MCP stdio.
 {
   "name": "Codex owner-scoped warm and cold continuation",
   "steps": [
@@ -7,22 +7,28 @@
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"original-instructions","kind":"prepare","handler":"SetCodexInstructions","request":{"text":"Fixture file B17.\nSecond line.\n"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":"workspace"}},
     {"id":"b","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":"workspace"}},
     {"id":"alias","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.a.response.cwd}}"}},
     {"id":"other","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
-    // Act by comparing normal role discovery with discovery and launch on a restricted connection.
+    // Act by comparing normal role discovery with discovery and launch after restricting top-level grants.
     {"id":"discover","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     // Assert that the normal caller sees the worker and the restricted caller sees no roles and cannot start it.
     {"id":"check-discover","kind":"verify","handler":"Verify","request":{"actual":"{{steps.discover.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
-    {"id":"restricted","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=restricted","client":"restricted"}},
+    {"id":"grants-restrict","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [worker]}","to":"orchestrator: {agents: []}"}},
+    {"id":"reload-restrict","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-restrict","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-restrict.response}}","mode":"partial","expected":{"status":200,"body":{"applied":true}}}},
+    {"id":"restricted","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"restricted"}},
     {"id":"restricted-owner","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"subagent_init","arguments":{}}},
     {"id":"restricted-list","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.restricted-owner.response.structured.orchestrator_token}}"}}},
     {"id":"check-restricted-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
     {"id":"denied","kind":"action","handler":"CallMCP","request":{"client":"restricted","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.restricted-owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"denied"}}},
     {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"grants-restore","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: []}","to":"orchestrator: {agents: [worker]}"}},
+    {"id":"reload-restore","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-restore","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-restore.response}}","mode":"partial","expected":{"status":200,"body":{"applied":true}}}},
     // Act by starting one session per owner and waiting for both answers.
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.alias.response.cwd}}","description":"a","prompt":"alpha"}}},
     // Assert that both launches return the same owner-local ID but each owner receives its own answer.
@@ -53,7 +59,7 @@
     {"id":"updated-instructions","kind":"prepare","handler":"SetCodexInstructions","request":{"text":"Fixture replacement C42.\n"}},
     // Act by restarting and waiting with the original owner token before sending new work.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that restart preserves the warm answer.
     {"id":"check-previous","kind":"verify","handler":"Verify","request":{"actual":"{{steps.previous.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm"}]}}}},

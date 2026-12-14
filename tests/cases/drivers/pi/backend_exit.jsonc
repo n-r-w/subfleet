@@ -6,7 +6,7 @@
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "a"}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {}},

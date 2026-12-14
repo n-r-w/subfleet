@@ -69,8 +69,7 @@ func (s *Service) Guidance(
 			s.ReportWorkflowFailure(ctx, operation, origin, mo.Some(id), run.ID, err)
 			return "", err
 		}
-		const instruction = "Pass session_token in every Subfleet tool call. " +
-			"This workflow is active. Follow stage.prompt and any shared_prompt: %s | "
+		const instruction = "This workflow is active. Follow stage.prompt and any shared_prompt: %s | "
 		return fmt.Sprintf(instruction, text), nil
 	}
 	if !s.catalog.WorkflowCatalog().Enabled() {
@@ -82,7 +81,7 @@ func (s *Service) Guidance(
 		return "", err
 	}
 	if run, ok := active.Get(); ok {
-		const inspect = "Before acting, use workflow_inspect with run_id=%s and your session_token. | "
+		const inspect = "Before acting, use workflow_inspect with run_id=%s. | "
 		return fmt.Sprintf(inspect, run), nil
 	}
 	return "", nil

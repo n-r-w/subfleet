@@ -101,11 +101,6 @@ func stop(ctx context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return h.daemon.Stop(ctx)
 }
 
-// connectMCP attaches a new SDK session to the current daemon endpoint.
-func connectMCP(ctx context.Context, h *runtimeCase, in mcp.ConnectRequest) (any, error) {
-	return h.clients.Connect(ctx, h.daemon.Endpoint(), in)
-}
-
 // joinMCP observes cancellation within the daemon's shutdown window.
 func joinMCP(ctx context.Context, h *runtimeCase, in mcp.JoinRequest) (any, error) {
 	return h.clients.Join(ctx, h.daemon.ShutdownAt(), in)

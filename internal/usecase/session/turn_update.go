@@ -44,10 +44,10 @@ func (u *TurnUpdate) protectObservation() {
 
 // cleanArguments removes reserved fields without mutating native delivery state.
 func cleanArguments(args map[string]any) map[string]any {
-	const ownerKey, sessionKey = "orchestrator_token", "session_token"
+	const ownerKey = "orchestrator_token"
 	clean := make(map[string]any, len(args))
 	for key, value := range args {
-		if key != ownerKey && key != sessionKey {
+		if key != ownerKey {
 			clean[state.MaskBearers(key)] = cleanValue(value)
 		}
 	}

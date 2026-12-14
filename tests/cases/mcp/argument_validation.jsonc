@@ -7,7 +7,7 @@
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "workspace", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "a"}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     // Act by calling init and status with arguments outside their schemas.
     {"id": "init-extra", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {"unexpected": true}}},

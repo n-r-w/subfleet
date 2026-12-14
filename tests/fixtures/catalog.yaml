@@ -11,13 +11,12 @@ backends:
   broken: {type: pi, bin: ./broken}
   malformed: {type: tmux, profile: antigravity, bin: ./malformed, data_dir: cli, agents_dir: cli, env: {PATH: "${fixture_dir}"}}
 agents:
-  private: {type: subagent, backend: good, description: Private}
-  reviewer: {type: subagent, backend: other, description: Review}
-  too-old: {type: subagent, backend: old, description: Old Codex}
-  term: {type: subagent, backend: terminal, description: Terminal}
-  term-colon: {type: subagent, backend: terminal-colon, description: Terminal with colon}
-  unknown-version: {type: subagent, backend: malformed, description: Malformed version}
-  unavailable: {type: subagent, backend: absent, description: Missing executable}
-  failed: {type: subagent, backend: broken, description: Failed version probe}
-  default: {type: main, agents: '*'}
-  limited: {type: main, agents: [reviewer, too-old, term, term-colon, unknown-version, unavailable, failed]}
+  private: {backend: good, description: Private}
+  reviewer: {backend: other, description: Review}
+  too-old: {backend: old, description: Old Codex}
+  term: {backend: terminal, description: Terminal}
+  term-colon: {backend: terminal-colon, description: Terminal with colon}
+  unknown-version: {backend: malformed, description: Malformed version}
+  unavailable: {backend: absent, description: Missing executable}
+  failed: {backend: broken, description: Failed version probe}
+orchestrator: {agents: [reviewer, too-old, term, term-colon, unknown-version, unavailable, failed]}

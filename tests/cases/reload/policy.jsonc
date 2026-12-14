@@ -1,19 +1,18 @@
-// Revoke a grant and remove another agent during a live stream.
+// Revoke a grant for two external callers during a live stream.
 {
   "name": "Reload changes new work but preserves live history",
   "steps": [
-    // Arrange a settled session and an additional main agent.
+    // Arrange a settled session and a second client.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
-    {"id":"policies","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"default: {type: main, agents: [worker]}","to":"default: {type: main, agents: [worker]}\n  auditor: {type: main, agents: [worker]}" }},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"owner"}},
+    {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
     {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"original","description":"reload fixture"}}},
     {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
-    {"id":"auditor","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=auditor","client":"auditor"}},
+    {"id":"auditor","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"auditor"}},
     {"id":"audit-init","kind":"action","handler":"CallMCP","request":{"client":"auditor","tool":"subagent_init","arguments":{}}},
     // Act by listing agents as the owner before changing policy.
     {"id":"visible","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
@@ -21,8 +20,8 @@
     {"id":"check-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.visible.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},
     // Arrange a live history stream at the last committed event.
     {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT last_event_seq FROM sessions"}},
-    {"id":"open","kind":"action","handler":"OpenHistory","request":{"name":"live","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=default","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.cursor.response.values.0}}"}}}},
-    {"id":"candidate","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents: [worker]}\n  auditor: {type: main, agents: [worker]}","to":"agents: []}"}},
+    {"id":"open","kind":"action","handler":"OpenHistory","request":{"name":"live","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=orchestrator","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.cursor.response.values.0}}"}}}},
+    {"id":"candidate","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents: [worker]}","to":"agents: []}"}},
     // Act by reloading while history is open.
     {"id":"applied","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     // Assert that reload applies successfully.
@@ -33,18 +32,18 @@
     {"id":"live","kind":"action","handler":"ReadHistory","request":{"name":"live","count":1}},
     {"id":"check-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","mode":"partial","expected":{"frames":[{"data":{"kind":"input_sent"}}]}}},
     // Act by opening a fresh scoped stream with a header cursor and a conflicting query cursor.
-    {"id":"fresh-after-removal","kind":"action","handler":"OpenHistory","request":{"name":"fresh","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=default&after_seq=999","headers":{"Accept":"text/event-stream","Last-Event-ID":"1"}}}},
+    {"id":"fresh-after-removal","kind":"action","handler":"OpenHistory","request":{"name":"fresh","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=orchestrator&after_seq=999","headers":{"Accept":"text/event-stream","Last-Event-ID":"1"}}}},
     {"id":"fresh-event","kind":"action","handler":"ReadHistory","request":{"name":"fresh","count":1}},
     // Assert that fresh admission permits replay and that the header cursor takes precedence.
     {"id":"check-fresh-event","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fresh-event.response}}","mode":"partial","expected":{"frames":[{"id":"2","data":{"seq":2}}]}}},
     // Act by listing and trying to launch a worker on the already-bound owner and auditor connections.
     {"id":"no-roles","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    // Assert that the owner has no allowed roles and launch is denied, while the removed auditor gets errors rather than default access.
+    // Assert that the owner has no allowed roles and launch is denied, and the second client is equally restricted.
     {"id":"check-no-roles","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-roles.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
     {"id":"denied","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"denied","description":"reload fixture"}}},
     {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"no-fallback","kind":"action","handler":"CallMCP","request":{"client":"auditor","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.audit-init.response.structured.orchestrator_token}}"}}},
-    {"id":"check-no-fallback","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-fallback.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"check-no-fallback","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-fallback.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
     {"id":"removed-start","kind":"action","handler":"CallMCP","request":{"client":"auditor","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.audit-init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"denied","description":"reload fixture"}}},
     {"id":"check-removed-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed-start.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by listing sessions as the owner.

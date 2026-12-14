@@ -8,7 +8,7 @@
     {"id":"bind-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: antigravity"}},
     {"id":"theme","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"server:","to":"watch: {theme: terminal}\nserver:"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"start","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"tool detail","prompt":"gate"}}},
@@ -16,7 +16,7 @@
     {"id":"running","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"running"}},
     {"id":"ack","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack"}},
     {"id":"accepted","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
-    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
     {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · antigravity [fixture-model] · running","description":"tool detail","contains":["Prompt · Turn 1","gate","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by releasing native planner calls only after the open stream is following the prompt.
     {"id":"calls","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"tool-calls"}},
@@ -46,7 +46,7 @@
     // Act by quitting watch and reopening a fresh monitor on the same committed history.
     {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
+    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
     // Assert that the replay starts folded with subjects and retained success and failure.
     {"id":"recorded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["✓  run_command · printf AGY_COMMAND","✓  read_file · docs/agy.md","×  mcp_fixture_lookup failed · lookup_record","AGY_TOOL_ERROR","×  no_args failed","WRAPPED_TAIL","DETAIL_FREE_SECOND_LINE","controlled answer"],"absent":["no_args failed ·","AGY_NESTED","StartLine","○  run_command","○  mcp_fixture_lookup"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by expanding the replayed tool rows.

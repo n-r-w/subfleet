@@ -37,13 +37,13 @@ func TestRecentFailures(t *testing.T) {
 	require.Contains(t, log.String(), "read failed: source diagnostic")
 	require.Equal(t, err.Error(), service.RecentFailures()[0].Message)
 	// Act with a path error that echoes a misplaced credential.
-	proof := "sfs_" + strings.Repeat("a", 64)
-	err = service.ReportIdentityFailure(t.Context(), fmt.Errorf("open /work/%s: %w", proof, original))
-	// Assert the retained diagnostic excludes the proof and preserves the underlying cause.
+	credential := "sfo_" + strings.Repeat("a", 64)
+	err = service.ReportIdentityFailure(t.Context(), fmt.Errorf("open /work/%s: %w", credential, original))
+	// Assert the retained diagnostic excludes the credential and preserves the underlying cause.
 	require.ErrorIs(t, err, original)
 	message := service.RecentFailures()[0].Message
-	require.NotContains(t, message, proof)
-	require.NotContains(t, log.String(), proof)
+	require.NotContains(t, message, credential)
+	require.NotContains(t, log.String(), credential)
 	require.Contains(t, message, "open /work/")
 	require.Contains(t, message, original.Error())
 	// Act by suppressing the log and filling the recent view beyond its limit.

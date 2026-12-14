@@ -10,65 +10,47 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-// bearerBytes provides 256 bits of randomness for both credentials.
+// bearerBytes provides 256 bits of randomness for each orchestrator token.
 const bearerBytes = 32
 
 // newBearer allocates independent credentials from cryptographic randomness.
-func newBearer(prefix string) string {
+func newBearer() string {
 	var bytes [bearerBytes]byte
 	rand.Read(bytes[:])
-	return prefix + hex.EncodeToString(bytes[:])
+	return state.OwnerPrefix + hex.EncodeToString(bytes[:])
 }
 
-// AdmitRegistration permits negotiation for current registrations and accepted delegated sessions.
-func (s *Service) AdmitRegistration(ctx context.Context, reg state.Registration) (bool, error) {
-	if admitted := s.catalog.Admits(reg); admitted || !reg.Delegated {
-		return admitted, nil
-	}
-	// Reconnecting lets the caller present a proof, not borrow grants from another mode.
-	return s.repo.HasAcceptedSession(ctx, reg.Name)
-}
-
-// Identify checks a proof before using the persisted executor and depth.
-func (s *Service) Identify(ctx context.Context, access state.Access) (state.Identity, error) {
-	reg := access.Registration
-	token, provided := access.SessionToken.Get()
-	if !reg.Delegated {
-		if provided {
-			return state.Identity{}, mcp.UnexpectedSessionToken.WithDiagnostic(
-				"main registration supplied delegated proof",
-			)
-		}
+// Identify resolves the bridge binding against durable session facts before each privileged call.
+func (s *Service) Identify(ctx context.Context, sessionID mo.Option[string]) (state.Identity, error) {
+	id, delegated := sessionID.Get()
+	if !delegated {
 		return state.Identity{
-			Agent:     reg.Name,
+			Agent:     config.Orchestrator,
 			Origin:    state.Origin{},
 			SessionID: mo.None[string](),
 			Depth:     0,
 		}, nil
 	}
-	const invalid = "missing or invalid session proof"
-	if token == "" {
-		return state.Identity{}, mcp.InvalidSessionToken.WithDiagnostic(invalid)
-	}
-	identity, accepted, err := s.repo.ReadIdentity(ctx, token)
+	identity, accepted, err := s.repo.ReadIdentity(ctx, id)
 	if err != nil {
 		return state.Identity{}, fmt.Errorf("read delegated identity: %w", err)
 	}
-	if !reg.Allows(identity) {
-		return state.Identity{}, mcp.InvalidSessionToken.WithDiagnostic(invalid)
+	if identity.SessionID.IsNone() {
+		return state.Identity{}, mcp.InvalidSession.WithDiagnostic("unknown or unaccepted delegated session")
 	}
 	if !accepted {
 		// A failed acceptance write leaves the reservation unchanged until recovery.
 		s.mu.Lock()
-		fault, failed := s.faults[identity.SessionID.OrEmpty()]
+		fault, failed := s.faults[id]
 		s.mu.Unlock()
 		if failed {
-			return state.Identity{}, mcp.InvalidSessionToken.WithCause(fault.Failure.OrEmpty())
+			return state.Identity{}, mcp.InvalidSession.WithCause(fault.Failure.OrEmpty())
 		}
-		return state.Identity{}, mcp.PendingSessionToken.WithDiagnostic("first input not accepted yet")
+		return state.Identity{}, mcp.PendingSession.WithDiagnostic("first input not accepted yet")
 	}
 	return identity, nil
 }
@@ -79,17 +61,17 @@ func (s *Service) VerifyOrchestrator(ctx context.Context, credentials mcp.Creden
 	return actor, err
 }
 
-// owner resolves a verifier within the exact main or session binding.
+// owner resolves a verifier within the exact external or delegated binding.
 func (s *Service) owner(ctx context.Context, credentials mcp.Credentials) (string, state.Identity, error) {
 	const invalid = "invalid orchestrator token"
-	actor, err := s.Identify(ctx, credentials.Access)
+	actor, err := s.Identify(ctx, credentials.SessionID)
 	if err != nil {
 		return "", state.Identity{}, err
 	}
 	if credentials.Token == "" {
 		return "", state.Identity{}, mcp.InvalidOrchestratorToken.WithDiagnostic(invalid)
 	}
-	id, err := s.repo.OrchestratorID(ctx, tokenVerifier(credentials.Token), actor)
+	id, err := s.repo.OrchestratorID(ctx, tokenVerifier(credentials.Token), actor.SessionID)
 	if err != nil {
 		return "", state.Identity{}, fmt.Errorf("verify orchestrator: %w", err)
 	}

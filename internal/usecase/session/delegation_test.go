@@ -50,23 +50,60 @@ func TestUnacceptedRelease(t *testing.T) {
 	}
 }
 
+// TestIdentifyReservation distinguishes retryable startup from a failed write and a committed acceptance.
+func TestIdentifyReservation(t *testing.T) {
+	t.Parallel()
+	// Arrange a starting reservation with no committed input.
+	repo := NewMockSessionRepository(gomock.NewController(t))
+	svc := New(repo, nil, nil, nil, nil)
+	const id = "sf-7"
+	actor := testActor()
+	actor.Agent, actor.SessionID, actor.Depth = "worker", mo.Some(id), 1
+	gomock.InOrder(
+		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, nil).Times(2),
+		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, true, nil),
+		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-8").Return(state.Identity{}, false, nil),
+	)
+	// Act before acceptance and then after a failed write with the same persisted state.
+	_, pending := svc.Identify(t.Context(), actor.SessionID)
+	var fault state.View
+	fault.ID = id
+	var failure state.FailureError
+	failure.Message = "acceptance write failed"
+	fault.Failure = mo.Some(failure)
+	svc.publishFault(fault)
+	_, failed := svc.Identify(t.Context(), actor.SessionID)
+	// Assert only the pending call can retry, and operators retain the write cause.
+	require.Error(t, pending)
+	require.NotEqual(t, pending, failed)
+	require.ErrorIs(t, failed, failure)
+	// Act and assert: a later write fault does not invalidate an accepted identity.
+	actual, err := svc.Identify(t.Context(), actor.SessionID)
+	require.NoError(t, err)
+	require.Equal(t, actor, actual)
+	// Act and assert: an unknown ID cannot become an external caller.
+	_, err = svc.Identify(t.Context(), mo.Some("sf-8"))
+	require.Error(t, err)
+	require.NotEqual(t, pending, err)
+}
+
 // TestPrivateObservations checks credential omission and masking before a recovered batch reaches storage.
 func TestPrivateObservations(t *testing.T) {
 	t.Parallel()
 	// Arrange a structured observation with nested secrets and a tool result echoing credentials.
 	a, repo, _ := newFaultActor(t, state.View{})
 	a.view.Status = state.Running
-	proof := "sfs_" + strings.Repeat("a", 64)
+	credential := "sfo_" + strings.Repeat("a", 64)
 	owner := "sfo_" + strings.Repeat("b", 64)
 	progress := state.Progress{
 		Kind:    state.ToolCall,
 		Text:    owner,
 		Tool:    "subagent_start",
 		ToolID:  "t",
-		Subject: proof,
+		Subject: credential,
 		Args: map[string]any{
-			"session_token": proof,
-			"nested":        []any{map[string]any{"orchestrator_token": owner, "task": "keep"}},
+			"orchestrator_token": credential,
+			"nested":             []any{map[string]any{"orchestrator_token": owner, "task": "keep"}},
 		},
 		Failed: false,
 	}
@@ -82,53 +119,47 @@ func TestPrivateObservations(t *testing.T) {
 	result := progress
 	result.Kind = state.ToolResult
 	err := a.commitObservation(t.Context(), []state.Progress{progress, result}, a.update(state.CheckpointSaved))
-	// Assert neither credential remains in arguments, labels or results.
+	// Assert no credential remains in arguments, labels or results.
 	require.NoError(t, err)
 	require.Len(t, saved, 2)
 	for _, u := range saved {
 		require.Equal(t, map[string]any{"nested": []any{map[string]any{"task": "keep"}}}, u.Progress.Args)
 		require.NotContains(t, u.Progress.Text, owner)
-		require.NotContains(t, u.Progress.Subject, proof)
+		require.NotContains(t, u.Progress.Subject, credential)
 	}
 }
 
-// TestMisplacedSessionProof checks the lookup uses the original ID but the refusal omits the proof.
-func TestMisplacedSessionProof(t *testing.T) {
+// TestMisplacedOwnerToken checks the lookup uses the original ID but the refusal omits the credential.
+func TestMisplacedOwnerToken(t *testing.T) {
 	t.Parallel()
-	// Arrange an authenticated owner that confuses its session proof with an ID.
-	proof := "sfs_" + strings.Repeat("a", 64)
+	// Arrange an authenticated owner that confuses its owner token with an ID.
+	credential := "sfo_" + strings.Repeat("a", 64)
 	repo := NewMockSessionRepository(gomock.NewController(t))
 	svc := New(repo, nil, nil, nil, nil)
-	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), testActor()).Return("owner", nil)
-	repo.EXPECT().ReadSessions(gomock.Any(), "owner", proof).Return(nil, nil)
+	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).Return("owner", nil)
+	repo.EXPECT().ReadSessions(gomock.Any(), "owner", credential).Return(nil, nil)
 
-	// Act by looking up the misplaced proof.
-	_, err := svc.Status(t.Context(), testCredentials("token"), proof)
+	// Act by looking up the misplaced credential.
+	_, err := svc.Status(t.Context(), testCredentials("token"), credential)
 
 	// Assert the rejection does not quote the credential.
 	require.Error(t, err)
-	require.NotContains(t, err.Error(), proof)
+	require.NotContains(t, err.Error(), credential)
 }
 
-// testCredentials pairs an owner token with the main registration used in session tests.
+// testCredentials pairs an owner token with the external connection used in session tests.
 func testCredentials(token string) mcp.Credentials {
 	return mcp.Credentials{
-		Access: state.Access{
-			Registration: state.Registration{
-				Name:      "reader",
-				Delegated: false,
-			},
-			SessionToken: mo.None[string](),
-		},
-		Token: token,
+		SessionID: mo.None[string](),
+		Token:     token,
 	}
 }
 
-// testActor is the expected direct identity for the reader registration.
+// testActor is the external initiator.
 func testActor() state.Identity {
 	return state.Identity{
 		Origin:    state.Origin{},
-		Agent:     "reader",
+		Agent:     "orchestrator",
 		Depth:     0,
 		SessionID: mo.None[string](),
 	}

@@ -526,9 +526,7 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 // workerRole supplies the common generic role for the process fixtures.
 func workerRole() policy.Agent {
 	return policy.Agent{
-		Type:             policy.Subagent,
-		Agents:           policy.Grants{},
-		Workflows:        policy.Grants{},
+		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),
 		Backend:          "std",
 		Description:      "worker",

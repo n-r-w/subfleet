@@ -3,14 +3,13 @@ package mcp
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
-	"log/slog"
 	"net/http"
-	"net/url"
 	"slices"
 	"sync"
+	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/mo"
 
@@ -22,8 +21,12 @@ const (
 	// Path is the daemon's Streamable HTTP endpoint.
 	Path = "/mcp"
 
-	// sessionHeader addresses a previously established MCP connection.
-	sessionHeader = "Mcp-Session-Id"
+	// AuthorizationHeader carries the public bridge marker on every request.
+	AuthorizationHeader = "Authorization"
+	// BridgeMarker prevents accidental use of the internal HTTP transport.
+	BridgeMarker = "Bearer subfleet-bridge"
+	// DelegatedSessionHeader carries the global session ID for delegated clients.
+	DelegatedSessionHeader = "X-Subfleet-Session-Id"
 
 	// protocolHeader carries the explicit MCP protocol version for a request.
 	protocolHeader = "Mcp-Protocol-Version"
@@ -45,9 +48,6 @@ const (
 	// shuttingDown is the admission rejection reason once closing starts.
 	shuttingDown = "daemon is shutting down"
 
-	// admissionFailed reports an unavailable registration check without exposing storage diagnostics.
-	admissionFailed = "could not check MCP registration"
-
 	// maxRequestBody limits the size of an MCP request.
 	maxRequestBody = 1 << 20
 )
@@ -58,7 +58,7 @@ type Service struct {
 	delegation DelegationUsecase
 	workflows  WorkflowUsecase
 	server     *mcp.Server
-	transport  *mcp.StreamableHTTPHandler
+	transport  http.Handler
 
 	mu      sync.Mutex
 	closing bool
@@ -68,32 +68,6 @@ type Service struct {
 
 // Service is mounted as the daemon's MCP HTTP handler.
 var _ http.Handler = (*Service)(nil)
-
-// sessionToken rejects empty credentials while keeping omission valid for main clients.
-type sessionToken string
-
-// UnmarshalJSON requires a supplied proof to be a nonempty string.
-func (t *sessionToken) UnmarshalJSON(data []byte) error {
-	var value string
-	if err := json.Unmarshal(data, &value); err != nil || value == "" {
-		return errors.New("expected nonempty session_token")
-	}
-	*t = sessionToken(value)
-	return nil
-}
-
-// initInput carries a proof only for delegated calls.
-type initInput struct {
-	SessionToken sessionToken `json:"session_token,omitempty" jsonschema:"Use your task's session_token. Omit if none."`
-}
-
-// access pairs a per-call proof with the registration bound during negotiation.
-func (in initInput) access(ctx context.Context) session.Access {
-	return session.Access{
-		Registration: ctx.Value(connectionKey{}).(session.Registration),
-		SessionToken: mo.EmptyableToOption(string(in.SessionToken)),
-	}
-}
 
 // connectionKey addresses the immutable connection settings in the SDK session context.
 type connectionKey struct{}
@@ -134,11 +108,13 @@ func New(
 		delegation: delegation,
 		workflows:  workflows,
 		server:     server,
-		transport:  transport,
-		mu:         sync.Mutex{},
-		closing:    false,
-		calls:      make(map[*context.CancelFunc]struct{}),
-		drain:      sync.WaitGroup{},
+		transport: auth.RequireBearerToken(bridgeIdentity, &auth.RequireBearerTokenOptions{
+			ResourceMetadataURL: "", Scopes: nil, AllowMissingExpiration: true, ClockSkew: 0,
+		})(transport),
+		mu:      sync.Mutex{},
+		closing: false,
+		calls:   make(map[*context.CancelFunc]struct{}),
+		drain:   sync.WaitGroup{},
 	}
 	server.AddReceivingMiddleware(s.workflowRequests, presentSDKToolErrors)
 	s.registerWorkflows()
@@ -154,7 +130,18 @@ func listStatefulVersions() []string {
 	return []string{"2025-11-25", "2025-06-18"}
 }
 
-// ServeHTTP checks the requested registration before the request creates an SDK session.
+// bridgeIdentity gives the SDK a nonempty key for transport consistency across every HTTP method.
+func bridgeIdentity(ctx context.Context, _ string, _ *http.Request) (*auth.TokenInfo, error) {
+	id, ok := ctx.Value(connectionKey{}).(mo.Option[string])
+	if !ok {
+		return nil, auth.ErrInvalidToken
+	}
+	return &auth.TokenInfo{
+		UserID: id.OrElse(config.Orchestrator), Scopes: nil, Expiration: time.Time{}, Extra: nil,
+	}, nil
+}
+
+// ServeHTTP validates the bridge marker and optional global session ID before SDK dispatch.
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	closing := s.closing
@@ -163,71 +150,59 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, shuttingDown, http.StatusServiceUnavailable)
 		return
 	}
+	const (
+		useBridge      = "Connect through subfleet mcp over stdio."
+		invalidBinding = "Invalid Subfleet session header."
+		noQuery        = "Use subfleet mcp without a query."
+	)
+	if values := r.Header.Values(AuthorizationHeader); len(values) != 1 || values[0] != BridgeMarker {
+		http.Error(w, useBridge, http.StatusForbidden)
+		return
+	}
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		http.Error(w, noQuery, http.StatusBadRequest)
+		return
+	}
+	id := mo.None[string]()
+	if values := r.Header.Values(DelegatedSessionHeader); len(values) > 0 {
+		if len(values) != 1 || !session.ValidID(values[0]) {
+			http.Error(w, invalidBinding, http.StatusBadRequest)
+			return
+		}
+		id = mo.Some(values[0])
+	}
 	// The SDK does not reject newer versions uniformly across stateful HTTP methods.
 	if version := r.Header.Get(protocolHeader); version != "" && !slices.Contains(listStatefulVersions(), version) {
 		http.Error(w, unsupportedProtocol, http.StatusBadRequest)
 		return
 	}
-	if r.Method == http.MethodPost && r.Header.Get(sessionHeader) == "" {
-		reg, ok := parseRegistration(r.URL.RawQuery)
-		if !ok {
-			http.Error(w, "specify exactly one agent or delegated registration", http.StatusBadRequest)
-			return
-		}
-		admitted, err := s.delegation.AdmitRegistration(r.Context(), reg)
-		if err != nil {
-			slog.ErrorContext(r.Context(), admissionFailed, logKeyRegistration, reg.Name, logKeyError, err)
-			http.Error(w, admissionFailed, http.StatusInternalServerError)
-			return
-		}
-		if !admitted {
-			http.Error(w, "unknown or ineligible agent", http.StatusForbidden)
-			return
-		}
-		r = r.WithContext(context.WithValue(r.Context(), connectionKey{}, reg))
-	}
-	s.transport.ServeHTTP(w, r)
+	ctx := context.WithValue(r.Context(), connectionKey{}, id)
+	s.transport.ServeHTTP(w, r.WithContext(ctx))
 }
 
-// parseRegistration accepts a single exact name or the delegated wildcard.
-func parseRegistration(raw string) (session.Registration, bool) {
-	const mainKey, delegatedKey = "agent", "delegated"
-	q, err := url.ParseQuery(raw)
-	if err != nil || len(q) != 1 {
-		return session.Registration{}, false
-	}
-	names, delegated := q[delegatedKey]
-	if !delegated {
-		names = q[mainKey]
-	}
-	if len(names) != 1 {
-		return session.Registration{}, false
-	}
-	name := names[0]
-	return session.Registration{
-		Name:      name,
-		Delegated: delegated,
-	}, config.ValidAgentName(name) || (delegated && name == config.Wildcard)
+// boundSession returns the bridge binding after admission verifies its presence.
+func boundSession(ctx context.Context) mo.Option[string] {
+	return ctx.Value(connectionKey{}).(mo.Option[string])
 }
 
 // initialize runs the durable use case on an admitted session.
 func (s *Service) initialize(
 	ctx context.Context,
 	req *mcp.CallToolRequest,
-	in initInput,
+	_ struct{},
 ) (initOutput, error) {
 	ctx, release, err := s.admitTool(ctx, req)
 	if err != nil {
 		return initOutput{}, err
 	}
 	defer release()
-	result, err := s.delegation.Initialize(ctx, in.access(ctx))
+	result, err := s.delegation.Initialize(ctx, boundSession(ctx))
 	return initOutput(result), err
 }
 
 // admitTool tracks an initialized tool or prompt request until its handler releases it.
 func (s *Service) admitTool(ctx context.Context, req mcp.Request) (context.Context, func(), error) {
-	if _, ok := ctx.Value(connectionKey{}).(session.Registration); !ok ||
+	if _, ok := ctx.Value(connectionKey{}).(mo.Option[string]); !ok ||
 		req.GetSession().(*mcp.ServerSession).InitializeParams() == nil {
 		return nil, nil, errors.New("MCP connection is not initialized")
 	}

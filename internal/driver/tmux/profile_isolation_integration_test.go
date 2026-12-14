@@ -93,7 +93,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"Worker Role": {
-				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
+				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",
 				Description:      "Test",
@@ -108,7 +108,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 				Settings:         nil,
 			},
 			"Orphan Role": {
-				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
+				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",
 				Description:      "Orphan",
@@ -126,6 +126,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
 		Workflows:            nil,
+		Orchestrator:         policy.Permissions{},
 	}
 
 	// Act by materializing both managed definitions.
@@ -292,7 +293,7 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"worker": {
-				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
+				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",
 				Description:      "plain",
@@ -310,6 +311,7 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
 		Workflows:            nil,
+		Orchestrator:         policy.Permissions{},
 	}
 	managed, err := svc.Materialize(t.Context(), cfg)
 	require.NoError(t, err)

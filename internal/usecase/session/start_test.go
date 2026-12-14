@@ -111,7 +111,7 @@ func TestStartGitCommonDirHandling(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			repo.EXPECT().
-				OrchestratorID(gomock.Any(), tokenVerifier(req.Credentials.Token), testActor()).
+				OrchestratorID(gomock.Any(), tokenVerifier(req.Credentials.Token), mo.None[string]()).
 				Return("orch-1", nil)
 			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, mo.None[workflow.Definition](), nil)
 			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return("/physical/project", nil)

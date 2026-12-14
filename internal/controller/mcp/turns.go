@@ -45,8 +45,6 @@ type startOutput struct {
 const statusInputSchema = `{
   "type": "object", "additionalProperties": false, "required": ["orchestrator_token"],
   "properties": {
-    "session_token": {"type": "string",
-        "description": "Use your task's session_token. Omit if none."},
     "orchestrator_token": {"type": "string", "description": "Token returned by subagent_init."},
     "session_id": {"type": "string", "description": "Session ID returned by subagent_start; omit to list sessions."}
   }
@@ -78,8 +76,6 @@ type sessionOutput struct {
 const waitInputSchema = `{
   "type": "object", "additionalProperties": false, "required": ["orchestrator_token", "session_ids"],
   "properties": {
-    "session_token": {"type": "string",
-        "description": "Use your task's session_token. Omit if none."},
     "orchestrator_token": {"type": "string", "description": "Token returned by subagent_init."},
     "session_ids": {"type": "array", "items": {"type": "string"}, "description": "One or more session IDs returned by subagent_start."},
     "mode": {"type": "string", "description": "Wait for all results (all, default) or until one is ready (any)."},

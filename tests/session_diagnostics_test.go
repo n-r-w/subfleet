@@ -64,13 +64,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 				},
 			)
 			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
-			access := state.Access{
-				Registration: state.Registration{
-					Name:      "default",
-					Delegated: false,
-				},
-				SessionToken: mo.None[string](),
-			}
+			access := mo.None[string]()
 			owner, err := delegation.Initialize(ctx, access)
 			require.NoError(t, err)
 			_, err = h.daemon.ExecSQLite(ctx, struct {
@@ -81,8 +75,8 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			// Act through the session use case and read both live and committed state after the failed start.
 			id, startErr := delegation.Start(ctx, mcp.StartRequest{
 				Credentials: mcp.Credentials{
-					Access: access,
-					Token:  owner.Token,
+					SessionID: access,
+					Token:     owner.Token,
 				},
 				Agent:       "worker",
 				CWD:         cwd,
@@ -90,8 +84,8 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 				Prompt:      "test prompt",
 			})
 			live, err := delegation.Status(ctx, mcp.Credentials{
-				Access: access,
-				Token:  owner.Token,
+				SessionID: access,
+				Token:     owner.Token,
 			}, "sf-1")
 			require.NoError(t, err)
 			committed, err := repo.ReadSessions(ctx, "orch-1", "sf-1")

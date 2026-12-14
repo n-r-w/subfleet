@@ -11,7 +11,6 @@ backends:
     bin: ./acp-fixture
 agents:
   worker:
-    type: subagent
     backend: generic_default
     description: Standard ACP worker
     model: acp-model-1
@@ -19,8 +18,7 @@ agents:
     mode: custom-mode
     instructions: 'Follow generic ACP instructions.'
   explicit_worker:
-    type: subagent
     backend: generic_explicit
     description: Explicit generic ACP worker
     instructions: 'Explicit profile instructions.'
-  default: {type: main, agents: [worker, explicit_worker]}
+orchestrator: {agents: [worker, explicit_worker]}

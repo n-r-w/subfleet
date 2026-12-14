@@ -2,7 +2,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -34,28 +33,28 @@ func (g Grants) Allows(name string) bool {
 	return g.All || ok
 }
 
-// AgentType determines how an agent may participate.
-type AgentType string
+// Orchestrator names the external initiator and is reserved outside the role catalog.
+const Orchestrator = "orchestrator"
 
-// Supported direct and delegated modes.
-const (
-	Main     AgentType = "main"
-	Subagent AgentType = "subagent"
-	Both     AgentType = "both"
-)
+// Permissions selects delegation targets and workflows independently.
+type Permissions struct {
+	Agents    Grants
+	Workflows Grants
+}
 
-// Direct reports whether a client may register this agent directly.
-func (t AgentType) Direct() bool { return t == Main || t == Both }
-
-// Delegatable reports whether another agent may launch this one.
-func (t AgentType) Delegatable() bool { return t == Subagent || t == Both }
-
-// Eligible checks a registration mode against this agent type.
-func (t AgentType) Eligible(delegated bool) bool {
-	if delegated {
-		return t.Delegatable()
+// Validate checks named targets against the complete candidate catalog.
+func (p Permissions) Validate(roles map[string]Agent, definitions map[string]workflow.Definition) error {
+	for target := range p.Agents.Names {
+		if _, ok := roles[target]; !ok {
+			return fmt.Errorf("agents refers to unknown agent %q", target)
+		}
 	}
-	return t.Direct()
+	for name := range p.Workflows.Names {
+		if _, ok := definitions[name]; !ok {
+			return fmt.Errorf("workflows refers to unknown workflow %q", name)
+		}
+	}
+	return nil
 }
 
 // Loopback is the only address on which the daemon listens.
@@ -71,11 +70,21 @@ type Config struct {
 	LogMaxArchives int
 	StateDir       string
 
+	Orchestrator         Permissions
 	Workflows            map[string]workflow.Definition // Nil disables workflow operations.
 	Backends             map[string]Backend
 	Agents               map[string]Agent
 	ManagedAgents        map[string]string // Materialized driver definitions by role, opaque to the catalog.
 	ServerDriverSettings map[driver.Kind][]byte
+}
+
+// Catalog exposes the definitions and grants from this configuration.
+func (c Config) Catalog() WorkflowCatalog {
+	return WorkflowCatalog{
+		Definitions:  c.Workflows,
+		Agents:       c.Agents,
+		Orchestrator: c.Orchestrator,
+	}
 }
 
 // Backend describes a configured installation and its driver-owned settings.
@@ -88,11 +97,9 @@ type Backend struct {
 	Settings  []byte
 }
 
-// Agent combines an identity's permissions with its optional launch settings.
+// Agent describes a launchable role and its own grants.
 type Agent struct {
-	Type             AgentType
-	Agents           Grants
-	Workflows        Grants
+	Permissions
 	InitialWorkflow  mo.Option[string]
 	Backend          string
 	Description      string
@@ -107,19 +114,11 @@ type Agent struct {
 	Settings         []byte
 }
 
-// ValidateWorkflows checks all named grants and the independent delegated selection.
-func (a Agent) ValidateWorkflows(definitions map[string]workflow.Definition) error {
-	for name := range a.Workflows.Names {
-		if _, ok := definitions[name]; !ok {
-			return fmt.Errorf("workflows refers to unknown workflow %q", name)
-		}
-	}
+// ValidateInitialWorkflow checks the optional assignment against the role's own selection.
+func (a Agent) ValidateInitialWorkflow(definitions map[string]workflow.Definition) error {
 	initial, selected := a.InitialWorkflow.Get()
 	if !selected {
 		return nil
-	}
-	if !a.Type.Delegatable() {
-		return errors.New("initial_workflow requires a delegatable agent")
 	}
 	if _, ok := definitions[initial]; !ok {
 		return fmt.Errorf("initial_workflow refers to unknown workflow %q", initial)

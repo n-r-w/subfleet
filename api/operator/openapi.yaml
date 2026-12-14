@@ -289,13 +289,14 @@ components:
       type: object
       required:
         - name
-        - type
+        - description
+        - backend
+        - driver
         - tags
+        - available
       properties:
         name:
           type: string
-        type:
-          $ref: '#/components/schemas/AgentType'
         description:
           type: string
         backend:
@@ -318,14 +319,7 @@ components:
           type: string
         warning:
           type: string
-      description: Availability and launch details apply only to delegation targets.
-    AgentType:
-      type: string
-      enum:
-        - main
-        - subagent
-        - both
-      description: An agent can work directly, by delegation, or in both modes.
+      description: A configured subagent with its backend's current availability.
     Agents:
       type: object
       required:

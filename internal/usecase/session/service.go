@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
@@ -78,16 +80,16 @@ func New(
 }
 
 // Initialize issues a credential only after its verifier has been committed.
-func (s *Service) Initialize(ctx context.Context, access state.Access) (mcp.Initialization, error) {
-	actor, err := s.Identify(ctx, access)
+func (s *Service) Initialize(ctx context.Context, sessionID mo.Option[string]) (mcp.Initialization, error) {
+	actor, err := s.Identify(ctx, sessionID)
 	if err != nil {
 		return mcp.Initialization{}, err
 	}
-	token := newBearer(state.OwnerPrefix)
+	token := newBearer()
 	if err = s.repo.CreateOrchestrator(ctx, NewOrchestrator{
-		Actor:         actor,
-		TokenHash:     tokenVerifier(token),
-		InitializedAt: time.Now(),
+		ParentSessionID: actor.SessionID,
+		TokenHash:       tokenVerifier(token),
+		InitializedAt:   time.Now(),
 	}); err != nil {
 		return mcp.Initialization{}, fmt.Errorf("initialize orchestrator: %w", err)
 	}

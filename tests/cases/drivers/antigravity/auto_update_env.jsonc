@@ -5,7 +5,7 @@
     // Arrange a private Antigravity backend without an explicit auto-update environment override.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"proj-default","kind":"prepare","handler":"AntigravityProject","request":{}},
     // Act by starting a session with default backend env.

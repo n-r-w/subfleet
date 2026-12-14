@@ -3,10 +3,10 @@
   "name": "Pi rejects fresh native context under the saved identity before sending",
   "steps": [
     // Arrange a completed Pi session whose cold launch creates fresh context under the saved identity.
-    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 1}\nbackends:\n  fixture: {type: pi, bin: ./pi-fixture, session_dir: native}\nagents:\n  worker: {type: subagent, backend: fixture, description: Test role, model: fixture-model}\n  default: {type: main, agents: [worker]}\n"}},
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 1}\nbackends:\n  fixture: {type: pi, bin: ./pi-fixture, session_dir: native}\nagents:\n  worker: {backend: fixture, description: Test role, model: fixture-model}\norchestrator: {agents: [worker]}\n"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "conn"}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
     {"id": "init-a", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_init", "arguments": {}}},
     {"id": "a", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control-fresh"}},
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},

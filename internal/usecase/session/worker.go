@@ -55,10 +55,9 @@ func submitWork(
 		err:      nil,
 		closeErr: nil,
 	}
-	const proofPrefix = "Subfleet session_token=%s | "
 	input := Input{
 		Text:    cmd.prompt,
-		Context: fmt.Sprintf(proofPrefix, saved.SessionToken),
+		Context: "",
 	}
 	if cmd.kind == sendCommand || cmd.assignment.IsSome() {
 		guidance, err := workflows.Guidance(submitCtx, saved.Request.ID, saved.origin(), cmd.assignment)
@@ -66,7 +65,7 @@ func submitWork(
 			result.err = RefusalError{Cause: fmt.Errorf("read workflow guidance: %w", err)}
 			return result
 		}
-		input.Context += guidance
+		input.Context = guidance
 	}
 	if handle != nil {
 		result.err = handle.Submit(submitCtx, input, true)

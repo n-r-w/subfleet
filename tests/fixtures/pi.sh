@@ -12,6 +12,7 @@ if [ "$1" = --version ]; then
   exit
 fi
 printf '%s\n' "$$" >> pid
+printf '%s' "$SUBFLEET_SESSION_ID" > session-id
 action=
 if [ -f before-ack ]; then IFS= read -r action < before-ack || exit 9; fi
 if [ "$action" = control-fork ]; then printf '%s\n' "$@" > fork-argv; fi
@@ -73,7 +74,6 @@ fi
 read_prompt || exit 5
 id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
 message=$(printf '%s\n' "$command" | /usr/bin/grep -o '"message":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
-message=${message#*session_token=sfs_* | }
 [ -n "$id" ] || exit 6
 printf '{"type":"response","command":"prompt","id":"unrelated","success":true}\n'
 if [ -n "$action" ]; then
@@ -132,13 +132,17 @@ if [ -n "$action" ]; then
             busy=false ;;
           *'"type":"prompt"'*)
             message=$(printf '%s\n' "$command" | /usr/bin/grep -o '"message":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
-            message=${message#*session_token=sfs_* | }
             # Assignment probes keep the JSON envelope in submitted and echo just the task.
             case "$command" in
+              *'"message":"probe:'*) printf '%s\n' "$command" > delivered ;;
               *' | probe:'*) printf '%s\n' "$command" > delivered; message=${command##* | }; message=${message%%\"*} ;;
               *' | no-ack"'*) message=no-ack ;;
               *' | refuse"'*) message=refuse ;;
             esac
+            if [ "$action" = control-gated ]; then
+              IFS= read -r signal < gate && [ "$signal" = accept ] || exit 18
+              action=control
+            fi
             if [ "$message" = no-ack ] || [ "$message" = no-ack-exit ]; then
               busy=true
             elif [ "$message" = overlap ] && [ "$busy" = true ]; then

@@ -6,7 +6,7 @@
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "a"}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     {"id": "handled-error-gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "handled-error"}},
     // Act by submitting the command to the extension that reports an error.

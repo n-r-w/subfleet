@@ -118,6 +118,7 @@ func (p *stdioProbe) sessionStatus(ctx context.Context, version string) (int, er
 	if err != nil {
 		return 0, err
 	}
+	request.Header.Set("Authorization", "Bearer subfleet-bridge")
 	request.Header.Set(SessionHeader, sessionID)
 	request.Header.Set("Mcp-Protocol-Version", version)
 	request.Header.Set("Accept", "text/event-stream")

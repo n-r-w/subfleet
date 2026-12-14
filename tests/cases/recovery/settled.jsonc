@@ -6,7 +6,7 @@
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
@@ -19,10 +19,10 @@
     // Act by killing the daemon after the original turn completes.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     // Arrange a different catalog and socket setting for restart.
-    {"id":"changed-catalog","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, tmux_socket: unused-fixture-socket}\nbackends:\n  replacement: {type: pi, bin: ./unused-peer}\nagents:\n  replacement: {type: subagent, backend: replacement, description: New catalog role}\n  default: {type: main, agents: [replacement]}\n"}},
+    {"id":"changed-catalog","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, tmux_socket: unused-fixture-socket}\nbackends:\n  replacement: {type: pi, bin: ./unused-peer}\nagents:\n  replacement: {backend: replacement, description: New catalog role}\norchestrator: {agents: [replacement]}\n"}},
     // Act by restarting and inspecting the session as its owner, through Operator HTTP, and as a separate owner.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"state","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     // Assert that the owner still sees the idle session and its original result.
     {"id":"check-state","kind":"verify","handler":"Verify","request":{"actual":"{{steps.state.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"fixture","status":"idle","outcome":"completed"}]}}}},

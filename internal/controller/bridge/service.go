@@ -13,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
 )
 
 const (
@@ -34,7 +35,8 @@ const (
 
 // Options selects the daemon listener and connection identity.
 type Options struct {
-	Endpoint string
+	Endpoint  string
+	SessionID mo.Option[string]
 }
 
 // proxy forwards one stdio connection without interpreting its tool messages.

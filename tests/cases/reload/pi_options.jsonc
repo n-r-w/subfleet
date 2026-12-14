@@ -7,11 +7,11 @@
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"owner"}},
+    {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
     {"id":"good","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"session_dir: native","to":"session_dir: native, extra_args: [--offline]"}},
     {"id":"offline","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:","to":"\n  missing: {type: pi, bin: ./nonexistent-reload-fixture}\nagents:"}},
-    {"id":"offline-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents:\n  worker:","to":"agents:\n  unavailable: {type: subagent, backend: missing, description: Offline fixture}\n  worker:"}},
+    {"id":"offline-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents:\n  worker:","to":"agents:\n  unavailable: {backend: missing, description: Offline fixture}\n  worker:"}},
     // Act by submitting the candidate to reload.
     {"id":"valid","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     // Assert that reload applies despite the inaccessible installation.

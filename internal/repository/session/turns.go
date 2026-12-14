@@ -13,20 +13,19 @@ import (
 )
 
 const (
-	sessionID       = "sf-%d" // sessionID formats both global and owner-local session identifiers.
-	firstTurn       = 1       // firstTurn is the prompt number for initial submission.
-	createdSequence = 1       // createdSequence is the session's first history event.
+	sessionID       = state.IDPrefix + "%d" // sessionID formats both global and owner-local session identifiers.
+	firstTurn       = 1                     // firstTurn is the prompt number for initial submission.
+	createdSequence = 1                     // createdSequence is the session's first history event.
 	allocateGlobal  = `INSERT INTO sequences(name,last_value) VALUES('session',1)
  ON CONFLICT(name) DO UPDATE SET last_value=last_value+1 RETURNING last_value`
 	allocateLocal = `UPDATE orchestrators SET last_local_seq=last_local_seq+1 WHERE id=? RETURNING last_local_seq`
 	insertSession = `INSERT INTO sessions(
- id,orchestrator_id,local_session_id,agent,backend,driver,initiator,session_token,pending_run_id,
+ id,orchestrator_id,local_session_id,agent,backend,driver,initiator,pending_run_id,
  cwd,physical_cwd,git_common_dir,description,
  status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
  launch_settings_json,driver_launch_json,managed_agent_json)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
 	advanceSession = `UPDATE sessions SET status=?, outcome=?,
- session_token=CASE WHEN ? AND turn_started_at_ms IS NULL THEN NULL ELSE session_token END,
  pending_run_id=CASE WHEN ? THEN NULL ELSE pending_run_id END,
  last_failure_json=?, last_event_seq=?, prompt_number=?,
  backend_session_id=COALESCE(NULLIF(?,''),backend_session_id),
@@ -109,7 +108,6 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			role.Backend,
 			data.Prepared.Driver,
 			data.Settings.Initiator,
-			data.SessionToken,
 			mo.TupleToOption(run.ID, assigned).ToPointer(),
 			data.CWD,
 			data.PhysicalCWD,
@@ -196,7 +194,6 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.T
 		advanceSession,
 		view.Status,
 		view.Outcome,
-		terminal,
 		terminal || started.Valid,
 		failure,
 		view.LastSeq,

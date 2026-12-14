@@ -30,14 +30,12 @@ const (
 	activateSchema = `{
   "type":"object","additionalProperties":false,"required":["workflow_id"],
   "properties":{
-    "session_token":{"type":"string","description":
-      "Use your task's session_token. Omit if none."},
     "workflow_id":{"type":"string","description":
       "ID from workflow_list. For replacement, choose a different workflow."},
     "start_key":{"type":"string","description":
       "Choose a unique key for each new task. Reuse it only to retry the same request after an uncertain result."},
     "cwd":{"type":"string","description":
-      "Omit with session_token or for replacement. Else use the absolute task directory. Repeat exactly on retry."},
+      "For a new standalone run use the absolute task directory. Repeat exactly on retry. Omit otherwise."},
     "run_id":{"type":"string","description":
       "Only for replacement: ID of the run to end, from your task, workflow_activate or workflow_find."},
     "revision":{"type":"integer","description":"Only for replacement: use the latest revision returned for that run."}
@@ -46,8 +44,6 @@ const (
 	transitionSchema = `{
   "type":"object","additionalProperties":false,"required":["run_id","revision","to","basis"],
   "properties":{
-    "session_token":{"type":"string","description":
-      "Use your task's session_token. Omit if none."},
     "run_id":{"type":"string","description":"Use the run_id from your task, workflow_activate or workflow_find."},
     "revision":{"type":"integer","description":"Use the latest revision returned for this run."},
     "to":{"type":"string","description":"Destination stage ID (to) from stage.transitions."},
@@ -60,7 +56,6 @@ const (
 
 // activateInput distinguishes a fresh start or retry from replacement.
 type activateInput struct {
-	initInput
 	WorkflowID string  `json:"workflow_id"`
 	StartKey   *string `json:"start_key,omitempty"`
 	CWD        *string `json:"cwd,omitempty"`
@@ -68,15 +63,13 @@ type activateInput struct {
 	Revision   *int64  `json:"revision,omitempty"`
 }
 
-// findInput selects the main task directory or the delegated session.
+// findInput selects the standalone task directory or the delegated session.
 type findInput struct {
-	initInput
-	CWD string `json:"cwd,omitempty" jsonschema:"Absolute working directory. Omit if your task has a session_token."`
+	CWD string `json:"cwd,omitempty" jsonschema:"Absolute working directory for standalone runs. Omit for delegated work."`
 }
 
 // inspectInput identifies one run under the verified owner.
 type inspectInput struct {
-	initInput
 	RunID string `json:"run_id" jsonschema:"Use the run_id from your task, workflow_activate or workflow_find."`
 }
 
@@ -143,10 +136,12 @@ func (s *Service) registerWorkflows() {
 	addWorkflow(s, toolExit, exit, s.exit)
 }
 
-// addWorkflow checks session proof before each workflow operation.
-func addWorkflow[In interface {
-	access(context.Context) session.Access
-}, Out any](s *Service, name, description string, run func(context.Context, session.Identity, In) (Out, error)) {
+// addWorkflow verifies the caller before each workflow operation.
+func addWorkflow[In, Out any](
+	s *Service,
+	name, description string,
+	run func(context.Context, session.Identity, In) (Out, error),
+) {
 	//nolint:exhaustruct_v5 // The SDK infers the tool schemas and defaults the optional metadata.
 	tool := &mcp.Tool{Name: name, Description: description}
 	switch name {
@@ -162,21 +157,29 @@ func addWorkflow[In interface {
 			return zero, err
 		}
 		defer release()
-		actor, err := s.delegation.Identify(ctx, in.access(ctx))
+		actor, err := s.workflowCaller(ctx)
 		if err != nil {
-			if _, refused := errors.AsType[delegationRejectionError](err); !refused {
-				return zero, s.workflows.ReportIdentityFailure(ctx, err)
-			}
 			return zero, err
 		}
 		return run(ctx, actor, in)
 	})
 }
 
+// workflowCaller records storage failures without attributing them to an unverified caller.
+func (s *Service) workflowCaller(ctx context.Context) (session.Identity, error) {
+	actor, err := s.delegation.Identify(ctx, boundSession(ctx))
+	if err != nil {
+		if _, refused := errors.AsType[delegationRejectionError](err); !refused {
+			return session.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)
+		}
+	}
+	return actor, err
+}
+
 // listWorkflows uses the same generation as middleware admission.
-func (s *Service) listWorkflows(ctx context.Context, actor session.Identity, _ initInput) (workflowListOutput, error) {
+func (s *Service) listWorkflows(ctx context.Context, actor session.Identity, _ struct{}) (workflowListOutput, error) {
 	catalog := ctx.Value(catalogKey{}).(config.WorkflowCatalog)
-	defs := catalog.List(actor.Agent, actor.SessionID.IsSome())
+	defs := catalog.List(actor.Agent)
 	out := make([]definitionOutput, 0, len(defs))
 	for i := range defs {
 		d := &defs[i]

@@ -136,6 +136,7 @@ if [ "$#" = 1 ] && [ "$1" = --version ]; then
   exit
 fi
 [ "$SUBFLEET_CALLER" = worker ] && [ "$SUBFLEET_DEPTH" = 1 ] && [ -n "$SUBFLEET_SESSION_ID" ]
+printf '%%s' "$SUBFLEET_SESSION_ID" > session-id
 export GORACE=atexit_sleep_ms=0 AGY_FIXTURE_PEER=1
 exec %s -test.run='^TestAntigravityFixturePeer$' -- "$@"
 `
@@ -339,9 +340,10 @@ func agyTranscript(root, id string) string {
 
 // Evidence reads input actually delivered to the PTY and the launch's native identity.
 func (*Fixture) Evidence(_ context.Context, in struct {
-	CWD        string `json:"cwd"`
-	Inputs     int    `json:"inputs"`
-	IncludeEnv bool   `json:"include_env"`
+	CWD            string `json:"cwd"`
+	Inputs         int    `json:"inputs"`
+	IncludeEnv     bool   `json:"include_env"`
+	InspectSession bool   `json:"inspect_session"`
 },
 ) (any, error) {
 	raw, err := os.ReadFile(filepath.Join(in.CWD, "inputs"))
@@ -365,6 +367,13 @@ func (*Fixture) Evidence(_ context.Context, in struct {
 	}
 	id, err := os.ReadFile(filepath.Join(in.CWD, "conversation"))
 	result := map[string]any{"inputs": inputs, "id": string(id)}
+	if in.InspectSession {
+		global, readErr := os.ReadFile(filepath.Join(in.CWD, "session-id"))
+		if readErr != nil {
+			return nil, readErr
+		}
+		result["session_id"] = string(global)
+	}
 	if in.IncludeEnv {
 		envData, envErr := os.ReadFile(filepath.Join(in.CWD, "auto-update-env"))
 		if envErr != nil {

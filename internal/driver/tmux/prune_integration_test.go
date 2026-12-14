@@ -97,7 +97,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"Worker": {
-				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
+				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",
 				Description:      "Test",
@@ -115,6 +115,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
 		Workflows:            nil,
+		Orchestrator:         policy.Permissions{},
 	}
 
 	_, err = svc.Materialize(t.Context(), cfg)

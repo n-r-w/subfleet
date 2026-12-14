@@ -5,7 +5,7 @@
     // Arrange a settled session launched through a project symlink and record its native conversation.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{"symlink":true}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
@@ -22,7 +22,7 @@
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     {"id":"retarget","kind":"prepare","handler":"AntigravityRetargetProject","request":{"cwd":"{{steps.cwd.response.cwd}}"}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     // Act by explicitly sending multiline input to the saved session after restart.
     {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"continued\nUnicode α; -t ignored"}}},
     {"id":"check-cold","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold.response}}","expected":{"is_error":false,"structured":{}}}},

@@ -7,7 +7,7 @@
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     // Act by reading health.
     {"id": "health", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/health"}},
-    // Act by listing all configured agent types independently of delegation grants.
+    // Act by listing all configured subagents independently of delegation grants.
     {"id": "all", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/agents"}},
     // Assert that the unfiltered catalog adds the private role and still agrees with health.
     {"id": "check-all", "kind": "verify", "handler": "Verify", "request": {
@@ -16,9 +16,8 @@
           "status": 200,
           "body": {
             "agents": [
-              {"type":"main","name":"default","tags":[]},
               {
-                "type":"subagent", "name": "failed",
+                "name": "failed",
                 "backend": "broken",
                 "driver": "pi_rpc",
                 "description": "Failed version probe",
@@ -26,9 +25,8 @@
                 "available": "{{steps.health.response.body.backends.broken.available}}",
                 "reason": "{{steps.health.response.body.backends.broken.reason}}"
               },
-              {"type":"main","name":"limited","tags":[]},
               {
-                "type":"subagent", "name": "private",
+                "name": "private",
                 "backend": "good",
                 "driver": "pi_rpc",
                 "description": "Private",
@@ -38,7 +36,7 @@
                 "installed_version": "{{steps.health.response.body.backends.good.installed_version}}"
               },
               {
-                "type":"subagent", "name": "reviewer",
+                "name": "reviewer",
                 "backend": "other",
                 "driver": "pi_rpc",
                 "description": "Review",
@@ -49,7 +47,7 @@
                 "warning": "{{steps.health.response.body.backends.other.warning}}"
               },
               {
-                "type":"subagent", "name": "term",
+                "name": "term",
                 "backend": "terminal",
                 "driver": "tmux_session",
                 "description": "Terminal",
@@ -59,7 +57,7 @@
                 "installed_version": "{{steps.health.response.body.backends.terminal.installed_version}}"
               },
               {
-                "type":"subagent", "name": "term-colon",
+                "name": "term-colon",
                 "backend": "terminal-colon",
                 "driver": "tmux_session",
                 "description": "Terminal with colon",
@@ -69,7 +67,7 @@
                 "installed_version": "{{steps.health.response.body.backends.terminal-colon.installed_version}}"
               },
               {
-                "type":"subagent", "name": "too-old",
+                "name": "too-old",
                 "backend": "old",
                 "driver": "codex_app_server",
                 "description": "Old Codex",
@@ -79,7 +77,7 @@
                 "installed_version": "{{steps.health.response.body.backends.old.installed_version}}"
               },
               {
-                "type":"subagent", "name": "unavailable",
+                "name": "unavailable",
                 "backend": "absent",
                 "driver": "pi_rpc",
                 "description": "Missing executable",
@@ -88,7 +86,7 @@
                 "reason": "{{steps.health.response.body.backends.absent.reason}}"
               },
               {
-                "type":"subagent", "name": "unknown-version",
+                "name": "unknown-version",
                 "backend": "malformed",
                 "driver": "tmux_session",
                 "description": "Malformed version",

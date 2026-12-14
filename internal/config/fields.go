@@ -81,11 +81,31 @@ func (f Fields) required(key string, value *string) error {
 	return f.ReadNonempty(key, value)
 }
 
+// readPermissions applies each category's omission default independently.
+func (f Fields) readPermissions(defaultAll bool) (policy.Permissions, error) {
+	const agentsKey, workflowsKey = "agents", "workflows"
+	agents, err := f.readGrants(agentsKey, defaultAll)
+	if err != nil {
+		return policy.Permissions{}, err
+	}
+	workflows, err := f.readGrants(workflowsKey, defaultAll)
+	if err != nil {
+		return policy.Permissions{}, err
+	}
+	return policy.Permissions{
+		Agents:    agents,
+		Workflows: workflows,
+	}, nil
+}
+
 // readGrants decodes either the scalar wildcard or an explicit sequence.
-func (f Fields) readGrants(key string) (policy.Grants, error) {
+func (f Fields) readGrants(key string, defaultAll bool) (policy.Grants, error) {
 	node, ok := f.nodes[key]
 	if !ok {
-		return policy.Grants{}, nil
+		return policy.Grants{
+			All:   defaultAll,
+			Names: nil,
+		}, nil
 	}
 	if value := dereference(&node); value.ShortTag() == stringTag && value.Value == policy.Wildcard {
 		delete(f.nodes, key)
@@ -176,6 +196,8 @@ func validateType(node *yaml.Node, target any) error {
 				return errors.New("sequence items must be YAML strings without NUL bytes")
 			}
 		}
+	case *map[string]yaml.Node:
+		valid = node.Kind == yaml.MappingNode
 	case *map[string]string:
 		return validateStringMap(node)
 	}

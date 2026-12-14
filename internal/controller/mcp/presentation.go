@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/session"
 )
@@ -25,8 +26,8 @@ const (
 	// toolFailureLogged logs failed MCP tool calls with safe request context.
 	toolFailureLogged = "MCP tool call failed"
 
-	logKeyTool         = "tool"
-	logKeyRegistration = "registration"
+	logKeyTool      = "tool"
+	logKeySessionID = "session_id"
 
 	logKeyAgent          = "agent"
 	logKeyCWD            = "cwd"
@@ -90,11 +91,7 @@ func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 			const invalid = "For %s, supply all required arguments, match the listed types and omit extra arguments."
 			const noArguments = "subagent_init takes no arguments."
 			message := noArguments
-			registration, _ := ctx.Value(connectionKey{}).(session.Registration)
-			if tool == toolInit && registration.Delegated {
-				const delegatedInit = "For subagent_init, supply only the session_token from your task."
-				message = delegatedInit
-			} else if tool != toolInit {
+			if tool != toolInit {
 				message = fmt.Sprintf(invalid, tool)
 			}
 			// SDK validation errors can quote argument values. Only the server gets the diagnostic.
@@ -115,8 +112,8 @@ func logToolCall(ctx context.Context, tool string, extra []slog.Attr) {
 // callLogAttrs extracts non-secret operator context from the connection and tool input.
 func callLogAttrs(ctx context.Context, in any) []slog.Attr {
 	attrs := make([]slog.Attr, 0, callLogAttrCap)
-	if bound, ok := ctx.Value(connectionKey{}).(session.Registration); ok {
-		attrs = append(attrs, slog.String(logKeyRegistration, session.MaskBearers(bound.Name)))
+	if id, ok := ctx.Value(connectionKey{}).(mo.Option[string]); ok && id.IsSome() {
+		attrs = append(attrs, slog.String(logKeySessionID, id.OrEmpty()))
 	}
 	switch v := in.(type) {
 	case startInput:
@@ -240,14 +237,12 @@ func (reason RejectionReason) agentAdvice() string {
 		pendingMessage = "This message was not sent because a previous message is still pending. " +
 			"Use subagent_wait before sending again."
 
-		missingProof = "Use the session_token supplied with your latest task in this session."
-		pendingProof = "Task acceptance is pending. Wait briefly, then retry this call with the same session_token."
-		extraProof   = "Omit session_token."
+		invalidSession = "This delegated session is unavailable. Ask the parent to check its status."
+		pendingSession = "Task acceptance is pending. Wait briefly, then retry this call."
 	)
 	advice := [...]string{
-		InvalidSessionToken:      missingProof,
-		PendingSessionToken:      pendingProof,
-		UnexpectedSessionToken:   extraProof,
+		InvalidSession:           invalidSession,
+		PendingSession:           pendingSession,
 		InvalidOrchestratorToken: invalidToken,
 		UnknownSession:           unknownSession,
 		UnavailableRole:          chooseRole,

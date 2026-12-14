@@ -31,6 +31,9 @@ func TestCLIErrorOutput(t *testing.T) {
 		t.Helper()
 		childArgs := append([]string{"-test.run=^TestCLIErrorOutput$", separator}, args...)
 		cmd := exec.CommandContext(t.Context(), exe, childArgs...)
+		if len(args) == 1 && args[0] == mcpCommand {
+			cmd.Env = append(cmd.Environ(), "SUBFLEET_SESSION_ID=")
+		}
 		if dir := os.Getenv("SUBFLEET_TEST_CLIENT_COVERDIR"); dir != "" && testing.CoverMode() != "" {
 			cmd.Env = append(cmd.Environ(), "GOCOVERDIR="+dir)
 		}
@@ -54,6 +57,14 @@ func TestCLIErrorOutput(t *testing.T) {
 	require.Equal(t, 1, exit.ExitCode())
 	require.Empty(t, stdout)
 	require.Equal(t, cause.Error()+"\n", stderr)
+
+	// Act with an explicitly empty session variable and the default address.
+	stdout, stderr, err = runCLI(t, mcpCommand)
+	// Assert the bridge fails before stdio activity or connection attempts.
+	require.ErrorAs(t, err, &exit)
+	require.Equal(t, 1, exit.ExitCode())
+	require.Empty(t, stdout)
+	require.Contains(t, stderr, "SUBFLEET_SESSION_ID")
 
 	// Arrange an invalid flag and both help aliases for every command.
 	for _, command := range []string{serveCommand, mcpCommand, watchCommand} {

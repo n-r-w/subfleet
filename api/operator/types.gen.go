@@ -7,27 +7,6 @@ import (
 	"time"
 )
 
-// Defines values for AgentType.
-const (
-	Both     AgentType = "both"
-	Main     AgentType = "main"
-	Subagent AgentType = "subagent"
-)
-
-// Valid indicates whether the value is a known member of the AgentType enum.
-func (e AgentType) Valid() bool {
-	switch e {
-	case Both:
-		return true
-	case Main:
-		return true
-	case Subagent:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for HistoryEventKind.
 const (
 	BackendSessionBound   HistoryEventKind = "backend_session_bound"
@@ -235,26 +214,20 @@ func (e WorkflowRunStatus) Valid() bool {
 	}
 }
 
-// Agent Availability and launch details apply only to delegation targets.
+// Agent A configured subagent with its backend's current availability.
 type Agent struct {
-	Available        *bool    `json:"available,omitempty"`
-	Backend          *string  `json:"backend,omitempty"`
-	Description      *string  `json:"description,omitempty"`
-	Driver           *string  `json:"driver,omitempty"`
+	Available        bool     `json:"available"`
+	Backend          string   `json:"backend"`
+	Description      string   `json:"description"`
+	Driver           string   `json:"driver"`
 	HandlerId        *string  `json:"handler_id,omitempty"`
 	InstalledVersion *string  `json:"installed_version,omitempty"`
 	Model            *string  `json:"model,omitempty"`
 	Name             string   `json:"name"`
 	Reason           *string  `json:"reason,omitempty"`
 	Tags             []string `json:"tags"`
-
-	// Type An agent can work directly, by delegation, or in both modes.
-	Type    AgentType `json:"type"`
-	Warning *string   `json:"warning,omitempty"`
+	Warning          *string  `json:"warning,omitempty"`
 }
-
-// AgentType An agent can work directly, by delegation, or in both modes.
-type AgentType string
 
 // Agents All configured agents, independent of grants.
 type Agents struct {

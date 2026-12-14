@@ -2,19 +2,19 @@
 {
   "name": "Workflow ownership and diagnostics after a failed commit",
   "steps": [
-    // Arrange a standalone task inside a Git worktree and a delegated connection without a session.
+    // Arrange a standalone task inside a Git worktree and a bridge with an unknown session ID.
     {"id":"directory","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
     {"id":"simple","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/small.yaml","content":"description: Simple\nstages: [{id: work, initial: true, final: true, goal: Done, prompt: Check}]\n"}},
     {"id":"other","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/other.yml","content":"description: Simple\nstages: [{id: work, initial: true, final: true, goal: Done, prompt: Check}]\n"}},
-    {"id":"cfg","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nworkflows_dir: flows\nagents: {host: {type: main, workflows: '*'}}\n"}},
+    {"id":"cfg","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nworkflows_dir: flows\norchestrator: {workflows: '*'}\n"}},
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"workspace","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"checkout","kind":"prepare","handler":"PrepareWatchCheckout","request":{"root":"{{steps.workspace.response.cwd}}"}},
     {"id":"linked","kind":"prepare","handler":"AddWatchWorktree","request":{"root":"{{steps.workspace.response.cwd}}","before_ack":"control"}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect-host","kind":"prepare","handler":"ConnectMCP","request":{"client":"host","query":"agent=host"}},
-    {"id":"connect-child","kind":"prepare","handler":"ConnectMCP","request":{"client":"child","query":"delegated=*"}},
-    {"id":"activate","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_activate","arguments":{"cwd":"{{steps.linked.response.cwd}}","workflow_id":"small","start_key":"stable"}}},
+    {"id":"connect-host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"orchestrator"}},
+    {"id":"connect-child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"sf-999"}},
+    {"id":"activate","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"workflow_activate","arguments":{"cwd":"{{steps.linked.response.cwd}}","workflow_id":"small","start_key":"stable"}}},
     {"id":"check-activate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.activate.response}}","expected":{"is_error":false,"structured":{"status":"active"}},"mode":"partial"}},
     {"id":"git","kind":"action","handler":"ReadSQLite","request":{"sql":"SELECT git_common_dir FROM workflow_runs"}},
     {"id":"check-git","kind":"verify","handler":"Verify","request":{"actual":"{{steps.git.response}}","expected":{"values":[{"$matches":"/[.]git$"}]}}},
@@ -23,9 +23,9 @@
     // Assert a failed collection read preserves the storage cause rather than returning an empty list.
     {"id":"offline","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{}}},
     {"id":"check-offline","kind":"verify","handler":"Verify","request":{"actual":"{{steps.offline.response}}","expected":{"status":500,"body":{"error":{"$matches":"workflow_runs"}},"media_type":"application/json","session_id":""}}},
-    {"id":"find","kind":"action","handler":"CallMCP","request":{"private":["workflow_runs","no such table"],"client":"host","tool":"workflow_find","arguments":{"cwd":"{{steps.linked.response.cwd}}"}}},
-    {"id":"inspect","kind":"action","handler":"CallMCP","request":{"private":["workflow_runs","no such table"],"client":"host","tool":"workflow_inspect","arguments":{"run_id":"{{steps.activate.response.structured.run_id}}"}}},
-    {"id":"retry","kind":"action","handler":"CallMCP","request":{"private":["workflow_runs","no such table"],"client":"host","tool":"workflow_activate","arguments":{"cwd":"{{steps.linked.response.cwd}}","workflow_id":"small","start_key":"stable"}}},
+    {"id":"find","kind":"action","handler":"CallMCP","request":{"private":["workflow_runs","no such table"],"client":"orchestrator","tool":"workflow_find","arguments":{"cwd":"{{steps.linked.response.cwd}}"}}},
+    {"id":"inspect","kind":"action","handler":"CallMCP","request":{"private":["workflow_runs","no such table"],"client":"orchestrator","tool":"workflow_inspect","arguments":{"run_id":"{{steps.activate.response.structured.run_id}}"}}},
+    {"id":"retry","kind":"action","handler":"CallMCP","request":{"private":["workflow_runs","no such table"],"client":"orchestrator","tool":"workflow_activate","arguments":{"cwd":"{{steps.linked.response.cwd}}","workflow_id":"small","start_key":"stable"}}},
     {"id":"restore-runs","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE offline RENAME TO workflow_runs"}},
     // Assert that the failed reads and retry return errors without storage diagnostics.
     {"id":"check-find","kind":"verify","handler":"Verify","request":{"actual":"{{steps.find.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
@@ -33,34 +33,34 @@
     {"id":"check-retry","kind":"verify","handler":"Verify","request":{"actual":"{{steps.retry.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by forcing an identity lookup failure and a failure on the commit of a replacement.
     {"id":"hide","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE sessions RENAME TO offline"}},
-    {"id":"unassigned","kind":"action","handler":"CallMCP","request":{"private":["lookup session identity","no such table","unverified"],"client":"child","tool":"workflow_list","arguments":{"session_token":"unverified"}}},
+    {"id":"unassigned","kind":"action","handler":"CallMCP","request":{"private":["lookup session identity","no such table"],"client":"child","tool":"workflow_list","arguments":{}}},
     {"id":"restore","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE offline RENAME TO sessions"}},
     {"id":"check-unassigned","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unassigned.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"trigger","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TABLE guard(id TEXT REFERENCES workflow_runs(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER reject_replace AFTER INSERT ON workflow_runs BEGIN INSERT INTO guard VALUES ('missing'); END"}},
-    {"id":"conflict","kind":"action","handler":"CallMCP","request":{"private":["FOREIGN KEY constraint failed"],"client":"host","tool":"workflow_activate","arguments":{"run_id":"{{steps.activate.response.structured.run_id}}","revision":1,"workflow_id":"other"}}},
+    {"id":"conflict","kind":"action","handler":"CallMCP","request":{"private":["FOREIGN KEY constraint failed"],"client":"orchestrator","tool":"workflow_activate","arguments":{"run_id":"{{steps.activate.response.structured.run_id}}","revision":1,"workflow_id":"other"}}},
     {"id":"check-conflict","kind":"verify","handler":"Verify","request":{"actual":"{{steps.conflict.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Assert the transaction left no successor and did not close the old task.
     {"id":"atomic","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT status||':'||revision||':'||(successor_id IS NULL) FROM workflow_runs","expected":{"values":["active:1:1"]}}},
-    {"id":"original","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_inspect","arguments":{"run_id":"{{steps.activate.response.structured.run_id}}"}}},
+    {"id":"original","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"workflow_inspect","arguments":{"run_id":"{{steps.activate.response.structured.run_id}}"}}},
     {"id":"check-original","kind":"verify","handler":"Verify","request":{"actual":"{{steps.original.response}}","expected":{"is_error":false,"structured":{"revision":1,"status":"active"}},"mode":"partial"}},
-    // Remove the main agent and disable workflows; operator scope still uses recorded context.
-    {"id":"clear","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents: {host: {type: main, workflows: '*'}}","to":"agents: {}"}},
+    // Remove the grants and disable workflows; operator scope still uses recorded context.
+    {"id":"clear","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {workflows: '*'}","to":"agents: {}"}},
     {"id":"disable","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"workflows_dir: flows","to":""}},
     {"id":"disabled","kind":"action","handler":"HTTP","request":{"path":"/api/v1/reload","method":"POST"}},
     {"id":"check-disabled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.disabled.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     // Assert exact public fields without start keys, credentials or private definition content.
-    {"id":"runs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"agent":["host"],"project":["{{steps.linked.response.cwd}}"],"git_common_dir":["{{steps.git.response.values.0}}"]}}},
-    {"id":"check-runs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.runs.response}}","expected":{"status":200,"body":{"runs":[{"workflow_id":"small","agent":"host","initiator":"host","cwd":"{{steps.linked.response.cwd}}","physical_cwd":"{{steps.linked.response.cwd}}","stage_id":"work","revision":1,"status":"active","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"run_id":"{{steps.activate.response.structured.run_id}}","git_common_dir":"{{steps.git.response.values.0}}"}]},"media_type":"application/json","session_id":""}}},
+    {"id":"runs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"agent":["orchestrator"],"project":["{{steps.linked.response.cwd}}"],"git_common_dir":["{{steps.git.response.values.0}}"]}}},
+    {"id":"check-runs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.runs.response}}","expected":{"status":200,"body":{"runs":[{"workflow_id":"small","agent":"orchestrator","initiator":"orchestrator","cwd":"{{steps.linked.response.cwd}}","physical_cwd":"{{steps.linked.response.cwd}}","stage_id":"work","revision":1,"status":"active","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"run_id":"{{steps.activate.response.structured.run_id}}","git_common_dir":"{{steps.git.response.values.0}}"}]},"media_type":"application/json","session_id":""}}},
     {"id":"wrong-project","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"project":["{{steps.workspace.response.cwd}}"],"git_common_dir":["{{steps.git.response.values.0}}"]}}},
     {"id":"check-wrong-project","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong-project.response}}","expected":{"status":200,"body":{"runs":[]},"media_type":"application/json","session_id":""}}},
     {"id":"wrong-git","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"project":["{{steps.linked.response.cwd}}"],"git_common_dir":["/tmp"]}}},
     {"id":"check-wrong-git","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong-git.response}}","expected":{"status":200,"body":{"runs":[]},"media_type":"application/json","session_id":""}}},
-    {"id":"wrong-agent","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","raw_query":"agent=Host"}},
+    {"id":"wrong-agent","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","raw_query":"agent=Orchestrator"}},
     {"id":"check-wrong-agent","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong-agent.response}}","expected":{"status":200,"body":{"runs":[]},"media_type":"application/json","session_id":""}}},
     // Act with obsolete or invalid filters and assert rejection instead of broader access.
     {"id":"reject-0","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","raw_query":"caller=x"}},
     {"id":"check-reject-0","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject-0.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
-    {"id":"reject-1","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","raw_query":"agent=host&agent=other"}},
+    {"id":"reject-1","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","raw_query":"agent=orchestrator&agent=other"}},
     {"id":"check-reject-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject-1.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
     {"id":"reject-2","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","raw_query":"agent="}},
     {"id":"check-reject-2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject-2.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
@@ -72,15 +72,15 @@
     {"id":"check-reject-5","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject-5.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
     {"id":"reject-6","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","raw_query":"project=/&project=/tmp"}},
     {"id":"check-reject-6","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject-6.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
-    {"id":"visible","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","query":{"agent":["host"],"project":["{{steps.linked.response.cwd}}"],"git_common_dir":["{{steps.git.response.values.0}}"]}}},
-    {"id":"check-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.visible.response}}","expected":{"status":200,"body":{"errors":[{"initiator":"host","run_id":"{{steps.activate.response.structured.run_id}}","physical_cwd":"{{steps.linked.response.cwd}}","message":{"$matches":"commit SQLite write.*FOREIGN KEY constraint failed"},"operation":"save","occurred_at":{"$rfc3339":true}}]},"media_type":"application/json","session_id":""}}},
-    {"id":"outside","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","query":{"agent":["host"],"project":["{{steps.workspace.response.cwd}}"],"git_common_dir":["{{steps.git.response.values.0}}"]}}},
+    {"id":"visible","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","query":{"agent":["orchestrator"],"project":["{{steps.linked.response.cwd}}"],"git_common_dir":["{{steps.git.response.values.0}}"]}}},
+    {"id":"check-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.visible.response}}","expected":{"status":200,"body":{"errors":[{"initiator":"orchestrator","run_id":"{{steps.activate.response.structured.run_id}}","physical_cwd":"{{steps.linked.response.cwd}}","message":{"$matches":"commit SQLite write.*FOREIGN KEY constraint failed"},"operation":"save","occurred_at":{"$rfc3339":true}}]},"media_type":"application/json","session_id":""}}},
+    {"id":"outside","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","query":{"agent":["orchestrator"],"project":["{{steps.workspace.response.cwd}}"],"git_common_dir":["{{steps.git.response.values.0}}"]}}},
     {"id":"check-outside","kind":"verify","handler":"Verify","request":{"actual":"{{steps.outside.response}}","expected":{"status":200,"body":{"errors":[]},"media_type":"application/json","session_id":""}}},
     {"id":"unmatched","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","query":{"agent":["other"]}}},
     {"id":"check-unmatched","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unmatched.response}}","expected":{"status":200,"body":{"errors":[]},"media_type":"application/json","session_id":""}}},
     {"id":"empty","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","raw_query":"agent="}},
     {"id":"check-empty","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
-    {"id":"duplicate","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","raw_query":"agent=host&agent=other"}},
+    {"id":"duplicate","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","raw_query":"agent=orchestrator&agent=other"}},
     {"id":"check-duplicate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.duplicate.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
     {"id":"repeated-project","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","raw_query":"project=/tmp&project=/"}},
     {"id":"check-repeated-project","kind":"verify","handler":"Verify","request":{"actual":"{{steps.repeated-project.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
@@ -92,9 +92,9 @@
     {"id":"check-bad-directory","kind":"verify","handler":"Verify","request":{"actual":"{{steps.bad-directory.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
     {"id":"invalid-git","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","raw_query":"git_common_dir=relative"}},
     {"id":"check-invalid-git","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-git.response}}","expected":{"status":400,"body":{"error":{"$not_empty":true}},"media_type":"application/json","session_id":""}}},
-    // Assert unfiltered diagnostics include the unattributed failure, without the proof.
+    // Assert unfiltered diagnostics include the unattributed failure, without an invented owner.
     {"id":"all","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET"}}
   ],
   // Assert the final observable result.
-  "assert": {"code":"OK","response_from_step":"all","response":{"status":200,"body":{"errors":[{"initiator":"host","run_id":{"$not_empty":true},"physical_cwd":{"$not_empty":true},"message":{"$matches":"commit SQLite write.*FOREIGN KEY constraint failed"},"operation":"save","occurred_at":{"$rfc3339":true}},{"occurred_at":{"$rfc3339":true},"operation":"verify session","message":{"$matches":"read delegated identity: lookup session identity: .*no such table: sessions"}},{"initiator":"host","occurred_at":{"$rfc3339":true},"operation":"read start","message":{"$matches":"read workflow: .*no such table: workflow_runs"}},{"initiator":"host","occurred_at":{"$rfc3339":true},"operation":"read run","message":{"$matches":"read workflow: .*no such table: workflow_runs"}},{"initiator":"host","physical_cwd":{"$not_empty":true},"occurred_at":{"$rfc3339":true},"operation":"find","message":{"$matches":"find workflow runs: .*no such table: workflow_runs"}}]},"media_type":"application/json","session_id":""}}
+  "assert": {"code":"OK","response_from_step":"all","response":{"status":200,"body":{"errors":[{"initiator":"orchestrator","run_id":{"$not_empty":true},"physical_cwd":{"$not_empty":true},"message":{"$matches":"commit SQLite write.*FOREIGN KEY constraint failed"},"operation":"save","occurred_at":{"$rfc3339":true}},{"occurred_at":{"$rfc3339":true},"operation":"verify session","message":{"$matches":"read delegated identity: lookup session identity: .*no such table: sessions"}},{"initiator":"orchestrator","occurred_at":{"$rfc3339":true},"operation":"read start","message":{"$matches":"read workflow: .*no such table: workflow_runs"}},{"initiator":"orchestrator","occurred_at":{"$rfc3339":true},"operation":"read run","message":{"$matches":"read workflow: .*no such table: workflow_runs"}},{"initiator":"orchestrator","physical_cwd":{"$not_empty":true},"occurred_at":{"$rfc3339":true},"operation":"find","message":{"$matches":"find workflow runs: .*no such table: workflow_runs"}}]},"media_type":"application/json","session_id":""}}
 }

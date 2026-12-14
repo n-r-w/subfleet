@@ -6,11 +6,11 @@
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"steered tools","prompt":"watch-tools"}}},
-    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
     // Assert that the pending search has no invented query preview.
     {"id":"tools-pending","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Prompt · Turn 1","○  commandExecution · printf CODEX_COMMAND","○  webSearch"],"absent":["SEARCH_SUBJECT","query:"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
     // Act by steering. The peer sends new tool calls, completes the old command and search, then finishes the new calls.
@@ -35,7 +35,7 @@
     // Act by reopening a fresh monitor on the recorded history.
     {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
+    {"id":"reopen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
     // Assert that replay produces the same attributed tool result without leaving its call pending.
     {"id":"recorded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["×  commandExecution failed · printf CODEX_COMMAND","LATE_COMMAND_ERROR","✓  fileChange · docs/codex.md","✓  webSearch · SEARCH_SUBJECT","CODEX_TOOL_ANSWER"],"absent":["○  commandExecution","○  webSearch","×  Tool failed"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by expanding the recorded result and assert that the query appears as an argument, not again as output.

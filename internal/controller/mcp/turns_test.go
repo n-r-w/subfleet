@@ -18,8 +18,7 @@ func TestWaitDefaultsToAllForThirtyMinutes(t *testing.T) {
 	t.Parallel()
 	// Arrange a wait for two sessions without timing or mode options.
 	owner := discoveryInput{
-		initInput: initInput{},
-		Token:     "credential",
+		Token: "credential",
 	}
 	in := waitInput{
 		discoveryInput: owner,
@@ -29,10 +28,7 @@ func TestWaitDefaultsToAllForThirtyMinutes(t *testing.T) {
 	}
 
 	// Act by building the wait request.
-	ctx := context.WithValue(t.Context(), connectionKey{}, session.Registration{
-		Name:      "host",
-		Delegated: false,
-	})
+	ctx := context.WithValue(t.Context(), connectionKey{}, mo.None[string]())
 	request, err := in.validate(ctx)
 
 	// Assert the wait uses the documented defaults and keeps both session IDs.

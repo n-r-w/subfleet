@@ -27,7 +27,7 @@ func (s *Service) SelectLaunch(
 		)
 	}
 	role, ok := cfg.Agents[agent]
-	if !ok || !role.Type.Delegatable() {
+	if !ok {
 		return session.LaunchSettings{}, initial, session.LaunchRoleUnavailable.WithCause(
 			fmt.Errorf("subagent %q is not configured", state.MaskBearers(agent)),
 		)

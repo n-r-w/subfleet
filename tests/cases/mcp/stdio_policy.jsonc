@@ -1,48 +1,53 @@
 // The subprocess identity participates in normal session admission and stays bound after policy reload.
 {
-  "name":"MCP stdio binds agent without falling back after removal",
+  "name":"MCP stdio applies grant changes to an open bridge",
   "steps":[
-    // Arrange a daemon whose default agent allows the worker and whose restricted agent allows no roles.
+    // Arrange a daemon with a hidden worker.
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
 
+    {"id":"hide","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [worker]}","to":"orchestrator: {agents: []}"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"workspace","kind":"prepare","handler":"PiGate","request":{}},
-    // Act by connecting under the restricted agent and checking the explicit selector.
-    {"id":"limited","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=restricted","client":"limited"}},
+    // Act by connecting with restricted grants.
+    {"id":"limited","kind":"action","handler":"ConnectStdioMCP","request":{"client":"limited"}},
     // Act by attempting a separate connection with a blank selector.
-    {"id":"blank-selector","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=","client":"bad"}},
-    // Assert that a missing name is an HTTP admission error surfaced as a JSON-RPC transport error.
-    {"id":"check-blank-selector","kind":"verify","handler":"Verify","request":{"actual":"{{steps.blank-selector.response}}","expected":{"code":-32000,"message":{"$matches":"HTTP 400"}}}},
-    // Act by connecting under an unknown agent that has no configuration entry.
-    {"id":"unknown","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=ghost","client":"unknown"}},
-    // Assert that the transport error preserves the HTTP 403 status.
-    {"id":"check-unknown","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown.response}}","expected":{"code":-32000,"message":{"$matches":"HTTP 403"}}}},
+    {"id":"blank-selector","kind":"action","handler":"ConnectStdioMCP","request":{"suffix":"?agent=","client":"bad"}},
+    // Assert that a query is a configuration error surfaced as a JSON-RPC transport error.
+    {"id":"check-blank-selector","kind":"verify","handler":"Verify","request":{"actual":"{{steps.blank-selector.response}}","expected":{"code":-32000,"message":{"$not_empty":true}}}},
+    // Act by connecting with a non-root path.
+    {"id":"unknown","kind":"action","handler":"ConnectStdioMCP","request":{"suffix":"/custom","client":"unknown"}},
+    // Assert that the bridge rejects the custom path.
+    {"id":"check-unknown","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown.response}}","expected":{"code":-32000,"message":{"$not_empty":true}}}},
     // Act by obtaining a credential and requesting discovery using the restricted connection.
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_init","arguments":{}}},
     {"id":"restricted-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    // Assert that discovery honors the restricted agent and its empty grants.
+    // Assert that discovery honors the restricted owner and its empty grants.
     {"id":"check-restricted-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
     // Act by trying to launch on the restricted registration.
     {"id":"restricted-start","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"role denied"}}},
-    // Assert that the restricted agent receives the agent-selection error.
+    // Assert that the restricted owner receives the agent-selection error.
     {"id":"check-restricted-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-start.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    // Arrange a candidate configuration that removes the original agent without altering other identities.
-    {"id":"candidate","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  restricted: {type: main, agents: []}\n","to":""}},
+    // Arrange a valid role differing from the reserved label only in case, with implicit top-level grants.
+    {"id":"candidate","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: []}","to":"  Orchestrator: {backend: fixture, description: Other role}"}},
     // Act by publishing that reload through the existing daemon.
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     // Assert that the daemon accepts the configuration change.
     {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
-    // Act by trying discovery and launch on the already-bound connection.
-    {"id":"removed-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    {"id":"removed-start","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"removed agent"}}},
-    // Assert that discovery fails for the connection still bound to the removed agent.
-    {"id":"check-removed-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed-list.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    // Assert that launch also fails for that connection.
-    {"id":"check-removed-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed-start.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    // Act by reconnecting with the removed label and asking the new connection to discover roles.
-    {"id":"reconnect","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=restricted","client":"fallback"}}
+    // Act and assert: both entries become visible and the removed grant restriction no longer blocks launch.
+    {"id":"all","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"check-all","kind":"verify","handler":"Verify","request":{"actual":"{{steps.all.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"Orchestrator","description":"Other role"},{"name":"worker","description":"Test role"}]}}}},
+    // Act by applying a wildcard and then adding another role. Assert discovery follows both publications.
+    {"id":"wildcard","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:\n","to":"\norchestrator: {agents: '*'}\nagents:\n"}},
+    {"id":"wildcard-reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-wildcard-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wildcard-reload.response}}","expected":{"status":200,"body":{"applied":true}},"mode":"partial"}},
+    {"id":"new-agent","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:\n","to":"\nagents:\n  added: {backend: fixture, description: New role}\n"}},
+    {"id":"new-reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-new-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.new-reload.response}}","expected":{"status":200,"body":{"applied":true}},"mode":"partial"}},
+    {"id":"new-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id":"check-new-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.new-list.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"Orchestrator","description":"Other role"},{"name":"added","description":"New role"},{"name":"worker","description":"Test role"}]}}}},
+    // Act and assert: the first successful launch still gets the first session ID.
+    {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"first visible task"}}}
   ],
-  // Assert reconnecting cannot borrow another agent's permissions.
-  "assert":{"code":"OK","response_from_step":"reconnect","response":{"code":-32000,"message":{"$matches":"HTTP 403"}}}
+  "assert":{"code":"OK","response_from_step":"launch","response":{"is_error":false,"structured":{"session_id":"sf-1"}}}
 }

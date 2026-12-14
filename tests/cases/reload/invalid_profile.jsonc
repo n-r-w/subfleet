@@ -5,7 +5,7 @@
     // Arrange an active terminal worker and a candidate that changes the tmux profile to an unknown value.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"owner"}},
+    {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
     {"id":"invalid","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    profile: antigravity","to":"    profile: unknown"}},
     // Act by submitting the unknown tmux profile to reload.

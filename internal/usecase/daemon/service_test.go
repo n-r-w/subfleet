@@ -68,6 +68,7 @@ func startupConfig() config.Config {
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
 		Workflows:            nil,
+		Orchestrator:         config.Permissions{},
 	}
 }
 

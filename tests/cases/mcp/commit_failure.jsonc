@@ -3,10 +3,10 @@
   "name": "Failed commit issues no credential",
   "steps": [
     // Arrange a daemon with a deferred foreign-key violation on owner creation.
-    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state}\nagents: {default: {type: main}, reviewer: {type: main}}\n"}},
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state}\n"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "reject-commit", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TABLE test_commit_guard (owner_id TEXT REFERENCES orchestrators(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER reject_init AFTER INSERT ON orchestrators BEGIN INSERT INTO test_commit_guard VALUES ('missing-owner'); END;"}},
-    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "a"}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     // Act by initializing while the commit fault is installed.
     {"id": "failed", "kind": "action", "handler": "CallMCP", "request": {"private":["FOREIGN KEY constraint failed"],"client": "a", "tool": "subagent_init", "arguments": {}}},
     // Assert that init returns an error instead of a credential and no owner row survives.

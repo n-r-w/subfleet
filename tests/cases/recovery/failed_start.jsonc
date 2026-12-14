@@ -6,7 +6,7 @@
     {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"cwd-1","kind":"prepare","handler":"AntigravityProject","request":{}},
@@ -45,7 +45,7 @@
     {"id":"remove-fault","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER fail_boot"}},
     // Act by restarting and supplying native answers to the first and last sessions.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"answer-1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer-1.response.id}}","action":"answer"}},
     {"id":"idle-1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer-1.response.id}}","action":"idle"}},
     {"id":"result-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},

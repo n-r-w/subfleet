@@ -16,8 +16,6 @@ import (
 
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
-
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -154,16 +152,16 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	require.NoError(
 		t,
 		repo.CreateOrchestrator(ctx, session.NewOrchestrator{
-			Actor:         state.Identity{},
-			TokenHash:     hash,
-			InitializedAt: now,
+			ParentSessionID: mo.None[string](),
+			TokenHash:       hash,
+			InitializedAt:   now,
 		}),
 	)
-	owner, err := repo.OrchestratorID(ctx, hash, state.Identity{})
+	owner, err := repo.OrchestratorID(ctx, hash, mo.None[string]())
 	require.NoError(t, err)
 	launch, err := repo.CreateSession(ctx, session.NewSession{
-		Assignment:   mo.None[workflow.Run](),
-		SessionToken: "proof",
+		Assignment: mo.None[workflow.Run](),
+
 		Owner:        owner,
 		CWD:          dir,
 		PhysicalCWD:  dir,

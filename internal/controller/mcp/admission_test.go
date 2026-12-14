@@ -3,36 +3,40 @@
 package mcp
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-// TestParseRegistration checks exact selector decoding at the MCP boundary.
-func TestParseRegistration(t *testing.T) {
+// TestRejectBridgeHeaders checks duplicates and empty values before the SDK can negotiate a session.
+func TestRejectBridgeHeaders(t *testing.T) {
 	t.Parallel()
-	// Arrange encoded names, duplicate selectors and obsolete overrides.
+	// Arrange invalid bridge headers for each supported HTTP method.
+	const marker = "Bearer subfleet-bridge"
 	for _, tc := range []struct {
-		query, name string
-		delegated   bool
+		marker, session []string
+		status          int
 	}{
-		{"agent=A%2BB", "A+B", false},
-		{"delegated=review+team", "review team", true},
-		{"delegated=%2A", "*", true},
-		{"agent=A&%61gent=A", "", false},
-		{"agent=+A", "", false},
-		{"agent=%00", "", false},
-		{"agent=%FF", "", false},
-		{"agent=%zz", "", false},
-		{"agent=A&depth=1", "", false},
+		{nil, nil, http.StatusForbidden},
+		{[]string{"Bearer other"}, nil, http.StatusForbidden},
+		{[]string{marker, marker}, nil, http.StatusForbidden},
+		{[]string{marker}, []string{""}, http.StatusBadRequest},
+		{[]string{marker}, []string{"sf-1", "sf-1"}, http.StatusBadRequest},
+		{[]string{marker}, []string{"sf-1,sf-2"}, http.StatusBadRequest},
+		{[]string{marker}, []string{"sf-0"}, http.StatusBadRequest},
 	} {
-		// Act on the raw request query.
-		reg, ok := parseRegistration(tc.query)
-		// Assert only individual unambiguous selectors bind.
-		require.Equal(t, tc.name != "", ok, tc.query)
-		if ok {
-			require.Equal(t, tc.name, reg.Name)
-			require.Equal(t, tc.delegated, reg.Delegated)
+		for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+			req := httptest.NewRequestWithContext(t.Context(), method, Path, nil)
+			req.Header["Authorization"] = tc.marker
+			req.Header["X-Subfleet-Session-Id"] = tc.session
+			w := httptest.NewRecorder()
+			// Act without a configured transport.
+			new(Service).ServeHTTP(w, req)
+			// Assert admission ends at the malformed request.
+			require.Equal(t, tc.status, w.Code)
+			require.Empty(t, w.Header().Get("Mcp-Session-Id"))
 		}
 	}
 }

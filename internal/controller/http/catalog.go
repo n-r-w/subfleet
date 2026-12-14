@@ -50,20 +50,15 @@ func (s *Service) GetAgents(
 
 // agentResponse projects one role and its prerequisite outcome to the wire contract.
 func agentResponse(agent Agent) operator.Agent {
-	var available *bool
 	status := availabilityResponse(agent.Availability)
-	if agent.Type.Delegatable() {
-		available = &status.Available
-	}
 	return operator.Agent{
 		Name:             agent.Name,
-		Type:             operator.AgentType(agent.Type),
-		Description:      mo.EmptyableToOption(agent.Description).ToPointer(),
-		Backend:          mo.EmptyableToOption(agent.Backend).ToPointer(),
-		Driver:           mo.EmptyableToOption(string(agent.Driver)).ToPointer(),
+		Description:      agent.Description,
+		Backend:          agent.Backend,
+		Driver:           string(agent.Driver),
 		Model:            mo.EmptyableToOption(agent.Model).ToPointer(),
 		Tags:             append([]string{}, agent.Tags...),
-		Available:        available,
+		Available:        status.Available,
 		HandlerId:        status.HandlerId,
 		InstalledVersion: status.InstalledVersion,
 		Reason:           status.Reason,

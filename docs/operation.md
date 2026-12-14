@@ -23,7 +23,7 @@ See [docs/examples/config.yaml](examples/config.yaml) for a working multi-backen
 
 ### Backends and roles
 
-Define your installed CLIs under `backends` and the roles exposed to your coding agent under `agents`. Multiple roles can share one backend.
+Define your installed CLIs under `backends` and the roles exposed to your coding agent under `agents`. Multiple roles can share one backend. Each role needs a known `backend` and a nonblank `description`. Only backends have a `type`.
 
 - `description` tells your coding agent when to choose the role.
 - `instructions` and `instructions_file` tell the subagent how to do the work. Create any `instructions_file` before loading or reloading the config.
@@ -42,14 +42,12 @@ Example of read-only roles with explicit restrictions:
 ```yaml
 agents:
   analyst:
-    type: subagent
     backend: pi
     description: Reviews code without making edits.
     instructions: Review the requested code and report concrete findings with file references.
     exclude_tools: [write, edit, bash]
 
   reviewer:
-    type: subagent
     backend: codex
     description: Audits changes in a read-only Codex sandbox.
     mode: read-only
@@ -58,35 +56,49 @@ agents:
 
 ### Agent permissions
 
-Subfleet listens only on `127.0.0.1`. Connect only trusted local clients. Names identify agents, not authenticated users. Use a clean state directory and matching versions of the daemon, bridge and watch. Older databases, tokens and configuration are incompatible. Remove `callers`, `server.strict_callers` and `server.default_caller`; Subfleet rejects them.
+Use matching versions of the daemon, bridge and watch with a fresh `server.state_dir`. Stop an older installation before reusing its port. Keep its incompatible database separate. Remove client entries and role classifications from `agents`, as well as obsolete policies such as `callers`, `strict_callers` and `default_caller`.
 
-Each entry in `agents` has a unique, case-sensitive name and a required `type`:
-
-- `main`: connects from your MCP client. Omit launch settings.
-- `subagent`: accepts delegated tasks. Supply a backend and description.
-- `both`: supports both uses with the same grants. Supply a backend and description. Connecting directly does not launch the backend.
+Set top-level grants under `orchestrator` and each subagent's own grants under its role. Names are case-sensitive. The role name `orchestrator` is reserved; `Orchestrator` is a different, valid name.
 
 For example, with the backends in [the sample](examples/config.yaml):
 
 ```yaml
+orchestrator:
+  agents: [reviewer]
+  workflows: []
 agents:
-  host: {type: main, agents: '*'}
-  reviewer: {type: both, backend: codex, description: Reviews changes, agents: [analyst]}
-  analyst: {type: subagent, backend: pi, description: Investigates questions}
+  reviewer: {backend: codex, description: Reviews changes, agents: [analyst]}
+  analyst: {backend: pi, description: Investigates questions}
 ```
 
-The `agents` grant names the subagents this agent can start. Omit it or use `[]` for none. Quote the scalar `'*'` for every eligible target, including future additions. Each agent uses its own grant, never its parent's. A missing target or a main-only name in the list makes the configuration invalid. The independent `workflows` grant accepts an empty list or `'*'` without a catalog; neither enables workflows. Named workflows and `initial_workflow` require a catalog.
+Here external clients can start only `reviewer`. The reviewer can start only `analyst`, which cannot delegate. Set `server.max_depth` to at least 2 for this chain. External clients start at depth zero; each delegation adds one. At the limit no target is listed or launchable.
 
-Use one registration per access mode over HTTP or [stdio](../README.md#stdio-bridge-subfleet-mcp). For the example above:
+The two grants are independent: `agents` selects roles, `workflows` selects workflows. In either field:
 
-- Register the host at `http://127.0.0.1:7337/mcp?agent=host`. Supply exactly one name, URL-encoded. There is no default.
-- In the launched CLI, enable Subfleet tools at `http://127.0.0.1:7337/mcp?delegated=reviewer` or use `?delegated=*` for several roles. Do not also expose a host registration. A trusted project setting can override your user configuration; check the effective registration. Subfleet does not install servers or enable client tools.
+- Omitting a field at the top level permits all configured targets in that category, including when you omit the entire `orchestrator` section. Omitting it on a subagent grants nothing.
+- `[]` grants nothing. A list grants only those names. Quote the scalar `'*'` for every target, including additions on reload.
+- Unknown names invalidate the configuration. Without a catalog, an empty list or wildcard is valid but does not enable workflows.
 
-A main agent starts at depth zero. Each delegation adds one. At `server.max_depth` no target is listed or launchable. Changes to grants affect the next discovery or start, not ownership of existing sessions.
+Changes affect new discovery and launches. Removing a role prevents its accepted sessions from discovering or starting new children, but they can still check, message, wait for or stop existing children.
 
-Removing an agent blocks new work and direct connections under that name. To reconnect directly, restore it as `main` or `both`. A delegated session whose first task was accepted can reconnect with its original registration even if you remove its agent or change it to `main`. It can still manage its children but cannot list or start new ones.
+### Connect a client
 
-Each delegated agent receives a private `session_token` with ordinary task messages, including follow-ups and resumed tasks. It supplies this value on **every** Subfleet tool call. Main agents omit it. Each agent calls `subagent_init` for its own `orchestrator_token` to manage its children. Never forward a parent's tokens or put tokens in URLs. Use ordinary task text for delivery; recognized native commands retain their arguments and do not receive a token. Pi checks its command inventory. ACP uses advertised commands and preserves Antigravity’s bare `/compact`, and Codex app-server receives task text. The Antigravity terminal profile recognizes known built-ins, but cannot discover every dynamic command. For path-first tasks that could be mistaken for a command, put the action first, for example `Inspect /help`. A session stopped or interrupted before its first accepted input cannot resume. Check for possible effects before starting a replacement.
+Register [one stdio server](../README.md#connect-to-an-mcp-client) running `subfleet mcp` for both external and delegated launches. The bridge needs no daemon configuration file. The default is `http://127.0.0.1:7337`. For another port, use `subfleet mcp --url http://127.0.0.1:7444`. Do not add a path or query or register a direct HTTP server.
+
+External clients leave `SUBFLEET_SESSION_ID` unset. Each delegated CLI must launch its own bridge with the global session ID it inherits from Subfleet. Preserve the variable exactly on launch and resume. Do not share a bridge across delegated sessions or hard-code an ID. Check environment forwarding in wrappers, including Pi's MCP extension. Only use trusted local processes: the ID identifies a session, not an authenticated user.
+
+For Codex, add the following to the user `config.toml` in the Codex home used by the backend:
+
+```toml
+[mcp_servers.subfleet]
+command = "/absolute/path/to/subfleet"
+args = ["mcp"]
+env_vars = ["SUBFLEET_SESSION_ID"]
+```
+
+Each chat calls `subagent_init` without arguments for its own private `orchestrator_token`. Keep that token for managing its children; never put it in a task or URL. A session stopped or interrupted before its first accepted input cannot resume. Check for possible effects before starting a replacement.
+
+Recognized native commands retain their arguments. Pi checks its command inventory. ACP uses advertised commands and preserves Antigravity’s bare `/compact`, and Codex app-server receives task text. The Antigravity terminal profile recognizes known built-ins, but cannot discover every dynamic command. For path-first tasks that could be mistaken for a command, put the action first, for example `Inspect /help`.
 
 ## Workflows
 
@@ -98,17 +110,17 @@ Copy [the example directory](examples/workflows) beside your configuration. To s
 
 ```yaml
 workflows_dir: workflows
-agents:
-  host: {type: main, workflows: [review]}
+orchestrator:
+  workflows: [review]
 ```
 
-Connect as `?agent=host` and ask the client to list workflows. For a delegated task, grant workflows directly on the executing role, as in [the full example](examples/config.full.yaml). A list grants those names, `'*'` grants all current definitions, and omission or `[]` grants none. A single permitted workflow is still a choice. Only a delegatable agent can specify `initial_workflow`, and the selected name must exist and be permitted.
+Ask your client to list workflows. For a delegated task, grant workflows directly on the executing role, as in [the full example](examples/config.full.yaml). A single permitted workflow is still a choice. Only a subagent can specify `initial_workflow`, and the selected name must exist and be permitted.
 
-To start a run with every new delegated session, set `initial_workflow: review` alongside `workflows: [review]` on a `subagent` or `both` role. The first ordinary task includes the run ID, instructions and stage map. A direct connection to a `both` role starts nothing automatically. Changing this setting affects new sessions only.
+To start a run with every new delegated session, set `initial_workflow: review` alongside `workflows: [review]` on the role. The first ordinary task includes the run ID, instructions and stage map. Changing this setting affects new sessions only.
 
 If a launch stops or fails before Subfleet confirms the first turn, its assignment fails and the session cannot resume. Check for possible effects before starting a new session. After acceptance, even a backend failure does not close the run.
 
-Clients with MCP Prompts can preview a workflow without starting it. For delegated previews, register one executor by name, such as `?delegated=analyst`. The wildcard delegated registration supports workflow tools with proof but has no prompt menu.
+Clients with MCP Prompts can preview a workflow without starting it. The preview menu shows the same permitted choices as `workflow_list`.
 
 ### Write a workflow
 
@@ -157,13 +169,13 @@ The summary at the top of the screen shows the number of active runs and the lat
 
 ### Inspect work over HTTP
 
-The Operator API is for the local owner. `GET /api/v1/agents` lists all configured types. Availability applies only to delegation targets. `GET /api/v1/workflow-runs`, `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. An unmatched name returns no rows and an out-of-scope journal returns 404. Changing grants does not affect these reads.
+The Operator API is for the local owner. `GET /api/v1/agents` lists every configured subagent, including hidden or unavailable roles, with its description, backend, driver and availability. `GET /api/v1/workflow-runs`, `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. An unmatched name returns no rows and an out-of-scope journal returns 404. Changing grants does not affect these reads.
 
-For example, to inspect work initiated directly by `host` in the current Git repository, including linked worktrees:
+For example, to inspect work initiated by external clients in the current Git repository, including linked worktrees:
 
 ```sh
 curl -G http://127.0.0.1:7337/api/v1/workflow-runs \
-  --data-urlencode agent=host \
+  --data-urlencode agent=orchestrator \
   --data-urlencode "git_common_dir=$(git rev-parse --path-format=absolute --git-common-dir)"
 ```
 
@@ -171,7 +183,7 @@ Use your daemon's port. The `runs` array includes all active runs, then all runs
 
 - Use `run_id` to track a run. Check `workflow_id`, `stage_id`, `revision`, `created_at` and `updated_at` for progress. Closed runs keep the last stage. A `replaced` run links to its `successor_id`; `exited` indicates explicit closure and `failed` indicates an assignment that ended before first acceptance.
 - Compare `cwd`, `physical_cwd` and, when present, `git_common_dir` to distinguish workspaces.
-- For standalone work, `initiator` and `agent` both name the main agent. For delegated work they name the immediate parent and the executor. The optional `session_id` links to the global journal, even outside the session list. A task launched by a subagent appears under that subagent's name, not the original host's.
+- For standalone work, `initiator` is `orchestrator`. For delegated work, `initiator` names the immediate parent and `agent` names the executor. The optional `session_id` links to the global journal, even outside the session list. A task launched by a subagent appears under that subagent's name, not the original host's.
 
 ### Controls
 
@@ -215,7 +227,7 @@ Replace `7337` if you configured a different port.
 
 What reloads live vs. requires a restart:
 
-- **Reloads live:** `backends`, `agents`, `workflows_dir` and its contents, `server.max_depth`, and `server.log_level`. Existing conversations keep the settings they started with.
+- **Reloads live:** `orchestrator`, `backends`, `agents`, `workflows_dir` and its contents, `server.max_depth`, and `server.log_level`. Existing conversations keep the settings they started with.
 - **Requires a restart:** switching to a different config file, or changing `server.port`, `server.state_dir`, `server.log_max_size_mib`, or `server.log_max_archives`.
 
 Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
@@ -226,7 +238,7 @@ Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
 - Rotating JSON logs are written to `<state_dir>/subfleet.log` (default: `~/.local/state/subfleet/subfleet.log`).
 - `GET /api/v1/workflow-errors` returns the last 20 runtime failures since startup, newest first, even with no current catalog. Optional `agent` (immediate initiator), `project` (physical directory and descendants) and `git_common_dir` (recorded Git common directory) filters intersect. Omit all filters to include failures without known ownership. Logs retain earlier failures, subject to the logging threshold and rotation.
 - Reload failures are logged at error level. For verbose diagnostics, set `server.log_level: debug`, reload, reproduce the issue, and then switch back to `info`.
-- A client disconnect does not stop running subagent work, and completed history survives a daemon restart as long as you keep the same `state_dir` and native backend session files. Protect `state_dir` and native transcripts. The database holds retrievable session credentials. Screens and model replies can contain tokens and project data.
+- A client disconnect does not stop running subagent work, and completed history survives a daemon restart as long as you keep the same `state_dir` and native backend session files. Protect `state_dir` and native transcripts. Screens and model replies can contain tokens and project data.
 
 ## Run as a background service
 
@@ -291,12 +303,14 @@ The provided templates start Subfleet at login; they do not automatically restar
 
 ## Troubleshooting
 
-- **MCP client cannot connect:** Check that the daemon is running on the configured port and inspect stderr or service logs. After restarting the daemon, reconnect Direct HTTP clients. If a stdio client reports `404 session not found`, restart the MCP connection in your client so it spawns a fresh `subfleet mcp` process.
+- **MCP client cannot connect:** Check that the daemon is running on the configured port and inspect stderr or service logs. Use the stdio command with the daemon base URL. An empty or malformed `SUBFLEET_SESSION_ID` prevents startup. After a daemon restart the bridge recovers a lost connection automatically. If that fails, restart the client's MCP connection. Check for effects before repeating a call whose outcome is unknown.
+- **A delegated client cannot find its assigned workflow or sees top-level permissions:** Check that the CLI forwards `SUBFLEET_SESSION_ID` to its own bridge. If it drops the variable, Subfleet treats the client as external. Without an initial assignment this can silently expose top-level permissions.
+- **Codex forwarding warning:** Inspect `warning` on the backend in `/health` or the role in `/api/v1/agents`. Missing `env_vars` in the enabled local `subfleet` registration does not block use. Add the [forwarding setting](#connect-a-client) and restart Codex. If Subfleet could not read or parse the file, check the file itself. A check of the selected user file cannot detect project overrides or wrappers that change the environment.
 - **A role does not appear in your MCP client:** Only available roles permitted for your agent appear in MCP. Inspect the full role list, including unavailable roles and their reasons:
   ```sh
   curl -sS http://127.0.0.1:7337/api/v1/agents
   ```
-  Check `available`, `reason`, and `warning`. Common causes: the role is missing from `agents.<name>.agents`, the CLI binary is not on the daemon's `PATH` (especially under `systemd` or `launchd`), or the installed CLI version is unsupported.
+  Check `available`, `reason`, and `warning`. Common causes: `orchestrator.agents` or the parent role's `agents` grant excludes the role, the CLI binary is not on the daemon's `PATH` (especially under `systemd` or `launchd`), or the installed CLI version is unsupported.
 - **A role is available, but tasks still fail:** Availability checks verify the CLI binary and version, not sign-in or model access. Run the backend CLI directly in your terminal to confirm authentication and model configuration.
 - **A delegated task failed or stopped unexpectedly:** Open `sfw` in the project directory to read the session transcript, and check `<state_dir>/subfleet.log` (or service logs) for backend startup or runtime errors.
-- **A delegated agent cannot access its children:** Check the delegated URL and use the `session_token` from the latest ordinary task. If acceptance is pending, wait briefly, then retry the same call with the same token.
+- **A delegated agent cannot access its children:** Use the original `orchestrator_token` from the same delegated session. If acceptance is pending, wait briefly and retry the call.

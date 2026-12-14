@@ -7,9 +7,9 @@
     {"id":"directory","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
     {"id":"flow","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/work.yaml","content":"description: Work\nstages: [{id: work, initial: true, final: true, goal: Done, prompt: Check}]\n"}},
     {"id":"enable","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:","to":"workflows_dir: flows\nbackends:"}},
-    {"id":"assign","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"type: subagent","to":"type: subagent\n    workflows: [work]\n    initial_workflow: work"}},
+    {"id":"assign","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: fixture\n    workflows: [work]\n    initial_workflow: work"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{"startup_exit":true}},
     // Act by starting the worker and collecting the response after the peer exits.
@@ -24,7 +24,7 @@
     {"id":"check-screen","kind":"verify","handler":"Verify","request":{"actual":"{{steps.screen.response}}","expected":{"values":[{"$matches":"(?s)Private startup screen only!.*second pane detail"}]}}},
     {"id":"failure","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(failure_json,'$.uncertain')||':'||(json_extract(failure_json,'$.message') NOT LIKE '%screen only%')||':'||json_extract(failure_json,'$.message') FROM turn_results"}},
     {"id":"check-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failure.response}}","expected":{"values":[{"$matches":"^0:1:.*exit.*43"}]}}},
-    {"id":"failed-assignment","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.status||':'||s.outcome||':'||(s.session_token IS NULL)||':'||(s.runtime_json IS NULL)||':'||w.status FROM sessions s JOIN workflow_runs w ON w.session_id=s.id","expected":{"values":["error:failed:1:1:failed"]}}},
+    {"id":"failed-assignment","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.status||':'||s.outcome||':'||(s.turn_started_at_ms IS NULL)||':'||(s.runtime_json IS NULL)||':'||w.status FROM sessions s JOIN workflow_runs w ON w.session_id=s.id","expected":{"values":["error:failed:1:1:failed"]}}},
     {"id":"intent","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT count(*) FROM session_events WHERE kind='input_sent'"}},
     {"id":"check-intent","kind":"verify","handler":"Verify","request":{"actual":"{{steps.intent.response}}","expected":{"values":["0"]}}}
   ],

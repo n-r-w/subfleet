@@ -6,7 +6,7 @@
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_generic"}},
     {"id":"peer","kind":"prepare","handler":"PrepareACP","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"wd-std","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"standard"}},
     {"id":"wd-native","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"native-prompt"}},
@@ -31,7 +31,7 @@
     {"id":"check-sql-outputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-outputs.response}}","expected":{"values":["thinking:plan ready","tool_call:echo ok","tool_result:ok","text:reply: hello acp"]}}},
 
     // Act: Render the completed ACP session through the real watch TUI harness.
-    {"id":"watch-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.wd-std.response.cwd}}","agent":"default"}},
+    {"id":"watch-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.wd-std.response.cwd}}","agent":"orchestrator"}},
     // Assert watch renders the coalesced ACP answer and terminal tool result cleanly.
     {"id":"watch-check","kind":"await","handler":"CheckWatchScreen","request":{"contains":["bash · echo ok","reply: hello acp"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"watch-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
@@ -59,7 +59,7 @@
     // Restart daemon to test cold session/resume (sf-1) and cold session/load with replay suppression (sf-4).
     {"id":"stop-daemon-1","kind":"action","handler":"Stop","request":{}},
     {"id":"restart-daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
 
     // Act: Cold follow-up on sf-1 uses session/resume.
     {"id":"resume-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"after resume"}}},

@@ -472,7 +472,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		Failure:     mo.None[state.FailureError](),
 	})
 	a.saved = SavedLaunch{
-		SessionToken: "proof",
+		Accepted: false,
 		Request: LaunchRequest{
 			ID:          "sf-90",
 			PhysicalCWD: "/work/repo",

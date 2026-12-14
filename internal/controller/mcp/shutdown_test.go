@@ -11,7 +11,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/samber/mo"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -24,7 +24,6 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange a real Streamable HTTP session and two delegates held until the test releases them.
 		const (
-			caller        = "reviewer"
 			protocol      = "2025-11-25"
 			acceptHeader  = "Accept"
 			contentType   = "Content-Type"
@@ -40,16 +39,12 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 		mocks := gomock.NewController(t)
 		catalog := NewMockCatalogUsecase(mocks)
 		delegation := NewMockDelegationUsecase(mocks)
-		delegation.EXPECT().AdmitRegistration(gomock.Any(), state.Registration{
-			Name:      caller,
-			Delegated: false,
-		}).Return(true, nil)
 		initializing := make(chan context.Context, 1)
 		waiting := make(chan context.Context, 1)
 		release := make(chan struct{}, 2)
 		delegation.EXPECT().
 			Initialize(gomock.Any(), gomock.Any()).
-			DoAndReturn(func(ctx context.Context, _ state.Access) (Initialization, error) {
+			DoAndReturn(func(ctx context.Context, _ mo.Option[string]) (Initialization, error) {
 				initializing <- ctx
 				<-release
 				return Initialization{}, ctx.Err()
@@ -70,9 +65,10 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 			request := httptest.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
-				Path+"?agent="+caller,
+				Path,
 				strings.NewReader(payload),
 			)
+			request.Header.Set("Authorization", "Bearer subfleet-bridge")
 			request.Header.Set(acceptHeader, acceptedTypes)
 			request.Header.Set(contentType, jsonType)
 

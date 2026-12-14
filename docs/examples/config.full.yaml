@@ -53,7 +53,7 @@ backends:
     extra_args: []
     # Optional on every backend. String overrides for the CLI environment; default: {} (inherit).
     # Quote numeric-looking values. HOME cannot be overridden here. Subfleet supplies SUBFLEET_CALLER,
-    # SUBFLEET_DEPTH and SUBFLEET_SESSION_ID as informational hints. They do not authorize MCP calls.
+    # SUBFLEET_DEPTH as hints and SUBFLEET_SESSION_ID for the CLI to forward to its stdio bridge.
     env:
       NO_COLOR: '1'
   antigravity:
@@ -118,19 +118,15 @@ backends:
 # To disable workflows, omit this setting and remove named grants and initial_workflow selections.
 workflows_dir: workflows
 
-# Each entry needs a type. Only subagent and both entries need a backend and description.
+# Omitted top-level grants permit all targets in their category. Use [] for none.
+orchestrator:
+  agents: [analyst, coder, reviewer]
+  workflows: [review]
+
+# Each role needs a backend and description. Omitted grants on roles permit nothing.
+# Use '*' for all targets, including later additions.
 agents:
-  host:
-    type: main
-    agents: [analyst, coder, reviewer]
-    # Each grant accepts names or '*'. Omit it or use [] to grant nothing.
-    # Without a workflow catalog, '*' grants no workflows and named workflows are invalid.
-    workflows: [review]
-  maintainer:
-    type: main
-    agents: '*'
   analyst:
-    type: subagent
     # Name of a configured backend and a description telling agents when to choose this role.
     backend: pi
     description: Reviews code and explains findings.
@@ -166,7 +162,6 @@ agents:
     # Optional on all roles. Catalog labels only, not permissions. Default: [].
     tags: [review]
   coder:
-    type: subagent
     backend: antigravity
     description: Implements changes and runs tests.
     # Optional operating mode. ACP Antigravity supports: default, accept-edits, auto, plan.
@@ -186,7 +181,6 @@ agents:
     # tools and exclude_tools before enabling use_agent.
     # use_agent: team-coder
   acp_helper:
-    type: subagent
     backend: acp_generic
     description: Delegates tasks to a standard ACP-compatible CLI.
     # Optional opaque mode string forwarded to standard ACP mode controls.
@@ -194,8 +188,7 @@ agents:
     # Generic ACP roles do not accept tools, exclude_tools, or use_agent.
     instructions: Complete the requested task and report concrete findings.
   reviewer:
-    # The same grant applies when registered directly or launched by another agent.
-    type: both
+    # A delegated reviewer can start an analyst.
     agents: [analyst]
     backend: codex
     description: Audits changes in a read-only Codex sandbox.

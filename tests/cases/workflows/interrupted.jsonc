@@ -8,10 +8,9 @@
     {"id":"base","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
     {"id":"install","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"catalog","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:","to":"workflows_dir: flows\nbackends:"}},
-    {"id":"role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"worker: {type: subagent,","to":"worker: {type: subagent, workflows: [work], initial_workflow: work,"}},
+    {"id":"role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"worker: {","to":"worker: { workflows: [work], initial_workflow: work,"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect-host","kind":"prepare","handler":"ConnectMCP","request":{"client":"host","query":"agent=default"}},
-    {"id":"connect-child","kind":"prepare","handler":"ConnectMCP","request":{"client":"child","query":"delegated=worker"}},
+    {"id":"connect-host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_init","arguments":{}}},
     {"id":"native","kind":"prepare","handler":"PiGate","request":{"before_ack":"handled-error"}},
     // Act on a native command. Assert the unmodified command was handled without accepting a turn.
@@ -20,31 +19,33 @@
     {"id":"handled","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(failure_json,'$.code') FROM turn_results","expected":{"values":["prompt_handled"]}}},
     // Assert a failed initial assignment remains inspectable at its original stage.
     {"id":"failed-run","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"project":["{{steps.native.response.cwd}}"]}}},
-    {"id":"check-failed-run","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-run.response}}","expected":{"status":200,"body":{"runs":[{"run_id":{"$not_empty":true},"workflow_id":"work","initiator":"default","agent":"worker","cwd":"{{steps.native.response.cwd}}","physical_cwd":"{{steps.native.response.cwd}}","stage_id":"first","status":"failed","session_id":"sf-1","revision":2,"created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true}}]},"media_type":"application/json","session_id":""}}},
+    {"id":"check-failed-run","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-run.response}}","expected":{"status":200,"body":{"runs":[{"run_id":{"$not_empty":true},"workflow_id":"work","initiator":"orchestrator","agent":"worker","cwd":"{{steps.native.response.cwd}}","physical_cwd":"{{steps.native.response.cwd}}","stage_id":"first","status":"failed","session_id":"sf-1","revision":2,"created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true}}]},"media_type":"application/json","session_id":""}}},
     {"id":"stop","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"shutdown","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
-    // Act before first acknowledgment: stop. Assert a committed assignment exists but its proof cannot be used.
+    // Act before first acknowledgment: stop. Assert a committed assignment exists but the session cannot act.
     {"id":"attempt-stop","kind":"action","handler":"BeginMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"stop","cwd":"{{steps.stop.response.cwd}}","prompt":"no-ack"}}},
-    {"id":"seen-stop","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.stop.response.cwd}}","expect_submissions":1,"inspect_proof":true},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"early-stop","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_find","arguments":{"session_token":"{{steps.seen-stop.response.proof}}"}}},
+    {"id":"seen-stop","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.stop.response.cwd}}","expect_submissions":1,"inspect_session":true},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"connect-stop","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"stop","session_id":"{{steps.seen-stop.response.session_id}}"}},
+    {"id":"early-stop","kind":"action","handler":"CallMCP","request":{"client":"stop","tool":"workflow_find","arguments":{}}},
     {"id":"check-early-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.early-stop.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}},"mode":"partial"}},
-    {"id":"pending-stop","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.status||':'||(s.session_token IS NULL)||':'||(s.turn_started_at_ms IS NULL)||':'||w.status||':'||w.revision FROM sessions s JOIN workflow_runs w ON w.session_id=s.id ORDER BY s.rowid LIMIT 1 OFFSET 1","expected":{"values":["starting:0:1:active:1"]}}},
+    {"id":"pending-stop","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.status||':'||(s.pending_run_id IS NULL)||':'||(s.turn_started_at_ms IS NULL)||':'||w.status||':'||w.revision FROM sessions s JOIN workflow_runs w ON w.session_id=s.id ORDER BY s.rowid LIMIT 1 OFFSET 1","expected":{"values":["starting:0:1:active:1"]}}},
     {"id":"interrupt","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-2"}}},
     {"id":"check-interrupt","kind":"verify","handler":"Verify","request":{"actual":"{{steps.interrupt.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}},"mode":"partial"}},
     {"id":"refused","kind":"action","handler":"FinishMCP","request":{"client":"host"}},
     {"id":"check-refused","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refused.response}}","expected":{"is_error":true},"mode":"partial"}},
-    {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_find","arguments":{"session_token":"{{steps.seen-stop.response.proof}}"}}},
+    {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"stop","tool":"workflow_find","arguments":{}}},
     {"id":"check-invalid","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}},"mode":"partial"}},
-    // Act before first acknowledgment: shutdown. Assert a committed assignment exists but its proof cannot be used.
+    // Act before first acknowledgment: shutdown. Assert a committed assignment exists but the session cannot act.
     {"id":"attempt-shutdown","kind":"action","handler":"BeginMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"shutdown","cwd":"{{steps.shutdown.response.cwd}}","prompt":"no-ack"}}},
-    {"id":"seen-shutdown","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.shutdown.response.cwd}}","expect_submissions":1,"inspect_proof":true},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"early-shutdown","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_find","arguments":{"session_token":"{{steps.seen-shutdown.response.proof}}"}}},
+    {"id":"seen-shutdown","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.shutdown.response.cwd}}","expect_submissions":1,"inspect_session":true},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"connect-shutdown","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"shutdown","session_id":"{{steps.seen-shutdown.response.session_id}}"}},
+    {"id":"early-shutdown","kind":"action","handler":"CallMCP","request":{"client":"shutdown","tool":"workflow_find","arguments":{}}},
     {"id":"check-early-shutdown","kind":"verify","handler":"Verify","request":{"actual":"{{steps.early-shutdown.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}},"mode":"partial"}},
-    {"id":"pending-shutdown","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.status||':'||(s.session_token IS NULL)||':'||(s.turn_started_at_ms IS NULL)||':'||w.status||':'||w.revision FROM sessions s JOIN workflow_runs w ON w.session_id=s.id ORDER BY s.rowid LIMIT 1 OFFSET 2","expected":{"values":["starting:0:1:active:1"]}}},
+    {"id":"pending-shutdown","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.status||':'||(s.pending_run_id IS NULL)||':'||(s.turn_started_at_ms IS NULL)||':'||w.status||':'||w.revision FROM sessions s JOIN workflow_runs w ON w.session_id=s.id ORDER BY s.rowid LIMIT 1 OFFSET 2","expected":{"values":["starting:0:1:active:1"]}}},
     {"id":"halt","kind":"action","handler":"Stop","request":{}},
     {"id":"join","kind":"verify","handler":"JoinMCP","request":{"client":"host"}},
-    // Assert closure retained actual outcomes and native identity without accepting or retaining a proof.
-    {"id":"closed","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.status||':'||(s.session_token IS NULL)||':'||(s.turn_started_at_ms IS NULL)||':'||w.status||':'||w.revision FROM sessions s JOIN workflow_runs w ON w.session_id=s.id ORDER BY s.rowid","expected":{"values":["error:1:1:failed:2","error:1:1:failed:2","error:1:1:failed:2"]}}},
+    // Assert closure retained actual outcomes and native identity without accepting the task.
+    {"id":"closed","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT s.status||':'||(s.pending_run_id IS NULL)||':'||(s.turn_started_at_ms IS NULL)||':'||w.status||':'||w.revision FROM sessions s JOIN workflow_runs w ON w.session_id=s.id ORDER BY s.rowid","expected":{"values":["error:1:1:failed:2","error:1:1:failed:2","error:1:1:failed:2"]}}},
     {"id":"outcomes","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT outcome||':'||json_extract(last_failure_json,'$.uncertain') FROM sessions WHERE backend_session_id IS NOT NULL ORDER BY rowid","expected":{"values":["failed:0","stopped:1","failed:1"]}}}
   ],
   "assert": {"code":"OK","response_from_step":"join","response":{"failed":true}}

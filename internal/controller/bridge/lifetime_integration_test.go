@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -60,6 +61,8 @@ func TestDisconnectCancelsOutstandingCalls(t *testing.T) {
 	hungCancelClosed := make(chan struct{})
 	deleted := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, []string{"Bearer subfleet-bridge"}, r.Header.Values("Authorization"))
+		assert.Equal(t, []string{"sf-77"}, r.Header.Values("X-Subfleet-Session-Id"))
 		switch r.Method {
 		case http.MethodGet:
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -98,7 +101,8 @@ func TestDisconnectCancelsOutstandingCalls(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridgeWithBudget(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.Some("sf-77"),
 	},
 		deadlineTestBudget, deadlineTestHostTimeout)
 	initializeLifetimePeer(t, h)
@@ -186,7 +190,8 @@ func TestFirstWaitAfterGETAdmission(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	})
 	initializeLifetimePeer(t, h)
 	observe(t, h.ctx, getArrived)
@@ -229,7 +234,7 @@ func TestGETHeaderTimeout(t *testing.T) {
 	t.Parallel()
 
 	// Arrange one admitted stream and another GET that never sends headers.
-	const liveAgent = "live"
+	const liveSession = "sf-2"
 	liveReady := make(chan struct{})
 	liveEmit := make(chan struct{})
 	started := make(chan struct{})
@@ -237,7 +242,7 @@ func TestGETHeaderTimeout(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			if r.URL.Query().Get("agent") == liveAgent {
+			if r.Header.Get("X-Subfleet-Session-Id") == liveSession {
 				w.Header().Set("Content-Type", "text/event-stream")
 				_ = http.NewResponseController(w).Flush()
 				close(liveReady)
@@ -262,13 +267,15 @@ func TestGETHeaderTimeout(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	live := startBridgeWithBudget(t, Options{
-		Endpoint: server.URL + "/mcp?agent=live",
+		Endpoint:  server.URL,
+		SessionID: mo.Some(liveSession),
 	},
 		deadlineTestBudget, deadlineTestHostTimeout)
 	initializeLifetimePeer(t, live)
 	observe(t, live.ctx, liveReady)
 	h := startBridgeWithBudget(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	},
 		deadlineTestBudget, deadlineTestHostTimeout)
 	initializeLifetimePeer(t, h)
@@ -311,7 +318,8 @@ func TestGETAdmissionError(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	})
 	initializeLifetimePeer(t, h)
 

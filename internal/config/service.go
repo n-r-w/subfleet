@@ -143,7 +143,7 @@ func decodeYAML(r io.Reader, target any) error {
 func (d document) rejectObsoletePolicies() error {
 	for _, key := range []string{"callers", "strict_callers", "default_caller"} {
 		if _, ok := d.Extra[key]; ok {
-			return fmt.Errorf("%s is not supported; configure grants on agents", key)
+			return fmt.Errorf("%s is not supported; configure orchestrator or role grants", key)
 		}
 	}
 	return nil
@@ -212,6 +212,7 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		StateDir:             stateDir,
 		Backends:             backends,
 		Agents:               catalog.Agents,
+		Orchestrator:         catalog.Orchestrator,
 		Workflows:            catalog.Definitions,
 		ManagedAgents:        nil,
 		ServerDriverSettings: driverSettings,
@@ -249,9 +250,28 @@ func (d document) resolveCatalog(
 	if err != nil {
 		return policy.WorkflowCatalog{}, err
 	}
+	var nodes map[string]yaml.Node
+	if readErr := fields.Read(policy.Orchestrator, &nodes); readErr != nil {
+		return policy.WorkflowCatalog{}, readErr
+	}
+	top := Fields{
+		base:  base,
+		nodes: nodes,
+	}
+	grants, err := top.readPermissions(true)
+	if err != nil {
+		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
+	}
+	if err = top.CheckEmpty(); err != nil {
+		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
+	}
+	if err = grants.Validate(agents, defs); err != nil {
+		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator.%w", err)
+	}
 	return policy.WorkflowCatalog{
-		Definitions: defs,
-		Agents:      agents,
+		Orchestrator: grants,
+		Definitions:  defs,
+		Agents:       agents,
 	}, nil
 }
 

@@ -20,7 +20,6 @@ backends:
       AGY_CLI_DISABLE_AUTO_UPDATE: 'false'
 agents:
   instructed:
-    type: subagent
     backend: agy_acp
     description: Instructed Antigravity ACP worker
     model: agy-model-1
@@ -28,18 +27,15 @@ agents:
     mode: accept-edits
     instructions: 'Follow Antigravity ACP instructions.'
   restricted:
-    type: subagent
     backend: agy_acp
     description: Tool-restricted Antigravity ACP worker
     tools: [read_file]
     instructions: 'Stay read-only.'
   native_agent:
-    type: subagent
     backend: agy_acp
     description: Native agent Antigravity ACP worker
     use_agent: reviewer
   override_env:
-    type: subagent
     backend: agy_acp_override
     description: Override auto-update env worker
-  default: {type: main, agents: [instructed, restricted, native_agent, override_env]}
+orchestrator: {agents: [instructed, restricted, native_agent, override_env]}

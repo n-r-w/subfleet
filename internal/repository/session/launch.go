@@ -10,7 +10,7 @@ import (
 )
 
 // launchColumns read the bound physical workspace, immutable settings and the latest handler binding.
-const launchColumns = `s.physical_cwd,s.git_common_dir,s.agent,s.backend,s.initiator,coalesce(s.session_token,''),
+const launchColumns = `s.physical_cwd,s.git_common_dir,s.agent,s.backend,s.initiator,s.turn_started_at_ms IS NOT NULL,
  coalesce(s.backend_session_id,''),
  s.driver,coalesce(s.handler_id,''),coalesce(s.installed_version,''),s.driver_launch_json,s.launch_settings_json,
  s.prompt_number,coalesce(s.managed_agent_json,''),coalesce(s.observation_json,''),
@@ -52,7 +52,7 @@ func launchFields(saved *session.SavedLaunch, settingsJSON *[]byte) []any {
 		&saved.Request.Agent,
 		&saved.Backend,
 		&saved.Initiator,
-		&saved.SessionToken,
+		&saved.Accepted,
 		&saved.Request.BackendID,
 		&saved.Prepared.Driver,
 		&saved.Prepared.HandlerID,

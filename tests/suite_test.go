@@ -97,17 +97,17 @@ func assignmentCases() fstest.MapFS {
 	} {
 		const prepare = `{"id":"base","kind":"prepare","handler":"Prepare","request":{"fixture":"%s"}},`
 		base := fmt.Sprintf(prepare, peer.fixture)
-		role, both := `  worker:\n    type: subagent`, `  worker:\n    type: both`
+		role, expanded := "  worker:", "  worker:"
 		switch peer.fixture {
 		case "antigravity":
 			base = "" // PrepareAntigravity writes the configuration with its private socket.
 		case "pi":
-			role = "  worker: {type: subagent, backend: fixture, description: Test role}"
-			both += `\n    backend: fixture\n    description: Test role`
+			role = "  worker: {backend: fixture, description: Test role}"
+			expanded += `\n    backend: fixture\n    description: Test role`
 		}
 		data := strings.NewReplacer(
 			"$fixture", peer.fixture, `"$base",`, base, "$install", peer.install,
-			"$workspace", peer.workspace, `"$request"`, peer.request, "$role", role, "$both", both,
+			"$workspace", peer.workspace, `"$request"`, peer.request, "$role", role, "$expanded", expanded,
 		).Replace(assignment)
 		variants[peer.fixture+".jsonc"] = &fstest.MapFile{
 			Data:    []byte(data),
@@ -149,7 +149,6 @@ func TestRuntimeCases(t *testing.T) {
 		"ExpectStartFailure":      bindTo(daemon, (*harness.Daemon).ExpectStartFailure),
 		"TerminalDirectory":       bind(terminalDirectory),
 		"CheckSocketDecoy":        bindTo(agyFixture, (*antigravity.Fixture).CheckSocketDecoy),
-		"ConnectMCP":              bind(connectMCP),
 		"ConnectStdioMCP":         bind(stdioConnector(binary)),
 		"PrepareWatchCheckout":    bind(prepareWatchCheckout),
 		"AddWatchWorktree":        bind(addWatchWorktree),

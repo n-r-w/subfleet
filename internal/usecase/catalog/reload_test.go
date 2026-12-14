@@ -46,7 +46,7 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		go func() {
 			agents, err := service.ListSubagents(t.Context(), state.Identity{
 				Origin:    state.Origin{},
-				Agent:     "reader",
+				Agent:     "orchestrator",
 				SessionID: mo.None[string](),
 				Depth:     0,
 			})
@@ -60,7 +60,7 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		require.NoError(t, <-failures)
 		current, err := service.ListSubagents(t.Context(), state.Identity{
 			Origin:    state.Origin{},
-			Agent:     "reader",
+			Agent:     "orchestrator",
 			SessionID: mo.None[string](),
 			Depth:     0,
 		})
@@ -91,6 +91,13 @@ func discoveryConfig(installation string) config.Config {
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
 		Workflows:            nil,
+		Orchestrator: config.Permissions{
+			Agents: config.Grants{
+				All:   true,
+				Names: nil,
+			},
+			Workflows: config.Grants{},
+		},
 
 		Backends: map[string]config.Backend{
 			installation: {
@@ -103,30 +110,8 @@ func discoveryConfig(installation string) config.Config {
 			},
 		},
 		Agents: map[string]config.Agent{
-			"reader": {
-				Type: config.Main,
-				Agents: config.Grants{
-					All:   true,
-					Names: nil,
-				},
-				Workflows:        config.Grants{},
-				InitialWorkflow:  mo.None[string](),
-				Backend:          "",
-				Description:      "",
-				Model:            "",
-				Thinking:         "",
-				Instructions:     "",
-				InstructionsFile: "",
-				Tools:            nil,
-				ExcludeTools:     nil,
-				Tags:             nil,
-				IdleTTLSeconds:   0,
-				Settings:         nil,
-			},
 			"worker": {
-				Type:             config.Subagent,
-				Agents:           config.Grants{},
-				Workflows:        config.Grants{},
+				Permissions:      config.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          installation,
 				Description:      installation,

@@ -2,16 +2,22 @@
 {
   "name": "Workflow standalone progression refusals recovery and replacement",
   "steps": [
-    // Arrange a branching graph, two main identities and a bridge sharing the first name.
+    // Arrange a branching graph, two external clients and a delegated session.
     {"id":"directory","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
     {"id":"graph","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/route.yaml","content":"description: Decide\nprompt: 'Shared {{rules.txt}}'\nstages:\n - {id: plan, initial: true, goal: Choose, prompt: Think}\n - {id: left, goal: Small, prompt: 'Check {{rules.txt}}'}\n - {id: right, goal: Large, prompt: Repeat}\n - {id: end, goal: Present, prompt: Finish, final: true}\ntransitions:\n - {from: plan, to: left, type: advance, grounds: [{id: small, when: Local}]}\n - {from: plan, to: right, type: advance, grounds: [{id: large, when: Shared}, {id: broad, when: Unknown}]}\n - {from: left, to: end, type: advance}\n - {from: right, to: end, type: advance}\n - {from: end, to: plan, type: rework, grounds: [{id: retry, when: Wrong}]}\n - {from: end, to: left, type: rework, grounds: [{id: fix, when: Unclear}]}\n"}},
     {"id":"fragment","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/rules.txt","content":"once {{literal}}"}},
     {"id":"simple","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/other.yml","content":"description: Simple\nstages: [{id: work, initial: true, final: true, goal: Done, prompt: Check}]\n"}},
-    {"id":"cfg","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nworkflows_dir: flows\nagents: {a: {type: main, workflows: '*'}, b: {type: main, workflows: [other]}}\n"}},
+    {"id":"cfg","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nworkflows_dir: flows\norchestrator: {workflows: '*'}\nbackends: {pi: {type: pi, bin: ./pi-fixture, session_dir: native}}\nagents: {b: {backend: pi, description: Restricted, workflows: [other]}}\n"}},
+    {"id":"install","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect-host","kind":"prepare","handler":"ConnectMCP","request":{"client":"host","query":"agent=a"}},
-    {"id":"connect-cli","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"cli","query":"agent=a"}},
-    {"id":"connect-other","kind":"prepare","handler":"ConnectMCP","request":{"client":"other","query":"agent=b"}},
+    {"id":"connect-host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
+    {"id":"connect-cli","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"cli"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_init","arguments":{}}},
+    {"id":"dir-other","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"start-other","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"b","cwd":"{{steps.dir-other.response.cwd}}","description":"delegate","prompt":"hello"}}},
+    {"id":"check-start-other","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-other.response}}","expected":{"is_error":false,"structured":{"session_id":{"$not_empty":true}}}}},
+    {"id":"seen-other","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.dir-other.response.cwd}}","inspect_session":true}},
+    {"id":"connect-other","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"other","session_id":"{{steps.seen-other.response.session_id}}"}},
     // Act and assert independent starts, full activation and retry on separate connections.
     {"id":"not-granted","kind":"action","handler":"CallMCP","request":{"client":"other","tool":"workflow_activate","arguments":{"workflow_id":"route","cwd":"/tmp","start_key":"key"}}},
     {"id":"check-not-granted","kind":"verify","handler":"Verify","request":{"actual":"{{steps.not-granted.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
@@ -77,8 +83,8 @@
     {"id":"fails","kind":"action","handler":"CallMCP","request":{"private":["workflow disk diagnostic"],"client":"host","tool":"workflow_transition","arguments":{"run_id":"{{steps.start-1.response.structured.run_id}}","revision":2,"to":"end","basis":"checked"}}},
     {"id":"check-fails","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fails.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"unchanged","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT stage_id || ':' || revision FROM workflow_runs WHERE revision>1","expected":{"values":["left:2"]}}},
-    {"id":"errors","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","raw_query":"agent=a&project=/tmp"}},
-    {"id":"check-errors","kind":"verify","handler":"Verify","request":{"actual":"{{steps.errors.response}}","expected":{"status":200,"body":{"errors":[{"message":{"$matches":"workflow disk diagnostic"},"initiator":"a","run_id":"{{steps.start-1.response.structured.run_id}}","physical_cwd":"/tmp"}]}},"mode":"partial"}},
+    {"id":"errors","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","raw_query":"agent=orchestrator&project=/tmp"}},
+    {"id":"check-errors","kind":"verify","handler":"Verify","request":{"actual":"{{steps.errors.response}}","expected":{"status":200,"body":{"errors":[{"message":{"$matches":"workflow disk diagnostic"},"initiator":"orchestrator","run_id":"{{steps.start-1.response.structured.run_id}}","physical_cwd":"/tmp"}]}},"mode":"partial"}},
     {"id":"different","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","raw_query":"agent=b"}},
     {"id":"check-different","kind":"verify","handler":"Verify","request":{"actual":"{{steps.different.response}}","expected":{"status":200,"body":{"errors":[]},"media_type":"application/json","session_id":""}}},
     {"id":"outside","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","raw_query":"project=/usr"}},
@@ -118,11 +124,11 @@
     {"id":"check-enabled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.enabled.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"stop","kind":"action","handler":"Stop","request":{}},
     {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
-    // Assert inspection over the surviving bridge, fresh HTTP and a restarted CLI uses saved text and route.
+    // Assert inspection over the surviving bridge, a fresh bridge and a restarted CLI uses saved text and route.
     {"id":"bridge","kind":"action","handler":"CallMCP","request":{"client":"cli","tool":"workflow_inspect","arguments":{"run_id":"{{steps.start-1.response.structured.run_id}}"}}},
     {"id":"check-bridge","kind":"verify","handler":"Verify","request":{"actual":"{{steps.bridge.response}}","expected":{"is_error":false,"structured":{"run_id":"{{steps.start-1.response.structured.run_id}}","revision":4,"shared_prompt":"Shared once {{literal}}","stage":{"id":"plan","prompt":"Think"}}},"mode":"partial"}},
-    {"id":"connect-fresh","kind":"prepare","handler":"ConnectMCP","request":{"client":"fresh","query":"agent=a"}},
-    {"id":"connect-new-cli","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"new-cli","query":"agent=a"}},
+    {"id":"connect-fresh","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"fresh"}},
+    {"id":"connect-new-cli","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"new-cli"}},
     {"id":"find","kind":"action","handler":"CallMCP","request":{"client":"fresh","tool":"workflow_find","arguments":{"cwd":"/tmp/."}}},
     {"id":"check-find","kind":"verify","handler":"Verify","request":{"actual":"{{steps.find.response}}","expected":{"is_error":false,"structured":{"runs":[{"run_id":"{{steps.start-1.response.structured.run_id}}","workflow_id":"route","stage_id":"plan","cwd":"/tmp","updated_at":{"$not_empty":true}},{"run_id":{"$not_empty":true}},{"run_id":{"$not_empty":true}}]}},"mode":"partial"}},
     {"id":"read","kind":"action","handler":"CallMCP","request":{"client":"fresh","tool":"workflow_inspect","arguments":{"run_id":"{{steps.start-1.response.structured.run_id}}"}}},
@@ -143,7 +149,7 @@
     {"id":"closed","kind":"action","handler":"CallMCP","request":{"client":"cli","tool":"workflow_activate","arguments":{"workflow_id":"route","cwd":"/tmp","start_key":"key"}}},
     {"id":"check-closed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.closed.response}}","expected":{"is_error":false,"structured":{"run_id":"{{steps.start-1.response.structured.run_id}}","revision":7,"status":"exited"}},"mode":"partial"}},
     // Act by replacing only the second task and exiting the third task early.
-    {"id":"grant","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"a: {type: main, workflows: []}","to":"a: {type: main, workflows: '*'}"}},
+    {"id":"grant","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {workflows: []}","to":"orchestrator: {workflows: '*'}"}},
     {"id":"grant-applied","kind":"action","handler":"HTTP","request":{"path":"/api/v1/reload","method":"POST"}},
     {"id":"check-grant-applied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.grant-applied.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"same","kind":"action","handler":"CallMCP","request":{"client":"cli","tool":"workflow_activate","arguments":{"workflow_id":"route","run_id":"{{steps.start-2.response.structured.run_id}}","revision":1}}},

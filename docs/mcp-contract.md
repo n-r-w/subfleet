@@ -2,19 +2,17 @@
 
 Subfleet exposes seven delegation tools and, when a catalog is configured, six [workflow tools](#workflow-tools). Use `tools/list` for the current descriptions and input schemas. All input fields are required unless marked optional. Examples show the JSON payload without the MCP transport envelope. Treat descriptions and guidance as explanatory text, not strings to match.
 
-Register the main agent with `/mcp?agent=host`, replacing `host` with its exact configured name. Register a delegated client with `/mcp?delegated=*` or restrict it to a single executor, for example `/mcp?delegated=reviewer`. Both direct HTTP and `subfleet mcp --url 'http://127.0.0.1:7337/mcp?agent=host'` use the same registration URLs. The bridge preserves the registration when reconnecting. There are no tool aliases or implicit agents.
+Connect through [the stdio bridge](operation.md#connect-a-client). It keeps the same external or delegated context on reconnect. Tools take no session credential. Omit extra arguments.
 
-**All tools** accept `session_token` (string). If you received a delegated task, include the token from your latest ordinary task message in every call, including `subagent_init`. Otherwise omit it, as in the main agent examples below. Each session has its own token even when two sessions share the same agent, connection and working directory.
-
-The token becomes usable when the first input is accepted. If acceptance is pending, wait briefly, then retry the same call with the same token. A failed or stopped first submission does not grant access. If the token is lost, the next ordinary task message supplies it again. Keep both tokens private; do not include either in prompts to children.
+A delegated client may connect and list tools during startup. Acting or previewing workflows requires acceptance of its first task. If acceptance is pending, wait briefly and retry on the same connection. A failed or stopped first submission does not grant access.
 
 ## `subagent_init`
 
 > Call once per conversation to delegate coding tasks to subagents. Pass the returned orchestrator_token only to the other subagent_* tools. Use subagent_list to choose a subagent, subagent_start to assign a task, and subagent_wait to get its answer.
 
-**Input:** `{}` for a main agent or `{"session_token":"<proof>"}` for a delegated session.
+**Input:** `{}` in either context.
 
-**Output:** `{"orchestrator_token":"<token>"}`. Treat the token as an opaque string. The other six delegation tools use it to identify the orchestrator and its sessions. To reconnect as a main agent, use the same name with current direct access. To manage existing children after a delegated reconnect, use the original `orchestrator_token` and matching `session_token`. A fixed delegated registration still works for an accepted session after the agent is removed or becomes main-only. This does not grant discovery or launch permissions.
+**Output:** `{"orchestrator_token":"<token>"}`. Each call creates an independent owner. Keep its token private and out of prompts to children. The other six delegation tools require this token in the same context: external for a top-level owner, or the same delegated session for a nested owner. Reuse it after reconnecting to manage existing children, even after the role loses its grants or is removed. New discovery and launches require current permission and available depth.
 
 ## `subagent_list`
 
@@ -54,7 +52,7 @@ The token becomes usable when the first input is accepted. If acceptance is pend
 
 **Output:** `{"session_id":"sf-1"}`. The task was accepted. Use `subagent_wait` for the answer. A session ID is local to the orchestrator that received it.
 
-When the target has an `initial_workflow`, the subagent receives the [activation result](#workflow_activate) with its first ordinary task and `session_token`. It does not need to activate the run again. On later ordinary messages, including native resume, use the supplied run ID with `workflow_inspect` before acting. A disabled catalog suspends this guidance, not the conversation.
+When the target has an `initial_workflow`, the subagent receives the [activation result](#workflow_activate) with its first ordinary task. It does not need to activate the run again. On later ordinary messages, including native resume, use the supplied run ID with `workflow_inspect` before acting. A disabled catalog suspends this guidance, not the conversation.
 
 ## `subagent_send`
 
@@ -137,25 +135,25 @@ Only completed tasks include `response`, even when the answer is an empty string
 
 ## Workflow tools
 
-These tools never require an `orchestrator_token`. A standalone run belongs to the main agent's name across all connections and chats. A delegated run belongs only to the session identified by its `session_token`, even when the same role has a direct registration. A run ID selects work but does not authorize access.
+These tools never require an `orchestrator_token`. External clients share standalone runs across connections and chats. Each delegated session owns only its own runs. A run ID selects work but does not authorize access.
 
 ### `workflow_list`
 
 Call with `{}` to list workflows you can start. For example, `{"workflows":[{"id":"review","description":"Review a change"}]}`. For definitions and permissions see [Workflows](operation.md#workflows).
 
-On named registrations, `prompts/list` lists permitted workflows in ID order. Pass `nextCursor` as `cursor` for another page. `prompts/get` takes the workflow ID as `name`, without arguments, and returns a user message describing how to activate it. Preview does not create work. A wildcard delegated registration has no prompts. Refresh menus after reload; neither tools nor prompts promise change notifications.
+`prompts/list` lists permitted workflows in ID order. Pass `nextCursor` as `cursor` for another page. `prompts/get` takes the workflow ID as `name`, without arguments, and returns a user message describing how to activate it. Preview does not create work. Refresh menus after reload; neither tools nor prompts promise change notifications.
 
 ### `workflow_activate`
 
-Start an independent main task:
+Start an independent standalone task:
 
 ```json
 {"workflow_id":"review","start_key":"review-63f4d","cwd":"/work/project"}
 ```
 
-Choose a `workflow_id` from `workflow_list` and a fresh nonblank `start_key` for each new task. Supply the task's accessible absolute working directory as `cwd`. If your task supplied a `session_token`, omit `cwd`: the session uses its saved directory and permits only one active run.
+Choose a `workflow_id` from `workflow_list` and a fresh nonblank `start_key` for each new task. Supply the task's accessible absolute working directory as `cwd`. For delegated work, omit `cwd`: the session uses its saved directory and permits only one active run.
 
-If a response is lost, retry the same key with the same workflow and exact original main directory string. This returns the accepted run's ID and current state even after closure, directory removal or revocation. A different path, including an alias, conflicts. A new key can create duplicate work.
+If a response is lost, retry the same key with the same workflow and exact original standalone directory string. This returns the accepted run's ID and current state even after closure, directory removal or revocation. A different path, including an alias, conflicts. A new key can create duplicate work.
 
 To replace an active run instead, supply its `run_id` and the latest `revision` returned for it. Omit `start_key` and `cwd`:
 
@@ -169,7 +167,7 @@ Activation returns `run_id`, `revision` (integer), `status`, `workflow_id`, `sha
 
 ### `workflow_find` and `workflow_inspect`
 
-Use the `run_id` from your task or `workflow_activate`. If the ID is lost, call `workflow_find` with `{"cwd":"/work/project"}` or, if your task supplied a `session_token`, with just that token. The returned `runs` list contains unfinished candidates, newest first, with `run_id`, `workflow_id`, `stage_id`, `cwd` and `updated_at`. Main lookup matches the physical directory exactly, not every worktree.
+Use the `run_id` from your task or `workflow_activate`. If the ID is lost, call `workflow_find` with `{"cwd":"/work/project"}` or, for delegated work, with `{}`. The returned `runs` list contains unfinished candidates, newest first, with `run_id`, `workflow_id`, `stage_id`, `cwd` and `updated_at`. Standalone lookup matches the physical directory exactly, not every worktree.
 
 Choose a run explicitly, even for one match. Call `workflow_inspect` with `{"run_id":"<run>"}` to recover the full current instructions, revision and moves without looking up the directory. A closed run reports its last stage and outcome: `exited` with `reason`, or `replaced` with `successor_id`.
 

@@ -15,14 +15,14 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
-// TestReadLaunchAndRecoveryRestoreLaunchMetadata checks the saved launch and credential.
+// TestReadLaunchAndRecoveryRestoreLaunchMetadata checks the saved launch and acceptance state.
 func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 	t.Parallel()
 	// Arrange a session with a recorded initiator and launch settings.
 	repo, _ := openOperatorRepo(t)
 	created, err := repo.CreateSession(t.Context(), session.NewSession{
-		Assignment:   mo.None[workflow.Run](),
-		SessionToken: "proof",
+		Assignment: mo.None[workflow.Run](),
+
 		Owner:        "orch-1",
 		CWD:          "/authored",
 		PhysicalCWD:  "/physical",
@@ -34,9 +34,7 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 			Depth:          1,
 			IdleTTLSeconds: 300,
 			Role: config.Agent{
-				Type:             config.Subagent,
-				Agents:           config.Grants{},
-				Workflows:        config.Grants{},
+				Permissions:      config.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "antigravity-acp",
 				Description:      "Code reviewer",
@@ -80,7 +78,7 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 
 	// Assert direct and recovery reads restore the initiator and launch metadata.
 	require.Equal(t, "antigravity-acp", saved.Backend)
-	require.Equal(t, "proof", saved.SessionToken)
+	require.False(t, saved.Accepted)
 	require.Equal(t, "pi", saved.Initiator)
 	require.Equal(t, "gemini-2.5-pro", saved.Model)
 	require.Equal(t, "high", saved.Thinking)

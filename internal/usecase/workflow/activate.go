@@ -20,7 +20,7 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 	if err != nil || existing.IsSome() {
 		return existing.OrEmpty(), err
 	}
-	def, ok := in.Catalog.Lookup(actor.Agent, actor.SessionID.IsSome(), in.WorkflowID)
+	def, ok := in.Catalog.Lookup(actor.Agent, in.WorkflowID)
 	if !ok {
 		return workflow.Run{}, deny(mcp.ErrWorkflowForbidden)
 	}
@@ -97,7 +97,7 @@ func (s *Service) replace(
 	if record.Run.Definition.ID == in.WorkflowID {
 		return workflow.Run{}, refused(mcp.ErrSameWorkflow, mo.Some(record.Run))
 	}
-	def, ok := in.Catalog.Lookup(actor.Agent, actor.SessionID.IsSome(), in.WorkflowID)
+	def, ok := in.Catalog.Lookup(actor.Agent, in.WorkflowID)
 	if !ok {
 		return workflow.Run{}, deny(mcp.ErrWorkflowForbidden)
 	}

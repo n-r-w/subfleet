@@ -9,17 +9,27 @@ import (
 
 // WorkflowCatalog binds the definitions and permissions from one publication.
 type WorkflowCatalog struct {
-	Definitions map[string]workflow.Definition
-	Agents      map[string]Agent
+	Definitions  map[string]workflow.Definition
+	Agents       map[string]Agent
+	Orchestrator Permissions
+}
+
+// PermissionsFor selects only the current grants of a verified caller.
+func (c WorkflowCatalog) PermissionsFor(name string) (Permissions, bool) {
+	if name == Orchestrator {
+		return c.Orchestrator, true
+	}
+	role, ok := c.Agents[name]
+	return role.Permissions, ok
 }
 
 // Enabled distinguishes a configured empty directory from omission.
 func (c WorkflowCatalog) Enabled() bool { return c.Definitions != nil }
 
 // Lookup checks current eligibility and the agent's own grant.
-func (c WorkflowCatalog) Lookup(name string, delegated bool, id string) (workflow.Definition, bool) {
-	agent := c.Agents[name]
-	if !agent.Type.Eligible(delegated) || !agent.Workflows.Allows(id) {
+func (c WorkflowCatalog) Lookup(name, id string) (workflow.Definition, bool) {
+	grants, ok := c.PermissionsFor(name)
+	if !ok || !grants.Workflows.Allows(id) {
 		return workflow.Definition{}, false
 	}
 	d, ok := c.Definitions[id]
@@ -27,10 +37,10 @@ func (c WorkflowCatalog) Lookup(name string, delegated bool, id string) (workflo
 }
 
 // List returns permitted definitions in prompt order.
-func (c WorkflowCatalog) List(name string, delegated bool) []workflow.Definition {
+func (c WorkflowCatalog) List(name string) []workflow.Definition {
 	var defs []workflow.Definition
 	for _, id := range slices.Sorted(maps.Keys(c.Definitions)) {
-		if d, ok := c.Lookup(name, delegated, id); ok {
+		if d, ok := c.Lookup(name, id); ok {
 			defs = append(defs, d)
 		}
 	}

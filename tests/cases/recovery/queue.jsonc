@@ -7,7 +7,7 @@
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
     {"id":"fixture","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"unrelated","kind":"prepare","handler":"StartUnowned","request":{}},
     {"id":"active-owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"active-peer","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
@@ -20,7 +20,7 @@
     // Act by killing and restarting the daemon while the input is still queued.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.active-owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"process","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.active-peer.response.cwd}}","await_release":true,"inspect_commands":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     // Assert that the peer is gone without abort or relaunch, and that recovery distinguishes the failed active turn from unconfirmed steering delivery.

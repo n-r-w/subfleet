@@ -7,7 +7,7 @@
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
     {"id":"fixture","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"unrelated","kind":"prepare","handler":"StartUnowned","request":{}},
     {"id":"active-owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"active-peer","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
@@ -31,7 +31,7 @@
     // Act by killing the daemon and restarting on the same state directory.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"active-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.active-owner.response.structured.orchestrator_token}}"}}},
     // Assert that the active session becomes suspended with a failed turn, and its peer is gone without abort or relaunch.
     {"id":"check-active-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-status.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"active","status":"suspended","outcome":"failed"}]}}}},

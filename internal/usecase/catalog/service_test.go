@@ -12,25 +12,20 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-// TestDiscoveryRequiresCurrentEligibility checks registration changes and the shared depth bound.
+// TestDiscoveryRequiresCurrentEligibility checks executor eligibility and the shared depth bound.
 func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 	t.Parallel()
 	// Arrange a wildcard host and one delegatable role.
 	cfg := discoveryConfig("fixture")
 	svc := New(cfg, nil)
-	reg := state.Registration{
-		Name:      "reader",
-		Delegated: false,
-	}
-	require.True(t, svc.Admits(reg))
 	actor := state.Identity{
 		Origin:    state.Origin{},
-		Agent:     "reader",
+		Agent:     "orchestrator",
 		SessionID: mo.None[string](),
 		Depth:     0,
 	}
-	// Act and assert: a main-only name is never a delegation target.
-	_, _, err := svc.SelectLaunch(actor, "reader")
+	// Act and assert: the external initiator is never a delegation target.
+	_, _, err := svc.SelectLaunch(actor, "orchestrator")
 	require.Error(t, err)
 	// Act with a misplaced credential in a subagent name.
 	token := "sfo_" + strings.Repeat("b", 64)
@@ -49,7 +44,8 @@ func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 	_, _, err = svc.SelectLaunch(actor, "worker")
 	require.Error(t, err)
 	// Act by removing the requesting identity from an otherwise valid catalog.
-	delete(cfg.Agents, "reader")
+	actor.Agent = "reader"
+	actor.SessionID = mo.Some("sf-1")
 	svc.Publish(cfg)
 	agents, err = svc.ListSubagents(t.Context(), actor)
 	// Assert an unbound agent cannot borrow the wildcard.

@@ -6,15 +6,15 @@
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "a"}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {}},
-    // Act and assert: a failed reservation leaves neither a proof nor a session and consumes no ID.
+    // Act and assert: a failed reservation leaves no session and consumes no ID.
     {"id":"reject-reservation","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_reservation BEFORE INSERT ON session_events WHEN NEW.kind = 'session_created' BEGIN SELECT RAISE(ABORT, 'fixture reservation fault'); END"}},
     {"id":"reserve","kind":"action","handler":"CallMCP","request":{"private":["fixture reservation fault"],"client":"a","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.gate.response.cwd}}","description":"reserve","prompt":"not submitted"}}},
     {"id":"rejected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reserve.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    {"id":"sessions","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT session_token FROM sessions"}},
+    {"id":"sessions","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT id FROM sessions"}},
     {"id":"check-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sessions.response}}","expected":{"values":[]}}},
     {"id":"drop-reservation","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER reject_reservation"}},
     {"id": "reject-event", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_event BEFORE INSERT ON session_events WHEN NEW.kind = 'turn_accepted' BEGIN SELECT RAISE(ABORT, 'fixture write fault!'); END"}},
@@ -30,10 +30,10 @@
     {"id": "check-committed-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.committed-results.response}}", "expected": {"values": []}}},
     {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
     {"id": "check-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.process.response}}", "expected": {"gone": true, "submissions": 1}}},
-    // Assert the proof in the submitted task cannot authorize delegation after the acceptance write failed.
-    {"id":"proof","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.gate.response.cwd}}","inspect_proof":true}},
-    {"id":"child","kind":"prepare","handler":"ConnectMCP","request":{"client":"child","query":"delegated=*"}},
-    {"id":"initialize","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_init","arguments":{"session_token":"{{steps.proof.response.proof}}"}}},
+    // Assert the observed launch ID cannot authorize delegation after the acceptance write failed.
+    {"id":"observed","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.gate.response.cwd}}","inspect_session":true}},
+    {"id":"child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.observed.response.session_id}}"}},
+    {"id":"initialize","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_init","arguments":{}}},
     {"id":"denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initialize.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"follow-up","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cannot resume"}}},
     {"id":"check-follow-up","kind":"verify","handler":"Verify","request":{"actual":"{{steps.follow-up.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},

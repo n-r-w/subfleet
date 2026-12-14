@@ -40,7 +40,7 @@ func TestWorkflowRefusal(t *testing.T) {
 	t.Parallel()
 	// Arrange a private diagnostic and an authored goal containing a bearer-shaped example.
 	const diagnostic = "private move detail"
-	goal := "sfs_" + strings.Repeat("a", 64)
+	goal := "sfo_" + strings.Repeat("a", 64)
 	var stage workflow.Stage
 	stage.Goal = goal
 	var run workflow.Run
@@ -146,15 +146,8 @@ func TestReportToolFailureLogsContextWithoutToken(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	const secretToken = "super-secret-bearer-token"
-	ctx := context.WithValue(t.Context(), connectionKey{}, session.Registration{
-		Name:      "pi",
-		Delegated: true,
-	})
-	proof := initInput{SessionToken: secretToken}
-	owner := discoveryInput{
-		initInput: proof,
-		Token:     secretToken,
-	}
+	ctx := context.WithValue(t.Context(), connectionKey{}, mo.Some("sf-7"))
+	owner := discoveryInput{Token: secretToken}
 	attrs := callLogAttrs(ctx, startInput{
 		discoveryInput: owner,
 		Agent:          "reviewer",
@@ -166,22 +159,22 @@ func TestReportToolFailureLogsContextWithoutToken(t *testing.T) {
 	// Act by logging the tool failure with the extracted safe attributes.
 	reportToolFailure(ctx, toolStart, errors.New("backend unavailable"), attrs...)
 
-	// Assert the warning includes registration, agent, cwd, description and error while excluding the token.
+	// Assert the warning includes session ID, agent, cwd, description and error while excluding the token.
 	require.NotContains(t, buf.String(), secretToken)
 	var entry map[string]any
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
 	require.Equal(t, "WARN", entry["level"])
 	require.Equal(t, toolStart, entry["tool"])
-	require.Equal(t, "pi", entry["registration"])
+	require.Equal(t, "sf-7", entry["session_id"])
 	require.Equal(t, "reviewer", entry["agent"])
 	require.Equal(t, "/work/repo", entry["cwd"])
 	require.Equal(t, "check diff", entry["description"])
 	require.Equal(t, "backend unavailable", entry["error"])
 
 	// Arrange misplaced credentials in a batch, wait mode and diagnostic.
-	proofValue := "sfs_" + strings.Repeat("a", 64)
+	otherToken := "sfo_" + strings.Repeat("a", 64)
 	ownerValue := "sfo_" + strings.Repeat("b", 64)
-	ids := []string{"sf-1", proofValue, ownerValue}
+	ids := []string{"sf-1", otherToken, ownerValue}
 	buf.Reset()
 
 	// Act without relying on a particular daemon log handler.
@@ -191,14 +184,14 @@ func TestReportToolFailureLogsContextWithoutToken(t *testing.T) {
 		Mode:           &ownerValue,
 		Seconds:        nil,
 	})
-	reportToolFailure(ctx, toolWait, errors.New("bad ID "+proofValue), attrs...)
+	reportToolFailure(ctx, toolWait, errors.New("bad ID "+otherToken), attrs...)
 
 	// Assert the logged batch preserves ordinary IDs and leaves the original arguments untouched.
-	require.NotContains(t, buf.String(), proofValue)
+	require.NotContains(t, buf.String(), otherToken)
 	require.NotContains(t, buf.String(), ownerValue)
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
 	batch := entry["local_session_ids"].([]any)
 	require.Len(t, batch, len(ids))
 	require.Equal(t, "sf-1", batch[0])
-	require.Equal(t, []string{"sf-1", proofValue, ownerValue}, ids)
+	require.Equal(t, []string{"sf-1", otherToken, ownerValue}, ids)
 }

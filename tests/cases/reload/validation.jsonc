@@ -5,7 +5,7 @@
     // Arrange an active terminal worker and a candidate that refers to an unknown backend.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"owner","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"owner"}},
+    {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
     {"id":"invalid","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: unresolved"}},
     // Act by submitting the unresolved backend to reload.
@@ -36,17 +36,33 @@
     {"id":"reload-2","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"check-2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-2.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"default_caller"}}}}},
     // Act and assert: the candidate cannot replace the active catalog.
-    {"id":"candidate-3","kind":"prepare","handler":"Prepare","request":{"yaml":"agents: {host: {type: main, agents: [missing]}}"}},
+    {"id":"candidate-3","kind":"prepare","handler":"Prepare","request":{"yaml":"orchestrator: {agents: [missing]}"}},
     {"id":"reload-3","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"check-3","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-3.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"missing"}}}}},
     // Act and assert: the candidate cannot replace the active catalog.
-    {"id":"candidate-4","kind":"prepare","handler":"Prepare","request":{"yaml":"agents: {host: {type: main, initial_workflow: demo}}"}},
+    {"id":"candidate-4","kind":"prepare","handler":"Prepare","request":{"yaml":"orchestrator: {initial_workflow: demo}"}},
     {"id":"reload-4","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"check-4","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-4.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"initial_workflow"}}}}},
     // Act and assert: the candidate cannot replace the active catalog.
-    {"id":"candidate-5","kind":"prepare","handler":"Prepare","request":{"yaml":"agents: {host: {type: main, agents: [host]}}"}},
+    {"id":"candidate-5","kind":"prepare","handler":"Prepare","request":{"yaml":"agents: {host: {type: both, description: Test, backend: example}}"}},
     {"id":"reload-5","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"check-5","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-5.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"main agent"}}}}},
+    {"id":"check-5","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-5.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"type"}}}}},
+    // Act and assert: reject the invalid role without publishing the candidate.
+    {"id":"candidate-6","kind":"prepare","handler":"Prepare","request":{"yaml":"agents: {orchestrator: {backend: named, description: Test}}"}},
+    {"id":"reload-6","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-6","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-6.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"orchestrator"}}}}},
+    // Act and assert: reject the invalid role without publishing the candidate.
+    {"id":"candidate-7","kind":"prepare","handler":"Prepare","request":{"yaml":"agents: {a: {description: Test}}"}},
+    {"id":"reload-7","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-7","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-7.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"backend"}}}}},
+    // Act and assert: reject the invalid role without publishing the candidate.
+    {"id":"candidate-8","kind":"prepare","handler":"Prepare","request":{"yaml":"agents: {a: {backend: named}}"}},
+    {"id":"reload-8","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-8","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-8.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"description"}}}}},
+    // Act and assert: reject the invalid role without publishing the candidate.
+    {"id":"candidate-9","kind":"prepare","handler":"Prepare","request":{"yaml":"backends: {named: {type: pi}}\nagents: {a: {description: Test, backend: named, agents: [missing]}}"}},
+    {"id":"reload-9","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-9","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-9.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"missing"}}}}},
     // Act by listing agents again on the same connection.
     {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}}
   ],

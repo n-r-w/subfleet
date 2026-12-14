@@ -33,11 +33,11 @@ backends:
   pi-build: {type: pi, session_dir: sessions/build}
   codex-review: {type: codex}
   terminal: {type: tmux, profile: antigravity, tmux_rows: 37, data_dir: terminal/data, agents_dir: terminal/agents}
+orchestrator: {agents: [review]}
 agents:
-  host: {type: main, agents: [review], workflows: '*'}
-  review: {type: both, backend: codex-review, description: Review, mode: read-only,
+  review: {backend: codex-review, description: Review, mode: read-only,
            workflows: '*', initial_workflow: audit}
-  terminal-review: {type: subagent, backend: terminal, description: Terminal review, use_agent: fixture-reviewer}
+  terminal-review: {backend: terminal, description: Terminal review, use_agent: fixture-reviewer}
 `
 	dir := t.TempDir()
 	flows := filepath.Join(dir, "flows")
@@ -53,7 +53,7 @@ agents:
 
 	// Assert decoded field values, including paths resolved relative to the YAML file.
 	require.Equal(t, "audit", cfg.Agents["review"].InitialWorkflow.MustGet())
-	require.True(t, cfg.Agents["host"].InitialWorkflow.IsNone())
+	require.True(t, cfg.Agents["terminal-review"].InitialWorkflow.IsNone())
 	var server struct {
 		Socket string `json:"tmux_socket"`
 	}
@@ -91,7 +91,7 @@ agents:
 	// Arrange a launch from the loaded generation before workflows are disabled.
 	agents := catalog.New(cfg, nil)
 	host := session.Identity{
-		Agent:     "host",
+		Agent:     "orchestrator",
 		SessionID: mo.None[string](),
 		Depth:     0,
 		Origin:    session.Origin{},
@@ -164,7 +164,7 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 		{
 			"Antigravity override of configured native agent",
 			"backends: {example: {type: tmux, profile: antigravity, extra_args: [--agent=override]}}\n" +
-				"agents: {reviewer: {type: subagent, backend: example, description: Review, use_agent: native}}",
+				"agents: {reviewer: {backend: example, description: Review, use_agent: native}}",
 			`extra_args cannot override the Antigravity role agent: "--agent=override"`,
 		},
 		{
@@ -190,31 +190,31 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 		},
 		{
 			"unconfigured backend",
-			"agents: {reviewer: {type: subagent, backend: missing, description: Review}}",
+			"agents: {reviewer: {backend: missing, description: Review}}",
 			`refers to unknown backend "missing"`,
 		},
 		{
 			"invalid allowed role",
-			"agents: {host: {type: main, agents: [not-configured]}}",
+			"orchestrator: {agents: [not-configured]}",
 			`agents refers to unknown agent "not-configured"`,
 		},
-		{"invalid allowlist", "agents: {host: {type: main, agents: reviewer}}", "decode agents:"},
+		{"invalid allowlist", "orchestrator: {agents: reviewer}", "decode agents:"},
 		{
 			"invalid role mode",
 			"backends: {named: {type: codex}}\n" +
-				"agents: {reviewer: {type: subagent, backend: named, description: Review, mode: invalid}}",
+				"agents: {reviewer: {backend: named, description: Review, mode: invalid}}",
 			`unsupported Codex mode "invalid"`,
 		},
 		{
 			"missing instructions file",
 			"backends: {named: {type: pi}}\n" +
-				"agents: {reviewer: {type: subagent, backend: named, description: Review, instructions_file: missing.md}}",
+				"agents: {reviewer: {backend: named, description: Review, instructions_file: missing.md}}",
 			`missing.md": stat`,
 		},
 		{
 			"invalid role TTL",
 			"backends: {named: {type: pi}}\n" +
-				"agents: {reviewer: {type: subagent, backend: named, description: Review, idle_ttl_seconds: 0}}",
+				"agents: {reviewer: {backend: named, description: Review, idle_ttl_seconds: 0}}",
 			"idle_ttl_seconds must be positive",
 		},
 	}

@@ -78,7 +78,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	}
 	started := time.Unix(100, 0)
 	saved := SavedLaunch{
-		SessionToken: "proof",
+		Accepted: true,
 		Request: LaunchRequest{
 			ID:          view.ID,
 			PhysicalCWD: "/project",

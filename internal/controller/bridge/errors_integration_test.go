@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -77,7 +78,8 @@ func TestPostFailures(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	})
 
 	// Act by completing the handshake over SSE.
@@ -122,7 +124,8 @@ func TestUnreachableListener(t *testing.T) {
 	endpoint := "http://" + listener.Addr().String()
 	require.NoError(t, listener.Close())
 	h := startBridge(t, Options{
-		Endpoint: endpoint,
+		Endpoint:  endpoint,
+		SessionID: mo.None[string](),
 	})
 
 	// Act by sending initialize to the unavailable daemon.
@@ -176,7 +179,8 @@ func TestRetryInitialization(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	})
 
 	// Act by attempting the handshake without a usable upstream version.
@@ -213,7 +217,8 @@ func TestDisconnectDuringInitialize(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	})
 
 	// Act by closing the host input after the server receives initialize.

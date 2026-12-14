@@ -15,15 +15,14 @@ const (
 
 // discoveryInput carries the orchestrator's credential.
 type discoveryInput struct {
-	initInput
 	Token string `json:"orchestrator_token" jsonschema:"Token returned by subagent_init."`
 }
 
-// credentials combines the two independent bearer arguments.
+// credentials pairs the owner token with the admitted bridge context.
 func (in discoveryInput) credentials(ctx context.Context) Credentials {
 	return Credentials{
-		Access: in.access(ctx),
-		Token:  in.Token,
+		SessionID: boundSession(ctx),
+		Token:     in.Token,
 	}
 }
 

@@ -1,6 +1,6 @@
 // Watch follows commitments from a real private daemon while the same binary delegates through MCP stdio.
 {
-  "name": "Watch follows a private project after initiator removal",
+  "name": "Watch follows a private project after role removal",
   "steps": [
     // Arrange a private Pi protocol peer, a named agent, and two unrelated directories.
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
@@ -11,7 +11,7 @@
     {"id":"alias","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.checkout.response.cwd}}"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     // Act by connecting over MCP stdio and recording one completed turn in each directory.
-    {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=default","client":"owner"}},
+    {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"owner"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
     {"id":"recorded","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"RECORDED_QUESTION","description":"project session"}}},
     {"id":"foreign","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.outside.response.cwd}}","prompt":"FOREIGN_MARKER","description":"foreign session"}}},
@@ -19,7 +19,7 @@
     // Assert that both fixtures produced committed answers before the monitor opens.
     {"id":"both-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"ARCHIVED_REPLY"},{"outcome":"completed","response":"FOREIGN_MARKER"}]}}}},
     // Act by reading the committed project history as the same observer who will open watch.
-    {"id":"journal","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=default"}},
+    {"id":"journal","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=orchestrator"}},
     // Assert the two calls and out-of-order results retain their independent IDs and statuses.
     {"id":"journal-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.journal.response.body}}","expected":[
       {"session_id":"sf-1","seq":1,"prompt_number":1,"kind":"session_created","created_at":{"$rfc3339":true},"payload":{}},
@@ -34,7 +34,7 @@
       {"session_id":"sf-1","seq":10,"prompt_number":1,"kind":"turn_finished","created_at":{"$rfc3339":true},"payload":{"outcome":"completed","response":"ARCHIVED_REPLY","is_error":false}}
     ]}},
     // Act by opening watch through an alias of a nested directory in the project's checkout.
-    {"id":"watch","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"default"}},
+    {"id":"watch","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"orchestrator"}},
     {"id":"replay","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY","observe":["ARCHIVED_REPLY","project session","foreign session","FOREIGN_MARKER","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","×  InspectNotes failed","✓  CheckReport","×  Tool failed","RECORDED_QUESTION","printf archived","notes/report.md","REPLAY_MCP_DETAIL"]}},
     // Assert that the accumulated PTY output through the replay answer contains the prompt body
     // separately from its heading, with the correct tool labels and no unrelated project markers.
@@ -55,8 +55,8 @@
     {"id":"navigate","kind":"action","handler":"ReadWatch","request":{"key":"m","until":"m select text"}},
     // Assert that returning to navigation re-enables reporting before the policy check.
     {"id":"navigation-modes","kind":"await","handler":"CheckWatchModes","request":{"mouse":true},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    // Act by removing the initiator and reloading the same daemon while its read is open.
-    {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  default: {type: main, agents: [worker]}\n","to":""}},
+    // Act by removing the role and reloading the same daemon while its read is open.
+    {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  worker: {backend: fixture, description: Test role}\norchestrator: {agents: [worker]}\n","to":""}},
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"again","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"POST_REMOVAL"}}},
     {"id":"retained","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-POST_REMOVAL","observe":["ANSWER-POST_REMOVAL","FOREIGN_MARKER"]}},
@@ -67,17 +67,17 @@
     {"id":"quit","kind":"action","handler":"CloseWatch","request":{}},
     {"id":"clean-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.quit.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
     // Arrange a fresh PTY for each client-directed signal without changing the daemon or closing a PTY to send the signal.
-    {"id":"open-int","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"default"}},
+    {"id":"open-int","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"orchestrator"}},
     {"id":"ready-int","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY"}},
     // Act with SIGINT and assert that terminal state is restored before the PTY closes.
     {"id":"interrupt","kind":"action","handler":"CloseWatch","request":{"signal":"INT"}},
     {"id":"restored-int","kind":"verify","handler":"Verify","request":{"actual":"{{steps.interrupt.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
-    {"id":"open-term","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"default"}},
+    {"id":"open-term","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"orchestrator"}},
     {"id":"ready-term","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY"}},
     // Act with SIGTERM and assert the same restoration.
     {"id":"terminate","kind":"action","handler":"CloseWatch","request":{"signal":"TERM"}},
     {"id":"restored-term","kind":"verify","handler":"Verify","request":{"actual":"{{steps.terminate.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
-    {"id":"open-hup","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"default"}},
+    {"id":"open-hup","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"orchestrator"}},
     {"id":"ready-hup","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY"}},
     // Act with SIGHUP and assert the same restoration, without simulating terminal loss.
     {"id":"hangup-signal","kind":"action","handler":"CloseWatch","request":{"signal":"HUP"}},

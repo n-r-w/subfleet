@@ -211,9 +211,7 @@ func (f *fakeTmuxFixture) launchSettings(extraArgs []string) session.LaunchSetti
 		ServerSettings: f.serverSettingsBytes,
 		ManagedAgent:   "",
 		Role: config.Agent{
-			Type:             config.Subagent,
-			Agents:           config.Grants{},
-			Workflows:        config.Grants{},
+			Permissions:      config.Permissions{},
 			InitialWorkflow:  mo.None[string](),
 			Backend:          "b",
 			Description:      "",

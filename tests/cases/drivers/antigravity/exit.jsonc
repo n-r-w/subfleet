@@ -9,7 +9,7 @@
     {"id":"select-native","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    instructions_file: role.md\n    tools: [read_file, write_file]\n    exclude_tools: [write_file]","to":"    use_agent: subfleet-manual-deadbeef"}},
     {"id":"select","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"check-select","kind":"verify","handler":"Verify","request":{"actual":"{{steps.select.response}}","mode":"partial","expected":{"status":200,"body":{"applied":true}}}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
     // Act by running the native-failure turn and reading the Operator session list.
@@ -43,7 +43,7 @@
     {"id":"reopened","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
     // Assert that the selected name and original model remain available with no attached runtime.
     {"id":"check-reopened","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reopened.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"worker","backend_agent":"subfleet-manual-deadbeef","model":"fixture-model","has_runtime":false,"failure":{"message":{"$matches":"exit.*42"}}}]}}}},
-    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
     {"id":"wide","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":42}},
     {"id":"named-frame","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · fixture [subfleet-manual-deadbeef, fixture-model] · error","description":"project","contains":["[FOLLOW]"],"absent":["Replacement"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     {"id":"launches","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.project.response.cwd}}"}},

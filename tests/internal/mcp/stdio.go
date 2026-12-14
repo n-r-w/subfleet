@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,7 +21,8 @@ import (
 // StdioRequest supplies the subprocess identity and the observations selected by the case.
 type StdioRequest struct {
 	Client            string `json:"client"`
-	Query             string `json:"query"`
+	SessionID         string `json:"session_id"`
+	Suffix            string `json:"suffix"`
 	ObserveProgress   bool   `json:"observe_progress"`
 	ObserveDisconnect bool   `json:"observe_disconnect"`
 	EmptyListener     bool   `json:"empty_listener"`
@@ -54,13 +57,21 @@ func (h *Clients) ConnectStdio(
 		noRaceExitSleep = " atexit_sleep_ms=0"
 	)
 	if endpoint != "" {
-		endpoint += "/mcp?" + in.Query
+		endpoint += in.Suffix
 	}
 	//nolint:noctx // The SDK owns the subprocess lifetime, independently of the handshake context.
 	cmd := exec.Command(binary, command, urlFlag, endpoint)
 	cmd.Dir = dir
 	// A bridge must connect using its URL without trying to load a daemon configuration.
-	cmd.Env = append(cmd.Environ(), config+filepath.Join(dir, "unused.yaml"))
+	const sessionEnv = "SUBFLEET_SESSION_ID="
+	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
+		return strings.HasPrefix(entry, sessionEnv)
+	})
+	cmd.Env = append(cmd.Env, config+filepath.Join(dir, "unused.yaml"))
+	if in.SessionID != "" {
+		// Contrary hints must never override the persisted caller or depth.
+		cmd.Env = append(cmd.Env, sessionEnv+in.SessionID, "SUBFLEET_CALLER=orchestrator", "SUBFLEET_DEPTH=0")
+	}
 	// Keep inherited race options and override only the exit delay for this child.
 	cmd.Env = append(cmd.Env, raceEnv+"="+os.Getenv(raceEnv)+noRaceExitSleep)
 	cmd.Env = append(cmd.Env, env...)
@@ -72,13 +83,7 @@ func (h *Clients) ConnectStdio(
 		transport = probe
 	}
 	//nolint:exhaustruct_v5 // The SDK defaults the optional client identity metadata.
-	client := mcp.NewClient(&mcp.Implementation{Name: "runtime-tests", Version: "1"}, h.progressOptions(ConnectRequest{
-		Client:          in.Client,
-		Query:           in.Query,
-		ObserveProgress: in.ObserveProgress,
-		Headers:         nil,
-		SessionHeaders:  nil,
-	}))
+	client := mcp.NewClient(&mcp.Implementation{Name: "runtime-tests", Version: "1"}, h.progressOptions(in))
 	limit, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
 	defer cancel()
 	session, err := client.Connect(limit, transport, nil)

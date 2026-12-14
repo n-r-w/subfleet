@@ -18,6 +18,7 @@ import (
 	config "github.com/n-r-w/subfleet/internal/domain/config"
 	session "github.com/n-r-w/subfleet/internal/domain/session"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
+	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -98,23 +99,8 @@ func (m *MockDelegationUsecase) EXPECT() *MockDelegationUsecaseMockRecorder {
 	return m.recorder
 }
 
-// AdmitRegistration mocks base method.
-func (m *MockDelegationUsecase) AdmitRegistration(ctx context.Context, reg session.Registration) (bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AdmitRegistration", ctx, reg)
-	ret0, _ := ret[0].(bool)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// AdmitRegistration indicates an expected call of AdmitRegistration.
-func (mr *MockDelegationUsecaseMockRecorder) AdmitRegistration(ctx, reg any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitRegistration", reflect.TypeOf((*MockDelegationUsecase)(nil).AdmitRegistration), ctx, reg)
-}
-
 // Identify mocks base method.
-func (m *MockDelegationUsecase) Identify(arg0 context.Context, arg1 session.Access) (session.Identity, error) {
+func (m *MockDelegationUsecase) Identify(arg0 context.Context, arg1 mo.Option[string]) (session.Identity, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Identify", arg0, arg1)
 	ret0, _ := ret[0].(session.Identity)
@@ -129,18 +115,18 @@ func (mr *MockDelegationUsecaseMockRecorder) Identify(arg0, arg1 any) *gomock.Ca
 }
 
 // Initialize mocks base method.
-func (m *MockDelegationUsecase) Initialize(ctx context.Context, access session.Access) (Initialization, error) {
+func (m *MockDelegationUsecase) Initialize(ctx context.Context, sessionID mo.Option[string]) (Initialization, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Initialize", ctx, access)
+	ret := m.ctrl.Call(m, "Initialize", ctx, sessionID)
 	ret0, _ := ret[0].(Initialization)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Initialize indicates an expected call of Initialize.
-func (mr *MockDelegationUsecaseMockRecorder) Initialize(ctx, access any) *gomock.Call {
+func (mr *MockDelegationUsecaseMockRecorder) Initialize(ctx, sessionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockDelegationUsecase)(nil).Initialize), ctx, access)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockDelegationUsecase)(nil).Initialize), ctx, sessionID)
 }
 
 // Send mocks base method.

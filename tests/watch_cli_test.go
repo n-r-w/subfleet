@@ -52,7 +52,7 @@ func TestWatchCLIConfig(t *testing.T) {
 	require.Contains(t, out, "flag provided but not defined")
 
 	// Act and assert: theme discovery accepts one agent without loading the missing config.
-	_, err = invoke(t, client.Path, missing, "watch", "--list-themes", "--agent", "x")
+	_, err = invoke(t, client.Path, missing, "watch", "--list-themes", "--agent", "orchestrator")
 	require.NoError(t, err)
 
 	// Act and assert: the same command rejects empty and repeated agent filters.
@@ -104,8 +104,9 @@ func TestWatchCLIConfig(t *testing.T) {
 	out, err = invoke(t, client.Path, invalid, "mcp", "--help")
 	require.NoError(t, err)
 	require.Contains(t, out, "-url")
-	require.Contains(t, out, "?agent=")
-	require.Contains(t, out, "?delegated=")
+	require.Contains(t, out, "http://127.0.0.1:7337")
+	require.NotContains(t, out, "?agent=")
+	require.NotContains(t, out, "?delegated=")
 	require.NotContains(t, out, "-agent")
 	require.NotContains(t, out, "-list-themes")
 	require.NotContains(t, out, "-theme")

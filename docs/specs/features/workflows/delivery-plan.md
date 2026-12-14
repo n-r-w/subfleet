@@ -1,26 +1,26 @@
-# Delivery Plan: Portable MCP Workflows and Explicit Agent Permissions
+# Delivery Plan: One MCP Registration for Delegation and Workflows
 
-Deliver one version of Subfleet in which named agents can delegate and run workflows across clients, and the local owner can follow the work independently of agent permissions.
+Deliver one working installation that meets the [approved requirements and 17 critical scenarios](prd.md), starting from `8bc002f`. The archived specification is historical, not a second contract.
 
 ## Key definitions and abbreviations
 
-See the [Subfleet glossary](../../../terms.md) and [workflow terms](terms.md). MCP stands for Model Context Protocol. SSE stands for server-sent events.
+See the [Subfleet glossary](../../../terms.md) and [workflow terms](terms.md). MCP stands for Model Context Protocol. ACP stands for Agent Client Protocol. CAS means a change succeeds only if the stored revision matches the expected one.
 
 ## Delivery Strategy
 
-See [Rollout and Data Migration](solution.md#rollout-and-data-migration) and [Catalog publication](solution.md#catalog-publication-frq01-03-frq06-scn01-02-scn06).
+See [Rollout and Data Migration](solution.md#rollout-and-data-migration).
 
 ## Main Changes
 
-Replace caller policies with explicit agent identities. Make workflow discovery, execution and recovery available on both MCP transports. Support automatic assignment on delegation. Show runs, initiating agents and failures through the Operator API and show progress in the terminal monitor.
+Use one stdio registration, derive delegated access from the saved session, keep independent child owners and share standalone runs across external clients. Show the correct initiator and executor throughout operator inspection. Warn about a missing Codex forwarding setting.
 
 ## Entities and Invariants
 
-See [One agent catalog](solution.md#one-agent-catalog-frq01-02-frq06-frq08-09-scn01-02-scn06-07-scn11-12), [Run model and decisions](solution.md#run-model-and-decisions-frq03-05-scn02-05-scn10) and [Durable selection and concurrent changes](solution.md#durable-selection-and-concurrent-changes-frq03-06-scn03-08-scn10).
+See [Identity and ownership](solution.md#identity-and-ownership), [First acceptance and continued control](solution.md#first-acceptance-and-continued-control) and [Workflow discovery, ownership and changes](solution.md#workflow-discovery-ownership-and-changes).
 
 ## New Folders and Components
 
-See [Responsibility boundaries](solution.md#responsibility-boundaries) and the [MCP surface](solution.md#mcp-surface-frq01-05-nrq01-02-scn01-06).
+See [Stdio entry and transport binding](solution.md#stdio-entry-and-transport-binding), [Configuration and catalog publication](solution.md#configuration-and-catalog-publication) and [Codex forwarding diagnostic](solution.md#codex-forwarding-diagnostic).
 
 ## Backward Compatibility
 
@@ -28,87 +28,103 @@ No backward compatibility. See [Rollout and Data Migration](solution.md#rollout-
 
 ## Order of Work
 
-Before changing code, record the results and wall time of `task check` on the starting revision. For each step, first adapt an existing test or add a failing case for the changed outcome. Implement the behavior, exercise its public path and verify its persisted effects before relying on it. Update affected examples, clients and documentation with that behavior.
+Before code edits, time `task check` on the baseline, record coverage and any existing failures, and confirm the installed generators. Use the [live forwarding observations](prd.md#technical-supplement) as feasibility evidence, not as results for the changed bridge. For each changed behavior, adapt an existing case first where possible, observe the failure, implement the behavior and check it again. Keep tests, affected consumers and usage instructions with each behavior.
 
-1. **Delegate and inspect work without a workflow catalog.** Start or reload the daemon with named agents. Connect over HTTP or stdio, initialize an owner, discover targets, launch nested work, check status, wait, send and stop. Replace caller and depth overrides and old tool names in the same change as their consumers. Bind ownership at admission and session reservation, deliver proof on ordinary messages on all four backends and enable it only on durable first acceptance. Preserve native commands, delivery correlation and the original journal input. Apply exact initiator selection to the Operator catalog of sessions, both history transports and `watch`; show the executing agent separately. List configured agents by type independently of grants. Remove policy-driven stream invalidation. Verify SCN.01, the no-catalog cases of SCN.11-13 and the delegation controls in SCN.06. Exercise sibling credentials, early calls, failed first delivery, stop, shutdown, restart, permission changes during an open stream, and both worktree and directory scopes. Check that the selected journal survives list eviction.
-2. **Publish and discover permitted workflows.** With the identities from step 1, start and reload the daemon with YAML definitions, shared text, grants and initial selections. Exercise tool discovery, `workflow_list` and both prompt operations. Verify the discovery and validation parts of SCN.02, SCN.06 and SCN.11-12 through the daemon: malformed graphs and references, named and wildcard registrations, filtered pages, previews without side effects, current grants and simultaneous reload. Distinguish an empty catalog from a disabled one. Check startup errors, reload responses and the previously published view after rejection.
-3. **Start, continue and recover explicitly selected runs.** Use the catalog from step 2 and the identities from step 1. Activate, find, inspect, transition, exit and replace through MCP for both main agents and delegated sessions without automatic assignment. Include shared SQLite initialization, progress and ownership checks, follow-up guidance and the Operator error view with the first operations that need them. Verify SCN.02-05, SCN.10 and the manual cases of SCN.06-08 and SCN.11. Race starts, moves and replacements; retry after a lost response, path change or grant removal. Check route-dependent rework, revisits, explicit final exit, refusals, recovery through the bridge, saved definitions across reload and restart, and useful errors without disclosure. Force write failure and compare the agent reply, logs, scoped diagnostics and last committed state.
-4. **Start and continue assigned workflows.** With the reservation and acceptance behavior from step 1 and run operations from step 3, launch a delegated session with an initial selection. Verify the first delivered task and actual delegated MCP access, not just the presence of guidance. Check SCN.06-08 and SCN.11-12 across Pi, Codex, ACP and tmux: parallel sessions of one role, live and resumed turns, changed or revoked grants, replacement, disablement and re-enablement. Exercise failed reservation, acceptance and closure, including a native ID assigned before acceptance, stop, shutdown and crash recovery. Check session, proof, run and diagnostics together. An accepted conversation must survive a later guidance lookup failure without submitting the input.
-5. **Follow active and recent runs.** Use saved runs from steps 3-4. Exercise the workflow collection and `watch` through the generated Operator client, with and without sessions or a current catalog. Verify SCN.06-09 and SCN.13 across nested delegation and linked worktrees, including replacement and exit. Check attribution and scope before time filtering, ordering, exclusion of private content, run selection across refreshes, compact details and refresh errors. Navigate between runs and sessions while reading history; verify the selected session, cursor and scroll position across eviction and reconnect. Check that actual denial clears the affected selection.
+1. **Connect once and delegate without workflows.** From `subfleet serve` startup or reload through `subfleet mcp`, verify top-level grants and session-bound access, initialize separate owners, launch and control children through all four drivers. Include the shared catalog, initial storage schema, bridge recovery, admission, task delivery and public test harness needed for this path. Update the operator catalog and its generated contract when removing the role discriminator. Check SCN.01, SCN.05 and SCN.11-15 with workflows disabled: invalid settings, unsupported HTTP, unchanged identity on all HTTP methods, pending versus failed starts, parallel owners, depth two, grant changes, warm and cold continuation, stop, shutdown and restart. Verify the persisted outcomes and the owner's ability to inspect failed starts. Retain the reserved label distinction at both configuration and filter entry points.
+2. **Use and recover the right workflows.** With the same binding and role policy, exercise all six tools, both prompt methods and automatic assignment from an actual delegated launch. Update every dependent caller of the removed identity contract together with step 1, without an interim compatibility path. Check SCN.02-07, SCN.10-12, SCN.14-15: top-level hiding, separate bridges for same-role siblings, cross-client standalone continuation, competing retries and CAS changes, immutable progression, exits and replacements, rollback, disablement, re-enablement and daemon recovery. Across all drivers observe the initial assignment, later active ID, unmodified native commands and successful delegated access, not only delivered text. Verify the distinction between caller guidance and operator causes.
+3. **Inspect work by its actual initiator.** Use the actual sessions and runs from steps 1-2 to verify the generated Operator API, terminal display and filters together. Include configuration rejection of the reserved role name and successful selection of that label as an initiator. Check SCN.06, SCN.08-11 and SCN.13 across top-level, nested and case-distinct names, linked worktrees, history streams, scoped errors, removed roles and the `w` view. Verify no standalone executor is invented and no session selection is lost. Regenerate and check all affected contracts on the final combined model.
+4. **Report unsafe Codex forwarding settings.** Independently of steps 1-3, exercise Codex availability through the operator health response with isolated user configurations. Check SCN.16 for missing, disabled, non-stdio, allowed and missing-forwarding entries, file selection, local structured names and coexistence with a version warning. Confirm the warning does not block use. Verify the combined catalog response after step 3. Include the setup example and troubleshooting symptoms in both user guides.
+5. **Verify the installed paths together.** With steps 1-4 integrated, execute SCN.16-17 with the rebuilt binary as described in [Test Strategy](#test-strategy). Check user examples and active documentation against the actual interfaces. Finish the combined checks and independent assessments below before final acceptance.
 
 ### Delivery Boundaries
 
-Steps 1-5 form one delivery, UNT.01. The daemon, configuration, state, MCP clients and Operator clients change together. Intermediate checks do not qualify an intermediate version for installation or acceptance.
+UNT.01 is the only delivery. The bridge, daemon, client configuration, tool schemas, database and monitor change together. Steps describe verifiable paths, not separately installable versions. Steps 1-3 share breaking contracts and fixtures; update them in one working tree and verify each path as soon as its consumers build. The independent Codex diagnostic can run in parallel in a separate temporary checkout. No intermediate release or acceptance is needed.
 
 ## Overengineering and Overspecification Considerations
 
-The plan adds no compatibility phase, extra service or client plugin. Shared storage belongs to the first feature that needs cross-record consistency. The existing public test harness can exercise the daemon, process boundaries, SQLite and terminal. Internal names, serialization details, test fixture layout and terminal styling remain implementation choices within the [technical solution](solution.md).
+Keep the current daemon, CLI, generated Operator contract and public test suite. Reuse the existing controlled backends and bridge launcher. No parallel legacy test suite, permanent live-account dependency, custom migration, extra service or synthetic production entry point. Test data, fixture organization, exact helper names and focused test commands remain local implementation decisions.
 
 ## Deliveries
 
-### Unit UNT.01: Portable workflows and agent permissions
+### Unit UNT.01: One registration and durable session context
 
 #### Goal
 
-Meet [FRQ.01-10 and NRQ.01-02](prd.md#requirements), including the delegation naming constraint, in a single working installation.
+Meet [FRQ.01-13 and NRQ.01-02](prd.md#requirements) in one local installation. One client registration works at the top level and in a delegated process without a model-supplied session credential.
 
 #### Behavior
 
-An agent starts only permitted work and can recover its own work after losing context. A delegated session can start with an assignment or choose a workflow later. The operator can inspect progress and failures without borrowing the agent's rights. The [13 critical scenarios](prd.md#critical-scenarios) specify the observable results.
+An external client manages its children by owner token and can resume a selected standalone run from another client. A delegated caller can use only its session's work and current grants. An operator can identify the immediate initiator, inspect failures and notice missing Codex forwarding. The [critical scenarios](prd.md#critical-scenarios) define the outcomes.
 
 #### Work
 
-Complete steps 1-5 in the main working copy. Keep the CLI, MCP contract, example configurations, generated Operator contract, terminal client, test peers and public cases consistent with each change. Consolidate the README, operation guide, architecture, glossaries and roadmap against the integrated behavior. Preserve unrelated work and keep existing end-to-end checks for unchanged outcomes.
+Include steps 1-5. Replace the old behavior throughout the command, all runtime consumers, SQLite, TypeSpec and generated artifacts, watch, controlled peers and public scenarios. Keep `README.md`, `docs/operation.md`, `docs/mcp-contract.md`, `docs/examples/`, the architecture, glossaries, roadmap and active feature documents consistent. Keep historical material in `outdated/` separate. Preserve unrelated edits and previous local commits. Record the verified change in local Git history only; do not publish or alter any installed configuration or existing database.
 
 #### Requirements for the performer
 
-- Step 1 requires tracing an identity from MCP admission through durable ownership, native submission and operator reads. The four protocols acknowledge input differently; a queued message and an accepted turn are distinct.
-- Steps 2-3 require graph validation, scoped MCP discovery, concurrent SQLite transactions and transport recovery. The same connection can carry several independent tasks.
-- Step 4 requires coordinating session and run state at native acceptance, including interrupted launches, recovery and retained resources.
-- Step 5 requires TypeSpec generation, scoped SQL queries, asynchronous terminal rendering and stream recovery. The selected session can outlive its list entry.
+- The identity change requires coordinating Go SDK transport binding, asynchronous first-turn failure and resume, current grants versus durable ownership, SQLite transactions and concurrent workflow updates. These decisions affect one another across real drivers, MCP and the operator views. Verification needs Go race tests, public JSONC cases, controlled CLI peers, protocol and terminal inspection, TypeSpec generation and documentation of client-visible behavior.
+- The Codex diagnostic requires local TOML decoding, correct backend settings precedence, preserving independent diagnostic causes and isolating user files in tests. It uses existing availability reporting; no change to the shared driver contract is necessary.
+- Live verification requires isolated process and network contexts, checking the actual child environment and distinguishing session startup from MCP authorization. The combined assessments need independent expertise in runtime behavior and Go code quality, respectively.
 
 #### Verification
 
-Use the checks in each numbered step. Run public JSONC cases through the real daemon and SDK with controlled CLI peers. Use the built bridge and terminal where process lifetime or terminal behavior matters. Verify setup and reload with the documented configuration. Use package tests for graph variants, concurrency and failure boundaries that public requests cannot reliably schedule. Check original causes in diagnostics and the absence of credentials in structured observations, including batches and recovery.
+Use the checks in each numbered step and [Test Strategy](#test-strategy). Verify the first acceptance transaction, failed reservations, ownership and workflow transitions through the public outcomes and their persisted effects. Verify generated contract consistency and terminal behavior against the same state. Keep CLI compatibility observations separate from proof of the daemon's authorization rules.
 
 #### Exit criteria
 
-The five paths work together from clean startup and after same-version restart. All critical scenarios have evidence, the examples and contracts match the running version, and the combined checks and independent assessments below are complete.
+All scenarios have supporting evidence at their stated level. Any remaining limitation requires an explicit decision before treating its scenario as covered. Current checks and both independent assessments cover the cumulative change, including local commits and new files. The final executable is available at `bin/subfleet`. No user settings, existing state or remote Git references are changed by delivery.
 
 #### Relation
 
-There are no other deliveries. Identity and ownership precede discovery and run access. Discovery precedes activation. Assignment needs the run lifecycle, and final monitoring checks need both kinds of run. Keep edits sequential because the steps share daemon assembly, persistence, test fixtures or public contracts. Independent package checks and isolated public cases may run concurrently. Serialize generation, repository-wide formatting and timed checks on the shared tree.
+Edits: steps 1-3 share identity types, storage, generated files and public fixtures. The isolated work in step 4 owns the Codex diagnostic, dependency declaration and its dedicated checks. Coordinate the Codex user documentation with the broader registration rewrite to avoid competing edits. Integrate before step 5.
+
+Checks: the independent diagnostic can use a controlled executable and a separate temporary state directory. Final generation, formatting, full race and coverage measurements, and building the deliverable run once on the integrated checkout. Do not run competing measurements, generators or writers against the same checkout. Repeat affected checks after corrections.
 
 #### Risks
 
-- **CRITICAL:** A sibling acts on another session or a credential appears in recorded tool data. Exercise cross-owner requests and inspect stored observations and public summaries.
-- **CRITICAL:** A failed or repeated request changes durable work twice or leaves a usable unaccepted session. Check transaction failures, races and restart against the same state directory.
-- **HIGH:** A native command becomes a task or receives altered arguments. Check exact command delivery and refusal alongside ordinary absolute-path tasks and native echo matching.
-- **HIGH:** A reload or list refresh hides work or loses the journal. Check live streams and pinned history independently of catalog and list membership.
+- HIGH: A missing or changed ID could select the wrong permissions. Check absence, explicit emptiness, malformed values, session mismatch, concurrent sessions and reconnect at the actual bridge boundary.
+- HIGH: A failed first write could leave usable work or a resumable conversation. Check pre-acceptance stop, write failure, retained resources and restart before relying on cleanup.
+- HIGH: A broader standalone scope could expose delegated runs or apply a retry to the wrong workspace. Check cross-scope reads and mutations, key conflicts and simultaneous changes through independent clients.
+- HIGH: An initiator collision could mix operator results. Check rejection, case sensitivity and matching across session, run, history and error views.
+- MEDIUM: Starting many more bridge processes could slow the suite. Reuse the shared client executable, isolate state, wait on events and compare measured wall time with the baseline.
 
 ## Test Strategy
 
-Run focused checks after each behavior and repeat affected checks after integration or corrections. Where an intermediate result lacks deterministic evidence, assess the uncovered behavior independently before relying on it if the consequences warrant it, always for risks of serious harm.
+### Automated and manual evidence
 
-On the combined tree run `task fmt`, review `task fix_dry_run` and apply applicable fixes, then run `task lint`, `task test`, `task check` and `task build`. Verify generated artifacts against their sources. Compare `task check` wall time to the baseline under equivalent conditions; remove or justify growth above 10%. Check race results, combined coverage and any skipped cases.
+- Use focused unit and integration checks for domain invariants, catalog validation and publication, SDK admission and lifecycle, storage, diagnostic filtering, the Codex availability path and generated operator responses. Use mockgen for changed consumer interfaces. Keep existing end-to-end assertions, including persisted effects, adapting obsolete expectations to equivalent checks of the new contract.
+- Exercise the public CLI and MCP tools with `itestkit` and the real daemon. Replace successful direct MCP clients with stdio clients; keep raw HTTP requests for explicit rejection and internal transport checks. Each delegated client uses its own bridge with the global ID observed at the launch boundary, not a token extracted from task text or a parent-local ID. Keep the two-owner, parallel sibling, disabled catalog, interrupted launch, worktree and restart cases. Use controlled backends, isolated SQLite state and event-driven waits. Do not contact a model.
+- Check tool names, input schemas, behavior, run IDs and authorization, never mutable descriptions, guidance or prompt wording. Review text, setup examples and troubleshooting manually. Check that internal HTTP usage, the archived feature documents and deliberate negative cases are not mistaken for supported public registration paths.
 
-First assess end-to-end behavior independently across all changes from `9c83b73`, including new files and interactions with unchanged paths. Resolve findings and recheck affected behavior. Then have a different independent reviewer assess the resulting code, tests and documentation against the project rules and design. Neither reviewer authors the changes. Repeat affected checks and assessments after corrections. Exclude unrelated changes.
+### Live CLI verification
+
+Use isolated disposable state and one global stdio entry per client pointing to the rebuilt `subfleet mcp`. Keep the actual user configuration unchanged, external networking disabled and existing Antigravity authorization read-only. Do not submit a prompt to a model. Observe the actual child process and the daemon's results separately. An absent child is not a successful forwarding check.
+
+- For Antigravity 1.5.30 exercise both ACP with no client-supplied MCP entries and interactive `agy` through tmux, including native resume. For Pi 1.10.0 exercise RPC with its configured MCP wrapper and fresh discovery. Check the external launch and two delegated processes with different global IDs. Use deterministic controlled sessions for the corresponding authorization and resume checks without provider calls.
+- For Codex **0.177.4** use the same `[mcp_servers.subfleet]` entry with `env_vars = ["SUBFLEET_SESSION_ID"]`. Verify that an absent host variable is absent in the bridge, not an empty string, and external work succeeds. Verify exact forwarding for two nonempty delegated IDs. Separately observe the refusal for an explicitly empty value. Omit the allowlist entry in a disposable configuration and confirm loss of the variable and the operator warning.
+- Report versions, launch modes, what was observed and what was not exercised. A CLI environment check alone does not establish a successful tool call, and a mock peer alone does not establish vendor forwarding. If a necessary live path is blocked, stop at that boundary and report it rather than changing credentials or enabling model traffic.
+
+### Combined checks and independent verification
+
+Regenerate TypeSpec/OpenAPI and Go outputs with the installed pinned generators and verify reproducibility. Run `task fmt`, inspect `task fix_dry_run` and apply applicable fixes, then `task lint`, `task test`, `task check` and `task build`. Record combined coverage, race results and skipped cases. Compare `task check` wall time under equivalent conditions; remove or justify any increase above 10%. Verify the final binary and `sfw` launcher. Check the final diff, documentation links and remaining references to obsolete behavior.
+
+Use deterministic checks before relying on each intermediate result. Where they leave a material behavior gap, obtain an independent assessment first, always for risks of serious harm. On the integrated version, first assess end-to-end behavior independently from each entry point through unchanged dependencies and persisted effects. Resolve findings. Then have a different independent reviewer assess the resulting production code, generated contracts, tests, comments and documentation against the design and project rules. Both assessments cover the cumulative changes from `8bc002f`, including new files and local commits but excluding unrelated changes. Neither reviewer authors the changes. Recheck affected behavior, quality and integration after corrections.
 
 ## Dependencies and Resourcing
 
-Use the project's Go toolchain, Task, Git, SQLite, Node and the declared TypeSpec and Go generators. Terminal scenarios require tmux and a pseudo-terminal. Controlled peers replace external CLIs for repeatable checks. No real model requests are required.
+Use Go 1.27.5, Task, Git, the installed Node 24 and pinned TypeSpec and Go generators, SQLite, tmux and the installed local clients. The Codex file check promotes the already pinned TOML module to a direct dependency without a version change. No new package installation is needed for generation in this checkout.
 
 ## Project Definition of Done
 
-One integrated version satisfies UNT.01 and passes the combined checks. Documentation explains clean setup, explicit client registrations, workflow authoring, recovery and monitoring. Evidence distinguishes Subfleet behavior from client configuration and model behavior.
+One local commit or a coherent set of local commits contains the accepted implementation, documentation and tests. The checked build is available locally. Setup, recovery, role grants and operator visibility match the delivered contracts. Final acceptance covers the whole unit.
 
 ## Assumptions
 
-No additional assumptions. Client tool availability is the [documented prerequisite](prd.md#open-questions), not a claim about every installed CLI.
+No unresolved feasibility assumptions. The client prerequisite and limits of earlier live evidence are recorded in the [requirements](prd.md#technical-supplement).
 
 ## Open Questions
 
-None.
+None about the order or scope. Implementation and the dependency declaration change require authorization before work begins.
 
 ## Standards Deviations
 
@@ -116,7 +132,5 @@ None planned.
 
 ## References
 
-- [Problem](problem.md) - affected users and scope.
-- [Requirements and scenarios](prd.md) - acceptance criteria.
-- [Technical solution](solution.md) - design decisions and limits.
-- [Project checks](../../../../Taskfile.yml) - build and verification commands.
+- [Problem](problem.md), [requirements](prd.md) and [technical solution](solution.md)
+- [Project checks](../../../../Taskfile.yml)

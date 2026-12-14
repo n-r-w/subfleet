@@ -7,7 +7,7 @@
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true,"private_socket_dir":true}},
     {"id":"private-dir","kind":"prepare","handler":"TerminalDirectory","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
@@ -22,10 +22,10 @@
     // Act by killing the daemon.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     // Arrange a restart with a different catalog and socket setting.
-    {"id":"changed-catalog","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, tmux_socket: unused-fixture-socket}\nbackends:\n  replacement: {type: pi, bin: ./unused-peer}\nagents:\n  replacement: {type: subagent, backend: replacement, description: New catalog role}\n  default: {type: main, agents: [replacement]}\n"}},
+    {"id":"changed-catalog","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, tmux_socket: unused-fixture-socket}\nbackends:\n  replacement: {type: pi, bin: ./unused-peer}\nagents:\n  replacement: {backend: replacement, description: New catalog role}\norchestrator: {agents: [replacement]}\n"}},
     // Act by restarting and reading the original session.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"state","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     // Assert that the completed session is idle on the original pane, with its checkpoint intact and no cleanup-blocked event yet.
     {"id":"check-state","kind":"verify","handler":"Verify","request":{"actual":"{{steps.state.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"fixture","status":"idle","outcome":"completed"}]}}}},

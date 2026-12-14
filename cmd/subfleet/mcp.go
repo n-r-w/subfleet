@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/controller/bridge"
 )
 
@@ -28,13 +29,17 @@ const (
 // runMCP serves protocol frames on stdout and leaves daemon state untouched.
 func runMCP(ctx context.Context, args []string, output io.Writer) error {
 	flags := flag.NewFlagSet(mcpCommand, flag.ContinueOnError)
-	const registrationURL = urlFlagDescription + " ending in /mcp?agent=name, /mcp?delegated=name or /mcp?delegated=*"
-	endpoint := flags.String(urlFlag, "", registrationURL)
+	endpoint := flags.String(urlFlag, config.DefaultDaemonURL(), urlFlagDescription)
 	if ok, err := parseFlags(flags, args, output); !ok {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected mcp arguments %q; %s", flags.Args(), usage)
+	}
+
+	sessionID, err := config.BridgeSessionID()
+	if err != nil {
+		return err
 	}
 
 	// Report a closed stdout as a write error so the bridge can still delete its HTTP session.
@@ -43,7 +48,8 @@ func runMCP(ctx context.Context, args []string, output io.Writer) error {
 	return bridge.Run(
 		ctx,
 		bridge.Options{
-			Endpoint: *endpoint,
+			Endpoint:  *endpoint,
+			SessionID: sessionID,
 		},
 		transport,
 	)

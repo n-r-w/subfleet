@@ -14,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
 
 	daemonmcp "github.com/n-r-w/subfleet/internal/controller/mcp"
 )
@@ -49,9 +50,10 @@ type session struct {
 
 // upstream sends JSON-RPC frames over the daemon's Streamable HTTP transport.
 type upstream struct {
-	client   *http.Client
-	endpoint *url.URL
-	setupErr error
+	client    *http.Client
+	endpoint  *url.URL
+	setupErr  error
+	sessionID mo.Option[string]
 }
 
 // newUpstream prepares a direct HTTP client without following redirects or using an environment proxy.
@@ -66,16 +68,17 @@ func newUpstream(options Options) upstream {
 	}
 	endpoint, err := parseEndpoint(options.Endpoint)
 	return upstream{
-		client:   client,
-		endpoint: endpoint,
-		setupErr: err,
+		client:    client,
+		endpoint:  endpoint,
+		setupErr:  err,
+		sessionID: options.SessionID,
 	}
 }
 
 // rejectRedirect keeps the MCP endpoint fixed for the lifetime of the bridge.
 func rejectRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-// parseEndpoint uses the daemon route for a bare origin and preserves an explicit endpoint path.
+// parseEndpoint appends the internal route to a loopback daemon origin.
 func parseEndpoint(value string) (*url.URL, error) {
 	if strings.TrimSpace(value) == "" {
 		return nil, errors.New("daemon MCP listener URL is empty")
@@ -95,9 +98,10 @@ func parseEndpoint(value string) (*url.URL, error) {
 		target.User != nil || target.Fragment != "" {
 		return nil, errors.New("daemon MCP listener URL must be a loopback HTTP(S) URL without user info or fragment")
 	}
-	if target.Path == "" || target.Path == "/" {
-		target.Path, target.RawPath = daemonmcp.Path, ""
+	if target.RawQuery != "" || target.ForceQuery || (target.Path != "" && target.Path != "/") || target.RawPath != "" {
+		return nil, errors.New("use the daemon base URL without a path or query")
 	}
+	target.Path = daemonmcp.Path
 	return target, nil
 }
 
@@ -109,6 +113,10 @@ func (u upstream) request(ctx context.Context, method string, state session, bod
 	req, err := http.NewRequestWithContext(ctx, method, u.endpoint.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("create MCP %s request: %w", method, err)
+	}
+	req.Header.Set(daemonmcp.AuthorizationHeader, daemonmcp.BridgeMarker)
+	if id, delegated := u.sessionID.Get(); delegated {
+		req.Header.Set(daemonmcp.DelegatedSessionHeader, id)
 	}
 	for key, value := range map[string]string{
 		sessionHeader: state.id, versionHeader: state.version,

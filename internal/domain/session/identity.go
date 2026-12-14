@@ -1,26 +1,26 @@
 package session
 
 import (
-	"github.com/samber/mo"
+	"strconv"
+	"strings"
 
-	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/samber/mo"
 )
 
-// Registration restricts a negotiated client to a direct or delegated identity.
-type Registration struct {
-	Name      string
-	Delegated bool
-}
+// IDPrefix identifies both global and owner-local session numbers.
+const IDPrefix = "sf-"
 
-// Allows checks the selector against the saved executor, never the initiating agent.
-func (r Registration) Allows(identity Identity) bool {
-	if r.Delegated != identity.SessionID.IsSome() {
+// ValidID accepts the positive decimal sequence numbers allocated for Subfleet sessions.
+func ValidID(id string) bool {
+	raw, ok := strings.CutPrefix(id, IDPrefix)
+	if !ok || raw == "" || raw[0] < '1' || raw[0] > '9' {
 		return false
 	}
-	return r.Name == identity.Agent || (r.Delegated && r.Name == config.Wildcard)
+	_, err := strconv.ParseInt(raw, 10, 64)
+	return err == nil
 }
 
-// Identity attributes work to a main agent or a particular delegated session.
+// Identity attributes work to the external orchestrator or a particular delegated session.
 type Identity struct {
 	Agent     string
 	SessionID mo.Option[string]
@@ -34,10 +34,4 @@ type Origin struct {
 	CWD          string
 	PhysicalCWD  string
 	GitCommonDir mo.Option[string]
-}
-
-// Access combines the negotiated registration with the proof provided for this call.
-type Access struct {
-	Registration Registration
-	SessionToken mo.Option[string]
 }

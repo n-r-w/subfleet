@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -43,7 +44,9 @@ func TestUnknownSessionReinitializesAndPreservesStream(t *testing.T) {
 	deletedSessions := make(chan string, 2)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "worker", r.URL.Query().Get("delegated"))
+		assert.Empty(t, r.URL.RawQuery)
+		assert.Equal(t, []string{"Bearer subfleet-bridge"}, r.Header.Values("Authorization"))
+		assert.Equal(t, []string{"sf-77"}, r.Header.Values("X-Subfleet-Session-Id"))
 		assert.Empty(t, r.Header.Get("X-Subfleet-Caller"))
 		assert.Empty(t, r.Header.Get("X-Subfleet-Depth"))
 		switch r.Method {
@@ -141,7 +144,8 @@ func TestUnknownSessionReinitializesAndPreservesStream(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/mcp?delegated=worker",
+		Endpoint:  server.URL,
+		SessionID: mo.Some("sf-77"),
 	})
 
 	// Act by completing the initial handshake and waiting for the first GET stream.
@@ -248,7 +252,8 @@ func TestUnknownSessionCoordinatesConcurrentCalls(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	})
 
 	// Act by completing the initial handshake and invalidating session-1.
@@ -349,7 +354,8 @@ func TestNonUnknownSessionErrorsDoNotReplay(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	})
 
 	// Act by completing the handshake and sending each non-recoverable failure case.
@@ -439,7 +445,8 @@ func TestUnknownSessionDuringAdmission(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	})
 
 	// Act by initializing, invalidating session-1, and then sending notifications/initialized.
@@ -524,7 +531,8 @@ func TestFailedRecoveryCleansUpAndAllowsLaterRecovery(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/mcp?agent=default",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	})
 
 	// Act by completing the handshake, invalidating session-1, and making the first recovery fail at admission.

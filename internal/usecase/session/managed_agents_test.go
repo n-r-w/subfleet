@@ -90,7 +90,7 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 		writeErr := errors.New("original database failure")
 		gomock.InOrder(
 			repo.EXPECT().
-				OrchestratorID(gomock.Any(), tokenVerifier(req.Credentials.Token), testActor()).
+				OrchestratorID(gomock.Any(), tokenVerifier(req.Credentials.Token), mo.None[string]()).
 				Return("owner", nil),
 			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, mo.None[workflow.Definition](), nil),
 			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return(req.CWD, nil),

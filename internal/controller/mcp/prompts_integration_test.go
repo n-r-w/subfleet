@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/samber/mo"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -38,20 +40,19 @@ func TestFilteredPromptPages(t *testing.T) {
 		}
 	}
 	var agent config.Agent
-	agent.Type = config.Main
 	agent.Workflows.Names = names
 	catalog := config.WorkflowCatalog{
-		Definitions: defs,
-		Agents:      map[string]config.Agent{"reader": agent},
+		Definitions:  defs,
+		Orchestrator: config.Permissions{},
+		Agents:       map[string]config.Agent{"reader": agent},
 	}
-	reg := session.Registration{
-		Name:      "reader",
-		Delegated: false,
-	}
+	var actor session.Identity
+	actor.Agent = "reader"
+	actor.SessionID = mo.Some("sf-1")
 	var params *mcp.ListPromptsParams
 	for len(want) > 0 {
 		// Act by listing the first page or following the previous cursor.
-		page, err := listPrompts(catalog, reg, params)
+		page, err := listPrompts(catalog, actor, params)
 		// Assert each page contains the next permitted IDs in order.
 		require.NoError(t, err)
 		size := min(promptPageSize, len(want))
@@ -70,9 +71,9 @@ func TestFilteredPromptPages(t *testing.T) {
 	}
 
 	// Act with a malformed cursor and an existing but ungranted ID.
-	_, invalid := listPrompts(catalog, reg, &mcp.ListPromptsParams{Meta: nil, Cursor: "!"})
+	_, invalid := listPrompts(catalog, actor, &mcp.ListPromptsParams{Meta: nil, Cursor: "!"})
 	//nolint:exhaustruct_v5 // The SDK defaults prompt arguments and metadata.
-	_, denied := getPrompt(catalog, reg, &mcp.GetPromptParams{Name: fmt.Sprintf(idFormat, width, 2)})
+	_, denied := getPrompt(catalog, actor, &mcp.GetPromptParams{Name: fmt.Sprintf(idFormat, width, 2)})
 	// Assert both requests fail.
 	require.Error(t, invalid)
 	require.Error(t, denied)

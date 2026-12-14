@@ -90,9 +90,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			Settings:  []byte(`{}`),
 		},
 		Role: config.Agent{
-			Type:             config.Subagent,
-			Agents:           config.Grants{},
-			Workflows:        config.Grants{},
+			Permissions:      config.Permissions{},
 			InitialWorkflow:  mo.None[string](),
 			Backend:          "",
 			Description:      "",

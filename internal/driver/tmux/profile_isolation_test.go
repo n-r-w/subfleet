@@ -99,9 +99,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 
 	// Act and Assert DecodeAgent delegates to the default route's validator.
 	_, err = decoder.DecodeAgent(config.Fields{}, policy.Agent{
-		Type:             policy.Subagent,
-		Agents:           policy.Grants{},
-		Workflows:        policy.Grants{},
+		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),
 		Backend:          "",
 		Description:      "",

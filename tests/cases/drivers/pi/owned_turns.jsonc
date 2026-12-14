@@ -2,12 +2,12 @@
 {
   "name": "Pi turns are owner-scoped and durable",
   "steps": [
-    // Arrange two gated Pi projects, two owner credentials, and a restricted registration.
+    // Arrange two gated Pi projects, two owner credentials, and a second bridge.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect-a", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "a", "observe_progress": true}},
-    {"id": "connect-restricted", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=restricted","client": "restricted"}},
+    {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a", "observe_progress": true}},
+    {"id": "connect-restricted", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "restricted"}},
 
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
@@ -15,12 +15,18 @@
     {"id": "check-second", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     {"id": "alpha-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "beta-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
+    {"id":"grants-restrict","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [worker]}","to":"orchestrator: {agents: []}"}},
+    {"id":"reload-restrict","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-restrict","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-restrict.response}}","mode":"partial","expected":{"status":200,"body":{"applied":true}}}},
     // A valid bearer does not replace the connection's launch policy; denied launches reserve no IDs.
     // Act by attempting to launch on restricted connections and with missing or unissued credentials.
     {"id": "denied-role", "kind": "action", "handler": "CallMCP", "request": {"client": "restricted", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.alpha-gate.response.cwd}}", "description": "forbidden", "prompt": "forbidden"}}},
-    // Assert that a different registration cannot reuse a token, and invalid credentials cannot reserve or launch a session.
+    // Assert that the other bridge also honors the new restrictions, and invalid credentials cannot reserve or launch a session.
     {"id": "check-denied-role", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.denied-role.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     // Neither credential rejection reserves a session or launches the peer.
+    {"id":"grants-restore","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: []}","to":"orchestrator: {agents: [worker]}"}},
+    {"id":"reload-restore","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-restore","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-restore.response}}","mode":"partial","expected":{"status":200,"body":{"applied":true}}}},
     {"id": "denied-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "start-omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"cwd": "{{steps.denied-gate.response.cwd}}", "subagent": "worker", "description": "denied", "prompt": "denied"}}},
     {"id": "check-start-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.start-omitted.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
@@ -115,7 +121,7 @@
     {"id": "check-beta-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-process.response}}", "expected": {"gone": true, "submissions": 1}}},
     // Act by restarting and waiting with alpha's original credential from a fresh connection.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect-b", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "b"}},
+    {"id": "connect-b", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "b"}},
     {"id": "persisted-alpha", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 2}}},
     {"id": "alpha-after-restart", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.alpha-gate.response.cwd}}"}},
     // Assert that restart leaves both peers gone without resubmitting work.

@@ -97,7 +97,7 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 	InspectLaunch         bool     `json:"inspect_launch"`
 	RequireInputEOF       bool     `json:"require_input_eof"`
 	InspectInput          bool     `json:"inspect_input"`
-	InspectProof          bool     `json:"inspect_proof"`
+	InspectSession        bool     `json:"inspect_session"`
 	InspectCommands       bool     `json:"inspect_commands"`
 	InspectLaunchSettings bool     `json:"inspect_launch_settings"`
 	InspectArgv           bool     `json:"inspect_argv"`
@@ -133,14 +133,14 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 	if err != nil {
 		return nil, err
 	}
-	var proof, lastInput string
+	var lastInput string
 	count := 0
 	hasSteering := false
 	lines := bufio.NewScanner(file)
 	for lines.Scan() {
 		count++
 		hasSteering = hasSteering || strings.Contains(lines.Text(), `"streamingBehavior":`)
-		if in.InspectProof || in.InspectInput || len(in.Private) > 0 {
+		if in.InspectInput || len(in.Private) > 0 {
 			var request struct {
 				Message string `json:"message"`
 			}
@@ -152,11 +152,7 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 					return nil, errors.Join(errors.New("Pi submission contains a private credential"), file.Close())
 				}
 			}
-			next, input := harness.SplitDelivery(request.Message)
-			if in.InspectProof && (next == "" || (proof != "" && next != proof)) {
-				return nil, errors.Join(errors.New("missing or changed session proof"), file.Close())
-			}
-			proof, lastInput = next, input
+			lastInput = request.Message
 		}
 	}
 	result := map[string]any{
@@ -169,8 +165,12 @@ func (h *Fixture) Observe(_ context.Context, in struct {
 			result["run_id"] = id
 		}
 	}
-	if in.InspectProof || proof != "" {
-		result["proof"] = proof
+	if in.InspectSession {
+		id, readErr := os.ReadFile(filepath.Join(in.CWD, "session-id"))
+		if readErr != nil || len(id) == 0 {
+			return nil, errors.Join(readErr, errors.New("missing delegated session ID"), file.Close())
+		}
+		result["session_id"] = string(id)
 	}
 	if in.InspectCommands {
 		aborts, readErr := os.ReadFile(filepath.Join(in.CWD, "aborted"))

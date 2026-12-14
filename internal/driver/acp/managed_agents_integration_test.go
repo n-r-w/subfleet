@@ -63,7 +63,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"restricted": {
-				Type: policy.Subagent, Agents: policy.Grants{}, Workflows: policy.Grants{},
+				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "acp_b",
 				Description:      "restricted worker",
@@ -81,6 +81,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
 		Workflows:            nil,
+		Orchestrator:         policy.Permissions{},
 	}
 
 	mockProf.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition(gomock.Any()).Return(true)
@@ -122,6 +123,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		ManagedAgents:        nil,
 		ServerDriverSettings: nil,
 		Workflows:            nil,
+		Orchestrator:         policy.Permissions{},
 	}
 	require.NoError(t, svc.Prune(t.Context(), emptyCfg, retained))
 	_, statErr := os.Stat(filePath)

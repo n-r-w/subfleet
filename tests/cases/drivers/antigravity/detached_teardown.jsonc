@@ -5,7 +5,7 @@
     // Arrange a private Antigravity backend with an unrelated tmux session running on the same server.
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"proj-live","kind":"prepare","handler":"AntigravityProject","request":{}},
     // Act (SCN.09): start a live pane that spawns a detached child in a separate session/PGID, then stop the session.

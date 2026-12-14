@@ -6,7 +6,7 @@
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "connect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "conn"}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
     {"id": "init-a", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_init", "arguments": {}}},
     {"id": "a", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
     {"id": "alias", "kind": "prepare", "handler": "LinkWorkspace", "request": {"target": "{{steps.a.response.cwd}}"}},
@@ -72,8 +72,8 @@
     {"id": "check-interrupted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.interrupted.response}}", "expected": {"is_error": false, "structured": {"outcome": "stopped"}}}},
     {"id": "stopped-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-stopped-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stopped-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "stopped"}]}}}},
-    {"id": "stopped-peer", "kind": "verify", "handler": "ObservePi", "request": {"inspect_proof":true,"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "await_release": true, "inspect_launch": true, "inspect_launch_settings": true}},
-    {"id": "check-stopped-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stopped-peer.response}}", "expected": {"proof":{"$not_empty":true},"gone": true, "submissions": 6, "aborts": 2, "launches": 2, "launch_settings": {"model": "", "version_probes": 2, "native_probes": 1}, "launch": "{{steps.warm-peer.response.launch}}"}}},
+    {"id": "stopped-peer", "kind": "verify", "handler": "ObservePi", "request": {"inspect_session":true,"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "await_release": true, "inspect_launch": true, "inspect_launch_settings": true}},
+    {"id": "check-stopped-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stopped-peer.response}}", "expected": {"session_id":"sf-1","gone": true, "submissions": 6, "aborts": 2, "launches": 2, "launch_settings": {"model": "", "version_probes": 2, "native_probes": 1}, "launch": "{{steps.warm-peer.response.launch}}"}}},
     {"id": "repeated", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     // Assert that repeated stop keeps the outcome and the other owner's peer remains active.
     {"id": "check-repeated", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.repeated.response}}", "expected": {"is_error": false, "structured": {"outcome": "stopped"}}}},
@@ -106,7 +106,7 @@
     {"id": "check-shutdown-state", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.shutdown-state.response}}", "expected": {"values": ["sf-1:suspended:stopped", "sf-2:suspended:failed"]}}},
     // Act by restarting and waiting on the first owner's stopped session.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id": "reconnect", "kind": "prepare", "handler": "ConnectMCP", "request": {"query":"agent=default","client": "conn"}},
+    {"id": "reconnect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
     {"id": "durable", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "other-not-replayed", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.b.response.cwd}}", "inspect_commands": true}},
     // Assert that restart does not relaunch or replay the other owner's work.

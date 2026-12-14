@@ -6,7 +6,7 @@
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_generic"}},
     {"id":"peer","kind":"prepare","handler":"PrepareACP","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"wd-stop","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"spawn-child"}},
     {"id":"wd-shutdown","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"spawn-child"}},

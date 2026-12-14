@@ -38,7 +38,7 @@ const (
 	configFlagDescription = "path to the daemon YAML configuration"
 
 	// usage describes the implemented command line.
-	usage = "usage: subfleet serve [--config path] | subfleet mcp --url registration-url | " +
+	usage = "usage: subfleet serve [--config path] | subfleet mcp [--url daemon-url] | " +
 		"subfleet watch [--url daemon-url] [--agent name] | subfleet watch --" + listThemesFlag +
 		" | subfleet " + versionFlag
 

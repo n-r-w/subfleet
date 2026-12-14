@@ -37,7 +37,7 @@ func (s *Service) ListSubagents(ctx context.Context, actor state.Identity) ([]mc
 	if actor.Depth >= cfg.MaxDepth {
 		return []mcp.Subagent{}, nil
 	}
-	selected, checked := s.checkVisibleAgents(ctx, cfg, allowed, false)
+	selected, checked := s.checkVisibleAgents(ctx, cfg, allowed)
 	if contextErr := ctx.Err(); contextErr != nil {
 		return nil, contextErr
 	}
@@ -57,12 +57,14 @@ func (s *Service) ListSubagents(ctx context.Context, actor state.Identity) ([]mc
 // ListAgents includes unavailable roles so the operator can diagnose failures.
 func (s *Service) ListAgents(ctx context.Context) []operator.Agent {
 	cfg := s.active.Load()
-	selected, checked := s.checkVisibleAgents(ctx, cfg, config.Grants{}, true)
+	selected, checked := s.checkVisibleAgents(ctx, cfg, config.Grants{
+		All:   true,
+		Names: nil,
+	})
 	agents := make([]operator.Agent, 0, len(selected))
 	for _, name := range selected {
 		agent := cfg.Agents[name]
 		agents = append(agents, operator.Agent{
-			Type:         agent.Type,
 			Name:         name,
 			Description:  agent.Description,
 			Backend:      agent.Backend,
@@ -84,19 +86,17 @@ func (s *Service) CheckBackends(ctx context.Context) map[string]catalog.Availabi
 func (s *Service) checkVisibleAgents(
 	ctx context.Context,
 	cfg *config.Config,
-	allowed config.Grants, includeAll bool,
+	allowed config.Grants,
 ) (names []string, outcomes map[string]catalog.Availability) {
 	names = make([]string, 0, len(cfg.Agents))
 	backends := make(map[string]config.Backend)
 	for name := range cfg.Agents {
 		role := cfg.Agents[name]
-		if !includeAll && (!role.Type.Delegatable() || !allowed.Allows(name)) {
+		if !allowed.Allows(name) {
 			continue
 		}
 		names = append(names, name)
-		if role.Type.Delegatable() {
-			backends[role.Backend] = cfg.Backends[role.Backend]
-		}
+		backends[role.Backend] = cfg.Backends[role.Backend]
 	}
 	slices.Sort(names)
 	return names, s.check(ctx, backends)

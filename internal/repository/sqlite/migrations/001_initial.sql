@@ -8,7 +8,6 @@ CREATE TABLE sequences (
 CREATE TABLE orchestrators (
     id TEXT PRIMARY KEY NOT NULL,
     token_hash TEXT UNIQUE NOT NULL,
-    agent TEXT NOT NULL,
     parent_session_id TEXT REFERENCES sessions(id),
     initialized_at_ms INTEGER NOT NULL,
     last_local_seq INTEGER NOT NULL DEFAULT 0
@@ -22,7 +21,6 @@ CREATE TABLE sessions (
     backend TEXT NOT NULL,
     driver TEXT NOT NULL,
     initiator TEXT NOT NULL,
-    session_token TEXT UNIQUE,
     pending_run_id TEXT,
     cwd TEXT NOT NULL,
     physical_cwd TEXT NOT NULL,

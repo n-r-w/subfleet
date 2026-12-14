@@ -9,7 +9,7 @@
     {"id":"remove-role-model","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    model: fixture-model\n","to":""}},
     {"id":"project","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":"cli-model"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"conn","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     // Act by running one turn and listing it through the Operator API.
     {"id":"turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"CLI selection","prompt":"inspect"}}},
@@ -28,7 +28,7 @@
     // Assert that the read path did not relaunch the backend or change the result.
     {"id":"check-requests","kind":"verify","handler":"Verify","request":{"actual":"{{steps.requests.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start"]}}},
     // Act by opening watch on the recorded session after restart.
-    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"default"}},
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
     // Assert that the model appears by itself beside the backend and the task stays on its own line.
     {"id":"model-frame","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · fixture [01-ai/yi-large] · suspended","description":"CLI selection","contains":["[FOLLOW]"],"absent":["changed-model"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}}
   ],

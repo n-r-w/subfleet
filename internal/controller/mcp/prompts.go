@@ -36,12 +36,15 @@ func (s *Service) workflowRequests(next mcp.MethodHandler) mcp.MethodHandler {
 				return nil, err
 			}
 			defer release()
-			reg := admitted.Value(connectionKey{}).(session.Registration)
+			actor, err := s.workflowCaller(admitted)
+			if err != nil {
+				return nil, promptError(toolErrorMessage(method, err))
+			}
 			catalog := s.catalog.WorkflowCatalog()
 			if list, ok := call.(*mcp.ListPromptsRequest); ok {
-				return listPrompts(catalog, reg, list.Params)
+				return listPrompts(catalog, actor, list.Params)
 			}
-			return getPrompt(catalog, reg, call.(*mcp.GetPromptRequest).Params)
+			return getPrompt(catalog, actor, call.(*mcp.GetPromptRequest).Params)
 		case *mcp.CallToolRequest:
 			if strings.HasPrefix(call.Params.Name, workflowPrefix) {
 				catalog := s.catalog.WorkflowCatalog()
@@ -59,10 +62,10 @@ func (s *Service) workflowRequests(next mcp.MethodHandler) mcp.MethodHandler {
 // promptPageSize limits the number of permitted prompts per page.
 const promptPageSize = 100
 
-// listPrompts paginates only the definitions permitted on a named registration.
+// listPrompts paginates only the definitions permitted for the verified caller.
 func listPrompts(
 	catalog config.WorkflowCatalog,
-	reg session.Registration,
+	actor session.Identity,
 	params *mcp.ListPromptsParams,
 ) (*mcp.ListPromptsResult, error) {
 	const invalidCursor = "Invalid cursor. List prompts again."
@@ -76,7 +79,7 @@ func listPrompts(
 	}
 	result := &mcp.ListPromptsResult{}
 	result.Prompts = []*mcp.Prompt{}
-	defs := catalog.List(reg.Name, reg.Delegated)
+	defs := catalog.List(actor.Agent)
 	for i := range defs {
 		def := &defs[i]
 		if def.ID <= after {
@@ -92,25 +95,25 @@ func listPrompts(
 	return result, nil
 }
 
-// getPrompt returns a preview, not an activation or a session credential.
+// getPrompt returns a preview without starting a run.
 func getPrompt(
 	catalog config.WorkflowCatalog,
-	reg session.Registration,
+	actor session.Identity,
 	params *mcp.GetPromptParams,
 ) (*mcp.GetPromptResult, error) {
 	const (
 		unavailable = "Prompt unavailable. If prompts are listed, choose one and omit arguments."
 		userRole    = "user"
 		preview     = "%s\nTo start a new run, call workflow_activate with workflow_id=%q and a fresh start_key. %s"
-		main        = "Supply the absolute task directory as cwd."
-		delegated   = "Supply the session_token from your task and omit cwd."
+		standalone  = "Supply the absolute task directory as cwd."
+		delegated   = "Omit cwd to use your delegated workspace."
 	)
-	def, ok := catalog.Lookup(reg.Name, reg.Delegated, params.Name)
+	def, ok := catalog.Lookup(actor.Agent, params.Name)
 	if !ok || len(params.Arguments) != 0 {
 		return nil, promptError(unavailable)
 	}
-	guidance := main
-	if reg.Delegated {
+	guidance := standalone
+	if actor.SessionID.IsSome() {
 		guidance = delegated
 	}
 	text := fmt.Sprintf(preview, def.Description, def.ID, guidance)

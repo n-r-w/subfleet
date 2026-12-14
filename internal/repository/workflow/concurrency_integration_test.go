@@ -30,7 +30,7 @@ func TestCompetingChanges(t *testing.T) {
 	cfgFile := filepath.Join(root, "test.conf")
 	require.NoError(
 		t,
-		os.WriteFile(cfgFile, []byte("workflows_dir: .\nagents: {a: {type: main, workflows: '*'}}"), mode),
+		os.WriteFile(cfgFile, []byte("workflows_dir: ."), mode),
 	)
 	const graph = `description: Work
 stages:
@@ -48,13 +48,14 @@ transitions: [{from: first, to: last, type: advance}]
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	s := usecase.New(New(db), projectdir.New(), nil, nil)
 	var actor session.Identity
-	actor.Agent = "a"
+	actor.Agent = "orchestrator"
 	alias := filepath.Join(root, "link")
 	require.NoError(t, os.Symlink(root, alias))
 	start := mcp.Activation{
 		Catalog: config.WorkflowCatalog{
-			Definitions: cfg.Workflows,
-			Agents:      cfg.Agents,
+			Definitions:  cfg.Workflows,
+			Agents:       cfg.Agents,
+			Orchestrator: cfg.Orchestrator,
 		},
 		CWD:        mo.Some(alias),
 		WorkflowID: "work",
@@ -88,7 +89,7 @@ transitions: [{from: first, to: last, type: advance}]
 	found, err := s.Find(ctx, actor, root)
 	require.NoError(t, err)
 	retry := start
-	retry.Catalog.Agents = nil
+	retry.Catalog.Orchestrator = config.Permissions{}
 	existing, err := s.Activate(ctx, actor, retry)
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(alias))
@@ -117,6 +118,7 @@ transitions: [{from: first, to: last, type: advance}]
 	// Act on an inaccessible run and a missing run.
 	other := actor
 	other.Agent = "other"
+	other.SessionID = mo.Some("sf-1")
 	_, hidden := s.Inspect(ctx, other, selected.ID)
 	_, absent := s.Inspect(ctx, actor, "missing")
 	// Assert neither error reveals a run or distinguishes its existence.

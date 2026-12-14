@@ -13,7 +13,6 @@ backends:
     env: {AGY_FIXTURE_DIR: '${fixture_dir}'}
 agents:
   worker:
-    type: subagent
     backend: fixture
     description: Test role
     model: fixture-model
@@ -22,4 +21,4 @@ agents:
     instructions_file: role.md
     tools: [read_file, write_file]
     exclude_tools: [write_file]
-  default: {type: main, agents: [worker]}
+orchestrator: {agents: [worker]}

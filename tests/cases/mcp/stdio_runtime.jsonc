@@ -1,4 +1,4 @@
-// A real stdio host delegates to the same daemon as a direct HTTP client.
+// A real stdio host delegates to the same daemon as another bridge.
 {
   "name": "MCP stdio uses the daemon tools and preserves owner-local sessions",
   "steps": [
@@ -8,23 +8,23 @@
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"alpha","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"beta","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
-    {"id":"http","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"http"}},
+    {"id":"second","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"second"}},
     // Act by negotiating MCP with the bridge executable.
-    {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=default","client":"stdio","observe_progress":true}},
+    {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"stdio","observe_progress":true}},
     // Assert the protocol version and implementation reported by the daemon.
     {"id":"check-init","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio.response}}","expected":{"protocol":"2025-11-25","server":"subfleet"}}},
-    // Act by requesting tools/list through both transports.
-    {"id":"http-tools","kind":"action","handler":"ListTools","request":{"client":"http"}},
+    // Act by requesting tools/list through both bridges.
+    {"id":"second-tools","kind":"action","handler":"ListTools","request":{"client":"second"}},
     {"id":"stdio-tools","kind":"action","handler":"ListTools","request":{"client":"stdio"}},
     // Assert that stdio advertises exactly the seven public tools.
     {"id":"check-inventory","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-tools.response}}","expected":{"subagent_init":{"$present":true},"subagent_list":{"$present":true},"subagent_start":{"$present":true},"subagent_send":{"$present":true},"subagent_status":{"$present":true},"subagent_wait":{"$present":true},"subagent_stop":{"$present":true}}}},
-    // Assert that both transports expose the same names and input constraints.
-    {"id":"check-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-tools.response}}","expected":"{{steps.http-tools.response}}"}},
+    // Assert that both bridges expose the same names and input constraints.
+    {"id":"check-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-tools.response}}","expected":"{{steps.second-tools.response}}"}},
     // Act by trying discovery with an unissued credential on both connections.
-    {"id":"http-denied","kind":"action","handler":"CallMCP","request":{"client":"http","tool":"subagent_list","arguments":{"orchestrator_token":"unissued"}}},
+    {"id":"second-denied","kind":"action","handler":"CallMCP","request":{"client":"second","tool":"subagent_list","arguments":{"orchestrator_token":"unissued"}}},
     {"id":"stdio-denied","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_list","arguments":{"orchestrator_token":"unissued"}}},
-    // Assert that both transports reject the credential without returning a list.
-    {"id":"check-http-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    // Assert that both bridges reject the credential without returning a list.
+    {"id":"check-second-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.second-denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by creating two orchestrators over stdio and discovering the worker as the first owner.
     {"id":"owner-a","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_init","arguments":{}}},
@@ -125,7 +125,7 @@
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
     // Act by closing the bridge, reconnecting, and reading beta with its original credential.
     {"id":"close","kind":"action","handler":"CloseMCP","request":{"client":"stdio"}},
-    {"id":"reconnect","kind":"action","handler":"ConnectStdioMCP","request":{"query":"agent=default","client":"new"}},
+    {"id":"reconnect","kind":"action","handler":"ConnectStdioMCP","request":{"client":"new"}},
     {"id":"beta-done","kind":"action","handler":"CallMCP","request":{"client":"new","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
   // Assert that disconnect leaves the stopped outcome readable from the same daemon.

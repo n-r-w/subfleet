@@ -9,7 +9,7 @@ import (
 // SavedLaunch restores immutable launch data and the latest committed turn number.
 type SavedLaunch struct {
 	GitCommonDir   mo.Option[string]
-	SessionToken   string
+	Accepted       bool // At least one turn was durably accepted.
 	Request        LaunchRequest
 	Prepared       PreparedLaunch
 	Backend        string

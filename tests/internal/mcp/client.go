@@ -9,7 +9,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -59,60 +58,11 @@ func (h *Clients) Reset() {
 	h.progress = make(map[string]chan mcp.ProgressNotificationParams)
 }
 
-// ConnectRequest describes the headers sent before and after the SDK handshake.
-type ConnectRequest struct {
-	Query           string            `json:"query"`
-	Client          string            `json:"client"`
-	Headers         map[string]string `json:"headers"`
-	SessionHeaders  map[string]string `json:"session_headers"`
-	ObserveProgress bool              `json:"observe_progress"`
-}
-
-// mcpTransport supplies per-connection fixture headers at the appropriate protocol boundary.
-type mcpTransport struct{ ConnectRequest }
-
-// RoundTrip supplies the requested headers without mutating SDK-owned requests.
-func (tr mcpTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	headers := tr.Headers
-	if req.Header.Get(SessionHeader) != "" && tr.SessionHeaders != nil {
-		headers = tr.SessionHeaders
-	}
-	for key, value := range headers {
-		req.Header.Set(key, value)
-	}
-	return http.DefaultTransport.RoundTrip(req)
-}
-
 // SessionHeader identifies a negotiated streamable HTTP session.
 const SessionHeader = "Mcp-Session-Id"
 
 // mcpRequestTimeout bounds individual operations without timing out the SDK's live SSE stream.
 const mcpRequestTimeout = 2 * harness.Timeout
-
-// Connect negotiates a named SDK client against the current daemon run.
-func (h *Clients) Connect(ctx context.Context, endpoint string, in ConnectRequest) (any, error) {
-	if endpoint == "" || in.Client == "" || h.clients[in.Client] != nil {
-		return nil, fmt.Errorf("cannot connect MCP client %q", in.Client)
-	}
-	//nolint:exhaustruct_v5 // The SDK defaults the remaining client identity metadata and transport settings.
-	client := mcp.NewClient(&mcp.Implementation{Name: "runtime-tests", Version: "1"}, h.progressOptions(in))
-	//nolint:exhaustruct_v5 // Use the SDK defaults for stream negotiation and retries.
-	transport := &mcp.StreamableClientTransport{Endpoint: endpoint + "/mcp?" + in.Query, HTTPClient: &http.Client{
-		Transport:     mcpTransport{ConnectRequest: in},
-		CheckRedirect: nil,
-		Jar:           nil,
-		Timeout:       0,
-	}}
-	limit, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
-	defer cancel()
-	session, err := client.Connect(limit, transport, nil)
-	if err != nil {
-		return nil, err
-	}
-	h.clients[in.Client] = session
-	return struct{}{}, nil
-}
 
 // List returns the input constraints for each advertised tool without its help text.
 func (h *Clients) List(ctx context.Context, in struct {

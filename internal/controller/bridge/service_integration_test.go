@@ -13,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,8 +43,10 @@ func TestForwarding(t *testing.T) {
 	initializedSeen := make(chan struct{})
 	getReplySeen := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/custom", r.URL.Path)
-		assert.Equal(t, "worker", r.URL.Query().Get("delegated"))
+		assert.Equal(t, "/mcp", r.URL.Path)
+		assert.Empty(t, r.URL.RawQuery)
+		assert.Equal(t, []string{"Bearer subfleet-bridge"}, r.Header.Values("Authorization"))
+		assert.Empty(t, r.Header.Values("X-Subfleet-Session-Id"))
 		assert.Empty(t, r.Header.Get("X-Subfleet-Caller"))
 		assert.Empty(t, r.Header.Get("X-Subfleet-Depth"))
 		if r.Method == http.MethodPost {
@@ -153,7 +156,8 @@ func TestForwarding(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint: server.URL + "/custom?delegated=worker",
+		Endpoint:  server.URL,
+		SessionID: mo.None[string](),
 	})
 
 	// Act by sending the initialize call with a string ID.

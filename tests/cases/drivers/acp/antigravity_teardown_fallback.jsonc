@@ -6,7 +6,7 @@
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
     {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"connect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
     {"id":"wd-child","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"spawn-child-hold"}},
     {"id":"wd-stall-cancel","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-cancel"}},
@@ -55,7 +55,7 @@
 
     {"id":"stop-daemon-mid","kind":"action","handler":"Stop","request":{}},
     {"id":"restart-daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectMCP","request":{"query":"agent=default","client":"conn"}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
 
     {"id":"begin-stall-resume","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-4","message":"resume-hang"}}},
     {"id":"wait-resume-peer","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-stall-resume.response.cwd}}","await_method":"session/resume"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},

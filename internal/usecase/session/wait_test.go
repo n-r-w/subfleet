@@ -51,7 +51,7 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 				}
 				ctx := t.Context()
 				repo.EXPECT().
-					OrchestratorID(gomock.Any(), tokenVerifier("token"), testActor()).
+					OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).
 					Return("owner", nil).
 					Times(2)
 				gomock.InOrder(
@@ -119,7 +119,7 @@ func TestWaitPreservesReadErrors(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			cause := errors.New("original SQLite read failure")
-			repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), testActor()).Return("owner", nil)
+			repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).Return("owner", nil)
 			repo.EXPECT().
 				ReadSessions(gomock.Any(), "owner", "").
 				DoAndReturn(func(readCtx context.Context, _, _ string) ([]state.View, error) {
@@ -186,7 +186,7 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 		},
 	)
 	svc.publishFault(fault)
-	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), testActor()).Return("owner", nil).Times(2)
+	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).Return("owner", nil).Times(2)
 	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "").Return([]state.View{view}, nil)
 	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "sf-1").Return([]state.View{view}, nil)
 	// Act through both owner-facing reads.
@@ -248,7 +248,7 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 			MayHaveEffects: false,
 		},
 	)
-	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), testActor()).Return("owner", nil)
+	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).Return("owner", nil)
 	gomock.InOrder(
 		repo.EXPECT().
 			ReadSessions(gomock.Any(), "owner", "").

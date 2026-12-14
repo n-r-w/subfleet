@@ -9,7 +9,6 @@ backends:
     extra_args: ['-c', 'fixture=true']
 agents:
   worker:
-    type: subagent
     backend: fixture
     description: Test role
     model: fixture-model
@@ -17,5 +16,4 @@ agents:
     mode: read-only
     instructions: 'Fixture inline A93.'
     instructions_file: codex-role.txt
-  default: {type: main, agents: [worker]}
-  restricted: {type: main, agents: []}
+orchestrator: {agents: [worker]}

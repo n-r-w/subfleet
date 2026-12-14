@@ -245,7 +245,7 @@ func (a *actor) canResumeAfterCleanup() bool {
 
 // hasResumableBinding checks the saved conversation before granting cleanup-only eligibility.
 func (a *actor) hasResumableBinding() bool {
-	return a.saved.SessionToken != "" && a.saved.Request.BackendID != "" && a.validateSaved(a.saved.Prepared) == nil
+	return a.saved.Accepted && a.saved.Request.BackendID != "" && a.validateSaved(a.saved.Prepared) == nil
 }
 
 // releaseDetail preserves why a release was requested and the original cleanup or drain error.

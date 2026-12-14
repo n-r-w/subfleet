@@ -8,7 +8,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
-	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
@@ -29,7 +28,6 @@ type CatalogUsecase interface {
 
 // Agent describes a configured role and the outcome of checking its backend.
 type Agent struct {
-	Type         config.AgentType
 	Name         string
 	Description  string
 	Backend      string
