@@ -53,28 +53,29 @@ func renderWatchHistory(t *testing.T, h *history, width int, expanded bool) stri
 	return visibleHistory(h.rows)
 }
 
-// TestSubagentInitRendering checks subagent_init across in-progress, ready, failed, collapsed, and expanded states.
+// TestSubagentInitRendering checks init across in-progress, ready, failed, collapsed, and expanded states,
+// and ensures unrelated *_init tools do not match while workflow_* calls hide orchestrator_token.
 func TestSubagentInitRendering(t *testing.T) {
 	t.Parallel()
 
-	// Arrange an in-progress subagent_init call.
+	// Arrange an in-progress init call.
 	var h history
 	const token = "sfo_a1b2c3d4e5f60718"
-	call := testSubagentEvent(1, operator.ToolCall, "mcp_subfleet_subagent_init", "c-init", "", "", nil, nil)
+	call := testSubagentEvent(1, operator.ToolCall, "mcp_subfleet_init", "c-init", "", "", nil, nil)
 
 	// Act by rendering the pending call.
 	h.apply(&call)
 	pending := renderWatchHistory(t, &h, 100, false)
 
 	// Assert pending heading omits mcp_subfleet_ prefix and shows initializing state.
-	require.Contains(t, pending, "◆  subagent_init · initializing…")
+	require.Contains(t, pending, "◆  init · initializing…")
 	require.NotContains(t, pending, "mcp_subfleet_")
 
 	// Act by settling with an orchestrator_token payload and rendering both modes.
 	res := testSubagentEvent(
 		2,
 		operator.ToolResult,
-		"mcp_subfleet_subagent_init",
+		"mcp_subfleet_init",
 		"c-init",
 		"",
 		`{"orchestrator_token":"`+token+`"}`,
@@ -86,21 +87,21 @@ func TestSubagentInitRendering(t *testing.T) {
 	expanded := renderWatchHistory(t, &h, 100, true)
 
 	// Assert ready state is shown and orchestrator_token is never leaked.
-	require.Contains(t, collapsed, "◆  subagent_init · ready")
+	require.Contains(t, collapsed, "◆  init · ready")
 	require.NotContains(t, collapsed, token)
 	require.NotContains(t, collapsed, "orchestrator_token")
-	require.Contains(t, expanded, "◆  subagent_init · ready")
+	require.Contains(t, expanded, "◆  init · ready")
 	require.Contains(t, expanded, "Status: ready")
 	require.NotContains(t, expanded, token)
 	require.NotContains(t, expanded, "orchestrator_token")
 
-	// Arrange a failed subagent_init call.
+	// Arrange a failed init call.
 	var failedHist history
-	failCall := testSubagentEvent(1, operator.ToolCall, "subagent_init", "c-fail", "", "", nil, nil)
+	failCall := testSubagentEvent(1, operator.ToolCall, "init", "c-fail", "", "", nil, nil)
 	failRes := testSubagentEvent(
 		2,
 		operator.ToolResult,
-		"subagent_init",
+		"init",
 		"c-fail",
 		"",
 		`{"error":"delegation disabled"}`,
@@ -115,10 +116,45 @@ func TestSubagentInitRendering(t *testing.T) {
 	failedExpanded := renderWatchHistory(t, &failedHist, 100, true)
 
 	// Assert failure heading and unwrapped error message are visible in both modes.
-	require.Contains(t, failedCollapsed, "◆  subagent_init · failed")
+	require.Contains(t, failedCollapsed, "◆  init · failed")
 	require.Contains(t, failedCollapsed, "delegation disabled")
 	require.NotContains(t, failedCollapsed, `{"error":`)
 	require.Contains(t, failedExpanded, "Error: delegation disabled")
+
+	// Arrange an unrelated git_init tool call and a workflow_activate call carrying orchestrator_token.
+	var otherHist history
+	gitInit := testSubagentEvent(1, operator.ToolCall, "git_init", "c-git", "", "", nil, nil)
+	wfCall := testSubagentEvent(
+		2,
+		operator.ToolCall,
+		"mcp_subfleet_workflow_activate",
+		"c-wf",
+		"",
+		"",
+		map[string]any{
+			"orchestrator_token": token,
+			"workflow_id":        "review",
+			"description":        "Check auth",
+			"Arguments": map[string]any{
+				"orchestrator_token": token,
+				"workflow_id":        "review",
+			},
+		},
+		nil,
+	)
+
+	// Act by rendering with expanded tool arguments (p).
+	otherHist.apply(&gitInit)
+	otherHist.apply(&wfCall)
+	otherExpanded := renderWatchHistory(t, &otherHist, 100, true)
+
+	// Assert git_init stays a normal tool call and orchestrator_token is hidden in workflow_* args.
+	require.Contains(t, otherExpanded, "○  git_init")
+	require.NotContains(t, otherExpanded, "◆  init")
+	require.Contains(t, otherExpanded, "workflow_id: review")
+	require.Contains(t, otherExpanded, "description: Check auth")
+	require.NotContains(t, otherExpanded, token)
+	require.NotContains(t, otherExpanded, "orchestrator_token")
 }
 
 // TestSubagentListRendering checks subagent_list role summaries, empty lists, expanded descriptions, and failures.

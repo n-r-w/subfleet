@@ -8,6 +8,7 @@
     {"id":"cfg","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nworkflows_dir: catalog\n"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"client","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{}}},
     // Act with a malformed cursor and an unavailable workflow preview.
     {"id":"cursor","kind":"action","handler":"Prompt","request":{"client":"host","cursor":"!sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","private":["sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","base64"]}},
     {"id":"preview","kind":"action","handler":"Prompt","request":{"client":"host","name":"private-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","private":["private-","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
@@ -15,7 +16,7 @@
     {"id":"check-cursor","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cursor.response}}","expected":{"error":{"$not_empty":true}}}},
     {"id":"check-preview","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preview.response}}","expected":{"error":{"$not_empty":true}}}},
     // Act on a missing directory, first as an agent and then as an operator.
-    {"id":"find","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"cwd":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"private":["missing-","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","no such file"]}},
+    {"id":"find","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"private":["missing-","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","no such file"]}},
     {"id":"filter","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"project":["/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}}},
     // Assert that only the operator gets the rejected path and filesystem cause.
     {"id":"check-find","kind":"verify","handler":"Verify","request":{"actual":"{{steps.find.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
@@ -23,11 +24,11 @@
     // Arrange broken Git metadata in the physical directory behind the alias.
     {"id":"broken-git","kind":"prepare","handler":"WriteReloadFile","request":{"path":"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/.git","content":"invalid gitfile\n"}},
     // Act and assert: a physical search succeeds independently of Git discovery.
-    {"id":"available","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"cwd":"{{steps.link.response.cwd}}"}}},
+    {"id":"available","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"{{steps.link.response.cwd}}"}}},
     {"id":"check-available","kind":"verify","handler":"Verify","request":{"actual":"{{steps.available.response}}","expected":{"is_error":false,"structured":{"runs":[]}}}},
     // Act after the directory resolves but storage no longer answers.
     {"id":"offline","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE workflow_runs RENAME TO offline"}},
-    {"id":"storage","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"cwd":"{{steps.link.response.cwd}}"},"private":["workflow_runs","no such table","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
+    {"id":"storage","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"{{steps.link.response.cwd}}"},"private":["workflow_runs","no such table","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
     // Assert the same diagnosis is scoped to the original physical directory, not the failed lookup.
     {"id":"check-storage","kind":"verify","handler":"Verify","request":{"actual":"{{steps.storage.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"scope","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"project":["{{steps.link.response.cwd}}"]}}},

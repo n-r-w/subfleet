@@ -269,7 +269,7 @@ func TestUnknownSessionCoordinatesConcurrentCalls(t *testing.T) {
 
 	// Act by issuing two concurrent calls against the invalidated session.
 	h.send(t, `{"jsonrpc":"2.0","id":"first","method":"tools/call","params":{"name":"subagent_status"}}`)
-	h.send(t, `{"jsonrpc":"2.0","id":"second","method":"tools/call","params":{"name":"subagent_init"}}`)
+	h.send(t, `{"jsonrpc":"2.0","id":"second","method":"tools/call","params":{"name":"init"}}`)
 	observe(t, h.ctx, bothSawStale)
 	close(releaseStale)
 

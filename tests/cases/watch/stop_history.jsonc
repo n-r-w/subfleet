@@ -9,7 +9,7 @@
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Review history","prompt":"FIRST_QUESTION"}}},
     {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"completed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-FIRST_QUESTION"}]}}}},

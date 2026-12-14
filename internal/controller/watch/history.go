@@ -47,6 +47,7 @@ type entry struct {
 	workflow   *operator.WorkflowEvent
 	subagent   *subagentCall
 	workflowOp string
+	hideToken  bool
 	matched    bool
 	hidden     bool
 	tone       tone
@@ -174,13 +175,15 @@ func (h *history) output(prompt int64, p *operator.HistoryPayload) {
 				workflow:   nil,
 				subagent:   sub,
 				workflowOp: "",
+				hideToken:  false,
 				matched:    false,
 				hidden:     false,
 				tone:       subagentCallTone(sub),
 			})
 			return
 		}
-		args := readToolArgs(p.Args)
+		hideToken := isWorkflowMCPTool(name, detail, p.Args)
+		args := readToolArgs(p.Args, hideToken)
 		wfOp := workflowToolOp(name, detail)
 		if detail == "" {
 			detail = cmp.Or(summarizeToolArgs(args), text)
@@ -196,6 +199,7 @@ func (h *history) output(prompt int64, p *operator.HistoryPayload) {
 			workflow:   nil,
 			subagent:   nil,
 			workflowOp: wfOp,
+			hideToken:  hideToken,
 			matched:    false,
 			hidden:     false,
 			tone:       accent,
@@ -235,6 +239,7 @@ func (h *history) setToolResult(prompt int64, p *operator.HistoryPayload, text s
 				workflow:   nil,
 				subagent:   sub,
 				workflowOp: "",
+				hideToken:  false,
 				matched:    false,
 				hidden:     false,
 				tone:       subagentCallTone(sub),
@@ -309,6 +314,7 @@ func (h *history) workflowEvent(prompt int64, ev *operator.WorkflowEvent) {
 		workflow:   &copied,
 		subagent:   nil,
 		workflowOp: op,
+		hideToken:  false,
 		matched:    matched,
 		hidden:     false,
 		tone:       workflowEventTone(copied.Kind),
@@ -341,7 +347,7 @@ func (e *entry) setResult(p *operator.HistoryPayload, text string, failed bool) 
 	subject := mo.PointerToOption(p.Subject).OrEmpty()
 	preview := singleLine(subject)
 	if p.Args != nil {
-		e.args = readToolArgs(p.Args)
+		e.args = readToolArgs(p.Args, e.hideToken)
 		e.detail = clean(cmp.Or(preview, summarizeToolArgs(e.args)))
 	} else if e.detail == "" {
 		e.detail = preview
@@ -443,6 +449,7 @@ func (h *history) append(kind entryKind, title, detail string, color tone) {
 			workflow:   nil,
 			subagent:   nil,
 			workflowOp: "",
+			hideToken:  false,
 			matched:    false,
 			hidden:     false,
 			tone:       color,

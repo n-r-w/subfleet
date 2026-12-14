@@ -91,10 +91,11 @@ agents:
 	// Arrange a launch from the loaded generation before workflows are disabled.
 	agents := catalog.New(cfg, nil)
 	host := session.Identity{
-		Agent:     "orchestrator",
-		SessionID: mo.None[string](),
-		Depth:     0,
-		Origin:    session.Origin{},
+		Agent:          "orchestrator",
+		SessionID:      mo.None[string](),
+		OrchestratorID: mo.None[string](),
+		Depth:          0,
+		Origin:         session.Origin{},
 	}
 	launch, initial, err := agents.SelectLaunch(host, "review")
 	require.NoError(t, err)

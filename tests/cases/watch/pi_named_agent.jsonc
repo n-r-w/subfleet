@@ -8,7 +8,7 @@
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     // Act by launching the role and opening a private watch after its first answer.
     {"id":"turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"behavior-assessment","cwd":"{{steps.project.response.cwd}}","description":"Review behavior","prompt":"assess"}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"],"timeout_seconds":2}}},

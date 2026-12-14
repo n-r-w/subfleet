@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	subagentOpInit   = "subagent_init"
+	subagentOpInit   = "init"
 	subagentOpList   = "subagent_list"
 	subagentOpStart  = "subagent_start"
 	subagentOpSend   = "subagent_send"
@@ -17,6 +17,8 @@ const (
 	subagentOpStatus = "subagent_status"
 	subagentOpStop   = "subagent_stop"
 
+	subagentArgServerName     = "ServerName"
+	subagentServerName        = "subfleet"
 	subagentArgToolName       = "ToolName"
 	subagentArgArguments      = "Arguments"
 	subagentArgSubagent       = "subagent"
@@ -93,10 +95,9 @@ type subagentCall struct {
 	stopOutcome  string
 }
 
-// subagentToolOp identifies any of the seven subagent_* MCP tools across backends and MCP modes.
+// subagentToolOp identifies init and the six subagent_* MCP tools across backends and MCP modes.
 func subagentToolOp(tool, subject string, args map[string]any) string {
 	ops := []string{
-		subagentOpInit,
 		subagentOpList,
 		subagentOpStart,
 		subagentOpSend,
@@ -107,10 +108,41 @@ func subagentToolOp(tool, subject string, args map[string]any) string {
 	if op := matchMCPToolOp(tool, subject, ops); op != "" {
 		return op
 	}
+	if matchesInitTool(tool, subject, args) {
+		return subagentOpInit
+	}
 	if name := stringArg(args, subagentArgToolName); name != "" {
 		return matchMCPToolOp(name, "", ops)
 	}
 	return ""
+}
+
+// matchesInitTool matches Subfleet's init tool without false-positiving on unrelated *_init tools.
+func matchesInitTool(tool, subject string, args map[string]any) bool {
+	if matchesInitName(canonicalMCPToolName(tool, subject)) {
+		return true
+	}
+	name := singleLine(stringArg(args, subagentArgToolName))
+	if name == "" {
+		return false
+	}
+	server := singleLine(stringArg(args, subagentArgServerName))
+	if server != "" && server != subagentServerName {
+		return false
+	}
+	return matchesInitName(name)
+}
+
+func matchesInitName(name string) bool {
+	if name == subagentOpInit {
+		return true
+	}
+	for _, sep := range []string{"_", "/", ":", "."} {
+		if strings.HasSuffix(name, subagentServerName+sep+subagentOpInit) {
+			return true
+		}
+	}
+	return false
 }
 
 // newSubagentCall initializes a pending structured subagent tool call from recorded arguments.

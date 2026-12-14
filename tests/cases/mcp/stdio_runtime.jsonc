@@ -17,7 +17,7 @@
     {"id":"second-tools","kind":"action","handler":"ListTools","request":{"client":"second"}},
     {"id":"stdio-tools","kind":"action","handler":"ListTools","request":{"client":"stdio"}},
     // Assert that stdio advertises exactly the seven public tools.
-    {"id":"check-inventory","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-tools.response}}","expected":{"subagent_init":{"$present":true},"subagent_list":{"$present":true},"subagent_start":{"$present":true},"subagent_send":{"$present":true},"subagent_status":{"$present":true},"subagent_wait":{"$present":true},"subagent_stop":{"$present":true}}}},
+    {"id":"check-inventory","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-tools.response}}","expected":{"init":{"$present":true},"subagent_list":{"$present":true},"subagent_start":{"$present":true},"subagent_send":{"$present":true},"subagent_status":{"$present":true},"subagent_wait":{"$present":true},"subagent_stop":{"$present":true}}}},
     // Assert that both bridges expose the same names and input constraints.
     {"id":"check-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-tools.response}}","expected":"{{steps.second-tools.response}}"}},
     // Act by trying discovery with an unissued credential on both connections.
@@ -27,8 +27,8 @@
     {"id":"check-second-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.second-denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stdio-denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by creating two orchestrators over stdio and discovering the worker as the first owner.
-    {"id":"owner-a","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_init","arguments":{}}},
-    {"id":"owner-b","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_init","arguments":{}}},
+    {"id":"owner-a","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
+    {"id":"owner-b","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
     {"id":"roles","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}"}}},
     // Assert that the first owner's credential admits discovery of the configured worker.
     {"id":"check-roles","kind":"verify","handler":"Verify","request":{"actual":"{{steps.roles.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}}},

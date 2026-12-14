@@ -7,7 +7,7 @@
     {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"wd-child","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"spawn-child-hold"}},
     {"id":"wd-stall-cancel","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-cancel"}},
     {"id":"wd-stall-init","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"stall-init"}},

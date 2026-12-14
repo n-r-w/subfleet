@@ -7,7 +7,7 @@
     {"id": "install-pi", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
-    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     // Act and assert: a failed reservation leaves no session and consumes no ID.
@@ -33,7 +33,7 @@
     // Assert the observed launch ID cannot authorize delegation after the acceptance write failed.
     {"id":"observed","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.gate.response.cwd}}","inspect_session":true}},
     {"id":"child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.observed.response.session_id}}"}},
-    {"id":"initialize","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_init","arguments":{}}},
+    {"id":"initialize","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"init","arguments":{}}},
     {"id":"denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initialize.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"follow-up","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cannot resume"}}},
     {"id":"check-follow-up","kind":"verify","handler":"Verify","request":{"actual":"{{steps.follow-up.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},

@@ -32,7 +32,7 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 			handshake     = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
 				`{"protocolVersion":%q,"capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
 			initialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
-			call        = `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"subagent_init"}}`
+			call        = `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"init"}}`
 			waitCall    = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"subagent_wait",` +
 				`"arguments":{"orchestrator_token":"token","session_ids":["sf-1"],"timeout_seconds":60}}}`
 		)

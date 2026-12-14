@@ -30,12 +30,14 @@ const (
 	activateSchema = `{
   "type":"object","additionalProperties":false,"required":["workflow_id"],
   "properties":{
+    "orchestrator_token":{"type":"string","description":
+      "Token returned by init. Required for standalone runs; omit for delegated work."},
     "workflow_id":{"type":"string","description":
       "ID from workflow_list. For replacement, choose a different workflow."},
-    "start_key":{"type":"string","description":
-      "Choose a unique key for each new task. Reuse it only to retry the same request after an uncertain result."},
     "cwd":{"type":"string","description":
-      "For a new standalone run use the absolute task directory. Repeat exactly on retry. Omit otherwise."},
+      "For a new standalone run use the absolute task directory. Omit otherwise."},
+    "description":{"type":"string","description":
+      "Optional short description of the task."},
     "run_id":{"type":"string","description":
       "Only for replacement: ID of the run to end, from your task, workflow_activate or workflow_find."},
     "revision":{"type":"integer","description":"Only for replacement: use the latest revision returned for that run."}
@@ -44,6 +46,8 @@ const (
 	transitionSchema = `{
   "type":"object","additionalProperties":false,"required":["run_id","revision","to","basis"],
   "properties":{
+    "orchestrator_token":{"type":"string","description":
+      "Token returned by init. Required for standalone runs; omit for delegated work."},
     "run_id":{"type":"string","description":"Use the run_id from your task, workflow_activate or workflow_find."},
     "revision":{"type":"integer","description":"Use the latest revision returned for this run."},
     "to":{"type":"string","description":"Destination stage ID (to) from stage.transitions."},
@@ -54,22 +58,39 @@ const (
  }`
 )
 
-// activateInput distinguishes a fresh start or retry from replacement.
-type activateInput struct {
-	WorkflowID string  `json:"workflow_id"`
-	StartKey   *string `json:"start_key,omitempty"`
-	CWD        *string `json:"cwd,omitempty"`
-	RunID      *string `json:"run_id,omitempty"`
-	Revision   *int64  `json:"revision,omitempty"`
+// workflowTokenInput extracts the optional standalone orchestrator token from workflow tool arguments.
+type workflowTokenInput interface {
+	workflowToken() string
 }
 
-// findInput selects the standalone task directory or the delegated session.
+// workflowAuth carries the orchestrator credential required for standalone workflow operations.
+type workflowAuth struct {
+	//nolint:lll // Struct tag carries the exact MCP parameter description.
+	Token string `json:"orchestrator_token,omitempty" jsonschema:"Token returned by init. Required for standalone runs; omit for delegated work."`
+}
+
+func (a workflowAuth) workflowToken() string { return a.Token }
+
+// activateInput distinguishes a fresh start from replacement.
+type activateInput struct {
+	workflowAuth
+	WorkflowID  string  `json:"workflow_id"`
+	CWD         *string `json:"cwd,omitempty"`
+	Description *string `json:"description,omitempty"`
+	RunID       *string `json:"run_id,omitempty"`
+	Revision    *int64  `json:"revision,omitempty"`
+}
+
+// findInput selects the standalone orchestrator (optionally filtered by directory) or the delegated session.
 type findInput struct {
-	CWD string `json:"cwd,omitempty" jsonschema:"Absolute working directory for standalone runs. Omit for delegated work."`
+	workflowAuth
+	//nolint:lll // Struct tag carries the exact MCP parameter description.
+	CWD string `json:"cwd,omitempty" jsonschema:"Optional absolute working directory filter for standalone runs. Omit for delegated work."`
 }
 
 // inspectInput identifies one run under the verified owner.
 type inspectInput struct {
+	workflowAuth
 	RunID string `json:"run_id" jsonschema:"Use the run_id from your task, workflow_activate or workflow_find."`
 }
 
@@ -102,11 +123,12 @@ type workflowListOutput struct {
 
 // candidateOutput identifies an unfinished task for explicit selection.
 type candidateOutput struct {
-	RunID      string `json:"run_id"`
-	WorkflowID string `json:"workflow_id"`
-	StageID    string `json:"stage_id"`
-	CWD        string `json:"cwd"`
-	UpdatedAt  string `json:"updated_at"`
+	RunID       string `json:"run_id"`
+	WorkflowID  string `json:"workflow_id"`
+	StageID     string `json:"stage_id"`
+	CWD         string `json:"cwd"`
+	Description string `json:"description,omitempty"`
+	UpdatedAt   string `json:"updated_at"`
 }
 
 // findOutput keeps independent tasks distinct even in the same directory.
@@ -118,8 +140,9 @@ type findOutput struct {
 func (s *Service) registerWorkflows() {
 	const (
 		list     = "List workflows you can start."
-		activate = "Start a workflow with a fresh start_key to get a run_id and revision. " +
-			"If the start is uncertain, repeat the same key and arguments. " +
+		activate = "Start a workflow to get a run_id and revision " +
+			"(at most one active run per orchestrator or delegated session). " +
+			"If the result is lost, check workflow_find before starting again. " +
 			"To replace an active run, supply its run_id and revision instead. " +
 			"If replacement is uncertain, call workflow_inspect before retrying."
 		find       = "Find unfinished runs. Choose a run_id explicitly and call workflow_inspect."
@@ -162,12 +185,34 @@ func addWorkflow[In, Out any](
 			return zero, err
 		}
 		defer release()
-		actor, err := s.workflowCaller(ctx)
+		var actor session.Identity
+		if auth, ok := any(in).(workflowTokenInput); ok {
+			actor, err = s.workflowAuthorizedCaller(ctx, auth.workflowToken())
+		} else {
+			actor, err = s.workflowCaller(ctx)
+		}
 		if err != nil {
 			return zero, err
 		}
 		return run(ctx, actor, in)
 	})
+}
+
+// workflowAuthorizedCaller resolves a delegated caller by bound session or a standalone caller by orchestrator token.
+func (s *Service) workflowAuthorizedCaller(ctx context.Context, token string) (session.Identity, error) {
+	if boundSession(ctx).IsSome() {
+		return s.workflowCaller(ctx)
+	}
+	actor, err := s.delegation.VerifyOrchestrator(ctx, Credentials{
+		SessionID: mo.None[string](),
+		Token:     token,
+	})
+	if err != nil {
+		if _, refused := errors.AsType[delegationRejectionError](err); !refused {
+			return session.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)
+		}
+	}
+	return actor, err
 }
 
 // workflowCaller records storage failures without attributing them to an unverified caller.
@@ -200,25 +245,25 @@ func (s *Service) listWorkflows(ctx context.Context, actor session.Identity, _ s
 func (s *Service) activate(ctx context.Context, actor session.Identity, in activateInput) (runOutput, error) {
 	const (
 		missing = "Supply a workflow_id from workflow_list."
-		mode    = "Use a nonblank start_key for new work or run_id and revision for replacement."
+		mode    = "Supply both run_id and revision to replace an active run, or omit both to start a new run."
 	)
 	if strings.TrimSpace(in.WorkflowID) == "" {
 		return runOutput{}, invalidToolArgumentError(missing)
 	}
 	input := Activation{
-		Catalog:    ctx.Value(catalogKey{}).(config.WorkflowCatalog),
-		WorkflowID: in.WorkflowID,
-		StartKey:   mo.PointerToOption(in.StartKey),
-		CWD:        mo.PointerToOption(in.CWD),
-		Replace:    mo.None[Selection](),
+		Catalog:     ctx.Value(catalogKey{}).(config.WorkflowCatalog),
+		WorkflowID:  in.WorkflowID,
+		CWD:         mo.PointerToOption(in.CWD),
+		Description: mo.PointerToOption(in.Description),
+		Replace:     mo.None[Selection](),
 	}
 	switch {
-	case in.RunID != nil && in.Revision != nil && in.StartKey == nil:
+	case in.RunID != nil && in.Revision != nil:
 		input.Replace = mo.Some(Selection{
 			ID:       *in.RunID,
 			Revision: *in.Revision,
 		})
-	case in.RunID != nil || in.Revision != nil || in.StartKey == nil || strings.TrimSpace(*in.StartKey) == "":
+	case in.RunID != nil || in.Revision != nil:
 		return runOutput{}, invalidToolArgumentError(mode)
 	}
 	run, err := s.workflows.Activate(ctx, actor, input)
@@ -237,11 +282,12 @@ func (s *Service) find(ctx context.Context, actor session.Identity, in findInput
 	out := make([]candidateOutput, 0, len(runs))
 	for _, r := range runs {
 		out = append(out, candidateOutput{
-			RunID:      r.ID,
-			WorkflowID: r.WorkflowID,
-			StageID:    r.StageID,
-			CWD:        r.CWD,
-			UpdatedAt:  r.UpdatedAt.Format(time.RFC3339Nano),
+			RunID:       r.ID,
+			WorkflowID:  r.WorkflowID,
+			StageID:     r.StageID,
+			CWD:         r.CWD,
+			Description: r.Description,
+			UpdatedAt:   r.UpdatedAt.Format(time.RFC3339Nano),
 		})
 	}
 	return findOutput{Runs: out}, nil

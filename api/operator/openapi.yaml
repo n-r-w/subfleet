@@ -766,6 +766,9 @@ components:
         stage_summary:
           type: string
           description: Human-readable description or goal of the current stage, when recorded.
+        description:
+          type: string
+          description: Optional short task description recorded when the run started.
         status:
           type: string
           enum:
@@ -779,6 +782,9 @@ components:
         initiator:
           type: string
           description: Immediate launcher, or orchestrator for standalone work.
+        orchestrator_id:
+          type: string
+          description: Orchestrator session identifier, present only for a standalone run.
         agent:
           type: string
           description: Executing subagent, present only for a delegated run.

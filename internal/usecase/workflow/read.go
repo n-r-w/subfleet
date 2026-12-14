@@ -11,18 +11,28 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-// Find locates active tasks by exact physical directory or delegated session.
+// ownerOf extracts the workflow ownership scope from the verified caller identity.
+func ownerOf(actor session.Identity) Owner {
+	return Owner{
+		SessionID:      actor.SessionID,
+		OrchestratorID: actor.OrchestratorID,
+	}
+}
+
+// Find locates active tasks for the verified orchestrator (optionally filtered by directory) or delegated session.
 func (s *Service) Find(ctx context.Context, actor session.Identity, cwd string) ([]mcp.Candidate, error) {
-	if actor.SessionID.IsNone() {
+	physicalCWD := mo.None[string]()
+	if actor.SessionID.IsNone() && cwd != "" {
 		dir, err := s.dirs.ResolveWorkingDirectory(cwd)
 		if err != nil {
 			return nil, s.failure(ctx, opSearchDirectory, actor, "", err, mcp.ErrWorkflowDirectory)
 		}
 		actor.Origin.PhysicalCWD = dir
+		physicalCWD = mo.Some(dir)
 	}
-	rows, err := s.repo.Find(ctx, actor.SessionID, actor.Origin.PhysicalCWD)
+	rows, err := s.repo.Find(ctx, ownerOf(actor), physicalCWD)
 	if err != nil {
-		if actor.SessionID.IsNone() {
+		if actor.SessionID.IsNone() && actor.Origin.PhysicalCWD != "" {
 			// Git scopes operator diagnostics only. A failed lookup must not replace the search error.
 			if git, gitErr := s.dirs.ResolveGitCommonDir(ctx, actor.Origin.PhysicalCWD); gitErr == nil {
 				actor.Origin.GitCommonDir = git
@@ -45,7 +55,7 @@ func (s *Service) Inspect(ctx context.Context, actor session.Identity, id string
 
 // load returns the same refusal for an absent run and another owner's run.
 func (s *Service) load(ctx context.Context, actor session.Identity, id string) (Record, error) {
-	result, err := s.repo.Read(ctx, actor.SessionID, id)
+	result, err := s.repo.Read(ctx, ownerOf(actor), id)
 	record, found := result.Get()
 	if err != nil {
 		var knownID string
@@ -88,7 +98,10 @@ func (s *Service) Guidance(
 			const inspect = "Before acting, use workflow_inspect with run_id=%s. | "
 			return fmt.Sprintf(inspect, runID), nil
 		}
-		saved, err := s.repo.Read(ctx, mo.Some(id), runID)
+		saved, err := s.repo.Read(ctx, Owner{
+			SessionID:      mo.Some(id),
+			OrchestratorID: mo.None[string](),
+		}, runID)
 		record, found := saved.Get()
 		if err == nil && !found {
 			err = mcp.ErrRunUnavailable

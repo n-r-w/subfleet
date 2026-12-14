@@ -38,15 +38,17 @@ const (
 	subagentPrefix = "subagent_"
 
 	// toolInit registers orchestrator initialization.
-	toolInit = "subagent_init"
+	toolInit = "init"
 
 	// serverName identifies the MCP implementation to clients.
 	serverName = "subfleet"
 
 	// initDescription explains how to use the returned credential.
-	initDescription = "Call once per conversation to delegate coding tasks to subagents. " +
-		"Pass the returned orchestrator_token only to the other subagent_* tools. " +
-		"Use subagent_list to choose a subagent, subagent_start to assign a task, and subagent_wait to get its answer."
+	initDescription = "Call once per conversation to initialize your Subfleet session " +
+		"for subagents and standalone workflows. " +
+		"Pass the returned orchestrator_token to subagent_* tools and standalone workflow_* tools. " +
+		"Use subagent_list to choose a subagent, subagent_start to assign a task, subagent_wait to get its answer, " +
+		"and workflow_list/workflow_activate to run workflows."
 
 	// shuttingDown is the admission rejection reason once closing starts.
 	shuttingDown = "daemon is shutting down"
@@ -75,7 +77,7 @@ var _ http.Handler = (*Service)(nil)
 // connectionKey addresses the immutable connection settings in the SDK session context.
 type connectionKey struct{}
 
-// initOutput is the public structured result of subagent_init.
+// initOutput is the public structured result of init.
 type initOutput struct {
 	Token string `json:"orchestrator_token"`
 }

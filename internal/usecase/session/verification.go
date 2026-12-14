@@ -46,10 +46,11 @@ func (s *Service) identify(
 	id, delegated := sessionID.Get()
 	if !delegated {
 		return state.Identity{
-			Agent:     config.Orchestrator,
-			Origin:    state.Origin{},
-			SessionID: mo.None[string](),
-			Depth:     0,
+			Agent:          config.Orchestrator,
+			Origin:         state.Origin{},
+			SessionID:      mo.None[string](),
+			OrchestratorID: mo.None[string](),
+			Depth:          0,
 		}, nil
 	}
 	identity, accepted, err := s.repo.ReadIdentity(ctx, id)
@@ -76,8 +77,12 @@ func (s *Service) identify(
 
 // VerifyOrchestrator returns the acting identity only when it owns the supplied credential.
 func (s *Service) VerifyOrchestrator(ctx context.Context, credentials mcp.Credentials) (state.Identity, error) {
-	_, actor, err := s.owner(ctx, credentials)
-	return actor, err
+	id, actor, err := s.owner(ctx, credentials)
+	if err != nil {
+		return state.Identity{}, err
+	}
+	actor.OrchestratorID = mo.Some(id)
+	return actor, nil
 }
 
 // owner resolves a verifier within the exact external or delegated binding.

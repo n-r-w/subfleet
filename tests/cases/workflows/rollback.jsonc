@@ -11,7 +11,7 @@
     {"id":"role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"worker: {","to":"worker: {workflows: [work], initial_workflow: work,"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect-host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{}}},
     {"id":"reserve","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"accept","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"close","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},

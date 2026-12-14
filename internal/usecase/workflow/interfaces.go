@@ -25,24 +25,36 @@ type ProjectDirResolver interface {
 	ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)
 }
 
-// Repository scopes access by optional session ID and commits starts and revision changes atomically.
-type Repository interface {
-	Started(context.Context, mo.Option[string], string) (mo.Option[Record], error)
-	Read(context.Context, mo.Option[string], string) (mo.Option[Record], error)
-	Find(context.Context, mo.Option[string], string) ([]Candidate, error)
-	Current(context.Context, string) (runID mo.Option[string], deferred bool, err error)
-	Create(context.Context, mo.Option[string], session.Origin, string, workflow.Run) (bool, error)
-	Save(context.Context, mo.Option[string], Record, workflow.Event, mo.Option[workflow.Run]) (bool, error)
+// Owner identifies either a delegated session or a standalone orchestrator.
+type Owner struct {
+	SessionID      mo.Option[string]
+	OrchestratorID mo.Option[string]
 }
 
-// Record binds a saved run to its original initiating agent and workspace.
+// Successor pairs a replacement run with the task description to record on it.
+type Successor struct {
+	Run         workflow.Run
+	Description string
+}
+
+// Repository scopes access by owner and commits starts and revision changes atomically.
+type Repository interface {
+	Read(context.Context, Owner, string) (mo.Option[Record], error)
+	Find(context.Context, Owner, mo.Option[string]) ([]Candidate, error)
+	Current(context.Context, string) (runID mo.Option[string], deferred bool, err error)
+	Create(context.Context, Owner, session.Origin, string, workflow.Run) (bool, error)
+	Save(context.Context, Owner, Record, workflow.Event, mo.Option[Successor]) (bool, error)
+}
+
+// Record binds a saved run to its original initiating agent, workspace, and task description.
 type Record struct {
-	Origin session.Origin
-	Run    workflow.Run
+	Origin      session.Origin
+	Description string
+	Run         workflow.Run
 }
 
 // Candidate identifies a task awaiting explicit selection.
 type Candidate struct {
-	ID, WorkflowID, StageID, CWD string
-	UpdatedAt                    time.Time
+	ID, WorkflowID, StageID, CWD, Description string
+	UpdatedAt                                 time.Time
 }

@@ -80,15 +80,19 @@ func (s *Service) listTools(
 	}
 	result, err := next(admitted, method, req)
 	if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
-		list.Tools = filterTools(list.Tools, s.catalog.ToolAccess(actor))
+		list.Tools = filterTools(list.Tools, s.catalog.ToolAccess(actor), actor.SessionID.IsNone())
 	}
 	return result, err
 }
 
 // filterTools returns a fresh slice containing only tools from permitted families.
-func filterTools(tools []*mcp.Tool, access ToolAccess) []*mcp.Tool {
+func filterTools(tools []*mcp.Tool, access ToolAccess, topLevel bool) []*mcp.Tool {
+	showInit := access.Subagents || (access.Workflows && topLevel)
 	filtered := make([]*mcp.Tool, 0, len(tools))
 	for _, tool := range tools {
+		if tool.Name == toolInit && !showInit {
+			continue
+		}
 		if !access.Subagents && strings.HasPrefix(tool.Name, subagentPrefix) {
 			continue
 		}
@@ -148,9 +152,9 @@ func getPrompt(
 	const (
 		unavailable = "Prompt unavailable. If prompts are listed, choose one and omit arguments."
 		userRole    = "user"
-		preview     = "%s\nTo start a new run, call workflow_activate with workflow_id=%q and a fresh start_key. %s"
-		standalone  = "Supply the absolute task directory as cwd."
-		delegated   = "Omit cwd to use your delegated workspace."
+		preview     = "%s\nTo start a new run, call workflow_activate with workflow_id=%q. %s"
+		standalone  = "Supply orchestrator_token (from init) and the absolute task directory as cwd."
+		delegated   = "Omit orchestrator_token and cwd to use your delegated workspace."
 	)
 	def, ok := catalog.Lookup(actor.Agent, params.Name)
 	if !ok || len(params.Arguments) != 0 {

@@ -6,7 +6,7 @@
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"fault","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER refuse_terminal_intent BEFORE INSERT ON session_events WHEN NEW.kind='input_sent' BEGIN SELECT RAISE(ABORT,'fixture intent rejected'); END"}},
     // Act by starting a turn while its input intent cannot commit.

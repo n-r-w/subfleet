@@ -45,10 +45,11 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		// Act by publishing during the first discovery call and listing again after its probe completes.
 		go func() {
 			agents, err := service.ListSubagents(t.Context(), state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "orchestrator",
-				SessionID: mo.None[string](),
-				Depth:     0,
+				Origin:         state.Origin{},
+				Agent:          "orchestrator",
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          0,
 			})
 			listed <- agents
 			failures <- err
@@ -59,10 +60,11 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		initialResult := <-listed
 		require.NoError(t, <-failures)
 		current, err := service.ListSubagents(t.Context(), state.Identity{
-			Origin:    state.Origin{},
-			Agent:     "orchestrator",
-			SessionID: mo.None[string](),
-			Depth:     0,
+			Origin:         state.Origin{},
+			Agent:          "orchestrator",
+			SessionID:      mo.None[string](),
+			OrchestratorID: mo.None[string](),
+			Depth:          0,
 		})
 
 		// Assert each discovery's description belongs to its probed installation.

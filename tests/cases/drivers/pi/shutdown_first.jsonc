@@ -7,7 +7,7 @@
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect-main","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"main"}},
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"main","tool":"subagent_init","arguments":{}}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"main","tool":"init","arguments":{}}},
     {"id":"gate","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"attempt","kind":"action","handler":"BeginMCP","request":{"client":"main","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.gate.response.cwd}}","description":"shutdown","prompt":"no-ack"}}},
     {"id":"seen","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.gate.response.cwd}}","inspect_session":true,"expect_submissions":1},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
@@ -17,7 +17,7 @@
     {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true}},"mode":"partial"}},
     // Assert a pending reservation cannot authorize delegation for a removed agent.
     {"id":"connect-pending","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"pending","session_id":"{{steps.seen.response.session_id}}"}},
-    {"id":"pending","kind":"action","handler":"CallMCP","request":{"client":"pending","tool":"subagent_init","arguments":{}}},
+    {"id":"pending","kind":"action","handler":"CallMCP","request":{"client":"pending","tool":"init","arguments":{}}},
     {"id":"check-pending","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pending.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by shutting down the daemon after the peer received its input.
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
@@ -32,7 +32,7 @@
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect-child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.seen.response.session_id}}"}},
     {"id":"connect-parent","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"parent"}},
-    {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_init","arguments":{}}},
+    {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"init","arguments":{}}},
     {"id":"check-invalid","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"retry"}}}
   ],

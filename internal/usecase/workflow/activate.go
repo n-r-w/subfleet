@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"strings"
 
 	"github.com/samber/mo"
 
@@ -14,11 +15,6 @@ import (
 func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.Activation) (workflow.Run, error) {
 	if selection, ok := in.Replace.Get(); ok {
 		return s.replace(ctx, actor, in, selection)
-	}
-	key := in.StartKey.OrEmpty()
-	existing, err := s.retry(ctx, actor, in, key)
-	if err != nil || existing.IsSome() {
-		return existing.OrEmpty(), err
 	}
 	def, ok := in.Catalog.Lookup(actor.Agent, in.WorkflowID)
 	if !ok {
@@ -42,8 +38,9 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 		}
 		actor.Origin.GitCommonDir = git
 	}
+	description := strings.TrimSpace(in.Description.OrEmpty())
 	run := def.Start()
-	created, err := s.repo.Create(ctx, actor.SessionID, actor.Origin, key, run)
+	created, err := s.repo.Create(ctx, ownerOf(actor), actor.Origin, description, run)
 	if err != nil {
 		return workflow.Run{}, s.failure(ctx, opActivate, actor, run.ID, err, mcp.ErrWorkflowStart)
 	}
@@ -51,37 +48,7 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 		s.emitSessionEvent(ctx, actor.SessionID, workflow.NewStartEvent(run, workflow.EventActivate))
 		return run, nil
 	}
-	// Only a competing key or active-session constraint can decline the insert.
-	winner, err := s.retry(ctx, actor, in, key)
-	if err != nil || winner.IsSome() {
-		return winner.OrEmpty(), err
-	}
 	return workflow.Run{}, deny(mcp.ErrActiveRun)
-}
-
-// retry compares the original spelling, never a newly resolved directory or current grants.
-func (s *Service) retry(
-	ctx context.Context,
-	actor session.Identity,
-	in mcp.Activation,
-	key string,
-) (mo.Option[workflow.Run], error) {
-	result, err := s.repo.Started(ctx, actor.SessionID, key)
-	record, found := result.Get()
-	if err != nil {
-		if found {
-			actor.Origin = record.Origin
-		}
-		return mo.None[workflow.Run](), s.failure(ctx, opRetry, actor, record.Run.ID, err, mcp.ErrWorkflowStart)
-	}
-	if !found {
-		return mo.None[workflow.Run](), nil
-	}
-	if in.WorkflowID != record.Run.Definition.ID ||
-		(actor.SessionID.IsNone() && in.CWD.OrEmpty() != record.Origin.CWD) {
-		return mo.None[workflow.Run](), deny(mcp.ErrStartKeyConflict)
-	}
-	return mo.Some(record.Run), nil
 }
 
 // replace keeps the original workspace even if the request supplies another one.
@@ -103,8 +70,15 @@ func (s *Service) replace(
 		return workflow.Run{}, deny(mcp.ErrWorkflowForbidden)
 	}
 	next := record.Run.Replace(def)
+	nextDesc := strings.TrimSpace(in.Description.OrEmpty())
+	if nextDesc == "" {
+		nextDesc = record.Description
+	}
 	event := workflow.NewReplaceEvent(record.Run, next)
-	if saveErr := s.save(ctx, actor, record, event, mo.Some(next)); saveErr != nil {
+	if saveErr := s.save(ctx, actor, record, event, mo.Some(Successor{
+		Run:         next,
+		Description: nextDesc,
+	})); saveErr != nil {
 		return workflow.Run{}, saveErr
 	}
 	s.emitSessionEvent(ctx, actor.SessionID, event)

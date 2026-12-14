@@ -20,7 +20,7 @@
     // Assert that the bridge rejects the custom path.
     {"id":"check-unknown","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown.response}}","expected":{"code":-32000,"message":{"$not_empty":true}}}},
     // Act by obtaining a credential and requesting discovery using the restricted connection.
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"init","arguments":{}}},
     {"id":"restricted-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
     // Assert that discovery honors the restricted owner and its empty grants.
     {"id":"check-restricted-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},

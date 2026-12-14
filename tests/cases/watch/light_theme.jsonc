@@ -9,7 +9,7 @@
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Review Go markup","prompt":"Inspect Markdown\n\n## Go example\n\n```go\npackage main\n```"}}},
     {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"],"timeout_seconds":2}}},
     // Act by launching sfw with the shared YAML and unfolding the two cards.

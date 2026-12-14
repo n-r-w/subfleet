@@ -122,7 +122,7 @@ func TestConnectionBinding(t *testing.T) {
 				require.Equal(t, []any{}, listed.Result.Prompts)
 
 				// Act through the original bridge.
-				const call = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"subagent_init"}}`
+				const call = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"init"}}`
 				status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, headers, call)
 
 				// Assert the original session still returns the owner token.
@@ -169,7 +169,7 @@ func TestSDKDiagnostics(t *testing.T) {
 		unknown = "unknown-" + token
 	)
 	for _, tc := range []struct{ name, arguments, original string }{
-		{"subagent_init", `{"` + extra + `":true}`, extra},
+		{"init", `{"` + extra + `":true}`, extra},
 		{unknown, "{}", unknown},
 	} {
 		// Act on an extra field or an unknown tool.

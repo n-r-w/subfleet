@@ -7,7 +7,7 @@
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
     {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
@@ -35,7 +35,7 @@
     {"id":"checkpoint","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
     // Assert that the saved observation survives restart unchanged.
     {"id":"check-checkpoint","kind":"verify","handler":"Verify","request":{"actual":"{{steps.checkpoint.response}}","expected":"{{steps.saved.response}}"}},
-    {"id":"outsider","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"outsider","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"isolated","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.outsider.response.structured.orchestrator_token}}"}}},
     // Assert that another owner sees no sessions and restart neither replays input nor launches a new pane.
     {"id":"check-isolated","kind":"verify","handler":"Verify","request":{"actual":"{{steps.isolated.response}}","expected":{"is_error":false,"structured":{"sessions":[]}}}},

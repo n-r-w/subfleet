@@ -32,7 +32,7 @@
 
     // Act: Run one Antigravity ACP session and verify private --log-file was created under state/acp-logs and removed on close.
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"wd-log","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
     {"id":"start-log","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"acp_restricted","cwd":"{{steps.wd-log.response.cwd}}","description":"log","prompt":"hello"}}},
     {"id":"wait-log","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-log.response.structured.session_id}}"],"timeout_seconds":5}}},

@@ -483,15 +483,21 @@ type WorkflowRun struct {
 	CreatedAt time.Time `json:"created_at"`
 	Cwd       string    `json:"cwd"`
 
+	// Description Optional short task description recorded when the run started.
+	Description *string `json:"description,omitempty"`
+
 	// Events Chronological lifecycle history recorded for this run.
 	Events       []WorkflowEvent `json:"events"`
 	GitCommonDir *string         `json:"git_common_dir,omitempty"`
 
 	// Initiator Immediate launcher, or orchestrator for standalone work.
-	Initiator   string `json:"initiator"`
-	PhysicalCwd string `json:"physical_cwd"`
-	Revision    int64  `json:"revision"`
-	RunId       string `json:"run_id"`
+	Initiator string `json:"initiator"`
+
+	// OrchestratorId Orchestrator session identifier, present only for a standalone run.
+	OrchestratorId *string `json:"orchestrator_id,omitempty"`
+	PhysicalCwd    string  `json:"physical_cwd"`
+	Revision       int64   `json:"revision"`
+	RunId          string  `json:"run_id"`
 
 	// SessionId Global journal identifier for delegated work.
 	SessionId *string `json:"session_id,omitempty"`

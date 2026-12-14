@@ -11,7 +11,7 @@
     {"id":"assign","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: fixture\n    workflows: [work]\n    initial_workflow: work"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"first","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"gate","description":"fixture"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1,"inspect_session":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
@@ -32,7 +32,7 @@
     {"id":"removed","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||(turn_started_at_ms IS NULL) FROM sessions WHERE id='sf-1'"}},
     {"id":"check-removed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed.response}}","expected":{"values":["error:1"]}}},
     {"id":"child","kind":"prepare","handler":"ConnectStdioMCP","request":{"session_id":"{{steps.peer.response.session_id}}","client":"child"}},
-    {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_init","arguments":{}}},
+    {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"init","arguments":{}}},
     {"id":"check-invalid","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that the pane is released without resending the input or recording acceptance, and the result is classified as uncertain.

@@ -7,7 +7,7 @@
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
     {"id":"reject-binding","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_binding BEFORE INSERT ON session_events WHEN NEW.kind = 'backend_session_bound' BEGIN SELECT RAISE(ABORT, 'fixture rejected Codex binding!'); END"}},
     // Act by starting a session while the acquired thread cannot be committed.

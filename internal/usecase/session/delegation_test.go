@@ -228,9 +228,11 @@ func TestShortOrchestratorToken(t *testing.T) {
 	repo.EXPECT().OrchestratorID(gomock.Any(), savedHash, mo.None[string]()).Return("orch-1", nil)
 	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("sfo_0000000000000000"), mo.None[string]()).Return("", nil)
 	actor, err := svc.VerifyOrchestrator(t.Context(), testCredentials(init.Token))
-	// Assert the valid short token authorizes the caller.
+	// Assert the valid short token authorizes the caller and attaches its orchestrator ID.
 	require.NoError(t, err)
-	require.Equal(t, testActor(), actor)
+	expected := testActor()
+	expected.OrchestratorID = mo.Some("orch-1")
+	require.Equal(t, expected, actor)
 	_, rejected := svc.VerifyOrchestrator(t.Context(), testCredentials("sfo_0000000000000000"))
 	require.Error(t, rejected)
 }
@@ -246,9 +248,10 @@ func testCredentials(token string) mcp.Credentials {
 // testActor is the external initiator.
 func testActor() state.Identity {
 	return state.Identity{
-		Origin:    state.Origin{},
-		Agent:     "orchestrator",
-		Depth:     0,
-		SessionID: mo.None[string](),
+		Origin:         state.Origin{},
+		Agent:          "orchestrator",
+		Depth:          0,
+		SessionID:      mo.None[string](),
+		OrchestratorID: mo.None[string](),
 	}
 }

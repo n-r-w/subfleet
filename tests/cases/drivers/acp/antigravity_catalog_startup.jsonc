@@ -6,7 +6,7 @@
     {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"recovery-dir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"catalog-recovers"}},
     {"id":"outage-dir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"catalog-down"}},
 

@@ -37,22 +37,24 @@ func TestRunNavigation(t *testing.T) {
 	top := m.selection.history.top
 	require.Positive(t, top)
 	run := operator.WorkflowRun{
-		Agent:        new("reviewer"),
-		Initiator:    "parent",
-		RunId:        "ONE",
-		WorkflowId:   "draft",
-		StageId:      "check",
-		StageSummary: nil,
-		Status:       operator.WorkflowRunStatusActive,
-		Revision:     2,
-		Cwd:          "/alias",
-		PhysicalCwd:  "/very/long/physical/path/WORKTREE",
-		GitCommonDir: new("/git"),
-		CreatedAt:    time.Unix(1, 0).UTC(),
-		UpdatedAt:    time.Unix(2, 0).UTC(),
-		SessionId:    new("sf-88"),
-		SuccessorId:  nil,
-		Events:       nil,
+		Agent:          new("reviewer"),
+		Initiator:      "parent",
+		OrchestratorId: nil,
+		RunId:          "ONE",
+		WorkflowId:     "draft",
+		StageId:        "check",
+		StageSummary:   nil,
+		Description:    nil,
+		Status:         operator.WorkflowRunStatusActive,
+		Revision:       2,
+		Cwd:            "/alias",
+		PhysicalCwd:    "/very/long/physical/path/WORKTREE",
+		GitCommonDir:   new("/git"),
+		CreatedAt:      time.Unix(1, 0).UTC(),
+		UpdatedAt:      time.Unix(2, 0).UTC(),
+		SessionId:      new("sf-88"),
+		SuccessorId:    nil,
+		Events:         nil,
 	}
 	closed := run
 	closed.Agent = new("qa")
@@ -160,21 +162,23 @@ func TestRunsPanelListChronologyAndSessionJump(t *testing.T) {
 	})
 	ts := time.Date(2026, 12, 14, 15, 4, 5, 0, time.UTC)
 	delegated := operator.WorkflowRun{
-		RunId:        "run-del",
-		WorkflowId:   "subagent-analysis",
-		StageId:      "deliver",
-		StageSummary: new("Deliver the verified analysis"),
-		Status:       operator.WorkflowRunStatusActive,
-		Revision:     2,
-		Initiator:    "orchestrator",
-		Agent:        new("analyst"),
-		SessionId:    new("sf-42"),
-		SuccessorId:  nil,
-		Cwd:          "/very/long/project/workspace",
-		PhysicalCwd:  "/very/long/project/workspace",
-		GitCommonDir: new("/very/long/project/.git"),
-		CreatedAt:    ts,
-		UpdatedAt:    ts.Add(time.Minute),
+		RunId:          "run-del",
+		WorkflowId:     "subagent-analysis",
+		StageId:        "deliver",
+		StageSummary:   new("Deliver the verified analysis"),
+		Description:    nil,
+		Status:         operator.WorkflowRunStatusActive,
+		Revision:       2,
+		Initiator:      "orchestrator",
+		OrchestratorId: nil,
+		Agent:          new("analyst"),
+		SessionId:      new("sf-42"),
+		SuccessorId:    nil,
+		Cwd:            "/very/long/project/workspace",
+		PhysicalCwd:    "/very/long/project/workspace",
+		GitCommonDir:   new("/very/long/project/.git"),
+		CreatedAt:      ts,
+		UpdatedAt:      ts.Add(time.Minute),
 		Events: []operator.WorkflowEvent{
 			{
 				RunId:      "run-del",
@@ -218,21 +222,23 @@ func TestRunsPanelListChronologyAndSessionJump(t *testing.T) {
 		},
 	}
 	standalone := operator.WorkflowRun{
-		RunId:        "run-stand",
-		WorkflowId:   "plan",
-		StageId:      "done",
-		StageSummary: new("Plan ready"),
-		Status:       operator.WorkflowRunStatusExited,
-		Revision:     2,
-		Initiator:    "orchestrator",
-		Agent:        nil,
-		SessionId:    nil,
-		SuccessorId:  nil,
-		Cwd:          "/very/long/standalone/path",
-		PhysicalCwd:  "/very/long/standalone/path",
-		GitCommonDir: nil,
-		CreatedAt:    ts,
-		UpdatedAt:    ts.Add(2 * time.Minute),
+		RunId:          "run-stand",
+		WorkflowId:     "plan",
+		StageId:        "done",
+		StageSummary:   new("Plan ready"),
+		Description:    nil,
+		Status:         operator.WorkflowRunStatusExited,
+		Revision:       2,
+		Initiator:      "orchestrator",
+		OrchestratorId: nil,
+		Agent:          nil,
+		SessionId:      nil,
+		SuccessorId:    nil,
+		Cwd:            "/very/long/standalone/path",
+		PhysicalCwd:    "/very/long/standalone/path",
+		GitCommonDir:   nil,
+		CreatedAt:      ts,
+		UpdatedAt:      ts.Add(2 * time.Minute),
 		Events: []operator.WorkflowEvent{
 			{
 				RunId:      "run-stand",
@@ -343,22 +349,24 @@ func TestRunSummaryFormatting(t *testing.T) {
 		updatedAt time.Time,
 	) operator.WorkflowRun {
 		return operator.WorkflowRun{
-			Agent:        agent,
-			CreatedAt:    baseTime,
-			Cwd:          "/project",
-			Events:       nil,
-			GitCommonDir: nil,
-			Initiator:    "orchestrator",
-			PhysicalCwd:  "/project",
-			Revision:     1,
-			RunId:        runID,
-			SessionId:    sessionID,
-			StageId:      stage,
-			StageSummary: nil,
-			Status:       status,
-			SuccessorId:  nil,
-			UpdatedAt:    updatedAt,
-			WorkflowId:   workflow,
+			Agent:          agent,
+			CreatedAt:      baseTime,
+			Cwd:            "/project",
+			Description:    nil,
+			Events:         nil,
+			GitCommonDir:   nil,
+			Initiator:      "orchestrator",
+			OrchestratorId: nil,
+			PhysicalCwd:    "/project",
+			Revision:       1,
+			RunId:          runID,
+			SessionId:      sessionID,
+			StageId:        stage,
+			StageSummary:   nil,
+			Status:         status,
+			SuccessorId:    nil,
+			UpdatedAt:      updatedAt,
+			WorkflowId:     workflow,
 		}
 	}
 
@@ -550,6 +558,43 @@ func TestRunSummaryFormatting(t *testing.T) {
 				delegatedRunID,
 			},
 		},
+		{
+			name: "standalone run with orchestrator id shows orch-N in summary",
+			pane: runPane{
+				workflowPane: workflowPane[operator.WorkflowRun]{
+					loaded: true,
+					items: []operator.WorkflowRun{
+						{
+							Agent:          nil,
+							CreatedAt:      baseTime,
+							Cwd:            "/project",
+							Description:    new("Audit auth flow"),
+							Events:         nil,
+							GitCommonDir:   nil,
+							Initiator:      "orchestrator",
+							OrchestratorId: new("orch-7"),
+							PhysicalCwd:    "/project",
+							Revision:       1,
+							RunId:          standaloneRunID,
+							SessionId:      nil,
+							StageId:        "plan",
+							StageSummary:   nil,
+							Status:         operator.WorkflowRunStatusActive,
+							SuccessorId:    nil,
+							UpdatedAt:      baseTime.Add(time.Minute),
+							WorkflowId:     "review",
+						},
+					},
+					index: 0,
+					top:   0,
+					err:   nil,
+				},
+			},
+			want: " w 1 active · orch-7: review/plan ",
+			forbidden: []string{
+				standaloneRunID,
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -564,4 +609,72 @@ func TestRunSummaryFormatting(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestStandaloneRunOrchestratorAndDescriptionRendering verifies orch-N attribution and task description in runs panel.
+func TestStandaloneRunOrchestratorAndDescriptionRendering(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a standalone run attributed to orch-7 with a task description.
+	now := time.Date(2026, 12, 14, 15, 30, 0, 0, time.UTC)
+	run := operator.WorkflowRun{
+		Agent:          nil,
+		CreatedAt:      now,
+		Cwd:            "/repo",
+		Description:    new("Audit auth flow"),
+		Events:         nil,
+		GitCommonDir:   nil,
+		Initiator:      "orchestrator",
+		OrchestratorId: new("orch-7"),
+		PhysicalCwd:    "/repo",
+		Revision:       2,
+		RunId:          "01JRUN00000000000000000007",
+		SessionId:      nil,
+		StageId:        "review",
+		StageSummary:   nil,
+		Status:         operator.WorkflowRunStatusActive,
+		SuccessorId:    nil,
+		UpdatedAt:      now,
+		WorkflowId:     "audit",
+	}
+	var pane runPane
+	pane.apply([]operator.WorkflowRun{run}, nil, sameRun)
+	colors, err := SelectTheme(DefaultTheme)
+	require.NoError(t, err)
+
+	// Act by rendering the left list, collapsed detail header, and expanded detail metadata.
+	listRows, _ := pane.listLines(bounds{
+		x:       0,
+		y:       0,
+		width:   72,
+		height:  10,
+		headers: 1,
+	}, true, colors)
+	collapsedDetail, _ := pane.detailLines(bounds{
+		x:       0,
+		y:       0,
+		width:   90,
+		height:  12,
+		headers: 3,
+	}, true, false, colors)
+	expandedDetail, _ := pane.detailLines(bounds{
+		x:       0,
+		y:       0,
+		width:   90,
+		height:  16,
+		headers: 3,
+	}, true, true, colors)
+
+	// Assert orch-7 · standalone and the description appear in list, header, and expanded metadata.
+	listText := ansi.Strip(strings.Join(listRows, "\n"))
+	require.Contains(t, listText, "orch-7 · standalone")
+	require.Contains(t, listText, "Audit auth flow")
+
+	collapsedText := ansi.Strip(strings.Join(collapsedDetail, "\n"))
+	require.Contains(t, collapsedText, "orch-7 · standalone")
+	require.Contains(t, collapsedText, "Audit auth flow")
+
+	expandedText := ansi.Strip(strings.Join(expandedDetail, "\n"))
+	require.Contains(t, expandedText, "Orchestrator: orch-7")
+	require.Contains(t, expandedText, "Description: Audit auth flow")
 }

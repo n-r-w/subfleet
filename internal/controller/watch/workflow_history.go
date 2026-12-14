@@ -12,7 +12,10 @@ const (
 	workflowTimeLayout      = "15:04:05"
 	workflowStageSep        = " · "
 	workflowReplaceArrow    = " → "
+	workflowOpList          = "workflow_list"
 	workflowOpActivate      = "workflow_activate"
+	workflowOpFind          = "workflow_find"
+	workflowOpInspect       = "workflow_inspect"
 	workflowOpTransition    = "workflow_transition"
 	workflowOpExit          = "workflow_exit"
 	workflowMCPTitlePrefix  = "MCP Tool "
@@ -53,8 +56,27 @@ func workflowToolOp(tool, subject string) string {
 	return matchMCPToolOp(tool, subject, []string{workflowOpActivate, workflowOpTransition, workflowOpExit})
 }
 
-// matchMCPToolOp resolves a canonical Subfleet MCP tool name across backend naming conventions and MCP modes.
-func matchMCPToolOp(tool, subject string, ops []string) string {
+// isWorkflowMCPTool reports whether a tool call targets any Subfleet workflow_* MCP tool.
+func isWorkflowMCPTool(tool, subject string, args map[string]any) bool {
+	ops := []string{
+		workflowOpList,
+		workflowOpActivate,
+		workflowOpFind,
+		workflowOpInspect,
+		workflowOpTransition,
+		workflowOpExit,
+	}
+	if matchMCPToolOp(tool, subject, ops) != "" {
+		return true
+	}
+	if name := stringArg(args, subagentArgToolName); name != "" {
+		return matchMCPToolOp(name, "", ops) != ""
+	}
+	return false
+}
+
+// canonicalMCPToolName strips backend execution prefixes from a recorded MCP tool name.
+func canonicalMCPToolName(tool, subject string) string {
 	candidate := strings.TrimSpace(strings.TrimPrefix(singleLine(tool), workflowRunTitlePrefix))
 	if candidate == workflowExecuteToolName {
 		trimmed := strings.TrimSpace(singleLine(subject))
@@ -62,6 +84,12 @@ func matchMCPToolOp(tool, subject string, ops []string) string {
 			candidate = strings.TrimSpace(after)
 		}
 	}
+	return candidate
+}
+
+// matchMCPToolOp resolves a canonical Subfleet MCP tool name across backend naming conventions and MCP modes.
+func matchMCPToolOp(tool, subject string, ops []string) string {
+	candidate := canonicalMCPToolName(tool, subject)
 	for _, op := range ops {
 		if matchesToolOp(candidate, op) {
 			return op

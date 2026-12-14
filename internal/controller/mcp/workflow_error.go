@@ -20,8 +20,7 @@ var (
 	ErrRunUnavailable    = errors.New("run unavailable")
 	ErrWorkflowForbidden = errors.New("workflow not permitted")
 	ErrRevisionChanged   = errors.New("selected revision no longer active")
-	ErrActiveRun         = errors.New("session already has an active run")
-	ErrStartKeyConflict  = errors.New("start key reused with different arguments")
+	ErrActiveRun         = errors.New("already has an active run")
 	ErrSameWorkflow      = errors.New("replacement matches current workflow")
 )
 
@@ -54,15 +53,13 @@ func (e WorkflowError) agentAdvice() string {
 		accessFailure = "Could not verify session access."
 		readFailure   = "Could not read the workflow."
 		writeFailure  = "Could not confirm the change. Use workflow_inspect on the original run before retrying."
-		startFailure  = "Could not confirm activation. If you retry, use the same start_key and arguments."
+		startFailure  = "Could not confirm activation. Check workflow_find before starting again."
 		badDirectory  = "Use an accessible absolute directory as cwd."
 		unavailable   = "Run unavailable. Choose a run from workflow_find."
 		forbidden     = "Choose a permitted workflow from workflow_list."
 		changed       = "the revision is no longer active"
-		busy          = "This session already has an active run. " +
-			"Use workflow_find and workflow_inspect before replacing it."
-		conflict = "Conflicting start_key. For a retry, use the original arguments. " +
-			"Use a new key only for a new task."
+		busy          = "An active workflow run already exists. " +
+			"Use workflow_find and workflow_inspect before replacing or exiting it."
 		same            = "cannot replace a run with the same workflow"
 		basisRequired   = "basis must not be blank"
 		unavailableMove = "only transitions listed for the current stage are available"
@@ -84,7 +81,6 @@ func (e WorkflowError) agentAdvice() string {
 		{ErrWorkflowForbidden, forbidden},
 		{ErrRevisionChanged, changed},
 		{ErrActiveRun, busy},
-		{ErrStartKeyConflict, conflict},
 		{ErrSameWorkflow, same},
 		{workflow.ErrBlankBasis, basisRequired},
 		{workflow.ErrUnavailableMove, unavailableMove},

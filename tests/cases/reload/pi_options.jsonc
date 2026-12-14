@@ -8,7 +8,7 @@
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
     {"id":"good","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"session_dir: native","to":"session_dir: native, extra_args: [--offline]"}},
     {"id":"offline","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:","to":"\n  missing: {type: pi, bin: ./nonexistent-reload-fixture}\nagents:"}},
     {"id":"offline-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents:\n  worker:","to":"agents:\n  unavailable: {backend: missing, description: Offline fixture}\n  worker:"}},

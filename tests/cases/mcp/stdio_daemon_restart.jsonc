@@ -12,7 +12,7 @@
     {"id":"workspace-b","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"stdio","observe_progress":true}},
     // Act by initializing an orchestrator, running one completed turn, and waiting for its stored answer.
-    {"id":"owner-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_init","arguments":{}}},
+    {"id":"owner-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
     {"id":"start-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-a.response.cwd}}","description":"resumable","prompt":"first answer"}}},
     {"id":"check-start-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-1.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"wait-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
@@ -21,8 +21,8 @@
     {"id":"before","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_session":true}},
     {"id":"deep","kind":"prepare","handler":"ConnectStdioMCP","request":{"session_id":"{{steps.before.response.session_id}}","client":"deep"}},
     {"id":"limited","kind":"prepare","handler":"ConnectStdioMCP","request":{"session_id":"{{steps.before.response.session_id}}","client":"limited"}},
-    {"id":"child","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"subagent_init","arguments":{}}},
-    {"id":"limited-owner","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_init","arguments":{}}},
+    {"id":"child","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"init","arguments":{}}},
+    {"id":"limited-owner","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"init","arguments":{}}},
     // Act by restarting only the daemon on the same address and state directory while leaving all stdio bridges running.
     {"id":"stop-daemon","kind":"action","handler":"Stop","request":{}},
     {"id":"restart-daemon","kind":"prepare","handler":"RestartSameAddress","request":{}},
@@ -43,7 +43,7 @@
     {"id":"peer-after-send","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_commands":true,"inspect_session":true}},
     {"id":"check-peer-after-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer-after-send.response}}","mode":"partial","expected":{"submissions":2,"launches":2,"session_id":"{{steps.before.response.session_id}}"}}},
     // Act by creating a new orchestrator on the same stdio connection and testing progress and cancellation.
-    {"id":"owner-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_init","arguments":{}}},
+    {"id":"owner-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
     {"id":"start-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-b.response.cwd}}","description":"held after restart","prompt":"hold"}}},
     {"id":"check-start-2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-2.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
     {"id":"begin-wait","kind":"action","handler":"BeginMCP","request":{"client":"stdio","tool":"subagent_wait","progress_token":"after-restart","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":30}}},

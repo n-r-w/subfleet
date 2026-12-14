@@ -8,7 +8,7 @@
     {"id":"use-initial-alias","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: definitions","to":"agents_dir: mirror"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"next-project","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"spare-project","kind":"prepare","handler":"AntigravityProject","request":{}},

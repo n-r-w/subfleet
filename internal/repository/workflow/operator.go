@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
@@ -18,7 +20,8 @@ func (s *Service) ListOperatorRuns(
 	closedSince time.Time,
 ) (_ []operator.RunRecord, err error) {
 	const active = "s.status='" + workflow.Active + "'"
-	const query = `SELECT s.id,s.workflow_id,s.stage_id,s.status,s.revision,executor.agent,s.session_id,s.successor_id,
+	const query = `SELECT s.id,s.workflow_id,s.stage_id,s.status,s.revision,s.orchestrator_id,s.description,
+ executor.agent,s.session_id,s.successor_id,
  s.initiator,s.cwd,s.physical_cwd,s.git_common_dir,s.created_at_ms,s.updated_at_ms
  FROM workflow_runs s LEFT JOIN sessions executor ON executor.id=s.session_id
  WHERE %s AND (` + active + ` OR s.updated_at_ms>=?)
@@ -32,6 +35,7 @@ func (s *Service) ListOperatorRuns(
 	var runs []operator.RunRecord
 	for rows.Next() {
 		var run operator.RunRecord
+		var desc string
 		var created, updated int64
 		origin := &run.Origin
 		if err = rows.Scan(
@@ -40,6 +44,8 @@ func (s *Service) ListOperatorRuns(
 			&run.StageID,
 			&run.Status,
 			&run.Revision,
+			&run.OrchestratorID,
+			&desc,
 			&run.Agent,
 			&run.SessionID,
 			&run.SuccessorID,
@@ -51,6 +57,9 @@ func (s *Service) ListOperatorRuns(
 			&updated,
 		); err != nil {
 			return nil, fmt.Errorf("read Operator run: %w", err)
+		}
+		if desc != "" {
+			run.Description = mo.Some(desc)
 		}
 		run.CreatedAt, run.UpdatedAt = time.UnixMilli(created).UTC(), time.UnixMilli(updated).UTC()
 		runs = append(runs, run)

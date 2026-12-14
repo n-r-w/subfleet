@@ -15,7 +15,7 @@ const (
 
 // discoveryInput carries the orchestrator's credential.
 type discoveryInput struct {
-	Token string `json:"orchestrator_token" jsonschema:"Token returned by subagent_init."`
+	Token string `json:"orchestrator_token" jsonschema:"Token returned by init."`
 }
 
 // credentials pairs the owner token with the admitted bridge context.

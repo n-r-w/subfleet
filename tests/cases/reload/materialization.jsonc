@@ -6,7 +6,7 @@
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
     {"id":"obstruction","kind":"prepare","handler":"WriteReloadFile","request":{"path":"obstructed","content":"a file, not a directory"}},
     {"id":"source-edit","kind":"prepare","handler":"WriteReloadFile","request":{"path":"role.md","content":"Only the rejected candidate should see these instructions."}},
     {"id":"bad-dir","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents_dir: definitions","to":"agents_dir: obstructed"}},

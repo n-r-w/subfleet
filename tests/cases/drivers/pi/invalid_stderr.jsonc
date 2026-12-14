@@ -7,7 +7,7 @@
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
-    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "invalid-stderr"}},
     // Act by starting a turn and reading the failed result.
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"private":["backend detail","exit status 24"],"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "invalid-stderr", "prompt": "fixture prompt"}}},

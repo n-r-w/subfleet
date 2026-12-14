@@ -12,7 +12,7 @@
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     // Act by connecting over MCP stdio and recording one completed turn in each directory.
     {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"owner"}},
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_init","arguments":{}}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
     {"id":"recorded","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"RECORDED_QUESTION","description":"project session"}}},
     {"id":"foreign","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.outside.response.cwd}}","prompt":"FOREIGN_MARKER","description":"foreign session"}}},
     {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.recorded.response.structured.session_id}}","{{steps.foreign.response.structured.session_id}}"],"timeout_seconds":2}}},

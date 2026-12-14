@@ -27,7 +27,6 @@ const (
 	opStartDirectory  = "resolve start directory"
 	opGit             = "resolve Git directory"
 	opActivate        = "activate"
-	opRetry           = "read start"
 	opSave            = "save"
 )
 

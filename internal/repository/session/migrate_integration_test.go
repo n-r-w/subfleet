@@ -83,7 +83,11 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	db := openMigrationDB(t, dir)
 	history := readHistory(t, db)
 	require.Equal(t, []schemaVersion{
-		{id: 0, applied: true}, {id: 1, applied: true}, {id: 2, applied: true}, {id: 3, applied: true},
+		{id: 0, applied: true},
+		{id: 1, applied: true},
+		{id: 2, applied: true},
+		{id: 3, applied: true},
+		{id: 4, applied: true},
 	}, history)
 
 	// Act by issuing two credentials through the fresh repository.
@@ -208,6 +212,7 @@ func TestOpenRollsBackMigration(t *testing.T) {
 		{id: 1, applied: true},
 		{id: 2, applied: true},
 		{id: 3, applied: true},
+		{id: 4, applied: true},
 	}, readHistory(t, db))
 	requireCredential(t, db, token, "orch-1")
 }

@@ -10,7 +10,7 @@
     {"id": "advertised", "kind": "action", "handler": "ListTools", "request": {"client": "a"}},
     // Assert the seven names and every input constraint, including the description argument of subagent_start.
     {"id": "check-advertised", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.advertised.response}}", "expected": {
-      "subagent_init": {"type":"object","additionalProperties":false},
+      "init": {"type":"object","additionalProperties":false},
       "subagent_list": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"}},"required":["orchestrator_token"]},
       "subagent_send": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"session_id":{"type":"string"},"message":{"type":"string"}},"required":["orchestrator_token","session_id","message"]},
       "subagent_start": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"subagent":{"type":"string"},"prompt":{"type":"string"},"cwd":{"type":"string"},"description":{"type":"string"}},"required":["orchestrator_token","subagent","prompt","cwd","description"]},
@@ -25,12 +25,12 @@
     {"id":"hidden","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"workflow_list","arguments":{}}},
     {"id":"check-hidden","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hidden.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by initializing two owners on separate connections.
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     // Assert that each call returns a compact credential and persists a distinct owner without storing the raw token.
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$matches": "^sfo_[0-9a-f]{16}$"}}}}},
     {"id": "first-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.first.response.structured.orchestrator_token}}"}},
     {"id": "check-first-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-committed.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}},
-    {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "subagent_init", "arguments": {}}},
+    {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "init", "arguments": {}}},
     {"id": "check-second", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     {"id": "second-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}},
     {"id": "check-second-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-committed.response}}", "expected": {"owner": "orch-2", "raw_stored": false}}},
@@ -55,7 +55,7 @@
     {"id": "second-preserved", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}},
     {"id": "check-second-preserved", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-preserved.response}}", "expected": {"owner": "orch-2", "raw_stored": false}}},
     // Act by initializing another owner after restart.
-    {"id": "third", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "subagent_init", "arguments": {}}},
+    {"id": "third", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "init", "arguments": {}}},
     {"id": "third-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.third.response.structured.orchestrator_token}}"}},
     // Assert that the new owner has the next ID and its raw token is not stored.
     {"id": "check-third-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.third-committed.response}}", "expected": {"owner": "orch-3", "raw_stored": false}}}

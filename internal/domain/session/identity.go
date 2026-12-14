@@ -22,10 +22,11 @@ func ValidID(id string) bool {
 
 // Identity attributes work to the external orchestrator or a particular delegated session.
 type Identity struct {
-	Agent     string
-	SessionID mo.Option[string]
-	Depth     uint64
-	Origin    Origin
+	Agent          string
+	SessionID      mo.Option[string]
+	OrchestratorID mo.Option[string]
+	Depth          uint64
+	Origin         Origin
 }
 
 // Origin identifies the immediate initiator and recorded project of work.

@@ -5,7 +5,7 @@
 - **agent**: A coding assistant using Subfleet as an external orchestrator or a subagent.
 - **external orchestrator**: An agent working at the top level, outside a delegated session. All such clients share one set of permissions.
 - **operator**: The person who configures Subfleet and inspects work through the Operator API or terminal monitor.
-- **orchestrator**: Owner of a group of delegated conversations, created by `subagent_init` at the top level or within one delegated session. Its public ID is `orch-N`; its private `orchestrator_token` selects that owner's conversations.
+- **orchestrator**: Owner of a group of delegated conversations and standalone workflow runs, created by `init` at the top level or within one delegated session. Its public ID is `orch-N`; its private `orchestrator_token` selects that owner's conversations and standalone workflow runs.
 - **registration**: The MCP client configuration that launches the stdio bridge.
 - **initiator**: The external orchestrator or subagent that directly launched a session, including its workflow runs. The external orchestrator initiates standalone runs.
 - **executor**: The subagent that performs a delegated task.

@@ -34,7 +34,7 @@ func (s *Service) Transition(ctx context.Context, actor session.Identity, in mcp
 		return workflow.Run{}, false, refused(err, mo.Some(record.Run))
 	}
 	event := workflow.NewTransitionEvent(record.Run, from)
-	if saveErr := s.save(ctx, actor, record, event, mo.None[workflow.Run]()); saveErr != nil {
+	if saveErr := s.save(ctx, actor, record, event, mo.None[Successor]()); saveErr != nil {
 		return workflow.Run{}, false, saveErr
 	}
 	s.emitSessionEvent(ctx, actor.SessionID, event)
@@ -56,7 +56,7 @@ func (s *Service) Exit(
 		return workflow.Run{}, refused(err, mo.Some(record.Run))
 	}
 	event := workflow.NewExitEvent(record.Run)
-	if saveErr := s.save(ctx, actor, record, event, mo.None[workflow.Run]()); saveErr != nil {
+	if saveErr := s.save(ctx, actor, record, event, mo.None[Successor]()); saveErr != nil {
 		return workflow.Run{}, saveErr
 	}
 	s.emitSessionEvent(ctx, actor.SessionID, event)
@@ -69,10 +69,10 @@ func (s *Service) save(
 	actor session.Identity,
 	record Record,
 	event workflow.Event,
-	next mo.Option[workflow.Run],
+	next mo.Option[Successor],
 ) error {
 	actor.Origin = record.Origin
-	saved, err := s.repo.Save(ctx, actor.SessionID, record, event, next)
+	saved, err := s.repo.Save(ctx, ownerOf(actor), record, event, next)
 	if err != nil {
 		return s.failure(ctx, opSave, actor, record.Run.ID, err, mcp.ErrWorkflowSave)
 	}

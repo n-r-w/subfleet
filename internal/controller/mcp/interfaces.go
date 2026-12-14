@@ -57,11 +57,11 @@ type WorkflowUsecase interface {
 
 // Activation selects either a fresh task or one specific run to replace.
 type Activation struct {
-	Catalog    config.WorkflowCatalog
-	WorkflowID string
-	StartKey   mo.Option[string]
-	CWD        mo.Option[string]
-	Replace    mo.Option[Selection]
+	Catalog     config.WorkflowCatalog
+	WorkflowID  string
+	CWD         mo.Option[string]
+	Description mo.Option[string]
+	Replace     mo.Option[Selection]
 }
 
 // Selection names the observed revision for a requested change.
@@ -79,8 +79,8 @@ type Move struct {
 
 // Candidate identifies one unfinished task without disclosing its definition.
 type Candidate struct {
-	ID, WorkflowID, StageID, CWD string
-	UpdatedAt                    time.Time
+	ID, WorkflowID, StageID, CWD, Description string
+	UpdatedAt                                 time.Time
 }
 
 // StartRequest selects the first task under a verified identity.

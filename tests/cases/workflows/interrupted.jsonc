@@ -11,7 +11,7 @@
     {"id":"role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"worker: {","to":"worker: {workflows: [work], initial_workflow: work,"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect-host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
-    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_init","arguments":{}}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{}}},
     {"id":"native","kind":"prepare","handler":"PiGate","request":{"before_ack":"handled-error"}},
     // Act on a native command. Assert the unmodified command was handled without accepting a turn.
     {"id":"launch-native","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"native","cwd":"{{steps.native.response.cwd}}","prompt":"/fixture sample"}}},

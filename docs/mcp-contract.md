@@ -6,13 +6,13 @@ Connect through [the stdio bridge](operation.md#connect-a-client). It keeps the 
 
 A delegated client may connect and list tools during startup. Acting or previewing workflows requires acceptance of its first task. If acceptance is pending, wait briefly and retry on the same connection. A failed or stopped first submission does not grant access.
 
-## `subagent_init`
+## `init`
 
-> Call once per conversation to delegate coding tasks to subagents. Pass the returned orchestrator_token only to the other subagent_* tools. Use subagent_list to choose a subagent, subagent_start to assign a task, and subagent_wait to get its answer.
+> Call once per conversation to initialize your Subfleet session for subagents and standalone workflows. Pass the returned orchestrator_token to subagent_* tools and standalone workflow_* tools. Use subagent_list to choose a subagent, subagent_start to assign a task, subagent_wait to get its answer, and workflow_list/workflow_activate to run workflows.
 
 **Input:** `{}` in either context.
 
-**Output:** `{"orchestrator_token":"<token>"}`. Each call creates an independent owner. Keep its token private and out of prompts to children. The other six delegation tools require this token in the same context: external for a top-level owner, or the same delegated session for a nested owner. Reuse it after reconnecting to manage existing children, even after the role loses its grants or is removed. New discovery and launches require current permission and available depth.
+**Output:** `{"orchestrator_token":"<token>"}`. Each call creates an independent owner (`orch-N`). Keep its token private and out of prompts to children. All six `subagent_*` tools require this token in the same context (external for a top-level owner, or the same delegated session for a nested owner). Standalone top-level `workflow_*` operations (except `workflow_list`) also require this token; delegated sessions omit it because they are already identified by their bound session. Reuse the token after reconnecting to manage existing children and standalone workflow runs, even after the role loses its grants or is removed. New discovery and launches require current permission and available depth.
 
 ## `subagent_list`
 
@@ -20,7 +20,7 @@ A delegated client may connect and list tools during startup. Acting or previewi
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by subagent_init.
+- `orchestrator_token` (string): Token returned by init.
 
 **Input:** `{"orchestrator_token":"<token>"}`
 
@@ -32,7 +32,7 @@ A delegated client may connect and list tools during startup. Acting or previewi
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by subagent_init.
+- `orchestrator_token` (string): Token returned by init.
 - `subagent` (string): Name from subagent_list.
 - `prompt` (nonblank string): Task for the subagent.
 - `cwd` (string): Absolute path to the directory where the subagent should work.
@@ -62,7 +62,7 @@ After confirmed delivery, use the supplied run ID with `workflow_inspect` before
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by subagent_init.
+- `orchestrator_token` (string): Token returned by init.
 - `session_id` (string): Session ID returned by subagent_start.
 - `message` (nonblank string): Follow-up prompt.
 
@@ -82,7 +82,7 @@ If delivery cannot be confirmed, return a tool error with this payload:
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by subagent_init.
+- `orchestrator_token` (string): Token returned by init.
 - `session_id` (optional string): Session ID returned by subagent_start; omit to list sessions.
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1"}` for one session, or `{"orchestrator_token":"<token>"}` for all owned sessions.
@@ -101,7 +101,7 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by subagent_init.
+- `orchestrator_token` (string): Token returned by init.
 - `session_ids` (nonempty array of strings): One or more session IDs returned by subagent_start.
 - `mode` (optional string): Wait for all results (`all`, default) or until one is ready (`any`).
 - `timeout_seconds` (optional positive number): Wait limit in seconds (default `1800`). Omit unless you need a different limit. A timeout does not stop work.
@@ -128,7 +128,7 @@ Only completed tasks include `response`, even when the answer is an empty string
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by subagent_init.
+- `orchestrator_token` (string): Token returned by init.
 - `session_id` (string): Session ID returned by subagent_start.
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1"}`
@@ -137,7 +137,7 @@ Only completed tasks include `response`, even when the answer is an empty string
 
 ## Workflow tools
 
-These tools never require an `orchestrator_token`. External clients share standalone runs across connections and chats. Each delegated session owns only its own runs. A run ID selects work but does not authorize access.
+`workflow_list` requires no `orchestrator_token`. For top-level standalone clients, `workflow_activate`, `workflow_find`, `workflow_inspect`, `workflow_transition`, and `workflow_exit` require the `orchestrator_token` returned by `init`; runs are isolated strictly to that orchestrator (`orch-N`), with at most one active standalone run per orchestrator. Delegated sessions omit `orchestrator_token` because ownership is bound to their session (`sf-N`), with at most one active run per session. A run ID selects work but does not authorize access.
 
 ### `workflow_list`
 
@@ -150,35 +150,35 @@ Call with `{}` to list workflows you can start. For example, `{"workflows":[{"id
 Start an independent standalone task:
 
 ```json
-{"workflow_id":"review","start_key":"review-63f4d","cwd":"/work/project"}
+{"orchestrator_token":"<token>","workflow_id":"review","cwd":"/work/project","description":"Review auth changes"}
 ```
 
-Choose a `workflow_id` from `workflow_list` and a fresh nonblank `start_key` for each new task. All external clients share one key namespace across directories. Each delegated session has its own. Supply the task's accessible absolute working directory as `cwd`. For delegated work, omit `cwd`: the session uses its saved directory and permits only one active run.
+Choose a `workflow_id` from `workflow_list`. For standalone work, supply `orchestrator_token` (from `init`), the task's accessible absolute working directory as `cwd`, and an optional short `description`. For delegated work, omit `orchestrator_token` and `cwd`: the session uses its saved directory and permits at most one active run. Each orchestrator likewise permits at most one active standalone run.
 
-If a response is lost, retry the same key with the same workflow and exact original standalone directory string. This returns the accepted run's ID and current state even after closure, directory removal or revocation. A different standalone path, including an alias, conflicts. Matching concurrent starts return one run. A new key can create duplicate work.
+If a response is lost, check `workflow_find` before starting again.
 
-To replace an active run instead, supply its `run_id` and the latest `revision` returned for it. Omit `start_key` and `cwd`:
+To replace an active run instead, supply its `run_id` and the latest `revision` returned for it (plus `orchestrator_token` for standalone runs). Omit `cwd`:
 
 ```json
-{"workflow_id":"review","run_id":"<existing-run>","revision":2}
+{"orchestrator_token":"<token>","workflow_id":"review","run_id":"<existing-run>","revision":2}
 ```
 
-Only a different currently permitted workflow can replace the selected run. The new run has its own ID and keeps the original workspace, initiator and session binding. Retrying the predecessor's start key returns the closed predecessor with its `successor_id`.
+Only a different currently permitted workflow can replace the selected run. The new run has its own ID and keeps the original workspace, initiator, orchestrator/session binding, and task description (unless a new `description` is provided).
 
 Activation returns `run_id`, `revision` (integer), `status`, `workflow_id`, `shared_prompt` when defined, a `map` of stages and transitions, and the active `stage` with its ID, goal, full prompt, final flag and eligible transitions. Each transition lists its destination (`to`), type and grounds.
 
 ### `workflow_find` and `workflow_inspect`
 
-Use the `run_id` from your task or `workflow_activate`. If the ID is lost, call `workflow_find` with `{"cwd":"/work/project"}` or, for delegated work, with `{}`. The returned `runs` list contains unfinished candidates, newest first, with `run_id`, `workflow_id`, `stage_id`, `cwd` and `updated_at`. Standalone lookup matches the physical directory exactly, not every worktree.
+Use the `run_id` from your task or `workflow_activate`. If the ID is lost, call `workflow_find` with `{"orchestrator_token":"<token>"}` (optionally filtering by `cwd`) for standalone work, or `{}` for delegated work. The returned `runs` list contains unfinished candidates owned by the caller, newest first, with `run_id`, `workflow_id`, `stage_id`, `cwd`, optional `description`, and `updated_at`. When `cwd` is supplied for standalone lookup, it matches the physical directory exactly, not every worktree.
 
-Choose a run explicitly, even for one match. Call `workflow_inspect` with `{"run_id":"<run>"}` to recover the full current instructions, revision and moves without looking up the directory. A closed run reports its last stage and outcome: `exited` with `reason`, or `replaced` with `successor_id`.
+Choose a run explicitly, even for one match. Call `workflow_inspect` with `{"orchestrator_token":"<token>","run_id":"<run>"}` (or `{"run_id":"<run>"}` when delegated) to recover the full current instructions, revision and moves without looking up the directory. A closed run reports its last stage and outcome: `exited` with `reason`, or `replaced` with `successor_id`.
 
 ### `workflow_transition` and `workflow_exit`
 
-To change stage, select `to` from the current `stage.transitions` and give a nonblank `basis` explaining what you completed or why rework is needed:
+To change stage, select `to` from the current `stage.transitions` and give a nonblank `basis` explaining what you completed or why rework is needed (include `orchestrator_token` for standalone runs):
 
 ```json
-{"run_id":"<run>","revision":1,"to":"verify","basis":"Checked all changed callers."}
+{"orchestrator_token":"<token>","run_id":"<run>","revision":1,"to":"verify","basis":"Checked all changed callers."}
 ```
 
 If the transition has multiple grounds, supply the matching ID in `ground`. Otherwise omit `ground`: a sole ground is implicit, and a transition without grounds rejects the argument. A rework rewinds the route to an eligible earlier stage. A first visit includes full instructions; on a revisit use `workflow_inspect` to retrieve them.
@@ -186,12 +186,12 @@ If the transition has multiple grounds, supply the matching ID in `ground`. Othe
 A final stage stays active until explicit exit or replacement and may offer rework. To exit at any stage, call `workflow_exit` with a nonblank reason:
 
 ```json
-{"run_id":"<run>","revision":3,"reason":"Reported findings."}
+{"orchestrator_token":"<token>","run_id":"<run>","revision":3,"reason":"Reported findings."}
 ```
 
 Use the returned revision for the next change. Only one competing change at a given revision can succeed. A refused move or exit on an accessible active run includes its actual stage, goal and choices. If a transition, exit or replacement has an uncertain result, call `workflow_inspect` on the original run before retrying. No request selects an active run implicitly.
 
-MCP requests are limited to 1 MiB. The stdio bridge accepts up to 16 MiB per JSON response or event, including escaped framing and both copies of tool results. A response too large for the bridge does not undo a change. If you cannot confirm the result, check the original run with `workflow_inspect`. For a new activation with no returned run ID, reuse the exact original arguments, including `start_key`.
+MCP requests are limited to 1 MiB. The stdio bridge accepts up to 16 MiB per JSON response or event, including escaped framing and both copies of tool results. A response too large for the bridge does not undo a change. If you cannot confirm the result, check the original run with `workflow_inspect` or, for a new activation with no returned run ID, check `workflow_find`.
 
 ## Tool errors and operator diagnostics
 

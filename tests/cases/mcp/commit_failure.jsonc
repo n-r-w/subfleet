@@ -8,7 +8,7 @@
     {"id": "reject-commit", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TABLE test_commit_guard (owner_id TEXT REFERENCES orchestrators(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER reject_init AFTER INSERT ON orchestrators BEGIN INSERT INTO test_commit_guard VALUES ('missing-owner'); END;"}},
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     // Act by initializing while the commit fault is installed.
-    {"id": "failed", "kind": "action", "handler": "CallMCP", "request": {"private":["FOREIGN KEY constraint failed"],"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "failed", "kind": "action", "handler": "CallMCP", "request": {"private":["FOREIGN KEY constraint failed"],"client": "a", "tool": "init", "arguments": {}}},
     // Assert that init returns an error instead of a credential and no owner row survives.
     {"id": "check-failed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.failed.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "no-owner", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT id FROM orchestrators"}},
@@ -16,7 +16,7 @@
     // Arrange a clean retry by dropping the trigger.
     {"id": "remove-fault", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "DROP TRIGGER reject_init"}},
     // Act by calling init again on the same connection.
-    {"id": "retry", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "retry", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "retry-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.retry.response.structured.orchestrator_token}}"}},
     // Assert that the new token resolves to the first owner and is not stored in raw form.
     {"id": "check-retry-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.retry-committed.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}}

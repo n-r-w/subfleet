@@ -8,7 +8,7 @@
     {"id":"install","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect-host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_init","arguments":{}}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{}}},
     {"id":"dir-none","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"start-none","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"other","cwd":"{{steps.dir-none.response.cwd}}","description":"delegate","prompt":"hello"}}},
     {"id":"check-start-none","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-none.response}}","expected":{"is_error":false,"structured":{"session_id":{"$not_empty":true}}}}},
@@ -19,19 +19,19 @@
     {"id":"tools","kind":"action","handler":"ListTools","request":{"client":"host"}},
     // Assert exactly the seven delegation tools and six workflow tools with their input constraints.
     {"id":"check-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.tools.response}}","expected":{
-      "subagent_init": {"$present":true},
+      "init": {"$present":true},
       "subagent_list": {"$present":true},
       "subagent_send": {"$present":true},
       "subagent_start": {"$present":true},
       "subagent_status": {"$present":true},
       "subagent_stop": {"$present":true},
       "subagent_wait": {"$present":true},
-      "workflow_activate": {"type":"object","additionalProperties":false,"properties":{"workflow_id":{"type":"string"},"start_key":{"type":"string"},"cwd":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"}},"required":["workflow_id"]},
-      "workflow_exit": {"type":"object","additionalProperties":false,"properties":{"run_id":{"type":"string"},"revision":{"type":"integer"},"reason":{"type":"string"}},"required":["run_id","revision","reason"]},
-      "workflow_find": {"type":"object","additionalProperties":false,"properties":{"cwd":{"type":"string"}}},
-      "workflow_inspect": {"type":"object","additionalProperties":false,"properties":{"run_id":{"type":"string"}},"required":["run_id"]},
+      "workflow_activate": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"workflow_id":{"type":"string"},"cwd":{"type":"string"},"description":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"}},"required":["workflow_id"]},
+      "workflow_exit": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"},"reason":{"type":"string"}},"required":["run_id","revision","reason"]},
+      "workflow_find": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"cwd":{"type":"string"}}},
+      "workflow_inspect": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"run_id":{"type":"string"}},"required":["run_id"]},
       "workflow_list": {"type":"object","additionalProperties":false},
-      "workflow_transition": {"type":"object","additionalProperties":false,"properties":{"run_id":{"type":"string"},"revision":{"type":"integer"},"to":{"type":"string"},"basis":{"type":"string"},"ground":{"type":"string"}},"required":["run_id","revision","to","basis"]}
+      "workflow_transition": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"},"to":{"type":"string"},"basis":{"type":"string"},"ground":{"type":"string"}},"required":["run_id","revision","to","basis"]}
     }}},
     // Act and assert a delegated role with neither agent nor workflow grants receives an empty tool list.
     {"id":"none-tools","kind":"action","handler":"ListTools","request":{"client":"none"}},
@@ -175,7 +175,7 @@
     {"id":"check-disabled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.disabled.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     // Assert the tool and prompt menus hide workflow entries.
     {"id":"hidden","kind":"action","handler":"ListTools","request":{"client":"host"}},
-    {"id":"check-hidden","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hidden.response}}","expected":{"subagent_init":{"$present":true},"subagent_list":{"$present":true},"subagent_start":{"$present":true},"subagent_send":{"$present":true},"subagent_wait":{"$present":true},"subagent_status":{"$present":true},"subagent_stop":{"$present":true}}}},
+    {"id":"check-hidden","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hidden.response}}","expected":{"init":{"$present":true},"subagent_list":{"$present":true},"subagent_start":{"$present":true},"subagent_send":{"$present":true},"subagent_wait":{"$present":true},"subagent_status":{"$present":true},"subagent_stop":{"$present":true}}}},
     {"id":"no-menu","kind":"action","handler":"Prompt","request":{"client":"host"}},
     {"id":"check-no-menu","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-menu.response}}","expected":{"prompts":[]}}},
     {"id":"cached-preview","kind":"action","handler":"Prompt","request":{"client":"host","name":"alpha"}},

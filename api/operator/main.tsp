@@ -273,10 +273,14 @@ model WorkflowRun {
   stage_id: string;
   /** Human-readable description or goal of the current stage, when recorded. */
   stage_summary?: string;
+  /** Optional short task description recorded when the run started. */
+  description?: string;
   status: "active" | "exited" | "replaced" | "failed";
   revision: int64;
   /** Immediate launcher, or orchestrator for standalone work. */
   initiator: string;
+  /** Orchestrator session identifier, present only for a standalone run. */
+  orchestrator_id?: string;
   /** Executing subagent, present only for a delegated run. */
   agent?: string;
   /** Global journal identifier for delegated work. */

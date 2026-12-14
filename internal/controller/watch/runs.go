@@ -187,40 +187,10 @@ func (p *runPane) pageDetails(delta int, b bounds, expand bool, colors *Theme) {
 
 // chronologyRows formats the selected run's transition events and optional expanded metadata.
 func (p *runPane) chronologyRows(r *operator.WorkflowRun, width int, expand bool, colors *Theme) []string {
-	const (
-		noEvents       = " No transition history recorded"
-		runLabel       = "Run: "
-		sessionLabel   = "Session: "
-		successorLabel = "Successor: "
-		dirLabel       = "Directory: "
-		physicalLabel  = "Physical: "
-		gitLabel       = "Git: "
-		createdLabel   = "Created: "
-		updatedLabel   = "Updated: "
-		timeLayout     = time.RFC3339
-	)
+	const noEvents = " No transition history recorded"
 	var rows []string
 	if expand {
-		meta := []string{runLabel + singleLine(r.RunId)}
-		if r.SessionId != nil && *r.SessionId != "" {
-			meta = append(meta, sessionLabel+singleLine(*r.SessionId))
-		}
-		if r.SuccessorId != nil && *r.SuccessorId != "" {
-			meta = append(meta, successorLabel+singleLine(*r.SuccessorId))
-		}
-		meta = append(meta, dirLabel+singleLine(r.Cwd))
-		if r.PhysicalCwd != r.Cwd {
-			meta = append(meta, physicalLabel+singleLine(r.PhysicalCwd))
-		}
-		if r.GitCommonDir != nil && *r.GitCommonDir != "" {
-			meta = append(meta, gitLabel+singleLine(*r.GitCommonDir))
-		}
-		meta = append(
-			meta,
-			createdLabel+r.CreatedAt.UTC().Format(timeLayout),
-			updatedLabel+r.UpdatedAt.UTC().Format(timeLayout),
-		)
-		for _, line := range wrapDetails(meta, width) {
+		for _, line := range wrapDetails(runExpandedMeta(r), width) {
 			rows = append(rows, colors.tint(" "+line, muted))
 		}
 		rows = append(rows, "")
@@ -235,6 +205,47 @@ func (p *runPane) chronologyRows(r *operator.WorkflowRun, width int, expand bool
 		rows = append(rows, colors.renderWorkflowEvent(&r.Events[i], width, expand, true, true)...)
 	}
 	return rows
+}
+
+func runExpandedMeta(r *operator.WorkflowRun) []string {
+	const (
+		runLabel          = "Run: "
+		orchestratorLabel = "Orchestrator: "
+		descriptionLabel  = "Description: "
+		sessionLabel      = "Session: "
+		successorLabel    = "Successor: "
+		dirLabel          = "Directory: "
+		physicalLabel     = "Physical: "
+		gitLabel          = "Git: "
+		createdLabel      = "Created: "
+		updatedLabel      = "Updated: "
+		timeLayout        = time.RFC3339
+	)
+	meta := []string{runLabel + singleLine(r.RunId)}
+	if r.OrchestratorId != nil && *r.OrchestratorId != "" {
+		meta = append(meta, orchestratorLabel+singleLine(*r.OrchestratorId))
+	}
+	if desc := runDescription(r); desc != "" {
+		meta = append(meta, descriptionLabel+desc)
+	}
+	if r.SessionId != nil && *r.SessionId != "" {
+		meta = append(meta, sessionLabel+singleLine(*r.SessionId))
+	}
+	if r.SuccessorId != nil && *r.SuccessorId != "" {
+		meta = append(meta, successorLabel+singleLine(*r.SuccessorId))
+	}
+	meta = append(meta, dirLabel+singleLine(r.Cwd))
+	if r.PhysicalCwd != r.Cwd {
+		meta = append(meta, physicalLabel+singleLine(r.PhysicalCwd))
+	}
+	if r.GitCommonDir != nil && *r.GitCommonDir != "" {
+		meta = append(meta, gitLabel+singleLine(*r.GitCommonDir))
+	}
+	return append(
+		meta,
+		createdLabel+r.CreatedAt.UTC().Format(timeLayout),
+		updatedLabel+r.UpdatedAt.UTC().Format(timeLayout),
+	)
 }
 
 // runListItem formats one compact two-line run entry in the left runs list.
@@ -252,7 +263,11 @@ func (p *Theme) runListItem(r *operator.WorkflowRun, selected, focused bool, wid
 	line1 := marker + p.tint(icon, color) + " " +
 		p.tint(singleLine(r.WorkflowId), identifierTone(focused)) +
 		p.tint(workflowStageSep+singleLine(r.StageId), textTone)
-	meta := runAttribution(r) + fmt.Sprintf(" · r%d · %s", r.Revision, r.UpdatedAt.Local().Format(revTimeLayout))
+	meta := runAttribution(r)
+	if desc := runDescription(r); desc != "" {
+		meta += headerSeparator + desc
+	}
+	meta += fmt.Sprintf(" · r%d · %s", r.Revision, r.UpdatedAt.Local().Format(revTimeLayout))
 	line2 := plainMarker + p.tint(meta, muted)
 	lines := []string{fit(line1, width), fit(line2, width)}
 	if selected {
@@ -287,8 +302,11 @@ func (p *Theme) runHeader(r *operator.WorkflowRun, b bounds, focused bool, below
 		p.tint(headerSeparator, muted) + p.tint(stage, textTone) +
 		p.tint(headerSeparator, muted) + statusText + revText + belowText
 
-	second := " " + p.tint(runAttribution(r), textTone) +
-		p.tint(headerSeparator+r.UpdatedAt.Local().Format(workflowTimeLayout), muted)
+	second := " " + p.tint(runAttribution(r), textTone)
+	if desc := runDescription(r); desc != "" {
+		second += p.tint(headerSeparator+desc, muted)
+	}
+	second += p.tint(headerSeparator+r.UpdatedAt.Local().Format(workflowTimeLayout), muted)
 	if r.SessionId != nil && *r.SessionId != "" && ansi.StringWidth(second+sessionHint) <= width {
 		second += p.tint(sessionHint, accent)
 	}
@@ -311,7 +329,19 @@ func runOwner(r *operator.WorkflowRun) string {
 			return session
 		}
 	}
+	if r.OrchestratorId != nil {
+		if orch := singleLine(*r.OrchestratorId); orch != "" {
+			return orch
+		}
+	}
 	return standaloneOwner
+}
+
+func runDescription(r *operator.WorkflowRun) string {
+	if r.Description == nil {
+		return ""
+	}
+	return singleLine(*r.Description)
 }
 
 func runAttribution(r *operator.WorkflowRun) string {
@@ -330,6 +360,9 @@ func runAttribution(r *operator.WorkflowRun) string {
 	}
 	if r.SessionId != nil && *r.SessionId != "" {
 		return initiator + headerSeparator + singleLine(*r.SessionId)
+	}
+	if r.OrchestratorId != nil && *r.OrchestratorId != "" {
+		return fmt.Sprintf(standaloneFormat, singleLine(*r.OrchestratorId))
 	}
 	return fmt.Sprintf(standaloneFormat, initiator)
 }

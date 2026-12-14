@@ -21,8 +21,9 @@ type RunQueryRepository interface {
 type RunRecord struct {
 	Origin                             state.Origin
 	RunID, WorkflowID, StageID, Status string
-	StageSummary                       mo.Option[string]
-	Agent, SessionID, SuccessorID      mo.Option[string]
+	StageSummary, Description          mo.Option[string]
+	OrchestratorID, Agent, SessionID   mo.Option[string]
+	SuccessorID                        mo.Option[string]
 	Revision                           int64
 	CreatedAt, UpdatedAt               time.Time
 	Events                             []workflow.Event

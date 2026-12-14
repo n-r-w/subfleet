@@ -9,9 +9,9 @@
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a", "observe_progress": true}},
     {"id": "connect-restricted", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "restricted"}},
 
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
-    {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "check-second", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}}}}},
     {"id": "alpha-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "beta-gate", "kind": "prepare", "handler": "PiGate", "request": {}},

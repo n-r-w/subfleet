@@ -9,7 +9,7 @@
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"unrelated","kind":"prepare","handler":"StartUnowned","request":{}},
-    {"id":"active-owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"active-owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"active-peer","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"active-start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.active-owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.active-peer.response.cwd}}","description":"active","prompt":"hold"}}},
     {"id":"check-active-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},

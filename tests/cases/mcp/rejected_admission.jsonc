@@ -45,7 +45,7 @@
     {"id":"unknown","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"unknown","session_id":"sf-999"}},
     {"id":"hide-sessions","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE sessions RENAME TO unavailable_sessions"}},
     // Act and assert: storage failure denies owner creation without leaking diagnostics.
-    {"id":"unavailable","kind":"action","handler":"CallMCP","request":{"client":"unknown","tool":"subagent_init","arguments":{},"private":["lookup session identity","no such table"]}},
+    {"id":"unavailable","kind":"action","handler":"CallMCP","request":{"client":"unknown","tool":"init","arguments":{},"private":["lookup session identity","no such table"]}},
     {"id":"restore-sessions","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE unavailable_sessions RENAME TO sessions"}},
     {"id":"check-unavailable","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unavailable.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id": "no-owners", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT count(*) FROM orchestrators"}}

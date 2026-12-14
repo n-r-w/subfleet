@@ -34,6 +34,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 		boundID   mo.Option[string]
 		actor     state.Identity
 		access    ToolAccess
+		wantInit  bool
 		wantSub   bool
 		wantFlow  bool
 		wantCount int
@@ -43,15 +44,17 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			name:    "orchestrator",
 			boundID: mo.None[string](),
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     config.Orchestrator,
-				SessionID: mo.None[string](),
-				Depth:     0,
+				Origin:         state.Origin{},
+				Agent:          config.Orchestrator,
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          0,
 			},
 			access: ToolAccess{
 				Subagents: true,
 				Workflows: true,
 			},
+			wantInit:  true,
 			wantSub:   true,
 			wantFlow:  true,
 			wantCount: 13,
@@ -60,15 +63,17 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			name:    "analyst",
 			boundID: mo.Some("sf-1"),
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "analyst",
-				SessionID: mo.Some("sf-1"),
-				Depth:     1,
+				Origin:         state.Origin{},
+				Agent:          "analyst",
+				SessionID:      mo.Some("sf-1"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
 			},
 			access: ToolAccess{
 				Subagents: true,
 				Workflows: true,
 			},
+			wantInit:  true,
 			wantSub:   true,
 			wantFlow:  true,
 			wantCount: 13,
@@ -77,15 +82,17 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			name:    "workflow_only",
 			boundID: mo.Some("sf-2"),
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "workflow_only",
-				SessionID: mo.Some("sf-2"),
-				Depth:     1,
+				Origin:         state.Origin{},
+				Agent:          "workflow_only",
+				SessionID:      mo.Some("sf-2"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
 			},
 			access: ToolAccess{
 				Subagents: false,
 				Workflows: true,
 			},
+			wantInit:  false,
 			wantSub:   false,
 			wantFlow:  true,
 			wantCount: 6,
@@ -94,15 +101,17 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			name:    "agents_only",
 			boundID: mo.Some("sf-3"),
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "agents_only",
-				SessionID: mo.Some("sf-3"),
-				Depth:     1,
+				Origin:         state.Origin{},
+				Agent:          "agents_only",
+				SessionID:      mo.Some("sf-3"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
 			},
 			access: ToolAccess{
 				Subagents: true,
 				Workflows: false,
 			},
+			wantInit:  true,
 			wantSub:   true,
 			wantFlow:  false,
 			wantCount: 7,
@@ -111,15 +120,17 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			name:    "extractor",
 			boundID: mo.Some("sf-4"),
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "extractor",
-				SessionID: mo.Some("sf-4"),
-				Depth:     1,
+				Origin:         state.Origin{},
+				Agent:          "extractor",
+				SessionID:      mo.Some("sf-4"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
 			},
 			access: ToolAccess{
 				Subagents: false,
 				Workflows: false,
 			},
+			wantInit:  false,
 			wantSub:   false,
 			wantFlow:  false,
 			wantCount: 0,
@@ -141,7 +152,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 
 	// Act by listing tools across all roles concurrently to verify no shared slice mutation.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	const iterations = 4
 	var wg sync.WaitGroup
 	for _, tc := range cases {
@@ -171,8 +182,15 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 						require.False(t, strings.HasPrefix(name, workflowPrefix), "%s leaked %s", tc.name, name)
 					}
 				}
+				require.Equal(t, tc.wantInit, slices.Contains(names, toolInit), "%s init visibility", tc.name)
 				if tc.wantSub {
-					require.True(t, slices.Contains(names, toolInit), "%s missing %s", tc.name, toolInit)
+					require.True(
+						t,
+						slices.Contains(names, toolListSubagents),
+						"%s missing %s",
+						tc.name,
+						toolListSubagents,
+					)
 				}
 				if tc.wantFlow {
 					require.True(
@@ -187,6 +205,83 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 		})
 	}
 	wg.Wait()
+
+	// Act by verifying top-level orchestrator with workflows-only and with no grants independently.
+	for _, tc := range []roleCase{
+		{
+			name:    "orchestrator_workflows_only",
+			boundID: mo.None[string](),
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          config.Orchestrator,
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          0,
+			},
+			access: ToolAccess{
+				Subagents: false,
+				Workflows: true,
+			},
+			wantInit:  true,
+			wantSub:   false,
+			wantFlow:  true,
+			wantCount: 7,
+		},
+		{
+			name:    "orchestrator_none",
+			boundID: mo.None[string](),
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          config.Orchestrator,
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          0,
+			},
+			access: ToolAccess{
+				Subagents: false,
+				Workflows: false,
+			},
+			wantInit:  false,
+			wantSub:   false,
+			wantFlow:  false,
+			wantCount: 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			subMocks := gomock.NewController(t)
+			subCatalog := NewMockCatalogUsecase(subMocks)
+			subDelegation := NewMockDelegationUsecase(subMocks)
+			subDelegation.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
+			subCatalog.EXPECT().ToolAccess(tc.actor).Return(tc.access).AnyTimes()
+			subSvc := New(subCatalog, subDelegation, nil, "v0.2.0")
+			subSrv := httptest.NewServer(subSvc)
+			t.Cleanup(subSrv.Close)
+			t.Cleanup(func() { require.NoError(t, subSvc.CloseSessions()) })
+
+			subCtx, subCancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer subCancel()
+			headers := initTestMCPSession(t, subCtx, subSrv, tc.boundID)
+			const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
+			status, _, body := sendMCPRequest(t, subCtx, subSrv, http.MethodPost, headers, listTools)
+			require.Equal(t, http.StatusOK, status, "%s: %s", tc.name, body)
+			var listed struct {
+				Result struct {
+					Tools []mcp.Tool `json:"tools"`
+				} `json:"result"`
+			}
+			require.NoError(t, json.Unmarshal(body, &listed), "%s: %s", tc.name, body)
+			require.NotNil(t, listed.Result.Tools)
+			require.Len(t, listed.Result.Tools, tc.wantCount, "%s: %s", tc.name, body)
+			names := make([]string, 0, len(listed.Result.Tools))
+			for i := range listed.Result.Tools {
+				names = append(names, listed.Result.Tools[i].Name)
+			}
+			require.Equal(t, tc.wantInit, slices.Contains(names, toolInit))
+			require.Equal(t, tc.wantFlow, slices.Contains(names, toolWorkflowList))
+			require.Equal(t, tc.wantSub, slices.Contains(names, toolListSubagents))
+		})
+	}
 }
 
 // TestListToolsIdentityFailures checks protocol error mapping when caller discovery fails.

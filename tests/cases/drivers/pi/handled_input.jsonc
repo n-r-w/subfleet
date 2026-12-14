@@ -7,7 +7,7 @@
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
-    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "handled-error-gate", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "handled-error"}},
     // Act by submitting the command to the extension that reports an error.
     {"id": "handled-error-start", "kind": "action", "handler": "CallMCP", "request": {"private":["original extension error!"],"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.handled-error-gate.response.cwd}}", "description": "handled-error", "prompt": "/fixture sample"}}},

@@ -9,7 +9,7 @@
     {"id":"workspace","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"first","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"first"}},
     // Act by creating an orchestrator and starting held work over another bridge.
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"first","tool":"subagent_init","arguments":{}}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"first","tool":"init","arguments":{}}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"first","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"held across stdio EOF"}}},
     // Assert that the daemon accepts the turn and issues the owner's local session ID.
     {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},

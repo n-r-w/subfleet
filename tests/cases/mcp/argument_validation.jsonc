@@ -8,9 +8,9 @@
     {"id": "workspace", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
-    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     // Act by calling init and status with arguments outside their schemas.
-    {"id": "init-extra", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {"private-surplus": "sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "private": ["private-surplus", "sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
+    {"id": "init-extra", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {"private-surplus": "sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "private": ["private-surplus", "sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
     // Assert that init and status reject extra arguments.
     {"id": "check-init-extra", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.init-extra.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "status-surplus", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "timeout_seconds": 1}}},
@@ -44,7 +44,7 @@
     {"id": "status-null-id", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": null}}},
     {"id": "check-status-null-id", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.status-null-id.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     // Arrange a known session for a second owner so lookup failures cannot mask invalid wait or send options.
-    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "valid", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "prompt": "first", "cwd": "{{steps.workspace.response.cwd}}", "description": "test"}}},
     {"id": "check-valid", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.valid.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     // Act by varying the IDs, mode and timeout on authenticated wait calls.

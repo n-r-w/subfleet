@@ -9,7 +9,7 @@
     {"id": "prepare-inspection", "kind": "prepare", "handler": "PreparePiIntent", "request": {"cwd": "{{steps.gate.response.cwd}}"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
-    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_init", "arguments": {}}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "reject-intent", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_intent BEFORE INSERT ON session_events WHEN NEW.kind = 'input_sent' BEGIN SELECT CASE WHEN fixture_arm_pi_input((SELECT cwd FROM sessions WHERE id = NEW.session_id)) = 1 THEN RAISE(ABORT, 'fixture input intent fault!') END; END"}},
     // Act by starting a turn while the input intent cannot commit.
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "input intent fault", "prompt": "must not reach stdin"}}},

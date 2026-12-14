@@ -142,7 +142,7 @@ Open your project in your MCP client and ask it to delegate a task to an availab
 
 > Ask `analyst` to review my uncommitted changes. Report findings with file and line references. Do not edit files.
 
-The agent calls `subagent_init`, chooses a target with `subagent_list`, assigns the task with `subagent_start` and reads the answer with `subagent_wait`. It can check progress, follow up or stop work using `subagent_status`, `subagent_send` and `subagent_stop`.
+The agent calls `init`, chooses a target with `subagent_list`, assigns the task with `subagent_start` and reads the answer with `subagent_wait`. It can check progress, follow up or stop work using `subagent_status`, `subagent_send` and `subagent_stop`.
 
 Asking a role not to edit files is only an instruction. To enforce read-only access, configure tool restrictions or a read-only sandbox in the [Configuration guide](docs/operation.md#configuration).
 
@@ -152,7 +152,7 @@ To guide a task through a set of stages, enable a [workflow catalog](docs/operat
 
 > Use Subfleet's review workflow for the changes in this directory. Give me the run ID so I can resume later.
 
-The client needs the workflow tools enabled. Prompt menus are optional. To continue in a new chat, ask any external client to inspect the run by ID. If you lost the ID, ask it to find unfinished runs in that exact directory, then choose the one to continue. Only the delegated session itself can continue its assigned run.
+The client needs `init` and the workflow tools enabled. Prompt menus are optional. Standalone runs are isolated to the `orchestrator_token` returned by `init` (at most one active run per orchestrator). If you lost the run ID within that conversation, ask it to call `workflow_find` with its token. Only the delegated session itself can continue its assigned run.
 
 To assign the same workflow to new delegated tasks, set `initial_workflow: review` on a subagent that has the `review` grant and [delegated MCP access](docs/operation.md#workflows).
 

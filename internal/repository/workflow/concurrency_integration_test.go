@@ -3,6 +3,7 @@
 package workflow
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"sync"
@@ -21,10 +22,10 @@ import (
 	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
-// TestCompetingChanges verifies start-key convergence and exactly one committed change per revision.
+// TestCompetingChanges verifies single-active-run enforcement per orchestrator, isolation, and revision guards.
 func TestCompetingChanges(t *testing.T) {
 	t.Parallel()
-	// Arrange real grants, a physical project alias and a serialized database writer.
+	// Arrange real grants, two orchestrators, a physical project alias and a serialized database writer.
 	root := t.TempDir()
 	const mode = 0o600
 	cfgFile := filepath.Join(root, "test.conf")
@@ -46,92 +47,133 @@ transitions: [{from: first, to: last, type: advance}]
 	db, err := sqlite.New(t.Context(), root)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
+		_, execErr := tx.ExecContext(
+			t.Context(),
+			`INSERT INTO orchestrators(id, token_hash, initialized_at_ms) VALUES ('orch-1', 'h1', 0), ('orch-2', 'h2', 0)`,
+		)
+		return execErr
+	}))
 	s := usecase.New(New(db), projectdir.New(), nil, nil)
-	var actor session.Identity
-	actor.Agent = config.Orchestrator
+	actor := session.Identity{
+		Agent:          config.Orchestrator,
+		SessionID:      mo.None[string](),
+		OrchestratorID: mo.Some("orch-1"),
+		Depth:          0,
+		Origin:         session.Origin{},
+	}
+	peer := session.Identity{
+		Agent:          config.Orchestrator,
+		SessionID:      mo.None[string](),
+		OrchestratorID: mo.Some("orch-2"),
+		Depth:          0,
+		Origin:         session.Origin{},
+	}
 	alias := filepath.Join(root, "link")
 	require.NoError(t, os.Symlink(root, alias))
 	start := mcp.Activation{
-		Catalog:    cfg.Catalog(),
-		CWD:        mo.Some(alias),
-		WorkflowID: "work",
-		StartKey:   mo.Some("first"),
-		Replace:    mo.None[mcp.Selection](),
+		Catalog:     cfg.Catalog(),
+		CWD:         mo.Some(alias),
+		WorkflowID:  "work",
+		Description: mo.Some("Primary task"),
+		Replace:     mo.None[mcp.Selection](),
 	}
 	ctx := t.Context()
 	const attempts = 8
 	var ids [attempts]string
 	var errs [attempts]error
 	var group sync.WaitGroup
-	// Act by racing independent requests using the same key.
+	// Act by racing concurrent activations for the same orchestrator.
 	for i := range attempts {
 		group.Go(func() {
-			run, err := s.Activate(ctx, actor, start)
-			ids[i], errs[i] = run.ID, err
+			run, activateErr := s.Activate(ctx, actor, start)
+			ids[i], errs[i] = run.ID, activateErr
 		})
 	}
 	group.Wait()
-	// Assert every caller received the same durable result.
-	require.NotEmpty(t, ids[0])
+	// Assert exactly one activation wins and all others are refused with ErrActiveRun.
+	var winnerID string
+	wins := 0
 	for i := range attempts {
-		require.NoError(t, errs[i])
-		require.Equal(t, ids[0], ids[i])
+		if errs[i] == nil {
+			wins++
+			winnerID = ids[i]
+			continue
+		}
+		var refused mcp.WorkflowError
+		require.ErrorAs(t, errs[i], &refused)
+		require.ErrorIs(t, errs[i], mcp.ErrActiveRun)
+		require.True(t, refused.Current.IsNone())
 	}
-	// Act by retargeting the alias and then removing it after revocation.
+	require.Equal(t, 1, wins)
+	require.NotEmpty(t, winnerID)
+
+	// Act by starting a parallel standalone run for a different orchestrator in the same directory.
+	peerRun, err := s.Activate(ctx, peer, mcp.Activation{
+		Catalog:     cfg.Catalog(),
+		CWD:         mo.Some(alias),
+		WorkflowID:  "work",
+		Description: mo.Some("Peer task"),
+		Replace:     mo.None[mcp.Selection](),
+	})
+	require.NoError(t, err)
+	require.NotEqual(t, winnerID, peerRun.ID)
+
+	// Act by retargeting the alias and searching by physical directory or omitting cwd.
 	require.NoError(t, os.Remove(alias))
 	require.NoError(t, os.Symlink(t.TempDir(), alias))
 	none, err := s.Find(ctx, actor, alias)
 	require.NoError(t, err)
 	found, err := s.Find(ctx, actor, root)
 	require.NoError(t, err)
-	retry := start
-	retry.Catalog.Orchestrator = config.Permissions{}
-	existing, err := s.Activate(ctx, actor, retry)
+	foundAll, err := s.Find(ctx, actor, "")
 	require.NoError(t, err)
-	require.NoError(t, os.Remove(alias))
-	missing, err := s.Activate(ctx, actor, retry)
-	// Assert physical finding and exact-string retry have different semantics.
+	peerFound, err := s.Find(ctx, peer, root)
 	require.NoError(t, err)
+	// Assert each orchestrator sees only its own run with its description.
 	require.Empty(t, none)
 	require.Len(t, found, 1)
-	require.Equal(t, ids[0], found[0].ID)
-	require.Equal(t, ids[0], existing.ID)
-	require.Equal(t, ids[0], missing.ID)
+	require.Equal(t, winnerID, found[0].ID)
+	require.Equal(t, "Primary task", found[0].Description)
+	require.Len(t, foundAll, 1)
+	require.Equal(t, winnerID, foundAll[0].ID)
+	require.Len(t, peerFound, 1)
+	require.Equal(t, peerRun.ID, peerFound[0].ID)
+	require.Equal(t, "Peer task", peerFound[0].Description)
+
 	selected := mcp.Selection{
-		ID:       ids[0],
+		ID:       winnerID,
 		Revision: 1,
 	}
-	// Act by reusing the key for a different workflow.
-	conflict := start
-	conflict.WorkflowID = "other"
-	_, err = s.Activate(ctx, actor, conflict)
-	// Assert the conflict is distinct from a retry and discloses no run.
-	var rejected mcp.WorkflowError
-	require.ErrorAs(t, err, &rejected)
-	require.ErrorIs(t, err, mcp.ErrStartKeyConflict)
-	require.True(t, rejected.Current.IsNone())
 
-	// Act by using the right revision with a delegated binding at the storage barrier.
-	wrongScope := mo.Some("sf-7")
+	// Act by using the right revision with a delegated or foreign orchestrator binding at the storage barrier.
 	current, err := s.Inspect(ctx, actor, selected.ID)
 	require.NoError(t, err)
 	require.NoError(t, current.Exit("wrong scope"))
-	changed, err := New(db).Save(ctx, wrongScope, usecase.Record{
-		Origin: actor.Origin,
-		Run:    current,
-	}, workflow.NewExitEvent(current), mo.None[workflow.Run]())
-	// Assert a delegated save cannot close a standalone run even after a successful read.
-	require.NoError(t, err)
-	require.False(t, changed)
+	for _, wrongOwner := range []usecase.Owner{
+		{SessionID: mo.Some("sf-7"), OrchestratorID: mo.None[string]()},
+		{SessionID: mo.None[string](), OrchestratorID: mo.Some("orch-2")},
+	} {
+		changed, saveErr := New(db).Save(ctx, wrongOwner, usecase.Record{
+			Origin:      actor.Origin,
+			Description: "Primary task",
+			Run:         current,
+		}, workflow.NewExitEvent(current), mo.None[usecase.Successor]())
+		require.NoError(t, saveErr)
+		require.False(t, changed)
+	}
 
-	// Act on an inaccessible run and a missing run.
+	// Act on an inaccessible run (from peer orchestrator and delegated session) and a missing run.
 	other := actor
 	other.Agent = "other"
 	other.SessionID = mo.Some("sf-1")
-	_, hidden := s.Inspect(ctx, other, selected.ID)
+	other.OrchestratorID = mo.None[string]()
+	_, hiddenSession := s.Inspect(ctx, other, selected.ID)
+	_, hiddenPeer := s.Inspect(ctx, peer, selected.ID)
 	_, absent := s.Inspect(ctx, actor, "missing")
-	// Assert neither error reveals a run or distinguishes its existence.
-	for _, denial := range []error{hidden, absent} {
+	// Assert none of the denials reveal a run or distinguish its existence.
+	var rejected mcp.WorkflowError
+	for _, denial := range []error{hiddenSession, hiddenPeer, absent} {
 		require.ErrorAs(t, denial, &rejected)
 		require.ErrorIs(t, denial, mcp.ErrRunUnavailable)
 		require.True(t, rejected.Current.IsNone())
@@ -160,11 +202,11 @@ transitions: [{from: first, to: last, type: advance}]
 			group.Go(func() {
 				if replace {
 					_, errs[i] = s.Activate(ctx, actor, mcp.Activation{
-						Catalog:    start.Catalog,
-						WorkflowID: "other",
-						CWD:        mo.None[string](),
-						StartKey:   mo.None[string](),
-						Replace:    mo.Some(selected),
+						Catalog:     start.Catalog,
+						WorkflowID:  "other",
+						CWD:         mo.None[string](),
+						Description: mo.None[string](),
+						Replace:     mo.Some(selected),
 					})
 				} else {
 					_, _, errs[i] = s.Transition(ctx, actor, mcp.Move{
@@ -177,7 +219,7 @@ transitions: [{from: first, to: last, type: advance}]
 			})
 		}
 		group.Wait()
-		wins := 0
+		wins = 0
 		for _, failure := range errs {
 			if failure == nil {
 				wins++
@@ -191,8 +233,8 @@ transitions: [{from: first, to: last, type: advance}]
 		require.Equal(t, 1, wins)
 		selected.Revision++
 	}
-	// Assert the old task links to its only active successor at the original location.
-	old, err := s.Inspect(ctx, actor, ids[0])
+	// Assert the old task links to its only active successor at the original location with inherited description.
+	old, err := s.Inspect(ctx, actor, winnerID)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), old.Revision)
 	remaining, err := s.Find(ctx, actor, root)
@@ -200,10 +242,6 @@ transitions: [{from: first, to: last, type: advance}]
 	require.Len(t, remaining, 1)
 	require.Equal(t, old.Successor.MustGet(), remaining[0].ID)
 	require.Equal(t, alias, remaining[0].CWD)
-	// Act after replacement with the revoked grant and now missing directory.
-	closed, err := s.Activate(ctx, actor, retry)
-	// Assert the exact retry still returns the predecessor, not its successor.
-	require.NoError(t, err)
-	require.Equal(t, old, closed)
+	require.Equal(t, "Primary task", remaining[0].Description)
 	require.Empty(t, s.RecentFailures())
 }

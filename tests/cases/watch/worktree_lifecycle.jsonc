@@ -9,7 +9,7 @@
     {"id":"checkout","kind":"prepare","handler":"PrepareWatchCheckout","request":{"root":"{{steps.project.response.cwd}}"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_init","arguments":{}}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}"}},
     {"id":"empty","kind":"await","handler":"CheckWatchScreen","request":{"contains":["No sessions"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by adding a worktree and starting a turn that stays active until stopped.

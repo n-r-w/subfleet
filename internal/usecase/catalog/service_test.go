@@ -22,10 +22,11 @@ func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 	cfg := discoveryConfig("fixture")
 	svc := New(cfg, nil)
 	actor := state.Identity{
-		Origin:    state.Origin{},
-		Agent:     "orchestrator",
-		SessionID: mo.None[string](),
-		Depth:     0,
+		Origin:         state.Origin{},
+		Agent:          "orchestrator",
+		SessionID:      mo.None[string](),
+		OrchestratorID: mo.None[string](),
+		Depth:          0,
 	}
 	// Act and assert: the external initiator is never a delegation target.
 	_, _, err := svc.SelectLaunch(actor, "orchestrator")
@@ -107,10 +108,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		{
 			name: "orchestrator",
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     config.Orchestrator,
-				SessionID: mo.None[string](),
-				Depth:     0,
+				Origin:         state.Origin{},
+				Agent:          config.Orchestrator,
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          0,
 			},
 			want: mcp.ToolAccess{
 				Subagents: true,
@@ -120,10 +122,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		{
 			name: "analyst_below_max_depth",
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "analyst",
-				SessionID: mo.Some("sf-1"),
-				Depth:     1,
+				Origin:         state.Origin{},
+				Agent:          "analyst",
+				SessionID:      mo.Some("sf-1"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
 			},
 			want: mcp.ToolAccess{
 				Subagents: true,
@@ -133,10 +136,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		{
 			name: "analyst_at_max_depth",
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "analyst",
-				SessionID: mo.Some("sf-2"),
-				Depth:     2,
+				Origin:         state.Origin{},
+				Agent:          "analyst",
+				SessionID:      mo.Some("sf-2"),
+				OrchestratorID: mo.None[string](),
+				Depth:          2,
 			},
 			want: mcp.ToolAccess{
 				Subagents: false,
@@ -146,10 +150,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		{
 			name: "workflow_only",
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "workflow_only",
-				SessionID: mo.Some("sf-3"),
-				Depth:     1,
+				Origin:         state.Origin{},
+				Agent:          "workflow_only",
+				SessionID:      mo.Some("sf-3"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
 			},
 			want: mcp.ToolAccess{
 				Subagents: false,
@@ -159,10 +164,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		{
 			name: "agents_only",
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "agents_only",
-				SessionID: mo.Some("sf-4"),
-				Depth:     1,
+				Origin:         state.Origin{},
+				Agent:          "agents_only",
+				SessionID:      mo.Some("sf-4"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
 			},
 			want: mcp.ToolAccess{
 				Subagents: true,
@@ -172,10 +178,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		{
 			name: "extractor",
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "extractor",
-				SessionID: mo.Some("sf-5"),
-				Depth:     1,
+				Origin:         state.Origin{},
+				Agent:          "extractor",
+				SessionID:      mo.Some("sf-5"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
 			},
 			want: mcp.ToolAccess{
 				Subagents: false,
@@ -185,10 +192,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		{
 			name: "removed_role",
 			actor: state.Identity{
-				Origin:    state.Origin{},
-				Agent:     "removed",
-				SessionID: mo.Some("sf-6"),
-				Depth:     1,
+				Origin:         state.Origin{},
+				Agent:          "removed",
+				SessionID:      mo.Some("sf-6"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
 			},
 			want: mcp.ToolAccess{
 				Subagents: false,
@@ -218,10 +226,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 			Workflows: false,
 		},
 		svcDisabled.ToolAccess(state.Identity{
-			Origin:    state.Origin{},
-			Agent:     config.Orchestrator,
-			SessionID: mo.None[string](),
-			Depth:     0,
+			Origin:         state.Origin{},
+			Agent:          config.Orchestrator,
+			SessionID:      mo.None[string](),
+			OrchestratorID: mo.None[string](),
+			Depth:          0,
 		}),
 	)
 	require.Equal(
@@ -231,10 +240,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 			Workflows: false,
 		},
 		svcDisabled.ToolAccess(state.Identity{
-			Origin:    state.Origin{},
-			Agent:     "workflow_only",
-			SessionID: mo.Some("sf-7"),
-			Depth:     1,
+			Origin:         state.Origin{},
+			Agent:          "workflow_only",
+			SessionID:      mo.Some("sf-7"),
+			OrchestratorID: mo.None[string](),
+			Depth:          1,
 		}),
 	)
 }

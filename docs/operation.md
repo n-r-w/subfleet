@@ -96,7 +96,7 @@ args = ["mcp"]
 env_vars = ["SUBFLEET_SESSION_ID"]
 ```
 
-Each chat calls `subagent_init` without arguments for its own private `orchestrator_token`. Keep that token for managing its children; never put it in a task or URL. A session stopped or interrupted before its first accepted input cannot resume. Check for possible effects before starting a replacement.
+Each chat calls `init` without arguments for its own private `orchestrator_token`. Keep that token for managing its children and standalone workflow runs; never put it in a task or URL. A session stopped or interrupted before its first accepted input cannot resume. Check for possible effects before starting a replacement.
 
 Recognized native commands retain their arguments. Pi checks its command inventory. ACP uses advertised commands and preserves Antigravity’s bare `/compact`, and Codex app-server receives task text. The Antigravity terminal profile recognizes known built-ins, but cannot discover every dynamic command. For path-first tasks that could be mistaken for a command, put the action first, for example `Inspect /help`.
 

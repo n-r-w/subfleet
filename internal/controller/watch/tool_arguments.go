@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-const emptyToolString = `""` // emptyToolString makes an explicitly empty argument visible.
+const (
+	emptyToolString    = `""`                 // emptyToolString makes an explicitly empty argument visible.
+	hiddenToolArgToken = "orchestrator_token" // hiddenToolArgToken omits bearer credentials from rendered args.
+)
 
 // toolArgument holds terminal-safe text for one key and its full value.
 type toolArgument struct {
@@ -16,17 +19,24 @@ type toolArgument struct {
 	value string
 }
 
-// readToolArgs formats the recorded object in stable key order.
-func readToolArgs(args map[string]any) []toolArgument {
+// readToolArgs formats the recorded object in stable key order, optionally omitting orchestrator_token.
+func readToolArgs(args map[string]any, hideToken bool) []toolArgument {
 	if len(args) == 0 {
 		return nil
 	}
 	formatted := make([]toolArgument, 0, len(args))
 	for _, key := range slices.Sorted(maps.Keys(args)) {
-		value, stringValue := args[key].(string)
+		if hideToken && key == hiddenToolArgToken {
+			continue
+		}
+		raw := args[key]
+		if hideToken {
+			raw = stripHiddenToolArgs(raw)
+		}
+		value, stringValue := raw.(string)
 		if !stringValue {
 			encoded, err := json.Marshal(
-				args[key],
+				raw,
 				json.Deterministic(true),
 				jsontext.Multiline(true),
 				jsontext.WithIndent("  "),
@@ -46,6 +56,29 @@ func readToolArgs(args map[string]any) []toolArgument {
 		})
 	}
 	return formatted
+}
+
+// stripHiddenToolArgs removes credential fields from nested argument maps before display.
+func stripHiddenToolArgs(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		cleaned := make(map[string]any, len(typed))
+		for k, v := range typed {
+			if k == hiddenToolArgToken {
+				continue
+			}
+			cleaned[k] = stripHiddenToolArgs(v)
+		}
+		return cleaned
+	case []any:
+		cleaned := make([]any, len(typed))
+		for i, v := range typed {
+			cleaned[i] = stripHiddenToolArgs(v)
+		}
+		return cleaned
+	default:
+		return value
+	}
 }
 
 // summarizeToolArgs provides a compact preview when the adapter did not identify a subject.
