@@ -119,9 +119,34 @@ backends:
 workflows_dir: workflows
 
 # Omitted top-level grants permit all targets in their category. Use [] for none.
+# Optional shared orchestrator profile settings and client-specific subsections are used by
+# `subfleet setup antigravity` and `subfleet setup codex`.
 orchestrator:
   agents: [analyst, coder, reviewer]
   workflows: [review]
+  # Optional orchestrator agent/profile name. Default: subfleet.
+  # For `subfleet setup codex`, must match [A-Za-z0-9_-]+.
+  agent_name: subfleet
+  # Optional shared instructions (inline text and/or YAML-relative or ~/ file path).
+  # instructions: Coordinate work through delegated subagents.
+  # instructions_file: prompts/code-review.md
+  # Optional client-specific orchestrator settings. Unknown client names or keys are rejected.
+  clients:
+    antigravity:
+      # Optional non-empty agent description. Default: "Subfleet orchestrator agent."
+      description: Subfleet orchestrator agent.
+      # Optional list of Antigravity built-in tool names.
+      # tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, schedule]
+    codex:
+      # Optional Codex profile settings written to $CODEX_HOME/<agent_name>.config.toml.
+      # sandbox_mode: read-only | workspace-write | danger-full-access
+      sandbox_mode: workspace-write
+      # approval_policy: untrusted | on-request | never
+      approval_policy: on-request
+      # web_search: disabled | cached | live
+      web_search: cached
+      # shell_tool: true | false (written under [features] in the profile TOML)
+      shell_tool: true
 
 # Each role needs a backend and description. Omitted grants on roles permit nothing.
 # Use '*' for all targets, including later additions.

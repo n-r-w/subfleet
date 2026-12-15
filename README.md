@@ -108,14 +108,21 @@ claude mcp add --transport stdio --scope local subfleet -- \
   /absolute/path/to/subfleet mcp
 ```
 
-**Codex CLI** (`~/.codex/config.toml`):
+**Codex CLI:**
 
-```toml
-[mcp_servers.subfleet]
-command = "/absolute/path/to/subfleet"
-args = ["mcp"]
-env_vars = ["SUBFLEET_SESSION_ID"]
+```sh
+subfleet setup codex
 ```
+
+This idempotently registers `[mcp_servers.subfleet]` in `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`, with `--managed-by-hooks`, `env_vars = ["SUBFLEET_SESSION_ID"]`, and `tool_timeout_sec = 3600`), registers and trusts Subfleet's `SessionStart` and `PostToolUse` hooks in `$CODEX_HOME/hooks.json` and `[hooks.state]`, and creates an ownership-marked Codex profile at `$CODEX_HOME/<agent_name>.config.toml` (default `subfleet.config.toml`) that disables Codex's competing built-in subagents (`[agents] enabled = false`) while leaving other config entries and third-party hooks untouched. Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, `--config-dir <path>` to override `$CODEX_HOME`, or `--uninstall` to remove Subfleet's entries and managed profile files.
+
+Launch Codex with the managed Subfleet profile:
+
+```sh
+codex -p subfleet
+```
+
+Replace `subfleet` with your configured `orchestrator.agent_name` if customized. See [Codex setup and hooks](docs/operation.md#codex-setup-and-hooks) for details.
 
 **Antigravity CLI:**
 
@@ -123,33 +130,43 @@ env_vars = ["SUBFLEET_SESSION_ID"]
 subfleet setup antigravity
 ```
 
-This idempotently updates only the `subfleet` entries in `~/.gemini/config/mcp_config.json` and `~/.gemini/config/hooks.json`, leaving other MCP servers, hook groups, and `AGENTS.md` untouched. It enables automatic startup initialization (`SessionStart`, injecting `orchestrator_token` and available catalogs without extra tool calls) and automatic state restoration after context compaction (`PreInvocation`). Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, or `--uninstall` to remove only Subfleet's entries.
+This idempotently updates only the `subfleet` entries in `~/.gemini/config/mcp_config.json` and `~/.gemini/config/hooks.json`, leaving other MCP servers, hook groups, and `AGENTS.md` untouched. It enables automatic startup initialization (`SessionStart`, injecting `orchestrator_token` and available catalogs without extra tool calls) and automatic state restoration after context compaction (`PreInvocation`). Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, `--config-dir <path>` to target another directory, or `--uninstall` to remove Subfleet's entries and managed agent files.
 
-To manage an Antigravity orchestrator agent definition from `~/.config/subfleet/config.yaml`, configure optional fields under `orchestrator`:
+**Orchestrator profile and agent configuration (`config.yaml`):**
+
+Both `subfleet setup antigravity` and `subfleet setup codex` read shared orchestrator settings (`agent_name`, `instructions`, `instructions_file`) and client-specific settings under `orchestrator.clients.<client>` from `~/.config/subfleet/config.yaml`:
 
 ```yaml
 orchestrator:
   agent_name: subfleet # optional; defaults to "subfleet"
-  description: Subfleet orchestrator agent. # optional
-  tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, schedule]
-  instructions: | # optional inline instructions
+  instructions: | # optional inline instructions shared by orchestrator clients
     Coordinate work through delegated subagents.
   instructions_file: agents/main.md # optional; resolved relative to config.yaml or ~/
+  clients:
+    antigravity:
+      description: Subfleet orchestrator agent. # optional
+      tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, schedule]
+    codex:
+      sandbox_mode: workspace-write # optional: read-only | workspace-write | danger-full-access
+      approval_policy: on-request   # optional: untrusted | on-request | never
+      web_search: cached            # optional: disabled | cached | live
+      shell_tool: true              # optional: bool
 ```
 
-When `orchestrator` sets at least one of `tools`, `instructions`, or `instructions_file`, `subfleet setup antigravity` creates or updates `~/.gemini/config/agents/<agent_name>.md` (with an ownership marker so user-authored files such as `main.md` are never overwritten or deleted). Launch Antigravity with that agent selected:
+- `subfleet setup codex` always creates or updates `$CODEX_HOME/<agent_name>.config.toml` (with `[agents] enabled = false`, optional `developer_instructions` from `instructions` / `instructions_file`, and any settings under `orchestrator.clients.codex`) using an ownership marker so user-authored files are never overwritten or deleted.
+- `subfleet setup antigravity` creates or updates `~/.gemini/config/agents/<agent_name>.md` (also ownership-marked) when `instructions`, `instructions_file`, or `orchestrator.clients.antigravity.tools` is configured. Launch Antigravity with that agent selected:
 
 ```sh
 agy --agent subfleet
 ```
 
-Replace `subfleet` with your configured `orchestrator.agent_name` if customized. Re-run `subfleet setup antigravity` after editing `orchestrator.instructions` or `orchestrator.instructions_file`. Run `subfleet setup antigravity --uninstall` before changing `orchestrator.agent_name` if you want the previously generated agent file removed automatically. See [the user guide](docs/operation.md#antigravity-setup-and-hooks) for details.
+Replace `subfleet` with your configured `orchestrator.agent_name` if customized. Re-run `subfleet setup antigravity` or `subfleet setup codex` after editing `orchestrator` settings. Run `--uninstall` before changing `orchestrator.agent_name` if you want the previously generated file removed automatically. See [Antigravity setup and hooks](docs/operation.md#antigravity-setup-and-hooks) and [Codex setup and hooks](docs/operation.md#codex-setup-and-hooks) for details.
 
 ### Troubleshooting the connection
 
 If the bridge cannot connect, check the daemon port and remove old URL registrations. An empty `SUBFLEET_SESSION_ID` is invalid. If the variable is missing from a delegated bridge, the client appears external. It cannot see its assigned run. Without an assignment it may silently gain top-level permissions.
 
-For Codex, check the `warning` on the backend in `/health`. Missing forwarding in the enabled user registration does not block launch. Add the `env_vars` entry shown above and restart the client. Check project overrides and wrappers even if there is no warning.
+For Codex, check the `warning` on the backend in `/health`. Missing forwarding in the enabled user registration does not block launch. Run `subfleet setup codex` (or ensure `env_vars = ["SUBFLEET_SESSION_ID"]` is configured under `[mcp_servers.subfleet]`) and restart the client. Check project overrides and wrappers even if there is no warning.
 
 ## Delegate a task
 

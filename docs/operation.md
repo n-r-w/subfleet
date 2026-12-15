@@ -81,26 +81,27 @@ The two grants are independent: `agents` selects roles, `workflows` selects work
 
 Changes affect new discovery and launches. Removing a role prevents its accepted sessions from discovering or starting new children, but they can still check, message, wait for or stop existing children.
 
+In addition to `agents` and `workflows` grants, `orchestrator:` accepts shared orchestrator profile settings and strictly validated client-specific subsections under `orchestrator.clients.<client>`:
+
+- Shared fields: `agent_name` (optional, default `"subfleet"`), `instructions` (optional inline text), and `instructions_file` (optional path resolved relative to `config.yaml` or `~/`).
+- `orchestrator.clients.antigravity`: optional `description` (non-empty string, default `"Subfleet orchestrator agent."`) and `tools` (list of Antigravity tool names).
+- `orchestrator.clients.codex`: optional `sandbox_mode` (`read-only`, `workspace-write`, or `danger-full-access`), `approval_policy` (`untrusted`, `on-request`, or `never`), `web_search` (`disabled`, `cached`, or `live`), and `shell_tool` (`true` or `false`).
+
+Both `subfleet serve` and `subfleet setup <client>` reject unknown client names under `orchestrator.clients` and unknown keys inside any client block.
+
 ### Connect a client
 
 Register [one stdio server](../README.md#connect-to-an-mcp-client) running `subfleet mcp` for both external and delegated launches. The bridge needs no daemon configuration file. The default is `http://127.0.0.1:7337`. For another port, use `subfleet mcp --url http://127.0.0.1:7444`. Do not add a path or query or register a direct HTTP server. When a client manages startup discovery through lifecycle hooks, pass `--managed-by-hooks` to `subfleet mcp` so `tools/list` omits `init`, `subagent_list`, and `workflow_list` while keeping all other permitted tools visible.
 
 External clients leave `SUBFLEET_SESSION_ID` unset. Each delegated CLI must launch its own bridge with the global session ID it inherits from Subfleet. Preserve the variable exactly on launch and resume. Do not share a bridge across delegated sessions or hard-code an ID. Check environment forwarding in wrappers, including Pi's MCP extension. Only use trusted local processes: the ID identifies a session, not an authenticated user.
 
-For Codex, add the following to the user `config.toml` in the Codex home used by the backend:
-
-```toml
-[mcp_servers.subfleet]
-command = "/absolute/path/to/subfleet"
-args = ["mcp"]
-env_vars = ["SUBFLEET_SESSION_ID"]
-```
+For Codex, run `subfleet setup codex` (see [Codex setup and hooks](#codex-setup-and-hooks)) to register `[mcp_servers.subfleet]` with `env_vars = ["SUBFLEET_SESSION_ID"]`, lifecycle hooks, hook trust, and a managed orchestrator profile in `$CODEX_HOME`. If you configure Codex manually instead, ensure `[mcp_servers.subfleet]` in `$CODEX_HOME/config.toml` includes `env_vars = ["SUBFLEET_SESSION_ID"]` so delegated Codex subagents forward their session ID.
 
 Each chat calls `init` without arguments for its own private `orchestrator_token` along with its currently available subagents and workflows. Keep that token for managing its children and standalone workflow runs; never put it in a task or URL. Clients configured with lifecycle hooks receive this startup context automatically and only fall back to `init` if the daemon was unavailable when the chat started. A session stopped or interrupted before its first accepted input cannot resume. Check for possible effects before starting a replacement.
 
 #### Antigravity setup and hooks
 
-Run one command to configure Antigravity's `~/.gemini/config/mcp_config.json` and `~/.gemini/config/hooks.json`:
+Run one command to configure Antigravity's `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`, and (when configured) a managed orchestrator agent under `~/.gemini/config/agents/`:
 
 ```sh
 subfleet setup antigravity
@@ -109,16 +110,48 @@ subfleet setup antigravity
 Supported flags:
 
 - `--dry-run`: print planned file actions without writing changes.
-- `--uninstall`: remove only the `"subfleet"` keys from `mcp_config.json` and `hooks.json`.
+- `--uninstall`: remove the `"subfleet"` keys from `mcp_config.json` and `hooks.json` and remove all Subfleet ownership-marked orchestrator agent files in `agents/*.md` (user-authored files without the ownership marker are never modified or deleted).
 - `--config-dir <path>`: target a custom configuration directory instead of `~/.gemini/config`.
+- `--config <path>`: read a non-default Subfleet configuration file instead of `SUBFLEET_CONFIG` or `~/.config/subfleet/config.yaml`.
 
-Setup is idempotent and non-destructive: it manages only `mcpServers.subfleet` (with `args: ["mcp", "--managed-by-hooks"]`, `timeoutSeconds: -1`, eager loading for the 10 exposed working Subfleet tools, and `"background": "always"` for `subagent_wait`) and the top-level `"subfleet"` hook group, leaving all other MCP servers, hook groups, `AGENTS.md`, `agents/`, and `rules/` untouched.
+Setup is idempotent and non-destructive: it manages `mcpServers.subfleet` (with `args: ["mcp", "--managed-by-hooks"]`, `timeoutSeconds: -1`, eager loading for the 10 exposed working Subfleet tools, and `"background": "always"` for `subagent_wait`) and the top-level `"subfleet"` hook group, leaving all other MCP servers, hook groups, `AGENTS.md`, and `rules/` untouched. When `orchestrator` sets `instructions`, `instructions_file`, or `orchestrator.clients.antigravity.tools`, setup also writes an ownership-marked `~/.gemini/config/agents/<agent_name>.md` file (default `subfleet.md`, using `orchestrator.clients.antigravity.description` when set) and refuses to overwrite or delete any file lacking the ownership marker. Launch Antigravity with `agy --agent <agent_name>`.
 
 The registered hooks run fail-open (returning `{}` with exit code `0` if the daemon is stopped, unreachable, or times out):
 
 - **`SessionStart`** (`subfleet hook antigravity session-start --managed-by-hooks`): initializes an orchestrator with the running daemon and injects a compact system message containing `orchestrator_token` and permitted workflows/subagents, eliminating redundant `init`, `subagent_list`, and `workflow_list` calls. Passing `--managed-by-hooks` omits references to those hidden discovery tools from the injected `<rules>` block. Delegated subagents that can delegate further receive their own startup token and permitted subagents without duplicating `initial_workflow`; leaf subagents with no permitted subagents or extra workflows receive `{}`.
 - **`PostToolUse`** (`subfleet hook antigravity post-tool`): captures `orchestrator_token` from eager (`mcp_subfleet_*`) or lazy (`call_mcp_tool`) Subfleet calls as a fallback if the daemon was unavailable during `SessionStart` and the agent later called `init` manually.
 - **`PreInvocation`** (`subfleet hook antigravity pre-invocation --managed-by-hooks`): checks the transcript for a new `CHECKPOINT` record. When no new compaction occurred, it returns `{}` immediately without contacting the daemon. After compaction, it queries the daemon and re-injects `orchestrator_token`, permitted workflows and subagent roles, the active workflow run's full `workflow_inspect` state, a compact summary of existing active or suspended child sessions, and a `<rules>` block for continuing from the restored state.
+
+#### Codex setup and hooks
+
+Run one command to configure Codex CLI's `$CODEX_HOME/config.toml`, `$CODEX_HOME/hooks.json`, hook trust entries, and managed orchestrator profile:
+
+```sh
+subfleet setup codex
+```
+
+Supported flags:
+
+- `--dry-run`: validate inputs, `agent_name`, profile ownership markers, and `codex app-server` reachability, and print planned actions (`create`, `update`, `remove`, `unchanged`) without modifying any files or calling mutating Codex RPCs.
+- `--uninstall`: remove `[mcp_servers.subfleet]`, Subfleet hook entries from `hooks.json`, Subfleet `[hooks.state]` entries from `config.toml`, and all ownership-marked `$CODEX_HOME/*.config.toml` profile files (leaving `config.toml`, unrelated settings, user profiles, and third-party hooks intact, and automatically re-keying shifted third-party `[hooks.state]` entries when needed).
+- `--config-dir <path>`: target a custom Codex home directory instead of `$CODEX_HOME` (or `~/.codex` when unset).
+- `--config <path>`: read a non-default Subfleet configuration file instead of `SUBFLEET_CONFIG` or `~/.config/subfleet/config.yaml`.
+
+Setup is idempotent and non-destructive:
+
+- **Global MCP registration** (`$CODEX_HOME/config.toml`): registers `[mcp_servers.subfleet]` with the resolved `subfleet` binary path, `args = ["mcp", "--managed-by-hooks"]`, `env_vars = ["SUBFLEET_SESSION_ID"]`, and `tool_timeout_sec = 3600`, preserving unrelated TOML sections and comments. Placing this in global `config.toml` ensures delegated Codex subagents also inherit `SUBFLEET_SESSION_ID` forwarding.
+- **Global lifecycle hooks** (`$CODEX_HOME/hooks.json`): registers Subfleet `SessionStart` (`timeout: 10`, `additionalContextLimit: 0`) and `PostToolUse` (`matcher: "^mcp__subfleet__"`, `timeout: 10`) entries while preserving all third-party hook entries.
+- **Automatic hook trust** (`$CODEX_HOME/config.toml`): registers `[hooks.state."<key>"]` with `enabled = true` and Codex's canonical `trusted_hash` via `codex app-server --stdio` so Codex executes Subfleet hooks without manual approval prompts.
+- **Managed orchestrator profile** (`$CODEX_HOME/<agent_name>.config.toml`, default `subfleet.config.toml`): always created or updated with the ownership marker `# managed by subfleet setup; do not edit manually`, `[agents] enabled = false` (disabling Codex's competing built-in subagents in this profile without affecting plain `codex`), optional `developer_instructions` from `orchestrator.instructions` / `orchestrator.instructions_file`, and any settings from `orchestrator.clients.codex` (`sandbox_mode`, `approval_policy`, `web_search`, `[features] shell_tool`). `agent_name` must match Codex's `--profile` identifier rule (`[A-Za-z0-9_-]+`); setup refuses to overwrite or delete any file lacking the ownership marker. Launch Codex with:
+
+```sh
+codex -p subfleet
+```
+
+The registered hooks run fail-open (returning `{}` with exit code `0` if the daemon is stopped, unreachable, or times out):
+
+- **`SessionStart`** (`subfleet hook codex session-start --managed-by-hooks`): on `startup`, `clear`, or `fork`, initializes an orchestrator with the daemon, saves the token, and injects `<subfleet>` via `hookSpecificOutput.additionalContext`. On `compact` or `resume`, restores active workflow and child-session state via `<subfleet_restored>` (falling back to fresh initialization for top-level sessions if no token was saved or restore returns empty). Delegated Codex subagents (`SUBFLEET_SESSION_ID` set) bind to their delegated session so leaf subagents receive `{}` and orchestrating subagents receive only their permitted catalogs and child token.
+- **`PostToolUse`** (`subfleet hook codex post-tool`): matches `mcp__subfleet__*` calls and persists `orchestrator_token` from `tool_input` (or from `tool_response` on `mcp__subfleet__init`) as a fallback if the daemon was unavailable during `SessionStart`.
 
 Recognized native commands retain their arguments. Pi checks its command inventory. ACP uses advertised commands and preserves Antigravity’s bare `/compact`, and Codex app-server receives task text. The Antigravity terminal profile recognizes known built-ins, but cannot discover every dynamic command. For path-first tasks that could be mistaken for a command, put the action first, for example `Inspect /help`.
 

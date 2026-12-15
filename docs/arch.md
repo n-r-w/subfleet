@@ -50,10 +50,10 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: minimal CLI entry point dispatching `serve`, `mcp`, `watch`, `setup`, and `hook`, loading process environment settings through `internal/config/env`.
   - Project dependencies: `internal/app`, `internal/config`, `internal/config/env`, `internal/domain/config`, `internal/infra/projectdir`, `internal/controller/bridge`, `internal/controller/watch`, `internal/controller/watch/theme`, `internal/controller/setup*`, and `internal/controller/hook*`.
 - `internal/app`:
-  - Purpose: composition root wiring concrete implementations across all layers: first wires stateless driver config decoders (`NewConfigDecoder`) into `internal/config` to parse the initial YAML and learn `server.state_dir`, then constructs runtime drivers (`driver/tmux.New(terminalProfiles(<state_dir>/tmux-logs))`, `driver/acp.New(acpProfiles(<state_dir>/acp-logs))`, `driver/pi.New`, `driver/codex.New`), invokes `acpDriver.SweepStaleArtifacts(ctx)` after `sqlite.New` and loopback `listen` succeed (so a second daemon failing to bind the port cannot delete live artifacts), passes maps (`map[driver.Kind]Driver`, `map[driver.Kind]AvailabilityChecker`, `map[driver.Kind]daemon.ManagedAgentManager`) directly into use-case constructors with no wrapper types in `internal/app`, configures `internal/infra/logging` with a shared `*slog.LevelVar` injected directly into `usecase/daemon`, mounts the concrete MCP handler into `controller/http` after session restore, and orchestrates the 4-phase graceful shutdown sequence.
+  - Purpose: composition root wiring concrete implementations across all layers: exposes `OrchestratorClientDecoders()` (`antigravity` and `codex`) reused by both `LoadConfig` and `cmd/subfleet/setup.go`, wires stateless driver config decoders (`NewConfigDecoder`) into `internal/config` to parse the initial YAML and learn `server.state_dir`, then constructs runtime drivers (`driver/tmux.New(terminalProfiles(<state_dir>/tmux-logs))`, `driver/acp.New(acpProfiles(<state_dir>/acp-logs))`, `driver/pi.New`, `driver/codex.New`), invokes `acpDriver.SweepStaleArtifacts(ctx)` after `sqlite.New` and loopback `listen` succeed (so a second daemon failing to bind the port cannot delete live artifacts), passes maps (`map[driver.Kind]Driver`, `map[driver.Kind]AvailabilityChecker`, `map[driver.Kind]daemon.ManagedAgentManager`) directly into use-case constructors with no wrapper types in `internal/app`, configures `internal/infra/logging` with a shared `*slog.LevelVar` injected directly into `usecase/daemon`, mounts the concrete MCP handler into `controller/http` after session restore, and orchestrates the 4-phase graceful shutdown sequence.
   - Interfaces: none (uses concrete types only).
 - `internal/config`:
-  - Purpose: split into YAML-free `internal/config/env` (process environment variables `SUBFLEET_CONFIG`/`SUBFLEET_SESSION_ID`, default paths/ports/URLs, `ResolvePath`), reusable `internal/config/fields` (YAML `Fields` map decoder and `ReadFile`), and daemon YAML loader `internal/config` (loads and validates reloadable YAML daemon configuration and the shared `orchestrator:` section, owns the two-level mapping from authored YAML backend `type`/`profile` to `(driver.Kind, driver.ProfileKind)`, uses `ServerConfigDecoder` and `DriverConfigDecoder` with `fields.Fields`, resolves YAML-relative `instructions_file` paths, and supplies the validated `internal/domain/config` snapshot on startup and reload). Driver settings are carried as opaque JSON bytes.
+  - Purpose: split into YAML-free `internal/config/env` (process environment variables `SUBFLEET_CONFIG`/`SUBFLEET_SESSION_ID`, default paths/ports/URLs, `ResolvePath`), reusable `internal/config/fields` (YAML `Fields` map decoder and `ReadFile`), and daemon YAML loader `internal/config` (loads and validates reloadable YAML daemon configuration and the shared `orchestrator:` section, owns the two-level mapping from authored YAML backend `type`/`profile` to `(driver.Kind, driver.ProfileKind)`, uses `ServerConfigDecoder`, `DriverConfigDecoder`, and `OrchestratorClientConfigDecoder` with `fields.Fields`, resolves YAML-relative `instructions_file` paths, and supplies the validated `internal/domain/config` snapshot on startup and reload). Driver and orchestrator-client settings are carried as opaque JSON bytes.
   - Contracts: YAML config file, process environment variables (`SUBFLEET_CONFIG`, `SUBFLEET_SESSION_ID`).
 - `internal/domain`:
   - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`config`, `session`, `catalog`, `driver`, `workflow`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/session`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
@@ -97,9 +97,9 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/controller/watch`:
   - Purpose: implements `subfleet watch` terminal UI on `bubbletea/v2`, decomposed into `watch/transport` (loopback HTTP/SSE client, stream subscription, denial and URL diagnostic classification with zero BubbleTea imports), `watch/history` (semantic event projection, tool/subagent/workflow matching and deduplication, ANSI text sanitization with zero Glamour/Chroma/Theme imports), `watch/theme` (theme catalog, WCAG palette adaptation, Glamour/Chroma styling, ANSI primitives), `watch/render` (pure entity/card/row renderers), and `watch` root (BubbleTea model, input, viewport cache, `watch.theme` YAML preference loading, and scope resolution via injected closure).
 - `internal/controller/setup`:
-  - Purpose: one-time host-client configuration orchestration (`Adapter`, `Registry`, `Options`, `OrchestratorAgent`), with `setup/antigravity` managing `mcp_config.json`, `hooks.json`, and ownership-marked `agents/<name>.md` files (delegating frontmatter encoding to `internal/infra/antigravity`).
+  - Purpose: one-time host-client configuration orchestration (`Adapter`, `Registry`, `Options`, `OrchestratorAgent`), with `setup/antigravity` managing `mcp_config.json`, `hooks.json`, `orchestrator.clients.antigravity` config decoding, and ownership-marked `agents/<name>.md` files (delegating frontmatter encoding to `internal/infra/antigravity`), and `setup/codex` managing `orchestrator.clients.codex` config decoding, `$CODEX_HOME/config.toml` (`[mcp_servers.subfleet]` and `[hooks.state]` via `codex app-server --stdio` `hooks/list` + `config/batchWrite`), `$CODEX_HOME/hooks.json`, and ownership-marked `$CODEX_HOME/<agent_name>.config.toml` profiles.
 - `internal/controller/hook`:
-  - Purpose: fail-open runtime hook dispatch (`Adapter`, `Registry`, `Env`, loopback `Daemon` HTTP client, `syscall.Flock`-serialized `StateStore`, and pseudo-XML prompt formatting), with `hook/antigravity` implementing the Antigravity hook stdin/stdout JSON protocol, token extraction, and JSONL checkpoint scanning.
+  - Purpose: fail-open runtime hook dispatch (`Adapter`, `Registry`, `Env`, loopback `Daemon` HTTP client, `syscall.Flock`-serialized `StateStore`, pseudo-XML prompt formatting, and shared `ExtractOrchestratorToken` / `MaxHookPayload` in `token.go`), with `hook/antigravity` implementing the Antigravity hook stdin/stdout JSON protocol and JSONL checkpoint scanning, and `hook/codex` implementing the Codex `session-start` and `post-tool` hook protocol.
 - `internal/repository/session`:
   - Purpose: monotonic sequence allocation and atomic transactions for orchestrators, sessions, turn results and event history.
 - `internal/repository/workflow`:
@@ -257,7 +257,7 @@ flowchart TD
   - operator/ - TypeSpec definitions, OpenAPI spec, `types.gen.go`, `client.gen.go`, and `server.gen.go` (`exclude-tags: [streaming]`)
 - internal/ - private application packages
   - app/ - dependency wiring, `internal/infra/logging` setup, startup and 4-phase graceful shutdown
-  - config/ - daemon YAML loader, shared `orchestrator:` validation, and `DriverConfigDecoder`/`ServerConfigDecoder` contracts
+  - config/ - daemon YAML loader, shared `orchestrator:` validation, and `DriverConfigDecoder`/`ServerConfigDecoder`/`OrchestratorClientConfigDecoder` contracts
     - env/ - YAML-free process env vars, default paths/ports/URLs, and `ResolvePath`
     - fields/ - reusable YAML `Fields` mapping decoder and strict `ReadFile`
   - domain/ - pure domain models, value objects, and domain errors (zero serialization tags)
@@ -280,9 +280,11 @@ flowchart TD
     - mcp/ - shared `*mcp.Server` Streamable HTTP handler with SDK transport identity binding, handler drain tracking, and handlers for 7 delegation tools plus 6 workflow tools when a catalog is configured
     - bridge/ - `mcp.IOTransport` + dedicated Streamable HTTP JSON-RPC proxy client
     - setup/ - host-client setup framework (`Adapter`, `Registry`, `Options`, `OrchestratorAgent`)
-      - antigravity/ - Antigravity `mcp_config.json`, `hooks.json`, and managed orchestrator `.md` installer/uninstaller
-    - hook/ - fail-open runtime hook framework (`Adapter`, `Registry`, `Env`, loopback `Daemon`, `flock` `StateStore`, prompt formatting)
-      - antigravity/ - Antigravity hook stdin/stdout JSON protocol, token extraction, and JSONL checkpoint scanner
+      - antigravity/ - Antigravity `orchestrator.clients.antigravity` decoder, `mcp_config.json`, `hooks.json`, and managed orchestrator `.md` installer/uninstaller
+      - codex/ - Codex `orchestrator.clients.codex` decoder, `codex app-server --stdio` RPC client, `$CODEX_HOME/config.toml` / `hooks.json`, and managed `<name>.config.toml` profile installer/uninstaller
+    - hook/ - fail-open runtime hook framework (`Adapter`, `Registry`, `Env`, loopback `Daemon`, `flock` `StateStore`, prompt formatting, shared `ExtractOrchestratorToken`)
+      - antigravity/ - Antigravity hook stdin/stdout JSON protocol and JSONL checkpoint scanner
+      - codex/ - Codex `session-start` and `post-tool` hook stdin/stdout JSON protocol
     - watch/ - `bubbletea/v2` interactive terminal monitor, viewport cache, and `watch.theme` YAML preference loader
       - transport/ - Operator HTTP/SSE client, stream subscription, denial/diagnostic helpers
       - history/ - semantic history projection, tool/subagent/workflow matching and deduplication, ANSI text sanitization
@@ -376,9 +378,9 @@ Interfaces and their command/response types are owned by the consuming package a
 - `usecase/catalog.AvailabilityChecker`:
   - Location: `internal/usecase/catalog/interfaces.go`
   - Consumer: `usecase/catalog`; Providers: `driver/*` (wired directly as `map[driver.Kind]AvailabilityChecker` in `internal/app`).
-- `internal/config.DriverConfigDecoder`:
+- `internal/config.DriverConfigDecoder`, `internal/config.OrchestratorClientConfigDecoder`:
   - Location: `internal/config/interfaces.go`
-  - Consumer: `internal/config`; Providers: `driver/pi`, `driver/codex`, `driver/acp`, `driver/tmux`.
+  - Consumer: `internal/config`; Providers: `driver/pi`, `driver/codex`, `driver/acp`, `driver/tmux` (drivers), and `controller/setup/antigravity`, `controller/setup/codex` (orchestrator clients, wired via `app.OrchestratorClientDecoders()`).
 - `driver/acp.Profile` and `driver/acp.Session` (plus optional `SessionOpener`, `ManagedDefinitionProfile`, `OptionFallbackProfile`, and `StartupCleaner`):
   - Location: `internal/driver/acp/interfaces.go`
   - Consumer: `driver/acp`; Providers: `driver/acp/generic`, `driver/acp/antigravity` (wired as `map[driver.ProfileKind]ProfileRegistration` in `internal/app`).
@@ -457,7 +459,7 @@ Internal failures retain their causes until serialization. Operator responses an
 - **Daemon configuration** (loaded from reloadable YAML file via `internal/config` into `internal/domain/config`):
   - `server`: `host` (`127.0.0.1`), `port` (default `7337`), `state_dir`, `idle_ttl_seconds`, `max_depth`, `log_level`, `log_max_size_mib` (positive integer, default `10`), `log_max_archives` (positive integer, default `3`), plus driver-owned server fields (`server.tmux_socket` validated by `driver/tmux` even when no tmux backend is configured).
   - `backends`: driver `type`, optional `profile`, executable `bin`, `extra_args`, `env`, and driver/profile-specific backend settings validated by `DriverConfigDecoder` and carried as opaque JSON bytes.
-  - `orchestrator`: optional top-level grants for roles and workflows, each defaulting to all configured targets.
+  - `orchestrator`: optional top-level grants for roles and workflows (each defaulting to all configured targets), shared orchestrator profile settings (`agent_name`, `instructions`, `instructions_file`), and strictly validated client-specific subsections under `orchestrator.clients.<client>` (`antigravity`, `codex`) validated by `OrchestratorClientConfigDecoder`.
   - `agents`: launchable roles with their own grants, each defaulting to none. Roles bind a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, and driver-specific per-agent options validated against the selected backend and carried as opaque JSON bytes.
   - `workflows_dir`: optional directory of workflow definitions. Validation and literal prompt expansion precede publication; omission disables workflow requests without changing saved runs.
 - **Restore validation**: persisted `launch_settings_json`, `driver_launch_json`, and `runtime_json` are validated on startup via `Driver.ValidateSaved` without applying YAML-only defaults or path normalization. Start with an empty state directory for a new installation; recovery applies to the same version.
