@@ -4,13 +4,19 @@ package main
 
 import (
 	"bytes"
+	"encoding/json/v2"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/hook"
 )
 
@@ -220,4 +226,225 @@ orchestrator:
 		&bytes.Buffer{},
 	)
 	require.ErrorContains(t, err, "unknown")
+}
+
+// TestHookCodexCLICommands verifies subfleet hook codex session-start, post-tool, restore, and daemon-down fail-open.
+func TestHookCodexCLICommands(t *testing.T) {
+	t.Parallel()
+
+	// Arrange loopback daemon HTTP server recording hook requests and a real StateStore directory.
+	var (
+		mu             sync.Mutex
+		lastRestoreReq operator.HookRestoreRequest
+	)
+	tokStart := "sfo_cli_start"
+	tokInit := "sfo_cli_init"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/hooks/session-start":
+			var req operator.HookSessionStartRequest
+			if err := json.UnmarshalRead(r.Body, &req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			resp := operator.HookSessionStartResponse{
+				OrchestratorToken: &tokStart,
+				Subagents: &[]operator.HookSubagent{
+					{Name: "extractor", Description: "Collects facts"},
+				},
+				Workflows: nil,
+			}
+			_ = json.MarshalWrite(w, resp)
+		case "/api/v1/hooks/restore":
+			var req operator.HookRestoreRequest
+			if err := json.UnmarshalRead(r.Body, &req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			lastRestoreReq = req
+			mu.Unlock()
+			resp := operator.HookRestoreResponse{
+				OrchestratorToken: req.OrchestratorToken,
+				Subagents: &[]operator.HookSubagent{
+					{Name: "extractor", Description: "Collects facts"},
+				},
+				Workflows:   nil,
+				WorkflowRun: nil,
+				Sessions:    nil,
+			}
+			_ = json.MarshalWrite(w, resp)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	stateDir := filepath.Join(t.TempDir(), "state")
+
+	// Act: invoke subfleet hook codex session-start for startup.
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "codex", "session-start", "-u", srv.URL, "--state-dir", stateDir, "--managed-by-hooks"},
+		strings.NewReader(`{"session_id":"codex-cli-1","cwd":"/tmp/work","source":"startup"}`),
+		&stdout,
+		&stderr,
+	))
+
+	// Assert Codex hookSpecificOutput envelope contains startup token and persisted state matches.
+	var startReply struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &startReply))
+	require.Equal(t, "SessionStart", startReply.HookSpecificOutput.HookEventName)
+	require.Contains(
+		t,
+		startReply.HookSpecificOutput.AdditionalContext,
+		"<orchestrator_token>"+tokStart+"</orchestrator_token>",
+	)
+
+	// Act: invoke subfleet hook codex post-tool with mcp__subfleet__init CallToolResult updating token.
+	stdout.Reset()
+	stderr.Reset()
+	postToolJSON := `{"session_id":"codex-cli-1","tool_name":"mcp__subfleet__init","tool_input":{},` +
+		`"tool_response":{"content":[{"type":"text","text":"{\"orchestrator_token\":\"` + tokInit + `\"}"}]}}`
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "codex", "post-tool", "-u", srv.URL, "--state-dir", stateDir},
+		strings.NewReader(postToolJSON),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
+
+	// Act: invoke subfleet hook codex session-start for compact and assert restore used the updated token.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "codex", "session-start", "-u", srv.URL, "--state-dir", stateDir, "--managed-by-hooks"},
+		strings.NewReader(`{"session_id":"codex-cli-1","cwd":"/tmp/work","source":"compact"}`),
+		&stdout,
+		&stderr,
+	))
+	var restoreReply struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &restoreReply))
+	require.Equal(t, "SessionStart", restoreReply.HookSpecificOutput.HookEventName)
+	require.Contains(t, restoreReply.HookSpecificOutput.AdditionalContext, "<subfleet_restored")
+	require.Contains(
+		t,
+		restoreReply.HookSpecificOutput.AdditionalContext,
+		"<orchestrator_token>"+tokInit+"</orchestrator_token>",
+	)
+
+	mu.Lock()
+	require.NotNil(t, lastRestoreReq.OrchestratorToken)
+	require.Equal(t, tokInit, *lastRestoreReq.OrchestratorToken)
+	mu.Unlock()
+
+	// Act & Assert daemon-down fails open with "{}\n" and nil error.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "codex", "session-start", "-u", "http://127.0.0.1:1", "--state-dir", stateDir},
+		strings.NewReader(`{"session_id":"codex-cli-down","cwd":"/tmp/work","source":"startup"}`),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
+}
+
+// TestHookCodexCLIBoundSession verifies SUBFLEET_SESSION_ID binding is forwarded by subfleet hook codex.
+func TestHookCodexCLIBoundSession(t *testing.T) {
+	// Arrange loopback daemon HTTP server capturing session_id from SessionStart and SUBFLEET_SESSION_ID env var.
+	const boundID = "sf-42"
+	t.Setenv(env.SessionIDEnv, boundID)
+
+	var (
+		mu             sync.Mutex
+		gotSessionID   string
+		gotRestoreSess string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/hooks/session-start":
+			var req operator.HookSessionStartRequest
+			if err := json.UnmarshalRead(r.Body, &req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			if req.SessionId != nil {
+				gotSessionID = *req.SessionId
+			}
+			mu.Unlock()
+			_ = json.MarshalWrite(w, operator.HookSessionStartResponse{
+				OrchestratorToken: nil,
+				Subagents:         nil,
+				Workflows:         nil,
+			})
+		case "/api/v1/hooks/restore":
+			var req operator.HookRestoreRequest
+			if err := json.UnmarshalRead(r.Body, &req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			if req.SessionId != nil {
+				gotRestoreSess = *req.SessionId
+			}
+			mu.Unlock()
+			_ = json.MarshalWrite(w, operator.HookRestoreResponse{
+				OrchestratorToken: nil,
+				Subagents:         nil,
+				Workflows:         nil,
+				WorkflowRun:       nil,
+				Sessions:          nil,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	stateDir := filepath.Join(t.TempDir(), "state")
+
+	// Act: run startup and compact as a delegated leaf subagent.
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "codex", "session-start", "-u", srv.URL, "--state-dir", stateDir},
+		strings.NewReader(`{"session_id":"codex-leaf","cwd":"/tmp/work","source":"startup"}`),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
+
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "codex", "session-start", "-u", srv.URL, "--state-dir", stateDir},
+		strings.NewReader(`{"session_id":"codex-leaf","cwd":"/tmp/work","source":"compact"}`),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
+
+	// Assert daemon received the bound session ID on both SessionStart and Restore.
+	mu.Lock()
+	require.Equal(t, boundID, gotSessionID)
+	require.Equal(t, boundID, gotRestoreSess)
+	mu.Unlock()
 }

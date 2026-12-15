@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/hook"
 	hookantigravity "github.com/n-r-w/subfleet/internal/controller/hook/antigravity"
+	hookcodex "github.com/n-r-w/subfleet/internal/controller/hook/codex"
 )
 
 const (
@@ -78,5 +79,5 @@ func (c *hookCmd) Run(ctx context.Context, rt *cliRuntime) error {
 		Store:          hook.NewStateStore(stateDir),
 		ManagedByHooks: c.ManagedByHooks,
 	}
-	return hook.NewRegistry(hookantigravity.New()).RunHook(ctx, c.Client, c.Event, hookEnv, rt.stdout)
+	return hook.NewRegistry(hookantigravity.New(), hookcodex.New()).RunHook(ctx, c.Client, c.Event, hookEnv, rt.stdout)
 }

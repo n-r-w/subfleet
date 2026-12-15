@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/controller/hook"
 )
 
 // TestExtractSubfleetToolArgsAndTokens verifies eager/lazy tool matching and nested token extraction.
@@ -43,16 +45,16 @@ func TestExtractSubfleetToolArgsAndTokens(t *testing.T) {
 	// Act & Assert tool matching and token extraction.
 	eagerArgs, ok := extractSubfleetToolArgs(eager)
 	require.True(t, ok)
-	require.Equal(t, "sfo_eager", extractTokenFromJSON(eagerArgs))
+	require.Equal(t, "sfo_eager", hook.ExtractOrchestratorToken(eagerArgs))
 
 	lazyArgs, ok := extractSubfleetToolArgs(lazy)
 	require.True(t, ok)
-	require.Equal(t, "sfo_lazy", extractTokenFromJSON(lazyArgs))
+	require.Equal(t, "sfo_lazy", hook.ExtractOrchestratorToken(lazyArgs))
 
 	_, ok = extractSubfleetToolArgs(lazyOther)
 	require.False(t, ok)
 
 	// Assert MCP text content array wrapping JSON string is decoded for init responses.
 	initContent := jsontext.Value(`{"content":[{"type":"text","text":"{\"orchestrator_token\":\"sfo_from_text\"}"}]}`)
-	require.Equal(t, "sfo_from_text", extractTokenFromJSON(initContent))
+	require.Equal(t, "sfo_from_text", hook.ExtractOrchestratorToken(initContent))
 }

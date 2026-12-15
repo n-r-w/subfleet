@@ -26,12 +26,6 @@ const (
 
 	// lazyMCPToolName is Antigravity's generic wrapper for lazy MCP tool calls.
 	lazyMCPToolName = "call_mcp_tool"
-
-	// orchestratorTokenKey is the JSON field carrying a Subfleet bearer token.
-	orchestratorTokenKey = "orchestrator_token"
-
-	// maxHookPayload bounds stdin read from Antigravity hook invocations.
-	maxHookPayload = 4 << 20
 )
 
 // hookInput decodes the Antigravity hook stdin payload across supported events.
@@ -131,18 +125,16 @@ func handlePostTool(env hook.Env) ([]byte, error) {
 	if !ok {
 		return nil, nil
 	}
-	token := extractTokenFromJSON(toolArgs)
-	if token == "" {
-		token = firstToken(
-			input.ToolCall.Result,
-			input.ToolCall.Response,
-			input.ToolCall.Output,
-			input.ToolResponse,
-			input.ToolResult,
-			input.Result,
-			input.Response,
-		)
-	}
+	token := hook.ExtractOrchestratorToken(
+		toolArgs,
+		input.ToolCall.Result,
+		input.ToolCall.Response,
+		input.ToolCall.Output,
+		input.ToolResponse,
+		input.ToolResult,
+		input.Result,
+		input.Response,
+	)
 	if token != "" {
 		_ = env.Store.UpdateToken(input.ConversationID, token)
 	}
@@ -216,7 +208,7 @@ func readHookInput(r io.Reader) (hookInput, error) {
 	if r == nil {
 		return hookInput{}, nil
 	}
-	data, err := io.ReadAll(io.LimitReader(r, maxHookPayload))
+	data, err := io.ReadAll(io.LimitReader(r, hook.MaxHookPayload))
 	if err != nil {
 		return hookInput{}, err
 	}
@@ -268,90 +260,6 @@ func unmarshalPossiblyQuoted(raw jsontext.Value, dst any) error {
 		return err
 	}
 	return json.Unmarshal([]byte(encoded), dst)
-}
-
-// firstToken scans candidate JSON payloads in order and returns the first non-empty orchestrator_token.
-func firstToken(values ...jsontext.Value) string {
-	for _, raw := range values {
-		if token := extractTokenFromJSON(raw); token != "" {
-			return token
-		}
-	}
-	return ""
-}
-
-// extractTokenFromJSON recursively searches JSON objects, arrays, and embedded JSON strings for orchestrator_token.
-func extractTokenFromJSON(raw jsontext.Value) string {
-	const maxDepth = 6
-	return extractTokenDepth(raw, maxDepth)
-}
-
-// extractTokenDepth bounds recursion when inspecting nested MCP tool payloads.
-func extractTokenDepth(raw jsontext.Value, depth int) string {
-	if depth <= 0 || len(raw) == 0 {
-		return ""
-	}
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
-		return ""
-	}
-	switch trimmed[0] {
-	case '{':
-		return extractTokenFromObject(raw, depth)
-	case '[':
-		return extractTokenFromArray(raw, depth)
-	case '"':
-		return extractTokenFromString(raw, depth)
-	default:
-		return ""
-	}
-}
-
-// extractTokenFromObject inspects a JSON object for orchestrator_token or nested values.
-func extractTokenFromObject(raw jsontext.Value, depth int) string {
-	var obj map[string]jsontext.Value
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		return ""
-	}
-	if tokRaw, ok := obj[orchestratorTokenKey]; ok {
-		var tok string
-		if err := json.Unmarshal(tokRaw, &tok); err == nil && strings.TrimSpace(tok) != "" {
-			return strings.TrimSpace(tok)
-		}
-	}
-	for _, v := range obj {
-		if tok := extractTokenDepth(v, depth-1); tok != "" {
-			return tok
-		}
-	}
-	return ""
-}
-
-// extractTokenFromArray inspects each element of a JSON array for orchestrator_token.
-func extractTokenFromArray(raw jsontext.Value, depth int) string {
-	var arr []jsontext.Value
-	if err := json.Unmarshal(raw, &arr); err != nil {
-		return ""
-	}
-	for _, elem := range arr {
-		if tok := extractTokenDepth(elem, depth-1); tok != "" {
-			return tok
-		}
-	}
-	return ""
-}
-
-// extractTokenFromString decodes a JSON string containing embedded JSON and searches it for orchestrator_token.
-func extractTokenFromString(raw jsontext.Value, depth int) string {
-	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return ""
-	}
-	s = strings.TrimSpace(s)
-	if strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[") {
-		return extractTokenDepth(jsontext.Value(s), depth-1)
-	}
-	return ""
 }
 
 // marshalInjectSystemMessage encodes Antigravity's injectSteps response envelope.
