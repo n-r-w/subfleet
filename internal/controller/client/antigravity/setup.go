@@ -128,20 +128,52 @@ func runSetup(ctx context.Context, opts client.SetupOptions, out io.Writer) erro
 	hooksPath := filepath.Join(configDir, hooksConfigFileName)
 
 	if opts.Uninstall {
+		agentPlan, planErr := prepareOrchestratorAgentUninstall(configDir, opts)
+		if planErr != nil {
+			return planErr
+		}
 		if uninstallErr := uninstallMCPConfig(mcpPath, opts.DryRun, out); uninstallErr != nil {
 			return uninstallErr
 		}
-		return uninstallHooksConfig(hooksPath, opts.DryRun, out)
+		if uninstallErr := uninstallHooksConfig(hooksPath, opts.DryRun, out); uninstallErr != nil {
+			return uninstallErr
+		}
+		return applyOrchestratorAgentUninstall(agentPlan, opts.DryRun, out)
 	}
 
 	binaryPath := strings.TrimSpace(opts.BinaryPath)
 	if binaryPath == "" {
 		return errors.New("subfleet binary path is required")
 	}
+	var (
+		agentPlan  plannedAgentInstall
+		hasAgentOp bool
+	)
+	if agent, ok := opts.OrchestratorAgent.Get(); ok {
+		plan, planErr := prepareOrchestratorAgentInstall(configDir, agent)
+		if planErr != nil {
+			return planErr
+		}
+		agentPlan = plan
+		hasAgentOp = true
+	}
 	if setupErr := setupMCPConfig(mcpPath, binaryPath, opts.DryRun, out); setupErr != nil {
 		return setupErr
 	}
-	return setupHooksConfig(hooksPath, binaryPath, opts.DryRun, out)
+	if setupErr := setupHooksConfig(hooksPath, binaryPath, opts.DryRun, out); setupErr != nil {
+		return setupErr
+	}
+	if hasAgentOp {
+		return commitConfigFile(
+			agentPlan.path,
+			agentPlan.original,
+			agentPlan.rendered,
+			agentPlan.existed,
+			opts.DryRun,
+			out,
+		)
+	}
+	return nil
 }
 
 // resolveConfigDir expands the explicit override or defaults to ~/.gemini/config.

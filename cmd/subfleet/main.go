@@ -119,6 +119,7 @@ func runWithStdin(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			"dry_run_help":          dryRunFlagDescription,
 			"uninstall_help":        uninstallFlagDescription,
 			"config_dir_help":       configDirFlagDescription,
+			"setup_config_help":     setupConfigFlagDescription,
 			"state_dir_help":        stateDirFlagDescription,
 		},
 	)

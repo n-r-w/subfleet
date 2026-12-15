@@ -123,7 +123,27 @@ env_vars = ["SUBFLEET_SESSION_ID"]
 subfleet setup antigravity
 ```
 
-This idempotently updates only the `subfleet` entries in `~/.gemini/config/mcp_config.json` and `~/.gemini/config/hooks.json`, leaving other MCP servers, hook groups, and `AGENTS.md` untouched. It enables automatic startup initialization (`SessionStart`, injecting `orchestrator_token` and available catalogs without extra tool calls) and automatic state restoration after context compaction (`PreInvocation`). Use `--dry-run` to preview changes or `--uninstall` to remove only Subfleet's entries. See [the user guide](docs/operation.md#antigravity-setup-and-hooks) for details.
+This idempotently updates only the `subfleet` entries in `~/.gemini/config/mcp_config.json` and `~/.gemini/config/hooks.json`, leaving other MCP servers, hook groups, and `AGENTS.md` untouched. It enables automatic startup initialization (`SessionStart`, injecting `orchestrator_token` and available catalogs without extra tool calls) and automatic state restoration after context compaction (`PreInvocation`). Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, or `--uninstall` to remove only Subfleet's entries.
+
+To manage an Antigravity orchestrator agent definition from `~/.config/subfleet/config.yaml`, configure optional fields under `orchestrator`:
+
+```yaml
+orchestrator:
+  agent_name: subfleet # optional; defaults to "subfleet"
+  description: Subfleet orchestrator agent. # optional
+  tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, schedule]
+  instructions: | # optional inline instructions
+    Coordinate work through delegated subagents.
+  instructions_file: agents/main.md # optional; resolved relative to config.yaml or ~/
+```
+
+When `orchestrator` sets at least one of `tools`, `instructions`, or `instructions_file`, `subfleet setup antigravity` creates or updates `~/.gemini/config/agents/<agent_name>.md` (with an ownership marker so user-authored files such as `main.md` are never overwritten or deleted). Launch Antigravity with that agent selected:
+
+```sh
+agy --agent subfleet
+```
+
+Replace `subfleet` with your configured `orchestrator.agent_name` if customized. Re-run `subfleet setup antigravity` after editing `orchestrator.instructions` or `orchestrator.instructions_file`. Run `subfleet setup antigravity --uninstall` before changing `orchestrator.agent_name` if you want the previously generated agent file removed automatically. See [the user guide](docs/operation.md#antigravity-setup-and-hooks) for details.
 
 ### Troubleshooting the connection
 

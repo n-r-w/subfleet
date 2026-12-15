@@ -262,6 +262,9 @@ func (d document) resolveCatalog(
 	if err != nil {
 		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
+	if _, err = top.readOrchestratorAgent(true); err != nil {
+		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
+	}
 	if err = top.CheckEmpty(); err != nil {
 		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}

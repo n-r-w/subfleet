@@ -51,6 +51,11 @@ func TestStartupServerYAML(t *testing.T) {
 		{"null grant", "orchestrator: {agents: null}", "agents", 0},
 		{"invalid section", "orchestrator: null", "orchestrator", 0},
 		{"top-level launch field", "orchestrator: {backend: example}", "backend", 0},
+		{"orchestrator agent fields", "orchestrator: {agent_name: main, description: Custom orchestrator, " +
+			"tools: [read_file, edit_file], instructions: Follow rules}", "", 7337},
+		{"orchestrator invalid agent name", "orchestrator: {agent_name: '../bad'}", "agent_name", 0},
+		{"orchestrator blank description", "orchestrator: {description: '   '}", "description", 0},
+		{"orchestrator unknown key", "orchestrator: {unknown_field: subfleet}", "unknown_field", 0},
 		{"missing backend", "agents: {worker: {description: Test}}", "backend", 0},
 		{"top-level assignment", "orchestrator: {initial_workflow: test}", "initial_workflow", 0},
 		{"null catalog", "workflows_dir: null", "workflows_dir", 0},

@@ -16,12 +16,21 @@ const (
 	EmptyHookReply = "{}\n"
 )
 
+// OrchestratorAgent describes a Subfleet-managed orchestrator agent definition for client setup.
+type OrchestratorAgent struct {
+	Name        string
+	Description string
+	Tools       mo.Option[[]string]
+	Body        string
+}
+
 // SetupOptions controls how a client adapter updates local host configuration.
 type SetupOptions struct {
-	BinaryPath string
-	ConfigDir  string
-	DryRun     bool
-	Uninstall  bool
+	BinaryPath        string
+	ConfigDir         string
+	DryRun            bool
+	Uninstall         bool
+	OrchestratorAgent mo.Option[OrchestratorAgent]
 }
 
 // HookEnv carries runtime dependencies shared across client hook adapters.

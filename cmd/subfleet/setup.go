@@ -1,11 +1,15 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/controller/client"
 	"github.com/n-r-w/subfleet/internal/controller/client/antigravity"
 )
@@ -19,6 +23,9 @@ const (
 
 	// configDirFlagDescription describes the configuration directory override for setup.
 	configDirFlagDescription = "Override the client configuration directory."
+
+	// setupConfigFlagDescription describes the Subfleet config file override for setup.
+	setupConfigFlagDescription = "Path to the Subfleet configuration file."
 )
 
 type setupCmd struct {
@@ -26,6 +33,7 @@ type setupCmd struct {
 	DryRun    bool   `       help:"${dry_run_help}"           short:"n"`
 	Uninstall bool   `       help:"${uninstall_help}"`
 	ConfigDir string `       help:"${config_dir_help}"        short:"c" placeholder:"PATH"`
+	Config    string `       help:"${setup_config_help}"                placeholder:"PATH"`
 }
 
 // newClientRegistry returns the supported orchestrator client adapters.
@@ -35,21 +43,68 @@ func newClientRegistry() *client.Registry {
 
 // Run dispatches client setup or uninstall to the selected client adapter.
 func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
+	env, err := config.ReadEnvironment()
+	if err != nil {
+		return fmt.Errorf("read environment: %w", err)
+	}
+	configPath := cmp.Or(c.Config, env.ConfigPath)
+	var agentCfgOpt mo.Option[config.OrchestratorAgent]
+	if c.Uninstall {
+		agentCfgOpt, err = config.LoadOrchestratorAgentForUninstall(configPath)
+	} else {
+		agentCfgOpt, err = config.LoadOrchestratorAgent(configPath)
+	}
+	if err != nil {
+		return fmt.Errorf("load orchestrator agent configuration: %w", err)
+	}
+
 	binaryPath := ""
 	if !c.Uninstall {
-		exe, err := resolveSubfleetBinary()
-		if err != nil {
-			return fmt.Errorf("resolve subfleet executable path: %w", err)
+		exe, exeErr := resolveSubfleetBinary()
+		if exeErr != nil {
+			return fmt.Errorf("resolve subfleet executable path: %w", exeErr)
 		}
 		binaryPath = exe
 	}
 
+	agentOpt, err := buildOrchestratorSetupOptions(agentCfgOpt, c.Uninstall)
+	if err != nil {
+		return err
+	}
+
 	return newClientRegistry().RunSetup(ctx, c.Client, client.SetupOptions{
-		BinaryPath: binaryPath,
-		ConfigDir:  c.ConfigDir,
-		DryRun:     c.DryRun,
-		Uninstall:  c.Uninstall,
+		BinaryPath:        binaryPath,
+		ConfigDir:         c.ConfigDir,
+		DryRun:            c.DryRun,
+		Uninstall:         c.Uninstall,
+		OrchestratorAgent: agentOpt,
 	}, rt.stdout)
+}
+
+// buildOrchestratorSetupOptions maps loaded orchestrator agent config into client setup options.
+func buildOrchestratorSetupOptions(
+	agentCfgOpt mo.Option[config.OrchestratorAgent],
+	uninstall bool,
+) (mo.Option[client.OrchestratorAgent], error) {
+	agentCfg, ok := agentCfgOpt.Get()
+	if !ok || !agentCfg.HasCustomization() {
+		return mo.None[client.OrchestratorAgent](), nil
+	}
+	body := ""
+	if !uninstall {
+		resolvedBody, resolveErr := agentCfg.ResolvedBody()
+		if resolveErr != nil {
+			return mo.None[client.OrchestratorAgent](),
+				fmt.Errorf("resolve orchestrator instructions: %w", resolveErr)
+		}
+		body = resolvedBody
+	}
+	return mo.Some(client.OrchestratorAgent{
+		Name:        agentCfg.AgentName,
+		Description: agentCfg.Description,
+		Tools:       agentCfg.Tools,
+		Body:        body,
+	}), nil
 }
 
 // resolveSubfleetBinary returns the absolute path of the current subfleet executable.

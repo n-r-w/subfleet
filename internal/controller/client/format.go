@@ -45,14 +45,13 @@ const (
 	sessionStatusFormat         = `<session id="%s" agent="%s" status="%s" />`
 	sessionStatusWithDescFormat = `<session id="%s" agent="%s" status="%s" description="%s" />`
 
-	ruleStartWorkflowsWithToken = "If the task matches a workflow in <workflows>, " +
-		"activate it with workflow_activate before starting work, " +
+	ruleStartWorkflowsWithToken = "To run a workflow from <workflows>, " +
+		"activate it with workflow_activate, " +
 		"advance stages with workflow_transition, and close it with workflow_exit when finished."
 	ruleStartWorkflowsNoToken = "If a workflow is already active in your task, follow its stages; " +
-		"otherwise, if the task matches a workflow in <workflows>, " +
-		"activate it with workflow_activate before starting work."
-	ruleStartSubagents = "If a subtask fits a role in <subagents>, " +
-		"delegate it with subagent_start and wait with subagent_wait, " +
+		"to run another workflow from <workflows>, activate it with workflow_activate."
+	ruleStartSubagents = "To delegate to a role in <subagents>, " +
+		"start it with subagent_start and wait with subagent_wait, " +
 		"or continue an existing session with subagent_send."
 	rulePassTokenBoth      = "Pass the value of <orchestrator_token> to workflow_* and subagent_* calls."
 	rulePassTokenWf        = "Pass the value of <orchestrator_token> to workflow_* calls."
@@ -66,11 +65,11 @@ const (
 	ruleRestoreWorkflow = "Continue <active_workflow> from its current <stage> " +
 		"using the shown run_id and revision without calling workflow_activate again, " +
 		"and close it with workflow_exit when finished."
-	ruleRestoreNewWorkflow = "When starting a new task that matches a workflow in <workflows>, " +
+	ruleRestoreNewWorkflow = "To run a new workflow from <workflows>, " +
 		"activate it with workflow_activate, advance stages with workflow_transition, " +
 		"and close it with workflow_exit when finished."
-	ruleRestoreSubagents = "If a subtask fits a role in <subagents>, " +
-		"delegate it with subagent_start and wait with subagent_wait."
+	ruleRestoreSubagents = "To delegate to a role in <subagents>, " +
+		"start it with subagent_start and wait with subagent_wait."
 	ruleRestoreSessions = "For existing sessions in <sessions>, " +
 		"wait for running sessions with subagent_wait, " +
 		"or continue suspended sessions with subagent_send if needed."
