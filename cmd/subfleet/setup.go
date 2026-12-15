@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/setup"
 	setupantigravity "github.com/n-r-w/subfleet/internal/controller/setup/antigravity"
+	setupcodex "github.com/n-r-w/subfleet/internal/controller/setup/codex"
 )
 
 const (
@@ -41,7 +42,7 @@ type setupCmd struct {
 
 // newSetupRegistry returns the supported orchestrator client setup adapters.
 func newSetupRegistry() *setup.Registry {
-	return setup.NewRegistry(setupantigravity.New())
+	return setup.NewRegistry(setupantigravity.New(), setupcodex.New())
 }
 
 // Run dispatches client setup or uninstall to the selected client adapter.

@@ -39,6 +39,11 @@ orchestrator:
     antigravity:
       description: Main orchestrator.
       tools: [read_file, edit_file]
+    codex:
+      sandbox_mode: workspace-write
+      approval_policy: on-request
+      web_search: cached
+      shell_tool: false
 agents:
   review: {backend: codex-review, description: Review, mode: read-only,
            workflows: '*', initial_workflow: audit}
@@ -277,6 +282,26 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 			"unknown antigravity orchestrator client setting",
 			"orchestrator: {clients: {antigravity: {bad_key: true}}}",
 			"bad_key",
+		},
+		{
+			"unknown codex orchestrator client setting",
+			"orchestrator: {clients: {codex: {bad_key: true}}}",
+			"bad_key",
+		},
+		{
+			"invalid codex orchestrator sandbox_mode",
+			"orchestrator: {clients: {codex: {sandbox_mode: full-auto}}}",
+			"sandbox_mode",
+		},
+		{
+			"invalid codex orchestrator approval_policy",
+			"orchestrator: {clients: {codex: {approval_policy: always}}}",
+			"approval_policy",
+		},
+		{
+			"invalid codex orchestrator web_search",
+			"orchestrator: {clients: {codex: {web_search: online}}}",
+			"web_search",
 		},
 	}
 	for _, tc := range cases {

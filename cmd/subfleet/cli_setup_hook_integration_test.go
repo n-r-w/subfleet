@@ -3,16 +3,23 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
@@ -447,4 +454,360 @@ func TestHookCodexCLIBoundSession(t *testing.T) {
 	require.Equal(t, boundID, gotSessionID)
 	require.Equal(t, boundID, gotRestoreSess)
 	mu.Unlock()
+}
+
+const envWantFakeCodexCLI = "GO_WANT_FAKE_CODEX_CLI"
+
+// TestHelperFakeCodexCLI provides a fast in-binary fake codex app-server for CLI integration tests.
+func TestHelperFakeCodexCLI(t *testing.T) {
+	t.Parallel()
+	if os.Getenv(envWantFakeCodexCLI) != "1" {
+		return
+	}
+	os.Exit(runFakeCodexCLIAppServer())
+}
+
+// TestSetupCodexCLICommands verifies subfleet setup codex end-to-end via PATH-injected fake codex binary.
+func TestSetupCodexCLICommands(t *testing.T) {
+	// Arrange a PATH shim pointing `codex` at this test binary's fake app-server helper.
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	binDir := t.TempDir()
+	shimPath := filepath.Join(binDir, "codex")
+	shimScript := fmt.Sprintf(
+		"#!/bin/sh\nexport GORACE=atexit_sleep_ms=0\nexport %s=1\nexec %q -test.run=^TestHelperFakeCodexCLI$ -- \"$@\"\n",
+		envWantFakeCodexCLI,
+		exe,
+	)
+	require.NoError(t, os.WriteFile(shimPath, []byte(shimScript), 0o700))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	subfleetDir := t.TempDir()
+	instrPath := filepath.Join(subfleetDir, "codex-orch.md")
+	require.NoError(t, os.WriteFile(instrPath, []byte("Coordinate via Subfleet.\n"), 0o600))
+
+	cfgPath := filepath.Join(subfleetDir, "config.yaml")
+	cfgYAML := `
+orchestrator:
+  agent_name: team_orch
+  instructions_file: codex-orch.md
+  clients:
+    antigravity:
+      description: Antigravity orchestrator.
+    codex:
+      sandbox_mode: workspace-write
+      approval_policy: on-request
+      web_search: cached
+      shell_tool: false
+`
+	require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o600))
+
+	codexDir := filepath.Join(t.TempDir(), "codex-home")
+	configTOMLPath := filepath.Join(codexDir, "config.toml")
+	hooksJSONPath := filepath.Join(codexDir, "hooks.json")
+	profileTOMLPath := filepath.Join(codexDir, "team_orch.config.toml")
+
+	// Act & Assert --dry-run previews creation without creating codexDir or any files.
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, run(
+		t.Context(),
+		[]string{"setup", "codex", "--dry-run", "--config", cfgPath, "--config-dir", codexDir},
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+configTOMLPath+" (dry-run)")
+	require.Contains(t, stdout.String(), "create: "+hooksJSONPath+" (dry-run)")
+	require.Contains(t, stdout.String(), "create: "+profileTOMLPath+" (dry-run)")
+	_, statErr := os.Stat(codexDir)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+
+	// Act & Assert real install creates config.toml, hooks.json, and team_orch.config.toml.
+	stdout.Reset()
+	require.NoError(t, run(
+		t.Context(),
+		[]string{"setup", "codex", "--config", cfgPath, "--config-dir", codexDir},
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+configTOMLPath+"\n")
+	require.Contains(t, stdout.String(), "create: "+hooksJSONPath+"\n")
+	require.Contains(t, stdout.String(), "create: "+profileTOMLPath+"\n")
+
+	profileBytes, err := os.ReadFile(profileTOMLPath)
+	require.NoError(t, err)
+	var parsedProfile map[string]any
+	require.NoError(t, toml.Unmarshal(profileBytes, &parsedProfile))
+	require.Equal(t, "workspace-write", parsedProfile["sandbox_mode"])
+	require.Equal(t, "on-request", parsedProfile["approval_policy"])
+	require.Equal(t, "cached", parsedProfile["web_search"])
+	require.Equal(t, "Coordinate via Subfleet.", parsedProfile["developer_instructions"])
+	require.Equal(t, false, parsedProfile["agents"].(map[string]any)["enabled"])
+	require.Equal(t, false, parsedProfile["features"].(map[string]any)["shell_tool"])
+
+	// Act & Assert idempotent re-run reports unchanged for all files.
+	stdout.Reset()
+	require.NoError(t, run(
+		t.Context(),
+		[]string{"setup", "codex", "--config", cfgPath, "--config-dir", codexDir},
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "unchanged: "+configTOMLPath+"\n")
+	require.Contains(t, stdout.String(), "unchanged: "+hooksJSONPath+"\n")
+	require.Contains(t, stdout.String(), "unchanged: "+profileTOMLPath+"\n")
+
+	// Act & Assert --uninstall cleans up MCP server, hooks, trust entries, and managed profile.
+	stdout.Reset()
+	require.NoError(t, run(
+		t.Context(),
+		[]string{"setup", "codex", "--uninstall", "--config", cfgPath, "--config-dir", codexDir},
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "update: "+configTOMLPath+"\n")
+	require.Contains(t, stdout.String(), "update: "+hooksJSONPath+"\n")
+	require.Contains(t, stdout.String(), "remove: "+profileTOMLPath+"\n")
+	_, statErr = os.Stat(profileTOMLPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+
+	// Arrange invalid orchestrator.clients.codex configuration files.
+	badEnumCfg := filepath.Join(subfleetDir, "bad-enum.yaml")
+	require.NoError(
+		t,
+		os.WriteFile(badEnumCfg, []byte("orchestrator: {clients: {codex: {sandbox_mode: invalid}}}\n"), 0o600),
+	)
+	badKeyCfg := filepath.Join(subfleetDir, "bad-key.yaml")
+	require.NoError(
+		t,
+		os.WriteFile(badKeyCfg, []byte("orchestrator: {clients: {codex: {unknown_opt: true}}}\n"), 0o600),
+	)
+
+	// Act & Assert setup codex rejects invalid orchestrator.clients.codex settings.
+	err = run(
+		t.Context(),
+		[]string{"setup", "codex", "--config", badEnumCfg, "--config-dir", codexDir},
+		&bytes.Buffer{},
+		&bytes.Buffer{},
+	)
+	require.ErrorContains(t, err, "sandbox_mode")
+
+	err = run(
+		t.Context(),
+		[]string{"setup", "codex", "--config", badKeyCfg, "--config-dir", codexDir},
+		&bytes.Buffer{},
+		&bytes.Buffer{},
+	)
+	require.ErrorContains(t, err, "unknown_opt")
+}
+
+func runFakeCodexCLIAppServer() int {
+	codexHome := os.Getenv("CODEX_HOME")
+	if codexHome == "" {
+		return 2
+	}
+	if _, err := os.Stat(codexHome); err != nil {
+		return 2
+	}
+	canonHome := codexHome
+	if resolved, err := filepath.EvalSymlinks(codexHome); err == nil {
+		canonHome = resolved
+	}
+	reader := bufio.NewReader(os.Stdin)
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			var req struct {
+				ID     jsontext.Value `json:"id"`
+				Method string         `json:"method"`
+				Params jsontext.Value `json:"params"`
+			}
+			if err := json.Unmarshal(trimmed, &req); err != nil {
+				return 2
+			}
+			handleFakeCLIRPC(codexHome, canonHome, req.ID, req.Method, req.Params)
+		}
+		if readErr != nil {
+			return 0
+		}
+	}
+}
+
+func handleFakeCLIRPC(codexHome, canonHome string, id jsontext.Value, method string, rawParams jsontext.Value) {
+	writeReply := func(payload any) {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return
+		}
+		_, _ = os.Stdout.Write(append(raw, '\n'))
+	}
+	switch method {
+	case "initialize":
+		writeReply(map[string]any{"id": id, "result": map[string]any{"userAgent": "fake-codex/0.177.4"}})
+	case "initialized":
+	case "hooks/list":
+		writeReply(map[string]any{
+			"id": id,
+			"result": map[string]any{
+				"data": []map[string]any{{"cwd": canonHome, "hooks": fakeCLIHooksList(codexHome, canonHome)}},
+			},
+		})
+	case "config/batchWrite":
+		if err := fakeCLIApplyBatchWrite(codexHome, rawParams); err != nil {
+			writeReply(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": err.Error()}})
+			return
+		}
+		writeReply(map[string]any{"id": id, "result": map[string]any{"status": "ok"}})
+	}
+}
+
+func fakeCLIHooksList(codexHome, canonHome string) []map[string]any {
+	rawHooks, err := os.ReadFile(filepath.Join(codexHome, "hooks.json"))
+	if err != nil {
+		return nil
+	}
+	var hooksDoc struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Type    string `json:"type"`
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err = json.Unmarshal(rawHooks, &hooksDoc); err != nil {
+		return nil
+	}
+	cfgDoc := make(map[string]any)
+	if rawCfg, cfgErr := os.ReadFile(filepath.Join(codexHome, "config.toml")); cfgErr == nil {
+		_ = toml.Unmarshal(rawCfg, &cfgDoc)
+	}
+	var stateTbl map[string]any
+	if hooksTbl, ok := cfgDoc["hooks"].(map[string]any); ok {
+		stateTbl, _ = hooksTbl["state"].(map[string]any)
+	}
+	canonHooksPath := filepath.Join(canonHome, "hooks.json")
+	var out []map[string]any
+	for _, ev := range []struct{ jsonKey, evName, snake string }{
+		{"SessionStart", "sessionStart", "session_start"},
+		{"PostToolUse", "postToolUse", "post_tool_use"},
+	} {
+		for gIdx, g := range hooksDoc.Hooks[ev.jsonKey] {
+			for hIdx, h := range g.Hooks {
+				key := fmt.Sprintf("%s:%s:%d:%d", canonHooksPath, ev.snake, gIdx, hIdx)
+				sum := sha256.Sum256([]byte(ev.snake + "|" + g.Matcher + "|" + h.Command))
+				hash := "sha256:" + hex.EncodeToString(sum[:])
+				trustStatus := "untrusted"
+				enabled := true
+				if st, ok := stateTbl[key].(map[string]any); ok {
+					if e, hasE := st["enabled"].(bool); hasE {
+						enabled = e
+					}
+					if th, _ := st["trusted_hash"].(string); th == hash {
+						trustStatus = "trusted"
+					}
+				}
+				out = append(out, map[string]any{
+					"key": key, "eventName": ev.evName, "handlerType": h.Type,
+					"command": h.Command, "sourcePath": canonHooksPath, "source": "user",
+					"enabled": enabled, "currentHash": hash, "trustStatus": trustStatus,
+				})
+			}
+		}
+	}
+	return out
+}
+
+func fakeCLIApplyBatchWrite(codexHome string, rawParams jsontext.Value) error {
+	var params struct {
+		Edits []struct {
+			KeyPath string         `json:"keyPath"`
+			Value   jsontext.Value `json:"value"`
+		} `json:"edits"`
+	}
+	if err := json.Unmarshal(rawParams, &params); err != nil {
+		return err
+	}
+	cfgPath := filepath.Join(codexHome, "config.toml")
+	doc := make(map[string]any)
+	if raw, err := os.ReadFile(cfgPath); err == nil && len(bytes.TrimSpace(raw)) > 0 {
+		if err = toml.Unmarshal(raw, &doc); err != nil {
+			return err
+		}
+	}
+	for _, edit := range params.Edits {
+		if err := applyFakeCLIEdit(doc, edit.KeyPath, edit.Value); err != nil {
+			return err
+		}
+	}
+	encoded, err := toml.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(cfgPath, encoded, 0o600)
+}
+
+func applyFakeCLIEdit(doc map[string]any, keyPath string, rawValue jsontext.Value) error {
+	trimmed := bytes.TrimSpace(rawValue)
+	isNull := len(trimmed) == 0 || string(trimmed) == "null"
+	if keyPath == "mcp_servers.subfleet" {
+		return applyFakeCLIMCPEdit(doc, isNull, rawValue)
+	}
+	if quoted, ok := strings.CutPrefix(keyPath, "hooks.state."); ok {
+		return applyFakeCLIHooksStateEdit(doc, quoted, isNull, rawValue)
+	}
+	return nil
+}
+
+func applyFakeCLIMCPEdit(doc map[string]any, isNull bool, rawValue jsontext.Value) error {
+	if isNull {
+		if servers, ok := doc["mcp_servers"].(map[string]any); ok {
+			delete(servers, "subfleet")
+		}
+		return nil
+	}
+	var val map[string]any
+	if err := json.Unmarshal(rawValue, &val); err != nil {
+		return err
+	}
+	servers, _ := doc["mcp_servers"].(map[string]any)
+	if servers == nil {
+		servers = make(map[string]any)
+		doc["mcp_servers"] = servers
+	}
+	servers["subfleet"] = val
+	return nil
+}
+
+func applyFakeCLIHooksStateEdit(doc map[string]any, quoted string, isNull bool, rawValue jsontext.Value) error {
+	key, err := strconv.Unquote(quoted)
+	if err != nil {
+		return err
+	}
+	if isNull {
+		hooksTbl, ok1 := doc["hooks"].(map[string]any)
+		if !ok1 {
+			return nil
+		}
+		if stateTbl, ok2 := hooksTbl["state"].(map[string]any); ok2 {
+			delete(stateTbl, key)
+		}
+		return nil
+	}
+	var val map[string]any
+	if unmarshalErr := json.Unmarshal(rawValue, &val); unmarshalErr != nil {
+		return unmarshalErr
+	}
+	hooksTbl, _ := doc["hooks"].(map[string]any)
+	if hooksTbl == nil {
+		hooksTbl = make(map[string]any)
+		doc["hooks"] = hooksTbl
+	}
+	stateTbl, _ := hooksTbl["state"].(map[string]any)
+	if stateTbl == nil {
+		stateTbl = make(map[string]any)
+		hooksTbl["state"] = stateTbl
+	}
+	stateTbl[key] = val
+	return nil
 }

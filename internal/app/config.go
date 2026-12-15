@@ -5,7 +5,9 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config"
 	hookantigravity "github.com/n-r-w/subfleet/internal/controller/hook/antigravity"
+	hookcodex "github.com/n-r-w/subfleet/internal/controller/hook/codex"
 	setupantigravity "github.com/n-r-w/subfleet/internal/controller/setup/antigravity"
+	setupcodex "github.com/n-r-w/subfleet/internal/controller/setup/codex"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
@@ -21,6 +23,7 @@ import (
 func OrchestratorClientDecoders() map[string]config.OrchestratorClientConfigDecoder {
 	return map[string]config.OrchestratorClientConfigDecoder{
 		hookantigravity.ClientName: setupantigravity.NewConfigDecoder(),
+		hookcodex.ClientName:       setupcodex.NewConfigDecoder(),
 	}
 }
 
