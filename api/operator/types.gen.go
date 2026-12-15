@@ -367,13 +367,15 @@ type HookRestoreRequest struct {
 	SessionId         *string `json:"session_id,omitempty"`
 }
 
-// HookRestoreResponse Live orchestrator state returned to a client hook after compaction.
+// HookRestoreResponse Live orchestrator state and permitted catalogs returned to a client hook after compaction.
 type HookRestoreResponse struct {
 	OrchestratorToken *string               `json:"orchestrator_token,omitempty"`
-	Subagents         *[]HookSubagentStatus `json:"subagents,omitempty"`
+	Sessions          *[]HookSubagentStatus `json:"sessions,omitempty"`
+	Subagents         *[]HookSubagent       `json:"subagents,omitempty"`
 
 	// WorkflowRun Full workflow_inspect view of an active run restored after compaction.
 	WorkflowRun *HookWorkflowRun `json:"workflow_run,omitempty"`
+	Workflows   *[]HookWorkflow  `json:"workflows,omitempty"`
 }
 
 // HookSessionStartRequest Caller session binding sent by a client SessionStart hook.

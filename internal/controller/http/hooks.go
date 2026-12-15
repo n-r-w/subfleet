@@ -114,32 +114,10 @@ func toHookSessionStartResponse(res HookSessionStartResult) operator.HookSession
 	if res.OrchestratorToken != "" {
 		token = &res.OrchestratorToken
 	}
-	var subagents *[]operator.HookSubagent
-	if len(res.Subagents) > 0 {
-		items := make([]operator.HookSubagent, 0, len(res.Subagents))
-		for _, a := range res.Subagents {
-			items = append(items, operator.HookSubagent{
-				Name:        a.Name,
-				Description: a.Description,
-			})
-		}
-		subagents = &items
-	}
-	var workflows *[]operator.HookWorkflow
-	if len(res.Workflows) > 0 {
-		items := make([]operator.HookWorkflow, 0, len(res.Workflows))
-		for _, wf := range res.Workflows {
-			items = append(items, operator.HookWorkflow{
-				Id:          wf.ID,
-				Description: wf.Description,
-			})
-		}
-		workflows = &items
-	}
 	return operator.HookSessionStartResponse{
 		OrchestratorToken: token,
-		Subagents:         subagents,
-		Workflows:         workflows,
+		Subagents:         toHookSubagents(res.Subagents),
+		Workflows:         toHookWorkflows(res.Workflows),
 	}
 }
 
@@ -154,10 +132,10 @@ func toHookRestoreResponse(res HookRestoreResult) operator.HookRestoreResponse {
 		converted := toHookWorkflowRun(run)
 		runOut = &converted
 	}
-	var subagents *[]operator.HookSubagentStatus
-	if len(res.Subagents) > 0 {
-		items := make([]operator.HookSubagentStatus, 0, len(res.Subagents))
-		for _, sub := range res.Subagents {
+	var sessions *[]operator.HookSubagentStatus
+	if len(res.Sessions) > 0 {
+		items := make([]operator.HookSubagentStatus, 0, len(res.Sessions))
+		for _, sub := range res.Sessions {
 			var desc *string
 			if sub.Description != "" {
 				d := sub.Description
@@ -170,13 +148,45 @@ func toHookRestoreResponse(res HookRestoreResult) operator.HookRestoreResponse {
 				Description: desc,
 			})
 		}
-		subagents = &items
+		sessions = &items
 	}
 	return operator.HookRestoreResponse{
 		OrchestratorToken: token,
+		Workflows:         toHookWorkflows(res.Workflows),
+		Subagents:         toHookSubagents(res.Subagents),
 		WorkflowRun:       runOut,
-		Subagents:         subagents,
+		Sessions:          sessions,
 	}
+}
+
+// toHookSubagents maps permitted subagent catalog entries into the OpenAPI slice pointer.
+func toHookSubagents(in []HookSubagent) *[]operator.HookSubagent {
+	if len(in) == 0 {
+		return nil
+	}
+	items := make([]operator.HookSubagent, 0, len(in))
+	for _, a := range in {
+		items = append(items, operator.HookSubagent{
+			Name:        a.Name,
+			Description: a.Description,
+		})
+	}
+	return &items
+}
+
+// toHookWorkflows maps permitted workflow catalog entries into the OpenAPI slice pointer.
+func toHookWorkflows(in []HookWorkflow) *[]operator.HookWorkflow {
+	if len(in) == 0 {
+		return nil
+	}
+	items := make([]operator.HookWorkflow, 0, len(in))
+	for _, wf := range in {
+		items = append(items, operator.HookWorkflow{
+			Id:          wf.ID,
+			Description: wf.Description,
+		})
+	}
+	return &items
 }
 
 // toHookWorkflowRun formats an active workflow run with full workflow_inspect detail.

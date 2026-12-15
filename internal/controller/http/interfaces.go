@@ -65,11 +65,13 @@ type HookWorkflow struct {
 	Description string
 }
 
-// HookRestoreResult holds live workflow and subagent state restored after compaction.
+// HookRestoreResult holds live workflow, child session state, and permitted catalogs restored after compaction.
 type HookRestoreResult struct {
 	OrchestratorToken string
+	Workflows         []HookWorkflow
+	Subagents         []HookSubagent
 	WorkflowRun       mo.Option[workflow.Run]
-	Subagents         []HookSubagentStatus
+	Sessions          []HookSubagentStatus
 }
 
 // HookSubagentStatus summarizes one live or suspended child session owned by an orchestrator.

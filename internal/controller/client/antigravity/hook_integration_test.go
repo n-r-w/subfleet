@@ -426,6 +426,36 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.Equal(t, "sfo_captured_lazy", lazySt.OrchestratorToken)
 
 	// --- 6. PreInvocation compaction recovery ---
+	// --- 6a. Main chat compaction without active workflow or child sessions ---
+	// Arrange a second main conversation with no active workflow or child sessions.
+	_ = h.runHook(t, EventSessionStart, `{"conversationId":"conv-main-idle"}`, mo.None[string](), h.daemon)
+	idleState, err := h.store.Load("conv-main-idle")
+	require.NoError(t, err)
+	require.NotEmpty(t, idleState.OrchestratorToken)
+
+	idleTranscript := filepath.Join(t.TempDir(), "main-idle.jsonl")
+	require.NoError(t, os.WriteFile(
+		idleTranscript,
+		[]byte("{\"type\":\"USER\"}\n{\"type\":\"CHECKPOINT\",\"step_index\":3}\n"),
+		0o600,
+	))
+	idlePrePayload := `{"conversationId":"conv-main-idle","transcriptPath":` + strconv.Quote(idleTranscript) + `}`
+
+	// Act: trigger pre-invocation for idle main chat.
+	restoreIdleReply := h.runHook(t, EventPreInvocation, idlePrePayload, mo.None[string](), h.daemon)
+	restoreIdleMsg := decodeInjectedMessage(t, restoreIdleReply)
+
+	// Assert token and catalogs are restored without <active_workflow> or <sessions>.
+	require.Contains(t, restoreIdleMsg, `<subfleet_restored reason="compaction">`)
+	require.Contains(t, restoreIdleMsg, "<orchestrator_token>"+idleState.OrchestratorToken+"</orchestrator_token>")
+	require.Contains(t, restoreIdleMsg, `<workflow id="feature"`)
+	require.Contains(t, restoreIdleMsg, `<subagent name="analyst"`)
+	require.Contains(t, restoreIdleMsg, `<subagent name="extractor"`)
+	require.NotContains(t, restoreIdleMsg, "<active_workflow")
+	require.NotContains(t, restoreIdleMsg, "<sessions>")
+	require.Contains(t, restoreIdleMsg, "</subfleet_restored>")
+
+	// --- 6b. Main chat compaction with active workflow and child sessions ---
 	// Arrange an active standalone workflow run for main chat.
 	mainRun, err := h.workflows.Activate(t.Context(), mainActor, mcpcontroller.Activation{
 		Catalog:     h.catalog.WorkflowCatalog(),
@@ -457,14 +487,19 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	restoreMainReply := h.runHook(t, EventPreInvocation, noCpPayload, mo.None[string](), h.daemon)
 	restoreMainMsg := decodeInjectedMessage(t, restoreMainReply)
 
-	// Assert restored message contains pseudo-XML token, workflow state, and live child subagents.
+	// Assert restored message contains pseudo-XML token, catalogs, workflow state, and live child sessions.
 	require.Contains(t, restoreMainMsg, `<subfleet_restored reason="compaction">`)
 	require.Contains(t, restoreMainMsg, "<orchestrator_token>"+mainState.OrchestratorToken+"</orchestrator_token>")
+	require.Contains(t, restoreMainMsg, `<workflow id="feature"`)
+	require.Contains(t, restoreMainMsg, `<subagent name="analyst"`)
+	require.Contains(t, restoreMainMsg, `<subagent name="extractor"`)
 	require.Contains(t, restoreMainMsg, `<active_workflow run_id="`+mainRun.ID+`"`)
 	require.Contains(t, restoreMainMsg, "<shared_prompt>\nShared feature prompt.\n</shared_prompt>")
 	require.Contains(t, restoreMainMsg, "Write a concise design plan.")
 	require.Contains(t, restoreMainMsg, `<ground id="plan_ready">`)
-	require.Contains(t, restoreMainMsg, `<subagent session_id="`+analystView.LocalID+`" agent="analyst"`)
+	require.Contains(t, restoreMainMsg, "<sessions>")
+	require.Contains(t, restoreMainMsg, `<session id="`+analystView.LocalID+`" agent="analyst"`)
+	require.Contains(t, restoreMainMsg, "</sessions>")
 	require.Contains(t, restoreMainMsg, "</subfleet_restored>")
 
 	// Act & Assert repeated pre-invocation on the same CHECKPOINT returns {} without hitting the daemon.
@@ -520,17 +555,39 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	restoreAnalystReply := h.runHook(t, EventPreInvocation, analystPrePayload, mo.Some(analystView.ID), h.daemon)
 	restoreAnalystMsg := decodeInjectedMessage(t, restoreAnalystReply)
 
-	// Assert delegated restore contains pseudo-XML token and full delegated workflow run state.
+	// Assert delegated restore contains token, catalogs (without duplicating initial_workflow), and active run state.
 	require.Contains(t, restoreAnalystMsg, `<subfleet_restored reason="compaction">`)
 	require.Contains(
 		t,
 		restoreAnalystMsg,
 		"<orchestrator_token>"+analystState.OrchestratorToken+"</orchestrator_token>",
 	)
+	require.Contains(t, restoreAnalystMsg, `<workflow id="extra-wf"`)
+	require.NotContains(t, restoreAnalystMsg, `<workflow id="analysis"`)
+	require.Contains(t, restoreAnalystMsg, `<subagent name="extractor"`)
 	require.Contains(t, restoreAnalystMsg, `<active_workflow run_id="`+delegatedRun.ID+`"`)
 	require.Contains(t, restoreAnalystMsg, "<shared_prompt>\nShared analysis prompt.\n</shared_prompt>")
 	require.Contains(t, restoreAnalystMsg, "Inspect code and produce findings.")
 	require.Contains(t, restoreAnalystMsg, "</subfleet_restored>")
+
+	// --- 7b. PreInvocation compaction for leaf extractor -> {} ---
+	// Arrange transcript with a CHECKPOINT for leaf extractor (no token, no catalogs, no active run).
+	extractorTranscript := filepath.Join(t.TempDir(), "extractor.jsonl")
+	require.NoError(t, os.WriteFile(
+		extractorTranscript,
+		[]byte("{\"type\":\"USER\"}\n{\"type\":\"CHECKPOINT\",\"step_index\":2}\n"),
+		0o600,
+	))
+	extractorPrePayload := `{"conversationId":"conv-extractor","transcriptPath":` + strconv.Quote(
+		extractorTranscript,
+	) + `}`
+
+	// Act & Assert leaf extractor compaction returns empty fail-open reply "{}".
+	require.Equal(
+		t,
+		client.EmptyHookReply,
+		h.runHook(t, EventPreInvocation, extractorPrePayload, mo.Some(extractorView.ID), h.daemon),
+	)
 
 	// --- 8. Unavailable daemon -> fail-open {} and checkpoint cursor does not advance ---
 	// Arrange a new CHECKPOINT (step_index=15) and an unreachable daemon client.

@@ -11,37 +11,39 @@ import (
 )
 
 const (
-	subfleetOpenTag              = "<subfleet>"
-	subfleetCloseTag             = "</subfleet>"
-	subfleetRestoredOpenTag      = `<subfleet_restored reason="compaction">`
-	subfleetRestoredCloseTag     = "</subfleet_restored>"
-	tokenTagFormat               = "<orchestrator_token>%s</orchestrator_token>"
-	workflowsOpenTag             = "<workflows>"
-	workflowsCloseTag            = "</workflows>"
-	workflowItemFormat           = `<workflow id="%s" description="%s" />`
-	subagentsOpenTag             = "<subagents>"
-	subagentsCloseTag            = "</subagents>"
-	subagentCatalogItemFormat    = `<subagent name="%s" description="%s" />`
-	rulesOpenTag                 = "<rules>"
-	rulesCloseTag                = "</rules>"
-	activeWorkflowOpenFormat     = `<active_workflow run_id="%s" workflow_id="%s" revision="%d" status="%s">`
-	activeWorkflowCloseTag       = "</active_workflow>"
-	sharedPromptOpenTag          = "<shared_prompt>"
-	sharedPromptCloseTag         = "</shared_prompt>"
-	stageOpenFormat              = `<stage id="%s" final="%t">`
-	stageCloseTag                = "</stage>"
-	goalTagFormat                = "<goal>%s</goal>"
-	promptOpenTag                = "<prompt>"
-	promptCloseTag               = "</prompt>"
-	transitionsOpenTag           = "<transitions>"
-	transitionsCloseTag          = "</transitions>"
-	transitionSelfCloseFormat    = `<transition to="%s" type="%s" />`
-	transitionOpenFormat         = `<transition to="%s" type="%s">`
-	transitionCloseTag           = "</transition>"
-	groundTagFormat              = `<ground id="%s">%s</ground>`
-	guidanceTagFormat            = "<guidance>%s</guidance>"
-	subagentStatusFormat         = `<subagent session_id="%s" agent="%s" status="%s" />`
-	subagentStatusWithDescFormat = `<subagent session_id="%s" agent="%s" status="%s" description="%s" />`
+	subfleetOpenTag             = "<subfleet>"
+	subfleetCloseTag            = "</subfleet>"
+	subfleetRestoredOpenTag     = `<subfleet_restored reason="compaction">`
+	subfleetRestoredCloseTag    = "</subfleet_restored>"
+	tokenTagFormat              = "<orchestrator_token>%s</orchestrator_token>"
+	workflowsOpenTag            = "<workflows>"
+	workflowsCloseTag           = "</workflows>"
+	workflowItemFormat          = `<workflow id="%s" description="%s" />`
+	subagentsOpenTag            = "<subagents>"
+	subagentsCloseTag           = "</subagents>"
+	subagentCatalogItemFormat   = `<subagent name="%s" description="%s" />`
+	rulesOpenTag                = "<rules>"
+	rulesCloseTag               = "</rules>"
+	activeWorkflowOpenFormat    = `<active_workflow run_id="%s" workflow_id="%s" revision="%d" status="%s">`
+	activeWorkflowCloseTag      = "</active_workflow>"
+	sharedPromptOpenTag         = "<shared_prompt>"
+	sharedPromptCloseTag        = "</shared_prompt>"
+	stageOpenFormat             = `<stage id="%s" final="%t">`
+	stageCloseTag               = "</stage>"
+	goalTagFormat               = "<goal>%s</goal>"
+	promptOpenTag               = "<prompt>"
+	promptCloseTag              = "</prompt>"
+	transitionsOpenTag          = "<transitions>"
+	transitionsCloseTag         = "</transitions>"
+	transitionSelfCloseFormat   = `<transition to="%s" type="%s" />`
+	transitionOpenFormat        = `<transition to="%s" type="%s">`
+	transitionCloseTag          = "</transition>"
+	groundTagFormat             = `<ground id="%s">%s</ground>`
+	guidanceTagFormat           = "<guidance>%s</guidance>"
+	sessionsOpenTag             = "<sessions>"
+	sessionsCloseTag            = "</sessions>"
+	sessionStatusFormat         = `<session id="%s" agent="%s" status="%s" />`
+	sessionStatusWithDescFormat = `<session id="%s" agent="%s" status="%s" description="%s" />`
 
 	ruleStartWorkflowsWithToken = "If the task matches a workflow in <workflows>, " +
 		"activate it with workflow_activate before starting work, " +
@@ -64,7 +66,12 @@ const (
 	ruleRestoreWorkflow = "Continue <active_workflow> from its current <stage> " +
 		"using the shown run_id and revision without calling workflow_activate again, " +
 		"and close it with workflow_exit when finished."
-	ruleRestoreSubagents = "For sessions in <subagents>, " +
+	ruleRestoreNewWorkflow = "When starting a new task that matches a workflow in <workflows>, " +
+		"activate it with workflow_activate, advance stages with workflow_transition, " +
+		"and close it with workflow_exit when finished."
+	ruleRestoreSubagents = "If a subtask fits a role in <subagents>, " +
+		"delegate it with subagent_start and wait with subagent_wait."
+	ruleRestoreSessions = "For existing sessions in <sessions>, " +
 		"wait for running sessions with subagent_wait, " +
 		"or continue suspended sessions with subagent_send if needed."
 
@@ -74,7 +81,7 @@ const (
 	doNotRepeatRuleFormat  = "Do not call %s again."
 
 	maxStartRules     = 4
-	maxRestoreRules   = 5
+	maxRestoreRules   = 7
 	maxDiscoveryTools = 3
 	twoDiscoveryTools = 2
 )
@@ -103,24 +110,10 @@ func FormatSessionStart(opts FormatOptions, resp operator.HookSessionStartRespon
 		fmt.Fprintf(&b, tokenTagFormat, token)
 	}
 	if hasWorkflows {
-		b.WriteByte('\n')
-		b.WriteString(workflowsOpenTag)
-		for _, wf := range workflows {
-			b.WriteByte('\n')
-			fmt.Fprintf(&b, workflowItemFormat, escapeAttr(wf.Id), escapeAttr(wf.Description))
-		}
-		b.WriteByte('\n')
-		b.WriteString(workflowsCloseTag)
+		writeWorkflows(&b, workflows)
 	}
 	if hasSubagents {
-		b.WriteByte('\n')
-		b.WriteString(subagentsOpenTag)
-		for _, a := range subagents {
-			b.WriteByte('\n')
-			fmt.Fprintf(&b, subagentCatalogItemFormat, escapeAttr(a.Name), escapeAttr(a.Description))
-		}
-		b.WriteByte('\n')
-		b.WriteString(subagentsCloseTag)
+		writeSubagents(&b, subagents)
 	}
 	writeRulesBlock(&b, buildSessionStartRules(opts, hasToken, hasWorkflows, hasSubagents))
 	b.WriteByte('\n')
@@ -131,11 +124,15 @@ func FormatSessionStart(opts FormatOptions, resp operator.HookSessionStartRespon
 // FormatRestore builds a structured pseudo-XML system message to restore Subfleet state after compaction.
 func FormatRestore(opts FormatOptions, resp operator.HookRestoreResponse) string {
 	token := lo.FromPtr(resp.OrchestratorToken)
+	workflows := lo.FromPtr(resp.Workflows)
 	subagents := lo.FromPtr(resp.Subagents)
+	sessions := lo.FromPtr(resp.Sessions)
 	hasToken := token != ""
-	hasWorkflow := resp.WorkflowRun != nil
+	hasWorkflows := len(workflows) > 0
 	hasSubagents := len(subagents) > 0
-	if !hasToken && !hasWorkflow && !hasSubagents {
+	hasActiveWorkflow := resp.WorkflowRun != nil
+	hasSessions := len(sessions) > 0
+	if !hasToken && !hasWorkflows && !hasSubagents && !hasActiveWorkflow && !hasSessions {
 		return ""
 	}
 	var b strings.Builder
@@ -144,41 +141,79 @@ func FormatRestore(opts FormatOptions, resp operator.HookRestoreResponse) string
 		b.WriteByte('\n')
 		fmt.Fprintf(&b, tokenTagFormat, token)
 	}
-	if hasWorkflow {
-		writeActiveWorkflow(&b, *resp.WorkflowRun)
+	if hasWorkflows {
+		writeWorkflows(&b, workflows)
 	}
 	if hasSubagents {
-		b.WriteByte('\n')
-		b.WriteString(subagentsOpenTag)
-		for _, sub := range subagents {
-			b.WriteByte('\n')
-			desc := escapeAttr(lo.FromPtr(sub.Description))
-			if desc != "" {
-				fmt.Fprintf(
-					&b,
-					subagentStatusWithDescFormat,
-					escapeAttr(sub.SessionId),
-					escapeAttr(sub.Agent),
-					escapeAttr(sub.Status),
-					desc,
-				)
-			} else {
-				fmt.Fprintf(
-					&b,
-					subagentStatusFormat,
-					escapeAttr(sub.SessionId),
-					escapeAttr(sub.Agent),
-					escapeAttr(sub.Status),
-				)
-			}
-		}
-		b.WriteByte('\n')
-		b.WriteString(subagentsCloseTag)
+		writeSubagents(&b, subagents)
 	}
-	writeRulesBlock(&b, buildRestoreRules(opts, hasToken, hasWorkflow, hasSubagents))
+	if hasActiveWorkflow {
+		writeActiveWorkflow(&b, *resp.WorkflowRun)
+	}
+	if hasSessions {
+		writeSessions(&b, sessions)
+	}
+	writeRulesBlock(
+		&b,
+		buildRestoreRules(opts, hasToken, hasWorkflows, hasSubagents, hasActiveWorkflow, hasSessions),
+	)
 	b.WriteByte('\n')
 	b.WriteString(subfleetRestoredCloseTag)
 	return b.String()
+}
+
+// writeWorkflows appends the permitted <workflows> catalog block.
+func writeWorkflows(b *strings.Builder, workflows []operator.HookWorkflow) {
+	b.WriteByte('\n')
+	b.WriteString(workflowsOpenTag)
+	for _, wf := range workflows {
+		b.WriteByte('\n')
+		fmt.Fprintf(b, workflowItemFormat, escapeAttr(wf.Id), escapeAttr(wf.Description))
+	}
+	b.WriteByte('\n')
+	b.WriteString(workflowsCloseTag)
+}
+
+// writeSubagents appends the permitted <subagents> role catalog block.
+func writeSubagents(b *strings.Builder, subagents []operator.HookSubagent) {
+	b.WriteByte('\n')
+	b.WriteString(subagentsOpenTag)
+	for _, a := range subagents {
+		b.WriteByte('\n')
+		fmt.Fprintf(b, subagentCatalogItemFormat, escapeAttr(a.Name), escapeAttr(a.Description))
+	}
+	b.WriteByte('\n')
+	b.WriteString(subagentsCloseTag)
+}
+
+// writeSessions appends the existing child <sessions> status block.
+func writeSessions(b *strings.Builder, sessions []operator.HookSubagentStatus) {
+	b.WriteByte('\n')
+	b.WriteString(sessionsOpenTag)
+	for _, sub := range sessions {
+		b.WriteByte('\n')
+		desc := escapeAttr(lo.FromPtr(sub.Description))
+		if desc != "" {
+			fmt.Fprintf(
+				b,
+				sessionStatusWithDescFormat,
+				escapeAttr(sub.SessionId),
+				escapeAttr(sub.Agent),
+				escapeAttr(sub.Status),
+				desc,
+			)
+		} else {
+			fmt.Fprintf(
+				b,
+				sessionStatusFormat,
+				escapeAttr(sub.SessionId),
+				escapeAttr(sub.Agent),
+				escapeAttr(sub.Status),
+			)
+		}
+	}
+	b.WriteByte('\n')
+	b.WriteString(sessionsCloseTag)
 }
 
 // buildSessionStartRules constructs the ordered rule lines for a <subfleet> block.
@@ -206,19 +241,39 @@ func buildSessionStartRules(opts FormatOptions, hasToken, hasWorkflows, hasSubag
 }
 
 // buildRestoreRules constructs the ordered rule lines for a <subfleet_restored> block.
-func buildRestoreRules(opts FormatOptions, hasToken, hasWorkflow, hasSubagents bool) []string {
+func buildRestoreRules(
+	opts FormatOptions,
+	hasToken, hasWorkflows, hasSubagents, hasActiveWorkflow, hasSessions bool,
+) []string {
 	rules := make([]string, 0, maxRestoreRules)
 	rules = append(rules, ruleRestoreCompaction)
-	if !opts.ManagedByHooks && hasToken {
-		rules = append(rules, fmt.Sprintf(doNotRepeatRuleFormat, discoveryToolInit))
+	if !opts.ManagedByHooks {
+		if rule := buildDoNotRepeatRule(hasToken, hasSubagents, hasWorkflows); rule != "" {
+			rules = append(rules, rule)
+		}
 	}
-	if hasWorkflow {
+	if hasActiveWorkflow {
 		rules = append(rules, ruleRestoreWorkflow)
+	}
+	if hasWorkflows {
+		if hasActiveWorkflow {
+			rules = append(rules, ruleRestoreNewWorkflow)
+		} else {
+			rules = append(rules, ruleStartWorkflowsWithToken)
+		}
 	}
 	if hasSubagents {
 		rules = append(rules, ruleRestoreSubagents)
 	}
-	if rule := buildTokenRule(opts.WorkflowTakesToken, hasToken, hasWorkflow, hasSubagents); rule != "" {
+	if hasSessions {
+		rules = append(rules, ruleRestoreSessions)
+	}
+	if rule := buildTokenRule(
+		opts.WorkflowTakesToken,
+		hasToken,
+		hasActiveWorkflow || hasWorkflows,
+		hasSubagents || hasSessions,
+	); rule != "" {
 		rules = append(rules, rule)
 	}
 	return rules

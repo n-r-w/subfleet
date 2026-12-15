@@ -627,13 +627,21 @@ components:
       properties:
         orchestrator_token:
           type: string
-        workflow_run:
-          $ref: '#/components/schemas/HookWorkflowRun'
+        workflows:
+          type: array
+          items:
+            $ref: '#/components/schemas/HookWorkflow'
         subagents:
           type: array
           items:
+            $ref: '#/components/schemas/HookSubagent'
+        workflow_run:
+          $ref: '#/components/schemas/HookWorkflowRun'
+        sessions:
+          type: array
+          items:
             $ref: '#/components/schemas/HookSubagentStatus'
-      description: Live orchestrator state returned to a client hook after compaction.
+      description: Live orchestrator state and permitted catalogs returned to a client hook after compaction.
     HookSessionStartRequest:
       type: object
       properties:

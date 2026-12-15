@@ -474,11 +474,13 @@ model HookSubagentStatus {
   description?: string;
 }
 
-/** Live orchestrator state returned to a client hook after compaction. */
+/** Live orchestrator state and permitted catalogs returned to a client hook after compaction. */
 model HookRestoreResponse {
   orchestrator_token?: string;
+  workflows?: HookWorkflow[];
+  subagents?: HookSubagent[];
   workflow_run?: HookWorkflowRun;
-  subagents?: HookSubagentStatus[];
+  sessions?: HookSubagentStatus[];
 }
 
 @post
