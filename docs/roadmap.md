@@ -8,3 +8,6 @@ Agents can start workflows manually or by assignment. Operators can follow activ
 
 ## RM03[implemented]: Review and refactor `internal/usecase/session` by responsibility
 Separated responsibilities that change independently of session execution into `internal/usecase/orchestrator` (agent authentication and orchestrator management) and `internal/usecase/status` (owner-scoped status and wait queries), leaving a narrowed `internal/usecase/session` as the single owner of session state transitions and consumer-owned driver contracts while preserving public behavior.
+
+## RM04[planned]: Address cross-layer package boundary mismatches (over-consolidation and over-fragmentation)
+Resolve structural boundary issues identified across the rest of the codebase in [problem.md](specs/features/package-boundaries-refactoring/problem.md): separate independent responsibilities in `internal/controller/watch`, `internal/controller/client*`, `internal/config`, and `internal/driver/common`; relocate misplaced shared DTOs (`operator.SavedLaunch`/`LaunchSelection`) and supporting infrastructure (`repository/projectdir`, `repository/sqlite/visibility.go`); and eliminate non-version-routed single-caller over-fragmentation in `internal/driver/acp/antigravity/*` while preserving public behavior.
