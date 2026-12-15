@@ -103,7 +103,10 @@ agents:
 	agents.Publish(config.Config{})
 
 	// Act after publication with no run store available to reconstruct the launch.
-	service := workflow.New(nil, nil, agents, mcp.FormatActivation)
+	service := workflow.New(nil, nil, agents, workflow.ActivationText{
+		Activation: mcp.FormatActivation,
+		FollowUp:   mcp.FormatFollowUp,
+	})
 	run := initial.MustGet().Start()
 	first, err := service.Guidance(t.Context(), "sf-1", session.Origin{}, mo.Some(run))
 	require.NoError(t, err)

@@ -11,8 +11,11 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-// ActivationText presents the full activation result for inclusion with a task.
-type ActivationText func(workflow.Run) (string, error)
+// ActivationText formats MCP-facing workflow activation and follow-up guidance for task prompts.
+type ActivationText struct {
+	Activation func(workflow.Run) (string, error)
+	FollowUp   func(runID string) string
+}
 
 // Catalog supplies current workflow availability for an ordinary follow-up.
 type Catalog interface {

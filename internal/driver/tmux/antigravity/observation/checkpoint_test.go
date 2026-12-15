@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
 )
 
 // TestStepIndexedToolTrackingAndBackgroundLifecycle verifies SCN.07 and SCN.08 correlation rules.
@@ -21,7 +20,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	var progress []state.Progress
 
 	// Act by emitting a single run_command at step 36 that transitions to background at step 37.
-	_, err := c.applyRecord(transcript.RecordBody{
+	_, err := c.applyRecord(recordBody{
 		StepIndex: new(int64(36)),
 		Type:      "PLANNER_RESPONSE",
 		Source:    "MODEL",
@@ -38,7 +37,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	}, 100, &progress)
 	require.NoError(t, err)
 
-	_, err = c.applyRecord(transcript.RecordBody{
+	_, err = c.applyRecord(recordBody{
 		StepIndex: new(int64(37)),
 		Type:      "GENERIC",
 		Source:    "MODEL",
@@ -62,7 +61,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 
 	// Act by emitting two parallel foreground calls at step 38 whose GENERIC records arrive out of order (40 before 39).
 	progress = nil
-	_, err = c.applyRecord(transcript.RecordBody{
+	_, err = c.applyRecord(recordBody{
 		StepIndex: new(int64(38)),
 		Type:      "PLANNER_RESPONSE",
 		Source:    "MODEL",
@@ -81,7 +80,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	}, 300, &progress)
 	require.NoError(t, err)
 
-	_, err = c.applyRecord(transcript.RecordBody{
+	_, err = c.applyRecord(recordBody{
 		StepIndex: new(int64(40)),
 		Type:      "GENERIC",
 		Source:    "MODEL",
@@ -93,7 +92,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	}, 400, &progress)
 	require.NoError(t, err)
 
-	_, err = c.applyRecord(transcript.RecordBody{
+	_, err = c.applyRecord(recordBody{
 		StepIndex: new(int64(39)),
 		Type:      "GENERIC",
 		Source:    "MODEL",
@@ -105,7 +104,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	}, 500, &progress)
 	require.NoError(t, err)
 
-	_, err = c.applyRecord(transcript.RecordBody{
+	_, err = c.applyRecord(recordBody{
 		StepIndex: new(int64(41)),
 		Type:      "GENERIC",
 		Source:    "MODEL",
@@ -138,7 +137,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 
 	// Act by delivering a "still running" SYSTEM_MESSAGE notice (must not close) followed by a failed completion notice.
 	progress = nil
-	_, err = c.applyRecord(transcript.RecordBody{
+	_, err = c.applyRecord(recordBody{
 		StepIndex: new(int64(42)),
 		Type:      "SYSTEM_MESSAGE",
 		Source:    "SYSTEM",
@@ -155,7 +154,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	require.Empty(t, progress)
 	require.Len(t, c.BackgroundTasks, 1)
 
-	_, err = c.applyRecord(transcript.RecordBody{
+	_, err = c.applyRecord(recordBody{
 		StepIndex: new(int64(43)),
 		Type:      "SYSTEM_MESSAGE",
 		Source:    "SYSTEM",
@@ -194,7 +193,7 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 	}
 
 	// Act by emitting manage_task(Action=kill, TaskId=task-10) and its DONE record.
-	_, err := c.applyRecord(transcript.RecordBody{
+	_, err := c.applyRecord(recordBody{
 		StepIndex: new(int64(20)),
 		Type:      "PLANNER_RESPONSE",
 		Source:    "MODEL",
@@ -211,7 +210,7 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 	}, 1000, &progress)
 	require.NoError(t, err)
 
-	_, err = c.applyRecord(transcript.RecordBody{
+	_, err = c.applyRecord(recordBody{
 		StepIndex: new(int64(21)),
 		Type:      "GENERIC",
 		Source:    "MODEL",
@@ -250,7 +249,7 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 
 	// Act by receiving a bulk tasks-stopped SYSTEM_MESSAGE.
 	progress = nil
-	_, err = c.applyRecord(transcript.RecordBody{
+	_, err = c.applyRecord(recordBody{
 		StepIndex: new(int64(22)),
 		Type:      "SYSTEM_MESSAGE",
 		Source:    "SYSTEM",

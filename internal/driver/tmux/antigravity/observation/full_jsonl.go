@@ -1,5 +1,4 @@
-// Package transcript reads and validates Antigravity full JSONL conversation transcripts.
-package transcript
+package observation
 
 import (
 	"bufio"
@@ -17,12 +16,12 @@ import (
 )
 
 const (
-	// BrainDir holds the conversation directories under Antigravity's data directory.
-	BrainDir = "brain"
-	// Explicit identifies literal user input rather than internal prompts.
-	Explicit = "USER_EXPLICIT"
-	// UserInput is the input record discriminator.
-	UserInput = "USER_INPUT"
+	// brainDir holds the conversation directories under Antigravity's data directory.
+	brainDir = "brain"
+	// explicitInput identifies literal user input rather than internal prompts.
+	explicitInput = "USER_EXPLICIT"
+	// userInput is the input record discriminator.
+	userInput = "USER_INPUT"
 
 	maxRecord = 16 << 20 // maxRecord bounds a single native transcript record.
 )
@@ -30,16 +29,16 @@ const (
 // nativeID limits conversation identities to native filename components.
 var nativeID = regexp.MustCompile(`^[0-9a-f-]+$`)
 
-// Transcript keeps the byte cursor and file identity for one observed native journal.
-type Transcript struct {
+// transcript keeps the byte cursor and file identity for one observed native journal.
+type transcript struct {
 	path   string
 	file   os.FileInfo
 	offset int64
 	size   int64
 }
 
-// RecordBody retains untyped diagnostic values without converting their contents.
-type RecordBody struct {
+// recordBody retains untyped diagnostic values without converting their contents.
+type recordBody struct {
 	StepIndex *int64         `json:"step_index"`
 	Type      string         `json:"type"`
 	Source    string         `json:"source"`
@@ -53,8 +52,8 @@ type RecordBody struct {
 	} `json:"tool_calls"`
 }
 
-// DiagnosticText preserves native strings or the original encoding of structured errors.
-func DiagnosticText(value jsontext.Value) string {
+// diagnosticText preserves native strings or the original encoding of structured errors.
+func diagnosticText(value jsontext.Value) string {
 	kind := value.Kind()
 	if kind == jsontext.KindInvalid || kind == jsontext.KindNull {
 		return ""
@@ -68,14 +67,14 @@ func DiagnosticText(value jsontext.Value) string {
 	return string(value)
 }
 
-// Open resolves the journal for a validated native conversation ID.
-func Open(dataDir, id string) (Transcript, error) {
+// openTranscript resolves the journal for a validated native conversation ID.
+func openTranscript(dataDir, id string) (transcript, error) {
 	if !nativeID.MatchString(id) {
-		return Transcript{}, fmt.Errorf("invalid Antigravity conversation ID %q", id)
+		return transcript{}, fmt.Errorf("invalid Antigravity conversation ID %q", id)
 	}
 	const log = "transcript_full.jsonl"
-	path := filepath.Join(dataDir, BrainDir, id, ".system_generated", "logs", log)
-	return Transcript{
+	path := filepath.Join(dataDir, brainDir, id, ".system_generated", "logs", log)
+	return transcript{
 		path:   path,
 		file:   nil,
 		offset: 0,
@@ -83,14 +82,8 @@ func Open(dataDir, id string) (Transcript, error) {
 	}, nil
 }
 
-// Offset returns the current committed byte offset in the transcript.
-func (t *Transcript) Offset() int64 { return t.offset }
-
-// Size returns the latest verified byte size of the transcript.
-func (t *Transcript) Size() int64 { return t.size }
-
-// Baseline skips existing native records and refuses a missing or shortened accepted journal.
-func (t *Transcript) Baseline(previous int64) (err error) {
+// baseline skips existing native records and refuses a missing or shortened accepted journal.
+func (t *transcript) baseline(previous int64) (err error) {
 	file, err := t.open()
 	if errors.Is(err, os.ErrNotExist) && previous == 0 {
 		return nil
@@ -115,8 +108,8 @@ func (t *Transcript) Baseline(previous int64) (err error) {
 	return nil
 }
 
-// Identity records the filesystem identity used to compare an open transcript across daemon processes.
-func (t *Transcript) Identity() string {
+// identity records the filesystem identity used to compare an open transcript across daemon processes.
+func (t *transcript) identity() string {
 	if t.file == nil {
 		return ""
 	}
@@ -127,15 +120,15 @@ func (t *Transcript) Identity() string {
 	return ""
 }
 
-// Restore opens the original journal at the last committed, complete record boundary.
-func (t *Transcript) Restore(offset, size int64, expectedIdentity string) (err error) {
+// restore opens the original journal at the last committed, complete record boundary.
+func (t *transcript) restore(offset, size int64, expectedIdentity string) (err error) {
 	t.offset, t.size = offset, size
 	file, err := t.open()
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	if t.Identity() != expectedIdentity {
+	if t.identity() != expectedIdentity {
 		return fmt.Errorf("native Antigravity transcript was replaced: %s", t.path)
 	}
 	var end [1]byte
@@ -148,14 +141,14 @@ func (t *Transcript) Restore(offset, size int64, expectedIdentity string) (err e
 	return nil
 }
 
-// CheckSettledTail rejects new native input that the settled conversation did not authorize.
-func (t *Transcript) CheckSettledTail(ctx context.Context, id string) error {
+// checkSettledTail rejects new native input that the settled conversation did not authorize.
+func (t *transcript) checkSettledTail(ctx context.Context, id string) error {
 	var cause error
-	err := t.Scan(func(record RecordBody, _ int64) bool {
+	err := t.scan(func(record recordBody, _ int64) bool {
 		if cause = ctx.Err(); cause != nil {
 			return false
 		}
-		if record.Type == UserInput && record.Source == Explicit {
+		if record.Type == userInput && record.Source == explicitInput {
 			cause = fmt.Errorf("unexpected explicit input after settled Antigravity conversation %q", id)
 			return false
 		}
@@ -164,8 +157,8 @@ func (t *Transcript) CheckSettledTail(ctx context.Context, id string) error {
 	return errors.Join(err, cause)
 }
 
-// Scan visits only complete records and leaves following records untouched when the visitor stops.
-func (t *Transcript) Scan(visit func(RecordBody, int64) bool) (err error) {
+// scan visits only complete records and leaves following records untouched when the visitor stops.
+func (t *transcript) scan(visit func(recordBody, int64) bool) (err error) {
 	file, err := t.open()
 	if errors.Is(err, os.ErrNotExist) && t.file == nil {
 		return nil
@@ -184,7 +177,7 @@ func (t *Transcript) Scan(visit func(RecordBody, int64) bool) (err error) {
 		if len(bytes.TrimSpace(data)) == 0 {
 			continue
 		}
-		var record RecordBody
+		var record recordBody
 		if decodeErr := json.Unmarshal(data, &record); decodeErr != nil {
 			return fmt.Errorf("decode Antigravity transcript at byte %d: %w", at, decodeErr)
 		}
@@ -210,12 +203,12 @@ func (t *Transcript) Scan(visit func(RecordBody, int64) bool) (err error) {
 }
 
 // shrank describes the first byte that current native evidence no longer contains.
-func (t *Transcript) shrank(previous int64) error {
+func (t *transcript) shrank(previous int64) error {
 	return fmt.Errorf("native Antigravity transcript shrank below byte %d: %s", previous, t.path)
 }
 
 // open verifies the native journal still represents the observed evidence.
-func (t *Transcript) open() (*os.File, error) {
+func (t *transcript) open() (*os.File, error) {
 	file, err := os.Open(t.path)
 	if err != nil {
 		return nil, fmt.Errorf("open Antigravity transcript: %w", err)
@@ -232,7 +225,7 @@ func (t *Transcript) open() (*os.File, error) {
 }
 
 // verify treats replaced files and shrinking byte evidence as observation loss.
-func (t *Transcript) verify(info os.FileInfo) error {
+func (t *transcript) verify(info os.FileInfo) error {
 	if t.file != nil && !os.SameFile(t.file, info) {
 		return fmt.Errorf("native Antigravity transcript was replaced: %s", t.path)
 	}

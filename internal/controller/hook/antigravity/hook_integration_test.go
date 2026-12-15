@@ -238,7 +238,10 @@ func newHookHarness(t *testing.T) *hookHarness {
 	dirs := projectdir.New()
 	runs := runstore.New(db)
 	repo := sessionrepo.New(db, runs)
-	workflows := workflowuc.New(runs, dirs, agents, mcpcontroller.FormatActivation)
+	workflows := workflowuc.New(runs, dirs, agents, workflowuc.ActivationText{
+		Activation: mcpcontroller.FormatActivation,
+		FollowUp:   mcpcontroller.FormatFollowUp,
+	})
 	sessions := sessionuc.New(repo, dirs, agents, workflows, map[driver.Kind]sessionuc.Driver{})
 	orchestrators := orchestratoruc.New(repo, dirs, sessions, time.Now)
 	statusSvc := statusuc.New(repo, sessions, time.Now)

@@ -15,7 +15,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/common"
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/status"
-	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
 )
 
 // Observer jointly interprets an append-only transcript, SQLite status tables, and turn-scoped launch logs.
@@ -23,7 +22,7 @@ type Observer struct {
 	dataDir     string
 	logPath     string
 	previousIDs map[string]struct{}
-	log         transcript.Transcript
+	log         transcript
 	checkpoint  checkpoint
 }
 
@@ -42,13 +41,13 @@ func Begin(ctx context.Context, obs Context, previous string) (tmux.Observer, er
 		dataDir:     obs.DataDir,
 		logPath:     obs.LogPath,
 		previousIDs: nil,
-		log:         transcript.Transcript{},
+		log:         transcript{},
 		checkpoint:  checkpoint{},
 	}
 	o.checkpoint.LogOffset = common.LogOffset(obs.LogPath)
 	id := obs.ConversationID
 	if id == "" {
-		entries, err := os.ReadDir(filepath.Join(obs.DataDir, transcript.BrainDir))
+		entries, err := os.ReadDir(filepath.Join(obs.DataDir, brainDir))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("capture prior Antigravity conversations: %w", err)
 		}
@@ -69,11 +68,11 @@ func Begin(ctx context.Context, obs Context, previous string) (tmux.Observer, er
 		}
 		minimum = saved.Size
 	}
-	log, err := transcript.Open(obs.DataDir, id)
+	log, err := openTranscript(obs.DataDir, id)
 	if err != nil {
 		return nil, err
 	}
-	if baseErr := log.Baseline(minimum); baseErr != nil {
+	if baseErr := log.baseline(minimum); baseErr != nil {
 		return nil, baseErr
 	}
 	row, found, err := status.ReadSummary(ctx, obs.DataDir, id)
@@ -93,7 +92,7 @@ func (o *Observer) Acknowledge(ctx context.Context, id string) (string, error) {
 				id,
 			)
 		}
-		log, err := transcript.Open(o.dataDir, id)
+		log, err := openTranscript(o.dataDir, id)
 		if err != nil {
 			return "", err
 		}
@@ -104,8 +103,8 @@ func (o *Observer) Acknowledge(ctx context.Context, id string) (string, error) {
 	}
 	accepted := false
 	var ackStep *int64
-	if err := o.log.Scan(func(r transcript.RecordBody, _ int64) bool {
-		accepted = r.Type == transcript.UserInput && r.Source == transcript.Explicit
+	if err := o.log.scan(func(r recordBody, _ int64) bool {
+		accepted = r.Type == userInput && r.Source == explicitInput
 		if accepted {
 			ackStep = r.StepIndex
 		}
@@ -155,7 +154,7 @@ func (o *Observer) observeIdle(ctx context.Context, row status.Summary, sample *
 	if drainErr != nil {
 		return drainErr
 	}
-	drainedIdle := !o.checkpoint.Killed && row.Idle() && o.log.Offset() == o.log.Size() && !terminal
+	drainedIdle := !o.checkpoint.Killed && row.Idle() && o.log.offset == o.log.size && !terminal
 	dbErr := mo.None[status.TerminalError]()
 	if o.shouldCheckTerminalDBError(drainedIdle) {
 		termErr, hasErr, readErr := status.ReadTerminalError(
@@ -193,8 +192,8 @@ func (o *Observer) shouldCheckTerminalDBError(drainedIdle bool) bool {
 func (o *Observer) readProgress(progress *[]state.Progress) (bool, error) {
 	var terminal bool
 	var recordErr error
-	scanErr := o.log.Scan(func(record transcript.RecordBody, at int64) bool {
-		if record.Type == transcript.UserInput && record.Source == transcript.Explicit {
+	scanErr := o.log.scan(func(record recordBody, at int64) bool {
+		if record.Type == userInput && record.Source == explicitInput {
 			recordErr = fmt.Errorf("unexpected explicit input in Antigravity conversation %q", o.checkpoint.ID)
 			return false
 		}
@@ -208,8 +207,8 @@ func (o *Observer) readProgress(progress *[]state.Progress) (bool, error) {
 
 // encodeCheckpoint serializes the latest verified native offset and status.
 func (o *Observer) encodeCheckpoint() (string, error) {
-	o.checkpoint.Offset, o.checkpoint.Size = o.log.Offset(), o.log.Size()
-	o.checkpoint.Transcript = o.log.Identity()
+	o.checkpoint.Offset, o.checkpoint.Size = o.log.offset, o.log.size
+	o.checkpoint.Transcript = o.log.identity()
 	data, err := json.Marshal(o.checkpoint)
 	if err != nil {
 		return "", fmt.Errorf("encode Antigravity observation: %w", err)

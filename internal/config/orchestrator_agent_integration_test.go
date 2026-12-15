@@ -83,7 +83,7 @@ orchestrator:
 		require.Equal(t, "subfleet-main", got.AgentName)
 		require.Equal(t, "Main orchestrator", got.Description)
 		require.Equal(t, mo.Some([]string{"read_file", "edit_file"}), got.Tools)
-		require.Equal(t, mo.Some(instrPath), got.InstructionsFile)
+		require.Equal(t, mo.Some(instrPath), got.instructionsFile)
 		require.True(t, got.HasCustomization())
 		require.Equal(t, "Inline header.\n\nFile instructions body.", body)
 	})

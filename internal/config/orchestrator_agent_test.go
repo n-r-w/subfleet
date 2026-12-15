@@ -168,7 +168,7 @@ func TestParseOrchestratorAgent(t *testing.T) {
 			require.Equal(t, tc.wantAgentName, got.AgentName)
 			require.Equal(t, tc.wantDescription, got.Description)
 			require.Equal(t, tc.wantTools, got.Tools)
-			require.Equal(t, tc.wantInstructions, got.Instructions)
+			require.Equal(t, tc.wantInstructions, got.instructions)
 			require.Equal(t, tc.wantCustomization, got.HasCustomization())
 		})
 	}

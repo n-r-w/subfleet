@@ -7,7 +7,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/status"
-	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
 )
 
 // Restore validates saved evidence and returns an observer for active or settled turns.
@@ -20,11 +19,11 @@ func Restore(ctx context.Context, obs Context, saved string, active bool) (tmux.
 	if accepted.ID != id || accepted.Offset <= 0 || accepted.Size < accepted.Offset || accepted.Transcript == "" {
 		return nil, fmt.Errorf("invalid saved Antigravity checkpoint for conversation %q", id)
 	}
-	log, err := transcript.Open(obs.DataDir, id)
+	log, err := openTranscript(obs.DataDir, id)
 	if err != nil {
 		return nil, err
 	}
-	if restoreErr := log.Restore(accepted.Offset, accepted.Size, accepted.Transcript); restoreErr != nil {
+	if restoreErr := log.restore(accepted.Offset, accepted.Size, accepted.Transcript); restoreErr != nil {
 		return nil, restoreErr
 	}
 	row, found, err := status.ReadSummary(ctx, obs.DataDir, id)
@@ -46,5 +45,5 @@ func Restore(ctx context.Context, obs Context, saved string, active bool) (tmux.
 			checkpoint:  accepted,
 		}, nil
 	}
-	return nil, log.CheckSettledTail(ctx, id)
+	return nil, log.checkSettledTail(ctx, id)
 }

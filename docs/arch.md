@@ -309,7 +309,7 @@ flowchart TD
       - generic/ - baseline standard ACP profile (`Registration()`, `LookPath` probing, no CLI-specific flags or managed files)
       - antigravity/ - consolidated Antigravity ACP profile (`Registration()`, version table, private `--log-file` lifecycle, permissions, tool normalization, outcome classification)
     - tmux/ - `tmux_session` driver, managed-agent manager, config decoder, and `Profile` / `ProfileRegistration` contracts
-      - antigravity/ - Antigravity profile registration (no `usecase/session` import), version table, and per-operation algorithm subpackages (`agents/`, `control/`, `discovery/`, `launch/`, `observation/`, `readiness/`, `status/`, `transcript/`)
+      - antigravity/ - Antigravity profile registration (no `usecase/session` import), version table, and per-operation algorithm subpackages (`agents/`, `control/`, `discovery/`, `launch/`, `observation/`, `readiness/`, `status/`)
   - utils/ - stateless leaf helpers (only if needed; no I/O or usecase/controller imports)
 - tests/ - itestkit suite for whole-service scenarios exercised through public MCP and Operator APIs; The root keeps the Go test entry points, embedded assets and suite registration. Test-only packages under `tests/internal/` own the harness, MCP client, Operator HTTP client and driver-specific fixture code. JSONC cases under `tests/cases/` remain grouped by behavior; test data and scripts stay under `tests/fixtures/`. Component tests live beside the code they exercise.
 ```

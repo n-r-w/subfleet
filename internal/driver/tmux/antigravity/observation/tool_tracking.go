@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
 )
 
 const (
@@ -78,7 +77,7 @@ func (c *checkpoint) closingBackgroundProgress() []state.Progress {
 }
 
 // applyGeneric pairs a GENERIC tool record by step index (falling back only when step_index is absent).
-func (c *checkpoint) applyGeneric(r transcript.RecordBody, progress *[]state.Progress) {
+func (c *checkpoint) applyGeneric(r recordBody, progress *[]state.Progress) {
 	if !isHandledGenericStatus(r.Status) || len(c.PendingCalls) == 0 {
 		return
 	}
@@ -89,7 +88,7 @@ func (c *checkpoint) applyGeneric(r transcript.RecordBody, progress *[]state.Pro
 	matched := c.PendingCalls[idx]
 	c.PendingCalls = slices.Delete(c.PendingCalls, idx, idx+1)
 
-	content := transcript.DiagnosticText(r.Content)
+	content := diagnosticText(r.Content)
 	if r.Status == statusRunning {
 		taskID := extractBackgroundTaskID(content, r.StepIndex, matched.ToolID)
 		c.BackgroundTasks = append(c.BackgroundTasks, backgroundTask{
@@ -100,7 +99,7 @@ func (c *checkpoint) applyGeneric(r transcript.RecordBody, progress *[]state.Pro
 	}
 
 	failed := r.Status != statusDone
-	detail := transcript.DiagnosticText(r.Error)
+	detail := diagnosticText(r.Error)
 	if failed && detail == "" {
 		detail = r.Status
 	}
@@ -165,11 +164,11 @@ func extractBackgroundTaskID(content string, stepIndex *int64, toolID string) st
 }
 
 // applySystemMessage closes tracked background tasks when completion or bulk-stop notices arrive.
-func (c *checkpoint) applySystemMessage(r transcript.RecordBody, progress *[]state.Progress) {
+func (c *checkpoint) applySystemMessage(r recordBody, progress *[]state.Progress) {
 	if len(c.BackgroundTasks) == 0 {
 		return
 	}
-	sender, body, ok := parseSystemMessageEnvelope(transcript.DiagnosticText(r.Content))
+	sender, body, ok := parseSystemMessageEnvelope(diagnosticText(r.Content))
 	if !ok {
 		return
 	}

@@ -2,7 +2,6 @@ package workflow
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/samber/mo"
 
@@ -118,8 +117,7 @@ func (s *Service) Guidance(
 			return "", nil
 		}
 		if !deferred {
-			const inspect = "Before acting, use workflow_inspect with run_id=%s. | "
-			return fmt.Sprintf(inspect, runID), nil
+			return s.activation.FollowUp(runID), nil
 		}
 		saved, err := s.repo.Read(ctx, Owner{
 			SessionID:      mo.Some(id),
@@ -144,12 +142,11 @@ func (s *Service) Guidance(
 func (s *Service) assignmentGuidance(
 	ctx context.Context, id string, origin session.Origin, run workflow.Run,
 ) (string, error) {
-	text, err := s.activation(run)
+	text, err := s.activation.Activation(run)
 	if err != nil {
 		const operation = "present assignment"
 		s.ReportWorkflowFailure(ctx, operation, origin, mo.Some(id), run.ID, err)
 		return "", err
 	}
-	const instruction = "This workflow is active. Follow stage.prompt and any shared_prompt: %s | "
-	return fmt.Sprintf(instruction, text), nil
+	return text, nil
 }

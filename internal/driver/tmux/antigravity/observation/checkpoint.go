@@ -13,7 +13,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/common"
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/status"
-	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/transcript"
 )
 
 const (
@@ -136,7 +135,7 @@ func (c *checkpoint) settle(idle bool) mo.Option[tmux.Result] {
 }
 
 // applyRecord normalizes only records after the acknowledged input and keeps the latest candidate answer.
-func (c *checkpoint) applyRecord(r transcript.RecordBody, at int64, progress *[]state.Progress) (bool, error) {
+func (c *checkpoint) applyRecord(r recordBody, at int64, progress *[]state.Progress) (bool, error) {
 	c.recordStep(r.StepIndex)
 	switch {
 	case r.Type == recordTypePlanner && r.Source == recordSourceModel:
@@ -152,7 +151,7 @@ func (c *checkpoint) applyRecord(r transcript.RecordBody, at int64, progress *[]
 }
 
 // applyPlanner decodes text strictly and records step-indexed pending tool calls.
-func (c *checkpoint) applyPlanner(r transcript.RecordBody, at int64, progress *[]state.Progress) (bool, error) {
+func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]state.Progress) (bool, error) {
 	var text string
 	if len(r.Content) != 0 {
 		if err := json.Unmarshal(r.Content, &text); err != nil {
@@ -229,10 +228,10 @@ func (c *checkpoint) applyPlanner(r transcript.RecordBody, at int64, progress *[
 }
 
 // applySystemError emits retry notices immediately and records terminal errors for settlement finalization.
-func (c *checkpoint) applySystemError(r transcript.RecordBody, progress *[]state.Progress) bool {
-	detail := transcript.DiagnosticText(r.Error)
+func (c *checkpoint) applySystemError(r recordBody, progress *[]state.Progress) bool {
+	detail := diagnosticText(r.Error)
 	if detail == "" {
-		detail = transcript.DiagnosticText(r.Content)
+		detail = diagnosticText(r.Content)
 	}
 	if detail == "" {
 		detail = missingErrorMessage

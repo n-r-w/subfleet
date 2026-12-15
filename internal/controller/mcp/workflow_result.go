@@ -7,13 +7,23 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+const (
+	activationInstruction = "This workflow is active. Follow stage.prompt and any shared_prompt: %s | "
+	followUpInstruction   = "Before acting, use workflow_inspect with run_id=%s. | "
+)
+
 // FormatActivation presents the same full activation to a newly assigned subagent as to a manual caller.
 func FormatActivation(run workflow.Run) (string, error) {
 	data, err := json.Marshal(describeRun(run, true, true))
 	if err != nil {
 		return "", fmt.Errorf("encode workflow activation: %w", err)
 	}
-	return string(data), nil
+	return fmt.Sprintf(activationInstruction, string(data)), nil
+}
+
+// FormatFollowUp presents the reminder to inspect an active workflow before acting on a follow-up turn.
+func FormatFollowUp(runID string) string {
+	return fmt.Sprintf(followUpInstruction, runID)
 }
 
 // runOutput presents explicit selection and any authorized instructions.

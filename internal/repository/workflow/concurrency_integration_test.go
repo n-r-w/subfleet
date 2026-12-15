@@ -54,7 +54,7 @@ transitions: [{from: first, to: last, type: advance}]
 		)
 		return execErr
 	}))
-	s := usecase.New(New(db), projectdir.New(), nil, nil)
+	s := usecase.New(New(db), projectdir.New(), nil, usecase.ActivationText{})
 	actor := session.Identity{
 		Agent:          config.Orchestrator,
 		SessionID:      mo.None[string](),

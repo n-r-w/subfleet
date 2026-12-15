@@ -38,16 +38,16 @@ type OrchestratorAgent struct {
 	AgentName        string
 	Description      string
 	Tools            mo.Option[[]string]
-	Instructions     mo.Option[string]
-	InstructionsFile mo.Option[string]
+	instructions     mo.Option[string]
+	instructionsFile mo.Option[string]
 }
 
 // HasCustomization reports whether the orchestrator config defines tools or instructions.
 func (a OrchestratorAgent) HasCustomization() bool {
-	if a.Tools.IsPresent() || a.InstructionsFile.IsPresent() {
+	if a.Tools.IsPresent() || a.instructionsFile.IsPresent() {
 		return true
 	}
-	if inline, ok := a.Instructions.Get(); ok && strings.TrimSpace(inline) != "" {
+	if inline, ok := a.instructions.Get(); ok && strings.TrimSpace(inline) != "" {
 		return true
 	}
 	return false
@@ -56,11 +56,11 @@ func (a OrchestratorAgent) HasCustomization() bool {
 // ResolvedBody combines non-empty trimmed inline and file instructions separated by a blank line.
 func (a OrchestratorAgent) ResolvedBody() (string, error) {
 	inline := ""
-	if v, ok := a.Instructions.Get(); ok {
+	if v, ok := a.instructions.Get(); ok {
 		inline = strings.TrimSpace(v)
 	}
 	fileBody := ""
-	if path, ok := a.InstructionsFile.Get(); ok {
+	if path, ok := a.instructionsFile.Get(); ok {
 		data, err := os.ReadFile(path) //nolint:gosec // The operator owns the validated instructions_file path.
 		if err != nil {
 			return "", fmt.Errorf("read instructions_file %q: %w", path, err)
@@ -182,8 +182,8 @@ func readOrchestratorAgent(f fields.Fields, verifyInstructionsFile bool) (Orches
 		AgentName:        agentName,
 		Description:      description,
 		Tools:            toolsOpt,
-		Instructions:     instructionsOpt,
-		InstructionsFile: instructionsFileOpt,
+		instructions:     instructionsOpt,
+		instructionsFile: instructionsFileOpt,
 	}, nil
 }
 
