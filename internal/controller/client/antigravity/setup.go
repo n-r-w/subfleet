@@ -34,6 +34,9 @@ const (
 	// mcpCommandArg starts Subfleet's stdio MCP bridge.
 	mcpCommandArg = "mcp"
 
+	// managedByHooksFlag hides discovery tools from tools/list and omits them from hook rules.
+	managedByHooksFlag = "--managed-by-hooks"
+
 	// mcpTimeoutDisabled prevents Antigravity from timing out long subagent waits.
 	mcpTimeoutDisabled = -1
 
@@ -54,6 +57,9 @@ const (
 
 	// hookSubcommandFormat builds a shell command invoking a Subfleet Antigravity hook.
 	hookSubcommandFormat = "%s hook " + ClientName + " %s"
+
+	// hookManagedSubcommandFormat builds a shell command invoking a hook with --managed-by-hooks.
+	hookManagedSubcommandFormat = "%s hook " + ClientName + " %s " + managedByHooksFlag
 
 	// jsonIndent formats generated JSON files with two-space indentation.
 	jsonIndent = "  "
@@ -266,25 +272,22 @@ func uninstallHooksConfig(path string, dryRun bool, out io.Writer) error {
 	return commitRemoval(path, updated, dryRun, out)
 }
 
-// buildMCPServerEntry constructs the Subfleet server definition with all 13 eager tools.
+// buildMCPServerEntry constructs the Subfleet server definition with the 10 exposed eager tools.
 func buildMCPServerEntry(binaryPath string) mcpServerEntry {
-	allTools := []string{
-		"init",
-		"subagent_list",
+	exposedTools := []string{
 		"subagent_start",
 		"subagent_send",
 		subagentWaitTool,
 		"subagent_stop",
 		"subagent_status",
-		"workflow_list",
 		"workflow_activate",
 		"workflow_find",
 		"workflow_inspect",
 		"workflow_transition",
 		"workflow_exit",
 	}
-	tools := make(map[string]toolAnnotation, len(allTools))
-	for _, name := range allTools {
+	tools := make(map[string]toolAnnotation, len(exposedTools))
+	for _, name := range exposedTools {
 		bg := ""
 		if name == subagentWaitTool {
 			bg = backgroundAlways
@@ -296,7 +299,7 @@ func buildMCPServerEntry(binaryPath string) mcpServerEntry {
 	}
 	return mcpServerEntry{
 		Command:        binaryPath,
-		Args:           []string{mcpCommandArg},
+		Args:           []string{mcpCommandArg, managedByHooksFlag},
 		TimeoutSeconds: mcpTimeoutDisabled,
 		Tools:          tools,
 	}
@@ -309,7 +312,7 @@ func buildHookGroupEntry(binaryPath string) hookGroupEntry {
 		SessionStart: []commandHookEntry{
 			{
 				Type:    hookCommandType,
-				Command: fmt.Sprintf(hookSubcommandFormat, cmd, EventSessionStart),
+				Command: fmt.Sprintf(hookManagedSubcommandFormat, cmd, EventSessionStart),
 				Timeout: hookTimeoutSeconds,
 			},
 		},
@@ -328,7 +331,7 @@ func buildHookGroupEntry(binaryPath string) hookGroupEntry {
 		PreInvocation: []commandHookEntry{
 			{
 				Type:    hookCommandType,
-				Command: fmt.Sprintf(hookSubcommandFormat, cmd, EventPreInvocation),
+				Command: fmt.Sprintf(hookManagedSubcommandFormat, cmd, EventPreInvocation),
 				Timeout: hookTimeoutSeconds,
 			},
 		},

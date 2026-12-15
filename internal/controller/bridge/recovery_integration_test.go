@@ -144,8 +144,9 @@ func TestUnknownSessionReinitializesAndPreservesStream(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint:  server.URL,
-		SessionID: mo.Some("sf-77"),
+		Endpoint:       server.URL,
+		SessionID:      mo.Some("sf-77"),
+		ManagedByHooks: false,
 	})
 
 	// Act by completing the initial handshake and waiting for the first GET stream.
@@ -252,8 +253,9 @@ func TestUnknownSessionCoordinatesConcurrentCalls(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint:  server.URL,
-		SessionID: mo.None[string](),
+		Endpoint:       server.URL,
+		SessionID:      mo.None[string](),
+		ManagedByHooks: false,
 	})
 
 	// Act by completing the initial handshake and invalidating session-1.
@@ -354,8 +356,9 @@ func TestNonUnknownSessionErrorsDoNotReplay(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint:  server.URL,
-		SessionID: mo.None[string](),
+		Endpoint:       server.URL,
+		SessionID:      mo.None[string](),
+		ManagedByHooks: false,
 	})
 
 	// Act by completing the handshake and sending each non-recoverable failure case.
@@ -445,8 +448,9 @@ func TestUnknownSessionDuringAdmission(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint:  server.URL,
-		SessionID: mo.None[string](),
+		Endpoint:       server.URL,
+		SessionID:      mo.None[string](),
+		ManagedByHooks: false,
 	})
 
 	// Act by initializing, invalidating session-1, and then sending notifications/initialized.
@@ -531,8 +535,9 @@ func TestFailedRecoveryCleansUpAndAllowsLaterRecovery(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint:  server.URL,
-		SessionID: mo.None[string](),
+		Endpoint:       server.URL,
+		SessionID:      mo.None[string](),
+		ManagedByHooks: false,
 	})
 
 	// Act by completing the handshake, invalidating session-1, and making the first recovery fail at admission.

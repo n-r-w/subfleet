@@ -38,16 +38,25 @@ func TestSetupAndHookCLICommands(t *testing.T) {
 	require.Contains(t, stdout.String(), "remove:")
 
 	// Act & Assert subfleet hook fails open with "{}\n" and nil error when the daemon is unavailable,
-	// including with flags interleaved between positional arguments.
+	// including with flags interleaved between positional arguments and --managed-by-hooks.
 	stdout.Reset()
 	require.NoError(t, runWithStdin(
 		t.Context(),
-		[]string{"hook", "antigravity", "-u", "http://127.0.0.1:1", "session-start", "--state-dir", stateDir},
+		[]string{
+			"hook", "antigravity", "-u", "http://127.0.0.1:1",
+			"session-start", "--state-dir", stateDir, "--managed-by-hooks",
+		},
 		strings.NewReader(`{"conversationId":"cli-test"}`),
 		&stdout,
 		&stderr,
 	))
 	require.Equal(t, client.EmptyHookReply, stdout.String())
+
+	// Act & Assert subfleet mcp --help advertises --managed-by-hooks.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, run(t.Context(), []string{"mcp", "--help"}, &stdout, &stderr))
+	require.Contains(t, stderr.String(), "--managed-by-hooks")
 
 	// Act & Assert subfleet hook fails open with "{}\n" on an unknown flag after <client> <event>.
 	stdout.Reset()

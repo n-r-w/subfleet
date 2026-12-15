@@ -15,10 +15,14 @@ import (
 const (
 	// urlFlagDescription identifies the local endpoint for client commands.
 	urlFlagDescription = "URL of the running local daemon."
+
+	// managedByHooksFlagDescription explains discovery tool filtering when lifecycle hooks are enabled.
+	managedByHooksFlagDescription = "Hide discovery tools (init, subagent_list, workflow_list) from tools/list."
 )
 
 type mcpCmd struct {
-	URL string `default:"${default_url}" help:"${url_help}" short:"u"`
+	URL            string `default:"${default_url}" help:"${url_help}"              short:"u"`
+	ManagedByHooks bool   `                         help:"${managed_by_hooks_help}"`
 }
 
 // Run serves protocol frames on stdout and leaves daemon state untouched.
@@ -34,8 +38,9 @@ func (c *mcpCmd) Run(ctx context.Context) error {
 	return bridge.Run(
 		ctx,
 		bridge.Options{
-			Endpoint:  c.URL,
-			SessionID: sessionID,
+			Endpoint:       c.URL,
+			SessionID:      sessionID,
+			ManagedByHooks: c.ManagedByHooks,
 		},
 		transport,
 	)

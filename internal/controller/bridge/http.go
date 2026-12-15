@@ -50,10 +50,11 @@ type session struct {
 
 // upstream sends JSON-RPC frames over the daemon's Streamable HTTP transport.
 type upstream struct {
-	client    *http.Client
-	endpoint  *url.URL
-	setupErr  error
-	sessionID mo.Option[string]
+	client         *http.Client
+	endpoint       *url.URL
+	setupErr       error
+	sessionID      mo.Option[string]
+	managedByHooks bool
 }
 
 // newUpstream prepares a direct HTTP client without following redirects or using an environment proxy.
@@ -68,10 +69,11 @@ func newUpstream(options Options) upstream {
 	}
 	endpoint, err := parseEndpoint(options.Endpoint)
 	return upstream{
-		client:    client,
-		endpoint:  endpoint,
-		setupErr:  err,
-		sessionID: options.SessionID,
+		client:         client,
+		endpoint:       endpoint,
+		setupErr:       err,
+		sessionID:      options.SessionID,
+		managedByHooks: options.ManagedByHooks,
 	}
 }
 
@@ -113,6 +115,9 @@ func (u upstream) request(ctx context.Context, method string, state session, bod
 	req.Header.Set(daemonmcp.AuthorizationHeader, daemonmcp.BridgeMarker)
 	if id, delegated := u.sessionID.Get(); delegated {
 		req.Header.Set(daemonmcp.DelegatedSessionHeader, id)
+	}
+	if u.managedByHooks {
+		req.Header.Set(daemonmcp.ManagedByHooksHeader, daemonmcp.ManagedByHooksValue)
 	}
 	for key, value := range map[string]string{
 		sessionHeader: state.id, versionHeader: state.version,

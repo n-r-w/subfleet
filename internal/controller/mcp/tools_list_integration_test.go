@@ -157,7 +157,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, tc := range cases {
 		wg.Go(func() {
-			headers := initTestMCPSession(t, ctx, server, tc.boundID)
+			headers := initTestMCPSession(t, ctx, server, tc.boundID, false)
 			const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
 			for range iterations {
 				status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, listTools)
@@ -261,7 +261,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 
 			subCtx, subCancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer subCancel()
-			headers := initTestMCPSession(t, subCtx, subSrv, tc.boundID)
+			headers := initTestMCPSession(t, subCtx, subSrv, tc.boundID, false)
 			const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
 			status, _, body := sendMCPRequest(t, subCtx, subSrv, http.MethodPost, headers, listTools)
 			require.Equal(t, http.StatusOK, status, "%s: %s", tc.name, body)
@@ -282,6 +282,206 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			require.Equal(t, tc.wantSub, slices.Contains(names, toolListSubagents))
 		})
 	}
+}
+
+// TestListToolsManagedByHooks verifies that ManagedByHooksHeader hides init, subagent_list, and workflow_list
+// across all caller roles while leaving other permitted tools and empty-role responses intact.
+func TestListToolsManagedByHooks(t *testing.T) {
+	t.Parallel()
+
+	type roleCase struct {
+		name      string
+		boundID   mo.Option[string]
+		actor     state.Identity
+		access    ToolAccess
+		wantSub   bool
+		wantFlow  bool
+		wantCount int
+	}
+	cases := []roleCase{
+		{
+			name:    "orchestrator",
+			boundID: mo.None[string](),
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          config.Orchestrator,
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          0,
+			},
+			access: ToolAccess{
+				Subagents: true,
+				Workflows: true,
+			},
+			wantSub:   true,
+			wantFlow:  true,
+			wantCount: 10,
+		},
+		{
+			name:    "analyst",
+			boundID: mo.Some("sf-1"),
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          "analyst",
+				SessionID:      mo.Some("sf-1"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
+			},
+			access: ToolAccess{
+				Subagents: true,
+				Workflows: true,
+			},
+			wantSub:   true,
+			wantFlow:  true,
+			wantCount: 10,
+		},
+		{
+			name:    "workflow_only",
+			boundID: mo.Some("sf-2"),
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          "workflow_only",
+				SessionID:      mo.Some("sf-2"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
+			},
+			access: ToolAccess{
+				Subagents: false,
+				Workflows: true,
+			},
+			wantSub:   false,
+			wantFlow:  true,
+			wantCount: 5,
+		},
+		{
+			name:    "agents_only",
+			boundID: mo.Some("sf-3"),
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          "agents_only",
+				SessionID:      mo.Some("sf-3"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
+			},
+			access: ToolAccess{
+				Subagents: true,
+				Workflows: false,
+			},
+			wantSub:   true,
+			wantFlow:  false,
+			wantCount: 5,
+		},
+		{
+			name:    "orchestrator_workflows_only",
+			boundID: mo.None[string](),
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          config.Orchestrator,
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          0,
+			},
+			access: ToolAccess{
+				Subagents: false,
+				Workflows: true,
+			},
+			wantSub:   false,
+			wantFlow:  true,
+			wantCount: 5,
+		},
+		{
+			name:    "extractor",
+			boundID: mo.Some("sf-4"),
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          "extractor",
+				SessionID:      mo.Some("sf-4"),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
+			},
+			access: ToolAccess{
+				Subagents: false,
+				Workflows: false,
+			},
+			wantSub:   false,
+			wantFlow:  false,
+			wantCount: 0,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange an MCP server for the role.
+			mocks := gomock.NewController(t)
+			catalog := NewMockCatalogUsecase(mocks)
+			delegation := NewMockDelegationUsecase(mocks)
+			delegation.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
+			catalog.EXPECT().ToolAccess(tc.actor).Return(tc.access).AnyTimes()
+
+			service := New(catalog, delegation, nil, "v0.2.0")
+			server := httptest.NewServer(service)
+			t.Cleanup(server.Close)
+			t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			// Act: initialize session and list tools with ManagedByHooksHeader enabled.
+			headers := initTestMCPSession(t, ctx, server, tc.boundID, true)
+			const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
+			status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, listTools)
+
+			// Assert discovery tools are hidden and only permitted working tools remain.
+			require.Equal(t, http.StatusOK, status, "%s: %s", tc.name, body)
+			var listed struct {
+				Result struct {
+					Tools []mcp.Tool `json:"tools"`
+				} `json:"result"`
+			}
+			require.NoError(t, json.Unmarshal(body, &listed), "%s: %s", tc.name, body)
+			require.NotNil(t, listed.Result.Tools)
+			require.Len(t, listed.Result.Tools, tc.wantCount, "%s: %s", tc.name, body)
+			names := make([]string, 0, len(listed.Result.Tools))
+			for i := range listed.Result.Tools {
+				name := listed.Result.Tools[i].Name
+				names = append(names, name)
+				if !tc.wantSub {
+					require.False(t, strings.HasPrefix(name, subagentPrefix), "%s leaked %s", tc.name, name)
+				}
+				if !tc.wantFlow {
+					require.False(t, strings.HasPrefix(name, workflowPrefix), "%s leaked %s", tc.name, name)
+				}
+			}
+			require.NotContains(t, names, toolInit)
+			require.NotContains(t, names, toolListSubagents)
+			require.NotContains(t, names, toolWorkflowList)
+		})
+	}
+
+	t.Run("invalid header value rejected", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange an MCP server and a request with an invalid ManagedByHooksHeader value.
+		mocks := gomock.NewController(t)
+		service := New(NewMockCatalogUsecase(mocks), NewMockDelegationUsecase(mocks), nil, "v0.2.0")
+		server := httptest.NewServer(service)
+		t.Cleanup(server.Close)
+		t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		headers := make(http.Header)
+		headers.Set(AuthorizationHeader, BridgeMarker)
+		headers.Set(ManagedByHooksHeader, "yes")
+
+		// Act & Assert the invalid header value is rejected with HTTP 400.
+		const handshake = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
+			`{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+		status, _, _ := sendMCPRequest(t, ctx, server, http.MethodPost, headers, handshake)
+		require.Equal(t, http.StatusBadRequest, status)
+	})
 }
 
 // TestListToolsIdentityFailures checks protocol error mapping when caller discovery fails.
@@ -310,7 +510,7 @@ func TestListToolsIdentityFailures(t *testing.T) {
 	const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
 
 	// Act by requesting tools/list on the invalid session.
-	invalidHeaders := initTestMCPSession(t, ctx, server, mo.Some(invalidID))
+	invalidHeaders := initTestMCPSession(t, ctx, server, mo.Some(invalidID), false)
 	status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, invalidHeaders, listTools)
 	// Assert invalid sessions receive InvalidParams without leaking internal diagnostics.
 	require.Equal(t, http.StatusOK, status, "%s", body)
@@ -322,7 +522,7 @@ func TestListToolsIdentityFailures(t *testing.T) {
 	require.NotContains(t, rpcErr.Error.Message, "unknown session")
 
 	// Act by requesting tools/list on the session with a storage error.
-	brokenHeaders := initTestMCPSession(t, ctx, server, mo.Some(brokenID))
+	brokenHeaders := initTestMCPSession(t, ctx, server, mo.Some(brokenID), false)
 	status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, brokenHeaders, listTools)
 	// Assert storage failures receive InternalError without leaking the SQLite error.
 	require.Equal(t, http.StatusOK, status, "%s", body)
@@ -340,12 +540,16 @@ func initTestMCPSession(
 	ctx context.Context,
 	server *httptest.Server,
 	boundID mo.Option[string],
+	managedByHooks bool,
 ) http.Header {
 	t.Helper()
 	headers := make(http.Header)
 	headers.Set(AuthorizationHeader, BridgeMarker)
 	if id, present := boundID.Get(); present {
 		headers.Set(DelegatedSessionHeader, id)
+	}
+	if managedByHooks {
+		headers.Set(ManagedByHooksHeader, ManagedByHooksValue)
 	}
 	const handshake = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
 		`{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`

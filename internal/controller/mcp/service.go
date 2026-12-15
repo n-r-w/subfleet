@@ -27,6 +27,10 @@ const (
 	BridgeMarker = "Bearer subfleet-bridge"
 	// DelegatedSessionHeader carries the global session ID for delegated clients.
 	DelegatedSessionHeader = "X-Subfleet-Session-Id"
+	// ManagedByHooksHeader marks bridge connections whose client manages discovery via lifecycle hooks.
+	ManagedByHooksHeader = "X-Subfleet-Managed-By-Hooks"
+	// ManagedByHooksValue is the sole accepted value for ManagedByHooksHeader.
+	ManagedByHooksValue = "true"
 
 	// protocolHeader carries the explicit MCP protocol version for a request.
 	protocolHeader = "Mcp-Protocol-Version"
@@ -78,6 +82,9 @@ var _ http.Handler = (*Service)(nil)
 
 // connectionKey addresses the immutable connection settings in the SDK session context.
 type connectionKey struct{}
+
+// managedByHooksKey carries whether the bridge requested hiding discovery tools from tools/list.
+type managedByHooksKey struct{}
 
 // initOutput is the public structured result of init.
 type initOutput struct {
@@ -160,9 +167,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	const (
-		useBridge      = "Connect through subfleet mcp over stdio."
-		invalidBinding = "Invalid Subfleet session header."
-		noQuery        = "Use subfleet mcp without a query."
+		useBridge             = "Connect through subfleet mcp over stdio."
+		invalidBinding        = "Invalid Subfleet session header."
+		invalidManagedByHooks = "Invalid Subfleet managed-by-hooks header."
+		noQuery               = "Use subfleet mcp without a query."
 	)
 	if values := r.Header.Values(AuthorizationHeader); len(values) != 1 || values[0] != BridgeMarker {
 		http.Error(w, useBridge, http.StatusForbidden)
@@ -180,18 +188,33 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		id = mo.Some(values[0])
 	}
+	managedByHooks := false
+	if values := r.Header.Values(ManagedByHooksHeader); len(values) > 0 {
+		if len(values) != 1 || values[0] != ManagedByHooksValue {
+			http.Error(w, invalidManagedByHooks, http.StatusBadRequest)
+			return
+		}
+		managedByHooks = true
+	}
 	// The SDK does not reject newer versions uniformly across stateful HTTP methods.
 	if version := r.Header.Get(protocolHeader); version != "" && !slices.Contains(listStatefulVersions(), version) {
 		http.Error(w, unsupportedProtocol, http.StatusBadRequest)
 		return
 	}
 	ctx := context.WithValue(r.Context(), connectionKey{}, id)
+	ctx = context.WithValue(ctx, managedByHooksKey{}, managedByHooks)
 	s.transport.ServeHTTP(w, r.WithContext(ctx))
 }
 
 // boundSession returns the bridge binding after admission verifies its presence.
 func boundSession(ctx context.Context) mo.Option[string] {
 	return ctx.Value(connectionKey{}).(mo.Option[string])
+}
+
+// managedByHooks reports whether the bridge requested hiding discovery tools from tools/list.
+func managedByHooks(ctx context.Context) bool {
+	enabled, _ := ctx.Value(managedByHooksKey{}).(bool)
+	return enabled
 }
 
 // initialize runs the durable use case on an admitted session and embeds currently available catalogs.

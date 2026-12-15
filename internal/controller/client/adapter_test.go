@@ -72,12 +72,19 @@ func TestRegistrySetupAndHookFailOpen(t *testing.T) {
 }
 
 // TestFormatSessionStartAndRestore verifies pseudo-XML formatting for startup and compaction recovery.
+// TestFormatSessionStartAndRestore verifies pseudo-XML formatting and <rules> generation across modes and sections.
 func TestFormatSessionStartAndRestore(t *testing.T) {
 	t.Parallel()
 
 	// Arrange empty responses.
-	require.Empty(t, FormatSessionStart(false, operator.HookSessionStartResponse{}))
-	require.Empty(t, FormatRestore(operator.HookRestoreResponse{}))
+	require.Empty(t, FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     true,
+	}, operator.HookSessionStartResponse{}))
+	require.Empty(t, FormatRestore(FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     true,
+	}, operator.HookRestoreResponse{}))
 
 	// Arrange populated startup response with special XML characters and newlines in attributes.
 	tok := "sfo_test_token"
@@ -93,20 +100,57 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		Workflows:         &wfs,
 	}
 
-	// Act: format startup messages for main, delegated-with-token, and delegated-workflows-only roles.
-	mainMsg := FormatSessionStart(false, startResp)
-	delegatedMsg := FormatSessionStart(true, operator.HookSessionStartResponse{
+	// Act: format startup messages for top-level and delegated token modes with managed-by-hooks enabled.
+	managedTopFull := FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     true,
+	}, startResp)
+	managedTopSubsOnly := FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     true,
+	}, operator.HookSessionStartResponse{
 		OrchestratorToken: &tok,
 		Subagents:         &subs,
 		Workflows:         nil,
 	})
-	wfOnlyMsg := FormatSessionStart(true, operator.HookSessionStartResponse{
+	managedTopWfsOnly := FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     true,
+	}, operator.HookSessionStartResponse{
+		OrchestratorToken: &tok,
+		Subagents:         nil,
+		Workflows:         &wfs,
+	})
+	managedTopTokenOnly := FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     true,
+	}, operator.HookSessionStartResponse{
+		OrchestratorToken: &tok,
+		Subagents:         nil,
+		Workflows:         nil,
+	})
+	managedNoWfTokenFull := FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: false,
+		ManagedByHooks:     true,
+	}, startResp)
+	managedNoWfTokenSubsOnly := FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: false,
+		ManagedByHooks:     true,
+	}, operator.HookSessionStartResponse{
+		OrchestratorToken: &tok,
+		Subagents:         &subs,
+		Workflows:         nil,
+	})
+	managedNoWfTokenWfsOnly := FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: false,
+		ManagedByHooks:     true,
+	}, operator.HookSessionStartResponse{
 		OrchestratorToken: nil,
 		Subagents:         nil,
 		Workflows:         &wfs,
 	})
 
-	// Assert main startup message emits <subfleet> with escaped workflow/subagent attributes and <rules>.
+	// Assert XML structure and escaping for full startup response.
 	expectedMainPrefix := strings.Join([]string{
 		`<subfleet>`,
 		`<orchestrator_token>sfo_test_token</orchestrator_token>`,
@@ -118,44 +162,92 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		`</subagents>`,
 		`<rules>`,
 	}, "\n")
-	require.True(t, strings.HasPrefix(mainMsg, expectedMainPrefix+"\n"), mainMsg)
-	require.True(t, strings.HasSuffix(mainMsg, "\n</rules>\n</subfleet>"), mainMsg)
+	require.True(t, strings.HasPrefix(managedTopFull, expectedMainPrefix+"\n"), managedTopFull)
+	require.True(t, strings.HasSuffix(managedTopFull, "\n</rules>\n</subfleet>"), managedTopFull)
 
-	// Assert delegated startup message omits empty <workflows> section.
-	expectedDelegatedPrefix := strings.Join([]string{
-		`<subfleet>`,
-		`<orchestrator_token>sfo_test_token</orchestrator_token>`,
-		`<subagents>`,
-		`<subagent name="extractor" description="Extract &#34;facts&#34; &amp; &lt;details&gt; quickly" />`,
-		`</subagents>`,
-		`<rules>`,
-	}, "\n")
-	require.True(t, strings.HasPrefix(delegatedMsg, expectedDelegatedPrefix+"\n"), delegatedMsg)
-	require.True(t, strings.HasSuffix(delegatedMsg, "\n</rules>\n</subfleet>"), delegatedMsg)
-	require.NotContains(t, delegatedMsg, "<workflows>")
+	// Assert empty sections are omitted from XML.
+	require.NotContains(t, managedNoWfTokenSubsOnly, "<workflows>")
+	require.NotContains(t, managedNoWfTokenWfsOnly, "<orchestrator_token>")
+	require.NotContains(t, managedNoWfTokenWfsOnly, "<subagents>")
 
-	// Assert workflow-only delegated startup message omits empty token and subagents sections.
-	expectedWfOnlyPrefix := strings.Join([]string{
-		`<subfleet>`,
-		`<workflows>`,
-		`<workflow id="feature" description="Feature flow &gt; baseline" />`,
-		`</workflows>`,
-		`<rules>`,
-	}, "\n")
-	require.True(t, strings.HasPrefix(wfOnlyMsg, expectedWfOnlyPrefix+"\n"), wfOnlyMsg)
-	require.True(t, strings.HasSuffix(wfOnlyMsg, "\n</rules>\n</subfleet>"), wfOnlyMsg)
-	require.NotContains(t, wfOnlyMsg, "<orchestrator_token>")
-	require.NotContains(t, wfOnlyMsg, "<subagents>")
+	// Assert managed-by-hooks=true rules: numbered when >1, unnumbered when 1, no jargon, no discovery tools.
+	for _, msg := range []string{
+		managedTopFull,
+		managedTopSubsOnly,
+		managedTopWfsOnly,
+		managedTopTokenOnly,
+		managedNoWfTokenFull,
+		managedNoWfTokenSubsOnly,
+		managedNoWfTokenWfsOnly,
+	} {
+		rules := extractRulesBlock(t, msg)
+		assertNoInternalJargon(t, rules)
+		assertNoDiscoveryTools(t, rules)
+	}
 
-	// Assert each startup branch emits a distinct, non-empty <rules> block.
-	mainRules := extractRulesBlock(t, mainMsg)
-	delegatedRules := extractRulesBlock(t, delegatedMsg)
-	wfOnlyRules := extractRulesBlock(t, wfOnlyMsg)
-	require.NotEmpty(t, mainRules)
-	require.NotEmpty(t, delegatedRules)
-	require.NotEmpty(t, wfOnlyRules)
-	require.NotEqual(t, mainRules, delegatedRules)
-	require.NotEqual(t, delegatedRules, wfOnlyRules)
+	assertRuleCountAndNumbering(t, extractRulesBlock(t, managedTopFull), 3)
+	assertRuleCountAndNumbering(t, extractRulesBlock(t, managedTopSubsOnly), 2)
+	assertRuleCountAndNumbering(t, extractRulesBlock(t, managedTopWfsOnly), 2)
+	assertRuleCountAndNumbering(t, extractRulesBlock(t, managedTopTokenOnly), 1)
+	assertRuleCountAndNumbering(t, extractRulesBlock(t, managedNoWfTokenFull), 3)
+	assertRuleCountAndNumbering(t, extractRulesBlock(t, managedNoWfTokenSubsOnly), 2)
+	assertRuleCountAndNumbering(t, extractRulesBlock(t, managedNoWfTokenWfsOnly), 2)
+
+	// Assert section-specific references in rules match present sections and token behavior differs.
+	topFullRules := extractRulesBlock(t, managedTopFull)
+	noWfTokenFullRules := extractRulesBlock(t, managedNoWfTokenFull)
+	require.NotEqual(t, topFullRules, noWfTokenFullRules)
+	require.NotContains(t, extractRulesBlock(t, managedTopSubsOnly), "<workflows>")
+	require.NotContains(t, extractRulesBlock(t, managedTopSubsOnly), "workflow_")
+	require.NotContains(t, extractRulesBlock(t, managedTopWfsOnly), "<subagents>")
+	require.NotContains(t, extractRulesBlock(t, managedTopWfsOnly), "subagent_")
+	require.NotContains(t, extractRulesBlock(t, managedNoWfTokenWfsOnly), "<orchestrator_token>")
+	require.NotContains(t, extractRulesBlock(t, managedNoWfTokenWfsOnly), "subagent_")
+	require.NotContains(t, extractRulesBlock(t, managedNoWfTokenSubsOnly), "workflow_")
+
+	// Act: format startup messages with managed-by-hooks=false for different section subsets.
+	unmanagedFull := FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     false,
+	}, startResp)
+	unmanagedSubsOnly := FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: false,
+		ManagedByHooks:     false,
+	}, operator.HookSessionStartResponse{
+		OrchestratorToken: &tok,
+		Subagents:         &subs,
+		Workflows:         nil,
+	})
+	unmanagedWfsOnly := FormatSessionStart(FormatOptions{
+		WorkflowTakesToken: false,
+		ManagedByHooks:     false,
+	}, operator.HookSessionStartResponse{
+		OrchestratorToken: nil,
+		Subagents:         nil,
+		Workflows:         &wfs,
+	})
+
+	// Assert unmanaged startup rules mention only discovery tools for non-empty sections and never use jargon.
+	unmanagedFullRules := extractRulesBlock(t, unmanagedFull)
+	assertNoInternalJargon(t, unmanagedFullRules)
+	assertRuleCountAndNumbering(t, unmanagedFullRules, 4)
+	require.Contains(t, unmanagedFullRules, "init")
+	require.Contains(t, unmanagedFullRules, "subagent_list")
+	require.Contains(t, unmanagedFullRules, "workflow_list")
+
+	unmanagedSubsRules := extractRulesBlock(t, unmanagedSubsOnly)
+	assertNoInternalJargon(t, unmanagedSubsRules)
+	assertRuleCountAndNumbering(t, unmanagedSubsRules, 3)
+	require.Contains(t, unmanagedSubsRules, "init")
+	require.Contains(t, unmanagedSubsRules, "subagent_list")
+	require.NotContains(t, unmanagedSubsRules, "workflow_list")
+
+	unmanagedWfsRules := extractRulesBlock(t, unmanagedWfsOnly)
+	assertNoInternalJargon(t, unmanagedWfsRules)
+	assertRuleCountAndNumbering(t, unmanagedWfsRules, 3)
+	require.NotContains(t, unmanagedWfsRules, "init")
+	require.NotContains(t, unmanagedWfsRules, "subagent_list")
+	require.Contains(t, unmanagedWfsRules, "workflow_list")
 
 	// Arrange populated restore response with multiline prompts, both transition forms, and optional description.
 	sp := "\nshared instructions\n"
@@ -205,16 +297,20 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 			Description: nil,
 		},
 	}
-
-	// Act: format populated compaction restore message.
-	restoreMsg := FormatRestore(operator.HookRestoreResponse{
+	fullRestoreResp := operator.HookRestoreResponse{
 		OrchestratorToken: &tok,
 		WorkflowRun:       run,
 		Subagents:         &activeSubs,
-	})
+	}
 
-	// Assert restored message matches structured pseudo-XML without raw JSON.
-	expectedRestore := strings.Join([]string{
+	// Act: format populated compaction restore message with managed-by-hooks=true.
+	restoreManagedTop := FormatRestore(FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     true,
+	}, fullRestoreResp)
+
+	// Assert restored message has structured pseudo-XML prefix and <rules> block at the end.
+	expectedRestorePrefix := strings.Join([]string{
 		`<subfleet_restored reason="compaction">`,
 		`<orchestrator_token>sfo_test_token</orchestrator_token>`,
 		`<active_workflow run_id="run-1" workflow_id="feature" revision="3" status="active">`,
@@ -241,12 +337,37 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 			`description="Read-only &#34;overview&#34; &amp; layout &lt;check&gt;" />`,
 		`<subagent session_id="sf-2" agent="coder" status="suspended" />`,
 		`</subagents>`,
-		`</subfleet_restored>`,
+		`<rules>`,
 	}, "\n")
-	require.Equal(t, expectedRestore, restoreMsg)
+	require.True(t, strings.HasPrefix(restoreManagedTop, expectedRestorePrefix+"\n"), restoreManagedTop)
+	require.True(t, strings.HasSuffix(restoreManagedTop, "\n</rules>\n</subfleet_restored>"), restoreManagedTop)
 
-	// Arrange minimal restore response omitting all optional sections.
-	minimalRestore := FormatRestore(operator.HookRestoreResponse{
+	restoreManagedTopRules := extractRulesBlock(t, restoreManagedTop)
+	assertNoInternalJargon(t, restoreManagedTopRules)
+	assertNoDiscoveryTools(t, restoreManagedTopRules)
+	assertRuleCountAndNumbering(t, restoreManagedTopRules, 4)
+
+	// Act: format restore for non-token workflow mode and partial sections, plus unmanaged mode.
+	restoreManagedNoWfToken := FormatRestore(FormatOptions{
+		WorkflowTakesToken: false,
+		ManagedByHooks:     true,
+	}, fullRestoreResp)
+	restoreManagedSubsOnly := FormatRestore(FormatOptions{
+		WorkflowTakesToken: false,
+		ManagedByHooks:     true,
+	}, operator.HookRestoreResponse{
+		OrchestratorToken: &tok,
+		WorkflowRun:       nil,
+		Subagents:         &activeSubs,
+	})
+	restoreUnmanagedTop := FormatRestore(FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     false,
+	}, fullRestoreResp)
+	minimalRestore := FormatRestore(FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     true,
+	}, operator.HookRestoreResponse{
 		OrchestratorToken: nil,
 		Subagents:         nil,
 		WorkflowRun: &operator.HookWorkflowRun{
@@ -266,16 +387,43 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		},
 	})
 
-	// Assert minimal restore omits optional tags cleanly.
-	expectedMinimal := strings.Join([]string{
+	// Assert restore rules adapt to token mode, present sections, and managed-by-hooks flag.
+	restoreNoWfTokenRules := extractRulesBlock(t, restoreManagedNoWfToken)
+	assertNoInternalJargon(t, restoreNoWfTokenRules)
+	assertNoDiscoveryTools(t, restoreNoWfTokenRules)
+	assertRuleCountAndNumbering(t, restoreNoWfTokenRules, 4)
+	require.NotEqual(t, restoreManagedTopRules, restoreNoWfTokenRules)
+
+	restoreSubsOnlyRules := extractRulesBlock(t, restoreManagedSubsOnly)
+	assertNoInternalJargon(t, restoreSubsOnlyRules)
+	assertNoDiscoveryTools(t, restoreSubsOnlyRules)
+	assertRuleCountAndNumbering(t, restoreSubsOnlyRules, 3)
+	require.NotContains(t, restoreSubsOnlyRules, "<active_workflow>")
+	require.NotContains(t, restoreSubsOnlyRules, "workflow_")
+
+	restoreUnmanagedRules := extractRulesBlock(t, restoreUnmanagedTop)
+	assertNoInternalJargon(t, restoreUnmanagedRules)
+	assertRuleCountAndNumbering(t, restoreUnmanagedRules, 5)
+	require.Contains(t, restoreUnmanagedRules, "init")
+	require.NotContains(t, restoreUnmanagedRules, "subagent_list")
+	require.NotContains(t, restoreUnmanagedRules, "workflow_list")
+
+	expectedMinimalPrefix := strings.Join([]string{
 		`<subfleet_restored reason="compaction">`,
 		`<active_workflow run_id="run-min" workflow_id="task" revision="1" status="active">`,
 		`<stage id="scope" final="false">`,
 		`</stage>`,
 		`</active_workflow>`,
-		`</subfleet_restored>`,
+		`<rules>`,
 	}, "\n")
-	require.Equal(t, expectedMinimal, minimalRestore)
+	require.True(t, strings.HasPrefix(minimalRestore, expectedMinimalPrefix+"\n"), minimalRestore)
+	require.True(t, strings.HasSuffix(minimalRestore, "\n</rules>\n</subfleet_restored>"), minimalRestore)
+	minimalRules := extractRulesBlock(t, minimalRestore)
+	assertNoInternalJargon(t, minimalRules)
+	assertNoDiscoveryTools(t, minimalRules)
+	assertRuleCountAndNumbering(t, minimalRules, 2)
+	require.NotContains(t, minimalRules, "<subagents>")
+	require.NotContains(t, minimalRules, "<orchestrator_token>")
 }
 
 // extractRulesBlock returns the trimmed content inside <rules>...</rules>.
@@ -286,4 +434,36 @@ func extractRulesBlock(t *testing.T, msg string) string {
 	body, _, ok := strings.Cut(after, "\n</rules>")
 	require.True(t, ok, "missing </rules> close tag")
 	return body
+}
+
+// assertNoInternalJargon checks that rules contain no internal Subfleet mode terms.
+func assertNoInternalJargon(t *testing.T, rules string) {
+	t.Helper()
+	lower := strings.ToLower(rules)
+	for _, term := range []string{"delegated", "standalone", "main agent", "initial_workflow"} {
+		require.NotContains(t, lower, term)
+	}
+}
+
+// assertNoDiscoveryTools checks that managed-by-hooks rules omit hidden discovery tool names.
+func assertNoDiscoveryTools(t *testing.T, rules string) {
+	t.Helper()
+	lower := strings.ToLower(rules)
+	for _, tool := range []string{"init", "subagent_list", "workflow_list"} {
+		require.NotContains(t, lower, tool)
+	}
+}
+
+// assertRuleCountAndNumbering verifies that multi-rule blocks are numbered 1..N and single-rule blocks are unnumbered.
+func assertRuleCountAndNumbering(t *testing.T, rules string, wantCount int) {
+	t.Helper()
+	lines := strings.Split(rules, "\n")
+	require.Len(t, lines, wantCount, rules)
+	if wantCount == 1 {
+		require.False(t, strings.HasPrefix(lines[0], "1. "), rules)
+		return
+	}
+	for i, line := range lines {
+		require.True(t, strings.HasPrefix(line, string(rune('1'+i))+". "), "line %d: %s", i+1, line)
+	}
 }

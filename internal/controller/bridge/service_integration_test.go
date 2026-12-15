@@ -16,6 +16,8 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	daemonmcp "github.com/n-r-w/subfleet/internal/controller/mcp"
 )
 
 // TestForwarding interleaves a GET, a held SSE call, a JSON call and a cancellation on one connection.
@@ -156,8 +158,9 @@ func TestForwarding(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := startBridge(t, Options{
-		Endpoint:  server.URL,
-		SessionID: mo.None[string](),
+		Endpoint:       server.URL,
+		SessionID:      mo.None[string](),
+		ManagedByHooks: false,
 	})
 
 	// Act by sending the initialize call with a string ID.
@@ -212,6 +215,62 @@ func TestForwarding(t *testing.T) {
 	observe(t, h.ctx, deleted)
 	require.NoError(t, bridgeResult(t, h))
 	require.Empty(t, deleted)
+}
+
+// TestForwardingManagedByHooksHeader verifies that Options.ManagedByHooks controls the upstream header.
+func TestForwardingManagedByHooksHeader(t *testing.T) {
+	t.Parallel()
+
+	const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`
+	for _, tc := range []struct {
+		name           string
+		managedByHooks bool
+		wantHeader     string
+	}{
+		{name: "enabled", managedByHooks: true, wantHeader: daemonmcp.ManagedByHooksValue},
+		{name: "disabled", managedByHooks: false, wantHeader: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange an upstream fixture that records the ManagedByHooksHeader on initialize.
+			seenHeader := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodPost:
+					select {
+					case seenHeader <- r.Header.Get(daemonmcp.ManagedByHooksHeader):
+					default:
+					}
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Mcp-Session-Id", "s-hooks")
+					_, _ = io.WriteString(
+						w,
+						`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{}}}`,
+					)
+				case http.MethodDelete:
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					w.WriteHeader(http.StatusNoContent)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			// Act: start the bridge and send initialize.
+			h := startBridge(t, Options{
+				Endpoint:       server.URL,
+				SessionID:      mo.None[string](),
+				ManagedByHooks: tc.managedByHooks,
+			})
+			h.send(t, initialize)
+			_ = h.receive(t)
+
+			// Assert upstream received the expected ManagedByHooksHeader value.
+			require.Equal(t, tc.wantHeader, <-seenHeader)
+			require.NoError(t, h.input.Close())
+			require.NoError(t, bridgeResult(t, h))
+		})
+	}
 }
 
 // readFixturePOST decodes the JSON-RPC envelope received by a controlled HTTP fixture.

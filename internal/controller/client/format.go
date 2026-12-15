@@ -43,30 +43,66 @@ const (
 	subagentStatusFormat         = `<subagent session_id="%s" agent="%s" status="%s" />`
 	subagentStatusWithDescFormat = `<subagent session_id="%s" agent="%s" status="%s" description="%s" />`
 
-	mainStartGuidance = "Do not call init, subagent_list, or workflow_list again.\n" +
-		"Pass orchestrator_token to workflow_* and subagent_* tools.\n" +
-		"Close any active workflow with workflow_exit when finished."
-	delegatedSubagentGuidance = "Do not call init or subagent_list again.\n" +
-		"Pass orchestrator_token to subagent_* tools (omit it for delegated workflow_* tools)."
-	delegatedWorkflowGuidance = "Do not call workflow_list again.\n" +
-		"Omit orchestrator_token for delegated workflow_* tools."
+	ruleStartWorkflowsWithToken = "If the task matches a workflow in <workflows>, " +
+		"activate it with workflow_activate before starting work, " +
+		"advance stages with workflow_transition, and close it with workflow_exit when finished."
+	ruleStartWorkflowsNoToken = "If a workflow is already active in your task, follow its stages; " +
+		"otherwise, if the task matches a workflow in <workflows>, " +
+		"activate it with workflow_activate before starting work."
+	ruleStartSubagents = "If a subtask fits a role in <subagents>, " +
+		"delegate it with subagent_start and wait with subagent_wait, " +
+		"or continue an existing session with subagent_send."
+	rulePassTokenBoth      = "Pass the value of <orchestrator_token> to workflow_* and subagent_* calls."
+	rulePassTokenWf        = "Pass the value of <orchestrator_token> to workflow_* calls."
+	rulePassTokenSub       = "Pass the value of <orchestrator_token> to subagent_* calls."
+	rulePassTokenSubOmitWf = "Pass the value of <orchestrator_token> to subagent_* calls, " +
+		"and omit orchestrator_token in workflow_* calls."
+	ruleOmitTokenWf = "Omit orchestrator_token in workflow_* calls."
+
+	ruleRestoreCompaction = "Context compaction occurred, " +
+		"so treat this block as the current Subfleet state over any earlier summary."
+	ruleRestoreWorkflow = "Continue <active_workflow> from its current <stage> " +
+		"using the shown run_id and revision without calling workflow_activate again, " +
+		"and close it with workflow_exit when finished."
+	ruleRestoreSubagents = "For sessions in <subagents>, " +
+		"wait for running sessions with subagent_wait, " +
+		"or continue suspended sessions with subagent_send if needed."
+
+	discoveryToolInit      = "init"
+	discoveryToolSubagents = "subagent_list"
+	discoveryToolWorkflows = "workflow_list"
+	doNotRepeatRuleFormat  = "Do not call %s again."
+
+	maxStartRules     = 4
+	maxRestoreRules   = 5
+	maxDiscoveryTools = 3
+	twoDiscoveryTools = 2
 )
 
+// FormatOptions controls how hook rules adapt to caller token semantics and tool visibility.
+type FormatOptions struct {
+	WorkflowTakesToken bool
+	ManagedByHooks     bool
+}
+
 // FormatSessionStart builds a structured pseudo-XML system message for SessionStart hooks.
-func FormatSessionStart(isDelegated bool, resp operator.HookSessionStartResponse) string {
+func FormatSessionStart(opts FormatOptions, resp operator.HookSessionStartResponse) string {
 	token := lo.FromPtr(resp.OrchestratorToken)
 	subagents := lo.FromPtr(resp.Subagents)
 	workflows := lo.FromPtr(resp.Workflows)
-	if token == "" && len(subagents) == 0 && len(workflows) == 0 {
+	hasToken := token != ""
+	hasWorkflows := len(workflows) > 0
+	hasSubagents := len(subagents) > 0
+	if !hasToken && !hasWorkflows && !hasSubagents {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString(subfleetOpenTag)
-	if token != "" {
+	if hasToken {
 		b.WriteByte('\n')
 		fmt.Fprintf(&b, tokenTagFormat, token)
 	}
-	if len(workflows) > 0 {
+	if hasWorkflows {
 		b.WriteByte('\n')
 		b.WriteString(workflowsOpenTag)
 		for _, wf := range workflows {
@@ -76,7 +112,7 @@ func FormatSessionStart(isDelegated bool, resp operator.HookSessionStartResponse
 		b.WriteByte('\n')
 		b.WriteString(workflowsCloseTag)
 	}
-	if len(subagents) > 0 {
+	if hasSubagents {
 		b.WriteByte('\n')
 		b.WriteString(subagentsOpenTag)
 		for _, a := range subagents {
@@ -86,41 +122,32 @@ func FormatSessionStart(isDelegated bool, resp operator.HookSessionStartResponse
 		b.WriteByte('\n')
 		b.WriteString(subagentsCloseTag)
 	}
-	b.WriteByte('\n')
-	b.WriteString(rulesOpenTag)
-	b.WriteByte('\n')
-	switch {
-	case !isDelegated:
-		b.WriteString(mainStartGuidance)
-	case token != "":
-		b.WriteString(delegatedSubagentGuidance)
-	default:
-		b.WriteString(delegatedWorkflowGuidance)
-	}
-	b.WriteByte('\n')
-	b.WriteString(rulesCloseTag)
+	writeRulesBlock(&b, buildSessionStartRules(opts, hasToken, hasWorkflows, hasSubagents))
 	b.WriteByte('\n')
 	b.WriteString(subfleetCloseTag)
 	return b.String()
 }
 
 // FormatRestore builds a structured pseudo-XML system message to restore Subfleet state after compaction.
-func FormatRestore(resp operator.HookRestoreResponse) string {
+func FormatRestore(opts FormatOptions, resp operator.HookRestoreResponse) string {
 	token := lo.FromPtr(resp.OrchestratorToken)
 	subagents := lo.FromPtr(resp.Subagents)
-	if token == "" && resp.WorkflowRun == nil && len(subagents) == 0 {
+	hasToken := token != ""
+	hasWorkflow := resp.WorkflowRun != nil
+	hasSubagents := len(subagents) > 0
+	if !hasToken && !hasWorkflow && !hasSubagents {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString(subfleetRestoredOpenTag)
-	if token != "" {
+	if hasToken {
 		b.WriteByte('\n')
 		fmt.Fprintf(&b, tokenTagFormat, token)
 	}
-	if resp.WorkflowRun != nil {
+	if hasWorkflow {
 		writeActiveWorkflow(&b, *resp.WorkflowRun)
 	}
-	if len(subagents) > 0 {
+	if hasSubagents {
 		b.WriteByte('\n')
 		b.WriteString(subagentsOpenTag)
 		for _, sub := range subagents {
@@ -148,9 +175,124 @@ func FormatRestore(resp operator.HookRestoreResponse) string {
 		b.WriteByte('\n')
 		b.WriteString(subagentsCloseTag)
 	}
+	writeRulesBlock(&b, buildRestoreRules(opts, hasToken, hasWorkflow, hasSubagents))
 	b.WriteByte('\n')
 	b.WriteString(subfleetRestoredCloseTag)
 	return b.String()
+}
+
+// buildSessionStartRules constructs the ordered rule lines for a <subfleet> block.
+func buildSessionStartRules(opts FormatOptions, hasToken, hasWorkflows, hasSubagents bool) []string {
+	rules := make([]string, 0, maxStartRules)
+	if !opts.ManagedByHooks {
+		if rule := buildDoNotRepeatRule(hasToken, hasSubagents, hasWorkflows); rule != "" {
+			rules = append(rules, rule)
+		}
+	}
+	if hasWorkflows {
+		if opts.WorkflowTakesToken {
+			rules = append(rules, ruleStartWorkflowsWithToken)
+		} else {
+			rules = append(rules, ruleStartWorkflowsNoToken)
+		}
+	}
+	if hasSubagents {
+		rules = append(rules, ruleStartSubagents)
+	}
+	if rule := buildTokenRule(opts.WorkflowTakesToken, hasToken, hasWorkflows, hasSubagents); rule != "" {
+		rules = append(rules, rule)
+	}
+	return rules
+}
+
+// buildRestoreRules constructs the ordered rule lines for a <subfleet_restored> block.
+func buildRestoreRules(opts FormatOptions, hasToken, hasWorkflow, hasSubagents bool) []string {
+	rules := make([]string, 0, maxRestoreRules)
+	rules = append(rules, ruleRestoreCompaction)
+	if !opts.ManagedByHooks && hasToken {
+		rules = append(rules, fmt.Sprintf(doNotRepeatRuleFormat, discoveryToolInit))
+	}
+	if hasWorkflow {
+		rules = append(rules, ruleRestoreWorkflow)
+	}
+	if hasSubagents {
+		rules = append(rules, ruleRestoreSubagents)
+	}
+	if rule := buildTokenRule(opts.WorkflowTakesToken, hasToken, hasWorkflow, hasSubagents); rule != "" {
+		rules = append(rules, rule)
+	}
+	return rules
+}
+
+// buildTokenRule returns the orchestrator_token usage rule for the present sections, or empty if none applies.
+func buildTokenRule(workflowTakesToken, hasToken, hasWorkflows, hasSubagents bool) string {
+	if workflowTakesToken {
+		if !hasToken {
+			return ""
+		}
+		switch {
+		case hasWorkflows && !hasSubagents:
+			return rulePassTokenWf
+		case !hasWorkflows && hasSubagents:
+			return rulePassTokenSub
+		default:
+			return rulePassTokenBoth
+		}
+	}
+	switch {
+	case hasToken && hasWorkflows:
+		return rulePassTokenSubOmitWf
+	case hasToken:
+		return rulePassTokenSub
+	case hasWorkflows:
+		return ruleOmitTokenWf
+	default:
+		return ""
+	}
+}
+
+// buildDoNotRepeatRule formats a "Do not call ... again." line for non-empty discovery sections.
+func buildDoNotRepeatRule(hasToken, hasSubagents, hasWorkflows bool) string {
+	tools := make([]string, 0, maxDiscoveryTools)
+	if hasToken {
+		tools = append(tools, discoveryToolInit)
+	}
+	if hasSubagents {
+		tools = append(tools, discoveryToolSubagents)
+	}
+	if hasWorkflows {
+		tools = append(tools, discoveryToolWorkflows)
+	}
+	switch len(tools) {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf(doNotRepeatRuleFormat, tools[0])
+	case twoDiscoveryTools:
+		return fmt.Sprintf(doNotRepeatRuleFormat, tools[0]+" or "+tools[1])
+	default:
+		return fmt.Sprintf(doNotRepeatRuleFormat, tools[0]+", "+tools[1]+", or "+tools[2])
+	}
+}
+
+// writeRulesBlock appends a <rules> block numbered when multiple rules are present and unnumbered when only one.
+func writeRulesBlock(b *strings.Builder, rules []string) {
+	if len(rules) == 0 {
+		return
+	}
+	b.WriteByte('\n')
+	b.WriteString(rulesOpenTag)
+	if len(rules) == 1 {
+		b.WriteByte('\n')
+		b.WriteString(rules[0])
+	} else {
+		for i, rule := range rules {
+			b.WriteByte('\n')
+			fmt.Fprintf(b, "%d. %s", i+1, rule)
+		}
+	}
+	b.WriteByte('\n')
+	b.WriteString(rulesCloseTag)
 }
 
 // writeActiveWorkflow appends the structured <active_workflow> block for a restored run.

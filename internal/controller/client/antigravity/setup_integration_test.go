@@ -50,9 +50,12 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		sfMCP, ok := mcpDoc.MCPServers["subfleet"]
 		require.True(t, ok)
 		require.Equal(t, binPath, sfMCP.Command)
-		require.Equal(t, []string{"mcp"}, sfMCP.Args)
+		require.Equal(t, []string{"mcp", "--managed-by-hooks"}, sfMCP.Args)
 		require.Equal(t, -1, sfMCP.TimeoutSeconds)
-		require.Len(t, sfMCP.Tools, 13)
+		require.Len(t, sfMCP.Tools, 10)
+		require.NotContains(t, sfMCP.Tools, "init")
+		require.NotContains(t, sfMCP.Tools, "subagent_list")
+		require.NotContains(t, sfMCP.Tools, "workflow_list")
 		require.Equal(t, "always", sfMCP.Tools["subagent_wait"].Background)
 
 		var hooksDoc map[string]hookGroupEntry
@@ -60,9 +63,11 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		sfHooks, ok := hooksDoc["subfleet"]
 		require.True(t, ok)
 		require.Len(t, sfHooks.SessionStart, 1)
+		require.Contains(t, sfHooks.SessionStart[0].Command, "--managed-by-hooks")
 		require.Len(t, sfHooks.PostToolUse, 1)
 		require.Equal(t, postToolMatcher, sfHooks.PostToolUse[0].Matcher)
 		require.Len(t, sfHooks.PreInvocation, 1)
+		require.Contains(t, sfHooks.PreInvocation[0].Command, "--managed-by-hooks")
 
 		// Act: repeat setup and assert byte-for-byte idempotency and unchanged report.
 		out.Reset()

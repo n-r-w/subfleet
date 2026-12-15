@@ -21,13 +21,18 @@ const (
 
 	// stateDirFlagDescription describes the state directory override for hook.
 	stateDirFlagDescription = "Override the local hook state directory."
+
+	// hookManagedByHooksFlagDescription explains omitting hidden discovery tools from injected hook rules.
+	hookManagedByHooksFlagDescription = "Omit hidden discovery tools (init, subagent_list, workflow_list) from hook rules."
 )
 
 type hookCmd struct {
-	Client   string `arg:"" help:"Orchestrator client name."`
-	Event    string `arg:"" help:"Client lifecycle hook event."`
-	URL      string `       help:"${url_help}"                  default:"${default_url}" short:"u"`
-	StateDir string `       help:"${state_dir_help}"                                               placeholder:"PATH"`
+	Client string `arg:"" help:"Orchestrator client name."`
+	Event  string `arg:"" help:"Client lifecycle hook event."`
+
+	URL            string `help:"${url_help}"          default:"${default_url}" short:"u"`
+	StateDir       string `help:"${state_dir_help}"                                       placeholder:"PATH"`
+	ManagedByHooks bool   `help:"${hook_managed_help}"`
 }
 
 // hookShouldFailOpen reports whether a parse error occurred after parsing hook <client> <event>.
@@ -66,10 +71,11 @@ func (c *hookCmd) Run(ctx context.Context, rt *cliRuntime) error {
 	}
 
 	env := client.HookEnv{
-		Stdin:        rt.stdin,
-		BoundSession: boundSession,
-		Daemon:       client.NewDaemon(c.URL, 0),
-		Store:        client.NewStateStore(stateDir),
+		Stdin:          rt.stdin,
+		BoundSession:   boundSession,
+		Daemon:         client.NewDaemon(c.URL, 0),
+		Store:          client.NewStateStore(stateDir),
+		ManagedByHooks: c.ManagedByHooks,
 	}
 	return newClientRegistry().RunHook(ctx, c.Client, c.Event, env, rt.stdout)
 }

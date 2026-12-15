@@ -288,7 +288,7 @@ func TestInitReturnsCatalogsByCallerAccess(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			headers := initTestMCPSession(t, ctx, server, tc.boundID)
+			headers := initTestMCPSession(t, ctx, server, tc.boundID, false)
 
 			// Act by calling init.
 			const call = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"init"}}`
@@ -345,7 +345,7 @@ func TestInitPropagatesSubagentDiscoveryError(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	headers := initTestMCPSession(t, ctx, server, mo.None[string]())
+	headers := initTestMCPSession(t, ctx, server, mo.None[string](), false)
 
 	// Act by calling init.
 	const call = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"init"}}`

@@ -80,17 +80,25 @@ func (s *Service) listTools(
 	}
 	result, err := next(admitted, method, req)
 	if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
-		list.Tools = filterTools(list.Tools, s.catalog.ToolAccess(actor), actor.SessionID.IsNone())
+		list.Tools = filterTools(
+			list.Tools,
+			s.catalog.ToolAccess(actor),
+			actor.SessionID.IsNone(),
+			managedByHooks(admitted),
+		)
 	}
 	return result, err
 }
 
 // filterTools returns a fresh slice containing only tools from permitted families.
-func filterTools(tools []*mcp.Tool, access ToolAccess, topLevel bool) []*mcp.Tool {
-	showInit := access.Subagents || (access.Workflows && topLevel)
+func filterTools(tools []*mcp.Tool, access ToolAccess, topLevel, hideDiscovery bool) []*mcp.Tool {
+	showInit := !hideDiscovery && (access.Subagents || (access.Workflows && topLevel))
 	filtered := make([]*mcp.Tool, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Name == toolInit && !showInit {
+			continue
+		}
+		if hideDiscovery && (tool.Name == toolListSubagents || tool.Name == toolWorkflowList) {
 			continue
 		}
 		if !access.Subagents && strings.HasPrefix(tool.Name, subagentPrefix) {

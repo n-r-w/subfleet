@@ -37,8 +37,9 @@ const (
 
 // Options selects the daemon listener and connection identity.
 type Options struct {
-	Endpoint  string
-	SessionID mo.Option[string]
+	Endpoint       string
+	SessionID      mo.Option[string]
+	ManagedByHooks bool
 }
 
 // proxy forwards one stdio connection without interpreting its tool messages.

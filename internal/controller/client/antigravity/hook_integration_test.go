@@ -272,10 +272,11 @@ func (h *hookHarness) runHook(
 	t.Helper()
 	var out bytes.Buffer
 	err := h.registry.RunHook(t.Context(), ClientName, event, client.HookEnv{
-		Stdin:        strings.NewReader(stdinJSON),
-		BoundSession: boundSession,
-		Daemon:       daemon,
-		Store:        h.store,
+		Stdin:          strings.NewReader(stdinJSON),
+		BoundSession:   boundSession,
+		Daemon:         daemon,
+		Store:          h.store,
+		ManagedByHooks: true,
 	}, &out)
 	require.NoError(t, err)
 	return out.String()

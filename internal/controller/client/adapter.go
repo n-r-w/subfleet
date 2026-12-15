@@ -26,10 +26,11 @@ type SetupOptions struct {
 
 // HookEnv carries runtime dependencies shared across client hook adapters.
 type HookEnv struct {
-	Stdin        io.Reader
-	BoundSession mo.Option[string]
-	Daemon       *Daemon
-	Store        *StateStore
+	Stdin          io.Reader
+	BoundSession   mo.Option[string]
+	Daemon         *Daemon
+	Store          *StateStore
+	ManagedByHooks bool
 }
 
 //go:generate go tool mockgen -source=adapter.go -destination=adapter_mock_test.go -package=client -build_constraint=!integration

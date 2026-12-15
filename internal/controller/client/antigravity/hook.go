@@ -102,7 +102,10 @@ func handleSessionStart(ctx context.Context, env client.HookEnv) ([]byte, error)
 		env.Store != nil {
 		_ = env.Store.SaveSessionStart(input.ConversationID, *resp.OrchestratorToken)
 	}
-	msg := client.FormatSessionStart(env.BoundSession.IsPresent(), resp)
+	msg := client.FormatSessionStart(client.FormatOptions{
+		WorkflowTakesToken: !env.BoundSession.IsPresent(),
+		ManagedByHooks:     env.ManagedByHooks,
+	}, resp)
 	if msg == "" {
 		return nil, nil
 	}
@@ -161,7 +164,10 @@ func handlePreInvocation(ctx context.Context, env client.HookEnv) ([]byte, error
 	if env.Store != nil && input.ConversationID != "" {
 		_ = env.Store.SetCheckpoint(input.ConversationID, latestStep)
 	}
-	msg := client.FormatRestore(resp)
+	msg := client.FormatRestore(client.FormatOptions{
+		WorkflowTakesToken: !env.BoundSession.IsPresent(),
+		ManagedByHooks:     env.ManagedByHooks,
+	}, resp)
 	if msg == "" {
 		return nil, nil
 	}
