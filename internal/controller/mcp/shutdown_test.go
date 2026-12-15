@@ -43,8 +43,8 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 		waiting := make(chan context.Context, 1)
 		release := make(chan struct{}, 2)
 		delegation.EXPECT().
-			Initialize(gomock.Any(), gomock.Any()).
-			DoAndReturn(func(ctx context.Context, _ mo.Option[string]) (Initialization, error) {
+			Initialize(gomock.Any(), gomock.Any(), gomock.Any()).
+			DoAndReturn(func(ctx context.Context, _, _ mo.Option[string]) (Initialization, error) {
 				initializing <- ctx
 				<-release
 				return Initialization{}, ctx.Err()

@@ -144,33 +144,33 @@ func (mr *MockDelegationUsecaseMockRecorder) IdentifyForDiscovery(arg0, arg1 any
 }
 
 // Initialize mocks base method.
-func (m *MockDelegationUsecase) Initialize(ctx context.Context, sessionID mo.Option[string]) (Initialization, error) {
+func (m *MockDelegationUsecase) Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Initialize", ctx, sessionID)
+	ret := m.ctrl.Call(m, "Initialize", ctx, sessionID, cwd)
 	ret0, _ := ret[0].(Initialization)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Initialize indicates an expected call of Initialize.
-func (mr *MockDelegationUsecaseMockRecorder) Initialize(ctx, sessionID any) *gomock.Call {
+func (mr *MockDelegationUsecaseMockRecorder) Initialize(ctx, sessionID, cwd any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockDelegationUsecase)(nil).Initialize), ctx, sessionID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockDelegationUsecase)(nil).Initialize), ctx, sessionID, cwd)
 }
 
 // InitializeForStartup mocks base method.
-func (m *MockDelegationUsecase) InitializeForStartup(ctx context.Context, sessionID mo.Option[string]) (Initialization, error) {
+func (m *MockDelegationUsecase) InitializeForStartup(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InitializeForStartup", ctx, sessionID)
+	ret := m.ctrl.Call(m, "InitializeForStartup", ctx, sessionID, cwd)
 	ret0, _ := ret[0].(Initialization)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // InitializeForStartup indicates an expected call of InitializeForStartup.
-func (mr *MockDelegationUsecaseMockRecorder) InitializeForStartup(ctx, sessionID any) *gomock.Call {
+func (mr *MockDelegationUsecaseMockRecorder) InitializeForStartup(ctx, sessionID, cwd any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InitializeForStartup", reflect.TypeOf((*MockDelegationUsecase)(nil).InitializeForStartup), ctx, sessionID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InitializeForStartup", reflect.TypeOf((*MockDelegationUsecase)(nil).InitializeForStartup), ctx, sessionID, cwd)
 }
 
 // Send mocks base method.

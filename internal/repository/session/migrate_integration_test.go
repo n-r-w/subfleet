@@ -88,6 +88,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 		{id: 2, applied: true},
 		{id: 3, applied: true},
 		{id: 4, applied: true},
+		{id: 5, applied: true},
 	}, history)
 
 	// Act by issuing two credentials through the fresh repository.
@@ -124,7 +125,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 func issueCredential(t *testing.T, repo *Service) string {
 	t.Helper()
 	issuer := usecase.New(repo, nil, nil, nil, nil)
-	issued, err := issuer.Initialize(t.Context(), mo.None[string]())
+	issued, err := issuer.Initialize(t.Context(), mo.None[string](), mo.None[string]())
 	require.NoError(t, err)
 	require.NotEmpty(t, issued.Token)
 	return issued.Token
@@ -213,6 +214,7 @@ func TestOpenRollsBackMigration(t *testing.T) {
 		{id: 2, applied: true},
 		{id: 3, applied: true},
 		{id: 4, applied: true},
+		{id: 5, applied: true},
 	}, readHistory(t, db))
 	requireCredential(t, db, token, "orch-1")
 }
@@ -269,6 +271,9 @@ func TestCreateOrchestratorRollsBackCommit(t *testing.T) {
 		ParentSessionID: mo.None[string](),
 		TokenHash:       "test-verifier",
 		InitializedAt:   time.Now(),
+		CWD:             mo.None[string](),
+		PhysicalCWD:     mo.None[string](),
+		GitCommonDir:    mo.None[string](),
 	}
 
 	// Act by attempting a write, then remove the guard and retry the same verifier.

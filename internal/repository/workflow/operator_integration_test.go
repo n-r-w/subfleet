@@ -235,3 +235,106 @@ func TestRunEventsHistory(t *testing.T) {
 	require.Equal(t, workflow.EventExit, succ.Events[1].Kind)
 	require.Equal(t, mo.Some("All done"), succ.Events[1].Reason)
 }
+
+// TestListOperatorRunsChainVisibility verifies delegated workflow runs inherit visibility from ancestor repositories.
+func TestListOperatorRunsChainVisibility(t *testing.T) {
+	t.Parallel()
+
+	// Arrange root orch-a in /repo-a -> sf-1 in /repo-b (delegated wf-b) -> orch-b -> sf-2 in /repo-c (delegated wf-c).
+	db, err := sqlite.New(t.Context(), t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
+		const seed = `
+INSERT INTO orchestrators
+ (id, token_hash, parent_session_id, initialized_at_ms, last_local_seq, cwd, physical_cwd, git_common_dir)
+ VALUES ('orch-a', 'h-a', NULL, 1, 0, '/repo-a', '/repo-a', '/repo-a/.git');
+INSERT INTO sessions (
+ id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,git_common_dir,
+ description,status,outcome,prompt_number,last_event_seq,handler_id,installed_version,
+ created_at_ms,updated_at_ms,last_activity_at_ms,last_turn_at_ms,launch_settings_json,driver_launch_json
+) VALUES (
+ 'sf-1','orch-a','sf-1','analyst','pi','pi-rpc','orchestrator','/repo-b','/repo-b','/repo-b/.git',
+ 'child','running',NULL,1,1,'h','1.0',100,100,100,100,'{}','{}'
+);
+INSERT INTO orchestrators
+ (id, token_hash, parent_session_id, initialized_at_ms, last_local_seq, cwd, physical_cwd, git_common_dir)
+ VALUES ('orch-b', 'h-b', 'sf-1', 1, 0, NULL, NULL, NULL);
+INSERT INTO sessions (
+ id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,git_common_dir,
+ description,status,outcome,prompt_number,last_event_seq,handler_id,installed_version,
+ created_at_ms,updated_at_ms,last_activity_at_ms,last_turn_at_ms,launch_settings_json,driver_launch_json
+) VALUES (
+ 'sf-2','orch-b','sf-2','extractor','pi','pi-rpc','investigator','/repo-c','/repo-c','/repo-c/.git',
+ 'grandchild','running',NULL,1,1,'h','1.0',200,200,200,200,'{}','{}'
+);
+INSERT INTO workflow_runs (
+ id,workflow_id,session_id,orchestrator_id,initiator,cwd,physical_cwd,git_common_dir,
+ definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms
+) VALUES
+ ('wf-b','subagent-analysis','sf-1',NULL,'orchestrator','/repo-b','/repo-b','/repo-b/.git',
+  '{}','[]','{}','stage',1,'active',100,100),
+ ('wf-c','subagent-extract','sf-2',NULL,'investigator','/repo-c','/repo-c','/repo-c/.git',
+  '{}','[]','{}','stage',1,'active',200,200),
+ ('wf-stand-b','standalone-b',NULL,'orch-a','orchestrator','/repo-b','/repo-b','/repo-b/.git',
+  '{}','[]','{}','stage',1,'active',250,250);
+INSERT INTO orchestrators
+ (id, token_hash, parent_session_id, initialized_at_ms, last_local_seq, cwd, physical_cwd, git_common_dir)
+ VALUES ('orch-null', 'h-null', NULL, 1, 0, NULL, NULL, NULL);
+INSERT INTO workflow_runs (
+ id,workflow_id,session_id,orchestrator_id,initiator,cwd,physical_cwd,git_common_dir,
+ definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms
+) VALUES
+ ('wf-null-a','standalone-a',NULL,'orch-null','orchestrator','/repo-a','/repo-a','/repo-a/.git',
+  '{}','[]','{}','stage',1,'exited',50,50),
+ ('wf-null-b','standalone-b',NULL,'orch-null','orchestrator','/repo-b','/repo-b','/repo-b/.git',
+  '{}','[]','{}','stage',1,'active',260,260);`
+		_, execErr := tx.ExecContext(t.Context(), seed)
+		return execErr
+	}))
+
+	repo := New(db)
+	cutoff := time.UnixMilli(0)
+
+	// Act & Assert /repo-a sees delegated runs wf-c and wf-b plus its own standalone wf-null-a,
+	// while standalone runs in /repo-b (wf-stand-b, wf-null-b) do not leak into /repo-a.
+	runsA, err := repo.ListOperatorRuns(t.Context(), operator.Scope{
+		Root:         mo.Some("/repo-a"),
+		GitCommonDir: mo.None[string](),
+		Initiator:    mo.None[string](),
+	}, cutoff)
+	require.NoError(t, err)
+	require.Len(t, runsA, 3)
+	require.Equal(t, "wf-c", runsA[0].RunID)
+	require.Equal(t, "wf-b", runsA[1].RunID)
+	require.Equal(t, "wf-null-a", runsA[2].RunID)
+
+	// Act & Assert Initiator filter restricts strictly within the ancestor scope.
+	runsByInitiator, err := repo.ListOperatorRuns(t.Context(), operator.Scope{
+		Root:         mo.Some("/repo-a"),
+		GitCommonDir: mo.None[string](),
+		Initiator:    mo.Some("investigator"),
+	}, cutoff)
+	require.NoError(t, err)
+	require.Len(t, runsByInitiator, 1)
+	require.Equal(t, "wf-c", runsByInitiator[0].RunID)
+
+	// Act & Assert /repo-c sees only wf-c and unrelated /repo-d sees none.
+	runsC, err := repo.ListOperatorRuns(t.Context(), operator.Scope{
+		Root:         mo.Some("/repo-c"),
+		GitCommonDir: mo.None[string](),
+		Initiator:    mo.None[string](),
+	}, cutoff)
+	require.NoError(t, err)
+	require.Len(t, runsC, 1)
+	require.Equal(t, "wf-c", runsC[0].RunID)
+
+	runsD, err := repo.ListOperatorRuns(t.Context(), operator.Scope{
+		Root:         mo.Some("/repo-d"),
+		GitCommonDir: mo.None[string](),
+		Initiator:    mo.None[string](),
+	}, cutoff)
+	require.NoError(t, err)
+	require.Empty(t, runsD)
+}

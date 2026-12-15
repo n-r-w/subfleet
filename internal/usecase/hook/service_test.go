@@ -160,13 +160,15 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		cat.EXPECT().ListSubagents(gomock.Any(), actor).Return([]mcp.Subagent{
 			{Name: "analyst", Description: "Analyst role"},
 		}, nil)
-		sess.EXPECT().InitializeForStartup(gomock.Any(), mo.None[string]()).Return(mcp.Initialization{
-			Token: "sfo_main",
-			Actor: actor,
-		}, nil)
+		sess.EXPECT().
+			InitializeForStartup(gomock.Any(), mo.None[string](), mo.None[string]()).
+			Return(mcp.Initialization{
+				Token: "sfo_main",
+				Actor: actor,
+			}, nil)
 
 		// Act: run SessionStart for main chat.
-		got, err := svc.SessionStart(t.Context(), mo.None[string]())
+		got, err := svc.SessionStart(t.Context(), mo.None[string](), mo.None[string]())
 
 		// Assert token, subagents, and all workflows are returned.
 		require.NoError(t, err)
@@ -200,7 +202,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
 
 		// Act: run SessionStart and assert empty result without calling InitializeForStartup.
-		got, err := svc.SessionStart(t.Context(), mo.None[string]())
+		got, err := svc.SessionStart(t.Context(), mo.None[string](), mo.None[string]())
 		require.NoError(t, err)
 		require.Equal(t, httpcontroller.HookSessionStartResult{}, got)
 	})
@@ -232,13 +234,13 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		cat.EXPECT().ListSubagents(gomock.Any(), actor).Return([]mcp.Subagent{
 			{Name: "extractor", Description: "Extractor role"},
 		}, nil)
-		sess.EXPECT().InitializeForStartup(gomock.Any(), sid).Return(mcp.Initialization{
+		sess.EXPECT().InitializeForStartup(gomock.Any(), sid, mo.None[string]()).Return(mcp.Initialization{
 			Token: "sfo_analyst",
 			Actor: actor,
 		}, nil)
 
 		// Act: run SessionStart for delegated analyst.
-		got, err := svc.SessionStart(t.Context(), sid)
+		got, err := svc.SessionStart(t.Context(), sid, mo.None[string]())
 
 		// Assert initial_workflow is excluded while extra workflow and subagent are returned.
 		require.NoError(t, err)
@@ -277,7 +279,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
 
 		// Act & Assert extra workflow is returned without issuing an orchestrator token.
-		got, err := svc.SessionStart(t.Context(), sid)
+		got, err := svc.SessionStart(t.Context(), sid, mo.None[string]())
 		require.NoError(t, err)
 		require.Empty(t, got.OrchestratorToken)
 		require.Equal(t, []httpcontroller.HookWorkflow{{ID: "extra", Description: "Extra workflow"}}, got.Workflows)
@@ -309,7 +311,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
 
 		// Act & Assert empty result with no orchestrator initialization.
-		got, err := svc.SessionStart(t.Context(), sid)
+		got, err := svc.SessionStart(t.Context(), sid, mo.None[string]())
 		require.NoError(t, err)
 		require.Equal(t, httpcontroller.HookSessionStartResult{}, got)
 	})
@@ -328,7 +330,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		sess.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(session.Identity{}, errors.New("unknown"))
 
 		// Act & Assert forbidden error classification.
-		_, err := svc.SessionStart(t.Context(), sid)
+		_, err := svc.SessionStart(t.Context(), sid, mo.None[string]())
 		require.ErrorIs(t, err, httpcontroller.ErrHookForbidden)
 
 		// Arrange failing ListSubagents.
@@ -348,7 +350,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
 		cat.EXPECT().ListSubagents(gomock.Any(), actor).Return(nil, listErr)
 
-		_, err = svc.SessionStart(t.Context(), mo.None[string]())
+		_, err = svc.SessionStart(t.Context(), mo.None[string](), mo.None[string]())
 		require.ErrorIs(t, err, listErr)
 
 		// Arrange failing InitializeForStartup.
@@ -359,9 +361,11 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Workflows: true,
 		})
 		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
-		sess.EXPECT().InitializeForStartup(gomock.Any(), mo.None[string]()).Return(mcp.Initialization{}, initErr)
+		sess.EXPECT().
+			InitializeForStartup(gomock.Any(), mo.None[string](), mo.None[string]()).
+			Return(mcp.Initialization{}, initErr)
 
-		_, err = svc.SessionStart(t.Context(), mo.None[string]())
+		_, err = svc.SessionStart(t.Context(), mo.None[string](), mo.None[string]())
 		require.ErrorIs(t, err, initErr)
 	})
 }

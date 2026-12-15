@@ -202,9 +202,12 @@ type LaunchRequest struct {
 	Observation string
 }
 
-// NewOrchestrator contains only the data that may be persisted for an initialization.
+// NewOrchestrator holds the durable credential verifier and optional workspace origin of an owner.
 type NewOrchestrator struct {
 	ParentSessionID mo.Option[string]
 	TokenHash       string
 	InitializedAt   time.Time
+	CWD             mo.Option[string]
+	PhysicalCWD     mo.Option[string]
+	GitCommonDir    mo.Option[string]
 }

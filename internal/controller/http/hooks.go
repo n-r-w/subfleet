@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/samber/mo"
 
@@ -27,14 +28,20 @@ func (s *Service) PostHookSessionStart(
 		}, nil
 	}
 	rawSessionID := ""
-	if request.Body != nil && request.Body.SessionId != nil {
-		rawSessionID = *request.Body.SessionId
+	cwd := mo.None[string]()
+	if request.Body != nil {
+		if request.Body.SessionId != nil {
+			rawSessionID = *request.Body.SessionId
+		}
+		if request.Body.Cwd != nil {
+			cwd = mo.EmptyableToOption(strings.TrimSpace(*request.Body.Cwd))
+		}
 	}
 	sessionID, err := parseHookSessionID(rawSessionID)
 	if err != nil {
 		return hookSessionStartBadRequest(err), nil
 	}
-	result, err := s.hooks.SessionStart(ctx, sessionID)
+	result, err := s.hooks.SessionStart(ctx, sessionID, cwd)
 	if err != nil {
 		return hookSessionStartError(err), nil
 	}

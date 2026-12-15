@@ -378,8 +378,9 @@ type HookRestoreResponse struct {
 	Workflows   *[]HookWorkflow  `json:"workflows,omitempty"`
 }
 
-// HookSessionStartRequest Caller session binding sent by a client SessionStart hook.
+// HookSessionStartRequest Caller session binding and optional workspace directory sent by a client SessionStart hook.
 type HookSessionStartRequest struct {
+	Cwd       *string `json:"cwd,omitempty"`
 	SessionId *string `json:"session_id,omitempty"`
 }
 

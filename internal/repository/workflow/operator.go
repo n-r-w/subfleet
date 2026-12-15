@@ -26,7 +26,7 @@ func (s *Service) ListOperatorRuns(
  FROM workflow_runs s LEFT JOIN sessions executor ON executor.id=s.session_id
  WHERE %s AND (` + active + ` OR s.updated_at_ms>=?)
  ORDER BY (` + active + `) DESC,s.updated_at_ms DESC,s.id`
-	filter, args := sqlite.VisibilityFilter(scope)
+	filter, args := sqlite.RunVisibilityFilter(scope)
 	rows, err := s.db.Reader.QueryContext(ctx, fmt.Sprintf(query, filter), append(args, closedSince.UnixMilli())...)
 	if err != nil {
 		return nil, fmt.Errorf("query Operator runs: %w", err)

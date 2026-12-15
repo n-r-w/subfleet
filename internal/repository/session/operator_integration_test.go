@@ -242,7 +242,8 @@ func openOperatorRepo(t *testing.T) (*Service, *sql.DB) {
 	writer := openMigrationDB(t, dir)
 	_, err = writer.ExecContext(
 		t.Context(),
-		`INSERT INTO orchestrators VALUES ('orch-1','verifier',NULL,1,0)`,
+		`INSERT INTO orchestrators (id, token_hash, parent_session_id, initialized_at_ms, last_local_seq)
+ VALUES ('orch-1','verifier',NULL,1,0)`,
 	)
 	require.NoError(t, err)
 	return New(db, nil), writer

@@ -24,7 +24,7 @@ type Catalog interface {
 // Sessions identifies hook callers, initializes startup orchestrators, and lists child sessions.
 type Sessions interface {
 	IdentifyForDiscovery(context.Context, mo.Option[string]) (session.Identity, error)
-	InitializeForStartup(context.Context, mo.Option[string]) (mcp.Initialization, error)
+	InitializeForStartup(context.Context, mo.Option[string], mo.Option[string]) (mcp.Initialization, error)
 	VerifyOrchestrator(context.Context, mcp.Credentials) (session.Identity, error)
 	Status(context.Context, mcp.Credentials, string) ([]session.View, error)
 }

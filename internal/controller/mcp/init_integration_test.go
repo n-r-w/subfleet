@@ -269,7 +269,7 @@ func TestInitReturnsCatalogsByCallerAccess(t *testing.T) {
 			mocks := gomock.NewController(t)
 			catalog := NewMockCatalogUsecase(mocks)
 			delegation := NewMockDelegationUsecase(mocks)
-			delegation.EXPECT().Initialize(gomock.Any(), tc.boundID).Return(Initialization{
+			delegation.EXPECT().Initialize(gomock.Any(), tc.boundID, mo.None[string]()).Return(Initialization{
 				Token: token,
 				Actor: tc.actor,
 			}, nil)
@@ -328,7 +328,7 @@ func TestInitPropagatesSubagentDiscoveryError(t *testing.T) {
 		OrchestratorID: mo.None[string](),
 		Depth:          0,
 	}
-	delegation.EXPECT().Initialize(gomock.Any(), mo.None[string]()).Return(Initialization{
+	delegation.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.None[string]()).Return(Initialization{
 		Token: "sfo_0123456789abcdef",
 		Actor: actor,
 	}, nil)
@@ -360,4 +360,54 @@ func TestInitPropagatesSubagentDiscoveryError(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(body, &reply))
 	require.True(t, reply.Result.IsError)
+}
+
+// TestInitForwardsOptionalCWD verifies MCP init parses optional cwd and passes it to DelegationUsecase.Initialize.
+func TestInitForwardsOptionalCWD(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an MCP controller expecting init with trimmed cwd "/repo-a".
+	mocks := gomock.NewController(t)
+	catalog := NewMockCatalogUsecase(mocks)
+	delegation := NewMockDelegationUsecase(mocks)
+	actor := state.Identity{
+		Origin:         state.Origin{},
+		Agent:          config.Orchestrator,
+		SessionID:      mo.None[string](),
+		OrchestratorID: mo.None[string](),
+		Depth:          0,
+	}
+	delegation.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.Some("/repo-a")).Return(Initialization{
+		Token: "sfo_0123456789abcdef",
+		Actor: actor,
+	}, nil)
+	catalog.EXPECT().ToolAccess(actor).Return(ToolAccess{
+		Subagents: false,
+		Workflows: false,
+	})
+
+	service := New(catalog, delegation, nil, "v0.2.0")
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	headers := initTestMCPSession(t, ctx, server, mo.None[string](), false)
+
+	// Act by calling init with arguments.cwd.
+	const call = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"init","arguments":{"cwd":" /repo-a "}}}`
+	status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, call)
+
+	// Assert init succeeds with the issued token.
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var reply struct {
+		Result struct {
+			IsError           bool       `json:"isError"`
+			StructuredContent initOutput `json:"structuredContent"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(body, &reply))
+	require.False(t, reply.Result.IsError)
+	require.Equal(t, "sfo_0123456789abcdef", reply.Result.StructuredContent.Token)
 }

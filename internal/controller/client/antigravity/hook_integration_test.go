@@ -34,6 +34,7 @@ import (
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	cataloguc "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	hookuc "github.com/n-r-w/subfleet/internal/usecase/hook"
+	operatoruc "github.com/n-r-w/subfleet/internal/usecase/operator"
 	sessionuc "github.com/n-r-w/subfleet/internal/usecase/session"
 	workflowuc "github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
@@ -605,4 +606,112 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	stAfterFail, err := h.store.Load("conv-main")
 	require.NoError(t, err)
 	require.Equal(t, int64(7), stAfterFail.LastCheckpointStep)
+}
+
+// TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility verifies end-to-end that SessionStart
+// forwards stdin cwd to the daemon so cross-repository child sessions appear in the origin repository scope.
+func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a hook harness and three distinct workspace directories.
+	h := newHookHarness(t)
+	repoA := t.TempDir()
+	repoB := t.TempDir()
+	repoC := t.TempDir()
+
+	// Act: trigger Antigravity SessionStart with cwd=repoA.
+	payload := `{"conversationId":"conv-cross","cwd":` + strconv.Quote(repoA) + `}`
+	reply := h.runHook(t, EventSessionStart, payload, mo.None[string](), h.daemon)
+	require.NotEqual(t, client.EmptyHookReply, reply)
+
+	savedState, err := h.store.Load("conv-cross")
+	require.NoError(t, err)
+	mainActor, err := h.sessions.VerifyOrchestrator(t.Context(), mcpcontroller.Credentials{
+		SessionID: mo.None[string](),
+		Token:     savedState.OrchestratorToken,
+	})
+	require.NoError(t, err)
+
+	// Arrange a child session launched by that root orchestrator in repoB.
+	resolvedA, err := projectdir.New().ResolveWorkingDirectory(repoA)
+	require.NoError(t, err)
+	resolvedB, err := projectdir.New().ResolveWorkingDirectory(repoB)
+	require.NoError(t, err)
+	resolvedC, err := projectdir.New().ResolveWorkingDirectory(repoC)
+	require.NoError(t, err)
+
+	child, err := h.repo.CreateSession(t.Context(), sessionuc.NewSession{
+		Assignment:   mo.None[workflow.Run](),
+		Owner:        mainActor.OrchestratorID.MustGet(),
+		CWD:          repoB,
+		PhysicalCWD:  resolvedB,
+		GitCommonDir: mo.None[string](),
+		Description:  "cross-repo investigation",
+		Settings: sessionuc.LaunchSettings{
+			Initiator:      config.Orchestrator,
+			Agent:          "analyst",
+			Depth:          1,
+			IdleTTLSeconds: 0,
+			Role:           config.Agent{},
+			Backend: config.Backend{
+				Driver:    driver.PiRPC,
+				Profile:   "",
+				Bin:       "pi",
+				ExtraArgs: nil,
+				Env:       nil,
+				Settings:  nil,
+			},
+			ServerSettings: nil,
+			ManagedAgent:   "",
+		},
+		Prepared: sessionuc.PreparedLaunch{
+			Driver:           driver.PiRPC,
+			HandlerID:        "h",
+			InstalledVersion: "1.0",
+			Snapshot:         []byte(`{}`),
+			ManagedAgent:     "",
+		},
+		CreatedAt: time.Now().UTC(),
+	})
+	require.NoError(t, err)
+
+	// Act & Assert repoA and repoB both see the child session, while unrelated repoC does not.
+
+	inA, err := h.repo.ListOperatorSessions(t.Context(), operatoruc.ListQuery{
+		Scope: operatoruc.Scope{
+			Root:         mo.Some(resolvedA),
+			GitCommonDir: mo.None[string](),
+			Initiator:    mo.None[string](),
+		},
+		InactiveSince: time.Time{},
+		InactiveLimit: 0,
+	})
+	require.NoError(t, err)
+	require.Len(t, inA, 1)
+	require.Equal(t, child.ID, inA[0].View.ID)
+
+	inB, err := h.repo.ListOperatorSessions(t.Context(), operatoruc.ListQuery{
+		Scope: operatoruc.Scope{
+			Root:         mo.Some(resolvedB),
+			GitCommonDir: mo.None[string](),
+			Initiator:    mo.None[string](),
+		},
+		InactiveSince: time.Time{},
+		InactiveLimit: 0,
+	})
+	require.NoError(t, err)
+	require.Len(t, inB, 1)
+	require.Equal(t, child.ID, inB[0].View.ID)
+
+	inC, err := h.repo.ListOperatorSessions(t.Context(), operatoruc.ListQuery{
+		Scope: operatoruc.Scope{
+			Root:         mo.Some(resolvedC),
+			GitCommonDir: mo.None[string](),
+			Initiator:    mo.None[string](),
+		},
+		InactiveSince: time.Time{},
+		InactiveLimit: 0,
+	})
+	require.NoError(t, err)
+	require.Empty(t, inC)
 }

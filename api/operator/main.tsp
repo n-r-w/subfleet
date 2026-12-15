@@ -403,9 +403,10 @@ op events(
   | { @statusCode status: 406; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
-/** Caller session binding sent by a client SessionStart hook. */
+/** Caller session binding and optional workspace directory sent by a client SessionStart hook. */
 model HookSessionStartRequest {
   session_id?: string;
+  cwd?: string;
 }
 
 /** One launchable subagent role advertised to a client hook. */

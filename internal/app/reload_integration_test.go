@@ -155,6 +155,9 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 			ParentSessionID: mo.None[string](),
 			TokenHash:       hash,
 			InitializedAt:   now,
+			CWD:             mo.None[string](),
+			PhysicalCWD:     mo.None[string](),
+			GitCommonDir:    mo.None[string](),
 		}),
 	)
 	owner, err := repo.OrchestratorID(ctx, hash, mo.None[string]())

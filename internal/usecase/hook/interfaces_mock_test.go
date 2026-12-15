@@ -130,18 +130,18 @@ func (mr *MockSessionsMockRecorder) IdentifyForDiscovery(arg0, arg1 any) *gomock
 }
 
 // InitializeForStartup mocks base method.
-func (m *MockSessions) InitializeForStartup(arg0 context.Context, arg1 mo.Option[string]) (mcp.Initialization, error) {
+func (m *MockSessions) InitializeForStartup(arg0 context.Context, arg1, arg2 mo.Option[string]) (mcp.Initialization, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InitializeForStartup", arg0, arg1)
+	ret := m.ctrl.Call(m, "InitializeForStartup", arg0, arg1, arg2)
 	ret0, _ := ret[0].(mcp.Initialization)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // InitializeForStartup indicates an expected call of InitializeForStartup.
-func (mr *MockSessionsMockRecorder) InitializeForStartup(arg0, arg1 any) *gomock.Call {
+func (mr *MockSessionsMockRecorder) InitializeForStartup(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InitializeForStartup", reflect.TypeOf((*MockSessions)(nil).InitializeForStartup), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InitializeForStartup", reflect.TypeOf((*MockSessions)(nil).InitializeForStartup), arg0, arg1, arg2)
 }
 
 // Status mocks base method.

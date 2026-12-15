@@ -10,7 +10,7 @@
     {"id": "advertised", "kind": "action", "handler": "ListTools", "request": {"client": "a"}},
     // Assert the seven names and every input constraint, including the description argument of subagent_start.
     {"id": "check-advertised", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.advertised.response}}", "expected": {
-      "init": {"type":"object","additionalProperties":false},
+      "init": {"type":"object","additionalProperties":false,"properties":{"cwd":{"type":"string"}}},
       "subagent_list": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"}},"required":["orchestrator_token"]},
       "subagent_send": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"session_id":{"type":"string"},"message":{"type":"string"}},"required":["orchestrator_token","session_id","message"]},
       "subagent_start": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"subagent":{"type":"string"},"prompt":{"type":"string"},"cwd":{"type":"string"},"description":{"type":"string"}},"required":["orchestrator_token","subagent","prompt","cwd","description"]},

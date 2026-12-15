@@ -35,6 +35,7 @@ func New(catalog Catalog, sessions Sessions, workflows Workflows) *Service {
 func (s *Service) SessionStart(
 	ctx context.Context,
 	sessionID mo.Option[string],
+	cwd mo.Option[string],
 ) (httpcontroller.HookSessionStartResult, error) {
 	actor, err := s.sessions.IdentifyForDiscovery(ctx, sessionID)
 	if err != nil {
@@ -55,7 +56,7 @@ func (s *Service) SessionStart(
 		Workflows:         workflows,
 	}
 	if needInit {
-		initRes, initErr := s.sessions.InitializeForStartup(ctx, sessionID)
+		initRes, initErr := s.sessions.InitializeForStartup(ctx, sessionID, cwd)
 		if initErr != nil {
 			return httpcontroller.HookSessionStartResult{}, initErr
 		}

@@ -42,7 +42,7 @@ type Agent struct {
 
 // HookUsecase initializes startup credentials and restores post-compaction state for client hooks.
 type HookUsecase interface {
-	SessionStart(ctx context.Context, sessionID mo.Option[string]) (HookSessionStartResult, error)
+	SessionStart(ctx context.Context, sessionID, cwd mo.Option[string]) (HookSessionStartResult, error)
 	Restore(ctx context.Context, sessionID mo.Option[string], token string) (HookRestoreResult, error)
 }
 

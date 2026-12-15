@@ -31,6 +31,9 @@ func TestSavedAgentReferences(t *testing.T) {
 		ParentSessionID: mo.None[string](),
 		TokenHash:       tokenHash,
 		InitializedAt:   now,
+		CWD:             mo.None[string](),
+		PhysicalCWD:     mo.None[string](),
+		GitCommonDir:    mo.None[string](),
 	}))
 	owner, err := repo.OrchestratorID(ctx, tokenHash, mo.None[string]())
 	require.NoError(t, err)

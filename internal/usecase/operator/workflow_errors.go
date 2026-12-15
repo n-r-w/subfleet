@@ -17,11 +17,21 @@ func (s *Service) WorkflowErrors(
 	if err != nil {
 		return nil, err
 	}
+	locationScope := Scope{
+		Root:         scope.Root,
+		GitCommonDir: scope.GitCommonDir,
+		Initiator:    mo.None[string](),
+	}
+	sessionVisible := make(map[string]bool)
 	var failures []controller.WorkflowError
 	recent := s.workflows.RecentFailures()
 	for i := range recent {
 		f := &recent[i]
-		if scope.includes(f.Origin) {
+		visible, visErr := s.workflowFailureVisible(ctx, scope, locationScope, f, sessionVisible)
+		if visErr != nil {
+			return nil, visErr
+		}
+		if visible {
 			failures = append(failures, controller.WorkflowError{
 				Operation:   f.Operation,
 				Message:     f.Cause.Error(),
@@ -34,4 +44,33 @@ func (s *Service) WorkflowErrors(
 		}
 	}
 	return failures, nil
+}
+
+func (s *Service) workflowFailureVisible(
+	ctx context.Context,
+	scope Scope,
+	locationScope Scope,
+	f *WorkflowFailure,
+	cache map[string]bool,
+) (bool, error) {
+	if name, ok := scope.Initiator.Get(); ok && name != f.Origin.Initiator {
+		return false, nil
+	}
+	if scope.includes(f.Origin) {
+		return true, nil
+	}
+	sessionID, ok := f.SessionID.Get()
+	if !ok {
+		return false, nil
+	}
+	if cached, found := cache[sessionID]; found {
+		return cached, nil
+	}
+	boundary, err := s.repo.FindHistoryBoundary(ctx, sessionID, locationScope)
+	if err != nil {
+		return false, err
+	}
+	visible := boundary.IsSome()
+	cache[sessionID] = visible
+	return visible, nil
 }

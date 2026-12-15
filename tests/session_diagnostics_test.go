@@ -65,7 +65,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			)
 			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
 			access := mo.None[string]()
-			owner, err := delegation.Initialize(ctx, access)
+			owner, err := delegation.Initialize(ctx, access, mo.None[string]())
 			require.NoError(t, err)
 			_, err = h.daemon.ExecSQLite(ctx, struct {
 				SQL string `json:"sql"`

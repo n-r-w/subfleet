@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -85,6 +86,12 @@ type connectionKey struct{}
 
 // managedByHooksKey carries whether the bridge requested hiding discovery tools from tools/list.
 type managedByHooksKey struct{}
+
+// initInput carries optional workspace context for standalone orchestrator initialization.
+type initInput struct {
+	//nolint:lll // Struct tag carries the exact MCP parameter description.
+	CWD string `json:"cwd,omitempty" jsonschema:"Optional absolute working directory of the caller workspace for standalone sessions."`
+}
 
 // initOutput is the public structured result of init.
 type initOutput struct {
@@ -221,14 +228,15 @@ func managedByHooks(ctx context.Context) bool {
 func (s *Service) initialize(
 	ctx context.Context,
 	req *mcp.CallToolRequest,
-	_ struct{},
+	in initInput,
 ) (initOutput, error) {
 	ctx, release, err := s.admitTool(ctx, req)
 	if err != nil {
 		return initOutput{}, err
 	}
 	defer release()
-	result, err := s.delegation.Initialize(ctx, boundSession(ctx))
+	cwd := mo.EmptyableToOption(strings.TrimSpace(in.CWD))
+	result, err := s.delegation.Initialize(ctx, boundSession(ctx), cwd)
 	if err != nil {
 		return initOutput{}, err
 	}

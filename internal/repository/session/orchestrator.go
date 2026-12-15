@@ -17,9 +17,10 @@ const (
 	allocateOrchestrator = `INSERT INTO sequences (name, last_value) VALUES ('orchestrator', 1)
 		ON CONFLICT(name) DO UPDATE SET last_value = last_value + 1 RETURNING last_value`
 
-	// insertOrchestrator stores a new owner with its credential verifier.
-	insertOrchestrator = `INSERT INTO orchestrators (id, token_hash, initialized_at_ms, parent_session_id)
- VALUES (?, ?, ?, ?)`
+	// insertOrchestrator stores a new owner with its credential verifier and optional workspace origin.
+	insertOrchestrator = `INSERT INTO orchestrators
+ (id, token_hash, initialized_at_ms, parent_session_id, cwd, physical_cwd, git_common_dir)
+ VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 	// verifyOrchestrator checks the indexed verifier without exposing it.
 	verifyOrchestrator = `SELECT id FROM orchestrators WHERE token_hash = ? AND parent_session_id IS ?`
@@ -46,6 +47,9 @@ func (s *Service) CreateOrchestrator(ctx context.Context, data session.NewOrches
 			data.TokenHash,
 			data.InitializedAt.UnixMilli(),
 			data.ParentSessionID.ToPointer(),
+			data.CWD.ToPointer(),
+			data.PhysicalCWD.ToPointer(),
+			data.GitCommonDir.ToPointer(),
 		); err != nil {
 			return fmt.Errorf("insert orchestrator %s: %w", id, err)
 		}

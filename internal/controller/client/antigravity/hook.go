@@ -37,6 +37,7 @@ const (
 // hookInput decodes the Antigravity hook stdin payload across supported events.
 type hookInput struct {
 	ConversationID string           `json:"conversationId"`
+	CWD            string           `json:"cwd"`
 	TranscriptPath string           `json:"transcriptPath"`
 	ToolCall       *toolCallPayload `json:"toolCall"`
 	ToolResponse   jsontext.Value   `json:"toolResponse"`
@@ -92,8 +93,13 @@ func handleSessionStart(ctx context.Context, env client.HookEnv) ([]byte, error)
 	if id, ok := env.BoundSession.Get(); ok {
 		sessionID = &id
 	}
+	var cwd *string
+	if trimmed := strings.TrimSpace(input.CWD); trimmed != "" {
+		cwd = &trimmed
+	}
 	resp, err := env.Daemon.SessionStart(ctx, operator.HookSessionStartRequest{
 		SessionId: sessionID,
+		Cwd:       cwd,
 	})
 	if err != nil {
 		return nil, err

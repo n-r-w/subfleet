@@ -211,7 +211,7 @@ func TestShortOrchestratorToken(t *testing.T) {
 		},
 	)
 	// Act by initializing an orchestrator.
-	init, err := svc.Initialize(t.Context(), mo.None[string]())
+	init, err := svc.Initialize(t.Context(), mo.None[string](), mo.None[string]())
 	// Assert the issued token uses the compact sfo_ + 16 hex character format.
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(init.Token, ownerPrefix))
@@ -235,6 +235,120 @@ func TestShortOrchestratorToken(t *testing.T) {
 	require.Equal(t, expected, actor)
 	_, rejected := svc.VerifyOrchestrator(t.Context(), testCredentials("sfo_0000000000000000"))
 	require.Error(t, rejected)
+}
+
+// TestInitializeRecordsRootOrchestratorOrigin verifies root cwd resolution, non-fatal failures, and delegated omission.
+func TestInitializeRecordsRootOrchestratorOrigin(t *testing.T) {
+	t.Parallel()
+
+	t.Run("root orchestrator records resolved physical_cwd and git_common_dir", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a root orchestrator initialization with a valid workspace cwd.
+		ctrl := gomock.NewController(t)
+		repo := NewMockSessionRepository(ctrl)
+		dirs := NewMockProjectDirResolver(ctrl)
+		svc := New(repo, dirs, nil, nil, nil)
+
+		dirs.EXPECT().ResolveWorkingDirectory("/alias/repo-a").Return("/real/repo-a", nil)
+		dirs.EXPECT().ResolveGitCommonDir(gomock.Any(), "/real/repo-a").Return(mo.Some("/real/repo-a/.git"), nil)
+		var saved NewOrchestrator
+		repo.EXPECT().CreateOrchestrator(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, record NewOrchestrator) error {
+				saved = record
+				return nil
+			},
+		)
+
+		// Act by initializing with cwd.
+		_, err := svc.InitializeForStartup(t.Context(), mo.None[string](), mo.Some("/alias/repo-a"))
+
+		// Assert raw cwd, physical cwd, and git_common_dir are persisted on the orchestrator record.
+		require.NoError(t, err)
+		require.Equal(t, mo.Some("/alias/repo-a"), saved.CWD)
+		require.Equal(t, mo.Some("/real/repo-a"), saved.PhysicalCWD)
+		require.Equal(t, mo.Some("/real/repo-a/.git"), saved.GitCommonDir)
+	})
+
+	t.Run("invalid cwd and git errors do not fail initialization", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a failing ResolveWorkingDirectory and a failing ResolveGitCommonDir.
+		ctrl := gomock.NewController(t)
+		repo := NewMockSessionRepository(ctrl)
+		dirs := NewMockProjectDirResolver(ctrl)
+		svc := New(repo, dirs, nil, nil, nil)
+
+		dirs.EXPECT().ResolveWorkingDirectory("/missing").Return("", errors.New("not found"))
+		var firstSaved NewOrchestrator
+		repo.EXPECT().CreateOrchestrator(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, record NewOrchestrator) error {
+				firstSaved = record
+				return nil
+			},
+		)
+
+		// Act with unreadable cwd.
+		_, err := svc.Initialize(t.Context(), mo.None[string](), mo.Some("/missing"))
+		require.NoError(t, err)
+		require.True(t, firstSaved.PhysicalCWD.IsNone())
+		require.True(t, firstSaved.GitCommonDir.IsNone())
+
+		// Arrange valid cwd with non-fatal git error.
+		dirs.EXPECT().ResolveWorkingDirectory("/non-git").Return("/non-git", nil)
+		dirs.EXPECT().
+			ResolveGitCommonDir(gomock.Any(), "/non-git").
+			Return(mo.None[string](), errors.New("git unavailable"))
+		var secondSaved NewOrchestrator
+		repo.EXPECT().CreateOrchestrator(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, record NewOrchestrator) error {
+				secondSaved = record
+				return nil
+			},
+		)
+
+		// Act with valid cwd and failing git probe.
+		_, err = svc.Initialize(t.Context(), mo.None[string](), mo.Some("/non-git"))
+		require.NoError(t, err)
+		require.Equal(t, mo.Some("/non-git"), secondSaved.PhysicalCWD)
+		require.True(t, secondSaved.GitCommonDir.IsNone())
+	})
+
+	t.Run("delegated session ignores cwd and relies on parent_session_id", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a delegated caller identity.
+		ctrl := gomock.NewController(t)
+		repo := NewMockSessionRepository(ctrl)
+		dirs := NewMockProjectDirResolver(ctrl)
+		svc := New(repo, dirs, nil, nil, nil)
+
+		sid := mo.Some("sf-parent")
+		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-parent").Return(state.Identity{
+			Agent:          "analyst",
+			Origin:         state.Origin{},
+			SessionID:      sid,
+			OrchestratorID: mo.None[string](),
+			Depth:          1,
+		}, true, nil)
+		var saved NewOrchestrator
+		repo.EXPECT().CreateOrchestrator(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, record NewOrchestrator) error {
+				saved = record
+				return nil
+			},
+		)
+
+		// Act by initializing for the delegated session with a cwd value.
+		_, err := svc.InitializeForStartup(t.Context(), sid, mo.Some("/repo-b"))
+
+		// Assert dirs is not called and orchestrator origin columns remain None.
+		require.NoError(t, err)
+		require.Equal(t, sid, saved.ParentSessionID)
+		require.True(t, saved.CWD.IsNone())
+		require.True(t, saved.PhysicalCWD.IsNone())
+		require.True(t, saved.GitCommonDir.IsNone())
+	})
 }
 
 // testCredentials pairs an owner token with the external connection used in session tests.

@@ -49,7 +49,7 @@ func TestConnectionBinding(t *testing.T) {
 				var actor state.Identity
 				actor.SessionID = boundID
 				delegation.EXPECT().Identify(gomock.Any(), boundID).Return(actor, nil)
-				delegation.EXPECT().Initialize(gomock.Any(), boundID).Return(Initialization{
+				delegation.EXPECT().Initialize(gomock.Any(), boundID, mo.None[string]()).Return(Initialization{
 					Token: token,
 					Actor: actor,
 				}, nil)

@@ -647,7 +647,9 @@ components:
       properties:
         session_id:
           type: string
-      description: Caller session binding sent by a client SessionStart hook.
+        cwd:
+          type: string
+      description: Caller session binding and optional workspace directory sent by a client SessionStart hook.
     HookSessionStartResponse:
       type: object
       properties:
