@@ -6,6 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
@@ -69,19 +70,7 @@ type ListQuery struct {
 }
 
 // LaunchReader derives original backend selections without I/O.
-type LaunchReader func(SavedLaunch) (LaunchSelection, error)
-
-// SavedLaunch contains the opaque driver snapshot and whether the role used a generated definition.
-type SavedLaunch struct {
-	Snapshot        []byte
-	HasManagedAgent bool
-}
-
-// LaunchSelection holds the original named backend agent and explicit model, empty if not known.
-type LaunchSelection struct {
-	BackendAgent string
-	Model        string
-}
+type LaunchReader func(driver.SavedLaunch) (driver.LaunchSelection, error)
 
 // SessionRecord contains the committed fields selected for the Operator list.
 type SessionRecord struct {
@@ -91,7 +80,7 @@ type SessionRecord struct {
 	PromptNumber                                        int64
 	CreatedAt, UpdatedAt                                time.Time
 	LastTurnAt                                          mo.Option[time.Time]
-	Launch                                              SavedLaunch
+	Launch                                              driver.SavedLaunch
 }
 
 // EventQuery selects a single bounded page after the last delivered event.

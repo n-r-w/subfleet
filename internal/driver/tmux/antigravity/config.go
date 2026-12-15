@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/n-r-w/subfleet/internal/config"
+	configfields "github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/launch"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 const (
@@ -33,7 +33,7 @@ type roleSettings struct {
 }
 
 // DecodeBackend validates Antigravity backend settings, resolves defaults, and checks extra_args.
-func (p profile) DecodeBackend(fields config.Fields, backend policy.Backend) (tmux.BackendConfig, error) {
+func (p profile) DecodeBackend(fields configfields.Fields, backend policy.Backend) (tmux.BackendConfig, error) {
 	opts := backendSettings{
 		DataDir:   defaultDataDir,
 		AgentsDir: defaultAgentsDir,
@@ -67,7 +67,7 @@ func (p profile) DecodeBackend(fields config.Fields, backend policy.Backend) (tm
 
 // DecodeAgent validates Antigravity terminal role options and mutually exclusive input sources.
 func (p profile) DecodeAgent(
-	fields config.Fields, agent policy.Agent, backend policy.Backend,
+	fields configfields.Fields, agent policy.Agent, backend policy.Backend,
 ) ([]byte, error) {
 	var opts roleSettings
 	if err := errors.Join(
@@ -120,14 +120,14 @@ func (p profile) ValidateLaunch(ctx tmux.LaunchContext) error {
 }
 
 // SavedSelections extracts original Antigravity agent and model selections from an immutable launch context.
-func (p profile) SavedSelections(ctx tmux.LaunchContext) operator.LaunchSelection {
+func (p profile) SavedSelections(ctx tmux.LaunchContext) driver.LaunchSelection {
 	rOpts, _ := decodeRoleSettings(ctx.RoleSettings)
 	selectedAgent := resolveAgent(ctx.ManagedAgent, rOpts.UseAgent)
 	agent, model := p.selections(selectedAgent, ctx.Model, ctx.ExtraArgs)
 	if ctx.ManagedAgent != "" {
 		agent = ""
 	}
-	return operator.LaunchSelection{
+	return driver.LaunchSelection{
 		BackendAgent: agent,
 		Model:        model,
 	}

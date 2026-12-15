@@ -11,13 +11,13 @@ import (
 	codexsession "github.com/n-r-w/subfleet/internal/driver/codex/session"
 	"github.com/n-r-w/subfleet/internal/driver/codex/settlement"
 	"github.com/n-r-w/subfleet/internal/driver/codex/submission"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // handle owns the native process and its serialized protocol loop.
 type handle struct {
-	process  *common.Process
+	process  *proc.Process
 	commands chan command
 	frames   chan framing.Envelope
 	scanDone chan struct{}
@@ -73,7 +73,7 @@ type protocol struct {
 
 // startHandle starts the stdout decoder and the protocol owner for one process.
 func startHandle(
-	ctx context.Context, process *common.Process, plan launch.Snapshot, req session.LaunchRequest,
+	ctx context.Context, process *proc.Process, plan launch.Snapshot, req session.LaunchRequest,
 	events chan<- session.DriverEvent, ops operations,
 ) *handle {
 	ctx, cancel := context.WithCancel(ctx)
@@ -259,7 +259,7 @@ func (s *protocol) reportLoss(ctx context.Context) {
 		return
 	}
 	event := session.NewObservationLostEvent(s.handle.request.Epoch, s.loss)
-	if _, reaped := errors.AsType[common.ProcessExitError](s.loss); reaped {
+	if _, reaped := errors.AsType[proc.ProcessExitError](s.loss); reaped {
 		event = session.NewExitEvent(s.handle.request.Epoch, s.loss)
 	}
 	_ = s.emit(ctx, event)

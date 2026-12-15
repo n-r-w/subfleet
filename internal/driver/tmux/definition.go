@@ -6,23 +6,24 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/manageddef"
 )
 
 // managedDefinitionPrefix namespaces generated tmux agent definitions.
 const managedDefinitionPrefix = "subfleet-"
 
 // definition aliases the shared managed definition file descriptor for terminal launches.
-type definition = common.ManagedDefinition
+type definition = manageddef.ManagedDefinition
 
 // decodeDefinition checks the path components before using an opaque saved definition.
 func decodeDefinition(data string) (definition, error) {
-	return common.DecodeManagedDefinition(managedDefinitionPrefix, data)
+	return manageddef.DecodeManagedDefinition(managedDefinitionPrefix, data)
 }
 
 // captureDefinition freezes the instructions and effective tools for a role using the profile's renderer.
 func captureDefinition(name, dir string, role config.Agent, mdp ManagedDefinitionProfile) (definition, error) {
 	ext := mdp.DefinitionExtension()
-	if !common.ValidDefinitionExtension(ext) {
+	if !manageddef.ValidDefinitionExtension(ext) {
 		return definition{}, fmt.Errorf("invalid terminal definition extension %q", ext)
 	}
 	if !filepath.IsAbs(dir) {
@@ -42,7 +43,7 @@ func captureDefinition(name, dir string, role config.Agent, mdp ManagedDefinitio
 	if err != nil {
 		return definition{}, fmt.Errorf("render managed definition metadata: %w", err)
 	}
-	generatedName := common.ManagedDefinitionName(managedDefinitionPrefix, name, []byte(unsigned))
+	generatedName := manageddef.ManagedDefinitionName(managedDefinitionPrefix, name, []byte(unsigned))
 	content, err := mdp.RenderDefinition(DefinitionInput{
 		Name:         generatedName,
 		Description:  role.Description,

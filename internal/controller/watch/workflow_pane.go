@@ -1,6 +1,11 @@
 package watch
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
+)
 
 // listView determines which collection receives input in the discovery pane.
 type listView uint8
@@ -22,7 +27,7 @@ type workflowPane[T any] struct {
 // apply retains the selected record across reordering and transient failures.
 func (p *workflowPane[T]) apply(items []T, err error, same func(*T, *T) bool) {
 	p.loaded, p.err = true, err
-	if err != nil && !denied(err) {
+	if err != nil && !transport.IsDenied(err) {
 		return
 	}
 	previous := p.items
@@ -49,15 +54,15 @@ func (p *workflowPane[T]) page(delta int, b bounds, rows []string) {
 }
 
 // lines colors the visible details and reports the scroll range for the frame.
-func (p *workflowPane[T]) lines(b bounds, colors *Theme, rows []string) ([]string, viewRange) {
+func (p *workflowPane[T]) lines(b bounds, colors *theme.Theme, rows []string) ([]string, viewRange) {
 	v := detailRange(p.top, b.innerHeight(), len(rows))
 	shown := rows[v.top:min(v.top+v.capacity, v.total)]
 	for i, line := range shown {
-		color := textTone
+		color := theme.ToneText
 		if v.top+i == 0 {
-			color = accent
+			color = theme.ToneAccent
 		}
-		shown[i] = colors.tint(line, color)
+		shown[i] = colors.Tint(line, color)
 	}
 	return shown, v
 }

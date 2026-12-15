@@ -24,7 +24,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
+	"github.com/n-r-w/subfleet/internal/driver/manageddef"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -35,7 +36,7 @@ func newBaselineMockProfile(t *testing.T) *MockProfile {
 	p := NewMockProfile(ctrl)
 	p.EXPECT().CheckAvailability(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, bin string, env map[string]string) catalog.Availability {
-			if _, err := common.LookPath(bin, env); err != nil {
+			if _, err := compat.LookPath(bin, env); err != nil {
 				return catalog.Availability{
 					Version:   "",
 					HandlerID: "",
@@ -53,7 +54,7 @@ func newBaselineMockProfile(t *testing.T) *MockProfile {
 	).AnyTimes()
 	p.EXPECT().BindLaunch(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, bin, _ string, env map[string]string, _ []string) (Binding, error) {
-			if _, err := common.LookPath(bin, env); err != nil {
+			if _, err := compat.LookPath(bin, env); err != nil {
 				return Binding{}, err
 			}
 			return Binding{
@@ -343,7 +344,7 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 	bin := filepath.Join(dir, "noop-acp")
 	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 5\n"), 0o700))
 
-	def := common.ManagedDefinition{
+	def := manageddef.ManagedDefinition{
 		Name:      "subfleet-acp-worker-a1b2c3d4",
 		Extension: ".md",
 		Dir:       agentsDir,

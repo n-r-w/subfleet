@@ -74,7 +74,7 @@ func (s *Service) identify(
 }
 
 // VerifyOrchestrator returns the acting identity only when it owns the supplied credential.
-func (s *Service) VerifyOrchestrator(ctx context.Context, credentials mcp.Credentials) (state.Identity, error) {
+func (s *Service) VerifyOrchestrator(ctx context.Context, credentials state.Credentials) (state.Identity, error) {
 	id, actor, err := s.owner(ctx, credentials)
 	if err != nil {
 		return state.Identity{}, err
@@ -84,7 +84,7 @@ func (s *Service) VerifyOrchestrator(ctx context.Context, credentials mcp.Creden
 }
 
 // owner resolves a verifier within the exact external or delegated binding.
-func (s *Service) owner(ctx context.Context, credentials mcp.Credentials) (string, state.Identity, error) {
+func (s *Service) owner(ctx context.Context, credentials state.Credentials) (string, state.Identity, error) {
 	const invalid = "invalid orchestrator token"
 	actor, err := s.Identify(ctx, credentials.SessionID)
 	if err != nil {

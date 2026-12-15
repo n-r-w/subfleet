@@ -10,7 +10,7 @@ import (
 	"slices"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
@@ -25,7 +25,7 @@ func (s *Service) PrepareLaunch(
 	if err != nil {
 		return session.PreparedLaunch{}, err
 	}
-	binding, ops := common.ProbeExecutable(ctx, snapshot.Executable, physicalCWD, snapshot.Env, s.compatibility)
+	binding, ops := compat.ProbeExecutable(ctx, snapshot.Executable, physicalCWD, snapshot.Env, s.compatibility)
 	if binding.Failure != nil {
 		return session.PreparedLaunch{}, binding.Failure
 	}
@@ -55,7 +55,7 @@ func (s *Service) PrepareResume(
 	if err != nil {
 		return session.PreparedLaunch{}, err
 	}
-	binding, ops := common.ProbeExecutable(ctx, snapshot.Executable, physicalCWD, snapshot.Env, s.compatibility)
+	binding, ops := compat.ProbeExecutable(ctx, snapshot.Executable, physicalCWD, snapshot.Env, s.compatibility)
 	if binding.Failure != nil {
 		return session.PreparedLaunch{}, binding.Failure
 	}
@@ -112,7 +112,7 @@ func captureLaunch(settings session.LaunchSettings) (launch.Snapshot, error) {
 	if err := json.Unmarshal(role.Settings, &options); err != nil {
 		return launch.Snapshot{}, fmt.Errorf("decode Pi role settings: %w", err)
 	}
-	path, err := common.LookPath(settings.Backend.Bin, settings.Backend.Env)
+	path, err := compat.LookPath(settings.Backend.Bin, settings.Backend.Env)
 	if err != nil {
 		return launch.Snapshot{}, err
 	}

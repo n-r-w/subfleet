@@ -20,7 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/codex"
 	"github.com/n-r-w/subfleet/internal/driver/pi"
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
-	"github.com/n-r-w/subfleet/internal/repository/projectdir"
+	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"

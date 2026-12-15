@@ -6,6 +6,7 @@ import (
 	"maps"
 
 	"github.com/n-r-w/subfleet/internal/config"
+	configfields "github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
@@ -29,7 +30,7 @@ type agentSettings struct {
 }
 
 // DecodeBackend delegates backend YAML decoding and default resolution to the selected profile.
-func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
+func (d *ConfigDecoder) DecodeBackend(fields configfields.Fields, backend policy.Backend) (policy.Backend, error) {
 	reg, err := d.lookupProfile(backend.Profile)
 	if err != nil {
 		return policy.Backend{}, err
@@ -45,7 +46,7 @@ func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backe
 
 // DecodeAgent validates ACP role options through the backend's registered profile.
 func (d *ConfigDecoder) DecodeAgent(
-	fields config.Fields, agent policy.Agent, backend policy.Backend,
+	fields configfields.Fields, agent policy.Agent, backend policy.Backend,
 ) ([]byte, error) {
 	reg, err := d.lookupProfile(backend.Profile)
 	if err != nil {

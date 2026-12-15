@@ -203,7 +203,7 @@ func (s *Service) workflowAuthorizedCaller(ctx context.Context, token string) (s
 	if boundSession(ctx).IsSome() {
 		return s.workflowCaller(ctx)
 	}
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, Credentials{
+	actor, err := s.orchestrators.VerifyOrchestrator(ctx, session.Credentials{
 		SessionID: mo.None[string](),
 		Token:     token,
 	})

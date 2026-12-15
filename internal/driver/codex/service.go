@@ -10,7 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/driver/codex/requests"
 	codexsession "github.com/n-r-w/subfleet/internal/driver/codex/session"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
@@ -34,7 +34,7 @@ type operations struct {
 
 // Service prepares, launches and continues Codex conversations.
 type Service struct {
-	compatibility common.Compatibility[operations]
+	compatibility compat.Compatibility[operations]
 }
 
 var (
@@ -48,7 +48,7 @@ func New(clientVersion string) *Service {
 }
 
 // newWithCompatibility constructs a Codex adapter with an explicit compatibility table.
-func newWithCompatibility(compatibility common.Compatibility[operations]) *Service {
+func newWithCompatibility(compatibility compat.Compatibility[operations]) *Service {
 	return &Service{compatibility: compatibility}
 }
 
@@ -64,7 +64,7 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 		}
 	}
 	backend.Env = env
-	status := common.ProbeVersion(ctx, backend, s.compatibility)
+	status := compat.ProbeVersion(ctx, backend, s.compatibility)
 	if warning := forwardingWarning(env); warning != "" {
 		if status.Warning != "" {
 			status.Warning += " "
@@ -75,16 +75,16 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 }
 
 // defaultCompatibility returns the production Codex CLI version-routing table.
-func defaultCompatibility(clientVersion string) common.Compatibility[operations] {
+func defaultCompatibility(clientVersion string) compat.Compatibility[operations] {
 	const (
 		minimum  = "0.136.0"
 		handler  = "app-server-rpc"
 		verified = "0.172.0"
 	)
-	return common.MustNewCompatibility(
+	return compat.MustNewCompatibility(
 		minimum,
 		[]string{"codex-cli", "codex"},
-		[]common.Route[operations]{{
+		[]compat.Route[operations]{{
 			Since:      minimum,
 			HandlerID:  handler,
 			Verified:   []string{verified},

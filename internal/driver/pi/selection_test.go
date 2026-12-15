@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // TestSavedSelections checks that provider, model and named-agent evidence stay independent.
@@ -96,14 +96,14 @@ func TestSavedSelections(t *testing.T) {
 			require.NoError(t, err)
 
 			// Act by interpreting the frozen arguments.
-			got, err := SavedSelections(operator.SavedLaunch{
+			got, err := SavedSelections(driver.SavedLaunch{
 				Snapshot:        data,
 				HasManagedAgent: false,
 			})
 
 			// Assert that only the established facts are reported.
 			require.NoError(t, err)
-			require.Equal(t, operator.LaunchSelection{
+			require.Equal(t, driver.LaunchSelection{
 				BackendAgent: tc.agent,
 				Model:        tc.model,
 			}, got)
@@ -127,13 +127,13 @@ func TestSavedSelections(t *testing.T) {
 	})
 	require.NoError(t, err)
 	// Act by reading selections from the structured snapshot.
-	got, err := SavedSelections(operator.SavedLaunch{
+	got, err := SavedSelections(driver.SavedLaunch{
 		Snapshot:        structuredData,
 		HasManagedAgent: false,
 	})
 	// Assert both structured UseAgent and provider-qualified Model are reported.
 	require.NoError(t, err)
-	require.Equal(t, operator.LaunchSelection{
+	require.Equal(t, driver.LaunchSelection{
 		BackendAgent: agent,
 		Model:        full,
 	}, got)
@@ -214,13 +214,13 @@ func TestSavedSelections(t *testing.T) {
 			})
 			require.NoError(t, marshalErr)
 			// Act by reading selections from the structured snapshot.
-			sel, selErr := SavedSelections(operator.SavedLaunch{
+			sel, selErr := SavedSelections(driver.SavedLaunch{
 				Snapshot:        data,
 				HasManagedAgent: false,
 			})
 			// Assert ambiguous structured values are omitted even when ExtraArgs also supplies selectors.
 			require.NoError(t, selErr)
-			require.Equal(t, operator.LaunchSelection{
+			require.Equal(t, driver.LaunchSelection{
 				BackendAgent: tc.wantAgent,
 				Model:        tc.wantModel,
 			}, sel)

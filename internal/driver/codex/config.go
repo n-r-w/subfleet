@@ -6,9 +6,10 @@ import (
 	"fmt"
 
 	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 )
 
 // ConfigDecoder validates Codex installation and role settings.
@@ -25,7 +26,7 @@ func NewConfigDecoder() *ConfigDecoder {
 }
 
 // newConfigDecoderWithCompatibility constructs a Codex configuration decoder using the given compatibility table.
-func newConfigDecoderWithCompatibility(compatibility common.Compatibility[operations]) *ConfigDecoder {
+func newConfigDecoderWithCompatibility(compatibility compat.Compatibility[operations]) *ConfigDecoder {
 	ops, ok := compatibility.Default()
 	if !ok {
 		return &ConfigDecoder{validateExtraArgs: nil}
@@ -34,7 +35,7 @@ func newConfigDecoderWithCompatibility(compatibility common.Compatibility[operat
 }
 
 // DecodeBackend validates a Codex installation and resolves its native directory.
-func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
+func (d *ConfigDecoder) DecodeBackend(f fields.Fields, backend policy.Backend) (policy.Backend, error) {
 	const (
 		defaultBin = "codex"
 		homeKey    = "codex_home"
@@ -43,7 +44,7 @@ func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backe
 		backend.Bin = defaultBin
 	}
 	var options launch.BackendSettings
-	if err := errors.Join(fields.ReadPath(homeKey, &options.Home), fields.CheckEmpty()); err != nil {
+	if err := errors.Join(f.ReadPath(homeKey, &options.Home), f.CheckEmpty()); err != nil {
 		return policy.Backend{}, err
 	}
 	if d.validateExtraArgs == nil {
@@ -58,10 +59,10 @@ func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backe
 }
 
 // DecodeAgent validates the Codex sandbox and rejects unsupported tool filters.
-func (*ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent, _ policy.Backend) ([]byte, error) {
+func (*ConfigDecoder) DecodeAgent(f fields.Fields, agent policy.Agent, _ policy.Backend) ([]byte, error) {
 	const modeKey = "mode"
 	options := launch.AgentSettings{Mode: launch.WorkspaceWrite}
-	if err := errors.Join(fields.Read(modeKey, &options.Mode), fields.CheckEmpty()); err != nil {
+	if err := errors.Join(f.Read(modeKey, &options.Mode), f.CheckEmpty()); err != nil {
 		return nil, err
 	}
 	if agent.Tools != nil || agent.ExcludeTools != nil {

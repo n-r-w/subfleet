@@ -16,7 +16,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -97,12 +97,12 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	}).AnyTimes()
 	v2.EXPECT().RestoreSession(gomock.Any(), gomock.Any(), gomock.Any()).Return(v2Sess, nil).AnyTimes()
 
-	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+	table, err := compat.NewCompatibility("", nil, []compat.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "v1-term", Verified: []string{"1.0.0"}, Operations: v1},
 		{Since: "2.0.0", HandlerID: "v2-term", Verified: []string{"2.0.0"}, Operations: v2},
 	})
 	require.NoError(t, err)
-	var emptyTable common.Compatibility[Profile]
+	var emptyTable compat.Compatibility[Profile]
 	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		testProfileKind: {
 			Label:         "CustomTerm",

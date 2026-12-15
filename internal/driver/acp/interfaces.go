@@ -6,7 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -15,7 +15,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
 	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 //go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/driver/acp Profile,ManagedDefinitionProfile,Session
@@ -88,11 +87,11 @@ func defaultTimeouts() timeouts {
 
 // Profile adapts one ACP CLI's configuration, probing, launch session creation, and protocol policies.
 type Profile interface {
-	DecodeBackend(fields config.Fields, backend policy.Backend) (BackendConfig, error)
+	DecodeBackend(f fields.Fields, backend policy.Backend) (BackendConfig, error)
 	DecodeAgent(
-		fields config.Fields, agent policy.Agent, backend policy.Backend,
+		f fields.Fields, agent policy.Agent, backend policy.Backend,
 	) (mode string, settings []byte, err error)
-	SavedSelections(snapshot LaunchSnapshot) operator.LaunchSelection
+	SavedSelections(snapshot LaunchSnapshot) driver.LaunchSelection
 	CheckAvailability(ctx context.Context, bin string, env map[string]string) catalog.Availability
 	BindLaunch(ctx context.Context, bin, cwd string, env map[string]string, extraArgs []string) (Binding, error)
 	ValidateBinding(handlerID, installedVersion string, extraArgs []string) error

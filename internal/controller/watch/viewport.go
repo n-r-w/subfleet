@@ -5,6 +5,10 @@ import (
 
 	"charm.land/glamour/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/n-r-w/subfleet/internal/controller/watch/history"
+	"github.com/n-r-w/subfleet/internal/controller/watch/render"
+	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
 )
 
 // historyRow ties a wrapped row to its entry and line for viewport restoration after reflow.
@@ -14,34 +18,52 @@ type historyRow struct {
 	text   string
 }
 
+// historyViewport caches rendered transcript rows and bookmarks the top visible row when following is off.
+type historyViewport struct {
+	rows           []historyRow
+	width          int
+	formatted      int
+	revision       uint64
+	reflowRevision uint64
+	expanded       bool
+	top            int
+	paused         bool
+}
+
 // format updates the transcript layout and preserves an explicitly scrolled anchor.
-func (h *history) format(width, height int, expanded bool, colors *Theme) {
-	if h.width != width {
-		h.reflow(width, expanded, colors)
-	} else if h.formatted < len(h.entries) {
-		h.addRows(expanded, colors)
+func (v *historyViewport) format(h *history.History, width, height int, expanded bool, colors *theme.Theme) {
+	reflowRev := h.ReflowRevision()
+	rev := h.Revision()
+	switch {
+	case v.width != width || v.expanded != expanded || v.reflowRevision != reflowRev:
+		v.reflow(h, width, expanded, colors)
+		v.revision = rev
+		v.reflowRevision = reflowRev
+	case v.revision != rev || v.formatted < len(h.Entries()):
+		v.addRows(h, expanded, colors)
+		v.revision = rev
 	}
-	bottom := max(0, len(h.rows)-height)
-	if !h.paused || h.top >= bottom {
-		h.top, h.paused = bottom, false
+	bottom := max(0, len(v.rows)-height)
+	if !v.paused || v.top >= bottom {
+		v.top, v.paused = bottom, false
 	}
 }
 
 // reflow rebuilds the lines and finds the closest position within the same entry.
-func (h *history) reflow(width int, expanded bool, colors *Theme) {
+func (v *historyViewport) reflow(h *history.History, width int, expanded bool, colors *theme.Theme) {
 	var anchor historyRow
-	anchored := h.paused && h.top < len(h.rows)
+	anchored := v.paused && v.top < len(v.rows)
 	if anchored {
-		anchor = h.rows[h.top]
+		anchor = v.rows[v.top]
 	}
-	h.rows, h.formatted, h.width = h.rows[:0], 0, width
-	h.addRows(expanded, colors)
+	v.rows, v.formatted, v.width, v.expanded = v.rows[:0], 0, width, expanded
+	v.addRows(h, expanded, colors)
 	if !anchored {
 		return
 	}
-	for i, row := range h.rows {
+	for i, row := range v.rows {
 		if row.entry == anchor.entry {
-			h.top = i
+			v.top = i
 			if row.offset >= anchor.offset {
 				break
 			}
@@ -50,32 +72,34 @@ func (h *history) reflow(width int, expanded bool, colors *Theme) {
 }
 
 // addRows renders only newly appended entries at the current width.
-func (h *history) addRows(expanded bool, colors *Theme) {
+func (v *historyViewport) addRows(h *history.History, expanded bool, colors *theme.Theme) {
 	var renderer *glamour.TermRenderer
-	for i := h.formatted; i < len(h.entries); i++ {
-		item := h.entries[i]
-		if item.hidden {
+	entries := h.Entries()
+	roles := h.SubagentRoles()
+	for i := v.formatted; i < len(entries); i++ {
+		item := &entries[i]
+		if item.Hidden {
 			continue
 		}
-		if renderer == nil && (item.kind == promptEntry || item.kind == answerEntry) {
-			renderer = colors.makeMarkdown(h.width)
+		if renderer == nil && (item.Kind == history.PromptEntry || item.Kind == history.AnswerEntry) {
+			renderer = colors.MakeMarkdown(v.width)
 		}
-		for offset, line := range item.render(h.width, expanded, renderer, colors, h.subagentRoles) {
-			h.rows = append(h.rows, historyRow{
+		for offset, line := range render.Entry(item, v.width, expanded, renderer, colors, roles) {
+			v.rows = append(v.rows, historyRow{
 				entry:  i,
 				offset: offset,
 				text:   line,
 			})
 		}
 	}
-	h.formatted = len(h.entries)
+	v.formatted = len(entries)
 }
 
 // move scrolls by display rows and resumes following when the viewport reaches the bottom.
-func (h *history) move(delta, height int) {
-	bottom := max(0, len(h.rows)-height)
-	h.top = min(max(0, h.top+delta), bottom)
-	h.paused = h.top < bottom
+func (v *historyViewport) move(delta, height int) {
+	bottom := max(0, len(v.rows)-height)
+	v.top = min(max(0, v.top+delta), bottom)
+	v.paused = v.top < bottom
 }
 
 // viewRange describes the visible part of a collection of items or rendered rows.
@@ -119,12 +143,8 @@ type bounds struct {
 	headers int
 }
 
-const (
-	borderCells   = 2 // borderCells reserves one cell on each side of a pane.
-	oneLineItem   = 1 // oneLineItem puts identity, state and details on one row.
-	twoLineItem   = 2 // twoLineItem puts state and details below the identity.
-	threeLineItem = 3 // threeLineItem puts the timestamp on its own row.
-)
+// borderCells reserves one cell on each side of a pane.
+const borderCells = 2
 
 // innerWidth reserves a border on each side.
 func (b bounds) innerWidth() int { return b.width - borderCells }
@@ -152,7 +172,7 @@ type layout struct {
 // showFault reserves a bounded part of the journal heading for the live storage cause.
 func (l *layout) showFault(message string, top int) {
 	const maxRows = 3
-	l.faultRows = wrapDetails([]string{message}, l.history.innerWidth())
+	l.faultRows = theme.WrapDetails([]string{message}, l.history.innerWidth())
 	height := min(maxRows, len(l.faultRows), max(1, l.history.bodyHeight()-1))
 	l.faultPage = detailRange(top, height, len(l.faultRows))
 	l.history.headers += height
@@ -216,25 +236,31 @@ func listItemRows(width, pairWidth int) int {
 	identity := identityPrefix + pairWidth
 	switch {
 	case width >= identity+detailBudget:
-		return oneLineItem
+		return render.OneLineItem
 	case width >= identity:
-		return twoLineItem
+		return render.TwoLineItem
 	default:
-		return threeLineItem
+		return render.ThreeLineItem
 	}
 }
 
 // frame surrounds visible content and places a scrollbar on the right edge when needed.
-func (b bounds) frame(content []string, focused bool, visible viewRange, colors *Theme, caption string) []string {
-	color := border
+func (b bounds) frame(
+	content []string,
+	focused bool,
+	visible viewRange,
+	colors *theme.Theme,
+	caption string,
+) []string {
+	color := theme.ToneBorder
 	if focused {
-		color = accent
+		color = theme.ToneAccent
 	}
 	width := b.innerWidth()
-	caption = fit(caption, width)
+	caption = theme.Fit(caption, width)
 	rule := caption + strings.Repeat("─", width-ansi.StringWidth(caption))
 	lines := make([]string, 0, b.height)
-	lines = append(lines, colors.fill(colors.tint("╭"+rule+"╮", color), b.width, canvas))
+	lines = append(lines, colors.Fill(colors.Tint("╭"+rule+"╮", color), b.width, theme.ToneCanvas))
 	track := b.bodyHeight()
 	overflow := visible.total - visible.capacity
 	var thumb, start int
@@ -243,9 +269,9 @@ func (b bounds) frame(content []string, focused bool, visible viewRange, colors 
 		start = b.headers + (visible.top*(track-thumb)+overflow/2)/overflow
 	}
 	for row := range b.innerHeight() {
-		right := colors.tint("│", color)
+		right := colors.Tint("│", color)
 		if row >= start && row < start+thumb {
-			right = colors.tint("┃", textTone)
+			right = colors.Tint("┃", theme.ToneText)
 		}
 		var line string
 		if row < len(content) {
@@ -253,8 +279,15 @@ func (b bounds) frame(content []string, focused bool, visible viewRange, colors 
 		}
 		lines = append(
 			lines,
-			colors.fill(colors.tint("│", color)+pad(line, width)+ansi.ResetStyle+right, b.width, canvas),
+			colors.Fill(
+				colors.Tint("│", color)+theme.Pad(line, width)+ansi.ResetStyle+right,
+				b.width,
+				theme.ToneCanvas,
+			),
 		)
 	}
-	return append(lines, colors.fill(colors.tint("╰"+strings.Repeat("─", width)+"╯", color), b.width, canvas))
+	return append(
+		lines,
+		colors.Fill(colors.Tint("╰"+strings.Repeat("─", width)+"╯", color), b.width, theme.ToneCanvas),
+	)
 }

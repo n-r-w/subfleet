@@ -18,7 +18,7 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/codex"
 	"github.com/n-r-w/subfleet/internal/driver/pi"
-	"github.com/n-r-w/subfleet/internal/repository/projectdir"
+	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
@@ -73,7 +73,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			access := mo.None[string]()
 			owner, err := orchestrators.Initialize(ctx, access, mo.None[string]())
 			require.NoError(t, err)
-			actor, err := orchestrators.VerifyOrchestrator(ctx, mcp.Credentials{
+			actor, err := orchestrators.VerifyOrchestrator(ctx, state.Credentials{
 				SessionID: access,
 				Token:     owner.Token,
 			})

@@ -12,6 +12,8 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -75,7 +77,7 @@ func Capture(settings session.LaunchSettings) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	executable, err := common.LookPath(settings.Backend.Bin, env)
+	executable, err := compat.LookPath(settings.Backend.Bin, env)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -121,10 +123,10 @@ func Decode(prepared session.PreparedLaunch) (Snapshot, error) {
 }
 
 // StartAppServer starts the Codex stdio app-server subprocess.
-func StartAppServer(ctx context.Context, snapshot Snapshot, req session.LaunchRequest) (*common.Process, error) {
+func StartAppServer(ctx context.Context, snapshot Snapshot, req session.LaunchRequest) (*proc.Process, error) {
 	const name, appServer, stdio = "Codex", "app-server", "--stdio"
 	args := append(append([]string(nil), snapshot.ExtraArgs...), appServer, stdio)
-	return common.StartProcess(
+	return proc.StartProcess(
 		ctx,
 		name,
 		appServer,
@@ -132,7 +134,7 @@ func StartAppServer(ctx context.Context, snapshot Snapshot, req session.LaunchRe
 		req.PhysicalCWD,
 		args,
 		snapshot.Env,
-		common.AgentEnv(req.Agent, req.ID, req.Depth),
+		proc.AgentEnv(req.Agent, req.ID, req.Depth),
 	)
 }
 

@@ -13,11 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/common"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 )
 
 // TestConfigDecoderUsesInjectedProfile verifies defaults, default-route delegation, and missing profile errors.
@@ -29,7 +28,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	v1 := NewMockProfile(ctrl)
 	v2 := NewMockProfile(ctrl)
 	v2.EXPECT().DecodeBackend(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ config.Fields, b policy.Backend) (BackendConfig, error) {
+		func(_ fields.Fields, b policy.Backend) (BackendConfig, error) {
 			if slices.Contains(b.ExtraArgs, "--bad-v2") {
 				return BackendConfig{}, errors.New("rejected by v2")
 			}
@@ -44,7 +43,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 		},
 	).AnyTimes()
 	v2.EXPECT().DecodeAgent(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ config.Fields, a policy.Agent, b policy.Backend) ([]byte, error) {
+		func(_ fields.Fields, a policy.Agent, b policy.Backend) ([]byte, error) {
 			if a.Instructions != "" && slices.Contains(b.ExtraArgs, "--agent-override") {
 				return nil, errors.New("agent override rejected")
 			}
@@ -52,13 +51,13 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 		},
 	).AnyTimes()
 
-	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+	table, err := compat.NewCompatibility("", nil, []compat.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "h1", Verified: []string{"1.0.0"}, Operations: v1},
 		{Since: "2.0.0", HandlerID: "h2", Verified: []string{"2.0.0"}, Operations: v2},
 	})
 	require.NoError(t, err)
 
-	var emptyTable common.Compatibility[Profile]
+	var emptyTable compat.Compatibility[Profile]
 	decoder := NewConfigDecoder(map[driver.ProfileKind]ProfileRegistration{
 		kind: {
 			Label:         "CustomTerm",
@@ -73,7 +72,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	})
 
 	// Act and Assert DecodeBackend applies profile defaults and newest-route validation.
-	decoded, err := decoder.DecodeBackend(config.Fields{}, policy.Backend{
+	decoded, err := decoder.DecodeBackend(fields.Fields{}, policy.Backend{
 		Driver:    driver.TmuxSession,
 		Profile:   kind,
 		Bin:       "",
@@ -87,7 +86,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	require.NoError(t, json.Unmarshal(decoded.Settings, &settings))
 	require.JSONEq(t, `{"custom":"v2"}`, string(settings.ProfileSettings))
 
-	_, err = decoder.DecodeBackend(config.Fields{}, policy.Backend{
+	_, err = decoder.DecodeBackend(fields.Fields{}, policy.Backend{
 		Driver:    driver.TmuxSession,
 		Profile:   kind,
 		Bin:       "",
@@ -98,7 +97,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	require.ErrorContains(t, err, "rejected by v2")
 
 	// Act and Assert DecodeAgent delegates to the default route's validator.
-	_, err = decoder.DecodeAgent(config.Fields{}, policy.Agent{
+	_, err = decoder.DecodeAgent(fields.Fields{}, policy.Agent{
 		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),
 		Backend:          "",
@@ -123,7 +122,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	require.ErrorContains(t, err, "agent override rejected")
 
 	// Act and Assert unregistered and empty-route profile kinds are rejected.
-	_, err = decoder.DecodeBackend(config.Fields{}, policy.Backend{
+	_, err = decoder.DecodeBackend(fields.Fields{}, policy.Backend{
 		Driver:    driver.TmuxSession,
 		Profile:   "missing",
 		Bin:       "",
@@ -133,7 +132,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	})
 	require.ErrorContains(t, err, `unknown terminal profile "missing"`)
 
-	_, err = decoder.DecodeBackend(config.Fields{}, policy.Backend{
+	_, err = decoder.DecodeBackend(fields.Fields{}, policy.Backend{
 		Driver:    driver.TmuxSession,
 		Profile:   "empty-routes",
 		Bin:       "",
@@ -151,7 +150,7 @@ func TestProfileLabelsAndSelections(t *testing.T) {
 	const kind driver.ProfileKind = "custom-term"
 	ctrl := gomock.NewController(t)
 	prof := NewMockProfile(ctrl)
-	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+	table, err := compat.NewCompatibility("", nil, []compat.Route[Profile]{
 		{
 			Since:      "1.0.0",
 			HandlerID:  "h1",
@@ -160,7 +159,7 @@ func TestProfileLabelsAndSelections(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	var emptyTable common.Compatibility[Profile]
+	var emptyTable compat.Compatibility[Profile]
 	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		kind: {
 			Label:         "CustomTerm",
@@ -230,13 +229,13 @@ func TestProfileLabelsAndSelections(t *testing.T) {
 	}
 
 	// Act and Assert SavedSelections returns explicit errors for unregistered and empty-route profiles.
-	_, err = svc.SavedSelections(operator.SavedLaunch{
+	_, err = svc.SavedSelections(driver.SavedLaunch{
 		Snapshot:        makeSnap("missing"),
 		HasManagedAgent: false,
 	})
 	require.ErrorContains(t, err, `unknown terminal profile "missing"`)
 
-	_, err = svc.SavedSelections(operator.SavedLaunch{
+	_, err = svc.SavedSelections(driver.SavedLaunch{
 		Snapshot:        makeSnap("empty-routes"),
 		HasManagedAgent: false,
 	})

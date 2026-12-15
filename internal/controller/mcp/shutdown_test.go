@@ -52,7 +52,7 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 				return Initialization{}, ctx.Err()
 			})
 		orchestrators.EXPECT().
-			VerifyOrchestrator(gomock.Any(), Credentials{
+			VerifyOrchestrator(gomock.Any(), state.Credentials{
 				SessionID: mo.None[string](),
 				Token:     "token",
 			}).

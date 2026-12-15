@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/usecase/hook"
 )
 
 const (
@@ -29,29 +30,57 @@ const (
 
 // ListSubagents probes only permitted roles and returns those currently available.
 func (s *Service) ListSubagents(ctx context.Context, actor state.Identity) ([]mcp.Subagent, error) {
-	cfg := s.active.Load()
-	allowed, err := grants(cfg, actor)
+	cfg, names, err := s.availableSubagentNames(ctx, actor)
 	if err != nil {
 		return nil, err
 	}
+	available := make([]mcp.Subagent, 0, len(names))
+	for _, name := range names {
+		available = append(available, mcp.Subagent{
+			Name:        name,
+			Description: cfg.Agents[name].Description,
+		})
+	}
+	return available, nil
+}
+
+// AvailableSubagents probes only permitted roles and returns hook-facing summaries for those currently available.
+func (s *Service) AvailableSubagents(ctx context.Context, actor state.Identity) ([]hook.Subagent, error) {
+	cfg, names, err := s.availableSubagentNames(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	available := make([]hook.Subagent, 0, len(names))
+	for _, name := range names {
+		available = append(available, hook.Subagent{
+			Name:        name,
+			Description: cfg.Agents[name].Description,
+		})
+	}
+	return available, nil
+}
+
+// availableSubagentNames resolves the sorted names of permitted roles whose backends are currently available.
+func (s *Service) availableSubagentNames(ctx context.Context, actor state.Identity) (*config.Config, []string, error) {
+	cfg := s.active.Load()
+	allowed, err := grants(cfg, actor)
+	if err != nil {
+		return nil, nil, err
+	}
 	if actor.Depth >= cfg.MaxDepth {
-		return []mcp.Subagent{}, nil
+		return cfg, nil, nil
 	}
 	selected, checked := s.checkVisibleAgents(ctx, cfg, allowed)
 	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, contextErr
+		return nil, nil, contextErr
 	}
-	available := make([]mcp.Subagent, 0, len(selected))
+	available := make([]string, 0, len(selected))
 	for _, name := range selected {
-		agent := cfg.Agents[name]
-		if checked[agent.Backend].Failure == nil {
-			available = append(available, mcp.Subagent{
-				Name:        name,
-				Description: agent.Description,
-			})
+		if checked[cfg.Agents[name].Backend].Failure == nil {
+			available = append(available, name)
 		}
 	}
-	return available, nil
+	return cfg, available, nil
 }
 
 // ListAgents includes unavailable roles so the operator can diagnose failures.

@@ -9,13 +9,13 @@ import (
 	"sync"
 
 	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // handle owns the ACP subprocess and its serialized two-goroutine protocol loop.
 type handle struct {
-	process   *common.Process
+	process   *proc.Process
 	commands  chan command
 	frames    chan framing.Envelope
 	scanDone  chan struct{}
@@ -59,7 +59,7 @@ type commandResult struct {
 // startHandle starts the stdout scanner and protocol-owner goroutines for one ACP subprocess.
 func startHandle(
 	ctx context.Context,
-	process *common.Process,
+	process *proc.Process,
 	snapshot LaunchSnapshot,
 	req session.LaunchRequest,
 	events chan<- session.DriverEvent,

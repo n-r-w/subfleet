@@ -12,8 +12,8 @@ import (
 
 	"github.com/alecthomas/kong"
 
-	"github.com/n-r-w/subfleet/internal/config"
-	"github.com/n-r-w/subfleet/internal/controller/client"
+	"github.com/n-r-w/subfleet/internal/config/env"
+	"github.com/n-r-w/subfleet/internal/controller/hook"
 )
 
 // version is populated at build time via -ldflags "-X main.version=...".
@@ -109,7 +109,7 @@ func runWithStdin(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		kong.Bind(rt),
 		kong.BindTo(ctx, (*context.Context)(nil)),
 		kong.Vars{
-			"default_url":           config.DefaultDaemonURL(),
+			"default_url":           env.DefaultDaemonURL(),
 			"config_help":           configFlagDescription,
 			"url_help":              urlFlagDescription,
 			"managed_by_hooks_help": managedByHooksFlagDescription,
@@ -133,7 +133,7 @@ func runWithStdin(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			return nil
 		}
 		if hookShouldFailOpen(err) {
-			_, _ = io.WriteString(stdout, client.EmptyHookReply)
+			_, _ = io.WriteString(stdout, hook.EmptyHookReply)
 			return nil
 		}
 		return err

@@ -1,0 +1,79 @@
+// Package env reads Subfleet process environment variables, defaults, and local paths.
+package env
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/caarlos0/env/v11"
+	"github.com/samber/mo"
+
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+)
+
+const (
+	// DefaultPath is the configuration path if neither CLI nor environment sets one.
+	DefaultPath = "~/.config/subfleet/config.yaml"
+
+	// DefaultStateDirPath is the unexpanded default location of the daemon database and client state.
+	DefaultStateDirPath = "~/.local/state/subfleet"
+
+	// DefaultPort is the local daemon port when the YAML omits it.
+	DefaultPort = 7337
+
+	// SessionIDEnv names the environment variable that binds a delegated bridge to its global session.
+	SessionIDEnv = "SUBFLEET_SESSION_ID"
+
+	// homePrefix introduces a path relative to the user's home directory.
+	homePrefix = "~/"
+)
+
+// Environment holds the process configuration path override.
+type Environment struct {
+	ConfigPath string `env:"SUBFLEET_CONFIG"`
+}
+
+// ReadEnvironment loads the process configuration path.
+func ReadEnvironment() (Environment, error) {
+	return env.ParseAs[Environment]()
+}
+
+// BridgeSessionID distinguishes an external launch from a malformed delegated environment.
+func BridgeSessionID() (mo.Option[string], error) {
+	id, present := os.LookupEnv(SessionIDEnv)
+	if present && !session.ValidID(id) {
+		return mo.None[string](), fmt.Errorf("%s must be absent or a valid global Subfleet session ID", SessionIDEnv)
+	}
+	return mo.TupleToOption(id, present), nil
+}
+
+// DefaultDaemonURL returns the default loopback origin for clients of the daemon.
+func DefaultDaemonURL() string {
+	const scheme = "http://"
+	return scheme + net.JoinHostPort(policy.Loopback, strconv.Itoa(DefaultPort))
+}
+
+// DefaultStateDir returns the resolved default directory for local daemon and client state.
+func DefaultStateDir() (string, error) {
+	return ResolvePath(DefaultStateDirPath, "")
+}
+
+// ResolvePath expands a home-relative path or makes it absolute relative to base.
+func ResolvePath(path, base string) (string, error) {
+	if relative, ok := strings.CutPrefix(path, homePrefix); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, relative), nil
+	}
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path), nil
+	}
+	return filepath.Abs(filepath.Join(base, path))
+}

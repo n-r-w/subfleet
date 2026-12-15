@@ -15,7 +15,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -56,7 +56,7 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 	v2.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).AnyTimes()
 	v2.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).Return(v2Sess, nil).AnyTimes()
 
-	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+	table, err := compat.NewCompatibility("", nil, []compat.Route[Profile]{
 		{Since: "2.0.0", HandlerID: "v2-term", Verified: []string{"2.0.0"}, Operations: v2},
 	})
 	require.NoError(t, err)
@@ -179,7 +179,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	prof.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).AnyTimes()
 	prof.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).Return(sess, nil).AnyTimes()
 
-	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+	table, err := compat.NewCompatibility("", nil, []compat.Route[Profile]{
 		{Since: "2.0.0", HandlerID: "v2-term", Verified: []string{"2.0.0"}, Operations: prof},
 	})
 	require.NoError(t, err)

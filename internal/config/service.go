@@ -4,45 +4,20 @@ package config
 import (
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/caarlos0/env/v11"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/n-r-w/subfleet/internal/config/env"
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-const (
-	// DefaultPath is the configuration path if neither CLI nor environment sets one.
-	DefaultPath = "~/.config/subfleet/config.yaml"
-
-	// defaultStateDir is the default location of the daemon database.
-	defaultStateDir = "~/.local/state/subfleet"
-
-	// defaultPort is the local daemon port when the YAML omits it.
-	defaultPort = 7337
-
-	// homePrefix introduces a path relative to the user's home directory.
-	homePrefix = "~/"
-
-	// maxPort is the highest valid TCP port.
-	maxPort = 65535
-)
-
-// Environment holds the process configuration path override.
-type Environment struct {
-	ConfigPath string `env:"SUBFLEET_CONFIG"`
-}
-
-// ReadEnvironment loads the process configuration path.
-func ReadEnvironment() (Environment, error) {
-	return env.ParseAs[Environment]()
-}
+// maxPort is the highest valid TCP port.
+const maxPort = 65535
 
 // document holds the server, backend, and agent sections of the YAML configuration.
 type document struct {
@@ -72,12 +47,12 @@ func Load(
 	backends map[driver.Kind]DriverConfigDecoder,
 	server map[driver.Kind]ServerConfigDecoder,
 ) (policy.Config, error) {
-	path, err := resolvePath(path, "")
+	path, err := env.ResolvePath(path, "")
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("resolve configuration path: %w", err)
 	}
 	doc := defaultDocument()
-	if readErr := readYAML(path, &doc); readErr != nil {
+	if readErr := fields.ReadFile(path, &doc); readErr != nil {
 		return policy.Config{}, readErr
 	}
 	result, err := doc.validate(filepath.Dir(path), decoders{
@@ -96,7 +71,7 @@ func defaultDocument() document {
 		Server: server{
 			Host:     policy.Loopback,
 			Port:     yaml.Node{},
-			StateDir: defaultStateDir,
+			StateDir: env.DefaultStateDirPath,
 
 			MaxDepth:       yaml.Node{},
 			IdleTTLSeconds: yaml.Node{},
@@ -109,34 +84,6 @@ func defaultDocument() document {
 		Backends: nil,
 		Agents:   nil,
 	}
-}
-
-// readYAML decodes a configuration file into the projection requested by its caller.
-func readYAML(path string, target any) error {
-	file, err := os.Open(path) //nolint:gosec // The operator selects the configuration file.
-	if err != nil {
-		return fmt.Errorf("open configuration: %w", err)
-	}
-	if readErr := errors.Join(decodeYAML(file, target), file.Close()); readErr != nil {
-		return fmt.Errorf("read configuration %q: %w", path, readErr)
-	}
-	return nil
-}
-
-// decodeYAML accepts exactly one YAML document.
-func decodeYAML(r io.Reader, target any) error {
-	dec := yaml.NewDecoder(r)
-	if err := dec.Decode(target); err != nil {
-		return err
-	}
-	var extra yaml.Node
-	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		if err != nil {
-			return err
-		}
-		return errors.New("expected one YAML document")
-	}
-	return nil
 }
 
 // rejectObsoletePolicies rejects legacy keys even when set to null.
@@ -164,16 +111,13 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	if strings.TrimSpace(d.Server.StateDir) == "" {
 		return policy.Config{}, errors.New("server.state_dir must not be empty")
 	}
-	stateDir, err := resolvePath(d.Server.StateDir, base)
+	stateDir, err := env.ResolvePath(d.Server.StateDir, base)
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("resolve server.state_dir: %w", err)
 	}
 	driverSettings := make(map[driver.Kind][]byte, len(adapters.server))
 	for kind, decoder := range adapters.server {
-		settings, decodeErr := decoder.DecodeServer(Fields{
-			base:  base,
-			nodes: d.Server.Extra,
-		})
+		settings, decodeErr := decoder.DecodeServer(fields.New(base, d.Server.Extra))
 		if decodeErr != nil {
 			return policy.Config{}, fmt.Errorf("server: %w", decodeErr)
 		}
@@ -230,12 +174,9 @@ func (d document) resolveCatalog(
 	backends map[string]policy.Backend,
 	adapters decoders,
 ) (policy.WorkflowCatalog, error) {
-	fields := Fields{
-		base:  base,
-		nodes: d.Extra,
-	}
+	root := fields.New(base, d.Extra)
 	var dir string
-	if err := fields.ReadPath(workflowsDirKey, &dir); err != nil {
+	if err := root.ReadPath(workflowsDirKey, &dir); err != nil {
 		return policy.WorkflowCatalog{}, err
 	}
 	var defs map[string]workflow.Definition
@@ -251,18 +192,15 @@ func (d document) resolveCatalog(
 		return policy.WorkflowCatalog{}, err
 	}
 	var nodes map[string]yaml.Node
-	if readErr := fields.Read(policy.Orchestrator, &nodes); readErr != nil {
+	if readErr := root.Read(policy.Orchestrator, &nodes); readErr != nil {
 		return policy.WorkflowCatalog{}, readErr
 	}
-	top := Fields{
-		base:  base,
-		nodes: nodes,
-	}
-	grants, err := top.readPermissions(true)
+	top := fields.New(base, nodes)
+	grants, err := readPermissions(top, true)
 	if err != nil {
 		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
-	if _, err = top.readOrchestratorAgent(true); err != nil {
+	if _, err = readOrchestratorAgent(top, true); err != nil {
 		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
 	if err = top.CheckEmpty(); err != nil {
@@ -289,7 +227,7 @@ func (s server) validateRuntime() error {
 // listenPort accepts the effective YAML integer rather than YAML's numeric coercions.
 func (s server) listenPort() (int, error) {
 	if s.Port.IsZero() {
-		return defaultPort, nil
+		return env.DefaultPort, nil
 	}
 	// The YAML decoder applies merge precedence when it populates the port node.
 	value := &s.Port
@@ -307,19 +245,4 @@ func (s server) listenPort() (int, error) {
 		return 0, fmt.Errorf("server.port must be between 0 and %d", maxPort)
 	}
 	return port, nil
-}
-
-// resolvePath expands a home-relative path or makes it absolute relative to base.
-func resolvePath(path, base string) (string, error) {
-	if relative, ok := strings.CutPrefix(path, homePrefix); ok {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(home, relative), nil
-	}
-	if filepath.IsAbs(path) {
-		return filepath.Clean(path), nil
-	}
-	return filepath.Abs(filepath.Join(base, path))
 }

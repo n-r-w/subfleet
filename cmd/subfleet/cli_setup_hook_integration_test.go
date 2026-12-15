@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/controller/client"
+	"github.com/n-r-w/subfleet/internal/controller/hook"
 )
 
 // TestSetupAndHookCLICommands verifies CLI dispatching for setup and fail-open hook commands.
@@ -69,7 +69,7 @@ func TestSetupAndHookCLICommands(t *testing.T) {
 		&stdout,
 		&stderr,
 	))
-	require.Equal(t, client.EmptyHookReply, stdout.String())
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
 
 	// Act & Assert subfleet mcp --help advertises --managed-by-hooks.
 	stdout.Reset()
@@ -87,7 +87,7 @@ func TestSetupAndHookCLICommands(t *testing.T) {
 		&stdout,
 		&stderr,
 	))
-	require.Equal(t, client.EmptyHookReply, stdout.String())
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
 	require.Empty(t, stderr.String())
 
 	// Act & Assert subfleet hook still prints help on stderr without writing "{}\n" to stdout.

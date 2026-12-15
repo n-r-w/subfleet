@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
@@ -81,7 +82,7 @@ func TestStartupServerYAML(t *testing.T) {
 
 			// Act through the startup YAML decoder and validation used by Load.
 			doc := defaultDocument()
-			err := decodeYAML(strings.NewReader(tc.yaml), &doc)
+			err := fields.Decode(strings.NewReader(tc.yaml), &doc)
 			var cfg policy.Config
 			if err == nil {
 				cfg, err = doc.validate("/isolated-config", decoders{})
@@ -126,7 +127,7 @@ func TestLaunchLimitsYAML(t *testing.T) {
 			t.Parallel()
 			// Act through YAML decode and startup validation.
 			doc := defaultDocument()
-			err := decodeYAML(strings.NewReader(tc.yaml), &doc)
+			err := fields.Decode(strings.NewReader(tc.yaml), &doc)
 			var cfg policy.Config
 			if err == nil {
 				cfg, err = doc.validate("/isolated-config", decoders{})

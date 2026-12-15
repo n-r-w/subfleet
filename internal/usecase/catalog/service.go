@@ -54,19 +54,31 @@ func (s *Service) WorkflowCatalog() config.WorkflowCatalog {
 
 // ToolAccess reports which tool families the caller may discover under the active configuration.
 func (s *Service) ToolAccess(actor state.Identity) mcp.ToolAccess {
+	subagents, workflows := s.toolAccess(actor)
+	return mcp.ToolAccess{
+		Subagents: subagents,
+		Workflows: workflows,
+	}
+}
+
+// StartupToolAccess reports which tool families a startup or restore hook caller may use.
+func (s *Service) StartupToolAccess(actor state.Identity) hook.ToolAccess {
+	subagents, workflows := s.toolAccess(actor)
+	return hook.ToolAccess{
+		Subagents: subagents,
+		Workflows: workflows,
+	}
+}
+
+// toolAccess evaluates subagent and workflow discovery permissions for actor under the active configuration.
+func (s *Service) toolAccess(actor state.Identity) (subagents, workflows bool) {
 	cfg := s.active.Load()
 	catalog := cfg.Catalog()
 	permissions, ok := catalog.PermissionsFor(actor.Agent)
 	if !ok {
-		return mcp.ToolAccess{
-			Subagents: false,
-			Workflows: false,
-		}
+		return false, false
 	}
-	return mcp.ToolAccess{
-		Subagents: actor.Depth < cfg.MaxDepth && permissions.Agents.Any(),
-		Workflows: catalog.Enabled() && permissions.Workflows.Any(),
-	}
+	return actor.Depth < cfg.MaxDepth && permissions.Agents.Any(), catalog.Enabled() && permissions.Workflows.Any()
 }
 
 // grants returns only the current permissions of the acting identity.

@@ -17,8 +17,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/n-r-w/subfleet/internal/driver/common"
 	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -48,7 +48,7 @@ type rpcCall struct {
 
 // Transport owns correlated RPC command writes and loss classification for one Pi process.
 type Transport struct {
-	process    *common.Process
+	process    *proc.Process
 	readerDone <-chan struct{}
 	pending    atomic.Pointer[rpcCall]
 	epoch      uint64
@@ -57,7 +57,7 @@ type Transport struct {
 
 // NewTransport constructs an RPC transport for a launched Pi process.
 func NewTransport(
-	process *common.Process,
+	process *proc.Process,
 	readerDone <-chan struct{},
 	epoch uint64,
 	events chan<- session.DriverEvent,
@@ -158,7 +158,7 @@ func InterruptTurn(ctx context.Context, t *Transport) ([]session.DriverEvent, er
 	if loss, received := errors.AsType[*readerLossError](err); received {
 		return append(drained, loss.event), err
 	}
-	if _, reaped := errors.AsType[common.ProcessExitError](err); reaped {
+	if _, reaped := errors.AsType[proc.ProcessExitError](err); reaped {
 		drained = append(drained, t.classifyLoss(err))
 	} else if err != nil && call.unconfirmedAbort != nil {
 		drained = append(drained, *call.unconfirmedAbort)
@@ -279,7 +279,7 @@ func (t *Transport) writeCommand(ctx context.Context, kind string, data []byte) 
 
 // classifyLoss distinguishes a reaped leader from a stream fault on either observation path.
 func (t *Transport) classifyLoss(cause error) session.DriverEvent {
-	if _, reaped := errors.AsType[common.ProcessExitError](cause); reaped {
+	if _, reaped := errors.AsType[proc.ProcessExitError](cause); reaped {
 		return session.NewExitEvent(t.epoch, cause)
 	}
 	return session.NewObservationLostEvent(t.epoch, cause)

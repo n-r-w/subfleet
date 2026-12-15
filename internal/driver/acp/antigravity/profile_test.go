@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
 	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // TestCompatibilityVersionRouting verifies SemVer probing rules for Antigravity ACP CLI versions.
@@ -251,7 +251,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		BackendSettings: nil,
 		RoleSettings:    rawRole,
 	})
-	require.Equal(t, operator.LaunchSelection{
+	require.Equal(t, driver.LaunchSelection{
 		BackendAgent: "reviewer",
 		Model:        "primary-model",
 	}, sel)
@@ -270,7 +270,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		BackendSettings: nil,
 		RoleSettings:    rawRole,
 	})
-	require.Equal(t, operator.LaunchSelection{
+	require.Equal(t, driver.LaunchSelection{
 		BackendAgent: "",
 		Model:        "",
 	}, sel)
@@ -289,7 +289,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		BackendSettings: nil,
 		RoleSettings:    nil,
 	})
-	require.Equal(t, operator.LaunchSelection{
+	require.Equal(t, driver.LaunchSelection{
 		BackendAgent: "arg-agent",
 		Model:        "",
 	}, sel)

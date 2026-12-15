@@ -9,17 +9,17 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/n-r-w/subfleet/internal/config"
+	configfields "github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
 	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
 	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/driver/common"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 )
 
 const (
@@ -47,7 +47,7 @@ type profile struct{}
 var _ acp.Profile = (*profile)(nil)
 
 // DecodeBackend requires an explicit bin and rejects any unknown backend keys.
-func (*profile) DecodeBackend(fields config.Fields, backend policy.Backend) (acp.BackendConfig, error) {
+func (*profile) DecodeBackend(fields configfields.Fields, backend policy.Backend) (acp.BackendConfig, error) {
 	if err := fields.CheckEmpty(); err != nil {
 		return acp.BackendConfig{}, err
 	}
@@ -62,7 +62,7 @@ func (*profile) DecodeBackend(fields config.Fields, backend policy.Backend) (acp
 
 // DecodeAgent rejects tools/exclude_tools, accepts optional opaque mode, and rejects unknown keys.
 func (*profile) DecodeAgent(
-	fields config.Fields, agent policy.Agent, _ policy.Backend,
+	fields configfields.Fields, agent policy.Agent, _ policy.Backend,
 ) (mode string, settings []byte, err error) {
 	if len(agent.Tools) > 0 || len(agent.ExcludeTools) > 0 {
 		return "", nil, errors.New("generic ACP profile does not support tools or exclude_tools")
@@ -77,8 +77,8 @@ func (*profile) DecodeAgent(
 }
 
 // SavedSelections returns the saved explicit model selection without I/O.
-func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) operator.LaunchSelection {
-	return operator.LaunchSelection{
+func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) driver.LaunchSelection {
+	return driver.LaunchSelection{
 		BackendAgent: "",
 		Model:        snapshot.Model,
 	}
@@ -86,7 +86,7 @@ func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) operator.LaunchSele
 
 // CheckAvailability probes executable resolution via LookPath without requiring SemVer --version output.
 func (*profile) CheckAvailability(_ context.Context, bin string, env map[string]string) catalog.Availability {
-	if _, err := common.LookPath(bin, env); err != nil {
+	if _, err := compat.LookPath(bin, env); err != nil {
 		return catalog.Availability{
 			Version:   "",
 			HandlerID: "",
@@ -106,7 +106,7 @@ func (*profile) CheckAvailability(_ context.Context, bin string, env map[string]
 func (*profile) BindLaunch(
 	_ context.Context, bin, _ string, env map[string]string, _ []string,
 ) (acp.Binding, error) {
-	if _, err := common.LookPath(bin, env); err != nil {
+	if _, err := compat.LookPath(bin, env); err != nil {
 		return acp.Binding{}, err
 	}
 	return acp.Binding{

@@ -10,8 +10,9 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/config"
-	"github.com/n-r-w/subfleet/internal/controller/client"
-	"github.com/n-r-w/subfleet/internal/controller/client/antigravity"
+	"github.com/n-r-w/subfleet/internal/config/env"
+	"github.com/n-r-w/subfleet/internal/controller/setup"
+	setupantigravity "github.com/n-r-w/subfleet/internal/controller/setup/antigravity"
 )
 
 const (
@@ -36,18 +37,18 @@ type setupCmd struct {
 	Config    string `       help:"${setup_config_help}"                placeholder:"PATH"`
 }
 
-// newClientRegistry returns the supported orchestrator client adapters.
-func newClientRegistry() *client.Registry {
-	return client.NewRegistry(antigravity.New())
+// newSetupRegistry returns the supported orchestrator client setup adapters.
+func newSetupRegistry() *setup.Registry {
+	return setup.NewRegistry(setupantigravity.New())
 }
 
 // Run dispatches client setup or uninstall to the selected client adapter.
 func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
-	env, err := config.ReadEnvironment()
+	cfgEnv, err := env.ReadEnvironment()
 	if err != nil {
 		return fmt.Errorf("read environment: %w", err)
 	}
-	configPath := cmp.Or(c.Config, env.ConfigPath)
+	configPath := cmp.Or(c.Config, cfgEnv.ConfigPath)
 	var agentCfgOpt mo.Option[config.OrchestratorAgent]
 	if c.Uninstall {
 		agentCfgOpt, err = config.LoadOrchestratorAgentForUninstall(configPath)
@@ -72,7 +73,7 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 		return err
 	}
 
-	return newClientRegistry().RunSetup(ctx, c.Client, client.SetupOptions{
+	return newSetupRegistry().RunSetup(ctx, c.Client, setup.Options{
 		BinaryPath:        binaryPath,
 		ConfigDir:         c.ConfigDir,
 		DryRun:            c.DryRun,
@@ -85,21 +86,21 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 func buildOrchestratorSetupOptions(
 	agentCfgOpt mo.Option[config.OrchestratorAgent],
 	uninstall bool,
-) (mo.Option[client.OrchestratorAgent], error) {
+) (mo.Option[setup.OrchestratorAgent], error) {
 	agentCfg, ok := agentCfgOpt.Get()
 	if !ok || !agentCfg.HasCustomization() {
-		return mo.None[client.OrchestratorAgent](), nil
+		return mo.None[setup.OrchestratorAgent](), nil
 	}
 	body := ""
 	if !uninstall {
 		resolvedBody, resolveErr := agentCfg.ResolvedBody()
 		if resolveErr != nil {
-			return mo.None[client.OrchestratorAgent](),
+			return mo.None[setup.OrchestratorAgent](),
 				fmt.Errorf("resolve orchestrator instructions: %w", resolveErr)
 		}
 		body = resolvedBody
 	}
-	return mo.Some(client.OrchestratorAgent{
+	return mo.Some(setup.OrchestratorAgent{
 		Name:        agentCfg.AgentName,
 		Description: agentCfg.Description,
 		Tools:       agentCfg.Tools,

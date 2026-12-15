@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -101,7 +102,7 @@ func StartProcess(
 	req session.LaunchRequest,
 	events chan<- session.DriverEvent,
 	buildArgs func(Snapshot, string, bool) []string,
-) (*common.Process, error) {
+) (*proc.Process, error) {
 	native := req.BackendID
 	if native == "" {
 		id, idErr := uuid.NewRandom()
@@ -117,7 +118,7 @@ func StartProcess(
 	}
 	args := buildArgs(snapshot, native, req.BackendID != "")
 	const name, protocol = "Pi", "RPC"
-	return common.StartProcess(
+	return proc.StartProcess(
 		ctx,
 		name,
 		protocol,
@@ -125,7 +126,7 @@ func StartProcess(
 		req.PhysicalCWD,
 		args,
 		snapshot.Env,
-		common.AgentEnv(req.Agent, req.ID, req.Depth),
+		proc.AgentEnv(req.Agent, req.ID, req.Depth),
 	)
 }
 

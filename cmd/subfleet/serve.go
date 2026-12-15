@@ -8,7 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/n-r-w/subfleet/internal/app"
-	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/env"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
@@ -26,11 +26,11 @@ type serveCmd struct {
 
 // Run selects the daemon configuration in CLI, environment, then default order and starts serving.
 func (c *serveCmd) Run(ctx context.Context, rt *cliRuntime) error {
-	env, err := config.ReadEnvironment()
+	cfgEnv, err := env.ReadEnvironment()
 	if err != nil {
 		return fmt.Errorf("load process configuration: %w", err)
 	}
-	configPath := cmp.Or(c.Config, env.ConfigPath, config.DefaultPath)
+	configPath := cmp.Or(c.Config, cfgEnv.ConfigPath, env.DefaultPath)
 	load := func() (policy.Config, error) { return app.LoadConfig(configPath) }
 	cfg, err := load()
 	if err != nil {

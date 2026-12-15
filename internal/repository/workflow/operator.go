@@ -9,7 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
-	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/repository/visibility"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
@@ -26,7 +26,7 @@ func (s *Service) ListOperatorRuns(
  FROM workflow_runs s LEFT JOIN sessions executor ON executor.id=s.session_id
  WHERE %s AND (` + active + ` OR s.updated_at_ms>=?)
  ORDER BY (` + active + `) DESC,s.updated_at_ms DESC,s.id`
-	filter, args := sqlite.RunVisibilityFilter(scope)
+	filter, args := visibility.RunVisibilityFilter(scope)
 	rows, err := s.db.Reader.QueryContext(ctx, fmt.Sprintf(query, filter), append(args, closedSince.UnixMilli())...)
 	if err != nil {
 		return nil, fmt.Errorf("query Operator runs: %w", err)

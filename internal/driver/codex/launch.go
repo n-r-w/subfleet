@@ -8,7 +8,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -56,7 +56,7 @@ func (s *Service) bind(
 	saved session.PreparedLaunch,
 	cwd string,
 ) (session.PreparedLaunch, error) {
-	binding, ops := common.ProbeExecutable(ctx, snapshot.Executable, cwd, snapshot.Env, s.compatibility)
+	binding, ops := compat.ProbeExecutable(ctx, snapshot.Executable, cwd, snapshot.Env, s.compatibility)
 	if binding.Failure != nil {
 		return session.PreparedLaunch{}, binding.Failure
 	}

@@ -11,6 +11,7 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/manageddef"
 )
 
 // Materialize installs managed agent definition files for ACP profiles that implement ManagedDefinitionProfile.
@@ -72,17 +73,17 @@ func (s *Service) Prune(ctx context.Context, cfg policy.Config, retained []drive
 // captureManagedDefinition renders and hashes one ACP managed definition with the subfleet-acp- prefix.
 func captureManagedDefinition(
 	role, dir string, agent policy.Agent, mdp ManagedDefinitionProfile,
-) (common.ManagedDefinition, error) {
+) (manageddef.ManagedDefinition, error) {
 	ext := mdp.DefinitionExtension()
-	if !common.ValidDefinitionExtension(ext) {
-		return common.ManagedDefinition{}, fmt.Errorf("invalid ACP definition extension %q", ext)
+	if !manageddef.ValidDefinitionExtension(ext) {
+		return manageddef.ManagedDefinition{}, fmt.Errorf("invalid ACP definition extension %q", ext)
 	}
 	if !filepath.IsAbs(dir) {
-		return common.ManagedDefinition{}, fmt.Errorf("invalid ACP managed definitions directory %q", dir)
+		return manageddef.ManagedDefinition{}, fmt.Errorf("invalid ACP managed definitions directory %q", dir)
 	}
 	body, err := common.ReadInstructions(agent.Instructions, agent.InstructionsFile)
 	if err != nil {
-		return common.ManagedDefinition{}, fmt.Errorf("read instructions: %w", err)
+		return manageddef.ManagedDefinition{}, fmt.Errorf("read instructions: %w", err)
 	}
 	unsigned, err := mdp.RenderDefinition(DefinitionInput{
 		Name:         role,
@@ -92,9 +93,9 @@ func captureManagedDefinition(
 		ExcludeTools: agent.ExcludeTools,
 	})
 	if err != nil {
-		return common.ManagedDefinition{}, fmt.Errorf("render managed definition metadata: %w", err)
+		return manageddef.ManagedDefinition{}, fmt.Errorf("render managed definition metadata: %w", err)
 	}
-	name := common.ManagedDefinitionName(managedDefinitionPrefix, role, []byte(unsigned))
+	name := manageddef.ManagedDefinitionName(managedDefinitionPrefix, role, []byte(unsigned))
 	content, err := mdp.RenderDefinition(DefinitionInput{
 		Name:         name,
 		Description:  agent.Description,
@@ -103,9 +104,9 @@ func captureManagedDefinition(
 		ExcludeTools: agent.ExcludeTools,
 	})
 	if err != nil {
-		return common.ManagedDefinition{}, fmt.Errorf("render managed definition content: %w", err)
+		return manageddef.ManagedDefinition{}, fmt.Errorf("render managed definition content: %w", err)
 	}
-	return common.ManagedDefinition{
+	return manageddef.ManagedDefinition{
 		Dir:       dir,
 		Name:      name,
 		Extension: ext,
@@ -191,7 +192,7 @@ func retainNativeNames(
 	paths map[string]struct{}, mdp ManagedDefinitionProfile, dir string, roleSettings []byte, extraArgs []string,
 ) error {
 	ext := mdp.DefinitionExtension()
-	if !common.ValidDefinitionExtension(ext) {
+	if !manageddef.ValidDefinitionExtension(ext) {
 		return fmt.Errorf("invalid ACP definition extension %q", ext)
 	}
 	if !filepath.IsAbs(dir) {
@@ -207,7 +208,7 @@ func retainNativeNames(
 
 // addManagedPath decodes one ACP managed definition payload and records its full path.
 func addManagedPath(paths map[string]struct{}, data string) error {
-	def, err := common.DecodeManagedDefinition(managedDefinitionPrefix, data)
+	def, err := manageddef.DecodeManagedDefinition(managedDefinitionPrefix, data)
 	if err != nil {
 		return err
 	}

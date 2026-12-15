@@ -13,6 +13,9 @@ import (
 
 	"github.com/samber/mo"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/n-r-w/subfleet/internal/config/env"
+	"github.com/n-r-w/subfleet/internal/config/fields"
 )
 
 const (
@@ -76,7 +79,7 @@ func (a OrchestratorAgent) ResolvedBody() (string, error) {
 // LoadOrchestratorAgent reads and validates the orchestrator section from the selected Subfleet configuration.
 func LoadOrchestratorAgent(path string) (mo.Option[OrchestratorAgent], error) {
 	if path == "" {
-		return loadOrchestratorAgent(DefaultPath, false, true)
+		return loadOrchestratorAgent(env.DefaultPath, false, true)
 	}
 	return loadOrchestratorAgent(path, true, true)
 }
@@ -84,21 +87,21 @@ func LoadOrchestratorAgent(path string) (mo.Option[OrchestratorAgent], error) {
 // LoadOrchestratorAgentForUninstall reads orchestrator config without requiring instructions_file to exist.
 func LoadOrchestratorAgentForUninstall(path string) (mo.Option[OrchestratorAgent], error) {
 	if path == "" {
-		return loadOrchestratorAgent(DefaultPath, false, false)
+		return loadOrchestratorAgent(env.DefaultPath, false, false)
 	}
 	return loadOrchestratorAgent(path, true, false)
 }
 
 // loadOrchestratorAgent treats a missing implicit config file or empty YAML as absent.
 func loadOrchestratorAgent(path string, explicit, verifyInstructionsFile bool) (mo.Option[OrchestratorAgent], error) {
-	resolvedPath, err := resolvePath(path, "")
+	resolvedPath, err := env.ResolvePath(path, "")
 	if err != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("resolve configuration path: %w", err)
 	}
 	var doc struct {
 		Orchestrator yaml.Node `yaml:"orchestrator"`
 	}
-	if readErr := readYAML(resolvedPath, &doc); readErr != nil {
+	if readErr := fields.ReadFile(resolvedPath, &doc); readErr != nil {
 		if (!explicit && errors.Is(readErr, fs.ErrNotExist)) || errors.Is(readErr, io.EOF) {
 			return mo.None[OrchestratorAgent](), nil
 		}
@@ -115,14 +118,11 @@ func loadOrchestratorAgent(path string, explicit, verifyInstructionsFile bool) (
 	if decodeErr := node.Decode(&nodes); decodeErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", decodeErr)
 	}
-	top := Fields{
-		base:  filepath.Dir(resolvedPath),
-		nodes: nodes,
-	}
-	if _, permErr := top.readPermissions(true); permErr != nil {
+	top := fields.New(filepath.Dir(resolvedPath), nodes)
+	if _, permErr := readPermissions(top, true); permErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", permErr)
 	}
-	agent, parseErr := top.readOrchestratorAgent(verifyInstructionsFile)
+	agent, parseErr := readOrchestratorAgent(top, verifyInstructionsFile)
 	if parseErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", parseErr)
 	}
@@ -133,7 +133,7 @@ func loadOrchestratorAgent(path string, explicit, verifyInstructionsFile bool) (
 }
 
 // readOrchestratorAgent decodes and validates orchestrator agent fields from an orchestrator mapping.
-func (f Fields) readOrchestratorAgent(verifyInstructionsFile bool) (OrchestratorAgent, error) {
+func readOrchestratorAgent(f fields.Fields, verifyInstructionsFile bool) (OrchestratorAgent, error) {
 	agentName := defaultOrchestratorAgentName
 	description := defaultOrchestratorAgentDescription
 	var (
@@ -141,7 +141,7 @@ func (f Fields) readOrchestratorAgent(verifyInstructionsFile bool) (Orchestrator
 		instructions     string
 		instructionsFile string
 	)
-	_, toolsSet := f.nodes[orchestratorToolsKey]
+	toolsSet := f.Has(orchestratorToolsKey)
 	if err := errors.Join(
 		f.ReadNonempty(orchestratorAgentNameKey, &agentName),
 		f.ReadNonempty(orchestratorDescriptionKey, &description),

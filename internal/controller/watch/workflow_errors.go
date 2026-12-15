@@ -8,6 +8,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
 )
 
 // errorsDue schedules another independent refresh of recent workflow failures.
@@ -61,7 +62,7 @@ func (p *errorPane) details(width int) []string {
 	if len(p.items) == 0 {
 		switch {
 		case p.err != nil:
-			return wrapDetails([]string{unavailable, diagnosticText(p.err)}, width)
+			return theme.WrapDetails([]string{unavailable, diagnosticLine(p.err)}, width)
 		case !p.loaded:
 			return []string{pending}
 		default:
@@ -85,5 +86,5 @@ func (p *errorPane) details(width int) []string {
 	if f.SessionId != nil {
 		fields = append(fields, session+*f.SessionId)
 	}
-	return wrapDetails(append(fields, f.Message), width)
+	return theme.WrapDetails(append(fields, f.Message), width)
 }

@@ -7,7 +7,6 @@ import (
 	"github.com/samber/mo"
 
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
@@ -43,7 +42,7 @@ func (s *Service) SessionStart(
 	if err != nil {
 		return httpcontroller.HookSessionStartResult{}, fmt.Errorf("%w: %w", httpcontroller.ErrHookForbidden, err)
 	}
-	access := s.catalog.ToolAccess(actor)
+	access := s.catalog.StartupToolAccess(actor)
 	workflows, subagents, err := s.permittedCatalogs(ctx, actor, access, sessionID.IsPresent())
 	if err != nil {
 		return httpcontroller.HookSessionStartResult{}, err
@@ -89,7 +88,7 @@ func (s *Service) restoreDelegated(
 	if err != nil {
 		return httpcontroller.HookRestoreResult{}, fmt.Errorf("%w: %w", httpcontroller.ErrHookForbidden, err)
 	}
-	access := s.catalog.ToolAccess(actor)
+	access := s.catalog.StartupToolAccess(actor)
 	workflows, subagents, err := s.permittedCatalogs(ctx, actor, access, true)
 	if err != nil {
 		return httpcontroller.HookRestoreResult{}, err
@@ -102,7 +101,7 @@ func (s *Service) restoreDelegated(
 		Sessions:          nil,
 	}
 	if token != "" {
-		creds := mcp.Credentials{
+		creds := session.Credentials{
 			SessionID: sessionID,
 			Token:     token,
 		}
@@ -119,7 +118,7 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 	if token == "" {
 		return httpcontroller.HookRestoreResult{}, nil
 	}
-	creds := mcp.Credentials{
+	creds := session.Credentials{
 		SessionID: mo.None[string](),
 		Token:     token,
 	}
@@ -128,7 +127,7 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 		//nolint:nilerr // Invalid or stale orchestrator tokens restore no state.
 		return httpcontroller.HookRestoreResult{}, nil
 	}
-	access := s.catalog.ToolAccess(actor)
+	access := s.catalog.StartupToolAccess(actor)
 	workflows, subagents, err := s.permittedCatalogs(ctx, actor, access, false)
 	if err != nil {
 		return httpcontroller.HookRestoreResult{}, err
@@ -146,14 +145,14 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 func (s *Service) permittedCatalogs(
 	ctx context.Context,
 	actor session.Identity,
-	access mcp.ToolAccess,
+	access ToolAccess,
 	delegated bool,
 ) ([]httpcontroller.HookWorkflow, []httpcontroller.HookSubagent, error) {
 	workflows := permittedWorkflows(s.catalog.WorkflowCatalog(), actor, access, delegated)
 	if !access.Subagents {
 		return workflows, nil, nil
 	}
-	agents, err := s.catalog.ListSubagents(ctx, actor)
+	agents, err := s.catalog.AvailableSubagents(ctx, actor)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -172,7 +171,7 @@ func (s *Service) permittedCatalogs(
 
 // findActiveWorkflow returns the full active run for actor when one exists.
 func (s *Service) findActiveWorkflow(ctx context.Context, actor session.Identity) mo.Option[workflow.Run] {
-	candidates, err := s.workflows.Find(ctx, actor, "")
+	candidates, err := s.workflows.FindActiveRuns(ctx, actor, "")
 	if err != nil || len(candidates) == 0 {
 		return mo.None[workflow.Run]()
 	}
@@ -213,7 +212,7 @@ func (s *Service) activeSubagents(ctx context.Context, owner string) []httpcontr
 func permittedWorkflows(
 	catalog config.WorkflowCatalog,
 	actor session.Identity,
-	access mcp.ToolAccess,
+	access ToolAccess,
 	delegated bool,
 ) []httpcontroller.HookWorkflow {
 	if !access.Workflows {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/config"
+	configfields "github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
@@ -47,7 +48,7 @@ type backendSettings struct {
 }
 
 // DecodeServer validates the tmux socket name without accessing any socket.
-func (*ConfigDecoder) DecodeServer(fields config.Fields) ([]byte, error) {
+func (*ConfigDecoder) DecodeServer(fields configfields.Fields) ([]byte, error) {
 	const socketKey = "tmux_socket"
 	options := serverSettings{Socket: defaultSocket}
 	if err := fields.Read(socketKey, &options.Socket); err != nil {
@@ -77,7 +78,7 @@ func (s serverSettings) validate() error {
 }
 
 // DecodeBackend validates shared tmux backend fields and delegates remaining keys to the profile.
-func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
+func (d *ConfigDecoder) DecodeBackend(fields configfields.Fields, backend policy.Backend) (policy.Backend, error) {
 	const (
 		columns               = 200
 		rows                  = 50
@@ -142,7 +143,11 @@ func validDuration(value float64) bool {
 }
 
 // DecodeAgent delegates terminal role option decoding and validation to the registered profile.
-func (d *ConfigDecoder) DecodeAgent(fields config.Fields, agent policy.Agent, backend policy.Backend) ([]byte, error) {
+func (d *ConfigDecoder) DecodeAgent(
+	fields configfields.Fields,
+	agent policy.Agent,
+	backend policy.Backend,
+) ([]byte, error) {
 	profile, err := d.defaultProfile(backend.Profile)
 	if err != nil {
 		return nil, err

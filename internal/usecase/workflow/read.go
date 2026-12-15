@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/hook"
 )
 
 // ownerOf extracts the workflow ownership scope from the verified caller identity.
@@ -21,6 +22,32 @@ func ownerOf(actor session.Identity) Owner {
 
 // Find locates active tasks for the verified orchestrator (optionally filtered by directory) or delegated session.
 func (s *Service) Find(ctx context.Context, actor session.Identity, cwd string) ([]mcp.Candidate, error) {
+	rows, err := s.findCandidates(ctx, actor, cwd)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]mcp.Candidate, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, mcp.Candidate(row))
+	}
+	return result, nil
+}
+
+// FindActiveRuns locates active tasks for hook restoration without coupling hooks to MCP DTOs.
+func (s *Service) FindActiveRuns(ctx context.Context, actor session.Identity, cwd string) ([]hook.Candidate, error) {
+	rows, err := s.findCandidates(ctx, actor, cwd)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]hook.Candidate, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, hook.Candidate(row))
+	}
+	return result, nil
+}
+
+// findCandidates resolves the optional directory filter and reads candidate runs from storage.
+func (s *Service) findCandidates(ctx context.Context, actor session.Identity, cwd string) ([]Candidate, error) {
 	physicalCWD := mo.None[string]()
 	if actor.SessionID.IsNone() && cwd != "" {
 		dir, err := s.dirs.ResolveWorkingDirectory(cwd)
@@ -40,11 +67,7 @@ func (s *Service) Find(ctx context.Context, actor session.Identity, cwd string) 
 		}
 		return nil, s.failure(ctx, opFind, actor, "", err, mcp.ErrWorkflowRead)
 	}
-	result := make([]mcp.Candidate, 0, len(rows))
-	for _, row := range rows {
-		result = append(result, mcp.Candidate(row))
-	}
-	return result, nil
+	return rows, nil
 }
 
 // Inspect reads a saved definition without consulting current start permissions.

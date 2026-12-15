@@ -36,3 +36,9 @@ type Origin struct {
 	PhysicalCWD  string
 	GitCommonDir mo.Option[string]
 }
+
+// Credentials identifies the owner and the agent acting for it.
+type Credentials struct {
+	SessionID mo.Option[string]
+	Token     string
+}

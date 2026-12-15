@@ -8,6 +8,8 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/config/env"
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
@@ -26,10 +28,7 @@ func (d document) resolveBackends(base string, adapters decoders) (map[string]po
 		if !validName(name) {
 			return nil, fmt.Errorf("invalid backend name %q", name)
 		}
-		backend, err := resolveBackend(Fields{
-			base:  base,
-			nodes: nodes,
-		}, adapters)
+		backend, err := resolveBackend(fields.New(base, nodes), adapters)
 		if err != nil {
 			return nil, fmt.Errorf("backends.%s: %w", name, err)
 		}
@@ -39,14 +38,14 @@ func (d document) resolveBackends(base string, adapters decoders) (map[string]po
 }
 
 // resolveBackend validates the installation and delegates the driver-specific settings.
-func resolveBackend(fields Fields, adapters decoders) (policy.Backend, error) {
+func resolveBackend(f fields.Fields, adapters decoders) (policy.Backend, error) {
 	const (
 		binKey       = "bin"
 		extraArgsKey = "extra_args"
 		envKey       = "env"
 		homeEnv      = "HOME"
 	)
-	kind, profile, err := resolveDriverAndProfile(fields)
+	kind, profile, err := resolveDriverAndProfile(f)
 	if err != nil {
 		return policy.Backend{}, err
 	}
@@ -59,14 +58,14 @@ func resolveBackend(fields Fields, adapters decoders) (policy.Backend, error) {
 		Settings:  nil,
 	}
 	if readErr := errors.Join(
-		fields.ReadNonempty(binKey, &backend.Bin),
-		fields.Read(extraArgsKey, &backend.ExtraArgs),
-		fields.Read(envKey, &backend.Env),
+		f.ReadNonempty(binKey, &backend.Bin),
+		f.Read(extraArgsKey, &backend.ExtraArgs),
+		f.Read(envKey, &backend.Env),
 	); readErr != nil {
 		return policy.Backend{}, readErr
 	}
 	if strings.ContainsRune(backend.Bin, '/') {
-		path, pathErr := resolvePath(backend.Bin, fields.base)
+		path, pathErr := env.ResolvePath(backend.Bin, f.Base())
 		if pathErr != nil {
 			return policy.Backend{}, fmt.Errorf("resolve bin: %w", pathErr)
 		}
@@ -81,11 +80,11 @@ func resolveBackend(fields Fields, adapters decoders) (policy.Backend, error) {
 	if !ok {
 		return policy.Backend{}, fmt.Errorf("no configuration decoder for %q", backend.Driver)
 	}
-	return decoder.DecodeBackend(fields, backend)
+	return decoder.DecodeBackend(f, backend)
 }
 
 // resolveDriverAndProfile maps authored backend type and profile fields to internal kinds.
-func resolveDriverAndProfile(fields Fields) (driver.Kind, driver.ProfileKind, error) {
+func resolveDriverAndProfile(f fields.Fields) (driver.Kind, driver.ProfileKind, error) {
 	const (
 		piType     = "pi"
 		codexType  = "codex"
@@ -95,12 +94,12 @@ func resolveDriverAndProfile(fields Fields) (driver.Kind, driver.ProfileKind, er
 		profileKey = "profile"
 	)
 	var authoredType string
-	if err := fields.Read(typeKey, &authoredType); err != nil {
+	if err := f.Read(typeKey, &authoredType); err != nil {
 		return "", "", err
 	}
 	var profile string
-	_, hasProfile := fields.nodes[profileKey]
-	if err := fields.ReadNonempty(profileKey, &profile); err != nil {
+	hasProfile := f.Has(profileKey)
+	if err := f.ReadNonempty(profileKey, &profile); err != nil {
 		return "", "", err
 	}
 	switch authoredType {
@@ -141,11 +140,8 @@ func (d document) resolveAgents(
 		if name == policy.Orchestrator || !policy.ValidAgentName(name) {
 			return nil, fmt.Errorf("invalid agent name %q", name)
 		}
-		fields := Fields{
-			base:  base,
-			nodes: nodes,
-		}
-		agent, err := readAgent(fields, workflows)
+		agentFields := fields.New(base, nodes)
+		agent, err := readAgent(agentFields, workflows)
 		if err != nil {
 			return nil, fmt.Errorf("agents.%s: %w", name, err)
 		}
@@ -153,7 +149,7 @@ func (d document) resolveAgents(
 		if !ok {
 			return nil, fmt.Errorf("agents.%s.backend refers to unknown backend %q", name, agent.Backend)
 		}
-		agent.Settings, err = adapters.backends[backend.Driver].DecodeAgent(fields, agent, backend)
+		agent.Settings, err = adapters.backends[backend.Driver].DecodeAgent(agentFields, agent, backend)
 		if err != nil {
 			return nil, fmt.Errorf("agents.%s: %w", name, err)
 		}
@@ -168,19 +164,19 @@ func (d document) resolveAgents(
 }
 
 // readAgent decodes the role's own permissions and initial assignment.
-func readAgent(fields Fields, workflows map[string]workflow.Definition) (policy.Agent, error) {
+func readAgent(f fields.Fields, workflows map[string]workflow.Definition) (policy.Agent, error) {
 	const typeKey, initialKey = "type", "initial_workflow"
-	if _, ok := fields.nodes[typeKey]; ok {
+	if f.Has(typeKey) {
 		return policy.Agent{}, errors.New("agent type is not supported")
 	}
 	var agent policy.Agent
 	var err error
-	agent.Permissions, err = fields.readPermissions(false)
+	agent.Permissions, err = readPermissions(f, false)
 	if err != nil {
 		return policy.Agent{}, err
 	}
 	var initial string
-	if initialErr := fields.ReadNonempty(initialKey, &initial); initialErr != nil {
+	if initialErr := f.ReadNonempty(initialKey, &initial); initialErr != nil {
 		return policy.Agent{}, initialErr
 	}
 	agent.InitialWorkflow = mo.EmptyableToOption(initial)
@@ -188,14 +184,14 @@ func readAgent(fields Fields, workflows map[string]workflow.Definition) (policy.
 		return policy.Agent{}, grantErr
 	}
 
-	if descriptionErr := fields.ReadNonempty(descriptionKey, &agent.Description); descriptionErr != nil {
+	if descriptionErr := f.ReadNonempty(descriptionKey, &agent.Description); descriptionErr != nil {
 		return policy.Agent{}, descriptionErr
 	}
-	return readLaunch(fields, agent)
+	return readLaunch(f, agent)
 }
 
 // readLaunch validates the common settings of a delegation target.
-func readLaunch(fields Fields, agent policy.Agent) (policy.Agent, error) {
+func readLaunch(f fields.Fields, agent policy.Agent) (policy.Agent, error) {
 	const (
 		backendKey          = "backend"
 		modelKey            = "model"
@@ -207,20 +203,20 @@ func readLaunch(fields Fields, agent policy.Agent) (policy.Agent, error) {
 		tagsKey             = "tags"
 		ttlKey              = "idle_ttl_seconds"
 	)
-	_, ttlSet := fields.nodes[ttlKey]
+	ttlSet := f.Has(ttlKey)
 	if err := errors.Join(
-		fields.ReadNonempty(backendKey, &agent.Backend),
-		fields.ReadNonempty(modelKey, &agent.Model),
-		fields.ReadNonempty(thinkingKey, &agent.Thinking),
-		fields.Read(
+		f.ReadNonempty(backendKey, &agent.Backend),
+		f.ReadNonempty(modelKey, &agent.Model),
+		f.ReadNonempty(thinkingKey, &agent.Thinking),
+		f.Read(
 			instructionsKey,
 			&agent.Instructions,
 		),
-		fields.ReadPath(instructionsFileKey, &agent.InstructionsFile),
-		fields.Read(toolsKey, &agent.Tools),
-		fields.Read(excludeToolsKey, &agent.ExcludeTools),
-		fields.Read(tagsKey, &agent.Tags),
-		fields.Read(ttlKey, &agent.IdleTTLSeconds),
+		f.ReadPath(instructionsFileKey, &agent.InstructionsFile),
+		f.Read(toolsKey, &agent.Tools),
+		f.Read(excludeToolsKey, &agent.ExcludeTools),
+		f.Read(tagsKey, &agent.Tags),
+		f.Read(ttlKey, &agent.IdleTTLSeconds),
 	); err != nil {
 		return policy.Agent{}, err
 	}

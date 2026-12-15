@@ -8,6 +8,8 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/n-r-w/subfleet/internal/config/fields"
 )
 
 // TestParseOrchestratorAgent checks defaults, field decoding, customization detection, and validation.
@@ -154,11 +156,8 @@ func TestParseOrchestratorAgent(t *testing.T) {
 			// Act: decode mapping into Fields and parse orchestrator agent config.
 			var nodes map[string]yaml.Node
 			require.NoError(t, yaml.Unmarshal([]byte(tc.yaml), &nodes))
-			fields := Fields{
-				base:  "/isolated-config",
-				nodes: nodes,
-			}
-			got, err := fields.readOrchestratorAgent(true)
+			f := fields.New("/isolated-config", nodes)
+			got, err := readOrchestratorAgent(f, true)
 
 			// Assert either expected validation error or exact parsed struct and customization status.
 			if tc.wantError != "" {

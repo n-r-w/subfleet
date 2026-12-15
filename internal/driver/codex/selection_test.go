@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // TestSavedSelections checks the documented override grammar and the original RPC priority.
@@ -87,14 +87,14 @@ func TestSavedSelections(t *testing.T) {
 			require.NoError(t, err)
 
 			// Act by reading the saved launch arguments and RPC settings.
-			got, err := SavedSelections(operator.SavedLaunch{
+			got, err := SavedSelections(driver.SavedLaunch{
 				Snapshot:        data,
 				HasManagedAgent: false,
 			})
 
 			// Assert that only the established model is reported, without a made-up agent.
 			require.NoError(t, err)
-			require.Equal(t, operator.LaunchSelection{
+			require.Equal(t, driver.LaunchSelection{
 				BackendAgent: "",
 				Model:        tc.want,
 			}, got)

@@ -65,9 +65,6 @@ func (m *model) toggleFocus() {
 
 func (m *model) toggleFold() {
 	m.expanded = !m.expanded
-	if m.selection != nil {
-		m.selection.history.width = 0
-	}
 }
 
 func (m *model) pageFocused(delta int) {
@@ -118,7 +115,7 @@ func (m *model) move(target pane, delta int) tea.Cmd {
 	case m.view == runsView:
 		m.runs.scrollDetails(delta, l.history, m.expanded, m.palette)
 	case m.selection != nil:
-		m.selection.history.move(delta, l.history.bodyHeight())
+		m.selection.viewport.move(delta, l.history.bodyHeight())
 	}
 	return nil
 }

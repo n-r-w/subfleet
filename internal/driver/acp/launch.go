@@ -10,6 +10,9 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
+	"github.com/n-r-w/subfleet/internal/driver/manageddef"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -38,7 +41,7 @@ func (s *Service) PrepareLaunch(
 	}
 	managedName := ""
 	if settings.ManagedAgent != "" {
-		def, defErr := common.DecodeManagedDefinition(managedDefinitionPrefix, settings.ManagedAgent)
+		def, defErr := manageddef.DecodeManagedDefinition(managedDefinitionPrefix, settings.ManagedAgent)
 		if defErr != nil {
 			return session.PreparedLaunch{}, fmt.Errorf("decode ACP managed agent: %w", defErr)
 		}
@@ -131,7 +134,7 @@ func (s *Service) Launch(
 	); valErr != nil {
 		return nil, valErr
 	}
-	resolvedBin, err := common.LookPath(snapshot.Executable, snapshot.Env)
+	resolvedBin, err := compat.LookPath(snapshot.Executable, snapshot.Env)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +158,7 @@ func (s *Service) Launch(
 	if label == "" {
 		label = string(snapshot.Profile)
 	}
-	process, spawnErr := common.StartProcess(
+	process, spawnErr := proc.StartProcess(
 		ctx,
 		label,
 		protocolName,
@@ -163,8 +166,8 @@ func (s *Service) Launch(
 		req.PhysicalCWD,
 		args,
 		snapshot.Env,
-		common.AgentEnv(req.Agent, req.ID, req.Depth),
-		common.WithLaunchMarkerTeardown(),
+		proc.AgentEnv(req.Agent, req.ID, req.Depth),
+		proc.WithLaunchMarkerTeardown(),
 	)
 	if process == nil {
 		return nil, errors.Join(spawnErr, sess.Close())
@@ -179,7 +182,7 @@ func (s *Service) ensureManagedDefinition(encoded, expectedName string) error {
 	if encoded == "" {
 		return nil
 	}
-	def, err := common.DecodeManagedDefinition(managedDefinitionPrefix, encoded)
+	def, err := manageddef.DecodeManagedDefinition(managedDefinitionPrefix, encoded)
 	if err != nil {
 		return fmt.Errorf("decode ACP managed definition: %w", err)
 	}

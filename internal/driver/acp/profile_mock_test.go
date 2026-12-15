@@ -14,14 +14,14 @@ import (
 	jsontext "encoding/json/jsontext"
 	reflect "reflect"
 
-	config "github.com/n-r-w/subfleet/internal/config"
+	fields "github.com/n-r-w/subfleet/internal/config/fields"
 	catalog "github.com/n-r-w/subfleet/internal/domain/catalog"
-	config0 "github.com/n-r-w/subfleet/internal/domain/config"
+	config "github.com/n-r-w/subfleet/internal/domain/config"
+	driver "github.com/n-r-w/subfleet/internal/domain/driver"
 	handshake "github.com/n-r-w/subfleet/internal/driver/acp/handshake"
 	requests "github.com/n-r-w/subfleet/internal/driver/acp/requests"
 	submission "github.com/n-r-w/subfleet/internal/driver/acp/submission"
 	updates "github.com/n-r-w/subfleet/internal/driver/acp/updates"
-	operator "github.com/n-r-w/subfleet/internal/usecase/operator"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -93,9 +93,9 @@ func (mr *MockProfileMockRecorder) ClientCapabilities() *gomock.Call {
 }
 
 // DecodeAgent mocks base method.
-func (m *MockProfile) DecodeAgent(fields config.Fields, agent config0.Agent, backend config0.Backend) (string, []byte, error) {
+func (m *MockProfile) DecodeAgent(f fields.Fields, agent config.Agent, backend config.Backend) (string, []byte, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DecodeAgent", fields, agent, backend)
+	ret := m.ctrl.Call(m, "DecodeAgent", f, agent, backend)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].([]byte)
 	ret2, _ := ret[2].(error)
@@ -103,24 +103,24 @@ func (m *MockProfile) DecodeAgent(fields config.Fields, agent config0.Agent, bac
 }
 
 // DecodeAgent indicates an expected call of DecodeAgent.
-func (mr *MockProfileMockRecorder) DecodeAgent(fields, agent, backend any) *gomock.Call {
+func (mr *MockProfileMockRecorder) DecodeAgent(f, agent, backend any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecodeAgent", reflect.TypeOf((*MockProfile)(nil).DecodeAgent), fields, agent, backend)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecodeAgent", reflect.TypeOf((*MockProfile)(nil).DecodeAgent), f, agent, backend)
 }
 
 // DecodeBackend mocks base method.
-func (m *MockProfile) DecodeBackend(fields config.Fields, backend config0.Backend) (BackendConfig, error) {
+func (m *MockProfile) DecodeBackend(f fields.Fields, backend config.Backend) (BackendConfig, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DecodeBackend", fields, backend)
+	ret := m.ctrl.Call(m, "DecodeBackend", f, backend)
 	ret0, _ := ret[0].(BackendConfig)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // DecodeBackend indicates an expected call of DecodeBackend.
-func (mr *MockProfileMockRecorder) DecodeBackend(fields, backend any) *gomock.Call {
+func (mr *MockProfileMockRecorder) DecodeBackend(f, backend any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecodeBackend", reflect.TypeOf((*MockProfile)(nil).DecodeBackend), fields, backend)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecodeBackend", reflect.TypeOf((*MockProfile)(nil).DecodeBackend), f, backend)
 }
 
 // IgnoreUpdate mocks base method.
@@ -223,10 +223,10 @@ func (mr *MockProfileMockRecorder) ResolvePermission(req any) *gomock.Call {
 }
 
 // SavedSelections mocks base method.
-func (m *MockProfile) SavedSelections(snapshot LaunchSnapshot) operator.LaunchSelection {
+func (m *MockProfile) SavedSelections(snapshot LaunchSnapshot) driver.LaunchSelection {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SavedSelections", snapshot)
-	ret0, _ := ret[0].(operator.LaunchSelection)
+	ret0, _ := ret[0].(driver.LaunchSelection)
 	return ret0
 }
 
@@ -360,7 +360,7 @@ func (mr *MockManagedDefinitionProfileMockRecorder) DefinitionExtension() *gomoc
 }
 
 // NeedsManagedDefinition mocks base method.
-func (m *MockManagedDefinitionProfile) NeedsManagedDefinition(agent config0.Agent) bool {
+func (m *MockManagedDefinitionProfile) NeedsManagedDefinition(agent config.Agent) bool {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "NeedsManagedDefinition", agent)
 	ret0, _ := ret[0].(bool)

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -90,7 +90,7 @@ func (t *terminal) create(
 		"-y",
 		strconv.Itoa(snapshot.Backend.Rows),
 	}
-	metadata := append(common.AgentEnv(req.Agent, req.ID, req.Depth), launchMarkerEnv+"="+t.name)
+	metadata := append(proc.AgentEnv(req.Agent, req.ID, req.Depth), launchMarkerEnv+"="+t.name)
 	// Remove the launch marker from the tmux session environment after spawn so unrelated later panes do not inherit it.
 	end := []string{
 		";", options, "-w", targetFlag, "=" + t.name + ":=" + launchWindow, retain, "on",
@@ -221,7 +221,7 @@ func (t *terminal) reapDescendants(ctx context.Context, liveLeader int) error {
 	if savedTarget.MatchString(t.name) {
 		envValue = t.name
 	}
-	return common.ReapLaunchDescendants(ctx, common.ReapOptions{
+	return proc.ReapLaunchDescendants(ctx, proc.ReapOptions{
 		EnvName:      launchMarkerEnv,
 		EnvValue:     envValue,
 		LiveLeader:   liveLeader,

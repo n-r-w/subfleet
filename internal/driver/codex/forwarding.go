@@ -8,7 +8,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/n-r-w/subfleet/internal/config"
+	configenv "github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
 )
 
@@ -68,7 +68,7 @@ const invalidConfig = "Cannot check Subfleet forwarding: invalid Codex user conf
 func checkForwarding(data []byte) string {
 	const (
 		location = invalidConfig + " at line %d, column %d: %v"
-		missing  = "Codex user config.toml: add " + config.SessionIDEnv + " to env_vars in [mcp_servers.subfleet]. " +
+		missing  = "Codex user config.toml: add " + configenv.SessionIDEnv + " to env_vars in [mcp_servers.subfleet]. " +
 			"Without it, a delegated session may appear as a top-level client."
 	)
 	// TOML keys are case-sensitive; struct decoding can also match case-insensitively.
@@ -189,7 +189,7 @@ func isLocalSessionID(entry any) (local bool, problem string) {
 	)
 	switch value := entry.(type) {
 	case string:
-		return value == config.SessionIDEnv, ""
+		return value == configenv.SessionIDEnv, ""
 	case map[string]any:
 		for key := range value {
 			if key != nameKey && key != sourceKey {
@@ -202,7 +202,7 @@ func isLocalSessionID(entry any) (local bool, problem string) {
 		}
 		switch value[sourceKey] {
 		case nil, localSource:
-			return name == config.SessionIDEnv, ""
+			return name == configenv.SessionIDEnv, ""
 		case remoteSource:
 			return false, incompatible
 		}

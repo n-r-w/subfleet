@@ -113,15 +113,15 @@ func (s *Service) ListSessions(
 }
 
 // inspectLaunch keeps optional launch facts independent of recorded diagnostics.
-func (s *Service) inspectLaunch(ctx context.Context, row *SessionRecord) LaunchSelection {
+func (s *Service) inspectLaunch(ctx context.Context, row *SessionRecord) driver.LaunchSelection {
 	read, ok := s.launches[driver.Kind(row.Driver)]
 	if !ok {
-		return LaunchSelection{}
+		return driver.LaunchSelection{}
 	}
 	launch, err := read(row.Launch)
 	if err != nil {
 		slog.WarnContext(ctx, "cannot inspect saved launch selections", "session_id", row.View.ID, "error", err)
-		return LaunchSelection{}
+		return driver.LaunchSelection{}
 	}
 	return launch
 }

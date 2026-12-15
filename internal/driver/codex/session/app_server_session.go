@@ -14,7 +14,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -23,7 +23,7 @@ const DenyApproval = "never"
 
 // Transport owns correlated JSON-RPC request/response framing over the Codex app-server pipes.
 type Transport struct {
-	Process       *common.Process
+	Process       *proc.Process
 	Frames        <-chan framing.Envelope
 	ReadScanErr   func() error
 	AnswerRequest func(method string) map[string]any

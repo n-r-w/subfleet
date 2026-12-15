@@ -1,12 +1,12 @@
 package antigravity
 
 import (
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
 )
 
 // compatibility returns the Antigravity version parser and supported route table.
-func compatibility(logsDir string) common.Compatibility[tmux.Profile] {
+func compatibility(logsDir string) compat.Compatibility[tmux.Profile] {
 	const (
 		handler = "interactive-transcript-sqlite"
 		first   = "1.5.20"
@@ -19,14 +19,14 @@ func compatibility(logsDir string) common.Compatibility[tmux.Profile] {
 		versionSuffix      = " version"
 		versionColonSuffix = versionSuffix + ":"
 	)
-	return common.MustNewCompatibility(
+	return compat.MustNewCompatibility(
 		"",
 		[]string{
 			fullName + versionColonSuffix, fullName + versionSuffix, fullName,
 			name + versionColonSuffix, name + versionSuffix, name,
 			shortName + versionColonSuffix, shortName + versionSuffix, shortName,
 		},
-		[]common.Route[tmux.Profile]{{
+		[]compat.Route[tmux.Profile]{{
 			Since:      first,
 			HandlerID:  handler,
 			Verified:   []string{first, second, third},

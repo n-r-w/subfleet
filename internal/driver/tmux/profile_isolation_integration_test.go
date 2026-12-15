@@ -20,7 +20,7 @@ import (
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -52,7 +52,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		},
 	).AnyTimes()
 
-	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+	table, err := compat.NewCompatibility("", nil, []compat.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "h1", Verified: []string{"1.0.0"}, Operations: prof},
 	})
 	require.NoError(t, err)
@@ -165,7 +165,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 	launchProf.MockManagedDefinitionProfile.EXPECT().AgentsDir(gomock.Any()).Return(agentsDir, nil).AnyTimes()
 	launchProf.MockProfile.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).AnyTimes()
 	launchProf.MockProfile.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).Return(launchSess, nil).AnyTimes()
-	launchTable, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+	launchTable, err := compat.NewCompatibility("", nil, []compat.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "h1", Verified: []string{"1.0.0"}, Operations: launchProf},
 	})
 	require.NoError(t, err)
@@ -260,7 +260,7 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 	f := newFakeTmuxFixture(t)
 	ctrl := gomock.NewController(t)
 	plainProf := NewMockProfile(ctrl)
-	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+	table, err := compat.NewCompatibility("", nil, []compat.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "h1", Verified: []string{"1.0.0"}, Operations: plainProf},
 	})
 	require.NoError(t, err)

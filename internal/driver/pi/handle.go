@@ -3,16 +3,16 @@ package pi
 import (
 	"context"
 
-	"github.com/n-r-w/subfleet/internal/driver/common"
 	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
 	"github.com/n-r-w/subfleet/internal/driver/pi/submission"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // handle owns the native process and the ordered reader for one conversation.
 type handle struct {
-	process    *common.Process
+	process    *proc.Process
 	readerDone chan struct{}
 	transport  *submission.Transport
 	ops        operations
@@ -38,7 +38,7 @@ func launchHandle(
 // newHandle wires a launched Pi process into its transport and starts its protocol reader.
 func newHandle(
 	ctx context.Context,
-	process *common.Process,
+	process *proc.Process,
 	epoch uint64,
 	events chan<- session.DriverEvent,
 	ops operations,

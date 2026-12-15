@@ -23,7 +23,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -317,7 +317,7 @@ func TestTwoRouteTmuxProbingAndValidation(t *testing.T) {
 		},
 	).AnyTimes()
 
-	table, err := common.NewCompatibility("0.9.0", nil, []common.Route[Profile]{
+	table, err := compat.NewCompatibility("0.9.0", nil, []compat.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "v1-term", Verified: []string{"1.0.0"}, Operations: v1},
 		{Since: "2.0.0", HandlerID: "v2-term", Verified: []string{"2.0.0"}, Operations: v2},
 	})
@@ -434,7 +434,7 @@ func TestProfileDefaultEnvMergedIntoProbeAndLaunch(t *testing.T) {
 	prof := NewMockProfile(ctrl)
 	prof.EXPECT().ValidateLaunch(gomock.Any()).Return(nil).AnyTimes()
 	prof.EXPECT().PrepareSession(gomock.Any(), gomock.Any()).Return(sess, nil).AnyTimes()
-	table, err := common.NewCompatibility("", nil, []common.Route[Profile]{
+	table, err := compat.NewCompatibility("", nil, []compat.Route[Profile]{
 		{Since: "1.0.0", HandlerID: "v1-term", Verified: []string{"1.0.0"}, Operations: prof},
 	})
 	require.NoError(t, err)

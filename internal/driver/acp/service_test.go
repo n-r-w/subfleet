@@ -12,7 +12,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
 	"github.com/n-r-w/subfleet/internal/driver/acp/generic"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -54,7 +53,7 @@ func TestServiceSavedSelectionsAndValidation(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act: SavedSelections extracts model without I/O.
-	sel, err := svc.SavedSelections(operator.SavedLaunch{
+	sel, err := svc.SavedSelections(driver.SavedLaunch{
 		Snapshot:        snapBytes,
 		HasManagedAgent: false,
 	})

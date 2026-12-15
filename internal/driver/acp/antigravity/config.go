@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/config"
+	configfields "github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
 	"github.com/n-r-w/subfleet/internal/driver/common"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 const (
@@ -124,7 +124,7 @@ func validPositiveDuration(value float64) bool {
 }
 
 // decodeStartupRetry consumes Antigravity's startup retry backend keys and validates their values.
-func decodeStartupRetry(fields config.Fields) (startupRetrySettings, error) {
+func decodeStartupRetry(fields configfields.Fields) (startupRetrySettings, error) {
 	opts := defaultStartupRetry()
 	if err := errors.Join(
 		fields.Read(startupRetryMaxAttemptsKey, &opts.MaxAttempts),
@@ -167,7 +167,7 @@ type roleSettings struct {
 }
 
 // DecodeBackend validates Antigravity ACP backend settings and resolves defaults.
-func (*profile) DecodeBackend(fields config.Fields, backend policy.Backend) (acp.BackendConfig, error) {
+func (*profile) DecodeBackend(fields configfields.Fields, backend policy.Backend) (acp.BackendConfig, error) {
 	var agentsDir string
 	retry, retryErr := decodeStartupRetry(fields)
 	if err := errors.Join(
@@ -206,7 +206,7 @@ func (*profile) DecodeBackend(fields config.Fields, backend policy.Backend) (acp
 
 // DecodeAgent validates Antigravity ACP role settings, mode allowlist, and agent-selection conflicts.
 func (*profile) DecodeAgent(
-	fields config.Fields, agent policy.Agent, backend policy.Backend,
+	fields configfields.Fields, agent policy.Agent, backend policy.Backend,
 ) (mode string, settings []byte, err error) {
 	var useAgent string
 	if readErr := errors.Join(
@@ -244,7 +244,7 @@ func (*profile) DecodeAgent(
 }
 
 // SavedSelections extracts original backend agent and model selections from a persisted snapshot without I/O.
-func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) operator.LaunchSelection {
+func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) driver.LaunchSelection {
 	backendAgent := ""
 	if snapshot.ManagedAgent == "" {
 		opts := decodeRoleSettings(snapshot.RoleSettings)
@@ -253,7 +253,7 @@ func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) operator.LaunchSele
 			backendAgent = extractFlagSelector(snapshot.ExtraArgs, agentFlag)
 		}
 	}
-	return operator.LaunchSelection{
+	return driver.LaunchSelection{
 		BackendAgent: backendAgent,
 		Model:        snapshot.Model,
 	}

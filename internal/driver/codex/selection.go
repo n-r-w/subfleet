@@ -6,25 +6,25 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/driver/common"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // SavedSelections reads the original Codex model, giving an explicit RPC model priority over CLI config.
-func SavedSelections(saved operator.SavedLaunch) (operator.LaunchSelection, error) {
+func SavedSelections(saved driver.SavedLaunch) (driver.LaunchSelection, error) {
 	var snapshot launch.Snapshot
 	if err := json.Unmarshal(saved.Snapshot, &snapshot); err != nil {
-		return operator.LaunchSelection{}, err
+		return driver.LaunchSelection{}, err
 	}
 	model := snapshot.Model
 	if model == "" {
 		model = cliModel(snapshot.ExtraArgs)
 	}
 	if strings.TrimSpace(model) == "" {
-		return operator.LaunchSelection{}, nil
+		return driver.LaunchSelection{}, nil
 	}
-	return operator.LaunchSelection{
+	return driver.LaunchSelection{
 		BackendAgent: "",
 		Model:        model,
 	}, nil

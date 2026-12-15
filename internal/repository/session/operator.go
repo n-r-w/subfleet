@@ -10,7 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/repository/visibility"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
@@ -42,7 +42,7 @@ func (s *Service) ListOperatorSessions(
 	ctx context.Context,
 	query operator.ListQuery,
 ) (_ []operator.SessionRecord, err error) {
-	filter, args := sqlite.SessionVisibilityFilter(query.Scope)
+	filter, args := visibility.SessionVisibilityFilter(query.Scope)
 	//nolint:gosec // G202: SessionVisibilityFilter builds SQL only from fixed predicates; inputs are parameters.
 	statement := `SELECT ` + operatorColumns + currentResult + `WHERE ` + filter + listOrder
 	if query.InactiveLimit > 0 {
@@ -86,7 +86,7 @@ func scanOperatorSession(rows *sql.Rows) (operator.SessionRecord, error) {
 
 // FindHistoryBoundary returns the committed sequence for a visible global session ID.
 func (s *Service) FindHistoryBoundary(ctx context.Context, id string, scope operator.Scope) (mo.Option[int64], error) {
-	filter, args := sqlite.SessionVisibilityFilter(scope)
+	filter, args := visibility.SessionVisibilityFilter(scope)
 	var seq int64
 	err := s.db.Reader.QueryRowContext(ctx, selectBoundary+filter, append([]any{id}, args...)...).Scan(&seq)
 	if errors.Is(err, sql.ErrNoRows) {

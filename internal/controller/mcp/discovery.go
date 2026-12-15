@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 const (
@@ -19,8 +21,8 @@ type discoveryInput struct {
 }
 
 // credentials pairs the owner token with the admitted bridge context.
-func (in discoveryInput) credentials(ctx context.Context) Credentials {
-	return Credentials{
+func (in discoveryInput) credentials(ctx context.Context) session.Credentials {
+	return session.Credentials{
 		SessionID: boundSession(ctx),
 		Token:     in.Token,
 	}

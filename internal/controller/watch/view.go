@@ -1,22 +1,22 @@
 package watch
 
 import (
-	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/controller/watch/history"
+	"github.com/n-r-w/subfleet/internal/controller/watch/render"
+	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
 )
 
 const (
 	// appTitle identifies the project summary bar.
 	appTitle = " subfleet watch · "
-	// dateLayout distinguishes same-numbered sessions by start time.
-	dateLayout = "02.01.2006 15:04"
 	// mouseHelp lists navigation controls.
 	mouseHelp = " q quit · w runs · e errors · p fold/expand · m select text · Tab/click focus · ↑/↓ move · wheel scroll"
 	// selectHelp identifies native text-selection mode.
@@ -52,7 +52,7 @@ func (m *model) screen() string {
 	layout, ok := m.layout()
 	if !ok {
 		const enlarge = "Enlarge the terminal"
-		return m.palette.fill(m.palette.tint(enlarge, textTone), m.width, canvas)
+		return m.palette.Fill(m.palette.Tint(enlarge, theme.ToneText), m.width, theme.ToneCanvas)
 	}
 	header, caption := m.summary()
 	list := m.listFrame(layout, caption)
@@ -69,7 +69,7 @@ func (m *model) screen() string {
 	lines = append(lines, header)
 	if layout.history.x > 0 {
 		for i, line := range list {
-			lines = append(lines, line+m.palette.fill(" ", 1, canvas)+transcript[i])
+			lines = append(lines, line+m.palette.Fill(" ", 1, theme.ToneCanvas)+transcript[i])
 		}
 	} else {
 		lines = append(lines, list...)
@@ -110,12 +110,12 @@ func (m *model) summary() (header, caption string) {
 	indicator := errorLabel + n
 	counts := fmt.Sprintf(countsFormat, running, len(m.sessions))
 	caption = m.runs.summary()
-	label := singleLine(m.project)
+	label := history.SingleLine(m.project)
 	prefix := appTitle
 	if m.selection != nil {
 		const attribution = " %s → %s · "
 		s := &m.selection.summary
-		prefix = fmt.Sprintf(attribution, singleLine(s.Initiator), singleLine(s.Agent))
+		prefix = fmt.Sprintf(attribution, history.SingleLine(s.Initiator), history.SingleLine(s.Agent))
 	} else if ansi.StringWidth(prefix+label+counts+indicator) > m.width {
 		prefix = " "
 	}
@@ -129,10 +129,10 @@ func (m *model) summary() (header, caption string) {
 	if m.selection != nil && ansi.StringWidth(prefix+indicator) > m.width {
 		const arrow, roles = "→", 2
 		s := &m.selection.summary
-		initiator, agent := singleLine(s.Initiator), singleLine(s.Agent)
+		initiator, agent := history.SingleLine(s.Initiator), history.SingleLine(s.Agent)
 		budget := m.width - ansi.StringWidth(arrow+indicator)
-		left := fit(initiator, max(budget/roles, budget-ansi.StringWidth(agent)))
-		prefix = left + arrow + fit(agent, budget-ansi.StringWidth(left))
+		left := theme.Fit(initiator, max(budget/roles, budget-ansi.StringWidth(agent)))
+		prefix = left + arrow + theme.Fit(agent, budget-ansi.StringWidth(left))
 		label = ""
 	}
 	counts += indicator
@@ -145,7 +145,11 @@ func (m *model) summary() (header, caption string) {
 	if extra := ansi.StringWidth(label) - available; extra > 0 {
 		label = ansi.TruncateLeft(label, extra+1, "…")
 	}
-	return m.palette.fill(bold(m.palette.tint(prefix+label+counts, textTone)), m.width, summaryBackground), caption
+	return m.palette.Fill(
+		theme.Bold(m.palette.Tint(prefix+label+counts, theme.ToneText)),
+		m.width,
+		theme.ToneSummaryBackground,
+	), caption
 }
 
 // footer displays either the refresh diagnostic or the controls for the current mouse mode.
@@ -179,25 +183,29 @@ func (m *model) footer() string {
 	}
 	if m.errors.err != nil && (m.view == errorsView || (m.listError == nil && m.runs.err == nil)) {
 		const failedErrors = " Errors: "
-		return m.palette.fill(
-			m.palette.tint(failedErrors+diagnosticText(m.errors.err), failure),
+		return m.palette.Fill(
+			m.palette.Tint(failedErrors+diagnosticLine(m.errors.err), theme.ToneFailure),
 			m.width,
-			footerBackground,
+			theme.ToneFooterBackground,
 		)
 	}
 	if m.listError != nil {
 		const failedRefresh = " Session list: "
-		return m.palette.fill(
-			m.palette.tint(failedRefresh+diagnosticText(m.listError), failure),
+		return m.palette.Fill(
+			m.palette.Tint(failedRefresh+diagnosticLine(m.listError), theme.ToneFailure),
 			m.width,
-			footerBackground,
+			theme.ToneFooterBackground,
 		)
 	}
 	if m.runs.err != nil {
 		const failedRuns = " Runs: "
-		return m.palette.fill(m.palette.tint(failedRuns+diagnosticText(m.runs.err), failure), m.width, footerBackground)
+		return m.palette.Fill(
+			m.palette.Tint(failedRuns+diagnosticLine(m.runs.err), theme.ToneFailure),
+			m.width,
+			theme.ToneFooterBackground,
+		)
 	}
-	return m.palette.fill(m.palette.tint(help, muted), m.width, footerBackground)
+	return m.palette.Fill(m.palette.Tint(help, theme.ToneMuted), m.width, theme.ToneFooterBackground)
 }
 
 // listRange keeps the selected item in view while ordering remains server-defined.
@@ -215,165 +223,42 @@ func (m *model) listLines(l layout, v viewRange) []string {
 	var rows []string
 	if l.list.headers > 0 {
 		const countLabel = " Sessions (%d)"
-		rows = append(rows, m.palette.tint(fmt.Sprintf(countLabel, len(m.sessions)), focusTone(m.focus == listPane)))
+		rows = append(
+			rows,
+			m.palette.Tint(fmt.Sprintf(countLabel, len(m.sessions)), render.FocusTone(m.focus == listPane)),
+		)
 	}
 	if len(m.sessions) == 0 {
 		switch {
 		case m.listError != nil:
-			return append(rows, m.palette.tint(listUnavailable, muted))
+			return append(rows, m.palette.Tint(listUnavailable, theme.ToneMuted))
 		case !m.loaded:
-			return append(rows, m.palette.tint(pendingList, muted))
+			return append(rows, m.palette.Tint(pendingList, theme.ToneMuted))
 		default:
-			return append(rows, m.palette.tint(emptyList, muted))
+			return append(rows, m.palette.Tint(emptyList, theme.ToneMuted))
 		}
 	}
 	width := l.list.innerWidth()
-	columns := measureColumns(m.sessions, width, l.itemRows)
+	columns := render.MeasureColumns(m.sessions, width, l.itemRows)
 	selected := m.selectedIndex()
 	for i := v.top; i < min(v.top+v.capacity, len(m.sessions)); i++ {
-		rows = append(rows, m.palette.listItem(&m.sessions[i], selected == i, selected == i && m.focus == listPane,
-			width, l.itemRows, columns)...)
+		rows = append(
+			rows,
+			render.SessionListItem(
+				m.palette,
+				&m.sessions[i],
+				selected == i,
+				selected == i && m.focus == listPane,
+				width,
+				l.itemRows,
+				columns,
+			)...,
+		)
 	}
 	return rows
 }
 
-// listColumns aligns public identifiers, role names, status and descriptions across visible rows.
-type listColumns struct {
-	pair        int
-	agent       int
-	status      int
-	description int
-}
-
-// measureColumns budgets room for the complete state label before allocating detail space.
-func measureColumns(sessions []operator.Session, width, rows int) listColumns {
-	c := listColumns{
-		pair:        maxPairWidth(sessions),
-		agent:       0,
-		status:      0,
-		description: 0,
-	}
-	for i := range sessions {
-		s := &sessions[i]
-		c.agent = max(c.agent, ansi.StringWidth(singleLine(s.Agent)))
-		c.status = max(c.status, ansi.StringWidth(singleLine(string(s.Status))))
-		c.description = max(c.description, ansi.StringWidth(singleLine(s.Description)))
-	}
-	const markerWidth, pairPrefix, columnGap, maxPreview, previewSpaceDivisor = 3, 22, 2, 14, 2
-	prefix := markerWidth
-	if rows == oneLineItem {
-		prefix = pairPrefix + c.pair
-	}
-	space := max(0, width-prefix-columnGap-c.status)
-	descriptionSpace := min(c.description+columnGap, maxPreview, space/previewSpaceDivisor)
-	if c.description == 0 {
-		descriptionSpace = 0
-	}
-	c.agent = min(c.agent, space-descriptionSpace)
-	c.description = max(0, space-c.agent-columnGap)
-	return c
-}
-
-// listItem formats one session, marking its selection across all of its rows.
-func (p *Theme) listItem(s *operator.Session, selected, focused bool, width, count int, c listColumns) []string {
-	marker := "   "
-	if selected {
-		marker = p.tint(" ▸ ", identifierTone(focused))
-	}
-	date := marker + p.tint(s.CreatedAt.Local().Format(dateLayout), muted)
-	pair := p.tint(publicPair(s, " / "), identifierTone(focused))
-	status := pad(singleLine(string(s.Status)), c.status)
-	details := p.tint(pad(singleLine(s.Agent), c.agent), textTone) + "  " + p.tint(status, stateTone(s.Status))
-	if description := singleLine(s.Description); description != "" && c.description > 0 {
-		details += "  " + p.tint(fit(description, c.description), textTone)
-	}
-	var lines []string
-	switch count {
-	case oneLineItem:
-		lines = []string{date + " " + pad(pair, c.pair) + "  " + details}
-	case twoLineItem:
-		lines = []string{date + " " + pair, "   " + details}
-	default:
-		pair = "   " + pair
-		if ansi.StringWidth(pair) > width {
-			pair = p.tint(publicPair(s, "/"), identifierTone(focused))
-		}
-		lines = []string{date, pair, "   " + details}
-	}
-	last := len(lines) - 1
-	if label := backendLabel(s); ansi.StringWidth(lines[last]+label) <= width {
-		lines[last] += p.tint(label, muted)
-	}
-	if selected {
-		background := selectedBackground
-		if focused {
-			background = focusedBackground
-		}
-		for i, line := range lines {
-			lines[i] = p.fill(line, width, background)
-		}
-	}
-	return lines
-}
-
-// maxPairWidth measures public identity labels without using the global history key as display text.
-func maxPairWidth(sessions []operator.Session) int {
-	width := 13
-	for i := range sessions {
-		width = max(width, ansi.StringWidth(publicPair(&sessions[i], " / ")))
-	}
-	return width
-}
-
-// publicPair identifies the orchestrator and its owner-local session number.
-func publicPair(s *operator.Session, sep string) string {
-	return singleLine(s.OrchestratorId) + sep + singleLine(s.LocalSessionId)
-}
-
-// backendLabel differentiates the role from its backend when they have different labels.
-func backendLabel(s *operator.Session) string {
-	if label := singleLine(s.Backend); label != "" && label != singleLine(s.Agent) {
-		const labelFormat = " [%s]"
-		return fmt.Sprintf(labelFormat, label)
-	}
-	return ""
-}
-
-// stateTone colors the current session status independently of historical turn outcomes.
-func stateTone(status operator.SessionStatus) tone {
-	switch status {
-	case operator.Starting, operator.Running:
-		return activity
-	case operator.Idle:
-		return success
-	case operator.Error:
-		return failure
-	case operator.Suspended:
-		return muted
-	}
-	return muted
-}
-
-// diagnosticText puts the transport cause first so a long request URL cannot hide it.
-func diagnosticText(err error) string {
-	if transport, ok := errors.AsType[*url.Error](err); ok {
-		return singleLine(transport.Err.Error()) + " · " + singleLine(err.Error())
-	}
-	return singleLine(err.Error())
-}
-
-// identifierTone keeps identity readable when pane focus moves elsewhere.
-func identifierTone(focused bool) tone {
-	if focused {
-		return accent
-	}
-	return textTone
-}
-
-// focusTone distinguishes the active heading from the other pane.
-func focusTone(focused bool) tone {
-	if focused {
-		return accent
-	}
-	return muted
+// diagnosticLine formats a transport or refresh error as a single terminal-safe line.
+func diagnosticLine(err error) string {
+	return history.SingleLine(transport.DiagnosticText(err))
 }

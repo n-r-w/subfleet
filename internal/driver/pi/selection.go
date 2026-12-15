@@ -4,16 +4,16 @@ import (
 	"encoding/json/v2"
 	"strings"
 
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/common"
 	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // SavedSelections reads the original named agent and model without resolving native defaults.
-func SavedSelections(saved operator.SavedLaunch) (operator.LaunchSelection, error) {
+func SavedSelections(saved driver.SavedLaunch) (driver.LaunchSelection, error) {
 	var snapshot launch.Snapshot
 	if err := json.Unmarshal(saved.Snapshot, &snapshot); err != nil {
-		return operator.LaunchSelection{}, err
+		return driver.LaunchSelection{}, err
 	}
 	var agent, model, provider common.Selector
 	for flag, operand := range common.Operands(launch.BuildArgs(snapshot, "", false), classifySelectionOperand) {
@@ -31,7 +31,7 @@ func SavedSelections(saved operator.SavedLaunch) (operator.LaunchSelection, erro
 			provider.Add(operand.SelectorValue(false))
 		}
 	}
-	return operator.LaunchSelection{
+	return driver.LaunchSelection{
 		BackendAgent: agent.Value(),
 		Model:        modelSelection(model.Value(), provider),
 	}, nil

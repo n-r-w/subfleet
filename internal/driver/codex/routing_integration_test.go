@@ -20,12 +20,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	cfgloader "github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/driver/codex/requests"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -118,10 +118,10 @@ done
 		return nil
 	}
 
-	table, err := common.NewCompatibility(
+	table, err := compat.NewCompatibility(
 		"0.136.0",
 		[]string{"codex-cli", "codex"},
-		[]common.Route[operations]{
+		[]compat.Route[operations]{
 			{Since: "0.136.0", HandlerID: "v1-rpc", Verified: []string{"0.172.0"}, Operations: v1Ops},
 			{Since: "0.200.0", HandlerID: "v2-rpc", Verified: []string{"0.200.0"}, Operations: v2Ops},
 		},
@@ -188,7 +188,7 @@ done
 	)
 	decodedBackend, decOkErr := newConfigDecoderWithCompatibility(
 		table,
-	).DecodeBackend(cfgloader.Fields{}, config.Backend{
+	).DecodeBackend(fields.Fields{}, config.Backend{
 		Driver:    "",
 		Profile:   "",
 		Bin:       probeBin,
@@ -201,7 +201,7 @@ done
 	_, probeStatErr := os.Stat(probeMarker)
 	require.ErrorIs(t, probeStatErr, os.ErrNotExist)
 
-	_, decErr := newConfigDecoderWithCompatibility(table).DecodeBackend(cfgloader.Fields{}, config.Backend{
+	_, decErr := newConfigDecoderWithCompatibility(table).DecodeBackend(fields.Fields{}, config.Backend{
 		Driver:    "",
 		Profile:   "",
 		Bin:       probeBin,

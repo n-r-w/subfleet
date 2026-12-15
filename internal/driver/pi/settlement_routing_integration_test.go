@@ -18,7 +18,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/driver/pi/submission"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
@@ -70,7 +70,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			},
 		}
 	}
-	table, err := common.NewCompatibility("", nil, []common.Route[operations]{
+	table, err := compat.NewCompatibility("", nil, []compat.Route[operations]{
 		{Since: "1.7.0", HandlerID: "v1-rpc", Verified: []string{"1.7.0"}, Operations: defaultOperations()},
 		{Since: "2.0.0", HandlerID: "v2-settle", Verified: []string{"2.0.0"}, Operations: v2Ops},
 	})

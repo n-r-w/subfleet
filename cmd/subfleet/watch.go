@@ -10,11 +10,13 @@ import (
 	"syscall"
 
 	"github.com/alecthomas/kong"
+	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/watch"
+	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/repository/projectdir"
+	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 )
 
 const (
@@ -66,18 +68,18 @@ func (watchCmd) Help() string {
 // Run prints available themes or gives the terminal to the watch client.
 func (c *watchCmd) Run(ctx context.Context, rt *cliRuntime) error {
 	if c.ListThemes {
-		_, err := fmt.Fprintln(rt.stdout, strings.Join(watch.ThemeNames(), "\n"))
+		_, err := fmt.Fprintln(rt.stdout, strings.Join(theme.Names(), "\n"))
 		return err
 	}
-	env, err := config.ReadEnvironment()
+	cfgEnv, err := env.ReadEnvironment()
 	if err != nil {
 		return fmt.Errorf("load process configuration: %w", err)
 	}
-	preferences, err := config.LoadWatchTheme(env.ConfigPath)
+	preferences, err := watch.LoadThemePreference(cfgEnv.ConfigPath)
 	if err != nil {
 		return err
 	}
-	theme, err := watch.SelectTheme(preferences.Theme.OrElse(watch.DefaultTheme))
+	selectedTheme, err := theme.Select(preferences.Theme.OrElse(theme.Default))
 	if err != nil {
 		return fmt.Errorf(
 			"configuration %q: %w; run sfw --%s to list available themes",
@@ -88,5 +90,17 @@ func (c *watchCmd) Run(ctx context.Context, rt *cliRuntime) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGHUP)
 	defer stop()
-	return watch.Run(ctx, projectdir.New(), c.URL, string(c.Agent), theme, os.Stdin, os.Stdout)
+	dirs := projectdir.New()
+	resolveScope := func(ctx context.Context, cwd string) (string, mo.Option[string], error) {
+		physical, resolveErr := dirs.ResolveWorkingDirectory(cwd)
+		if resolveErr != nil {
+			return "", mo.None[string](), fmt.Errorf("resolve watch directory: %w", resolveErr)
+		}
+		gitCommonDir, gitErr := dirs.ResolveGitCommonDir(ctx, physical)
+		if gitErr != nil {
+			return "", mo.None[string](), gitErr
+		}
+		return physical, gitCommonDir, nil
+	}
+	return watch.Run(ctx, resolveScope, c.URL, string(c.Agent), selectedTheme, os.Stdin, os.Stdout)
 }

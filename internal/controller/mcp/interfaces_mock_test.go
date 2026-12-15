@@ -159,7 +159,7 @@ func (mr *MockOrchestratorUsecaseMockRecorder) Initialize(ctx, sessionID, cwd an
 }
 
 // VerifyOrchestrator mocks base method.
-func (m *MockOrchestratorUsecase) VerifyOrchestrator(ctx context.Context, credentials Credentials) (session.Identity, error) {
+func (m *MockOrchestratorUsecase) VerifyOrchestrator(ctx context.Context, credentials session.Credentials) (session.Identity, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "VerifyOrchestrator", ctx, credentials)
 	ret0, _ := ret[0].(session.Identity)

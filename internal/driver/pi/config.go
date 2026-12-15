@@ -5,8 +5,9 @@ import (
 	"errors"
 
 	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 )
 
 // sessionDirKey names the native session directory option for installations and roles.
@@ -26,7 +27,7 @@ func NewConfigDecoder() *ConfigDecoder {
 }
 
 // newConfigDecoderWithCompatibility constructs a Pi configuration decoder using the given compatibility table.
-func newConfigDecoderWithCompatibility(compatibility common.Compatibility[operations]) *ConfigDecoder {
+func newConfigDecoderWithCompatibility(compatibility compat.Compatibility[operations]) *ConfigDecoder {
 	ops, ok := compatibility.Default()
 	if !ok {
 		return &ConfigDecoder{validateExtraArgs: nil}
@@ -47,13 +48,13 @@ type agentSettings struct {
 }
 
 // DecodeBackend validates a Pi installation and resolves its native session path.
-func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backend) (policy.Backend, error) {
+func (d *ConfigDecoder) DecodeBackend(f fields.Fields, backend policy.Backend) (policy.Backend, error) {
 	const defaultBin = "pi"
 	if backend.Bin == "" {
 		backend.Bin = defaultBin
 	}
 	var options backendSettings
-	if err := errors.Join(fields.ReadPath(sessionDirKey, &options.SessionDir), fields.CheckEmpty()); err != nil {
+	if err := errors.Join(f.ReadPath(sessionDirKey, &options.SessionDir), f.CheckEmpty()); err != nil {
 		return policy.Backend{}, err
 	}
 	if d.validateExtraArgs == nil {
@@ -68,17 +69,17 @@ func (d *ConfigDecoder) DecodeBackend(fields config.Fields, backend policy.Backe
 }
 
 // DecodeAgent validates the Pi options for a role.
-func (*ConfigDecoder) DecodeAgent(fields config.Fields, _ policy.Agent, _ policy.Backend) ([]byte, error) {
+func (*ConfigDecoder) DecodeAgent(f fields.Fields, _ policy.Agent, _ policy.Backend) ([]byte, error) {
 	const (
 		useAgentKey            = "use_agent"
 		replaceSystemPromptKey = "replace_system_prompt"
 	)
 	var options agentSettings
 	if err := errors.Join(
-		fields.ReadPath(sessionDirKey, &options.SessionDir),
-		fields.Read(useAgentKey, &options.UseAgent),
-		fields.Read(replaceSystemPromptKey, &options.ReplaceSystemPrompt),
-		fields.CheckEmpty(),
+		f.ReadPath(sessionDirKey, &options.SessionDir),
+		f.Read(useAgentKey, &options.UseAgent),
+		f.Read(replaceSystemPromptKey, &options.ReplaceSystemPrompt),
+		f.CheckEmpty(),
 	); err != nil {
 		return nil, err
 	}

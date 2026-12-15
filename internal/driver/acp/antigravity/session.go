@@ -9,8 +9,6 @@ import (
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
-	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/launch"
-	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/outcome"
 	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
@@ -37,7 +35,7 @@ func (s *launchSession) LaunchArgs() ([]string, error) {
 	if selectedAgent == "" {
 		selectedAgent = decodeRoleSettings(s.ctx.Snapshot.RoleSettings).UseAgent
 	}
-	return launch.BuildArgs(s.ctx, selectedAgent, s.logPath)
+	return buildLaunchArgs(s.ctx, selectedAgent, s.logPath)
 }
 
 // OpenSession retries transient Antigravity model catalog timeouts when explicit model selection and retries apply.
@@ -91,7 +89,7 @@ func (s *launchSession) openSessionBeforePrompt(
 			return result, backoff.Permanent(openErr)
 		}
 		if !offersModelSelection(result.ConfigOptions) {
-			return result, outcome.ModelCatalogStartupError(s.logPath, logOffset)
+			return result, modelCatalogStartupError(s.logPath, logOffset)
 		}
 		return result, nil
 	}, backoff.WithBackOff(delays), backoff.WithMaxTries(maxAttempts), backoff.WithMaxElapsedTime(0))
@@ -111,7 +109,7 @@ func (s *launchSession) BeforeTurn() {
 // NewBlockFilter constructs a turn-scoped filter that suppresses Antigravity notices while retaining raw text locally.
 func (s *launchSession) NewBlockFilter() updates.BlockFilter {
 	s.rawTexts = nil
-	inner := outcome.NewBlockFilter()
+	inner := newBlockFilter()
 	return func(kind state.OutputKind, text string) (string, bool) {
 		if kind == state.Text {
 			s.rawTexts = append(s.rawTexts, text)
@@ -126,7 +124,7 @@ func (s *launchSession) ClassifyTurn(in submission.TurnInput) submission.TurnOut
 	if rawText == "" {
 		rawText = in.AccumulatedText
 	}
-	return outcome.Classify(in, rawText, s.logPath, s.logOffset)
+	return classifyTurn(in, rawText, s.logPath, s.logOffset)
 }
 
 // Close removes the per-launch private diagnostic log file.

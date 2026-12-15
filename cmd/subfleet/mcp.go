@@ -8,7 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/bridge"
 )
 
@@ -27,7 +27,7 @@ type mcpCmd struct {
 
 // Run serves protocol frames on stdout and leaves daemon state untouched.
 func (c *mcpCmd) Run(ctx context.Context) error {
-	sessionID, err := config.BridgeSessionID()
+	sessionID, err := env.BridgeSessionID()
 	if err != nil {
 		return err
 	}

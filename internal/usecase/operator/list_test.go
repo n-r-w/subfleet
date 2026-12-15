@@ -27,18 +27,18 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	reads, failedReads := 0, 0
 	decodeErr := errors.New("decode snapshot")
 	svc := New(repo, source, dirs, nil, nil, map[driver.Kind]LaunchReader{
-		driver.PiRPC: func(saved SavedLaunch) (LaunchSelection, error) {
+		driver.PiRPC: func(saved driver.SavedLaunch) (driver.LaunchSelection, error) {
 			reads++
 			require.Equal(t, "saved original", string(saved.Snapshot))
-			return LaunchSelection{
+			return driver.LaunchSelection{
 				BackendAgent: "NativeReviewer",
 				Model:        "fixture-model",
 			}, nil
 		},
-		driver.CodexAppServer: func(saved SavedLaunch) (LaunchSelection, error) {
+		driver.CodexAppServer: func(saved driver.SavedLaunch) (driver.LaunchSelection, error) {
 			failedReads++
 			require.Equal(t, "unreadable launch", string(saved.Snapshot))
-			return LaunchSelection{
+			return driver.LaunchSelection{
 				BackendAgent: "unusable-agent",
 				Model:        "unusable-model",
 			}, decodeErr
@@ -92,7 +92,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 		CreatedAt:        created,
 		UpdatedAt:        updated,
 		LastTurnAt:       mo.Some(lastTurn),
-		Launch: SavedLaunch{
+		Launch: driver.SavedLaunch{
 			Snapshot:        []byte("saved original"),
 			HasManagedAgent: false,
 		},
@@ -119,7 +119,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 			CreatedAt:        time.Time{},
 			UpdatedAt:        time.Time{},
 			LastTurnAt:       mo.None[time.Time](),
-			Launch: SavedLaunch{
+			Launch: driver.SavedLaunch{
 				Snapshot:        []byte("unreadable launch"),
 				HasManagedAgent: false,
 			},

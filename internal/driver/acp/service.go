@@ -11,10 +11,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/manageddef"
 	usecasecatalog "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -24,7 +23,7 @@ const managedDefinitionPrefix = "subfleet-acp-"
 // Service owns ACP probing, session launching, saved selection decoding, and managed-agent lifecycle.
 type Service struct {
 	profiles      map[driver.ProfileKind]ProfileRegistration
-	installed     *common.ManagedDefinitionStore
+	installed     *manageddef.ManagedDefinitionStore
 	timeouts      timeouts
 	clientVersion string
 }
@@ -39,7 +38,7 @@ var (
 func New(profiles map[driver.ProfileKind]ProfileRegistration, clientVersion string) *Service {
 	return &Service{
 		profiles:      maps.Clone(profiles),
-		installed:     common.NewManagedDefinitionStore(),
+		installed:     manageddef.NewManagedDefinitionStore(),
 		timeouts:      defaultTimeouts(),
 		clientVersion: clientVersion,
 	}
@@ -61,14 +60,14 @@ func (s *Service) CheckAvailability(ctx context.Context, backend policy.Backend)
 }
 
 // SavedSelections extracts original backend selections from a saved ACP launch snapshot without I/O.
-func (s *Service) SavedSelections(saved operator.SavedLaunch) (operator.LaunchSelection, error) {
+func (s *Service) SavedSelections(saved driver.SavedLaunch) (driver.LaunchSelection, error) {
 	var snapshot LaunchSnapshot
 	if err := json.Unmarshal(saved.Snapshot, &snapshot); err != nil {
-		return operator.LaunchSelection{}, fmt.Errorf("decode ACP launch snapshot: %w", err)
+		return driver.LaunchSelection{}, fmt.Errorf("decode ACP launch snapshot: %w", err)
 	}
 	reg, err := s.lookupProfile(snapshot.Profile)
 	if err != nil {
-		return operator.LaunchSelection{}, err
+		return driver.LaunchSelection{}, err
 	}
 	return reg.Profile.SavedSelections(snapshot), nil
 }

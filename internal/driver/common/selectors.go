@@ -1,3 +1,4 @@
+// Package common supplies lightweight helpers shared across backend drivers.
 package common
 
 import (

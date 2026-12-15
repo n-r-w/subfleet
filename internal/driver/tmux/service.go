@@ -8,7 +8,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
+	"github.com/n-r-w/subfleet/internal/driver/manageddef"
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
@@ -17,7 +18,7 @@ import (
 // Service owns terminal installations and selects their native profiles.
 type Service struct {
 	profiles  map[driver.ProfileKind]ProfileRegistration
-	installed *common.ManagedDefinitionStore // Only the serialized configuration lifecycle changes this set.
+	installed *manageddef.ManagedDefinitionStore // Only the serialized configuration lifecycle changes this set.
 }
 
 var (
@@ -37,7 +38,7 @@ const (
 func New(profiles map[driver.ProfileKind]ProfileRegistration) *Service {
 	return &Service{
 		profiles:  profiles,
-		installed: common.NewManagedDefinitionStore(),
+		installed: manageddef.NewManagedDefinitionStore(),
 	}
 }
 
@@ -53,7 +54,7 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 		}
 	}
 	env := terminalEnv(reg.DefaultEnv, backend.Env)
-	if _, err := common.LookPath(executable, env); err != nil {
+	if _, err := compat.LookPath(executable, env); err != nil {
 		return catalog.Availability{
 			Failure:   err,
 			Version:   "",
@@ -62,7 +63,7 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 		}
 	}
 	backend.Env = env
-	return common.ProbeVersion(ctx, backend, reg.Compatibility)
+	return compat.ProbeVersion(ctx, backend, reg.Compatibility)
 }
 
 // profileLabel returns the display label for a registered profile or a safe fallback for persisted records.

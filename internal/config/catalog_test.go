@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
@@ -172,8 +173,8 @@ func TestBackendTypeAndProfileYAML(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			mockDecoder := NewMockDriverConfigDecoder(ctrl)
 			mockDecoder.EXPECT().DecodeBackend(gomock.Any(), gomock.Any()).DoAndReturn(
-				func(fields Fields, backend policy.Backend) (policy.Backend, error) {
-					if checkErr := fields.CheckEmpty(); checkErr != nil {
+				func(f fields.Fields, backend policy.Backend) (policy.Backend, error) {
+					if checkErr := f.CheckEmpty(); checkErr != nil {
 						return policy.Backend{}, checkErr
 					}
 					if tc.wantError == "" {
@@ -194,7 +195,7 @@ func TestBackendTypeAndProfileYAML(t *testing.T) {
 
 			// Act through YAML decode and startup validation.
 			doc := defaultDocument()
-			err := decodeYAML(strings.NewReader(tc.yaml), &doc)
+			err := fields.Decode(strings.NewReader(tc.yaml), &doc)
 			var cfg policy.Config
 			if err == nil {
 				cfg, err = doc.validate("/isolated-config", decoders{

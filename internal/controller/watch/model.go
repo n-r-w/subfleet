@@ -2,23 +2,37 @@ package watch
 
 import (
 	"context"
-	"errors"
-	"net/http"
 	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/controller/watch/history"
+	"github.com/n-r-w/subfleet/internal/controller/watch/render"
+	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
 )
 
 // refreshInterval gives live session summaries time to change between serial requests.
 const refreshInterval = 500 * time.Millisecond
 
+// journalStream adapts one transport subscription into Bubble Tea commands with pointer-identity fencing.
+type journalStream struct {
+	receive tea.Cmd
+	cancel  func()
+}
+
+// received wraps one transport batch with the stream identity that produced it.
+type received struct {
+	stream *journalStream
+	batch  transport.Batch
+}
+
 // model owns the terminal's selection, viewport and only active history subscription.
 type model struct {
 	project       string
-	palette       *Theme
+	palette       *theme.Theme
 	width         int
 	height        int
 	focus         pane
@@ -34,18 +48,19 @@ type model struct {
 	runs          runPane
 	refreshRuns   tea.Cmd
 	refresh       tea.Cmd
-	subscribe     func(string, int64) *subscription
+	subscribe     func(string, int64) *journalStream
 }
 
 var _ tea.Model = (*model)(nil)
 
-// selection keeps a global session ID and its stream generation, cursor and projected history.
+// selection keeps a global session ID and its stream generation, cursor, projected history, and viewport cache.
 type selection struct {
 	summary  operator.Session
-	stream   *subscription
+	stream   *journalStream
 	cursor   int64
 	faultTop int
-	history  history
+	history  history.History
+	viewport historyViewport
 	err      error
 }
 
@@ -94,7 +109,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		next = m.useEvents(msg)
 	}
 	if l, ok := m.layout(); ok && m.selection != nil {
-		m.selection.history.format(l.history.innerWidth(), l.history.bodyHeight(), m.expanded, m.palette)
+		m.selection.viewport.format(
+			&m.selection.history,
+			l.history.innerWidth(),
+			l.history.bodyHeight(),
+			m.expanded,
+			m.palette,
+		)
 	}
 	return m, next
 }
@@ -103,7 +124,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) useCollection(msg collection) tea.Cmd {
 	m.loaded, m.listError = true, msg.err
 	if msg.err != nil {
-		if denied(msg.err) {
+		if transport.IsDenied(msg.err) {
 			m.sessions = nil
 			return m.selectSession(operator.Session{})
 		}
@@ -135,30 +156,24 @@ func (m *model) useEvents(msg received) tea.Cmd {
 	if s == nil || s.stream != msg.stream {
 		return nil
 	}
-	s.err = msg.err
-	for i := range msg.events {
-		ev := &msg.events[i]
+	s.err = msg.batch.Err
+	for i := range msg.batch.Events {
+		ev := &msg.batch.Events[i]
 		if ev.Seq <= s.cursor {
 			continue
 		}
-		s.history.apply(ev)
+		s.history.Apply(ev)
 		s.cursor = ev.Seq
 	}
-	if msg.err == nil {
+	if msg.batch.Err == nil && !msg.batch.Closed {
 		return s.stream.receive
 	}
 	s.stream.cancel()
 	s.stream = nil
-	if denied(msg.err) {
+	if transport.IsDenied(msg.batch.Err) {
 		return m.selectSession(operator.Session{})
 	}
 	return nil
-}
-
-// denied identifies an Operator rejection that invalidates previously visible data.
-func denied(err error) bool {
-	r, ok := errors.AsType[*rejection](err)
-	return ok && (r.status == http.StatusForbidden || r.status == http.StatusNotFound)
 }
 
 // selectSession cancels the previous reader before moving to another global journal key.
@@ -178,7 +193,8 @@ func (m *model) selectSession(selected operator.Session) tea.Cmd {
 		stream:   nil,
 		cursor:   0,
 		faultTop: 0,
-		history:  history{},
+		history:  history.History{},
+		viewport: historyViewport{},
 		err:      nil,
 	}
 	return m.openSelected()
@@ -248,7 +264,7 @@ func (m *model) openRunSession() tea.Cmd {
 
 // layout gives input and view one set of pane rectangles.
 func (m *model) layout() (layout, bool) {
-	l, ok := measure(m.width, m.height, maxPairWidth(m.sessions))
+	l, ok := measure(m.width, m.height, render.MaxPairWidth(m.sessions))
 	if ok && m.view == runsView {
 		if l.history.bodyHeight() > 1 {
 			l.history.headers++
@@ -271,7 +287,7 @@ func (m *model) layout() (layout, bool) {
 }
 
 // newModel connects terminal actions to the context-bound Operator operations.
-func newModel(ctx context.Context, client client, project string, colors *Theme) *model {
+func newModel(ctx context.Context, client *transport.Client, project string, colors *theme.Theme) *model {
 	return &model{
 		project:   project,
 		palette:   colors,
@@ -287,7 +303,7 @@ func newModel(ctx context.Context, client client, project string, colors *Theme)
 		view:      sessionsView,
 		errors:    errorPane{},
 		refreshErrors: func() tea.Msg {
-			failures, err := client.listErrors(ctx)
+			failures, err := client.ListErrors(ctx)
 			return errorCollection{
 				failures: failures,
 				err:      err,
@@ -295,19 +311,32 @@ func newModel(ctx context.Context, client client, project string, colors *Theme)
 		},
 		runs: runPane{},
 		refreshRuns: func() tea.Msg {
-			runs, err := client.listRuns(ctx)
+			runs, err := client.ListRuns(ctx)
 			return runCollection{
 				runs: runs,
 				err:  err,
 			}
 		},
 		refresh: func() tea.Msg {
-			sessions, err := client.list(ctx)
+			sessions, err := client.ListSessions(ctx)
 			return collection{
 				sessions: sessions,
 				err:      err,
 			}
 		},
-		subscribe: func(id string, after int64) *subscription { return client.subscribe(ctx, id, after) },
+		subscribe: func(id string, after int64) *journalStream {
+			sub := client.Subscribe(ctx, id, after)
+			var stream *journalStream
+			stream = &journalStream{
+				receive: func() tea.Msg {
+					return received{
+						stream: stream,
+						batch:  sub.Receive(),
+					}
+				},
+				cancel: sub.Close,
+			}
+			return stream
+		},
 	}
 }

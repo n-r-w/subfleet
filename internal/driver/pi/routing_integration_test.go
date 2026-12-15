@@ -21,12 +21,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	cfgloader "github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
 	"github.com/n-r-w/subfleet/internal/driver/pi/submission"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -110,7 +111,7 @@ done
 		return s.ObserveRecord(ctx, t, record)
 	}
 
-	table, err := common.NewCompatibility("1.6.0", nil, []common.Route[operations]{
+	table, err := compat.NewCompatibility("1.6.0", nil, []compat.Route[operations]{
 		{Since: "1.7.0", HandlerID: "v1-rpc", Verified: []string{"1.7.0"}, Operations: v1Ops},
 		{Since: "2.0.0", HandlerID: "v2-rpc", Verified: []string{"2.0.0"}, Operations: v2Ops},
 	})
@@ -170,7 +171,7 @@ done
 	)
 	decodedBackend, decOkErr := newConfigDecoderWithCompatibility(
 		table,
-	).DecodeBackend(cfgloader.Fields{}, config.Backend{
+	).DecodeBackend(fields.Fields{}, config.Backend{
 		Driver:    "",
 		Profile:   "",
 		Bin:       probeBin,
@@ -183,7 +184,7 @@ done
 	_, probeStatErr := os.Stat(probeMarker)
 	require.ErrorIs(t, probeStatErr, os.ErrNotExist)
 
-	_, decErr := newConfigDecoderWithCompatibility(table).DecodeBackend(cfgloader.Fields{}, config.Backend{
+	_, decErr := newConfigDecoderWithCompatibility(table).DecodeBackend(fields.Fields{}, config.Backend{
 		Driver:    "",
 		Profile:   "",
 		Bin:       probeBin,
@@ -341,16 +342,16 @@ done
 		}
 		altLaunchIDs = append(altLaunchIDs, native)
 		args := ops.buildArgs(snapshot, native, altReq.BackendID != "")
-		proc, startErr := common.StartProcess(
+		proc, startErr := proc.StartProcess(
 			ctx, "Pi", "RPC", snapshot.Executable, altReq.PhysicalCWD, args, snapshot.Env,
-			common.AgentEnv(altReq.Agent, altReq.ID, altReq.Depth),
+			proc.AgentEnv(altReq.Agent, altReq.ID, altReq.Depth),
 		)
 		if proc == nil {
 			return nil, startErr
 		}
 		return newHandle(ctx, proc, altReq.Epoch, altEvents, ops), startErr
 	}
-	altTable, err := common.NewCompatibility("", nil, []common.Route[operations]{
+	altTable, err := compat.NewCompatibility("", nil, []compat.Route[operations]{
 		{Since: "3.0.0", HandlerID: "v3-custom-id", Verified: []string{"3.0.0"}, Operations: altOps},
 	})
 	require.NoError(t, err)

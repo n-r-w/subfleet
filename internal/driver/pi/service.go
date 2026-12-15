@@ -6,7 +6,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
 	"github.com/n-r-w/subfleet/internal/driver/pi/settlement"
@@ -40,7 +40,7 @@ type operations struct {
 
 // Service prepares and launches configured Pi installations.
 type Service struct {
-	compatibility common.Compatibility[operations]
+	compatibility compat.Compatibility[operations]
 }
 
 // Service supplies Pi prerequisite checks to the catalog.
@@ -53,22 +53,22 @@ var (
 func New() *Service { return newWithCompatibility(defaultCompatibility()) }
 
 // newWithCompatibility constructs a Pi adapter with an explicit compatibility table.
-func newWithCompatibility(compatibility common.Compatibility[operations]) *Service {
+func newWithCompatibility(compatibility compat.Compatibility[operations]) *Service {
 	return &Service{compatibility: compatibility}
 }
 
 // CheckAvailability identifies the local Pi CLI and selects its RPC handler.
 func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend) catalog.Availability {
-	return common.ProbeVersion(ctx, backend, s.compatibility)
+	return compat.ProbeVersion(ctx, backend, s.compatibility)
 }
 
 // defaultCompatibility returns the production Pi CLI version-routing table.
-func defaultCompatibility() common.Compatibility[operations] {
+func defaultCompatibility() compat.Compatibility[operations] {
 	const (
 		handler  = "agent-settled-rpc"
 		verified = "1.7.0"
 	)
-	return common.MustNewCompatibility("", nil, []common.Route[operations]{{
+	return compat.MustNewCompatibility("", nil, []compat.Route[operations]{{
 		Since:      verified,
 		HandlerID:  handler,
 		Verified:   []string{verified},

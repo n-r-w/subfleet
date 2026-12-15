@@ -13,16 +13,18 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
 )
 
 // TestRunNavigation checks compact paging and selection independently of the pinned, paused journal.
 func TestRunNavigation(t *testing.T) {
 	t.Parallel()
 	// Arrange a long paused journal and a newer closure behind an active run.
-	m := newModel(t.Context(), client{}, "/project", testWatchTheme(t))
+	m := newModel(t.Context(), &transport.Client{}, "/project", testWatchTheme(t))
 	m.Update(tea.WindowSizeMsg{Width: 24, Height: 16})
-	stream := newWatchTestStream(t)
-	m.subscribe = func(string, int64) *subscription { return stream }
+	stream, _ := newWatchTestStream(t)
+	m.subscribe = func(string, int64) *journalStream { return stream }
 	m.key("p")
 	m.Update(collection{
 		sessions: []operator.Session{watchTestSession("sf-7", 10)},
@@ -30,11 +32,16 @@ func TestRunNavigation(t *testing.T) {
 	})
 	m.Update(received{
 		stream: stream,
-		events: []operator.HistoryEvent{watchTestAnswer("sf-7", 8, strings.Repeat("passage\n\n", 20))},
-		err:    nil,
+		batch: transport.Batch{
+			Stream:   nil,
+			Events:   []operator.HistoryEvent{watchTestAnswer("sf-7", 8, strings.Repeat("passage\n\n", 20))},
+			Admitted: false,
+			Err:      nil,
+			Closed:   false,
+		},
 	})
 	m.move(historyPane, -4)
-	top := m.selection.history.top
+	top := m.selection.viewport.top
 	require.Positive(t, top)
 	run := operator.WorkflowRun{
 		Agent:          new("reviewer"),
@@ -107,15 +114,20 @@ func TestRunNavigation(t *testing.T) {
 	require.NotContains(t, frame(), "draft")
 	require.Same(t, stream, m.selection.stream)
 	require.Equal(t, int64(8), m.selection.cursor)
-	require.Equal(t, top, m.selection.history.top)
+	require.Equal(t, top, m.selection.viewport.top)
 	// Act by interrupting history while the journal is paused outside discovery.
 	m.Update(received{
 		stream: stream,
-		events: nil,
-		err:    io.EOF,
+		batch: transport.Batch{
+			Stream:   nil,
+			Events:   nil,
+			Admitted: false,
+			Err:      io.EOF,
+			Closed:   true,
+		},
 	})
-	resumed := newWatchTestStream(t)
-	m.subscribe = func(id string, after int64) *subscription {
+	resumed, _ := newWatchTestStream(t)
+	m.subscribe = func(id string, after int64) *journalStream {
 		require.Equal(t, "sf-7", id)
 		require.Equal(t, int64(8), after)
 		return resumed
@@ -123,18 +135,23 @@ func TestRunNavigation(t *testing.T) {
 	m.Update(collection{})
 	m.Update(received{
 		stream: resumed,
-		events: []operator.HistoryEvent{watchTestAnswer("sf-7", 9, "new event")},
-		err:    nil,
+		batch: transport.Batch{
+			Stream:   nil,
+			Events:   []operator.HistoryEvent{watchTestAnswer("sf-7", 9, "new event")},
+			Admitted: false,
+			Err:      nil,
+			Closed:   false,
+		},
 	})
 	// Assert replay advances the cursor without moving the reading position.
 	require.Equal(t, int64(9), m.selection.cursor)
-	require.Equal(t, top, m.selection.history.top)
+	require.Equal(t, top, m.selection.viewport.top)
 	// Act on actual denial of the run collection only.
 	m.Update(runCollection{
 		runs: nil,
-		err: &rejection{
-			status: 403,
-			detail: "denied",
+		err: &transport.RejectionError{
+			Status: 403,
+			Detail: "denied",
 		},
 	})
 	// Assert the affected data clears, but the omitted journal stays pinned.
@@ -147,11 +164,11 @@ func TestRunsPanelListChronologyAndSessionJump(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a wide terminal with one delegated run and one standalone run, each with transition history.
-	m := newModel(t.Context(), client{}, "/project", testWatchTheme(t))
+	m := newModel(t.Context(), &transport.Client{}, "/project", testWatchTheme(t))
 	m.Update(tea.WindowSizeMsg{Width: 140, Height: 30})
-	stream := newWatchTestStream(t)
+	stream, _ := newWatchTestStream(t)
 	var openedID string
-	m.subscribe = func(id string, _ int64) *subscription {
+	m.subscribe = func(id string, _ int64) *journalStream {
 		openedID = id
 		return stream
 	}
@@ -639,7 +656,7 @@ func TestStandaloneRunOrchestratorAndDescriptionRendering(t *testing.T) {
 	}
 	var pane runPane
 	pane.apply([]operator.WorkflowRun{run}, nil, sameRun)
-	colors, err := SelectTheme(DefaultTheme)
+	colors, err := theme.Select(theme.Default)
 	require.NoError(t, err)
 
 	// Act by rendering the left list, collapsed detail header, and expanded detail metadata.

@@ -8,8 +8,9 @@ import (
 
 	"github.com/alecthomas/kong"
 
-	"github.com/n-r-w/subfleet/internal/config"
-	"github.com/n-r-w/subfleet/internal/controller/client"
+	"github.com/n-r-w/subfleet/internal/config/env"
+	"github.com/n-r-w/subfleet/internal/controller/hook"
+	hookantigravity "github.com/n-r-w/subfleet/internal/controller/hook/antigravity"
 )
 
 const (
@@ -56,26 +57,26 @@ func hookShouldFailOpen(err error) bool {
 
 // Run executes a client hook with strict fail-open semantics.
 func (c *hookCmd) Run(ctx context.Context, rt *cliRuntime) error {
-	boundSession, err := config.BridgeSessionID()
+	boundSession, err := env.BridgeSessionID()
 	if err != nil {
-		_, _ = io.WriteString(rt.stdout, client.EmptyHookReply)
+		_, _ = io.WriteString(rt.stdout, hook.EmptyHookReply)
 		//nolint:nilerr // Hooks fail open with {} on malformed session binding.
 		return nil
 	}
 
 	stateDir := strings.TrimSpace(c.StateDir)
 	if stateDir == "" {
-		if defDir, dirErr := config.DefaultStateDir(); dirErr == nil {
+		if defDir, dirErr := env.DefaultStateDir(); dirErr == nil {
 			stateDir = defDir
 		}
 	}
 
-	env := client.HookEnv{
+	hookEnv := hook.Env{
 		Stdin:          rt.stdin,
 		BoundSession:   boundSession,
-		Daemon:         client.NewDaemon(c.URL, 0),
-		Store:          client.NewStateStore(stateDir),
+		Daemon:         hook.NewDaemon(c.URL, 0),
+		Store:          hook.NewStateStore(stateDir),
 		ManagedByHooks: c.ManagedByHooks,
 	}
-	return newClientRegistry().RunHook(ctx, c.Client, c.Event, env, rt.stdout)
+	return hook.NewRegistry(hookantigravity.New()).RunHook(ctx, c.Client, c.Event, hookEnv, rt.stdout)
 }

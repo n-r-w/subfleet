@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
 )
 
 // TestResumeQuietJournal checks actual scoped SSE reconnection when the server has no newer events.
@@ -41,9 +43,9 @@ func TestResumeQuietJournal(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer peer.Close()
-	c, err := newClient(peer.URL, "owner", "/project", mo.None[string]())
+	c, err := transport.New(peer.URL, "owner", "/project", mo.None[string]())
 	require.NoError(t, err)
-	colors, err := SelectTheme(DefaultTheme)
+	colors, err := theme.Select(theme.Default)
 	require.NoError(t, err)
 	m := newModel(t.Context(), c, "/project", colors)
 	read := m.useCollection(m.refresh().(collection))

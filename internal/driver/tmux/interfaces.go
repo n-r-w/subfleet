@@ -5,11 +5,11 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/config"
+	configfields "github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/common"
-	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 )
 
 //go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet/internal/driver/tmux Profile,ManagedDefinitionProfile,Session,Observer
@@ -18,7 +18,7 @@ import (
 type ProfileRegistration struct {
 	Label         string
 	DefaultEnv    map[string]string
-	Compatibility common.Compatibility[Profile]
+	Compatibility compat.Compatibility[Profile]
 }
 
 // BackendConfig carries profile-decoded backend executable and opaque backend settings.
@@ -29,10 +29,10 @@ type BackendConfig struct {
 
 // Profile adapts one terminal CLI's configuration, launch validation, selections, and runtime sessions.
 type Profile interface {
-	DecodeBackend(fields config.Fields, backend policy.Backend) (BackendConfig, error)
-	DecodeAgent(fields config.Fields, agent policy.Agent, backend policy.Backend) ([]byte, error)
+	DecodeBackend(fields configfields.Fields, backend policy.Backend) (BackendConfig, error)
+	DecodeAgent(fields configfields.Fields, agent policy.Agent, backend policy.Backend) ([]byte, error)
 	ValidateLaunch(ctx LaunchContext) error
-	SavedSelections(ctx LaunchContext) operator.LaunchSelection
+	SavedSelections(ctx LaunchContext) driver.LaunchSelection
 	ValidateRuntime(target string, runtimeState []byte) error
 	ReleaseRuntime(target string, runtimeState []byte) error
 	PrepareSession(target string, ctx LaunchContext) (Session, error)

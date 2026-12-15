@@ -11,9 +11,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
 	"github.com/n-r-w/subfleet/internal/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/launch"
 )
@@ -36,7 +36,7 @@ func TestRegistrationAndDefinitionRendering(t *testing.T) {
 	mdp, hasManaged := prof.(tmux.ManagedDefinitionProfile)
 	require.True(t, hasManaged)
 	rendered, err := mdp.RenderDefinition(input)
-	decoded, decErr := prof.DecodeBackend(config.Fields{}, policy.Backend{
+	decoded, decErr := prof.DecodeBackend(fields.Fields{}, policy.Backend{
 		Driver:    "",
 		Profile:   "",
 		Bin:       "",
@@ -85,7 +85,7 @@ func TestRegistrationAndDefinitionRendering(t *testing.T) {
 	}
 	v2.interruptKey = func() string { return "C-c" }
 
-	twoRoute, err := common.NewCompatibility("", []string{"agy"}, []common.Route[tmux.Profile]{
+	twoRoute, err := compat.NewCompatibility("", []string{"agy"}, []compat.Route[tmux.Profile]{
 		{Since: "1.5.20", HandlerID: "ag-v1", Verified: []string{"1.5.20"}, Operations: v1},
 		{Since: "1.6.0", HandlerID: "ag-v2", Verified: []string{"1.6.0"}, Operations: v2},
 	})

@@ -26,18 +26,12 @@ type ToolAccess struct {
 	Workflows bool
 }
 
-// Credentials identifies the owner and the agent acting for it.
-type Credentials struct {
-	SessionID mo.Option[string]
-	Token     string
-}
-
 // OrchestratorUsecase identifies callers and manages orchestrator credentials.
 type OrchestratorUsecase interface {
 	Identify(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error)
 	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error)
 	Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error)
-	VerifyOrchestrator(ctx context.Context, credentials Credentials) (session.Identity, error)
+	VerifyOrchestrator(ctx context.Context, credentials session.Credentials) (session.Identity, error)
 }
 
 // StatusUsecase reads owner-scoped session state and observes settled turns.

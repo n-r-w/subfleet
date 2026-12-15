@@ -10,14 +10,11 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
-	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/agents"
-	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/launch"
-	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/permissions"
-	"github.com/n-r-w/subfleet/internal/driver/acp/antigravity/tools"
 	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
 	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/compat"
+	infraag "github.com/n-r-w/subfleet/internal/infra/antigravity"
 )
 
 const (
@@ -34,8 +31,8 @@ const (
 )
 
 // compatibility returns the supported Antigravity CLI version-routing table for ACP mode.
-func compatibility() common.Compatibility[struct{}] {
-	return common.MustNewCompatibility(
+func compatibility() compat.Compatibility[struct{}] {
+	return compat.MustNewCompatibility(
 		minimumCLIVersion,
 		[]string{
 			"antigravity CLI version:",
@@ -48,7 +45,7 @@ func compatibility() common.Compatibility[struct{}] {
 			"agy version",
 			"agy",
 		},
-		[]common.Route[struct{}]{
+		[]compat.Route[struct{}]{
 			{
 				Since:      minimumCLIVersion,
 				HandlerID:  HandlerID,
@@ -85,7 +82,7 @@ var (
 
 // CheckAvailability probes agy --version against the Antigravity ACP compatibility table.
 func (*profile) CheckAvailability(ctx context.Context, bin string, env map[string]string) catalog.Availability {
-	return common.ProbeVersion(ctx, policy.Backend{
+	return compat.ProbeVersion(ctx, policy.Backend{
 		Driver:    "",
 		Profile:   "",
 		Bin:       bin,
@@ -102,11 +99,11 @@ func (*profile) BindLaunch(
 	if err := validateExtraArgs(extraArgs); err != nil {
 		return acp.Binding{}, err
 	}
-	resolved, err := common.LookPath(bin, env)
+	resolved, err := compat.LookPath(bin, env)
 	if err != nil {
 		return acp.Binding{}, err
 	}
-	avail, _ := common.ProbeExecutable(ctx, resolved, cwd, env, compatibility())
+	avail, _ := compat.ProbeExecutable(ctx, resolved, cwd, env, compatibility())
 	if avail.Failure != nil {
 		return acp.Binding{}, avail.Failure
 	}
@@ -127,7 +124,7 @@ func (*profile) ValidateBinding(handlerID, installedVersion string, extraArgs []
 
 // PrepareSession allocates Antigravity's per-launch private diagnostic log and session hooks.
 func (p *profile) PrepareSession(ctx acp.LaunchContext) (acp.Session, error) {
-	logPath, cleanup, err := launch.PrepareLogFile(p.logsDir, ctx.SessionID)
+	logPath, cleanup, err := prepareLogFile(p.logsDir, ctx.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -196,17 +193,17 @@ func (*profile) ReapplyOptionsOnResume() bool {
 
 // ResolvePermission intercepts interaction_* user questions and avoids agy.security.warning options.
 func (*profile) ResolvePermission(req requests.PermissionRequest) requests.PermissionDecision {
-	return permissions.Resolve(req)
+	return resolvePermission(req)
 }
 
 // NormalizeToolCall normalizes Antigravity mixed-case tool keys and preserves title fallback.
 func (*profile) NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload {
-	return tools.Normalize(payload)
+	return normalizeToolCall(payload)
 }
 
 // NormalizeToolResult normalizes Antigravity structured rawOutput objects (combinedOutput/exitCode).
 func (*profile) NormalizeToolResult(raw jsontext.Value) string {
-	return tools.NormalizeResult(raw)
+	return normalizeToolResult(raw)
 }
 
 // IgnoreUpdate accepts standard active updates; idle and non-session/update frames are dropped by core ACP.
@@ -216,12 +213,18 @@ func (*profile) IgnoreUpdate(_, _ string, _ jsontext.Value) bool {
 
 // DefinitionExtension returns Antigravity's managed agent definition file suffix (.md).
 func (*profile) DefinitionExtension() string {
-	return agents.DefinitionExtension()
+	return infraag.DefinitionExtension
 }
 
 // RenderDefinition renders an Antigravity Markdown managed agent definition.
 func (*profile) RenderDefinition(input acp.DefinitionInput) (string, error) {
-	return agents.RenderDefinition(input)
+	return infraag.RenderAgentDefinition(infraag.AgentDefinition{
+		Name:          input.Name,
+		Description:   input.Description,
+		Tools:         infraag.EffectiveTools(input.Tools, input.ExcludeTools),
+		HeaderComment: "",
+		Body:          input.Body,
+	})
 }
 
 // OptionFallbackIDs supplies Antigravity's vendor thinking option ID fallback when category metadata is omitted.
@@ -233,7 +236,7 @@ func (*profile) OptionFallbackIDs() map[string][]string {
 
 // CleanupStale removes leftover Antigravity diagnostic log files from previous daemon runs.
 func (p *profile) CleanupStale(ctx context.Context) error {
-	return launch.SweepStaleLogs(ctx, p.logsDir)
+	return sweepStaleLogs(ctx, p.logsDir)
 }
 
 // hasSystemPromptAppend reports whether agentCapabilities._meta advertises antigravity.systemPrompt.append.

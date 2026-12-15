@@ -15,7 +15,6 @@ import (
 	context "context"
 	reflect "reflect"
 
-	mcp "github.com/n-r-w/subfleet/internal/controller/mcp"
 	config "github.com/n-r-w/subfleet/internal/domain/config"
 	session "github.com/n-r-w/subfleet/internal/domain/session"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
@@ -47,33 +46,33 @@ func (m *MockCatalog) EXPECT() *MockCatalogMockRecorder {
 	return m.recorder
 }
 
-// ListSubagents mocks base method.
-func (m *MockCatalog) ListSubagents(ctx context.Context, actor session.Identity) ([]mcp.Subagent, error) {
+// AvailableSubagents mocks base method.
+func (m *MockCatalog) AvailableSubagents(ctx context.Context, actor session.Identity) ([]Subagent, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListSubagents", ctx, actor)
-	ret0, _ := ret[0].([]mcp.Subagent)
+	ret := m.ctrl.Call(m, "AvailableSubagents", ctx, actor)
+	ret0, _ := ret[0].([]Subagent)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// ListSubagents indicates an expected call of ListSubagents.
-func (mr *MockCatalogMockRecorder) ListSubagents(ctx, actor any) *gomock.Call {
+// AvailableSubagents indicates an expected call of AvailableSubagents.
+func (mr *MockCatalogMockRecorder) AvailableSubagents(ctx, actor any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSubagents", reflect.TypeOf((*MockCatalog)(nil).ListSubagents), ctx, actor)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AvailableSubagents", reflect.TypeOf((*MockCatalog)(nil).AvailableSubagents), ctx, actor)
 }
 
-// ToolAccess mocks base method.
-func (m *MockCatalog) ToolAccess(actor session.Identity) mcp.ToolAccess {
+// StartupToolAccess mocks base method.
+func (m *MockCatalog) StartupToolAccess(actor session.Identity) ToolAccess {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ToolAccess", actor)
-	ret0, _ := ret[0].(mcp.ToolAccess)
+	ret := m.ctrl.Call(m, "StartupToolAccess", actor)
+	ret0, _ := ret[0].(ToolAccess)
 	return ret0
 }
 
-// ToolAccess indicates an expected call of ToolAccess.
-func (mr *MockCatalogMockRecorder) ToolAccess(actor any) *gomock.Call {
+// StartupToolAccess indicates an expected call of StartupToolAccess.
+func (mr *MockCatalogMockRecorder) StartupToolAccess(actor any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ToolAccess", reflect.TypeOf((*MockCatalog)(nil).ToolAccess), actor)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartupToolAccess", reflect.TypeOf((*MockCatalog)(nil).StartupToolAccess), actor)
 }
 
 // WorkflowCatalog mocks base method.
@@ -130,10 +129,10 @@ func (mr *MockOrchestratorsMockRecorder) IdentifyForDiscovery(ctx, sessionID any
 }
 
 // InitializeForStartup mocks base method.
-func (m *MockOrchestrators) InitializeForStartup(ctx context.Context, sessionID, cwd mo.Option[string]) (mcp.Initialization, error) {
+func (m *MockOrchestrators) InitializeForStartup(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "InitializeForStartup", ctx, sessionID, cwd)
-	ret0, _ := ret[0].(mcp.Initialization)
+	ret0, _ := ret[0].(Initialization)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -145,7 +144,7 @@ func (mr *MockOrchestratorsMockRecorder) InitializeForStartup(ctx, sessionID, cw
 }
 
 // VerifyOrchestrator mocks base method.
-func (m *MockOrchestrators) VerifyOrchestrator(ctx context.Context, credentials mcp.Credentials) (session.Identity, error) {
+func (m *MockOrchestrators) VerifyOrchestrator(ctx context.Context, credentials session.Credentials) (session.Identity, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "VerifyOrchestrator", ctx, credentials)
 	ret0, _ := ret[0].(session.Identity)
@@ -222,19 +221,19 @@ func (m *MockWorkflows) EXPECT() *MockWorkflowsMockRecorder {
 	return m.recorder
 }
 
-// Find mocks base method.
-func (m *MockWorkflows) Find(arg0 context.Context, arg1 session.Identity, arg2 string) ([]mcp.Candidate, error) {
+// FindActiveRuns mocks base method.
+func (m *MockWorkflows) FindActiveRuns(arg0 context.Context, arg1 session.Identity, arg2 string) ([]Candidate, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Find", arg0, arg1, arg2)
-	ret0, _ := ret[0].([]mcp.Candidate)
+	ret := m.ctrl.Call(m, "FindActiveRuns", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]Candidate)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Find indicates an expected call of Find.
-func (mr *MockWorkflowsMockRecorder) Find(arg0, arg1, arg2 any) *gomock.Call {
+// FindActiveRuns indicates an expected call of FindActiveRuns.
+func (mr *MockWorkflowsMockRecorder) FindActiveRuns(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockWorkflows)(nil).Find), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindActiveRuns", reflect.TypeOf((*MockWorkflows)(nil).FindActiveRuns), arg0, arg1, arg2)
 }
 
 // Inspect mocks base method.

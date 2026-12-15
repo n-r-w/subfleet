@@ -297,8 +297,8 @@ func TestInitializeRecordsRootOrchestratorOrigin(t *testing.T) {
 }
 
 // testCredentials pairs an owner token with the external connection used in orchestrator tests.
-func testCredentials(token string) mcp.Credentials {
-	return mcp.Credentials{
+func testCredentials(token string) state.Credentials {
+	return state.Credentials{
 		SessionID: mo.None[string](),
 		Token:     token,
 	}

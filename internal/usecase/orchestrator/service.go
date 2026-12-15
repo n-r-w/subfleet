@@ -52,7 +52,14 @@ func (s *Service) Initialize(
 	if err != nil {
 		return mcp.Initialization{}, err
 	}
-	return s.createOrchestrator(ctx, actor, cwd)
+	token, err := s.createOrchestrator(ctx, actor, cwd)
+	if err != nil {
+		return mcp.Initialization{}, err
+	}
+	return mcp.Initialization{
+		Token: token,
+		Actor: actor,
+	}, nil
 }
 
 // InitializeForStartup issues a credential during startup hooks, including starting delegated sessions.
@@ -60,12 +67,19 @@ func (s *Service) InitializeForStartup(
 	ctx context.Context,
 	sessionID mo.Option[string],
 	cwd mo.Option[string],
-) (mcp.Initialization, error) {
+) (hook.Initialization, error) {
 	actor, err := s.IdentifyForDiscovery(ctx, sessionID)
 	if err != nil {
-		return mcp.Initialization{}, err
+		return hook.Initialization{}, err
 	}
-	return s.createOrchestrator(ctx, actor, cwd)
+	token, err := s.createOrchestrator(ctx, actor, cwd)
+	if err != nil {
+		return hook.Initialization{}, err
+	}
+	return hook.Initialization{
+		Token: token,
+		Actor: actor,
+	}, nil
 }
 
 // createOrchestrator commits a fresh bearer verifier and optional root workspace origin for the resolved actor.
@@ -73,7 +87,7 @@ func (s *Service) createOrchestrator(
 	ctx context.Context,
 	actor state.Identity,
 	cwd mo.Option[string],
-) (mcp.Initialization, error) {
+) (string, error) {
 	token := newBearer()
 	record := NewOrchestrator{
 		ParentSessionID: actor.SessionID,
@@ -86,17 +100,14 @@ func (s *Service) createOrchestrator(
 	if actor.SessionID.IsNone() {
 		if rawCWD, ok := cwd.Get(); ok {
 			if err := s.resolveOrchestratorOrigin(ctx, rawCWD, &record); err != nil {
-				return mcp.Initialization{}, err
+				return "", err
 			}
 		}
 	}
 	if err := s.repo.CreateOrchestrator(ctx, record); err != nil {
-		return mcp.Initialization{}, fmt.Errorf("initialize orchestrator: %w", err)
+		return "", fmt.Errorf("initialize orchestrator: %w", err)
 	}
-	return mcp.Initialization{
-		Token: token,
-		Actor: actor,
-	}, nil
+	return token, nil
 }
 
 // resolveOrchestratorOrigin populates physical_cwd and git_common_dir best-effort without failing initialization.

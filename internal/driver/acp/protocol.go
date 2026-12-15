@@ -13,7 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
 	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -438,7 +438,7 @@ func (p *protocol) reportLoss(ctx context.Context) {
 	}
 	p.flushPending(ctx)
 	event := session.NewObservationLostEvent(p.handle.request.Epoch, p.loss)
-	if _, reaped := errors.AsType[common.ProcessExitError](p.loss); reaped {
+	if _, reaped := errors.AsType[proc.ProcessExitError](p.loss); reaped {
 		event = session.NewExitEvent(p.handle.request.Epoch, p.loss)
 	}
 	_ = p.emit(ctx, event)

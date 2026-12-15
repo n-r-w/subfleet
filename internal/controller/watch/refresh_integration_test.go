@@ -15,6 +15,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
 )
 
 // TestIndependentRefresh verifies a blocked session list cannot delay scoped workflow discovery.
@@ -59,9 +62,9 @@ func TestIndependentRefresh(t *testing.T) {
 	defer peer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	c, err := newClient(peer.URL, "main", "/project", mo.None[string]())
+	c, err := transport.New(peer.URL, "main", "/project", mo.None[string]())
 	require.NoError(t, err)
-	colors, err := SelectTheme(DefaultTheme)
+	colors, err := theme.Select(theme.Default)
 	require.NoError(t, err)
 	m := newModel(ctx, c, "/project", colors)
 	// Act by allowing recovery only after the terminal reports the failed query.
