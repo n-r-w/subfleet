@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -19,32 +21,28 @@ import (
 )
 
 const (
-	// defaultOrchestratorAgentName is the default orchestrator agent name managed by setup.
-	defaultOrchestratorAgentName = "subfleet"
-
-	// defaultOrchestratorAgentDescription is the default description for the managed orchestrator agent.
-	defaultOrchestratorAgentDescription = "Subfleet orchestrator agent."
+	// DefaultOrchestratorAgentName is the default orchestrator agent name managed by setup.
+	DefaultOrchestratorAgentName = "subfleet"
 
 	orchestratorAgentNameKey          = "agent_name"
-	orchestratorDescriptionKey        = "description"
-	orchestratorToolsKey              = "tools"
+	orchestratorClientsKey            = "clients"
 	orchestratorInstructionsKey       = "instructions"
 	orchestratorInstructionsFileKey   = "instructions_file"
 	orchestratorInstructionsSeparator = "\n\n"
+	nullTag                           = "!!null"
 )
 
 // OrchestratorAgent holds the optional orchestrator agent definition settings from config.yaml.
 type OrchestratorAgent struct {
 	AgentName        string
-	Description      string
-	Tools            mo.Option[[]string]
+	Clients          map[string][]byte
 	instructions     mo.Option[string]
 	instructionsFile mo.Option[string]
 }
 
-// HasCustomization reports whether the orchestrator config defines tools or instructions.
-func (a OrchestratorAgent) HasCustomization() bool {
-	if a.Tools.IsPresent() || a.instructionsFile.IsPresent() {
+// HasInstructions reports whether the orchestrator config defines inline or file instructions.
+func (a OrchestratorAgent) HasInstructions() bool {
+	if a.instructionsFile.IsPresent() {
 		return true
 	}
 	if inline, ok := a.instructions.Get(); ok && strings.TrimSpace(inline) != "" {
@@ -77,23 +75,33 @@ func (a OrchestratorAgent) ResolvedBody() (string, error) {
 }
 
 // LoadOrchestratorAgent reads and validates the orchestrator section from the selected Subfleet configuration.
-func LoadOrchestratorAgent(path string) (mo.Option[OrchestratorAgent], error) {
+func LoadOrchestratorAgent(
+	path string,
+	clients map[string]OrchestratorClientConfigDecoder,
+) (mo.Option[OrchestratorAgent], error) {
 	if path == "" {
-		return loadOrchestratorAgent(env.DefaultPath, false, true)
+		return loadOrchestratorAgent(env.DefaultPath, clients, false, true)
 	}
-	return loadOrchestratorAgent(path, true, true)
+	return loadOrchestratorAgent(path, clients, true, true)
 }
 
 // LoadOrchestratorAgentForUninstall reads orchestrator config without requiring instructions_file to exist.
-func LoadOrchestratorAgentForUninstall(path string) (mo.Option[OrchestratorAgent], error) {
+func LoadOrchestratorAgentForUninstall(
+	path string,
+	clients map[string]OrchestratorClientConfigDecoder,
+) (mo.Option[OrchestratorAgent], error) {
 	if path == "" {
-		return loadOrchestratorAgent(env.DefaultPath, false, false)
+		return loadOrchestratorAgent(env.DefaultPath, clients, false, false)
 	}
-	return loadOrchestratorAgent(path, true, false)
+	return loadOrchestratorAgent(path, clients, true, false)
 }
 
 // loadOrchestratorAgent treats a missing implicit config file or empty YAML as absent.
-func loadOrchestratorAgent(path string, explicit, verifyInstructionsFile bool) (mo.Option[OrchestratorAgent], error) {
+func loadOrchestratorAgent(
+	path string,
+	clients map[string]OrchestratorClientConfigDecoder,
+	explicit, verifyInstructionsFile bool,
+) (mo.Option[OrchestratorAgent], error) {
 	resolvedPath, err := env.ResolvePath(path, "")
 	if err != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("resolve configuration path: %w", err)
@@ -122,7 +130,7 @@ func loadOrchestratorAgent(path string, explicit, verifyInstructionsFile bool) (
 	if _, permErr := readPermissions(top, true); permErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", permErr)
 	}
-	agent, parseErr := readOrchestratorAgent(top, verifyInstructionsFile)
+	agent, parseErr := readOrchestratorAgent(top, clients, verifyInstructionsFile)
 	if parseErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", parseErr)
 	}
@@ -133,19 +141,18 @@ func loadOrchestratorAgent(path string, explicit, verifyInstructionsFile bool) (
 }
 
 // readOrchestratorAgent decodes and validates orchestrator agent fields from an orchestrator mapping.
-func readOrchestratorAgent(f fields.Fields, verifyInstructionsFile bool) (OrchestratorAgent, error) {
-	agentName := defaultOrchestratorAgentName
-	description := defaultOrchestratorAgentDescription
+func readOrchestratorAgent(
+	f fields.Fields,
+	clientDecoders map[string]OrchestratorClientConfigDecoder,
+	verifyInstructionsFile bool,
+) (OrchestratorAgent, error) {
+	agentName := DefaultOrchestratorAgentName
 	var (
-		tools            []string
 		instructions     string
 		instructionsFile string
 	)
-	toolsSet := f.Has(orchestratorToolsKey)
 	if err := errors.Join(
 		f.ReadNonempty(orchestratorAgentNameKey, &agentName),
-		f.ReadNonempty(orchestratorDescriptionKey, &description),
-		f.Read(orchestratorToolsKey, &tools),
 		f.Read(orchestratorInstructionsKey, &instructions),
 		f.ReadPath(orchestratorInstructionsFileKey, &instructionsFile),
 	); err != nil {
@@ -163,12 +170,9 @@ func readOrchestratorAgent(f fields.Fields, verifyInstructionsFile bool) (Orches
 			return OrchestratorAgent{}, err
 		}
 	}
-	toolsOpt := mo.None[[]string]()
-	if toolsSet {
-		if tools == nil {
-			tools = []string{}
-		}
-		toolsOpt = mo.Some(tools)
+	clients, err := readOrchestratorClients(f, clientDecoders)
+	if err != nil {
+		return OrchestratorAgent{}, err
 	}
 	instructionsOpt := mo.None[string]()
 	if strings.TrimSpace(instructions) != "" {
@@ -180,11 +184,67 @@ func readOrchestratorAgent(f fields.Fields, verifyInstructionsFile bool) (Orches
 	}
 	return OrchestratorAgent{
 		AgentName:        agentName,
-		Description:      description,
-		Tools:            toolsOpt,
+		Clients:          clients,
 		instructions:     instructionsOpt,
 		instructionsFile: instructionsFileOpt,
 	}, nil
+}
+
+// readOrchestratorClients decodes optional client-specific settings under orchestrator.clients.
+func readOrchestratorClients(
+	f fields.Fields,
+	clientDecoders map[string]OrchestratorClientConfigDecoder,
+) (map[string][]byte, error) {
+	clientsNode, ok := f.TakeNode(orchestratorClientsKey)
+	if !ok {
+		return map[string][]byte{}, nil
+	}
+	if clientsNode.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("%s: expected a mapping, got %s", orchestratorClientsKey, clientsNode.ShortTag())
+	}
+	var clientNodes map[string]yaml.Node
+	if err := clientsNode.Decode(&clientNodes); err != nil {
+		return nil, fmt.Errorf("%s: %w", orchestratorClientsKey, err)
+	}
+	if len(clientNodes) == 0 {
+		return map[string][]byte{}, nil
+	}
+	decoded := make(map[string][]byte, len(clientNodes))
+	for _, clientName := range slices.Sorted(maps.Keys(clientNodes)) {
+		decoder, known := clientDecoders[clientName]
+		if !known {
+			return nil, fmt.Errorf(
+				"%s.%s: unknown orchestrator client %q",
+				orchestratorClientsKey,
+				clientName,
+				clientName,
+			)
+		}
+		rawNode := clientNodes[clientName]
+		node := dereference(&rawNode)
+		var clientMap map[string]yaml.Node
+		switch {
+		case node.Kind == 0 || (node.Kind == yaml.ScalarNode && node.ShortTag() == nullTag):
+			clientMap = nil
+		case node.Kind != yaml.MappingNode:
+			return nil, fmt.Errorf(
+				"%s.%s: expected a mapping, got %s",
+				orchestratorClientsKey,
+				clientName,
+				node.ShortTag(),
+			)
+		default:
+			if err := node.Decode(&clientMap); err != nil {
+				return nil, fmt.Errorf("%s.%s: %w", orchestratorClientsKey, clientName, err)
+			}
+		}
+		encoded, err := decoder.DecodeClient(fields.New(f.Base(), clientMap))
+		if err != nil {
+			return nil, fmt.Errorf("%s.%s: %w", orchestratorClientsKey, clientName, err)
+		}
+		decoded[clientName] = encoded
+	}
+	return decoded, nil
 }
 
 // validOrchestratorAgentName checks that name is safe as a single <name>.md filename.

@@ -148,12 +148,18 @@ func runSetup(ctx context.Context, opts setup.Options, out io.Writer) error {
 		hasAgentOp bool
 	)
 	if agent, ok := opts.OrchestratorAgent.Get(); ok {
-		plan, planErr := prepareOrchestratorAgentInstall(configDir, agent)
-		if planErr != nil {
-			return planErr
+		settings, settingsErr := decodeClientSettings(agent.ClientSettings)
+		if settingsErr != nil {
+			return settingsErr
 		}
-		agentPlan = plan
-		hasAgentOp = true
+		if shouldMaterializeOrchestratorAgent(agent, settings) {
+			plan, planErr := prepareOrchestratorAgentInstall(configDir, agent, settings)
+			if planErr != nil {
+				return planErr
+			}
+			agentPlan = plan
+			hasAgentOp = true
+		}
 	}
 	if setupErr := setupMCPConfig(mcpPath, binaryPath, opts.DryRun, out); setupErr != nil {
 		return setupErr

@@ -13,10 +13,10 @@ import (
 
 // OrchestratorAgent describes a Subfleet-managed orchestrator agent definition for client setup.
 type OrchestratorAgent struct {
-	Name        string
-	Description string
-	Tools       mo.Option[[]string]
-	Body        string
+	Name            string
+	HasInstructions bool
+	Body            string
+	ClientSettings  mo.Option[[]byte]
 }
 
 // Options controls how a client adapter updates local host configuration.

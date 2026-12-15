@@ -84,7 +84,7 @@ transitions:
 			data := strings.Replace(graph, tc.from, tc.to, 1)
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "test.yml"), []byte(data), mode))
 			// Act through the startup configuration loader.
-			_, err := Load(cfg, nil, nil)
+			_, err := Load(cfg, nil, nil, nil)
 			// Assert the source and specific cause reach the operator.
 			require.ErrorContains(t, err, "test.yml")
 			require.ErrorContains(t, err, tc.cause)

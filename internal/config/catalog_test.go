@@ -199,8 +199,9 @@ func TestBackendTypeAndProfileYAML(t *testing.T) {
 			var cfg policy.Config
 			if err == nil {
 				cfg, err = doc.validate("/isolated-config", decoders{
-					backends: backends,
-					server:   nil,
+					backends:            backends,
+					server:              nil,
+					orchestratorClients: nil,
 				})
 			}
 

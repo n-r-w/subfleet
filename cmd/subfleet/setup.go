@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/app"
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/setup"
@@ -49,11 +51,12 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 		return fmt.Errorf("read environment: %w", err)
 	}
 	configPath := cmp.Or(c.Config, cfgEnv.ConfigPath)
+	clientDecoders := app.OrchestratorClientDecoders()
 	var agentCfgOpt mo.Option[config.OrchestratorAgent]
 	if c.Uninstall {
-		agentCfgOpt, err = config.LoadOrchestratorAgentForUninstall(configPath)
+		agentCfgOpt, err = config.LoadOrchestratorAgentForUninstall(configPath, clientDecoders)
 	} else {
-		agentCfgOpt, err = config.LoadOrchestratorAgent(configPath)
+		agentCfgOpt, err = config.LoadOrchestratorAgent(configPath, clientDecoders)
 	}
 	if err != nil {
 		return fmt.Errorf("load orchestrator agent configuration: %w", err)
@@ -68,7 +71,7 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 		binaryPath = exe
 	}
 
-	agentOpt, err := buildOrchestratorSetupOptions(agentCfgOpt, c.Uninstall)
+	agentOpt, err := buildOrchestratorSetupOptions(agentCfgOpt, c.Client, c.Uninstall)
 	if err != nil {
 		return err
 	}
@@ -85,10 +88,11 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 // buildOrchestratorSetupOptions maps loaded orchestrator agent config into client setup options.
 func buildOrchestratorSetupOptions(
 	agentCfgOpt mo.Option[config.OrchestratorAgent],
+	clientName string,
 	uninstall bool,
 ) (mo.Option[setup.OrchestratorAgent], error) {
 	agentCfg, ok := agentCfgOpt.Get()
-	if !ok || !agentCfg.HasCustomization() {
+	if !ok {
 		return mo.None[setup.OrchestratorAgent](), nil
 	}
 	body := ""
@@ -100,11 +104,15 @@ func buildOrchestratorSetupOptions(
 		}
 		body = resolvedBody
 	}
+	clientSettingsOpt := mo.None[[]byte]()
+	if raw, hasClient := agentCfg.Clients[strings.ToLower(strings.TrimSpace(clientName))]; hasClient {
+		clientSettingsOpt = mo.Some(raw)
+	}
 	return mo.Some(setup.OrchestratorAgent{
-		Name:        agentCfg.AgentName,
-		Description: agentCfg.Description,
-		Tools:       agentCfg.Tools,
-		Body:        body,
+		Name:            agentCfg.AgentName,
+		HasInstructions: agentCfg.HasInstructions(),
+		Body:            body,
+		ClientSettings:  clientSettingsOpt,
 	}), nil
 }
 

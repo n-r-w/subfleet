@@ -23,24 +23,24 @@ func TestLoadOrchestratorAgentFiles(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config.yaml")
 
 		// Act & Assert missing implicit config returns None without error.
-		got, err := loadOrchestratorAgent(path, false, true)
+		got, err := loadOrchestratorAgent(path, nil, false, true)
 		require.NoError(t, err)
 		require.True(t, got.IsAbsent())
 
 		// Act & Assert missing explicit config returns fs.ErrNotExist.
-		_, err = LoadOrchestratorAgent(path)
+		_, err = LoadOrchestratorAgent(path, nil)
 		require.ErrorIs(t, err, fs.ErrNotExist)
 
 		// Act & Assert empty YAML file returns None without error.
 		require.NoError(t, os.WriteFile(path, []byte("# empty\n"), 0o600))
-		got, err = LoadOrchestratorAgent(path)
+		got, err = LoadOrchestratorAgent(path, nil)
 		require.NoError(t, err)
 		require.True(t, got.IsAbsent())
 
 		// Act & Assert config without orchestrator section ignores invalid other sections.
 		const otherSections = "server: [not, a, server]\nbackends: invalid\n"
 		require.NoError(t, os.WriteFile(path, []byte(otherSections), 0o600))
-		got, err = LoadOrchestratorAgent(path)
+		got, err = LoadOrchestratorAgent(path, nil)
 		require.NoError(t, err)
 		require.True(t, got.IsAbsent())
 	})
@@ -61,17 +61,13 @@ orchestrator:
   agents: '*'
   workflows: '*'
   agent_name: subfleet-main
-  description: Main orchestrator
-  tools:
-    - read_file
-    - edit_file
   instructions: "  Inline header.  "
   instructions_file: agents/main.md
 `
 		require.NoError(t, os.WriteFile(cfgPath, []byte(yamlText), 0o600))
 
 		// Act: load orchestrator agent config and resolve combined body.
-		gotOpt, err := LoadOrchestratorAgent(cfgPath)
+		gotOpt, err := LoadOrchestratorAgent(cfgPath, nil)
 		require.NoError(t, err)
 		got, ok := gotOpt.Get()
 		require.True(t, ok)
@@ -81,10 +77,9 @@ orchestrator:
 
 		// Assert resolved path, fields, and combined body joined with double newline.
 		require.Equal(t, "subfleet-main", got.AgentName)
-		require.Equal(t, "Main orchestrator", got.Description)
-		require.Equal(t, mo.Some([]string{"read_file", "edit_file"}), got.Tools)
+		require.Empty(t, got.Clients)
 		require.Equal(t, mo.Some(instrPath), got.instructionsFile)
-		require.True(t, got.HasCustomization())
+		require.True(t, got.HasInstructions())
 		require.Equal(t, "Inline header.\n\nFile instructions body.", body)
 	})
 
@@ -100,27 +95,39 @@ orchestrator:
 			os.WriteFile(cfgPath, []byte("orchestrator: {agent_name: custom, instructions_file: missing.md}\n"), 0o600),
 		)
 		// Act & Assert install loader rejects missing instructions_file.
-		_, err := LoadOrchestratorAgent(cfgPath)
+		_, err := LoadOrchestratorAgent(cfgPath, nil)
 		require.ErrorContains(t, err, "instructions_file")
 
-		// Act & Assert uninstall loader accepts missing instructions_file while keeping agent_name and customization.
-		uninstallOpt, err := LoadOrchestratorAgentForUninstall(cfgPath)
+		// Act & Assert uninstall loader accepts missing instructions_file while keeping agent_name and instructions flag.
+		uninstallOpt, err := LoadOrchestratorAgentForUninstall(cfgPath, nil)
 		require.NoError(t, err)
 		uninstallCfg, ok := uninstallOpt.Get()
 		require.True(t, ok)
 		require.Equal(t, "custom", uninstallCfg.AgentName)
-		require.True(t, uninstallCfg.HasCustomization())
+		require.True(t, uninstallCfg.HasInstructions())
 
 		// Arrange null orchestrator section.
 		require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator: null\n"), 0o600))
 		// Act & Assert null orchestrator section is rejected.
-		_, err = LoadOrchestratorAgent(cfgPath)
+		_, err = LoadOrchestratorAgent(cfgPath, nil)
 		require.ErrorContains(t, err, "orchestrator")
 
 		// Arrange unknown key under orchestrator.
 		require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator: {unknown_opt: true}\n"), 0o600))
 		// Act & Assert unknown key under orchestrator is rejected.
-		_, err = LoadOrchestratorAgent(cfgPath)
+		_, err = LoadOrchestratorAgent(cfgPath, nil)
 		require.ErrorContains(t, err, "unknown_opt")
+
+		// Arrange legacy top-level tools under orchestrator.
+		require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator: {tools: [read_file]}\n"), 0o600))
+		// Act & Assert legacy top-level tools key is rejected.
+		_, err = LoadOrchestratorAgent(cfgPath, nil)
+		require.ErrorContains(t, err, "tools")
+
+		// Arrange unknown client under orchestrator.clients.
+		require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator: {clients: {unknown: {}}}\n"), 0o600))
+		// Act & Assert unknown client under orchestrator.clients is rejected.
+		_, err = LoadOrchestratorAgent(cfgPath, nil)
+		require.ErrorContains(t, err, "unknown")
 	})
 }

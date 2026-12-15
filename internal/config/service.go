@@ -46,6 +46,7 @@ func Load(
 	path string,
 	backends map[driver.Kind]DriverConfigDecoder,
 	server map[driver.Kind]ServerConfigDecoder,
+	orchestratorClients map[string]OrchestratorClientConfigDecoder,
 ) (policy.Config, error) {
 	path, err := env.ResolvePath(path, "")
 	if err != nil {
@@ -56,8 +57,9 @@ func Load(
 		return policy.Config{}, readErr
 	}
 	result, err := doc.validate(filepath.Dir(path), decoders{
-		backends: backends,
-		server:   server,
+		backends:            backends,
+		server:              server,
+		orchestratorClients: orchestratorClients,
 	})
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("validate configuration %q: %w", path, err)
@@ -200,7 +202,7 @@ func (d document) resolveCatalog(
 	if err != nil {
 		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
-	if _, err = readOrchestratorAgent(top, true); err != nil {
+	if _, err = readOrchestratorAgent(top, adapters.orchestratorClients, true); err != nil {
 		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
 	if err = top.CheckEmpty(); err != nil {

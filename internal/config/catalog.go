@@ -17,8 +17,9 @@ import (
 
 // decoders supplies the adapter-owned YAML readers for the daemon.
 type decoders struct {
-	backends map[driver.Kind]DriverConfigDecoder
-	server   map[driver.Kind]ServerConfigDecoder
+	backends            map[driver.Kind]DriverConfigDecoder
+	server              map[driver.Kind]ServerConfigDecoder
+	orchestratorClients map[string]OrchestratorClientConfigDecoder
 }
 
 // resolveBackends validates installations by name and selects decoders by authored type.

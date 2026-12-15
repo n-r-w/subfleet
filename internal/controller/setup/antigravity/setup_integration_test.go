@@ -194,10 +194,12 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		require.NoError(t, os.WriteFile(foreignPath, []byte(foreignContent), 0o600))
 
 		agentV1 := setup.OrchestratorAgent{
-			Name:        "subfleet",
-			Description: "Subfleet orchestrator agent.",
-			Tools:       mo.Some([]string{"read_file", "edit_file"}),
-			Body:        "First version instructions.",
+			Name:            "subfleet",
+			HasInstructions: true,
+			Body:            "First version instructions.",
+			ClientSettings: mo.Some(
+				[]byte(`{"description":"Subfleet orchestrator agent.","tools":["read_file","edit_file"]}`),
+			),
 		}
 		managedPath := filepath.Join(agentsDir, "subfleet.md")
 
@@ -324,10 +326,10 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		require.NoError(t, os.WriteFile(hooksPath, []byte(initialHooks), 0o600))
 
 		conflictAgent := setup.OrchestratorAgent{
-			Name:        "main",
-			Description: "Subfleet orchestrator agent.",
-			Tools:       mo.Some([]string{"read_file"}),
-			Body:        "Should not overwrite.",
+			Name:            "main",
+			HasInstructions: true,
+			Body:            "Should not overwrite.",
+			ClientSettings:  mo.Some([]byte(`{"description":"Subfleet orchestrator agent.","tools":["read_file"]}`)),
 		}
 
 		// Act & Assert install and dry-run both fail and leave all files byte-identical.
@@ -376,10 +378,10 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		require.NoError(t, os.WriteFile(foreignPath, []byte(foreignContent), 0o600))
 
 		customAgent := setup.OrchestratorAgent{
-			Name:        "custom-orch",
-			Description: "Custom orchestrator.",
-			Tools:       mo.Some([]string{"read_file"}),
-			Body:        "Custom body.",
+			Name:            "custom-orch",
+			HasInstructions: true,
+			Body:            "Custom body.",
+			ClientSettings:  mo.Some([]byte(`{"description":"Custom orchestrator.","tools":["read_file"]}`)),
 		}
 		customPath := filepath.Join(agentsDir, "custom-orch.md")
 		require.NoError(t, adapter.Setup(t.Context(), setup.Options{
@@ -411,5 +413,47 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		gotForeign, readErr := os.ReadFile(foreignPath)
 		require.NoError(t, readErr)
 		require.Equal(t, foreignContent, string(gotForeign))
+	})
+
+	t.Run("grants-only orchestrator neither creates agent file nor emits unchanged on uninstall", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange an empty config dir and an orchestrator config with no instructions and no Antigravity tools.
+		cfgDir := t.TempDir()
+		grantsOnly := setup.OrchestratorAgent{
+			Name:            "subfleet",
+			HasInstructions: false,
+			Body:            "",
+			ClientSettings:  mo.None[[]byte](),
+		}
+		agentPath := filepath.Join(cfgDir, agentsSubDir, "subfleet.md")
+
+		// Act: install with grants-only orchestrator config.
+		var out bytes.Buffer
+		require.NoError(t, adapter.Setup(t.Context(), setup.Options{
+			BinaryPath:        binPath,
+			ConfigDir:         cfgDir,
+			DryRun:            false,
+			Uninstall:         false,
+			OrchestratorAgent: mo.Some(grantsOnly),
+		}, &out))
+
+		// Assert no agent file was created or reported.
+		_, statErr := os.Stat(agentPath)
+		require.ErrorIs(t, statErr, os.ErrNotExist)
+		require.NotContains(t, out.String(), agentPath)
+
+		// Act: uninstall with the same grants-only orchestrator config.
+		out.Reset()
+		require.NoError(t, adapter.Setup(t.Context(), setup.Options{
+			BinaryPath:        "",
+			ConfigDir:         cfgDir,
+			DryRun:            false,
+			Uninstall:         true,
+			OrchestratorAgent: mo.Some(grantsOnly),
+		}, &out))
+
+		// Assert uninstall does not emit a spurious unchanged line for agents/subfleet.md.
+		require.NotContains(t, out.String(), agentPath)
 	})
 }

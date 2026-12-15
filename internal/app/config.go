@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/n-r-w/subfleet/internal/config"
+	hookantigravity "github.com/n-r-w/subfleet/internal/controller/hook/antigravity"
+	setupantigravity "github.com/n-r-w/subfleet/internal/controller/setup/antigravity"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/driver/acp"
@@ -15,6 +17,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity"
 )
 
+// OrchestratorClientDecoders returns the registered orchestrator client configuration decoders.
+func OrchestratorClientDecoders() map[string]config.OrchestratorClientConfigDecoder {
+	return map[string]config.OrchestratorClientConfigDecoder{
+		hookantigravity.ClientName: setupantigravity.NewConfigDecoder(),
+	}
+}
+
 // LoadConfig loads startup YAML with the daemon's registered driver decoders.
 func LoadConfig(path string) (policy.Config, error) {
 	terminal := tmux.NewConfigDecoder(terminalProfiles(""))
@@ -23,7 +32,7 @@ func LoadConfig(path string) (policy.Config, error) {
 		driver.CodexAppServer: codex.NewConfigDecoder(),
 		driver.TmuxSession:    terminal,
 		driver.ACP:            acp.NewConfigDecoder(acpProfiles("")),
-	}, map[driver.Kind]config.ServerConfigDecoder{driver.TmuxSession: terminal})
+	}, map[driver.Kind]config.ServerConfigDecoder{driver.TmuxSession: terminal}, OrchestratorClientDecoders())
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("load daemon configuration: %w", err)
 	}

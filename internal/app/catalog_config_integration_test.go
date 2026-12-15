@@ -33,7 +33,12 @@ backends:
   pi-build: {type: pi, session_dir: sessions/build}
   codex-review: {type: codex}
   terminal: {type: tmux, profile: antigravity, tmux_rows: 37, data_dir: terminal/data, agents_dir: terminal/agents}
-orchestrator: {agents: [review]}
+orchestrator:
+  agents: [review]
+  clients:
+    antigravity:
+      description: Main orchestrator.
+      tools: [read_file, edit_file]
 agents:
   review: {backend: codex-review, description: Review, mode: read-only,
            workflows: '*', initial_workflow: audit}
@@ -257,6 +262,21 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 			"backends: {named: {type: pi}}\n" +
 				"agents: {reviewer: {backend: named, description: Review, idle_ttl_seconds: 0}}",
 			"idle_ttl_seconds must be positive",
+		},
+		{
+			"unknown orchestrator client",
+			"orchestrator: {clients: {unknown: {}}}",
+			`unknown orchestrator client "unknown"`,
+		},
+		{
+			"legacy top-level orchestrator tools",
+			"orchestrator: {tools: [read_file]}",
+			"tools",
+		},
+		{
+			"unknown antigravity orchestrator client setting",
+			"orchestrator: {clients: {antigravity: {bad_key: true}}}",
+			"bad_key",
 		},
 	}
 	for _, tc := range cases {

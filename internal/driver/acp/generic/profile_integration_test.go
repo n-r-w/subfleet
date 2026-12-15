@@ -51,7 +51,7 @@ agents:
 	// Act by loading valid generic ACP configuration (both omitted and explicit profile).
 	cfg, err := config.Load(cfgPath, map[driver.Kind]config.DriverConfigDecoder{
 		driver.ACP: dec,
-	}, nil)
+	}, nil, nil)
 
 	// Assert both backends and agent loaded cleanly and generic backend settings stay nil.
 	require.NoError(t, err)
@@ -149,7 +149,7 @@ agents:
 			require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
 			_, loadErr := config.Load(path, map[driver.Kind]config.DriverConfigDecoder{
 				driver.ACP: dec,
-			}, nil)
+			}, nil, nil)
 			require.Error(t, loadErr)
 		})
 	}

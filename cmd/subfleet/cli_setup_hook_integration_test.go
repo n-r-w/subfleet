@@ -119,8 +119,11 @@ func TestSetupAntigravityOrchestratorAgentCLI(t *testing.T) {
 	cfgYAML := `
 orchestrator:
   agents: '*'
-  tools: [read_file, edit_file]
   instructions_file: agents/main.md
+  clients:
+    antigravity:
+      description: Main Antigravity orchestrator.
+      tools: [read_file, edit_file]
 `
 	require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o600))
 
@@ -151,6 +154,7 @@ orchestrator:
 	agentBytes, err := os.ReadFile(managedAgentPath)
 	require.NoError(t, err)
 	require.Contains(t, string(agentBytes), "Follow orchestrator rules.")
+	require.Contains(t, string(agentBytes), "description: Main Antigravity orchestrator.")
 	require.Contains(t, string(agentBytes), "<!-- managed by subfleet setup; do not edit manually -->")
 
 	// Arrange a foreign main.md and a config targeting agent_name: main.
@@ -193,4 +197,27 @@ orchestrator:
 	gotForeign, readErr = os.ReadFile(foreignPath)
 	require.NoError(t, readErr)
 	require.Equal(t, foreignContent, string(gotForeign))
+
+	// Arrange invalid config with legacy top-level tools and unknown client.
+	legacyCfgPath := filepath.Join(subfleetDir, "legacy.yaml")
+	require.NoError(t, os.WriteFile(legacyCfgPath, []byte("orchestrator: {tools: [read_file]}\n"), 0o600))
+	unknownClientCfgPath := filepath.Join(subfleetDir, "unknown-client.yaml")
+	require.NoError(t, os.WriteFile(unknownClientCfgPath, []byte("orchestrator: {clients: {unknown: {}}}\n"), 0o600))
+
+	// Act & Assert setup rejects legacy top-level tools and unknown orchestrator.clients entries.
+	err = run(
+		t.Context(),
+		[]string{"setup", "antigravity", "--config", legacyCfgPath, "--config-dir", geminiDir},
+		&bytes.Buffer{},
+		&bytes.Buffer{},
+	)
+	require.ErrorContains(t, err, "tools")
+
+	err = run(
+		t.Context(),
+		[]string{"setup", "antigravity", "--config", unknownClientCfgPath, "--config-dir", geminiDir},
+		&bytes.Buffer{},
+		&bytes.Buffer{},
+	)
+	require.ErrorContains(t, err, "unknown")
 }
