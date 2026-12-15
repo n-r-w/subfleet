@@ -18,7 +18,6 @@ import (
 	driver "github.com/n-r-w/subfleet/internal/domain/driver"
 	session "github.com/n-r-w/subfleet/internal/domain/session"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
-	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -79,20 +78,6 @@ func (mr *MockSessionRepositoryMockRecorder) CommitTurn(ctx, update any, followi
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommitTurn", reflect.TypeOf((*MockSessionRepository)(nil).CommitTurn), varargs...)
 }
 
-// CreateOrchestrator mocks base method.
-func (m *MockSessionRepository) CreateOrchestrator(ctx context.Context, data NewOrchestrator) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateOrchestrator", ctx, data)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// CreateOrchestrator indicates an expected call of CreateOrchestrator.
-func (mr *MockSessionRepositoryMockRecorder) CreateOrchestrator(ctx, data any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateOrchestrator", reflect.TypeOf((*MockSessionRepository)(nil).CreateOrchestrator), ctx, data)
-}
-
 // CreateSession mocks base method.
 func (m *MockSessionRepository) CreateSession(ctx context.Context, data NewSession) (session.View, error) {
 	m.ctrl.T.Helper()
@@ -106,37 +91,6 @@ func (m *MockSessionRepository) CreateSession(ctx context.Context, data NewSessi
 func (mr *MockSessionRepositoryMockRecorder) CreateSession(ctx, data any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateSession", reflect.TypeOf((*MockSessionRepository)(nil).CreateSession), ctx, data)
-}
-
-// OrchestratorID mocks base method.
-func (m *MockSessionRepository) OrchestratorID(ctx context.Context, tokenHash string, parentSessionID mo.Option[string]) (string, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "OrchestratorID", ctx, tokenHash, parentSessionID)
-	ret0, _ := ret[0].(string)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// OrchestratorID indicates an expected call of OrchestratorID.
-func (mr *MockSessionRepositoryMockRecorder) OrchestratorID(ctx, tokenHash, parentSessionID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OrchestratorID", reflect.TypeOf((*MockSessionRepository)(nil).OrchestratorID), ctx, tokenHash, parentSessionID)
-}
-
-// ReadIdentity mocks base method.
-func (m *MockSessionRepository) ReadIdentity(ctx context.Context, id string) (session.Identity, bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ReadIdentity", ctx, id)
-	ret0, _ := ret[0].(session.Identity)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// ReadIdentity indicates an expected call of ReadIdentity.
-func (mr *MockSessionRepositoryMockRecorder) ReadIdentity(ctx, id any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadIdentity", reflect.TypeOf((*MockSessionRepository)(nil).ReadIdentity), ctx, id)
 }
 
 // ReadLaunch mocks base method.

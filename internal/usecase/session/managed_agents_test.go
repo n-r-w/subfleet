@@ -74,9 +74,7 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 			selected.Definition = prepared.ManagedAgent
 		}
 		req := mcp.StartRequest{
-			Credentials: testCredentials("owner-token"),
 			Agent:       "worker",
-
 			CWD:         "/project",
 			Description: "select a managed role",
 			Prompt:      "do the work",
@@ -89,9 +87,6 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 		defer releaseWrite()
 		writeErr := errors.New("original database failure")
 		gomock.InOrder(
-			repo.EXPECT().
-				OrchestratorID(gomock.Any(), tokenVerifier(req.Credentials.Token), mo.None[string]()).
-				Return("owner", nil),
 			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, mo.None[workflow.Definition](), nil),
 			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return(req.CWD, nil),
 			adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, req.CWD).DoAndReturn(
@@ -126,7 +121,7 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 		swept, started := make(chan error, 1), make(chan error, 1)
 
 		// Act by sweeping while preparation is pending, then let preparation reach the blocked reservation.
-		go func() { _, err := service.Start(t.Context(), req); started <- err }()
+		go func() { _, err := service.Start(t.Context(), "owner", testActor(), req); started <- err }()
 		<-prepareEntered
 		go func() {
 			collect := func(_ context.Context, retained []driver.AgentReference) error {

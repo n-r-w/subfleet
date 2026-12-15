@@ -90,88 +90,112 @@ func (mr *MockCatalogMockRecorder) WorkflowCatalog() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowCatalog", reflect.TypeOf((*MockCatalog)(nil).WorkflowCatalog))
 }
 
-// MockSessions is a mock of Sessions interface.
-type MockSessions struct {
+// MockOrchestrators is a mock of Orchestrators interface.
+type MockOrchestrators struct {
 	ctrl     *gomock.Controller
-	recorder *MockSessionsMockRecorder
+	recorder *MockOrchestratorsMockRecorder
 	isgomock struct{}
 }
 
-// MockSessionsMockRecorder is the mock recorder for MockSessions.
-type MockSessionsMockRecorder struct {
-	mock *MockSessions
+// MockOrchestratorsMockRecorder is the mock recorder for MockOrchestrators.
+type MockOrchestratorsMockRecorder struct {
+	mock *MockOrchestrators
 }
 
-// NewMockSessions creates a new mock instance.
-func NewMockSessions(ctrl *gomock.Controller) *MockSessions {
-	mock := &MockSessions{ctrl: ctrl}
-	mock.recorder = &MockSessionsMockRecorder{mock}
+// NewMockOrchestrators creates a new mock instance.
+func NewMockOrchestrators(ctrl *gomock.Controller) *MockOrchestrators {
+	mock := &MockOrchestrators{ctrl: ctrl}
+	mock.recorder = &MockOrchestratorsMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockSessions) EXPECT() *MockSessionsMockRecorder {
+func (m *MockOrchestrators) EXPECT() *MockOrchestratorsMockRecorder {
 	return m.recorder
 }
 
 // IdentifyForDiscovery mocks base method.
-func (m *MockSessions) IdentifyForDiscovery(arg0 context.Context, arg1 mo.Option[string]) (session.Identity, error) {
+func (m *MockOrchestrators) IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "IdentifyForDiscovery", arg0, arg1)
+	ret := m.ctrl.Call(m, "IdentifyForDiscovery", ctx, sessionID)
 	ret0, _ := ret[0].(session.Identity)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // IdentifyForDiscovery indicates an expected call of IdentifyForDiscovery.
-func (mr *MockSessionsMockRecorder) IdentifyForDiscovery(arg0, arg1 any) *gomock.Call {
+func (mr *MockOrchestratorsMockRecorder) IdentifyForDiscovery(ctx, sessionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IdentifyForDiscovery", reflect.TypeOf((*MockSessions)(nil).IdentifyForDiscovery), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IdentifyForDiscovery", reflect.TypeOf((*MockOrchestrators)(nil).IdentifyForDiscovery), ctx, sessionID)
 }
 
 // InitializeForStartup mocks base method.
-func (m *MockSessions) InitializeForStartup(arg0 context.Context, arg1, arg2 mo.Option[string]) (mcp.Initialization, error) {
+func (m *MockOrchestrators) InitializeForStartup(ctx context.Context, sessionID, cwd mo.Option[string]) (mcp.Initialization, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InitializeForStartup", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "InitializeForStartup", ctx, sessionID, cwd)
 	ret0, _ := ret[0].(mcp.Initialization)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // InitializeForStartup indicates an expected call of InitializeForStartup.
-func (mr *MockSessionsMockRecorder) InitializeForStartup(arg0, arg1, arg2 any) *gomock.Call {
+func (mr *MockOrchestratorsMockRecorder) InitializeForStartup(ctx, sessionID, cwd any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InitializeForStartup", reflect.TypeOf((*MockSessions)(nil).InitializeForStartup), arg0, arg1, arg2)
-}
-
-// Status mocks base method.
-func (m *MockSessions) Status(arg0 context.Context, arg1 mcp.Credentials, arg2 string) ([]session.View, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Status", arg0, arg1, arg2)
-	ret0, _ := ret[0].([]session.View)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// Status indicates an expected call of Status.
-func (mr *MockSessionsMockRecorder) Status(arg0, arg1, arg2 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Status", reflect.TypeOf((*MockSessions)(nil).Status), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InitializeForStartup", reflect.TypeOf((*MockOrchestrators)(nil).InitializeForStartup), ctx, sessionID, cwd)
 }
 
 // VerifyOrchestrator mocks base method.
-func (m *MockSessions) VerifyOrchestrator(arg0 context.Context, arg1 mcp.Credentials) (session.Identity, error) {
+func (m *MockOrchestrators) VerifyOrchestrator(ctx context.Context, credentials mcp.Credentials) (session.Identity, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "VerifyOrchestrator", arg0, arg1)
+	ret := m.ctrl.Call(m, "VerifyOrchestrator", ctx, credentials)
 	ret0, _ := ret[0].(session.Identity)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // VerifyOrchestrator indicates an expected call of VerifyOrchestrator.
-func (mr *MockSessionsMockRecorder) VerifyOrchestrator(arg0, arg1 any) *gomock.Call {
+func (mr *MockOrchestratorsMockRecorder) VerifyOrchestrator(ctx, credentials any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyOrchestrator", reflect.TypeOf((*MockSessions)(nil).VerifyOrchestrator), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyOrchestrator", reflect.TypeOf((*MockOrchestrators)(nil).VerifyOrchestrator), ctx, credentials)
+}
+
+// MockSessionStatus is a mock of SessionStatus interface.
+type MockSessionStatus struct {
+	ctrl     *gomock.Controller
+	recorder *MockSessionStatusMockRecorder
+	isgomock struct{}
+}
+
+// MockSessionStatusMockRecorder is the mock recorder for MockSessionStatus.
+type MockSessionStatusMockRecorder struct {
+	mock *MockSessionStatus
+}
+
+// NewMockSessionStatus creates a new mock instance.
+func NewMockSessionStatus(ctrl *gomock.Controller) *MockSessionStatus {
+	mock := &MockSessionStatus{ctrl: ctrl}
+	mock.recorder = &MockSessionStatusMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSessionStatus) EXPECT() *MockSessionStatusMockRecorder {
+	return m.recorder
+}
+
+// Status mocks base method.
+func (m *MockSessionStatus) Status(ctx context.Context, owner, localID string) ([]session.View, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Status", ctx, owner, localID)
+	ret0, _ := ret[0].([]session.View)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Status indicates an expected call of Status.
+func (mr *MockSessionStatusMockRecorder) Status(ctx, owner, localID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Status", reflect.TypeOf((*MockSessionStatus)(nil).Status), ctx, owner, localID)
 }
 
 // MockWorkflows is a mock of Workflows interface.

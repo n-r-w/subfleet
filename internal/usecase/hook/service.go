@@ -15,19 +15,21 @@ import (
 
 // Service orchestrates daemon-side responses for client SessionStart and compaction-restore hooks.
 type Service struct {
-	catalog   Catalog
-	sessions  Sessions
-	workflows Workflows
+	catalog       Catalog
+	orchestrators Orchestrators
+	status        SessionStatus
+	workflows     Workflows
 }
 
 var _ httpcontroller.HookUsecase = (*Service)(nil)
 
-// New binds catalog, session, and workflow use cases for client hook endpoints.
-func New(catalog Catalog, sessions Sessions, workflows Workflows) *Service {
+// New binds catalog, orchestrator, status, and workflow use cases for client hook endpoints.
+func New(catalog Catalog, orchestrators Orchestrators, status SessionStatus, workflows Workflows) *Service {
 	return &Service{
-		catalog:   catalog,
-		sessions:  sessions,
-		workflows: workflows,
+		catalog:       catalog,
+		orchestrators: orchestrators,
+		status:        status,
+		workflows:     workflows,
 	}
 }
 
@@ -37,7 +39,7 @@ func (s *Service) SessionStart(
 	sessionID mo.Option[string],
 	cwd mo.Option[string],
 ) (httpcontroller.HookSessionStartResult, error) {
-	actor, err := s.sessions.IdentifyForDiscovery(ctx, sessionID)
+	actor, err := s.orchestrators.IdentifyForDiscovery(ctx, sessionID)
 	if err != nil {
 		return httpcontroller.HookSessionStartResult{}, fmt.Errorf("%w: %w", httpcontroller.ErrHookForbidden, err)
 	}
@@ -56,7 +58,7 @@ func (s *Service) SessionStart(
 		Workflows:         workflows,
 	}
 	if needInit {
-		initRes, initErr := s.sessions.InitializeForStartup(ctx, sessionID, cwd)
+		initRes, initErr := s.orchestrators.InitializeForStartup(ctx, sessionID, cwd)
 		if initErr != nil {
 			return httpcontroller.HookSessionStartResult{}, initErr
 		}
@@ -83,7 +85,7 @@ func (s *Service) restoreDelegated(
 	sessionID mo.Option[string],
 	token string,
 ) (httpcontroller.HookRestoreResult, error) {
-	actor, err := s.sessions.IdentifyForDiscovery(ctx, sessionID)
+	actor, err := s.orchestrators.IdentifyForDiscovery(ctx, sessionID)
 	if err != nil {
 		return httpcontroller.HookRestoreResult{}, fmt.Errorf("%w: %w", httpcontroller.ErrHookForbidden, err)
 	}
@@ -104,9 +106,9 @@ func (s *Service) restoreDelegated(
 			SessionID: sessionID,
 			Token:     token,
 		}
-		if _, verifyErr := s.sessions.VerifyOrchestrator(ctx, creds); verifyErr == nil {
+		if verified, verifyErr := s.orchestrators.VerifyOrchestrator(ctx, creds); verifyErr == nil {
 			res.OrchestratorToken = token
-			res.Sessions = s.activeSubagents(ctx, creds)
+			res.Sessions = s.activeSubagents(ctx, verified.OrchestratorID.OrEmpty())
 		}
 	}
 	return res, nil
@@ -121,7 +123,7 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 		SessionID: mo.None[string](),
 		Token:     token,
 	}
-	actor, err := s.sessions.VerifyOrchestrator(ctx, creds)
+	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
 	if err != nil {
 		//nolint:nilerr // Invalid or stale orchestrator tokens restore no state.
 		return httpcontroller.HookRestoreResult{}, nil
@@ -136,7 +138,7 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 		Workflows:         workflows,
 		Subagents:         subagents,
 		WorkflowRun:       s.findActiveWorkflow(ctx, actor),
-		Sessions:          s.activeSubagents(ctx, creds),
+		Sessions:          s.activeSubagents(ctx, actor.OrchestratorID.OrEmpty()),
 	}, nil
 }
 
@@ -181,9 +183,9 @@ func (s *Service) findActiveWorkflow(ctx context.Context, actor session.Identity
 	return mo.Some(run)
 }
 
-// activeSubagents returns active and suspended child sessions owned by creds.
-func (s *Service) activeSubagents(ctx context.Context, creds mcp.Credentials) []httpcontroller.HookSubagentStatus {
-	views, err := s.sessions.Status(ctx, creds, "")
+// activeSubagents returns active and suspended child sessions owned by owner.
+func (s *Service) activeSubagents(ctx context.Context, owner string) []httpcontroller.HookSubagentStatus {
+	views, err := s.status.Status(ctx, owner, "")
 	if err != nil || len(views) == 0 {
 		return nil
 	}

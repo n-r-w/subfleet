@@ -101,18 +101,13 @@ func TestStartGitCommonDirHandling(t *testing.T) {
 				ManagedAgent:     "managed-def",
 			}
 			req := mcp.StartRequest{
-				Credentials: testCredentials("owner-token"),
 				Agent:       "worker",
-
 				CWD:         "/project",
 				Description: "work",
 				Prompt:      "hello",
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			repo.EXPECT().
-				OrchestratorID(gomock.Any(), tokenVerifier(req.Credentials.Token), mo.None[string]()).
-				Return("orch-1", nil)
 			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, mo.None[workflow.Definition](), nil)
 			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return("/physical/project", nil)
 			adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, "/physical/project").Return(prepared, nil)
@@ -134,7 +129,7 @@ func TestStartGitCommonDirHandling(t *testing.T) {
 			}
 
 			// Act by starting the session.
-			_, err := service.Start(ctx, req)
+			_, err := service.Start(ctx, "orch-1", testActor(), req)
 
 			// Assert cancellation releases in-flight state without CreateSession, and non-canceled starts pass wantGit.
 			if tc.cancelCtx {

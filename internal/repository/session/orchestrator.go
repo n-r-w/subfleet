@@ -9,7 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 )
 
 const (
@@ -33,7 +33,7 @@ const (
 )
 
 // CreateOrchestrator allocates an owner and commits its verifier in the same transaction.
-func (s *Service) CreateOrchestrator(ctx context.Context, data session.NewOrchestrator) error {
+func (s *Service) CreateOrchestrator(ctx context.Context, data orchestrator.NewOrchestrator) error {
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
 		var seq int64
 		if err := tx.QueryRowContext(ctx, allocateOrchestrator).Scan(&seq); err != nil {

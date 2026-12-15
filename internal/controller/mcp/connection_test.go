@@ -45,11 +45,11 @@ func TestConnectionBinding(t *testing.T) {
 				)
 				mocks := gomock.NewController(t)
 				catalog := NewMockCatalogUsecase(mocks)
-				delegation := NewMockDelegationUsecase(mocks)
+				orchestrators := NewMockOrchestratorUsecase(mocks)
 				var actor state.Identity
 				actor.SessionID = boundID
-				delegation.EXPECT().Identify(gomock.Any(), boundID).Return(actor, nil)
-				delegation.EXPECT().Initialize(gomock.Any(), boundID, mo.None[string]()).Return(Initialization{
+				orchestrators.EXPECT().Identify(gomock.Any(), boundID).Return(actor, nil)
+				orchestrators.EXPECT().Initialize(gomock.Any(), boundID, mo.None[string]()).Return(Initialization{
 					Token: token,
 					Actor: actor,
 				}, nil)
@@ -58,7 +58,7 @@ func TestConnectionBinding(t *testing.T) {
 					Workflows: false,
 				})
 				catalog.EXPECT().WorkflowCatalog().Return(config.WorkflowCatalog{})
-				service := New(catalog, delegation, nil, appVersion)
+				service := New(catalog, orchestrators, nil, nil, nil, appVersion)
 				server := httptest.NewServer(service)
 				t.Cleanup(server.Close)
 				t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -151,10 +151,10 @@ func TestSDKDiagnostics(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	mocks := gomock.NewController(t)
 	catalog := NewMockCatalogUsecase(mocks)
-	delegation := NewMockDelegationUsecase(mocks)
-	delegation.EXPECT().Identify(gomock.Any(), mo.None[string]()).Return(state.Identity{}, nil)
+	orchestrators := NewMockOrchestratorUsecase(mocks)
+	orchestrators.EXPECT().Identify(gomock.Any(), mo.None[string]()).Return(state.Identity{}, nil)
 	catalog.EXPECT().WorkflowCatalog().Return(config.WorkflowCatalog{})
-	service := New(catalog, delegation, nil, "test")
+	service := New(catalog, orchestrators, nil, nil, nil, "test")
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })

@@ -135,11 +135,16 @@ func (s *Service) startTurn(
 		return startOutput{}, err
 	}
 	defer release()
+	actor, err := s.orchestrators.VerifyOrchestrator(ctx, in.credentials(ctx))
+	if err != nil {
+		return startOutput{}, err
+	}
 
-	id, err := s.delegation.Start(
+	id, err := s.sessions.Start(
 		ctx,
+		actor.OrchestratorID.OrEmpty(),
+		actor,
 		StartRequest{
-			Credentials: in.credentials(ctx),
 			Agent:       in.Agent,
 			CWD:         in.CWD,
 			Description: in.Description,
@@ -168,7 +173,11 @@ func (s *Service) readStatus(
 			return statusOutput{}, blankID
 		}
 	}
-	views, err := s.delegation.Status(ctx, in.credentials(ctx), id)
+	actor, err := s.orchestrators.VerifyOrchestrator(ctx, in.credentials(ctx))
+	if err != nil {
+		return statusOutput{}, err
+	}
+	views, err := s.status.Status(ctx, actor.OrchestratorID.OrEmpty(), id)
 	if err != nil {
 		return statusOutput{}, err
 	}
@@ -200,11 +209,15 @@ func (s *Service) waitTurns(
 		return waitOutput{}, err
 	}
 	defer release()
-	cmd, err := in.validate(ctx)
+	cmd, err := in.validate()
 	if err != nil {
 		return waitOutput{}, err
 	}
-	result, err := s.delegation.Wait(ctx, cmd, s.notifyWaitProgress(req))
+	actor, err := s.orchestrators.VerifyOrchestrator(ctx, in.credentials(ctx))
+	if err != nil {
+		return waitOutput{}, err
+	}
+	result, err := s.status.Wait(ctx, actor.OrchestratorID.OrEmpty(), cmd, s.notifyWaitProgress(req))
 	if err != nil {
 		return waitOutput{}, err
 	}
@@ -233,7 +246,7 @@ func formatWaitTurn(view *session.View) turnOutput {
 }
 
 // validate interprets MCP wait options before converting seconds to a duration.
-func (in waitInput) validate(ctx context.Context) (WaitRequest, error) {
+func (in waitInput) validate() (WaitRequest, error) {
 	const (
 		emptyIDs    invalidToolArgumentError = "session_ids must not be empty"
 		blankID     invalidToolArgumentError = "session_ids must not contain blank IDs"
@@ -264,10 +277,9 @@ func (in waitInput) validate(ctx context.Context) (WaitRequest, error) {
 		return WaitRequest{}, badTimeout
 	}
 	return WaitRequest{
-		Credentials: in.credentials(ctx),
-		LocalIDs:    in.IDs,
-		Any:         mode == waitAny,
-		Timeout:     max(time.Nanosecond, time.Duration(seconds*float64(time.Second))),
+		LocalIDs: in.IDs,
+		Any:      mode == waitAny,
+		Timeout:  max(time.Nanosecond, time.Duration(seconds*float64(time.Second))),
 	}, nil
 }
 

@@ -32,18 +32,30 @@ type Credentials struct {
 	Token     string
 }
 
-// DelegationUsecase identifies callers and runs owner-scoped operations.
-type DelegationUsecase interface {
-	Identify(context.Context, mo.Option[string]) (session.Identity, error)
-	IdentifyForDiscovery(context.Context, mo.Option[string]) (session.Identity, error)
+// OrchestratorUsecase identifies callers and manages orchestrator credentials.
+type OrchestratorUsecase interface {
+	Identify(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error)
+	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error)
 	Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error)
-	InitializeForStartup(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error)
 	VerifyOrchestrator(ctx context.Context, credentials Credentials) (session.Identity, error)
-	Start(ctx context.Context, request StartRequest) (string, error)
-	Send(ctx context.Context, credentials Credentials, localID, message string) error
-	Stop(ctx context.Context, credentials Credentials, localID string) (session.Outcome, error)
-	Status(ctx context.Context, credentials Credentials, localID string) ([]session.View, error)
-	Wait(ctx context.Context, request WaitRequest, onProgress func(context.Context, WaitProgress)) (WaitResult, error)
+}
+
+// StatusUsecase reads owner-scoped session state and observes settled turns.
+type StatusUsecase interface {
+	Status(ctx context.Context, owner, localID string) ([]session.View, error)
+	Wait(
+		ctx context.Context,
+		owner string,
+		request WaitRequest,
+		onProgress func(context.Context, WaitProgress),
+	) (WaitResult, error)
+}
+
+// SessionUsecase starts and controls owner-scoped subagent sessions.
+type SessionUsecase interface {
+	Start(ctx context.Context, owner string, actor session.Identity, request StartRequest) (string, error)
+	Send(ctx context.Context, owner, localID, message string) error
+	Stop(ctx context.Context, owner, localID string) (session.Outcome, error)
 }
 
 // WorkflowUsecase authorizes work for a verified executor.
@@ -86,7 +98,6 @@ type Candidate struct {
 
 // StartRequest selects the first task under a verified identity.
 type StartRequest struct {
-	Credentials Credentials
 	Agent       string
 	CWD         string
 	Description string
@@ -95,10 +106,9 @@ type StartRequest struct {
 
 // WaitRequest selects an owned batch and its observation deadline.
 type WaitRequest struct {
-	Credentials Credentials
-	LocalIDs    []string
-	Any         bool
-	Timeout     time.Duration
+	LocalIDs []string
+	Any      bool
+	Timeout  time.Duration
 }
 
 // WaitProgress describes committed changes observed in an owned batch.

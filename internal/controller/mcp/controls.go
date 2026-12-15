@@ -53,7 +53,11 @@ func (s *Service) sendTurn(
 		return struct{}{}, err
 	}
 	defer release()
-	return struct{}{}, s.delegation.Send(ctx, in.credentials(ctx), in.ID, in.Message)
+	actor, err := s.orchestrators.VerifyOrchestrator(ctx, in.credentials(ctx))
+	if err != nil {
+		return struct{}{}, err
+	}
+	return struct{}{}, s.sessions.Send(ctx, actor.OrchestratorID.OrEmpty(), in.ID, in.Message)
 }
 
 // stopTurn reports the outcome preserved or settled by release.
@@ -67,6 +71,10 @@ func (s *Service) stopTurn(
 		return stopOutput{}, err
 	}
 	defer release()
-	outcome, err := s.delegation.Stop(ctx, in.credentials(ctx), in.ID)
+	actor, err := s.orchestrators.VerifyOrchestrator(ctx, in.credentials(ctx))
+	if err != nil {
+		return stopOutput{}, err
+	}
+	outcome, err := s.sessions.Stop(ctx, actor.OrchestratorID.OrEmpty(), in.ID)
 	return stopOutput{Outcome: outcome}, err
 }

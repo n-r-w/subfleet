@@ -13,6 +13,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -27,7 +28,7 @@ func TestSavedAgentReferences(t *testing.T) {
 	repo := New(db, nil)
 	now := time.Now()
 	const tokenHash = "reference-fixture"
-	require.NoError(t, repo.CreateOrchestrator(ctx, session.NewOrchestrator{
+	require.NoError(t, repo.CreateOrchestrator(ctx, orchestrator.NewOrchestrator{
 		ParentSessionID: mo.None[string](),
 		TokenHash:       tokenHash,
 		InitializedAt:   now,

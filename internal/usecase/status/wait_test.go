@@ -1,10 +1,11 @@
 //go:build !integration
 
-package session
+package status
 
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -29,8 +30,10 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				// Arrange a timely snapshot and a final read spanning expiry.
-				repo := NewMockSessionRepository(gomock.NewController(t))
-				svc := New(repo, nil, nil, nil, nil)
+				ctrl := gomock.NewController(t)
+				repo := NewMockSessionReader(ctrl)
+				live, notify, _ := newLiveObserverMock(ctrl)
+				svc := New(repo, live, time.Now)
 				first := state.View{
 					ID:          "sf-7",
 					LocalID:     "sf-1",
@@ -50,10 +53,6 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 					first = complete(first)
 				}
 				ctx := t.Context()
-				repo.EXPECT().
-					OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).
-					Return("owner", nil).
-					Times(2)
 				gomock.InOrder(
 					repo.EXPECT().ReadSessions(gomock.Any(), "owner", "").Return([]state.View{first, late}, nil),
 					repo.EXPECT().
@@ -75,16 +74,15 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 						ReadSessions(gomock.Any(), "owner", "").
 						Return([]state.View{complete(first), complete(late)}, nil),
 				)
-				go func() { time.Sleep(time.Millisecond); svc.notify("sf-1") }()
+				go func() { time.Sleep(time.Millisecond); notify() }()
 				request := mcp.WaitRequest{
-					Credentials: testCredentials("token"),
-					LocalIDs:    []string{"sf-1", "sf-2"},
-					Any:         anyMode,
-					Timeout:     time.Second,
+					LocalIDs: []string{"sf-1", "sf-2"},
+					Any:      anyMode,
+					Timeout:  time.Second,
 				}
 				// Act before the final snapshot is available, then observe with a fresh wait.
 				start := time.Now()
-				result, err := svc.Wait(ctx, request, nil)
+				result, err := svc.Wait(ctx, "owner", request, nil)
 				require.NoError(t, err)
 				// Assert the observation deadline retains only the timely subset and does not change subsequent results.
 				require.True(t, result.TimedOut)
@@ -94,7 +92,7 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 					require.Equal(t, []state.View{first}, result.Results)
 					require.Equal(t, request.Timeout, time.Since(start))
 				}
-				fresh, err := svc.Wait(ctx, request, nil)
+				fresh, err := svc.Wait(ctx, "owner", request, nil)
 				require.NoError(t, err)
 				require.False(t, fresh.TimedOut)
 				require.Len(t, fresh.Results, 2)
@@ -114,12 +112,14 @@ func TestWaitPreservesReadErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// Arrange a read that either cancels the caller or fails with a storage cause.
-			repo := NewMockSessionRepository(gomock.NewController(t))
-			svc := New(repo, nil, nil, nil, nil)
+			ctrl := gomock.NewController(t)
+			repo := NewMockSessionReader(ctrl)
+			live := NewMockLiveObserver(ctrl)
+			live.EXPECT().SubscribeChanges().Return(make(chan struct{}))
+			svc := New(repo, live, time.Now)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			cause := errors.New("original SQLite read failure")
-			repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).Return("owner", nil)
 			repo.EXPECT().
 				ReadSessions(gomock.Any(), "owner", "").
 				DoAndReturn(func(readCtx context.Context, _, _ string) ([]state.View, error) {
@@ -133,11 +133,11 @@ func TestWaitPreservesReadErrors(t *testing.T) {
 			// Act on the owned batch.
 			_, err := svc.Wait(
 				ctx,
+				"owner",
 				mcp.WaitRequest{
-					Credentials: testCredentials("token"),
-					LocalIDs:    []string{"sf-1"},
-					Any:         false,
-					Timeout:     time.Second,
+					LocalIDs: []string{"sf-1"},
+					Any:      false,
+					Timeout:  time.Second,
 				},
 				nil,
 			)
@@ -155,8 +155,10 @@ func TestWaitPreservesReadErrors(t *testing.T) {
 func TestWaitProgress(t *testing.T) {
 	t.Parallel()
 	// Arrange a failed turn and a running peer whose output advances only on the third read.
-	repo := NewMockSessionRepository(gomock.NewController(t))
-	svc := New(repo, nil, nil, nil, nil)
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionReader(ctrl)
+	live, notify, publishFault := newLiveObserverMock(ctrl)
+	svc := New(repo, live, time.Now)
 	running := state.View{
 		ID:          "sf-8",
 		LocalID:     "sf-2",
@@ -175,7 +177,6 @@ func TestWaitProgress(t *testing.T) {
 	failed.HasRuntime = false
 	writeErr := errors.New("write failed")
 	var read int
-	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).Return("owner", nil)
 	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "").DoAndReturn(
 		func(_ context.Context, _, _ string) ([]state.View, error) {
 			read++
@@ -188,12 +189,12 @@ func TestWaitProgress(t *testing.T) {
 			})
 			switch read {
 			case 1:
-				svc.notify("sf-9")
+				notify()
 			case 2:
-				svc.notify(running.ID)
+				notify()
 			case 3:
 				running.LastSeq++
-				svc.notify("sf-9")
+				notify()
 			case 4:
 				fault := running
 				fault.Status, fault.Outcome = state.Error, mo.Some(state.Failed)
@@ -203,7 +204,7 @@ func TestWaitProgress(t *testing.T) {
 					Uncertain:      false,
 					MayHaveEffects: false,
 				})
-				svc.publishFault(fault)
+				publishFault(fault)
 			}
 			return []state.View{failed, running}, nil
 		},
@@ -211,11 +212,10 @@ func TestWaitProgress(t *testing.T) {
 	// Act on each wake until the write fault settles the second task without a new commit.
 	type update struct{ read, settled int }
 	var updates []update
-	result, err := svc.Wait(t.Context(), mcp.WaitRequest{
-		Credentials: testCredentials("token"),
-		LocalIDs:    []string{"sf-1", "sf-2"},
-		Any:         false,
-		Timeout:     time.Second,
+	result, err := svc.Wait(t.Context(), "owner", mcp.WaitRequest{
+		LocalIDs: []string{"sf-1", "sf-2"},
+		Any:      false,
+		Timeout:  time.Second,
 	}, func(_ context.Context, progress mcp.WaitProgress) {
 		require.Equal(t, 2, progress.Total)
 		updates = append(updates, update{
@@ -236,8 +236,10 @@ func TestWaitProgress(t *testing.T) {
 func TestWaitPreservesCommittedFailure(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed failed turn and a live error overlay for a later write.
-	repo := NewMockSessionRepository(gomock.NewController(t))
-	svc := New(repo, nil, nil, nil, nil)
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionReader(ctrl)
+	live := NewMockLiveObserver(ctrl)
+	svc := New(repo, live, time.Now)
 	turnFailure := state.FailureError{
 		Code:           "turn_failed",
 		Cause:          errors.New("original failure"),
@@ -266,23 +268,23 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 			MayHaveEffects: false,
 		},
 	)
-	svc.publishFault(fault)
-	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).Return("owner", nil).Times(2)
+	live.EXPECT().SubscribeChanges().Return(make(chan struct{}))
+	live.EXPECT().WriteFault("sf-7").Return(fault, true).Times(2)
 	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "").Return([]state.View{view}, nil)
 	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "sf-1").Return([]state.View{view}, nil)
 	// Act through both owner-facing reads.
 	result, err := svc.Wait(
 		t.Context(),
+		"owner",
 		mcp.WaitRequest{
-			Credentials: testCredentials("token"),
-			LocalIDs:    []string{"sf-1"},
-			Any:         false,
-			Timeout:     time.Second,
+			LocalIDs: []string{"sf-1"},
+			Any:      false,
+			Timeout:  time.Second,
 		},
 		nil,
 	)
 	require.NoError(t, err)
-	status, err := svc.Status(t.Context(), testCredentials("token"), "sf-1")
+	status, err := svc.Status(t.Context(), "owner", "sf-1")
 	require.NoError(t, err)
 	// Assert the wait result stays committed while status retains the live fault.
 	require.Equal(t, []state.View{view}, result.Results)
@@ -293,8 +295,10 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	t.Parallel()
 	// Arrange an older running snapshot, a committed settlement, and a later exit write fault.
-	repo := NewMockSessionRepository(gomock.NewController(t))
-	svc := New(repo, nil, nil, nil, nil)
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionReader(ctrl)
+	live, notify, publishFault := newLiveObserverMock(ctrl)
+	svc := New(repo, live, time.Now)
 	running := state.View{
 		ID:          "sf-7",
 		LocalID:     "sf-1",
@@ -329,14 +333,13 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 			MayHaveEffects: false,
 		},
 	)
-	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("token"), mo.None[string]()).Return("owner", nil)
 	gomock.InOrder(
 		repo.EXPECT().
 			ReadSessions(gomock.Any(), "owner", "").
 			DoAndReturn(func(_ context.Context, _, _ string) ([]state.View, error) {
 				// Publish both changes while the earlier running snapshot is already selected.
-				svc.notify(running.ID)
-				svc.publishFault(fault)
+				notify()
+				publishFault(fault)
 				return []state.View{running}, nil
 			}),
 		repo.EXPECT().ReadSessions(gomock.Any(), "owner", "").Return([]state.View{settled}, nil),
@@ -344,11 +347,11 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	// Act through wait with both notifications arriving during the first read.
 	result, err := svc.Wait(
 		t.Context(),
+		"owner",
 		mcp.WaitRequest{
-			Credentials: testCredentials("token"),
-			LocalIDs:    []string{"sf-1"},
-			Any:         false,
-			Timeout:     time.Second,
+			LocalIDs: []string{"sf-1"},
+			Any:      false,
+			Timeout:  time.Second,
 		},
 		nil,
 	)
@@ -356,4 +359,110 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, result.TimedOut)
 	require.Equal(t, []state.View{settled}, result.Results)
+}
+
+// TestWaitRejectsUnknownSession checks that Wait returns UnknownSession when any requested ID is missing.
+func TestWaitRejectsUnknownSession(t *testing.T) {
+	t.Parallel()
+	// Arrange an owner with one known session and a wait request referencing an unknown ID.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionReader(ctrl)
+	live := NewMockLiveObserver(ctrl)
+	svc := New(repo, live, time.Now)
+	live.EXPECT().SubscribeChanges().Return(make(chan struct{}))
+	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "").Return(nil, nil)
+
+	// Act by waiting on the unknown session ID.
+	_, err := svc.Wait(
+		t.Context(),
+		"owner",
+		mcp.WaitRequest{
+			LocalIDs: []string{"sf-missing"},
+			Any:      false,
+			Timeout:  time.Second,
+		},
+		nil,
+	)
+
+	// Assert UnknownSession is returned with the missing ID in the cause.
+	require.Error(t, err)
+	require.Equal(t, mcp.UnknownSession.WithCause(errors.Unwrap(err)), err)
+	require.ErrorContains(t, err, "sf-missing")
+}
+
+// TestWaitStopsOnShutdown checks that Wait returns errClosing when the session service shuts down.
+func TestWaitStopsOnShutdown(t *testing.T) {
+	t.Parallel()
+	// Arrange a running session and a closed shutdown channel.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionReader(ctrl)
+	live := NewMockLiveObserver(ctrl)
+	svc := New(repo, live, time.Now)
+	running := state.View{
+		ID:          "sf-7",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "test",
+		Status:      state.Running,
+		LastSeq:     1,
+		HasRuntime:  true,
+		Outcome:     mo.None[state.Outcome](),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	}
+	shutdown := make(chan struct{})
+	close(shutdown)
+	live.EXPECT().SubscribeChanges().Return(make(chan struct{}))
+	live.EXPECT().WriteFault("sf-7").Return(state.View{}, false)
+	live.EXPECT().Shutdown().Return(shutdown)
+	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "").Return([]state.View{running}, nil)
+
+	// Act while shutdown is already signaled.
+	_, err := svc.Wait(
+		t.Context(),
+		"owner",
+		mcp.WaitRequest{
+			LocalIDs: []string{"sf-1"},
+			Any:      false,
+			Timeout:  time.Second,
+		},
+		nil,
+	)
+
+	// Assert Wait terminates with errClosing.
+	require.ErrorIs(t, err, errClosing)
+}
+
+func newLiveObserverMock(ctrl *gomock.Controller) (*MockLiveObserver, func(), func(state.View)) {
+	live := NewMockLiveObserver(ctrl)
+	var mu sync.Mutex
+	wake := make(chan struct{})
+	shutdown := make(chan struct{})
+	faults := make(map[string]state.View)
+	live.EXPECT().Shutdown().Return(shutdown).AnyTimes()
+	live.EXPECT().SubscribeChanges().DoAndReturn(func() <-chan struct{} {
+		mu.Lock()
+		defer mu.Unlock()
+		return wake
+	}).AnyTimes()
+	live.EXPECT().WriteFault(gomock.Any()).DoAndReturn(func(sessionID string) (state.View, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		fault, ok := faults[sessionID]
+		return fault, ok
+	}).AnyTimes()
+	notify := func() {
+		mu.Lock()
+		close(wake)
+		wake = make(chan struct{})
+		mu.Unlock()
+	}
+	publishFault := func(fault state.View) {
+		mu.Lock()
+		faults[fault.ID] = fault
+		close(wake)
+		wake = make(chan struct{})
+		mu.Unlock()
+	}
+	return live, notify, publishFault
 }

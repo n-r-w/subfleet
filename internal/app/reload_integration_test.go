@@ -24,6 +24,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -151,7 +152,7 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	repo := repository.New(service.db, nil)
 	require.NoError(
 		t,
-		repo.CreateOrchestrator(ctx, session.NewOrchestrator{
+		repo.CreateOrchestrator(ctx, orchestrator.NewOrchestrator{
 			ParentSessionID: mo.None[string](),
 			TokenHash:       hash,
 			InitializedAt:   now,

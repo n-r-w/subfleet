@@ -54,7 +54,7 @@ func (s *Service) discover(
 		return discoveryOutput{}, err
 	}
 	defer release()
-	actor, err := s.delegation.VerifyOrchestrator(ctx, input.credentials(ctx))
+	actor, err := s.orchestrators.VerifyOrchestrator(ctx, input.credentials(ctx))
 	if err != nil {
 		return discoveryOutput{}, err
 	}

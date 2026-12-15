@@ -69,7 +69,7 @@ func (s *Service) listTools(
 		return nil, protocolAdvice(jsonrpc.CodeInternalError, unavailable)
 	}
 	defer release()
-	actor, err := s.delegation.IdentifyForDiscovery(admitted, boundSession(admitted))
+	actor, err := s.orchestrators.IdentifyForDiscovery(admitted, boundSession(admitted))
 	if err != nil {
 		if rejected, ok := errors.AsType[delegationRejectionError](err); ok {
 			return nil, protocolAdvice(jsonrpc.CodeInvalidParams, rejected.reason.agentAdvice())

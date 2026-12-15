@@ -5,6 +5,7 @@ package tests
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 
@@ -20,7 +21,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/repository/projectdir"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	statusuc "github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
@@ -54,9 +57,10 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, db.Close()) })
 			repo := repository.New(db, nil)
+			dirs := projectdir.New()
 			delegation := session.New(
 				repo,
-				projectdir.New(),
+				dirs,
 				catalog.New(cfg, nil),
 				nil,
 				map[driver.Kind]session.Driver{
@@ -64,8 +68,15 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 				},
 			)
 			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
+			orchestrators := orchestrator.New(repo, dirs, delegation, time.Now)
+			statusSvc := statusuc.New(repo, delegation, time.Now)
 			access := mo.None[string]()
-			owner, err := delegation.Initialize(ctx, access, mo.None[string]())
+			owner, err := orchestrators.Initialize(ctx, access, mo.None[string]())
+			require.NoError(t, err)
+			actor, err := orchestrators.VerifyOrchestrator(ctx, mcp.Credentials{
+				SessionID: access,
+				Token:     owner.Token,
+			})
 			require.NoError(t, err)
 			_, err = h.daemon.ExecSQLite(ctx, struct {
 				SQL string `json:"sql"`
@@ -73,20 +84,14 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			require.NoError(t, err)
 
 			// Act through the session use case and read both live and committed state after the failed start.
-			id, startErr := delegation.Start(ctx, mcp.StartRequest{
-				Credentials: mcp.Credentials{
-					SessionID: access,
-					Token:     owner.Token,
-				},
+			ownerID := actor.OrchestratorID.MustGet()
+			id, startErr := delegation.Start(ctx, ownerID, actor, mcp.StartRequest{
 				Agent:       "worker",
 				CWD:         cwd,
 				Description: "rollback",
 				Prompt:      "test prompt",
 			})
-			live, err := delegation.Status(ctx, mcp.Credentials{
-				SessionID: access,
-				Token:     owner.Token,
-			}, "sf-1")
+			live, err := statusSvc.Status(ctx, ownerID, "sf-1")
 			require.NoError(t, err)
 			committed, err := repo.ReadSessions(ctx, "orch-1", "sf-1")
 			require.NoError(t, err)

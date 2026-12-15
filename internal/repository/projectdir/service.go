@@ -17,6 +17,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/watch"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
@@ -37,10 +38,11 @@ var outsideRepository = regexp.MustCompile(
 type Service struct{}
 
 var (
-	_ workflow.ProjectDirResolver = (*Service)(nil)
-	_ watch.ProjectDirResolver    = (*Service)(nil)
-	_ session.ProjectDirResolver  = (*Service)(nil)
-	_ operator.ProjectDirResolver = (*Service)(nil)
+	_ workflow.ProjectDirResolver     = (*Service)(nil)
+	_ watch.ProjectDirResolver        = (*Service)(nil)
+	_ orchestrator.ProjectDirResolver = (*Service)(nil)
+	_ session.ProjectDirResolver      = (*Service)(nil)
+	_ operator.ProjectDirResolver     = (*Service)(nil)
 )
 
 // New constructs the local project-directory adapter.

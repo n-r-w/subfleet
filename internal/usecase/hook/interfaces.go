@@ -21,12 +21,16 @@ type Catalog interface {
 	ListSubagents(ctx context.Context, actor session.Identity) ([]mcp.Subagent, error)
 }
 
-// Sessions identifies hook callers, initializes startup orchestrators, and lists child sessions.
-type Sessions interface {
-	IdentifyForDiscovery(context.Context, mo.Option[string]) (session.Identity, error)
-	InitializeForStartup(context.Context, mo.Option[string], mo.Option[string]) (mcp.Initialization, error)
-	VerifyOrchestrator(context.Context, mcp.Credentials) (session.Identity, error)
-	Status(context.Context, mcp.Credentials, string) ([]session.View, error)
+// Orchestrators identifies hook callers and initializes or verifies startup orchestrators.
+type Orchestrators interface {
+	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error)
+	InitializeForStartup(ctx context.Context, sessionID, cwd mo.Option[string]) (mcp.Initialization, error)
+	VerifyOrchestrator(ctx context.Context, credentials mcp.Credentials) (session.Identity, error)
+}
+
+// SessionStatus reads owner-scoped child session summaries.
+type SessionStatus interface {
+	Status(ctx context.Context, owner, localID string) ([]session.View, error)
 }
 
 // Workflows locates and inspects active runs owned by a caller.

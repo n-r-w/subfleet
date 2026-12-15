@@ -268,8 +268,8 @@ func TestInitReturnsCatalogsByCallerAccess(t *testing.T) {
 			const token = "sfo_0123456789abcdef"
 			mocks := gomock.NewController(t)
 			catalog := NewMockCatalogUsecase(mocks)
-			delegation := NewMockDelegationUsecase(mocks)
-			delegation.EXPECT().Initialize(gomock.Any(), tc.boundID, mo.None[string]()).Return(Initialization{
+			orchestrators := NewMockOrchestratorUsecase(mocks)
+			orchestrators.EXPECT().Initialize(gomock.Any(), tc.boundID, mo.None[string]()).Return(Initialization{
 				Token: token,
 				Actor: tc.actor,
 			}, nil)
@@ -281,7 +281,7 @@ func TestInitReturnsCatalogsByCallerAccess(t *testing.T) {
 				catalog.EXPECT().WorkflowCatalog().Return(tc.catalog)
 			}
 
-			service := New(catalog, delegation, nil, "v0.2.0")
+			service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
 			server := httptest.NewServer(service)
 			t.Cleanup(server.Close)
 			t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -320,7 +320,7 @@ func TestInitPropagatesSubagentDiscoveryError(t *testing.T) {
 	// Arrange an MCP controller whose subagent discovery fails after credential issuance.
 	mocks := gomock.NewController(t)
 	catalog := NewMockCatalogUsecase(mocks)
-	delegation := NewMockDelegationUsecase(mocks)
+	orchestrators := NewMockOrchestratorUsecase(mocks)
 	actor := state.Identity{
 		Origin:         state.Origin{},
 		Agent:          config.Orchestrator,
@@ -328,7 +328,7 @@ func TestInitPropagatesSubagentDiscoveryError(t *testing.T) {
 		OrchestratorID: mo.None[string](),
 		Depth:          0,
 	}
-	delegation.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.None[string]()).Return(Initialization{
+	orchestrators.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.None[string]()).Return(Initialization{
 		Token: "sfo_0123456789abcdef",
 		Actor: actor,
 	}, nil)
@@ -338,7 +338,7 @@ func TestInitPropagatesSubagentDiscoveryError(t *testing.T) {
 	})
 	catalog.EXPECT().ListSubagents(gomock.Any(), actor).Return(nil, errors.New("probe canceled"))
 
-	service := New(catalog, delegation, nil, "v0.2.0")
+	service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -362,14 +362,14 @@ func TestInitPropagatesSubagentDiscoveryError(t *testing.T) {
 	require.True(t, reply.Result.IsError)
 }
 
-// TestInitForwardsOptionalCWD verifies MCP init parses optional cwd and passes it to DelegationUsecase.Initialize.
+// TestInitForwardsOptionalCWD verifies MCP init parses optional cwd and passes it to OrchestratorUsecase.Initialize.
 func TestInitForwardsOptionalCWD(t *testing.T) {
 	t.Parallel()
 
 	// Arrange an MCP controller expecting init with trimmed cwd "/repo-a".
 	mocks := gomock.NewController(t)
 	catalog := NewMockCatalogUsecase(mocks)
-	delegation := NewMockDelegationUsecase(mocks)
+	orchestrators := NewMockOrchestratorUsecase(mocks)
 	actor := state.Identity{
 		Origin:         state.Origin{},
 		Agent:          config.Orchestrator,
@@ -377,7 +377,7 @@ func TestInitForwardsOptionalCWD(t *testing.T) {
 		OrchestratorID: mo.None[string](),
 		Depth:          0,
 	}
-	delegation.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.Some("/repo-a")).Return(Initialization{
+	orchestrators.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.Some("/repo-a")).Return(Initialization{
 		Token: "sfo_0123456789abcdef",
 		Actor: actor,
 	}, nil)
@@ -386,7 +386,7 @@ func TestInitForwardsOptionalCWD(t *testing.T) {
 		Workflows: false,
 	})
 
-	service := New(catalog, delegation, nil, "v0.2.0")
+	service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })

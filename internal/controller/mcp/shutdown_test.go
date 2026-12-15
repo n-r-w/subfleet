@@ -12,9 +12,10 @@ import (
 	"testing/synctest"
 
 	"github.com/samber/mo"
-
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // TestShutdownDrainsAdmittedCall checks closed admission while initialization and a wait are canceled and drained.
@@ -38,25 +39,38 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 		)
 		mocks := gomock.NewController(t)
 		catalog := NewMockCatalogUsecase(mocks)
-		delegation := NewMockDelegationUsecase(mocks)
+		orchestrators := NewMockOrchestratorUsecase(mocks)
+		statusSvc := NewMockStatusUsecase(mocks)
 		initializing := make(chan context.Context, 1)
 		waiting := make(chan context.Context, 1)
 		release := make(chan struct{}, 2)
-		delegation.EXPECT().
+		orchestrators.EXPECT().
 			Initialize(gomock.Any(), gomock.Any(), gomock.Any()).
 			DoAndReturn(func(ctx context.Context, _, _ mo.Option[string]) (Initialization, error) {
 				initializing <- ctx
 				<-release
 				return Initialization{}, ctx.Err()
 			})
-		delegation.EXPECT().Wait(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-			func(ctx context.Context, _ WaitRequest, _ func(context.Context, WaitProgress)) (WaitResult, error) {
+		orchestrators.EXPECT().
+			VerifyOrchestrator(gomock.Any(), Credentials{
+				SessionID: mo.None[string](),
+				Token:     "token",
+			}).
+			Return(state.Identity{
+				Origin:         state.Origin{},
+				Agent:          "orchestrator",
+				Depth:          0,
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.Some("orch-1"),
+			}, nil)
+		statusSvc.EXPECT().Wait(gomock.Any(), "orch-1", gomock.Any(), gomock.Any()).DoAndReturn(
+			func(ctx context.Context, _ string, _ WaitRequest, _ func(context.Context, WaitProgress)) (WaitResult, error) {
 				waiting <- ctx
 				<-release
 				return WaitResult{}, ctx.Err()
 			},
 		)
-		service := New(catalog, delegation, nil, "test")
+		service := New(catalog, orchestrators, statusSvc, nil, nil, "test")
 		defer func() { require.NoError(t, service.CloseSessions()) }()
 		defer close(release)
 

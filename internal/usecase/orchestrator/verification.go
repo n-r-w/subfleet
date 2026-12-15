@@ -1,4 +1,4 @@
-package session
+package orchestrator
 
 import (
 	"context"
@@ -62,9 +62,7 @@ func (s *Service) identify(
 	}
 	if !accepted {
 		// A failed acceptance write leaves the reservation unchanged until recovery.
-		s.mu.Lock()
-		fault, failed := s.faults[id]
-		s.mu.Unlock()
+		fault, failed := s.faults.WriteFault(id)
 		if failed {
 			return state.Identity{}, mcp.InvalidSession.WithCause(fault.Failure.OrEmpty())
 		}

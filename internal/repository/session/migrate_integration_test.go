@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"modernc.org/sqlite"
 
-	usecase "github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 )
 
 // seedHistory creates a Goose version store for startup fault injection.
@@ -124,7 +124,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 // issueCredential invokes the initialization use case with the migrated repository.
 func issueCredential(t *testing.T, repo *Service) string {
 	t.Helper()
-	issuer := usecase.New(repo, nil, nil, nil, nil)
+	issuer := orchestrator.New(repo, nil, nil, time.Now)
 	issued, err := issuer.Initialize(t.Context(), mo.None[string](), mo.None[string]())
 	require.NoError(t, err)
 	require.NotEmpty(t, issued.Token)
@@ -267,7 +267,7 @@ func TestCreateOrchestratorRollsBackCommit(t *testing.T) {
  CREATE TRIGGER reject_owner AFTER INSERT ON orchestrators
  BEGIN INSERT INTO commit_guard VALUES ('missing-owner'); END;`)
 	require.NoError(t, err)
-	owner := usecase.NewOrchestrator{
+	owner := orchestrator.NewOrchestrator{
 		ParentSessionID: mo.None[string](),
 		TokenHash:       "test-verifier",
 		InitializedAt:   time.Now(),

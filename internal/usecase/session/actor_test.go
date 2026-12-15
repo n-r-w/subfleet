@@ -164,7 +164,7 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 	a, repo, reply := newFaultActor(t, view)
 	a.prompt = "follow-up"
 	a.withContext = true
-	wake := a.manager.subscribe()
+	wake := a.manager.SubscribeChanges()
 	cause := errors.New("could not attribute the two runs")
 	repo.EXPECT().CommitTurn(
 		gomock.Any(),

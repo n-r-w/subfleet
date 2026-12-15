@@ -139,13 +139,13 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 
 	mocks := gomock.NewController(t)
 	catalog := NewMockCatalogUsecase(mocks)
-	delegation := NewMockDelegationUsecase(mocks)
+	orchestrators := NewMockOrchestratorUsecase(mocks)
 	for _, tc := range cases {
-		delegation.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
+		orchestrators.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
 		catalog.EXPECT().ToolAccess(tc.actor).Return(tc.access).AnyTimes()
 	}
 
-	service := New(catalog, delegation, nil, "v0.2.0")
+	service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -251,10 +251,10 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			t.Parallel()
 			subMocks := gomock.NewController(t)
 			subCatalog := NewMockCatalogUsecase(subMocks)
-			subDelegation := NewMockDelegationUsecase(subMocks)
-			subDelegation.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
+			subOrchestrators := NewMockOrchestratorUsecase(subMocks)
+			subOrchestrators.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
 			subCatalog.EXPECT().ToolAccess(tc.actor).Return(tc.access).AnyTimes()
-			subSvc := New(subCatalog, subDelegation, nil, "v0.2.0")
+			subSvc := New(subCatalog, subOrchestrators, nil, nil, nil, "v0.2.0")
 			subSrv := httptest.NewServer(subSvc)
 			t.Cleanup(subSrv.Close)
 			t.Cleanup(func() { require.NoError(t, subSvc.CloseSessions()) })
@@ -416,11 +416,11 @@ func TestListToolsManagedByHooks(t *testing.T) {
 			// Arrange an MCP server for the role.
 			mocks := gomock.NewController(t)
 			catalog := NewMockCatalogUsecase(mocks)
-			delegation := NewMockDelegationUsecase(mocks)
-			delegation.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
+			orchestrators := NewMockOrchestratorUsecase(mocks)
+			orchestrators.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
 			catalog.EXPECT().ToolAccess(tc.actor).Return(tc.access).AnyTimes()
 
-			service := New(catalog, delegation, nil, "v0.2.0")
+			service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
 			server := httptest.NewServer(service)
 			t.Cleanup(server.Close)
 			t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -465,7 +465,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 
 		// Arrange an MCP server and a request with an invalid ManagedByHooksHeader value.
 		mocks := gomock.NewController(t)
-		service := New(NewMockCatalogUsecase(mocks), NewMockDelegationUsecase(mocks), nil, "v0.2.0")
+		service := New(NewMockCatalogUsecase(mocks), NewMockOrchestratorUsecase(mocks), nil, nil, nil, "v0.2.0")
 		server := httptest.NewServer(service)
 		t.Cleanup(server.Close)
 		t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -491,16 +491,16 @@ func TestListToolsIdentityFailures(t *testing.T) {
 	// Arrange two delegated sessions: one rejected as invalid and one failing with a storage error.
 	mocks := gomock.NewController(t)
 	catalog := NewMockCatalogUsecase(mocks)
-	delegation := NewMockDelegationUsecase(mocks)
+	orchestrators := NewMockOrchestratorUsecase(mocks)
 	const invalidID, brokenID = "sf-91", "sf-92"
-	delegation.EXPECT().
+	orchestrators.EXPECT().
 		IdentifyForDiscovery(gomock.Any(), mo.Some(invalidID)).
 		Return(state.Identity{}, InvalidSession.WithDiagnostic("unknown session"))
-	delegation.EXPECT().
+	orchestrators.EXPECT().
 		IdentifyForDiscovery(gomock.Any(), mo.Some(brokenID)).
 		Return(state.Identity{}, errors.New("sqlite locked"))
 
-	service := New(catalog, delegation, nil, "v0.2.0")
+	service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })

@@ -203,7 +203,7 @@ func (s *Service) workflowAuthorizedCaller(ctx context.Context, token string) (s
 	if boundSession(ctx).IsSome() {
 		return s.workflowCaller(ctx)
 	}
-	actor, err := s.delegation.VerifyOrchestrator(ctx, Credentials{
+	actor, err := s.orchestrators.VerifyOrchestrator(ctx, Credentials{
 		SessionID: mo.None[string](),
 		Token:     token,
 	})
@@ -217,7 +217,7 @@ func (s *Service) workflowAuthorizedCaller(ctx context.Context, token string) (s
 
 // workflowCaller records storage failures without attributing them to an unverified caller.
 func (s *Service) workflowCaller(ctx context.Context) (session.Identity, error) {
-	actor, err := s.delegation.Identify(ctx, boundSession(ctx))
+	actor, err := s.orchestrators.Identify(ctx, boundSession(ctx))
 	if err != nil {
 		if _, refused := errors.AsType[delegationRejectionError](err); !refused {
 			return session.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)

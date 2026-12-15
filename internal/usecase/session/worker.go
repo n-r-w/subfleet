@@ -23,20 +23,6 @@ func runWorker(jobs <-chan func() workerResult, results chan<- workerResult, don
 	}
 }
 
-// Input keeps task context separate until the backend recognizes native commands.
-type Input struct {
-	Text    string
-	Context string
-}
-
-// Message pairs the wire text with the input barrier that records whether it includes task context.
-func (in Input) Message(command bool) (string, DriverEventKind) {
-	if command || in.Context == "" {
-		return in.Text, InputSent
-	}
-	return in.Context + in.Text, GuidedInputSent
-}
-
 // submitWork optionally reopens the saved conversation before submitting exactly once.
 func submitWork(
 	handleCtx, submitCtx context.Context,

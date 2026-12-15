@@ -35,21 +35,24 @@ import (
 	cataloguc "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	hookuc "github.com/n-r-w/subfleet/internal/usecase/hook"
 	operatoruc "github.com/n-r-w/subfleet/internal/usecase/operator"
+	orchestratoruc "github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	sessionuc "github.com/n-r-w/subfleet/internal/usecase/session"
+	statusuc "github.com/n-r-w/subfleet/internal/usecase/status"
 	workflowuc "github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
 type hookHarness struct {
-	server    *httptest.Server
-	requests  *atomic.Int64
-	store     *client.StateStore
-	registry  *client.Registry
-	daemon    *client.Daemon
-	sessions  *sessionuc.Service
-	workflows *workflowuc.Service
-	repo      *sessionrepo.Service
-	catalog   *cataloguc.Service
-	workDir   string
+	server        *httptest.Server
+	requests      *atomic.Int64
+	store         *client.StateStore
+	registry      *client.Registry
+	daemon        *client.Daemon
+	orchestrators *orchestratoruc.Service
+	sessions      *sessionuc.Service
+	workflows     *workflowuc.Service
+	repo          *sessionrepo.Service
+	catalog       *cataloguc.Service
+	workDir       string
 }
 
 func newHookHarness(t *testing.T) *hookHarness {
@@ -237,7 +240,9 @@ func newHookHarness(t *testing.T) *hookHarness {
 	repo := sessionrepo.New(db, runs)
 	workflows := workflowuc.New(runs, dirs, agents, mcpcontroller.FormatActivation)
 	sessions := sessionuc.New(repo, dirs, agents, workflows, map[driver.Kind]sessionuc.Driver{})
-	hooks := hookuc.New(agents, sessions, workflows)
+	orchestrators := orchestratoruc.New(repo, dirs, sessions, time.Now)
+	statusSvc := statusuc.New(repo, sessions, time.Now)
+	hooks := hookuc.New(agents, orchestrators, statusSvc, workflows)
 
 	var reqCount atomic.Int64
 	srv := httptest.NewUnstartedServer(nil)
@@ -251,16 +256,17 @@ func newHookHarness(t *testing.T) *hookHarness {
 	t.Cleanup(srv.Close)
 
 	return &hookHarness{
-		server:    srv,
-		requests:  &reqCount,
-		store:     client.NewStateStore(filepath.Join(stateDir, "client-hooks")),
-		registry:  client.NewRegistry(New()),
-		daemon:    client.NewDaemon(srv.URL, 2*time.Second),
-		sessions:  sessions,
-		workflows: workflows,
-		repo:      repo,
-		catalog:   agents,
-		workDir:   workDir,
+		server:        srv,
+		requests:      &reqCount,
+		store:         client.NewStateStore(filepath.Join(stateDir, "client-hooks")),
+		registry:      client.NewRegistry(New()),
+		daemon:        client.NewDaemon(srv.URL, 2*time.Second),
+		orchestrators: orchestrators,
+		sessions:      sessions,
+		workflows:     workflows,
+		repo:          repo,
+		catalog:       agents,
+		workDir:       workDir,
 	}
 }
 
@@ -354,7 +360,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.Contains(t, mainMsg, "</subfleet>")
 
 	// Resolve main orchestrator identity to create a standalone workflow run and child sessions.
-	mainActor, err := h.sessions.VerifyOrchestrator(t.Context(), mcpcontroller.Credentials{
+	mainActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), mcpcontroller.Credentials{
 		SessionID: mo.None[string](),
 		Token:     mainState.OrchestratorToken,
 	})
@@ -532,7 +538,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 		At:                time.Now(),
 		StartedAt:         time.Time{},
 	}))
-	analystActor, err := h.sessions.Identify(t.Context(), mo.Some(analystView.ID))
+	analystActor, err := h.orchestrators.Identify(t.Context(), mo.Some(analystView.ID))
 	require.NoError(t, err)
 	delegatedRun, err := h.workflows.Activate(t.Context(), analystActor, mcpcontroller.Activation{
 		Catalog:     h.catalog.WorkflowCatalog(),
@@ -626,7 +632,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 
 	savedState, err := h.store.Load("conv-cross")
 	require.NoError(t, err)
-	mainActor, err := h.sessions.VerifyOrchestrator(t.Context(), mcpcontroller.Credentials{
+	mainActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), mcpcontroller.Credentials{
 		SessionID: mo.None[string](),
 		Token:     savedState.OrchestratorToken,
 	})

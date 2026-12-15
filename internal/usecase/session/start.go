@@ -20,11 +20,7 @@ import (
 var errClosing = errors.New("session service is shutting down")
 
 // Start reserves durable identity and returns when the actor commits native acknowledgment.
-func (s *Service) Start(ctx context.Context, req mcp.StartRequest) (string, error) {
-	owner, actor, err := s.owner(ctx, req.Credentials)
-	if err != nil {
-		return "", err
-	}
+func (s *Service) Start(ctx context.Context, owner string, actor state.Identity, req mcp.StartRequest) (string, error) {
 	if strings.TrimSpace(req.Description) == "" {
 		const blankDescription = "description must not be blank"
 		return "", mcp.BlankDescription.WithDiagnostic(blankDescription)

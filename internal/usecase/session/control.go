@@ -66,27 +66,23 @@ func (c command) wait(ctx context.Context) (state.Outcome, error) {
 }
 
 // Send acknowledges a follow-up only after the backend accepts it durably.
-func (s *Service) Send(ctx context.Context, credentials mcp.Credentials, localID, message string) error {
-	_, err := s.control(ctx, credentials, localID, newCommand(sendCommand, message))
+func (s *Service) Send(ctx context.Context, owner, localID, message string) error {
+	_, err := s.control(ctx, owner, localID, newCommand(sendCommand, message))
 	return err
 }
 
 // Stop releases owned work and returns its preserved or newly settled outcome.
-func (s *Service) Stop(ctx context.Context, credentials mcp.Credentials, localID string) (state.Outcome, error) {
-	return s.control(ctx, credentials, localID, newCommand(stopCommand, ""))
+func (s *Service) Stop(ctx context.Context, owner, localID string) (state.Outcome, error) {
+	return s.control(ctx, owner, localID, newCommand(stopCommand, ""))
 }
 
 // control resolves an owner-local ID before handing work to the global actor registry.
 func (s *Service) control(
 	ctx context.Context,
-	credentials mcp.Credentials,
+	owner string,
 	localID string,
 	cmd command,
 ) (state.Outcome, error) {
-	owner, _, err := s.owner(ctx, credentials)
-	if err != nil {
-		return "", err
-	}
 	if strings.TrimSpace(localID) == "" {
 		const blankID = "session_id must not be blank"
 		return "", mcp.BlankSessionID.WithDiagnostic(blankID)
@@ -96,7 +92,7 @@ func (s *Service) control(
 		return "", mcp.BlankMessage.WithDiagnostic(blankMessage)
 	}
 	for {
-		observed := s.subscribe()
+		observed := s.SubscribeChanges()
 		views, readErr := s.repo.ReadSessions(ctx, owner, localID)
 		if readErr != nil {
 			return "", readErr
@@ -120,6 +116,11 @@ func (s *Service) control(
 		case <-wake:
 		}
 	}
+}
+
+// unknownSession does not distinguish an absent ID from an ID owned by someone else.
+func unknownSession(id string) error {
+	return mcp.UnknownSession.WithCause(fmt.Errorf("unknown owned session %q", id))
 }
 
 // enqueue serializes handoff with registration and eviction under the registry lock.

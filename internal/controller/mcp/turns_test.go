@@ -3,8 +3,12 @@
 package mcp
 
 import (
-	"context"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,16 +33,14 @@ func TestWaitDefaultsToAllForThirtyMinutes(t *testing.T) {
 	}
 
 	// Act by building the wait request.
-	ctx := context.WithValue(t.Context(), connectionKey{}, mo.None[string]())
-	request, err := in.validate(ctx)
+	request, err := in.validate()
 
 	// Assert the wait uses the documented defaults and keeps both session IDs.
 	require.NoError(t, err)
 	require.Equal(t, WaitRequest{
-		Credentials: in.credentials(ctx),
-		LocalIDs:    in.IDs,
-		Any:         false,
-		Timeout:     30 * time.Minute,
+		LocalIDs: in.IDs,
+		Any:      false,
+		Timeout:  30 * time.Minute,
 	}, request)
 }
 
@@ -74,4 +76,116 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 		Outcome:  session.Completed,
 		Response: &empty,
 	}, output)
+}
+
+// TestReadStatusValidatesBlankIDBeforeAuth checks subagent_status rejects blank session_id before auth.
+func TestReadStatusValidatesBlankIDBeforeAuth(t *testing.T) {
+	t.Parallel()
+	// Arrange an in-memory MCP service with nil orchestrators so any VerifyOrchestrator call would panic.
+	service := New(nil, nil, nil, nil, nil, "test")
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+	sessionID := openInMemoryMCPSession(t, service)
+
+	// Act by calling subagent_status with a blank session_id.
+	const call = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"subagent_status",` +
+		`"arguments":{"orchestrator_token":"token","session_id":" \t "}}}`
+	response := postInMemoryMCP(t, service, sessionID, call)
+
+	// Assert a tool error is returned without touching VerifyOrchestrator.
+	require.Equal(t, http.StatusOK, response.Code, "%s", response.Body)
+	var reply struct {
+		Result struct {
+			IsError bool `json:"isError"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &reply))
+	require.True(t, reply.Result.IsError)
+}
+
+// TestWaitTurnsValidatesArgumentsBeforeAuth checks subagent_wait validates arguments before auth.
+func TestWaitTurnsValidatesArgumentsBeforeAuth(t *testing.T) {
+	t.Parallel()
+	// Arrange an in-memory MCP service with nil orchestrators so any VerifyOrchestrator call would panic.
+	service := New(nil, nil, nil, nil, nil, "test")
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+	sessionID := openInMemoryMCPSession(t, service)
+
+	cases := []struct {
+		name      string
+		arguments string
+	}{
+		{
+			name:      "blank session id",
+			arguments: `{"orchestrator_token":"token","session_ids":[" "]}`,
+		},
+		{
+			name:      "invalid mode",
+			arguments: `{"orchestrator_token":"token","session_ids":["sf-1"],"mode":"some"}`,
+		},
+		{
+			name:      "non-positive timeout",
+			arguments: `{"orchestrator_token":"token","session_ids":["sf-1"],"timeout_seconds":0}`,
+		},
+	}
+	for i, tc := range cases {
+		// Act by calling subagent_wait with invalid arguments.
+		const frame = `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"subagent_wait","arguments":%s}}`
+		response := postInMemoryMCP(t, service, sessionID, fmt.Sprintf(frame, i+2, tc.arguments))
+
+		// Assert a tool error is returned without touching VerifyOrchestrator.
+		require.Equal(t, http.StatusOK, response.Code, "%s: %s", tc.name, response.Body)
+		var reply struct {
+			Result struct {
+				IsError bool `json:"isError"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &reply))
+		require.True(t, reply.Result.IsError, "%s", tc.name)
+	}
+}
+
+// openInMemoryMCPSession completes an in-memory Streamable HTTP handshake for unit tests.
+func openInMemoryMCPSession(t *testing.T, service *Service) string {
+	t.Helper()
+	const (
+		handshake = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
+			`{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+		initialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+	)
+	response := postInMemoryMCP(t, service, "", handshake)
+	require.Equal(t, http.StatusOK, response.Code, "%s", response.Body)
+	sessionID := response.Header().Get("Mcp-Session-Id")
+	require.NotEmpty(t, sessionID)
+	response = postInMemoryMCP(t, service, sessionID, initialized)
+	require.Equal(t, http.StatusAccepted, response.Code, "%s", response.Body)
+	return sessionID
+}
+
+// postInMemoryMCP sends one in-memory Streamable HTTP request directly to ServeHTTP.
+func postInMemoryMCP(t *testing.T, service *Service, sessionID, payload string) *httptest.ResponseRecorder {
+	t.Helper()
+	const (
+		protocol      = "2025-11-25"
+		acceptHeader  = "Accept"
+		contentType   = "Content-Type"
+		jsonType      = "application/json"
+		acceptedTypes = jsonType + ", text/event-stream"
+		sessionHeader = "Mcp-Session-Id"
+	)
+	request := httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		Path,
+		strings.NewReader(payload),
+	)
+	request.Header.Set("Authorization", "Bearer subfleet-bridge")
+	request.Header.Set(acceptHeader, acceptedTypes)
+	request.Header.Set(contentType, jsonType)
+	if sessionID != "" {
+		request.Header.Set(sessionHeader, sessionID)
+		request.Header.Set(protocolHeader, protocol)
+	}
+	response := httptest.NewRecorder()
+	service.ServeHTTP(response, request)
+	return response
 }
