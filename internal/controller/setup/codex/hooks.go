@@ -387,6 +387,9 @@ func parseJSONObject(raw []byte) (map[string]jsontext.Value, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("parse JSON object in %s: %w", hooksConfigFileName, err)
 	}
+	if doc == nil {
+		return nil, fmt.Errorf("parse JSON object in %s: expected object, got null", hooksConfigFileName)
+	}
 	return doc, nil
 }
 
@@ -399,6 +402,9 @@ func readHooksMap(doc map[string]jsontext.Value) (map[string]jsontext.Value, err
 	hooksMap := make(map[string]jsontext.Value)
 	if err := json.Unmarshal(rawHooks, &hooksMap); err != nil {
 		return nil, fmt.Errorf("parse %s in %s: %w", hooksRootKey, hooksConfigFileName, err)
+	}
+	if hooksMap == nil {
+		return nil, fmt.Errorf("parse %s in %s: expected object, got null", hooksRootKey, hooksConfigFileName)
 	}
 	return hooksMap, nil
 }

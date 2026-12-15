@@ -400,6 +400,26 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
 			require.Equal(t, "echo keep-me", handlers[0].(map[string]any)["command"])
 		},
 	)
+
+	t.Run("null JSON document and null hooks object return error without panicking", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange top-level null and null hooks field payloads.
+		topNull := []byte("null\n")
+		hooksNull := []byte(`{"hooks": null}`)
+
+		// Act plan install and uninstall against null JSON payloads.
+		_, errTopInstall := planHooksInstall(topNull, true, "/usr/local/bin/subfleet")
+		_, errHooksInstall := planHooksInstall(hooksNull, true, "/usr/local/bin/subfleet")
+		_, errTopUninstall := planHooksUninstall(topNull, true)
+		_, errHooksUninstall := planHooksUninstall(hooksNull, true)
+
+		// Assert all four return descriptive parse errors instead of panicking on nil map assignment.
+		require.ErrorContains(t, errTopInstall, "expected object, got null")
+		require.ErrorContains(t, errHooksInstall, "expected object, got null")
+		require.ErrorContains(t, errTopUninstall, "expected object, got null")
+		require.ErrorContains(t, errHooksUninstall, "expected object, got null")
+	})
 }
 
 func makeTestHookEntry(key, eventName, command, currentHash string) rpcHookEntry {
