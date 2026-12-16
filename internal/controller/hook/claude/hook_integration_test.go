@@ -1,0 +1,672 @@
+//go:build integration
+
+package claude
+
+//go:generate go tool mockgen -destination=catalog_mock_test.go -package=claude -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/catalog AvailabilityChecker
+
+import (
+	"bytes"
+	"encoding/json/v2"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/controller/hook"
+	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
+	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
+	domaincat "github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/client"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/infra/hookclient"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	"github.com/n-r-w/subfleet/internal/repository/hookstate"
+	sessionrepo "github.com/n-r-w/subfleet/internal/repository/session"
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
+	cataloguc "github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/clienthook"
+	hookuc "github.com/n-r-w/subfleet/internal/usecase/hook"
+	orchestratoruc "github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	sessionuc "github.com/n-r-w/subfleet/internal/usecase/session"
+	statusuc "github.com/n-r-w/subfleet/internal/usecase/status"
+	workflowuc "github.com/n-r-w/subfleet/internal/usecase/workflow"
+)
+
+type hookHarness struct {
+	server        *httptest.Server
+	requests      *atomic.Int64
+	store         *hookstate.Store
+	daemon        *hookclient.Client
+	orchestrators *orchestratoruc.Service
+	workflows     *workflowuc.Service
+	repo          *sessionrepo.Service
+	catalog       *cataloguc.Service
+	workDir       string
+}
+
+func newHookHarness(t *testing.T) *hookHarness {
+	t.Helper()
+
+	stateDir := t.TempDir()
+	workDir := t.TempDir()
+
+	wfFeature := workflow.Definition{
+		ID:          "feature",
+		Description: "Feature implementation workflow",
+		Prompt:      mo.Some("Shared feature prompt."),
+		Initial:     "plan",
+		Order:       []string{"plan", "done"},
+		Stages: map[string]workflow.Stage{
+			"plan": {
+				ID:          "plan",
+				Description: mo.Some("Planning stage"),
+				Goal:        "Design the change",
+				Prompt:      "Write a concise design plan.",
+				Initial:     true,
+				Final:       false,
+				Outgoing:    nil,
+			},
+			"done": {
+				ID:          "done",
+				Description: mo.Some("Final stage"),
+				Goal:        "Wrap up",
+				Prompt:      "Finish and exit.",
+				Initial:     false,
+				Final:       true,
+				Outgoing:    nil,
+			},
+		},
+		Transitions: []workflow.Transition{
+			{
+				From: "plan",
+				To:   "done",
+				Type: "advance",
+				Grounds: []workflow.Ground{
+					{ID: "plan_ready", When: "Design is approved"},
+				},
+			},
+		},
+	}
+	wfAnalysis := workflow.Definition{
+		ID:          "analysis",
+		Description: "Analyst initial workflow",
+		Prompt:      mo.Some("Shared analysis prompt."),
+		Initial:     "inspect",
+		Order:       []string{"inspect"},
+		Stages: map[string]workflow.Stage{
+			"inspect": {
+				ID:          "inspect",
+				Description: mo.Some("Inspect stage"),
+				Goal:        "Analyze the problem",
+				Prompt:      "Inspect code and produce findings.",
+				Initial:     true,
+				Final:       true,
+				Outgoing:    nil,
+			},
+		},
+		Transitions: nil,
+	}
+	wfExtra := workflow.Definition{
+		ID:          "extra-wf",
+		Description: "Extra permitted workflow",
+		Prompt:      mo.None[string](),
+		Initial:     "start",
+		Order:       []string{"start"},
+		Stages: map[string]workflow.Stage{
+			"start": {
+				ID:          "start",
+				Description: mo.None[string](),
+				Goal:        "Run extra flow",
+				Prompt:      "Execute extra flow.",
+				Initial:     true,
+				Final:       true,
+				Outgoing:    nil,
+			},
+		},
+		Transitions: nil,
+	}
+
+	piBackend := config.Backend{
+		Driver:    driver.PiRPC,
+		Profile:   "",
+		Bin:       "pi",
+		ExtraArgs: nil,
+		Env:       nil,
+		Settings:  nil,
+	}
+	cfg := config.Config{
+		Port:           7337,
+		StateDir:       stateDir,
+		MaxDepth:       2,
+		IdleTTLSeconds: 0,
+		LogLevel:       "",
+		LogMaxSizeMiB:  0,
+		LogMaxArchives: 0,
+		ManagedAgents:  nil,
+		Orchestrator: config.Permissions{
+			Agents: config.Grants{
+				All:   true,
+				Names: nil,
+			},
+			Workflows: config.Grants{
+				All:   true,
+				Names: nil,
+			},
+		},
+		Backends: map[string]config.Backend{
+			"pi": piBackend,
+		},
+		Agents: map[string]config.Agent{
+			"analyst": {
+				Permissions: config.Permissions{
+					Agents: config.Grants{
+						All:   false,
+						Names: map[string]struct{}{"extractor": {}},
+					},
+					Workflows: config.Grants{
+						All:   false,
+						Names: map[string]struct{}{"analysis": {}, "extra-wf": {}},
+					},
+				},
+				InitialWorkflow:  mo.Some("analysis"),
+				Backend:          "pi",
+				Description:      "Analyzes architecture",
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				Settings:         nil,
+			},
+			"extractor": {
+				Permissions: config.Permissions{
+					Agents:    config.Grants{},
+					Workflows: config.Grants{},
+				},
+				InitialWorkflow:  mo.None[string](),
+				Backend:          "pi",
+				Description:      "Extracts facts",
+				Model:            "",
+				Thinking:         "",
+				Instructions:     "",
+				InstructionsFile: "",
+				Tools:            nil,
+				ExcludeTools:     nil,
+				Tags:             nil,
+				IdleTTLSeconds:   0,
+				Settings:         nil,
+			},
+		},
+		Workflows: map[string]workflow.Definition{
+			"feature":  wfFeature,
+			"analysis": wfAnalysis,
+			"extra-wf": wfExtra,
+		},
+		ServerDriverSettings: nil,
+	}
+
+	db, err := sqlite.New(t.Context(), stateDir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctrl := gomock.NewController(t)
+	checker := NewMockAvailabilityChecker(ctrl)
+	checker.EXPECT().CheckAvailability(gomock.Any(), gomock.Any()).Return(domaincat.Availability{
+		Version:   "1.0.0",
+		HandlerID: "test",
+		Failure:   nil,
+		Warning:   "",
+	}).AnyTimes()
+
+	agents := cataloguc.New(cfg, map[driver.Kind]cataloguc.AvailabilityChecker{
+		driver.PiRPC: checker,
+	})
+	dirs := projectdir.New()
+	runs := runstore.New(db)
+	repo := sessionrepo.New(db, runs)
+	workflows := workflowuc.New(runs, dirs, agents, workflowuc.ActivationText{
+		Activation: mcpcontroller.FormatActivation,
+		FollowUp:   mcpcontroller.FormatFollowUp,
+	})
+	sessions := sessionuc.New(repo, dirs, agents, workflows, map[driver.Kind]sessionuc.Driver{})
+	orchestrators := orchestratoruc.New(repo, dirs, sessions, agents, time.Now)
+	statusSvc := statusuc.New(repo, sessions, time.Now)
+	hooks := hookuc.New(agents, orchestrators, statusSvc, workflows)
+
+	var reqCount atomic.Int64
+	srv := httptest.NewUnstartedServer(nil)
+	port := strconv.Itoa(srv.Listener.Addr().(*net.TCPAddr).Port)
+	httpSvc := httpcontroller.New(port, mcpwire.Path, http.NotFoundHandler(), agents, nil, nil, hooks)
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqCount.Add(1)
+		httpSvc.ServeHTTP(w, r)
+	})
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	return &hookHarness{
+		server:        srv,
+		requests:      &reqCount,
+		store:         hookstate.New(filepath.Join(stateDir, "client-hooks")),
+		daemon:        hookclient.New(srv.URL, 2*time.Second),
+		orchestrators: orchestrators,
+		workflows:     workflows,
+		repo:          repo,
+		catalog:       agents,
+		workDir:       workDir,
+	}
+}
+
+func (h *hookHarness) runHook(
+	t *testing.T,
+	event, stdinJSON string,
+	boundSession mo.Option[string],
+	daemon *hookclient.Client,
+) string {
+	t.Helper()
+	var out bytes.Buffer
+	runner := clienthook.New(daemon, h.store, nil)
+	err := hook.New(runner, New()).RunHook(t.Context(), client.Claude, event, hook.Env{
+		Stdin:           strings.NewReader(stdinJSON),
+		BoundSession:    boundSession,
+		BoundSessionErr: nil,
+		ManagedByHooks:  true,
+	}, &out)
+	require.NoError(t, err)
+	return out.String()
+}
+
+func (h *hookHarness) createStartingSession(
+	t *testing.T,
+	owner, agent, desc string,
+	assignment mo.Option[workflow.Run],
+) state.View {
+	t.Helper()
+	view, err := h.repo.CreateSession(t.Context(), sessionuc.NewSession{
+		Assignment:   assignment,
+		Owner:        owner,
+		CWD:          h.workDir,
+		PhysicalCWD:  h.workDir,
+		GitCommonDir: mo.None[string](),
+		Description:  desc,
+		Settings: sessionuc.LaunchSettings{
+			Initiator:      config.Orchestrator,
+			Agent:          agent,
+			Depth:          1,
+			IdleTTLSeconds: 0,
+			Role:           config.Agent{},
+			Backend: config.Backend{
+				Driver:    driver.PiRPC,
+				Profile:   "",
+				Bin:       "pi",
+				ExtraArgs: nil,
+				Env:       nil,
+				Settings:  nil,
+			},
+			ServerSettings: nil,
+			ManagedAgent:   "",
+		},
+		Prepared: sessionuc.PreparedLaunch{
+			Driver:           driver.PiRPC,
+			HandlerID:        "test",
+			InstalledVersion: "1.0.0",
+			Snapshot:         nil,
+			ManagedAgent:     "",
+		},
+		CreatedAt: time.Now(),
+	})
+	require.NoError(t, err)
+	return view
+}
+
+func decodeAdditionalContext(t *testing.T, raw string) string {
+	t.Helper()
+	var reply sessionStartReply
+	require.NoError(t, json.Unmarshal([]byte(raw), &reply))
+	require.Equal(t, hookEventSessionStart, reply.HookSpecificOutput.HookEventName)
+	require.NotEmpty(t, reply.HookSpecificOutput.AdditionalContext)
+	return reply.HookSpecificOutput.AdditionalContext
+}
+
+// TestClaudeHookSessionStartClearForkAndRestore verifies startup, clear, fork, compact, resume, and top-level fallback.
+func TestClaudeHookSessionStartClearForkAndRestore(t *testing.T) {
+	t.Parallel()
+
+	// Arrange in-process daemon HTTP server and real StateStore.
+	h := newHookHarness(t)
+
+	// Act: trigger startup for a top-level Claude session.
+	startupPayload := fmt.Sprintf(`{"session_id":"claude-main","cwd":%q,"source":"startup"}`, h.workDir)
+	startupReply := h.runHook(t, client.EventSessionStart, startupPayload, mo.None[string](), h.daemon)
+
+	// Assert startup context and persisted orchestrator token.
+	startupMsg := decodeAdditionalContext(t, startupReply)
+	saved, err := h.store.Load("claude-main")
+	require.NoError(t, err)
+	require.NotEmpty(t, saved.OrchestratorToken)
+	require.Contains(t, startupMsg, "<subfleet>")
+	require.Contains(t, startupMsg, "<orchestrator_token>"+saved.OrchestratorToken+"</orchestrator_token>")
+	require.Contains(t, startupMsg, `<workflow id="feature"`)
+	require.Contains(t, startupMsg, `<subagent name="analyst"`)
+
+	// Act & Assert clear and fork sources each initialize a fresh orchestrator token.
+	for _, src := range []string{"clear", "fork"} {
+		sessID := "claude-" + src
+		payload := fmt.Sprintf(`{"session_id":%q,"cwd":%q,"source":%q}`, sessID, h.workDir, src)
+		reply := h.runHook(t, client.EventSessionStart, payload, mo.None[string](), h.daemon)
+		msg := decodeAdditionalContext(t, reply)
+		st, loadErr := h.store.Load(sessID)
+		require.NoError(t, loadErr)
+		require.NotEmpty(t, st.OrchestratorToken)
+		require.NotEqual(t, saved.OrchestratorToken, st.OrchestratorToken)
+		require.Contains(t, msg, "<orchestrator_token>"+st.OrchestratorToken+"</orchestrator_token>")
+	}
+
+	// Arrange active workflow and child session under claude-main orchestrator.
+	mainActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), state.Credentials{
+		SessionID: mo.None[string](),
+		Token:     saved.OrchestratorToken,
+	})
+	require.NoError(t, err)
+	runState, err := h.workflows.Activate(t.Context(), mainActor, mcpcontroller.Activation{
+		Catalog:     h.catalog.WorkflowCatalog(),
+		WorkflowID:  "feature",
+		CWD:         mo.Some(h.workDir),
+		Description: mo.Some("Implement Claude hooks"),
+		Replace:     mo.None[mcpcontroller.Selection](),
+	})
+	require.NoError(t, err)
+	child := h.createStartingSession(
+		t,
+		mainActor.OrchestratorID.MustGet(),
+		"extractor",
+		"Collect facts",
+		mo.None[workflow.Run](),
+	)
+
+	// Act & Assert compact and resume restore active workflow and child sessions via Daemon.Restore.
+	for _, src := range []string{"compact", "resume"} {
+		payload := fmt.Sprintf(`{"session_id":"claude-main","cwd":%q,"source":%q}`, h.workDir, src)
+		reply := h.runHook(t, client.EventSessionStart, payload, mo.None[string](), h.daemon)
+		msg := decodeAdditionalContext(t, reply)
+		require.Contains(t, msg, "<subfleet_restored")
+		require.Contains(t, msg, "<orchestrator_token>"+saved.OrchestratorToken+"</orchestrator_token>")
+		require.Contains(t, msg, `<active_workflow run_id="`+runState.ID+`"`)
+		require.Contains(t, msg, `<session id="`+child.LocalID+`" agent="extractor"`)
+	}
+
+	// Act & Assert top-level resume with no saved token falls back to Daemon.SessionStart and persists the new token.
+	missingPayload := fmt.Sprintf(`{"session_id":"claude-untracked","cwd":%q,"source":"resume"}`, h.workDir)
+	missingReply := h.runHook(t, client.EventSessionStart, missingPayload, mo.None[string](), h.daemon)
+	missingMsg := decodeAdditionalContext(t, missingReply)
+	missingState, err := h.store.Load("claude-untracked")
+	require.NoError(t, err)
+	require.NotEmpty(t, missingState.OrchestratorToken)
+	require.Contains(t, missingMsg, "<subfleet>")
+	require.Contains(t, missingMsg, "<orchestrator_token>"+missingState.OrchestratorToken+"</orchestrator_token>")
+
+	// Act & Assert top-level compact with stale token falls back to Daemon.SessionStart and replaces saved token.
+	require.NoError(t, h.store.SaveSessionStart("claude-stale", "sfo_stale_unknown_token"))
+	stalePayload := fmt.Sprintf(`{"session_id":"claude-stale","cwd":%q,"source":"compact"}`, h.workDir)
+	staleReply := h.runHook(t, client.EventSessionStart, stalePayload, mo.None[string](), h.daemon)
+	staleMsg := decodeAdditionalContext(t, staleReply)
+	staleState, err := h.store.Load("claude-stale")
+	require.NoError(t, err)
+	require.NotEmpty(t, staleState.OrchestratorToken)
+	require.NotEqual(t, "sfo_stale_unknown_token", staleState.OrchestratorToken)
+	require.Contains(t, staleMsg, "<subfleet>")
+	require.Contains(t, staleMsg, "<orchestrator_token>"+staleState.OrchestratorToken+"</orchestrator_token>")
+
+	// Act & Assert unknown source fails open with "{}\n" and makes no daemon HTTP request.
+	beforeReqs := h.requests.Load()
+	unknownReply := h.runHook(
+		t,
+		client.EventSessionStart,
+		`{"session_id":"claude-main","cwd":"/tmp","source":"unexpected"}`,
+		mo.None[string](),
+		h.daemon,
+	)
+	require.Equal(t, hook.EmptyHookReply, unknownReply)
+	require.Equal(t, beforeReqs, h.requests.Load())
+}
+
+// TestClaudeHookPostToolTokenCapture verifies PostToolUse token capture, init-only scanning, and agent_id filtering.
+func TestClaudeHookPostToolTokenCapture(t *testing.T) {
+	t.Parallel()
+
+	// Arrange in-process daemon and two real orchestrator tokens issued by the daemon.
+	h := newHookHarness(t)
+	_ = h.runHook(
+		t,
+		client.EventSessionStart,
+		fmt.Sprintf(`{"session_id":"seed-1","cwd":%q,"source":"startup"}`, h.workDir),
+		mo.None[string](),
+		h.daemon,
+	)
+	seed1, err := h.store.Load("seed-1")
+	require.NoError(t, err)
+	token := seed1.OrchestratorToken
+	require.NotEmpty(t, token)
+
+	_ = h.runHook(
+		t,
+		client.EventSessionStart,
+		fmt.Sprintf(`{"session_id":"seed-2","cwd":%q,"source":"startup"}`, h.workDir),
+		mo.None[string](),
+		h.daemon,
+	)
+	seed2, err := h.store.Load("seed-2")
+	require.NoError(t, err)
+	token2 := seed2.OrchestratorToken
+	require.NotEmpty(t, token2)
+	require.NotEqual(t, token, token2)
+
+	// Act: capture token from mcp__subfleet__init CallToolResult tool_response shape.
+	initPostTool := fmt.Sprintf(
+		`{"session_id":"claude-post","tool_name":"mcp__subfleet__init","tool_input":{},`+
+			`"tool_response":{"content":[{"type":"text","text":"{\"orchestrator_token\": \"%s\"}"}]}}`,
+		token,
+	)
+	require.Equal(
+		t,
+		hook.EmptyHookReply,
+		h.runHook(t, client.EventPostTool, initPostTool, mo.None[string](), h.daemon),
+	)
+
+	// Assert StateStore recorded the token.
+	st, err := h.store.Load("claude-post")
+	require.NoError(t, err)
+	require.Equal(t, token, st.OrchestratorToken)
+
+	// Act: built-in Claude Code subagent (non-empty agent_id) must NOT overwrite StateStore.
+	subagentPostTool := fmt.Sprintf(
+		`{"session_id":"claude-post","agent_id":"sub-42","tool_name":"mcp__subfleet__init",`+
+			`"tool_input":{"orchestrator_token":%q},"tool_response":{"orchestrator_token":%q}}`,
+		token2,
+		token2,
+	)
+	require.Equal(
+		t,
+		hook.EmptyHookReply,
+		h.runHook(t, client.EventPostTool, subagentPostTool, mo.None[string](), h.daemon),
+	)
+	st, err = h.store.Load("claude-post")
+	require.NoError(t, err)
+	require.Equal(t, token, st.OrchestratorToken)
+
+	// Act: non-init Subfleet tool with token only in tool_response must NOT overwrite StateStore.
+	wfPostTool := `{"session_id":"claude-post","tool_name":"mcp__subfleet__workflow_transition",` +
+		`"tool_input":{"run_id":"r1","revision":1,"to":"done","basis":"ok"},` +
+		`"tool_response":{"content":[{"type":"text","text":"{\"orchestrator_token\":\"sfo_should_not_overwrite\"}"}]}}`
+	require.Equal(
+		t,
+		hook.EmptyHookReply,
+		h.runHook(t, client.EventPostTool, wfPostTool, mo.None[string](), h.daemon),
+	)
+	st, err = h.store.Load("claude-post")
+	require.NoError(t, err)
+	require.Equal(t, token, st.OrchestratorToken)
+
+	// Act: non-Subfleet tool must NOT overwrite StateStore.
+	bashPostTool := `{"session_id":"claude-post","tool_name":"Bash","tool_input":{"command":"echo hi"},` +
+		`"tool_response":"{\"orchestrator_token\":\"sfo_bash\"}"}`
+	require.Equal(
+		t,
+		hook.EmptyHookReply,
+		h.runHook(t, client.EventPostTool, bashPostTool, mo.None[string](), h.daemon),
+	)
+	st, err = h.store.Load("claude-post")
+	require.NoError(t, err)
+	require.Equal(t, token, st.OrchestratorToken)
+
+	// Act: Subfleet tool with orchestrator_token in tool_input updates StateStore.
+	statusPostTool := fmt.Sprintf(
+		`{"session_id":"claude-post","tool_name":"mcp__subfleet__subagent_status",`+
+			`"tool_input":{"orchestrator_token":%q},"tool_response":{}}`,
+		token2,
+	)
+	require.Equal(
+		t,
+		hook.EmptyHookReply,
+		h.runHook(t, client.EventPostTool, statusPostTool, mo.None[string](), h.daemon),
+	)
+	st, err = h.store.Load("claude-post")
+	require.NoError(t, err)
+	require.Equal(t, token2, st.OrchestratorToken)
+
+	// Assert compact now restores using the updated token from StateStore.
+	compactPayload := fmt.Sprintf(`{"session_id":"claude-post","cwd":%q,"source":"compact"}`, h.workDir)
+	compactReply := h.runHook(t, client.EventSessionStart, compactPayload, mo.None[string](), h.daemon)
+	compactMsg := decodeAdditionalContext(t, compactReply)
+	require.Contains(t, compactMsg, "<subfleet_restored")
+	require.Contains(t, compactMsg, "<orchestrator_token>"+token2+"</orchestrator_token>")
+}
+
+// TestClaudeHookDelegatedSessionsAndFailOpen verifies delegated leaf/orchestrating roles and daemon-down fail-open.
+func TestClaudeHookDelegatedSessionsAndFailOpen(t *testing.T) {
+	t.Parallel()
+
+	// Arrange parent orchestrator, leaf session (extractor), and orchestrating session (analyst).
+	h := newHookHarness(t)
+	_ = h.runHook(
+		t,
+		client.EventSessionStart,
+		fmt.Sprintf(`{"session_id":"parent","cwd":%q,"source":"startup"}`, h.workDir),
+		mo.None[string](),
+		h.daemon,
+	)
+	parentState, err := h.store.Load("parent")
+	require.NoError(t, err)
+	parentActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), state.Credentials{
+		SessionID: mo.None[string](),
+		Token:     parentState.OrchestratorToken,
+	})
+	require.NoError(t, err)
+
+	leaf := h.createStartingSession(
+		t,
+		parentActor.OrchestratorID.MustGet(),
+		"extractor",
+		"Leaf task",
+		mo.None[workflow.Run](),
+	)
+	analyst := h.createStartingSession(
+		t,
+		parentActor.OrchestratorID.MustGet(),
+		"analyst",
+		"Analyst task",
+		mo.None[workflow.Run](),
+	)
+
+	// Act & Assert leaf subagent receives "{}\n" on startup, compact, and resume (never falls back to top-level).
+	for _, src := range []string{"startup", "compact", "resume"} {
+		payload := fmt.Sprintf(`{"session_id":"leaf-sess","cwd":%q,"source":%q}`, h.workDir, src)
+		reply := h.runHook(t, client.EventSessionStart, payload, mo.Some(leaf.ID), h.daemon)
+		require.Equal(t, hook.EmptyHookReply, reply)
+	}
+
+	// Act & Assert orchestrating subagent startup returns permitted catalogs and child token without initial_workflow.
+	analystStart := fmt.Sprintf(`{"session_id":"analyst-sess","cwd":%q,"source":"startup"}`, h.workDir)
+	analystReply := h.runHook(t, client.EventSessionStart, analystStart, mo.Some(analyst.ID), h.daemon)
+	analystMsg := decodeAdditionalContext(t, analystReply)
+	analystState, err := h.store.Load("analyst-sess")
+	require.NoError(t, err)
+	require.NotEmpty(t, analystState.OrchestratorToken)
+	require.Contains(t, analystMsg, "<subfleet>")
+	require.Contains(t, analystMsg, `<subagent name="extractor"`)
+	require.Contains(t, analystMsg, `<workflow id="extra-wf"`)
+	require.NotContains(t, analystMsg, `<workflow id="analysis"`)
+	require.Contains(t, analystMsg, "<orchestrator_token>"+analystState.OrchestratorToken+"</orchestrator_token>")
+
+	// Arrange first-turn acceptance and active delegated workflow run for analyst.
+	acceptedView := analyst
+	acceptedView.Status = state.Running
+	acceptedView.LastSeq++
+	require.NoError(t, h.repo.CommitTurn(t.Context(), sessionuc.TurnUpdate{
+		FailedAssignment:  mo.None[string](),
+		View:              acceptedView,
+		Event:             state.TurnAccepted,
+		BackendID:         "",
+		Prompt:            "",
+		WithContext:       false,
+		Progress:          state.Progress{},
+		Workflow:          mo.None[workflow.Event](),
+		Detail:            nil,
+		SubmissionFailure: mo.None[state.FailureError](),
+		Binding:           sessionuc.PreparedLaunch{},
+		DriverState:       sessionuc.DriverState{},
+		PaneScreen:        "",
+		PromptNumber:      0,
+		EventPromptNumber: 0,
+		At:                time.Now(),
+		StartedAt:         time.Time{},
+	}))
+	analystActor, err := h.orchestrators.Identify(t.Context(), mo.Some(analyst.ID))
+	require.NoError(t, err)
+	delegatedRun, err := h.workflows.Activate(t.Context(), analystActor, mcpcontroller.Activation{
+		Catalog:     h.catalog.WorkflowCatalog(),
+		WorkflowID:  "analysis",
+		CWD:         mo.None[string](),
+		Description: mo.None[string](),
+		Replace:     mo.None[mcpcontroller.Selection](),
+	})
+	require.NoError(t, err)
+
+	// Act & Assert orchestrating subagent compact restores its active initial workflow and child token.
+	analystCompact := fmt.Sprintf(`{"session_id":"analyst-sess","cwd":%q,"source":"compact"}`, h.workDir)
+	analystCompactReply := h.runHook(t, client.EventSessionStart, analystCompact, mo.Some(analyst.ID), h.daemon)
+	analystCompactMsg := decodeAdditionalContext(t, analystCompactReply)
+	require.Contains(t, analystCompactMsg, "<subfleet_restored")
+	require.Contains(t, analystCompactMsg, `<active_workflow run_id="`+delegatedRun.ID+`"`)
+	require.Contains(
+		t,
+		analystCompactMsg,
+		"<orchestrator_token>"+analystState.OrchestratorToken+"</orchestrator_token>",
+	)
+
+	// Act & Assert unreachable daemon fails open with "{}\n" cleanly.
+	downDaemon := hookclient.New("http://127.0.0.1:1", 200*time.Millisecond)
+	for _, src := range []string{"startup", "compact"} {
+		payload := fmt.Sprintf(`{"session_id":"down-sess","cwd":%q,"source":%q}`, h.workDir, src)
+		reply := h.runHook(t, client.EventSessionStart, payload, mo.None[string](), downDaemon)
+		require.Equal(t, hook.EmptyHookReply, reply)
+	}
+}

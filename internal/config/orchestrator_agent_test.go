@@ -94,6 +94,42 @@ func TestParseOrchestratorAgent(t *testing.T) {
 			wantHasInstr:     false,
 		},
 		{
+			name: "decodes multiple registered clients including null block",
+			yaml: "clients:\n  antigravity:\n    description: Custom\n  claude: null\n",
+			setupClients: func(ctrl *gomock.Controller) map[string]OrchestratorClientConfigDecoder {
+				agDec := NewMockOrchestratorClientConfigDecoder(ctrl)
+				agDec.EXPECT().DecodeClient(gomock.Any()).DoAndReturn(func(f fields.Fields) ([]byte, error) {
+					var desc string
+					if err := f.ReadNonempty("description", &desc); err != nil {
+						return nil, err
+					}
+					if err := f.CheckEmpty(); err != nil {
+						return nil, err
+					}
+					return []byte(`{"description":"` + desc + `"}`), nil
+				})
+				claudeDec := NewMockOrchestratorClientConfigDecoder(ctrl)
+				claudeDec.EXPECT().DecodeClient(gomock.Any()).DoAndReturn(func(f fields.Fields) ([]byte, error) {
+					if err := f.CheckEmpty(); err != nil {
+						return nil, err
+					}
+					return []byte(`{"description":"default"}`), nil
+				})
+				return map[string]OrchestratorClientConfigDecoder{
+					"antigravity": agDec,
+					"claude":      claudeDec,
+				}
+			},
+			wantError:     "",
+			wantAgentName: domainconfig.DefaultOrchestratorAgentName,
+			wantClients: map[string][]byte{
+				"antigravity": []byte(`{"description":"Custom"}`),
+				"claude":      []byte(`{"description":"default"}`),
+			},
+			wantInstructions: mo.None[string](),
+			wantHasInstr:     false,
+		},
+		{
 			name: "null client mapping decodes as empty fields",
 			yaml: "clients:\n  antigravity: null\n",
 			setupClients: func(ctrl *gomock.Controller) map[string]OrchestratorClientConfigDecoder {
