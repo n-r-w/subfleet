@@ -52,7 +52,7 @@ const (
 	eventKeyPostToolUse = "PostToolUse"
 
 	// postToolMatcher matches Subfleet MCP tool calls in Claude Code.
-	postToolMatcher = "^mcp__subfleet__.*"
+	postToolMatcher = "^mcp__" + client.SubfleetServerKey + "__.*"
 
 	// maxClaudeAgentNameLen is the maximum byte length accepted for Claude Code agent names.
 	maxClaudeAgentNameLen = 256

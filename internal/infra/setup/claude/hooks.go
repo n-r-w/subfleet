@@ -45,12 +45,7 @@ func (*Store) PlanHooksInstall(path string, spec claudeuc.HooksInstallSpec) (cla
 	if err != nil {
 		return claudeuc.FilePlan{}, err
 	}
-	plan, err := planHooksInstall(path, original, existed, spec)
-	if err != nil {
-		return claudeuc.FilePlan{}, err
-	}
-	plan.Path = path
-	return plan, nil
+	return planHooksInstall(path, original, existed, spec)
 }
 
 // PlanHooksUninstall reads settings.json and computes updated bytes with Subfleet hooks removed.
@@ -59,12 +54,7 @@ func (*Store) PlanHooksUninstall(path string, spec claudeuc.HooksUninstallSpec) 
 	if err != nil {
 		return claudeuc.FilePlan{}, err
 	}
-	plan, err := planHooksUninstall(path, original, existed, spec)
-	if err != nil {
-		return claudeuc.FilePlan{}, err
-	}
-	plan.Path = path
-	return plan, nil
+	return planHooksUninstall(path, original, existed, spec)
 }
 
 // planHooksInstall computes updated settings.json bytes with Subfleet hooks updated in-place or appended.

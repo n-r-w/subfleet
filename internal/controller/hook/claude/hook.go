@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/controller/hook"
+	"github.com/n-r-w/subfleet/internal/domain/client"
 )
 
 const (
@@ -30,10 +31,10 @@ const (
 	hookEventSessionStart = "SessionStart"
 
 	// subfleetToolPrefix identifies Claude Code MCP tool names belonging to the subfleet server.
-	subfleetToolPrefix = "mcp__subfleet__"
+	subfleetToolPrefix = "mcp__" + client.SubfleetServerKey + "__"
 
 	// subfleetInitTool is the Claude Code MCP tool name for subfleet init.
-	subfleetInitTool = "mcp__subfleet__init"
+	subfleetInitTool = subfleetToolPrefix + "init"
 )
 
 // sessionStartInput decodes Claude Code's SessionStart stdin JSON payload.

@@ -126,7 +126,7 @@ orchestrator:
   workflows: [review]
   # Optional orchestrator agent/profile name. Default: subfleet.
   # For `subfleet setup codex`, must match [A-Za-z0-9_-]+.
-  # For `subfleet setup claude`, must not start with '-' or contain ':', '/', '\', or whitespace (<= 256 bytes).
+  # For `subfleet setup claude`, must not start with '-' or contain ':', '/', '\', whitespace, or control chars (<= 256 bytes).
   agent_name: subfleet
   # Optional shared instructions (inline text and/or YAML-relative or ~/ file path).
   # instructions: Coordinate work through delegated subagents.

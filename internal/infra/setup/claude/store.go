@@ -142,12 +142,7 @@ func (*Store) PlanMCPInstall(path string, spec claudeuc.MCPServerSpec) (claudeuc
 	if err != nil {
 		return claudeuc.FilePlan{}, err
 	}
-	plan, err := planMCPInstall(path, original, existed, spec)
-	if err != nil {
-		return claudeuc.FilePlan{}, err
-	}
-	plan.Path = path
-	return plan, nil
+	return planMCPInstall(path, original, existed, spec)
 }
 
 // PlanMCPUninstall reads .claude.json and computes updated bytes removing only mcpServers.subfleet.
@@ -156,12 +151,7 @@ func (*Store) PlanMCPUninstall(path string) (claudeuc.FilePlan, error) {
 	if err != nil {
 		return claudeuc.FilePlan{}, err
 	}
-	plan, err := planMCPUninstall(path, original, existed)
-	if err != nil {
-		return claudeuc.FilePlan{}, err
-	}
-	plan.Path = path
-	return plan, nil
+	return planMCPUninstall(path, original, existed)
 }
 
 // InspectFile performs os.Lstat on path and reads its bytes when it is a regular file.
