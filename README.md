@@ -150,9 +150,18 @@ Leave `SUBFLEET_SESSION_ID` unset for external clients. For delegated work the C
 **Claude Code:**
 
 ```sh
-claude mcp add --transport stdio --scope local subfleet -- \
-  /absolute/path/to/subfleet mcp
+subfleet setup claude
 ```
+
+This idempotently registers `mcpServers.subfleet` in `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json` when overridden, with `--managed-by-hooks`, a 60-minute stdio timeout, and `alwaysLoad: true`), registers Subfleet's `SessionStart` and `PostToolUse` hooks in `~/.claude/settings.json` (or `<config-dir>/settings.json`), and creates an ownership-marked orchestrator agent at `~/.claude/agents/<agent_name>.md` (default `subfleet.md`) that disables Claude Code's competing built-in `Agent` subagent tool while leaving other MCP servers, settings, third-party hooks, and plain `claude` sessions untouched. Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, `--config-dir <path>` to override `$CLAUDE_CONFIG_DIR`, or `--uninstall` to remove Subfleet's entries and managed agent files.
+
+Launch Claude Code with the managed Subfleet orchestrator agent:
+
+```sh
+claude --agent subfleet
+```
+
+Replace `subfleet` with your configured `orchestrator.agent_name` if customized. See [Claude Code setup and hooks](docs/operation.md#claude-code-setup-and-hooks) for details.
 
 **Codex CLI:**
 
@@ -180,7 +189,7 @@ This idempotently updates only the `subfleet` entries in `~/.gemini/config/mcp_c
 
 **Orchestrator profile and agent configuration (`config.yaml`):**
 
-Both `subfleet setup antigravity` and `subfleet setup codex` read shared orchestrator settings (`agent_name`, `instructions`, `instructions_file`) and client-specific settings under `orchestrator.clients.<client>` from `~/.config/subfleet/config.yaml`:
+`subfleet setup antigravity`, `subfleet setup claude`, and `subfleet setup codex` read shared orchestrator settings (`agent_name`, `instructions`, `instructions_file`) and client-specific settings under `orchestrator.clients.<client>` from `~/.config/subfleet/config.yaml`:
 
 ```yaml
 orchestrator:
@@ -192,6 +201,13 @@ orchestrator:
     antigravity:
       description: Subfleet orchestrator agent. # optional
       tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, schedule]
+    claude:
+      description: Subfleet orchestrator agent. # optional
+      tools: [Read, Edit, Write, Bash, Glob, Grep] # optional
+      disallowed_tools: [WebFetch] # optional; "Agent" is always included automatically
+      model: sonnet # optional
+      effort: high # optional: low | medium | high | xhigh | max
+      permission_mode: acceptEdits # optional: default | acceptEdits | auto | dontAsk | bypassPermissions | plan
     codex:
       sandbox_mode: workspace-write # optional: read-only | workspace-write | danger-full-access
       approval_policy: on-request   # optional: untrusted | on-request | never
@@ -199,6 +215,7 @@ orchestrator:
       shell_tool: true              # optional: bool
 ```
 
+- `subfleet setup claude` always creates or updates `~/.claude/agents/<agent_name>.md` (or `<config-dir>/agents/<agent_name>.md`, with `Agent` always in `disallowedTools`, optional instructions from `instructions` / `instructions_file`, and any settings under `orchestrator.clients.claude`) using an ownership marker so user-authored files are never overwritten or deleted.
 - `subfleet setup codex` always creates or updates `$CODEX_HOME/<agent_name>.config.toml` (with `[agents] enabled = false`, optional `developer_instructions` from `instructions` / `instructions_file`, and any settings under `orchestrator.clients.codex`) using an ownership marker so user-authored files are never overwritten or deleted.
 - `subfleet setup antigravity` creates or updates `~/.gemini/config/agents/<agent_name>.md` (also ownership-marked) when `instructions`, `instructions_file`, or `orchestrator.clients.antigravity.tools` is configured. Launch Antigravity with that agent selected:
 
@@ -206,7 +223,7 @@ orchestrator:
 agy --agent subfleet
 ```
 
-Replace `subfleet` with your configured `orchestrator.agent_name` if customized. Re-run `subfleet setup antigravity` or `subfleet setup codex` after editing `orchestrator` settings. Run `--uninstall` before changing `orchestrator.agent_name` if you want the previously generated file removed automatically. See [Antigravity setup and hooks](docs/operation.md#antigravity-setup-and-hooks) and [Codex setup and hooks](docs/operation.md#codex-setup-and-hooks) for details.
+Replace `subfleet` with your configured `orchestrator.agent_name` if customized. Re-run `subfleet setup antigravity`, `subfleet setup claude`, or `subfleet setup codex` after editing `orchestrator` settings. Run `--uninstall` before changing `orchestrator.agent_name` if you want the previously generated file removed automatically. See [Antigravity setup and hooks](docs/operation.md#antigravity-setup-and-hooks), [Claude Code setup and hooks](docs/operation.md#claude-code-setup-and-hooks), and [Codex setup and hooks](docs/operation.md#codex-setup-and-hooks) for details.
 
 ### Troubleshooting the connection
 

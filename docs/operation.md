@@ -85,6 +85,7 @@ In addition to `agents` and `workflows` grants, `orchestrator:` accepts shared o
 
 - Shared fields: `agent_name` (optional, default `"subfleet"`), `instructions` (optional inline text), and `instructions_file` (optional path resolved relative to `config.yaml` or `~/`).
 - `orchestrator.clients.antigravity`: optional `description` (non-empty string, default `"Subfleet orchestrator agent."`) and `tools` (list of Antigravity tool names).
+- `orchestrator.clients.claude`: optional `description` (non-empty string, default `"Subfleet orchestrator agent."`), `tools` (list of allowed Claude Code tool names), `disallowed_tools` (list of disallowed Claude Code tool names; `"Agent"` is always included automatically), `model` (non-empty string), `effort` (`low`, `medium`, `high`, `xhigh`, or `max`), and `permission_mode` (`default`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, or `plan`).
 - `orchestrator.clients.codex`: optional `sandbox_mode` (`read-only`, `workspace-write`, or `danger-full-access`), `approval_policy` (`untrusted`, `on-request`, or `never`), `web_search` (`disabled`, `cached`, or `live`), and `shell_tool` (`true` or `false`).
 
 Both `subfleet serve` and `subfleet setup <client>` reject unknown client names under `orchestrator.clients` and unknown keys inside any client block.
@@ -121,6 +122,41 @@ The registered hooks run fail-open (returning `{}` with exit code `0` if the dae
 - **`SessionStart`** (`subfleet hook antigravity session-start --managed-by-hooks`): initializes an orchestrator with the running daemon and injects a compact system message containing `orchestrator_token` and permitted workflows/subagents, eliminating redundant `init`, `subagent_list`, and `workflow_list` calls. Passing `--managed-by-hooks` omits references to those hidden discovery tools from the injected `<rules>` block. Delegated subagents that can delegate further receive their own startup token and permitted subagents without duplicating `initial_workflow`; leaf subagents with no permitted subagents or extra workflows receive `{}`.
 - **`PostToolUse`** (`subfleet hook antigravity post-tool`): captures `orchestrator_token` from eager (`mcp_subfleet_*`) or lazy (`call_mcp_tool`) Subfleet calls as a fallback if the daemon was unavailable during `SessionStart` and the agent later called `init` manually.
 - **`PreInvocation`** (`subfleet hook antigravity pre-invocation --managed-by-hooks`): checks the transcript for a new `CHECKPOINT` record. When no new compaction occurred, it returns `{}` immediately without contacting the daemon. After compaction, it queries the daemon and re-injects `orchestrator_token`, permitted workflows and subagent roles, the active workflow run's full `workflow_inspect` state, a compact summary of existing active or suspended child sessions, and a `<rules>` block for continuing from the restored state.
+
+#### Claude Code setup and hooks
+
+Run one command to configure Claude Code's user-scoped MCP registration, lifecycle hooks, and managed orchestrator agent:
+
+```sh
+subfleet setup claude
+```
+
+Supported flags:
+
+- `--dry-run`: validate inputs, `agent_name`, and target agent ownership, and print planned actions (`create`, `update`, `remove`, `unchanged`) without modifying any files.
+- `--uninstall`: remove `mcpServers.subfleet` from `.claude.json`, remove Subfleet hook entries from `settings.json`, and remove all ownership-marked `agents/*.md` files (leaving unrelated MCP servers, settings, third-party hooks, and user-authored agent files intact).
+- `--config-dir <path>`: target a custom Claude Code configuration directory instead of `$CLAUDE_CONFIG_DIR` or the default paths.
+- `--config <path>`: read a non-default Subfleet configuration file instead of `SUBFLEET_CONFIG` or `~/.config/subfleet/config.yaml`.
+
+Path resolution follows Claude Code's own layout:
+
+- When neither `--config-dir` nor `CLAUDE_CONFIG_DIR` is set, user-scoped MCP config lives at `~/.claude.json` while `settings.json` and `agents/<agent_name>.md` live under `~/.claude/`.
+- When `--config-dir` or `CLAUDE_CONFIG_DIR` is set (with `--config-dir` taking precedence and `~/` expanded), `.claude.json`, `settings.json`, and `agents/<agent_name>.md` all live under `<config-dir>/`.
+
+Setup is idempotent and non-destructive:
+
+- **User-scoped MCP registration** (`~/.claude.json` or `<config-dir>/.claude.json`): registers `mcpServers.subfleet` with `type: "stdio"`, the resolved `subfleet` binary path, `args: ["mcp", "--managed-by-hooks"]`, `timeout: 3600000` (60 minutes, avoiding Claude Code's 30-minute stdio idle timeout colliding with `subagent_wait`), and `alwaysLoad: true` (exempting Subfleet tools from deferred tool search), preserving all unrelated top-level keys and other MCP servers.
+- **Lifecycle hooks** (`~/.claude/settings.json` or `<config-dir>/settings.json`): registers Subfleet `SessionStart` (`timeout: 10`, matcher omitted) and `PostToolUse` (`matcher: "^mcp__subfleet__.*"`, `timeout: 10`) command hooks while preserving all unrelated settings, hook events, and third-party hooks. Setup never modifies `"agent"` in `settings.json`, so plain `claude` keeps its default behavior.
+- **Managed orchestrator agent** (`~/.claude/agents/<agent_name>.md` or `<config-dir>/agents/<agent_name>.md`, default `subfleet.md`): always created or updated with YAML frontmatter starting on line 1, `disallowedTools` guaranteed to include `Agent` (disabling Claude Code's competing built-in subagent tool), optional frontmatter fields from `orchestrator.clients.claude` (`description`, `tools`, `disallowed_tools`, `model`, `effort`, `permission_mode`), the ownership marker `<!-- managed by subfleet setup; do not edit manually -->` immediately after the closing `---`, and optional body text from `orchestrator.instructions` / `orchestrator.instructions_file`. `agent_name` must be valid UTF-8 (`<= 256` bytes), not start with `-`, and not contain `:`, `/`, `\`, or whitespace; setup refuses to overwrite or delete symlinks or any file lacking the ownership marker. Launch Claude Code with:
+
+```sh
+claude --agent subfleet
+```
+
+The registered hooks run fail-open (returning `{}` with exit code `0` if the daemon is stopped, unreachable, or times out):
+
+- **`SessionStart`** (`subfleet hook claude session-start --managed-by-hooks`): on `startup`, `clear`, or `fork`, initializes an orchestrator with the daemon, saves the token, and injects `<subfleet>` via `hookSpecificOutput.additionalContext`. On `compact` or `resume`, restores active workflow and child-session state via `<subfleet_restored>` (falling back to fresh initialization for top-level sessions if no token was saved or restore returns empty). Unknown sources return `{}`.
+- **`PostToolUse`** (`subfleet hook claude post-tool`): matches `mcp__subfleet__*` calls in main sessions (ignoring events with non-empty `agent_id` from built-in Claude Code subagents) and persists `orchestrator_token` from `tool_input` (or from `tool_response` on `mcp__subfleet__init`) as a fallback if the daemon was unavailable during `SessionStart`.
 
 #### Codex setup and hooks
 

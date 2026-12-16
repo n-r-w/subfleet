@@ -120,12 +120,13 @@ workflows_dir: workflows
 
 # Omitted top-level grants permit all targets in their category. Use [] for none.
 # Optional shared orchestrator profile settings and client-specific subsections are used by
-# `subfleet setup antigravity` and `subfleet setup codex`.
+# `subfleet setup antigravity`, `subfleet setup claude`, and `subfleet setup codex`.
 orchestrator:
   agents: [analyst, coder, reviewer]
   workflows: [review]
   # Optional orchestrator agent/profile name. Default: subfleet.
   # For `subfleet setup codex`, must match [A-Za-z0-9_-]+.
+  # For `subfleet setup claude`, must not start with '-' or contain ':', '/', '\', or whitespace (<= 256 bytes).
   agent_name: subfleet
   # Optional shared instructions (inline text and/or YAML-relative or ~/ file path).
   # instructions: Coordinate work through delegated subagents.
@@ -137,6 +138,14 @@ orchestrator:
       description: Subfleet orchestrator agent.
       # Optional list of Antigravity built-in tool names.
       # tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, schedule]
+    # claude:
+      # Optional Claude Code agent frontmatter settings written to <config-dir>/agents/<agent_name>.md.
+      # description: Subfleet orchestrator agent.
+      # tools: [Read, Edit, Write, Bash, Glob, Grep]
+      # disallowed_tools: [WebFetch] # "Agent" is always included automatically
+      # model: sonnet
+      # effort: high # low | medium | high | xhigh | max
+      # permission_mode: acceptEdits # default | acceptEdits | auto | dontAsk | bypassPermissions | plan
     codex:
       # Optional Codex profile settings written to $CODEX_HOME/<agent_name>.config.toml.
       # sandbox_mode: read-only | workspace-write | danger-full-access
