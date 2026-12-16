@@ -210,6 +210,9 @@ func setupMCPConfig(path, binaryPath string, dryRun bool, out io.Writer) error {
 		if unmarshalErr := json.Unmarshal(rawServers, &servers); unmarshalErr != nil {
 			return fmt.Errorf("parse %s in %s: %w", mcpServersKey, path, unmarshalErr)
 		}
+		if servers == nil {
+			return fmt.Errorf("parse %s in %s: expected JSON object, got null", mcpServersKey, path)
+		}
 	}
 	entryRaw, err := json.Marshal(buildMCPServerEntry(binaryPath), json.Deterministic(true))
 	if err != nil {
@@ -247,6 +250,9 @@ func uninstallMCPConfig(path string, dryRun bool, out io.Writer) error {
 	servers := make(map[string]jsontext.Value)
 	if unmarshalErr := json.Unmarshal(rawServers, &servers); unmarshalErr != nil {
 		return fmt.Errorf("parse %s in %s: %w", mcpServersKey, path, unmarshalErr)
+	}
+	if servers == nil {
+		return fmt.Errorf("parse %s in %s: expected JSON object, got null", mcpServersKey, path)
 	}
 	if _, present := servers[aghook.SubfleetServerKey]; !present {
 		reportAction(out, path, actionUnchanged, dryRun)
@@ -398,6 +404,9 @@ func readJSONObject(path string) (doc map[string]jsontext.Value, raw []byte, exi
 	doc = make(map[string]jsontext.Value)
 	if unmarshalErr := json.Unmarshal(raw, &doc); unmarshalErr != nil {
 		return nil, nil, true, fmt.Errorf("parse JSON object in %s: %w", path, unmarshalErr)
+	}
+	if doc == nil {
+		return nil, nil, true, fmt.Errorf("parse JSON object in %s: expected JSON object, got null", path)
 	}
 	return doc, raw, true, nil
 }

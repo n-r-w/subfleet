@@ -456,4 +456,45 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Assert uninstall does not emit a spurious unchanged line for agents/subfleet.md.
 		require.NotContains(t, out.String(), agentPath)
 	})
+
+	t.Run("rejects literal JSON null in config files and mcpServers without panicking", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange config directories with literal JSON null in mcp_config.json, hooks.json, and mcpServers.
+		nullMCPDir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(nullMCPDir, mcpConfigFileName), []byte("null\n"), 0o600))
+
+		nullHooksDir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(nullHooksDir, hooksConfigFileName), []byte("null\n"), 0o600))
+
+		nullServersDir := t.TempDir()
+		require.NoError(t, os.WriteFile(
+			filepath.Join(nullServersDir, mcpConfigFileName),
+			[]byte(`{"mcpServers": null}`+"\n"),
+			0o600,
+		))
+
+		// Act & Assert: setup and uninstall fail cleanly with parse errors instead of panicking on nil map writes.
+		for _, tc := range []struct {
+			name      string
+			cfgDir    string
+			uninstall bool
+		}{
+			{name: "setup null mcp_config", cfgDir: nullMCPDir, uninstall: false},
+			{name: "uninstall null mcp_config", cfgDir: nullMCPDir, uninstall: true},
+			{name: "setup null hooks", cfgDir: nullHooksDir, uninstall: false},
+			{name: "setup null mcpServers", cfgDir: nullServersDir, uninstall: false},
+			{name: "uninstall null mcpServers", cfgDir: nullServersDir, uninstall: true},
+		} {
+			var out bytes.Buffer
+			err := adapter.Setup(t.Context(), setup.Options{
+				BinaryPath:        binPath,
+				ConfigDir:         tc.cfgDir,
+				DryRun:            false,
+				Uninstall:         tc.uninstall,
+				OrchestratorAgent: mo.None[setup.OrchestratorAgent](),
+			}, &out)
+			require.Error(t, err, tc.name)
+		}
+	})
 }

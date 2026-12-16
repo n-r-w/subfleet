@@ -255,10 +255,13 @@ func buildRestoreRules(
 		rules = append(rules, ruleRestoreWorkflow)
 	}
 	if hasWorkflows {
-		if hasActiveWorkflow {
+		switch {
+		case hasActiveWorkflow:
 			rules = append(rules, ruleRestoreNewWorkflow)
-		} else {
+		case opts.WorkflowTakesToken:
 			rules = append(rules, ruleStartWorkflowsWithToken)
+		default:
+			rules = append(rules, ruleStartWorkflowsNoToken)
 		}
 	}
 	if hasSubagents {

@@ -472,6 +472,40 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 	require.NotContains(t, minimalRules, "<orchestrator_token>")
 }
 
+// TestBuildRestoreRulesWorkflowTokenMode verifies restore workflow rules respect WorkflowTakesToken
+// when workflows are available without an active workflow run.
+func TestBuildRestoreRulesWorkflowTokenMode(t *testing.T) {
+	t.Parallel()
+
+	// Arrange restore options for top-level (WorkflowTakesToken=true) and delegated (WorkflowTakesToken=false) callers.
+	topOpts := FormatOptions{
+		WorkflowTakesToken: true,
+		ManagedByHooks:     true,
+	}
+	delegatedOpts := FormatOptions{
+		WorkflowTakesToken: false,
+		ManagedByHooks:     true,
+	}
+
+	// Act: build restore rules with available workflows and no active workflow run.
+	topRules := buildRestoreRules(topOpts, true, true, false, false, false)
+	delegatedRules := buildRestoreRules(delegatedOpts, false, true, false, false, false)
+
+	// Assert top-level restore uses the token workflow rule while delegated restore uses the no-token workflow rule.
+	require.Contains(t, topRules, ruleStartWorkflowsWithToken)
+	require.NotContains(t, topRules, ruleStartWorkflowsNoToken)
+	require.Contains(t, delegatedRules, ruleStartWorkflowsNoToken)
+	require.NotContains(t, delegatedRules, ruleStartWorkflowsWithToken)
+
+	// Act: build restore rules when a workflow run is already active.
+	delegatedActiveRules := buildRestoreRules(delegatedOpts, false, true, false, true, false)
+
+	// Assert active workflow restore keeps the new-workflow rule instead of start rules.
+	require.Contains(t, delegatedActiveRules, ruleRestoreNewWorkflow)
+	require.NotContains(t, delegatedActiveRules, ruleStartWorkflowsWithToken)
+	require.NotContains(t, delegatedActiveRules, ruleStartWorkflowsNoToken)
+}
+
 // extractRulesBlock returns the trimmed content inside <rules>...</rules>.
 func extractRulesBlock(t *testing.T, msg string) string {
 	t.Helper()
