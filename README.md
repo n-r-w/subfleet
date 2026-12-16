@@ -1,8 +1,6 @@
 # Subfleet
 
-<p align="center">
-  <img src="docs/assets/banner.png" alt="Subfleet: one catalog for your local coding subagents" width="480" />
-</p>
+![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
 
 **Configure your coding subagents and multi-stage workflows once, then use them from any MCP-compatible agent.** Subfleet is a local daemon that gives your primary coding assistant (Claude Code, Codex CLI, Antigravity, VS Code, or any stdio MCP client) two core capabilities: a shared fleet of specialized CLI subagents (Pi, Codex, Antigravity, or any ACP-compatible CLI) and stateful, stage-by-stage [workflows](docs/operation.md#workflows), all visible live in the `sfw` terminal monitor.
 
