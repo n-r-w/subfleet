@@ -1,6 +1,6 @@
 //go:build !integration
 
-package generic_test
+package generic
 
 import (
 	"encoding/json/jsontext"
@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
-	"github.com/n-r-w/subfleet/internal/infra/driver/acp/generic"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
 )
@@ -19,7 +19,7 @@ func TestGenericProfileBehavior(t *testing.T) {
 	t.Parallel()
 
 	// Arrange the registered generic profile.
-	reg := generic.Registration()
+	reg := Registration()
 	p := reg.Profile
 
 	// Assert generic does not implement optional managed-definition, option-fallback, or startup-cleaner capabilities.
@@ -30,10 +30,29 @@ func TestGenericProfileBehavior(t *testing.T) {
 	require.False(t, hasOptionFallbacks)
 	require.False(t, hasCleaner)
 
+	// Assert SavedSelections extracts explicit model and thinking without I/O.
+	require.Equal(t, driver.LaunchSelection{
+		BackendAgent: "",
+		Model:        "claude-sonnet",
+		Thinking:     "medium",
+	}, p.SavedSelections(acp.LaunchSnapshot{
+		Profile:         driver.Generic,
+		Executable:      "/bin/true",
+		ExtraArgs:       nil,
+		Env:             nil,
+		Model:           "claude-sonnet",
+		Thinking:        "medium",
+		Mode:            "",
+		Instructions:    "",
+		ManagedAgent:    "",
+		BackendSettings: nil,
+		RoleSettings:    nil,
+	}))
+
 	// Assert binding validation accepts standard-acp with empty version and rejects others.
-	require.NoError(t, p.ValidateBinding(generic.HandlerID, "", nil))
+	require.NoError(t, p.ValidateBinding(HandlerID, "", nil))
 	require.Error(t, p.ValidateBinding("other", "", nil))
-	require.Error(t, p.ValidateBinding(generic.HandlerID, "1.0.0", nil))
+	require.Error(t, p.ValidateBinding(HandlerID, "1.0.0", nil))
 
 	// Assert PrepareSession returns a stateless session forwarding extra_args verbatim without SessionOpener.
 	sess, err := p.PrepareSession(acp.LaunchContext{

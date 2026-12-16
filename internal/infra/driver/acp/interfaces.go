@@ -17,7 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner
 
 // ProfileRegistration binds an ACP profile's metadata, default environment, and strategy implementation.
 type ProfileRegistration struct {

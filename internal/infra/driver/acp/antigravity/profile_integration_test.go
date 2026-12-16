@@ -442,3 +442,35 @@ echo "antigravity CLI version: 1.5.25"
 	require.NoError(t, err)
 	require.Equal(t, "false", string(gotEnv))
 }
+
+// TestCleanupStaleLogs verifies Antigravity startup cleanup removes stale files while keeping subdirectories intact.
+func TestCleanupStaleLogs(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a non-existent Antigravity logs directory first.
+	missingDir := filepath.Join(t.TempDir(), "does-not-exist")
+	missingCleaner, ok := Registration(missingDir).Profile.(acp.StartupCleaner)
+	require.True(t, ok)
+
+	// Act and Assert on non-existent directory.
+	require.NoError(t, missingCleaner.CleanupStale(t.Context()))
+
+	// Arrange an existing logs directory with stale files and a subdirectory.
+	logsDir := t.TempDir()
+	staleFile := filepath.Join(logsDir, "stale.log")
+	subDir := filepath.Join(logsDir, "nested")
+	require.NoError(t, os.WriteFile(staleFile, []byte("old"), 0o600))
+	require.NoError(t, os.Mkdir(subDir, 0o700))
+
+	cleaner, ok := Registration(logsDir).Profile.(acp.StartupCleaner)
+	require.True(t, ok)
+
+	// Act by running startup cleanup.
+	require.NoError(t, cleaner.CleanupStale(t.Context()))
+
+	// Assert stale file is deleted while subdirectory remains intact.
+	_, err := os.Stat(staleFile)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	_, err = os.Stat(subDir)
+	require.NoError(t, err)
+}
