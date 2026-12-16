@@ -959,15 +959,16 @@ func TestSetupPiCLICommands(t *testing.T) {
 	_, statErr = os.Stat(filepath.Join(foreignDir, "mcp.json"))
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
-	// Arrange broken orchestrator config (deleted instructions_file + reserved agent_name) and run uninstall.
+	// Arrange broken orchestrator config (deleted instructions_file, invalid agent_name, and invalid clients.pi).
 	require.NoError(t, os.Remove(instructionsPath))
 	brokenYAML := fmt.Sprintf(
-		"orchestrator:\n  agent_name: tools\n  instructions_file: %q\n",
+		"orchestrator:\n  agent_name: \"bad name\"\n  instructions_file: %q\n"+
+			"  clients:\n    pi:\n      unknown_key: true\n      tools: [\"   \"]\n",
 		instructionsPath,
 	)
 	require.NoError(t, os.WriteFile(orchCfgPath, []byte(brokenYAML), 0o600))
 
-	// Act: uninstall succeeds despite deleted instructions_file and reserved agent_name.
+	// Act: uninstall succeeds despite deleted instructions_file, invalid agent_name, and invalid clients.pi.
 	stdout.Reset()
 	require.NoError(t, run(
 		t.Context(),

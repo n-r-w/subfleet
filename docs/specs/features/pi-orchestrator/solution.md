@@ -89,7 +89,7 @@ Create `internal/domain/client/pi.go` (`package client`, separate from any other
   - Tracks `let pendingHookContext = ""` and `let contextInjected = false`.
   - `session_start`: resets both, calls `runHook(["hook", "pi", "session-start", "--managed-by-hooks"], { session_id, cwd, reason }, 5000)`, sets `pendingHookContext = content`.
   - `session_compact`: resets both, calls `runHook(["hook", "pi", "compact", "--managed-by-hooks"], { session_id, cwd }, 5000)`, sets `pendingHookContext = content`.
-  - `before_agent_start`: when `isOrchestratorActive()`, injects non-empty instructions into `event.systemPromptOptions.sections["subfleet"]` and, when `CONFIG.replaceSystemPrompt` is `true` with non-empty instructions, sets `event.systemPromptOptions.customPrompt = instructions`. If `pendingHookContext`, consumes `content`, clears `pendingHookContext = ""` and `contextInjected = false`, and returns `{ message: { customType: "subfleet", content, display: false } }`.
+  - `before_agent_start`: when `isOrchestratorActive()` and instructions are non-empty, sets `event.systemPromptOptions.customPrompt = CONFIG.instructions` if `CONFIG.replaceSystemPrompt` is `true`, otherwise injects them into `event.systemPromptOptions.sections["subfleet_orchestrator"]`. If `pendingHookContext`, consumes `content`, clears `pendingHookContext = ""` and `contextInjected = false`, and returns `{ message: { customType: "subfleet", content, display: false } }`.
   - `context`: if `pendingHookContext`, sets `contextInjected = true` and returns `{ messages: [...event.messages, { role: "custom", customType: "subfleet", content: pendingHookContext, display: false, timestamp: Date.now() }] }` (ensuring delivery on overflow auto-compaction retries where `before_agent_start` does not fire).
   - `agent_end`: if `contextInjected`, clears `pendingHookContext = ""` and `contextInjected = false`.
   - `tool_result`: if `typeof event.toolName === "string" && event.toolName.startsWith("mcp__subfleet__")` and `sessionId`, calls `runHook(["hook", "pi", "post-tool"], { session_id: sessionId, tool_name: event.toolName, tool_input: event.input ?? null, tool_response: event.structuredContent ?? event.content ?? null }, 3000)`.
@@ -97,7 +97,7 @@ Create `internal/domain/client/pi.go` (`package client`, separate from any other
 ## Performance and Resource Considerations
 
 - `extensions/subfleet.ts` spawns `subfleet hook pi` only on `session_start`, `session_compact`, and `tool_result` for `mcp__subfleet__*` tools (never on built-in `read`, `bash`, `edit`, `write`, `grep`, `find`, or `ls` calls).
-- Injecting orchestrator instructions via `event.systemPromptOptions.sections["subfleet"]` preserves Pi's prompt cache prefix across turns.
+- Injecting orchestrator instructions via `event.systemPromptOptions.sections["subfleet_orchestrator"]` preserves Pi's prompt cache prefix across turns.
 
 ## Rollout and Data Migration
 

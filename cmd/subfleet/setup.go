@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/samber/mo"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/setup"
+	domainclient "github.com/n-r-w/subfleet/internal/domain/client"
 	infraag "github.com/n-r-w/subfleet/internal/infra/antigravity"
 	infracodex "github.com/n-r-w/subfleet/internal/infra/codex"
 	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
@@ -76,9 +78,12 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 		return fmt.Errorf("read environment: %w", err)
 	}
 	configPath := cmp.Or(c.Config, cfgEnv.ConfigPath)
-	agentCfgOpt, err := loadOrchestratorConfig(configPath, c.Uninstall)
-	if err != nil {
-		return fmt.Errorf("load orchestrator agent configuration: %w", err)
+	var agentCfgOpt mo.Option[setup.OrchestratorConfig]
+	if !c.Uninstall || !strings.EqualFold(strings.TrimSpace(c.Client), domainclient.Pi) {
+		agentCfgOpt, err = loadOrchestratorConfig(configPath, c.Uninstall)
+		if err != nil {
+			return fmt.Errorf("load orchestrator agent configuration: %w", err)
+		}
 	}
 	return newSetupController().RunCommand(ctx, setup.Command{
 		Client:       c.Client,
