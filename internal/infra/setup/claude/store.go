@@ -13,6 +13,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/client"
 	infraclaude "github.com/n-r-w/subfleet/internal/infra/claude"
 	claudeconfig "github.com/n-r-w/subfleet/internal/infra/claude/config"
 	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
@@ -271,7 +272,7 @@ func planMCPInstall(
 	if err != nil {
 		return claudeuc.FilePlan{}, fmt.Errorf("encode subfleet MCP entry: %w", err)
 	}
-	servers[infraclaude.SubfleetServerKey] = jsontext.Value(entryRaw)
+	servers[client.SubfleetServerKey] = jsontext.Value(entryRaw)
 
 	serversRaw, err := json.Marshal(servers, json.Deterministic(true))
 	if err != nil {
@@ -325,7 +326,7 @@ func planMCPUninstall(fileName string, original []byte, existed bool) (claudeuc.
 			fileName,
 		)
 	}
-	if _, present := servers[infraclaude.SubfleetServerKey]; !present {
+	if _, present := servers[client.SubfleetServerKey]; !present {
 		return claudeuc.FilePlan{
 			Path:    fileName,
 			Existed: true,
@@ -333,7 +334,7 @@ func planMCPUninstall(fileName string, original []byte, existed bool) (claudeuc.
 			Updated: nil,
 		}, nil
 	}
-	delete(servers, infraclaude.SubfleetServerKey)
+	delete(servers, client.SubfleetServerKey)
 
 	serversRaw, err := json.Marshal(servers, json.Deterministic(true))
 	if err != nil {

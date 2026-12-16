@@ -12,8 +12,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/setup"
-	infraag "github.com/n-r-w/subfleet/internal/infra/antigravity"
-	infracodex "github.com/n-r-w/subfleet/internal/infra/codex"
 	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
 	aginfra "github.com/n-r-w/subfleet/internal/infra/setup/antigravity"
 	claudeinfra "github.com/n-r-w/subfleet/internal/infra/setup/claude"
@@ -48,22 +46,11 @@ type setupCmd struct {
 
 // newSetupController wires the host-client setup adapters, use cases, and CLI controller.
 func newSetupController() *setup.Service {
-	agInstaller := aguc.New(aginfra.NewStore(), aguc.ClientSpec{
-		ClientName:         infraag.ClientName,
-		ServerKey:          infraag.SubfleetServerKey,
-		EventSessionStart:  infraag.EventSessionStart,
-		EventPostTool:      infraag.EventPostTool,
-		EventPreInvocation: infraag.EventPreInvocation,
-	})
+	agInstaller := aguc.New(aginfra.NewStore())
 	codexInstaller := codexuc.New(
 		codexinfra.NewStore(os.Getenv(codexinfra.HomeEnvVar)),
 		codexinfra.NewAppServer(),
-		codexuc.ClientSpec{
-			ClientName:        infracodex.ClientName,
-			EventSessionStart: infracodex.EventSessionStart,
-			EventPostTool:     infracodex.EventPostTool,
-			SessionIDEnv:      env.SessionIDEnv,
-		},
+		env.SessionIDEnv,
 	)
 	claudeInstaller := claudeuc.New(claudeinfra.NewStore(os.Getenv(claudeinfra.ConfigDirEnvVar)))
 	return setup.New(setupuc.New(infrasetup.ResolveExecutablePath, agInstaller, codexInstaller, claudeInstaller))

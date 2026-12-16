@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/controller/hook"
-	infracodex "github.com/n-r-w/subfleet/internal/infra/codex"
+	"github.com/n-r-w/subfleet/internal/domain/client"
 )
 
 // TestAdapterMetadataAndFailOpenGuards verifies client naming, event dispatch, and fail-open input guards.
@@ -25,19 +25,19 @@ func TestAdapterMetadataAndFailOpenGuards(t *testing.T) {
 	svc := hook.New(nil, adapter)
 
 	// Assert adapter exposes the expected CLI client name.
-	require.Equal(t, infracodex.ClientName, adapter.Name())
-	require.Equal(t, "codex", infracodex.ClientName)
+	require.Equal(t, client.Codex, adapter.Name())
+	require.Equal(t, "codex", client.Codex)
 
 	// Act & Assert unsupported event returns an error directly and fails open through Service.
 	_, err := adapter.Hook(t.Context(), "unknown-event", nil, hook.Env{})
 	require.Error(t, err)
 
 	var out bytes.Buffer
-	require.NoError(t, svc.RunHook(t.Context(), infracodex.ClientName, "unknown-event", hook.Env{}, &out))
+	require.NoError(t, svc.RunHook(t.Context(), client.Codex, "unknown-event", hook.Env{}, &out))
 	require.Equal(t, hook.EmptyHookReply, out.String())
 
 	// Act & Assert malformed JSON fails open on both session-start and post-tool.
-	for _, event := range []string{infracodex.EventSessionStart, infracodex.EventPostTool} {
+	for _, event := range []string{client.EventSessionStart, client.EventPostTool} {
 		out.Reset()
 		env := hook.Env{
 			Stdin:           strings.NewReader(`{not-json`),
@@ -49,7 +49,7 @@ func TestAdapterMetadataAndFailOpenGuards(t *testing.T) {
 		require.Error(t, hookErr)
 
 		env.Stdin = strings.NewReader(`{not-json`)
-		require.NoError(t, svc.RunHook(t.Context(), infracodex.ClientName, event, env, &out))
+		require.NoError(t, svc.RunHook(t.Context(), client.Codex, event, env, &out))
 		require.Equal(t, hook.EmptyHookReply, out.String())
 	}
 
@@ -61,7 +61,7 @@ func TestAdapterMetadataAndFailOpenGuards(t *testing.T) {
 		`{"session_id":"sess-1","cwd":"/tmp","source":"startup"}`,
 	}
 	for _, payload := range noOpPayloads {
-		reply, hookErr := adapter.Hook(t.Context(), infracodex.EventSessionStart, nil, hook.Env{
+		reply, hookErr := adapter.Hook(t.Context(), client.EventSessionStart, nil, hook.Env{
 			Stdin:           strings.NewReader(payload),
 			BoundSession:    mo.None[string](),
 			BoundSessionErr: nil,

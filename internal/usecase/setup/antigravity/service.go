@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/n-r-w/subfleet/internal/domain/client"
 	domainconfig "github.com/n-r-w/subfleet/internal/domain/config"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 )
@@ -70,23 +71,21 @@ type plannedAgentUninstall struct {
 
 // Service orchestrates Antigravity MCP, hooks, and orchestrator agent setup and uninstall.
 type Service struct {
-	store  Store
-	client ClientSpec
+	store Store
 }
 
 var _ setupuc.Installer = (*Service)(nil)
 
-// New constructs an Antigravity setup use-case service backed by store and client identifiers.
-func New(store Store, client ClientSpec) *Service {
+// New constructs an Antigravity setup use-case service backed by store.
+func New(store Store) *Service {
 	return &Service{
-		store:  store,
-		client: client,
+		store: store,
 	}
 }
 
 // Name returns the CLI identifier for Antigravity.
-func (s *Service) Name() string {
-	return s.client.ClientName
+func (*Service) Name() string {
+	return client.Antigravity
 }
 
 // Setup configures or uninstalls Subfleet in Antigravity's mcp_config.json, hooks.json, and agent definitions.
@@ -180,7 +179,7 @@ func (s *Service) runUninstall(configDir string, opts setupuc.Options) ([]setupu
 	hooksPath := filepath.Join(configDir, hooksConfigFileName)
 	actions := make([]setupuc.Action, 0, 2+len(agentPlan.managedPaths)) //nolint:mnd // MCP + hooks + managed agents.
 
-	mcpPlan, err := s.store.PlanMCPUninstall(mcpPath, s.client.ServerKey)
+	mcpPlan, err := s.store.PlanMCPUninstall(mcpPath, client.SubfleetServerKey)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +189,7 @@ func (s *Service) runUninstall(configDir string, opts setupuc.Options) ([]setupu
 	}
 	actions = append(actions, mcpAction)
 
-	hooksPlan, err := s.store.PlanHooksUninstall(hooksPath, s.client.ServerKey)
+	hooksPlan, err := s.store.PlanHooksUninstall(hooksPath, client.SubfleetServerKey)
 	if err != nil {
 		return nil, err
 	}
@@ -428,7 +427,7 @@ func (s *Service) buildMCPServerSpec(binaryPath string) MCPServerSpec {
 		}
 	}
 	return MCPServerSpec{
-		ServerKey:      s.client.ServerKey,
+		ServerKey:      client.SubfleetServerKey,
 		Command:        binaryPath,
 		Args:           []string{mcpCommandArg, managedByHooksFlag},
 		TimeoutSeconds: mcpTimeoutDisabled,
@@ -439,14 +438,14 @@ func (s *Service) buildMCPServerSpec(binaryPath string) MCPServerSpec {
 // buildHooksSpec constructs the three Subfleet lifecycle hook registrations for Antigravity.
 func (s *Service) buildHooksSpec(binaryPath string) HooksSpec {
 	return HooksSpec{
-		GroupKey: s.client.ServerKey,
+		GroupKey: client.SubfleetServerKey,
 		SessionStart: []CommandHookSpec{
 			{
 				BinaryPath: binaryPath,
 				Args: []string{
 					hookSubcommand,
-					s.client.ClientName,
-					s.client.EventSessionStart,
+					client.Antigravity,
+					client.EventSessionStart,
 					managedByHooksFlag,
 				},
 				Timeout: hookTimeoutSeconds,
@@ -460,8 +459,8 @@ func (s *Service) buildHooksSpec(binaryPath string) HooksSpec {
 						BinaryPath: binaryPath,
 						Args: []string{
 							hookSubcommand,
-							s.client.ClientName,
-							s.client.EventPostTool,
+							client.Antigravity,
+							client.EventPostTool,
 						},
 						Timeout: hookTimeoutSeconds,
 					},
@@ -473,8 +472,8 @@ func (s *Service) buildHooksSpec(binaryPath string) HooksSpec {
 				BinaryPath: binaryPath,
 				Args: []string{
 					hookSubcommand,
-					s.client.ClientName,
-					s.client.EventPreInvocation,
+					client.Antigravity,
+					client.EventPreInvocation,
 					managedByHooksFlag,
 				},
 				Timeout: hookTimeoutSeconds,

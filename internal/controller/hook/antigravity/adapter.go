@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/n-r-w/subfleet/internal/controller/hook"
-	infraantigravity "github.com/n-r-w/subfleet/internal/infra/antigravity"
+	"github.com/n-r-w/subfleet/internal/domain/client"
 )
 
 // Adapter integrates Antigravity's lifecycle hooks with Subfleet.
@@ -21,17 +21,17 @@ func New() *Adapter {
 
 // Name returns the CLI identifier for Antigravity.
 func (*Adapter) Name() string {
-	return infraantigravity.ClientName
+	return client.Antigravity
 }
 
 // Hook processes one Antigravity lifecycle hook event.
 func (*Adapter) Hook(ctx context.Context, event string, runner hook.Runner, env hook.Env) ([]byte, error) {
 	switch event {
-	case infraantigravity.EventSessionStart:
+	case client.EventSessionStart:
 		return handleSessionStart(ctx, runner, env)
-	case infraantigravity.EventPostTool:
+	case client.EventPostTool:
 		return handlePostTool(runner, env)
-	case infraantigravity.EventPreInvocation:
+	case client.EventPreInvocation:
 		return handlePreInvocation(ctx, runner, env)
 	default:
 		return nil, fmt.Errorf("unsupported antigravity hook event %q", event)

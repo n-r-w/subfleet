@@ -22,7 +22,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config/env"
 	setupctrl "github.com/n-r-w/subfleet/internal/controller/setup"
-	infracodex "github.com/n-r-w/subfleet/internal/infra/codex"
 	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 	codexuc "github.com/n-r-w/subfleet/internal/usecase/setup/codex"
@@ -53,12 +52,7 @@ type fakeCodexOpts struct {
 }
 
 func newTestCodexController(codexBinary string) *setupctrl.Service {
-	installer := codexuc.New(NewStore(""), newAppServerWithBinary(codexBinary), codexuc.ClientSpec{
-		ClientName:        infracodex.ClientName,
-		EventSessionStart: infracodex.EventSessionStart,
-		EventPostTool:     infracodex.EventPostTool,
-		SessionIDEnv:      env.SessionIDEnv,
-	})
+	installer := codexuc.New(NewStore(""), newAppServerWithBinary(codexBinary), env.SessionIDEnv)
 	return setupctrl.New(setupuc.New(nil, installer))
 }
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/client"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 )
 
@@ -43,25 +44,25 @@ const (
 
 // Service orchestrates Codex CLI MCP server, hooks, hook trust, and managed profile setup.
 type Service struct {
-	store     Store
-	appServer AppServer
-	client    ClientSpec
+	store        Store
+	appServer    AppServer
+	sessionIDEnv string
 }
 
 var _ setupuc.Installer = (*Service)(nil)
 
 // New constructs a Codex setup use-case service.
-func New(store Store, appServer AppServer, client ClientSpec) *Service {
+func New(store Store, appServer AppServer, sessionIDEnv string) *Service {
 	return &Service{
-		store:     store,
-		appServer: appServer,
-		client:    client,
+		store:        store,
+		appServer:    appServer,
+		sessionIDEnv: sessionIDEnv,
 	}
 }
 
 // Name returns the CLI identifier for Codex.
-func (s *Service) Name() string {
-	return s.client.ClientName
+func (*Service) Name() string {
+	return client.Codex
 }
 
 // Setup configures or uninstalls Subfleet in Codex's config.toml, hooks.json, and managed profile files.

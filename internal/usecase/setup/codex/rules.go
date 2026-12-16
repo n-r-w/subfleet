@@ -12,6 +12,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/client"
 	domainconfig "github.com/n-r-w/subfleet/internal/domain/config"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 )
@@ -50,19 +51,19 @@ func (s *Service) buildDesiredMCPConfig(binaryPath string) MCPServerSpec {
 	return MCPServerSpec{
 		Command:        binaryPath,
 		Args:           []string{mcpCommandArg, managedByHooksFlag},
-		EnvVars:        []string{s.client.SessionIDEnv},
+		EnvVars:        []string{s.sessionIDEnv},
 		ToolTimeoutSec: mcpToolTimeoutSec,
 	}
 }
 
 // sessionStartSubcmd returns the token-bounded subcommand prefix matching Subfleet Codex SessionStart hooks.
-func (s *Service) sessionStartSubcmd() string {
-	return " " + hookSubcommand + " " + s.client.ClientName + " " + s.client.EventSessionStart
+func (*Service) sessionStartSubcmd() string {
+	return " " + hookSubcommand + " " + client.Codex + " " + client.EventSessionStart
 }
 
 // postToolSubcmd returns the token-bounded subcommand prefix matching Subfleet Codex PostToolUse hooks.
-func (s *Service) postToolSubcmd() string {
-	return " " + hookSubcommand + " " + s.client.ClientName + " " + s.client.EventPostTool
+func (*Service) postToolSubcmd() string {
+	return " " + hookSubcommand + " " + client.Codex + " " + client.EventPostTool
 }
 
 // buildHooksInstallSpec returns the desired Subfleet hook definitions for Codex hooks.json.
@@ -79,8 +80,8 @@ func (s *Service) buildHooksInstallSpec(binaryPath string) HooksSpec {
 							BinaryPath: binaryPath,
 							Args: []string{
 								hookSubcommand,
-								s.client.ClientName,
-								s.client.EventSessionStart,
+								client.Codex,
+								client.EventSessionStart,
 								managedByHooksFlag,
 							},
 							Timeout:                hookTimeoutSeconds,
@@ -99,8 +100,8 @@ func (s *Service) buildHooksInstallSpec(binaryPath string) HooksSpec {
 							BinaryPath: binaryPath,
 							Args: []string{
 								hookSubcommand,
-								s.client.ClientName,
-								s.client.EventPostTool,
+								client.Codex,
+								client.EventPostTool,
 							},
 							Timeout:                hookTimeoutSeconds,
 							AdditionalContextLimit: mo.None[int](),

@@ -26,11 +26,11 @@ import (
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	domaincat "github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/client"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
-	infraantigravity "github.com/n-r-w/subfleet/internal/infra/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity/checkpoint"
 	"github.com/n-r-w/subfleet/internal/infra/hookclient"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
@@ -288,7 +288,7 @@ func (h *hookHarness) runHook(
 	t.Helper()
 	var out bytes.Buffer
 	runner := clienthook.New(daemon, h.store, checkpoint.New())
-	err := hook.New(runner, New()).RunHook(t.Context(), infraantigravity.ClientName, event, hook.Env{
+	err := hook.New(runner, New()).RunHook(t.Context(), client.Antigravity, event, hook.Env{
 		Stdin:           strings.NewReader(stdinJSON),
 		BoundSession:    boundSession,
 		BoundSessionErr: nil,
@@ -355,7 +355,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// Act: trigger session-start for a main conversation.
 	mainReply := h.runHook(
 		t,
-		infraantigravity.EventSessionStart,
+		client.EventSessionStart,
 		`{"conversationId":"conv-main"}`,
 		mo.None[string](),
 		h.daemon,
@@ -389,7 +389,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// Act: trigger session-start for starting delegated analyst.
 	analystReply := h.runHook(
 		t,
-		infraantigravity.EventSessionStart,
+		client.EventSessionStart,
 		`{"conversationId":"conv-analyst"}`,
 		mo.Some(analystView.ID),
 		h.daemon,
@@ -412,7 +412,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// Act & Assert extractor gets empty fail-open reply "{}\n" with zero extra tokens.
 	extractorReply := h.runHook(
 		t,
-		infraantigravity.EventSessionStart,
+		client.EventSessionStart,
 		`{"conversationId":"conv-extractor"}`,
 		mo.Some(extractorView.ID),
 		h.daemon,
@@ -422,7 +422,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// --- 4. SessionStart for unknown delegated session -> fail-open {} ---
 	unknownReply := h.runHook(
 		t,
-		infraantigravity.EventSessionStart,
+		client.EventSessionStart,
 		`{"conversationId":"conv-unknown"}`,
 		mo.Some("sf-aaaaaaaaaaaaaaaaaaaaaaaaaa"),
 		h.daemon,
@@ -436,7 +436,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.Equal(
 		t,
 		hook.EmptyHookReply,
-		h.runHook(t, infraantigravity.EventPostTool, eagerPayload, mo.None[string](), h.daemon),
+		h.runHook(t, client.EventPostTool, eagerPayload, mo.None[string](), h.daemon),
 	)
 	eagerSt, err := h.store.Load("conv-fallback-eager")
 	require.NoError(t, err)
@@ -449,7 +449,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.Equal(
 		t,
 		hook.EmptyHookReply,
-		h.runHook(t, infraantigravity.EventPostTool, lazyPayload, mo.None[string](), h.daemon),
+		h.runHook(t, client.EventPostTool, lazyPayload, mo.None[string](), h.daemon),
 	)
 	lazySt, err := h.store.Load("conv-fallback-lazy")
 	require.NoError(t, err)
@@ -460,7 +460,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// Arrange a second main conversation with no active workflow or child sessions.
 	_ = h.runHook(
 		t,
-		infraantigravity.EventSessionStart,
+		client.EventSessionStart,
 		`{"conversationId":"conv-main-idle"}`,
 		mo.None[string](),
 		h.daemon,
@@ -478,7 +478,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	idlePrePayload := `{"conversationId":"conv-main-idle","transcriptPath":` + strconv.Quote(idleTranscript) + `}`
 
 	// Act: trigger pre-invocation for idle main chat.
-	restoreIdleReply := h.runHook(t, infraantigravity.EventPreInvocation, idlePrePayload, mo.None[string](), h.daemon)
+	restoreIdleReply := h.runHook(t, client.EventPreInvocation, idlePrePayload, mo.None[string](), h.daemon)
 	restoreIdleMsg := decodeInjectedMessage(t, restoreIdleReply)
 
 	// Assert token and catalogs are restored without <active_workflow> or <sessions>.
@@ -512,7 +512,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.Equal(
 		t,
 		hook.EmptyHookReply,
-		h.runHook(t, infraantigravity.EventPreInvocation, noCpPayload, mo.None[string](), h.daemon),
+		h.runHook(t, client.EventPreInvocation, noCpPayload, mo.None[string](), h.daemon),
 	)
 	require.Equal(t, beforeReqs, h.requests.Load())
 
@@ -524,7 +524,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.NoError(t, f.Close())
 
 	// Act: trigger pre-invocation for main chat.
-	restoreMainReply := h.runHook(t, infraantigravity.EventPreInvocation, noCpPayload, mo.None[string](), h.daemon)
+	restoreMainReply := h.runHook(t, client.EventPreInvocation, noCpPayload, mo.None[string](), h.daemon)
 	restoreMainMsg := decodeInjectedMessage(t, restoreMainReply)
 
 	// Assert restored message contains pseudo-XML token, catalogs, workflow state, and live child sessions.
@@ -547,7 +547,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.Equal(
 		t,
 		hook.EmptyHookReply,
-		h.runHook(t, infraantigravity.EventPreInvocation, noCpPayload, mo.None[string](), h.daemon),
+		h.runHook(t, client.EventPreInvocation, noCpPayload, mo.None[string](), h.daemon),
 	)
 	require.Equal(t, beforeReqs, h.requests.Load())
 
@@ -598,7 +598,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// Act: trigger pre-invocation for delegated analyst.
 	restoreAnalystReply := h.runHook(
 		t,
-		infraantigravity.EventPreInvocation,
+		client.EventPreInvocation,
 		analystPrePayload,
 		mo.Some(analystView.ID),
 		h.daemon,
@@ -636,7 +636,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.Equal(
 		t,
 		hook.EmptyHookReply,
-		h.runHook(t, infraantigravity.EventPreInvocation, extractorPrePayload, mo.Some(extractorView.ID), h.daemon),
+		h.runHook(t, client.EventPreInvocation, extractorPrePayload, mo.Some(extractorView.ID), h.daemon),
 	)
 
 	// --- 8. Unavailable daemon -> fail-open {} and checkpoint cursor does not advance ---
@@ -648,7 +648,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.NoError(t, f.Close())
 
 	deadDaemon := hookclient.New("http://127.0.0.1:1", 200*time.Millisecond)
-	deadReply := h.runHook(t, infraantigravity.EventPreInvocation, noCpPayload, mo.None[string](), deadDaemon)
+	deadReply := h.runHook(t, client.EventPreInvocation, noCpPayload, mo.None[string](), deadDaemon)
 	require.Equal(t, hook.EmptyHookReply, deadReply)
 
 	// Assert checkpoint step remained at 7 so recovery can retry once daemon returns.
@@ -670,7 +670,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 
 	// Act: trigger Antigravity SessionStart with cwd=repoA.
 	payload := `{"conversationId":"conv-cross","cwd":` + strconv.Quote(repoA) + `}`
-	reply := h.runHook(t, infraantigravity.EventSessionStart, payload, mo.None[string](), h.daemon)
+	reply := h.runHook(t, client.EventSessionStart, payload, mo.None[string](), h.daemon)
 	require.NotEqual(t, hook.EmptyHookReply, reply)
 
 	savedState, err := h.store.Load("conv-cross")

@@ -1,3 +1,4 @@
+// Package claude encodes Claude Code Markdown agent definitions with YAML frontmatter.
 package claude
 
 import (
