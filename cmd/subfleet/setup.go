@@ -92,15 +92,14 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 
 // loadOrchestratorConfig loads the orchestrator section and maps it to the setup controller input DTO.
 func loadOrchestratorConfig(configPath string, uninstall bool) (mo.Option[setup.OrchestratorConfig], error) {
-	decoders := app.OrchestratorClientDecoders()
 	var (
 		agentCfgOpt mo.Option[config.OrchestratorAgent]
 		err         error
 	)
 	if uninstall {
-		agentCfgOpt, err = config.LoadOrchestratorAgentForUninstall(configPath, decoders)
+		agentCfgOpt, err = config.LoadOrchestratorAgentForUninstall(configPath)
 	} else {
-		agentCfgOpt, err = config.LoadOrchestratorAgent(configPath, decoders)
+		agentCfgOpt, err = config.LoadOrchestratorAgent(configPath, app.OrchestratorClientDecoders())
 	}
 	if err != nil {
 		return mo.None[setup.OrchestratorConfig](), err

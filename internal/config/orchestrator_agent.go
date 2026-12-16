@@ -83,22 +83,20 @@ func LoadOrchestratorAgent(
 	return loadOrchestratorAgent(path, clients, true, true)
 }
 
-// LoadOrchestratorAgentForUninstall reads orchestrator config without requiring instructions_file to exist.
-func LoadOrchestratorAgentForUninstall(
-	path string,
-	clients map[string]OrchestratorClientConfigDecoder,
-) (mo.Option[OrchestratorAgent], error) {
+// LoadOrchestratorAgentForUninstall reads orchestrator config for uninstall without requiring
+// instructions_file to exist or validating orchestrator.clients settings.
+func LoadOrchestratorAgentForUninstall(path string) (mo.Option[OrchestratorAgent], error) {
 	if path == "" {
-		return loadOrchestratorAgent(env.DefaultPath, clients, false, false)
+		return loadOrchestratorAgent(env.DefaultPath, nil, false, false)
 	}
-	return loadOrchestratorAgent(path, clients, true, false)
+	return loadOrchestratorAgent(path, nil, true, false)
 }
 
 // loadOrchestratorAgent treats a missing implicit config file or empty YAML as absent.
 func loadOrchestratorAgent(
 	path string,
 	clients map[string]OrchestratorClientConfigDecoder,
-	explicit, verifyInstructionsFile bool,
+	explicit, validateDetails bool,
 ) (mo.Option[OrchestratorAgent], error) {
 	resolvedPath, err := env.ResolvePath(path, "")
 	if err != nil {
@@ -128,7 +126,7 @@ func loadOrchestratorAgent(
 	if _, permErr := readPermissions(top, true); permErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", permErr)
 	}
-	agent, parseErr := readOrchestratorAgent(top, clients, verifyInstructionsFile)
+	agent, parseErr := readOrchestratorAgent(top, clients, validateDetails)
 	if parseErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", parseErr)
 	}
@@ -142,7 +140,7 @@ func loadOrchestratorAgent(
 func readOrchestratorAgent(
 	f fields.Fields,
 	clientDecoders map[string]OrchestratorClientConfigDecoder,
-	verifyInstructionsFile bool,
+	validateDetails bool,
 ) (OrchestratorAgent, error) {
 	agentName := domainconfig.DefaultOrchestratorAgentName
 	var (
@@ -163,14 +161,21 @@ func readOrchestratorAgent(
 			agentName,
 		)
 	}
-	if verifyInstructionsFile && instructionsFile != "" {
+	if validateDetails && instructionsFile != "" {
 		if err := checkInstructions(instructionsFile); err != nil {
 			return OrchestratorAgent{}, err
 		}
 	}
-	clients, err := readOrchestratorClients(f, clientDecoders)
-	if err != nil {
-		return OrchestratorAgent{}, err
+	var clients map[string][]byte
+	if validateDetails {
+		var err error
+		clients, err = readOrchestratorClients(f, clientDecoders)
+		if err != nil {
+			return OrchestratorAgent{}, err
+		}
+	} else {
+		_, _ = f.TakeNode(orchestratorClientsKey)
+		clients = map[string][]byte{}
 	}
 	instructionsOpt := mo.None[string]()
 	if strings.TrimSpace(instructions) != "" {

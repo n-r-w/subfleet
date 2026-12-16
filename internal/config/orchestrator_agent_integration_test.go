@@ -99,12 +99,25 @@ orchestrator:
 		require.ErrorContains(t, err, "instructions_file")
 
 		// Act & Assert uninstall loader accepts missing instructions_file while keeping agent_name and instructions flag.
-		uninstallOpt, err := LoadOrchestratorAgentForUninstall(cfgPath, nil)
+		uninstallOpt, err := LoadOrchestratorAgentForUninstall(cfgPath)
 		require.NoError(t, err)
 		uninstallCfg, ok := uninstallOpt.Get()
 		require.True(t, ok)
 		require.Equal(t, "custom", uninstallCfg.AgentName)
 		require.True(t, uninstallCfg.HasInstructions())
+
+		// Arrange invalid orchestrator.clients (unknown client and invalid client keys) and deleted instructions_file.
+		const invalidClientsYAML = "orchestrator:\n  agent_name: custom\n  instructions_file: missing.md\n" +
+			"  clients:\n    unknown: {bad_key: true}\n    codex: {web_search: invalid}\n"
+		require.NoError(t, os.WriteFile(cfgPath, []byte(invalidClientsYAML), 0o600))
+
+		// Act & Assert uninstall loader ignores orchestrator.clients validation while keeping agent_name.
+		uninstallOpt, err = LoadOrchestratorAgentForUninstall(cfgPath)
+		require.NoError(t, err)
+		uninstallCfg, ok = uninstallOpt.Get()
+		require.True(t, ok)
+		require.Equal(t, "custom", uninstallCfg.AgentName)
+		require.Empty(t, uninstallCfg.Clients)
 
 		// Arrange null orchestrator section.
 		require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator: null\n"), 0o600))
