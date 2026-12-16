@@ -70,6 +70,7 @@ func sessionResponse(summary *SessionSummary) operator.Session {
 		Backend:          summary.Backend,
 		BackendAgent:     summary.BackendAgent.ToPointer(),
 		Model:            summary.Model.ToPointer(),
+		Thinking:         summary.Thinking.ToPointer(),
 		Driver:           summary.Driver,
 		Cwd:              summary.CWD,
 		PhysicalCwd:      summary.PhysicalCWD,

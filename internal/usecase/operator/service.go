@@ -92,6 +92,7 @@ func (s *Service) ListSessions(
 			Backend:          row.Backend,
 			BackendAgent:     mo.EmptyableToOption(launch.BackendAgent),
 			Model:            mo.EmptyableToOption(launch.Model),
+			Thinking:         mo.EmptyableToOption(launch.Thinking),
 			Driver:           row.Driver,
 			CWD:              row.CWD,
 			PhysicalCWD:      row.PhysicalCWD,

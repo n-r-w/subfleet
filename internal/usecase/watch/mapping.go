@@ -48,6 +48,7 @@ func mapSessions(items []Session) []viewdata.Session {
 			Backend:        s.Backend,
 			BackendAgent:   s.BackendAgent,
 			Model:          s.Model,
+			Thinking:       s.Thinking,
 			Description:    s.Description,
 			CWD:            s.CWD,
 			PhysicalCWD:    s.PhysicalCWD,

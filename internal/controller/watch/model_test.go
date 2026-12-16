@@ -321,6 +321,7 @@ func watchTestSession(id string, seq int64) viewdata.Session {
 		Backend:        "",
 		BackendAgent:   mo.None[string](),
 		Model:          mo.None[string](),
+		Thinking:       mo.None[string](),
 		Description:    "",
 		CWD:            "",
 		PhysicalCWD:    "",

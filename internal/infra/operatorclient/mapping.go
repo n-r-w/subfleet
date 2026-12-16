@@ -23,6 +23,7 @@ func mapSessions(items []operator.Session) []watchuc.Session {
 			Backend:        s.Backend,
 			BackendAgent:   mo.PointerToOption(s.BackendAgent),
 			Model:          mo.PointerToOption(s.Model),
+			Thinking:       mo.PointerToOption(s.Thinking),
 			Description:    s.Description,
 			CWD:            s.Cwd,
 			PhysicalCWD:    s.PhysicalCwd,

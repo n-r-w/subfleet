@@ -76,11 +76,12 @@ func (*profile) DecodeAgent(
 	return mode, nil, nil
 }
 
-// SavedSelections returns the saved explicit model selection without I/O.
+// SavedSelections returns the saved explicit model and thinking selections without I/O.
 func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) driver.LaunchSelection {
 	return driver.LaunchSelection{
 		BackendAgent: "",
 		Model:        snapshot.Model,
+		Thinking:     snapshot.Thinking,
 	}
 }
 

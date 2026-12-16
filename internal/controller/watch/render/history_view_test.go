@@ -94,6 +94,78 @@ func TestHistoryHeaderTones(t *testing.T) {
 	}
 }
 
+// TestHistoryHeaderThinking formats thinking alongside model and suppresses token-level duplicates.
+func TestHistoryHeaderThinking(t *testing.T) {
+	t.Parallel()
+	colors := testRenderTheme(t)
+	const innerWidth = 120
+	for _, tc := range []struct {
+		name, backend, agent, model, thinking, wantSuffix string
+	}{
+		{
+			name: "model and thinking joined with hyphen", backend: "codex", agent: "",
+			model: "gpt-6.3-astra", thinking: "high", wantSuffix: " [gpt-6.3-astra-high]",
+		},
+		{
+			name: "duplicate thinking token in model is omitted", backend: "antigravity", agent: "",
+			model: "gemini-4-hydrogen-medium", thinking: "medium", wantSuffix: " [gemini-4-hydrogen-medium]",
+		},
+		{
+			name: "duplicate thinking check is case-insensitive", backend: "antigravity", agent: "",
+			model: "gemini-4-hydrogen-medium", thinking: "Medium", wantSuffix: " [gemini-4-hydrogen-medium]",
+		},
+		{
+			name: "multi-token duplicate thinking is omitted", backend: "codex", agent: "",
+			model: "gpt-5-extra-high", thinking: "extra-high", wantSuffix: " [gpt-5-extra-high]",
+		},
+		{
+			name: "different thinking token is appended", backend: "antigravity", agent: "",
+			model: "gemini-4-hydrogen-medium", thinking: "high", wantSuffix: " [gemini-4-hydrogen-medium-high]",
+		},
+		{
+			name: "partial token match xhigh does not suppress high", backend: "codex", agent: "",
+			model: "gpt-5-xhigh", thinking: "high", wantSuffix: " [gpt-5-xhigh-high]",
+		},
+		{
+			name: "partial substring low in slow-model does not suppress low", backend: "codex", agent: "",
+			model: "slow-model", thinking: "low", wantSuffix: " [slow-model-low]",
+		},
+		{
+			name: "thinking without model is shown alone", backend: "codex", agent: "",
+			model: "", thinking: "high", wantSuffix: " [high]",
+		},
+		{
+			name: "backend agent with model and thinking", backend: "antigravity", agent: "NamedReviewer",
+			model: "gpt-6.3-astra", thinking: "high", wantSuffix: " [NamedReviewer, gpt-6.3-astra-high]",
+		},
+		{
+			name: "backend agent with thinking only", backend: "codex", agent: "NamedReviewer",
+			model: "", thinking: "high", wantSuffix: " [NamedReviewer, high]",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a wide session header with backend, optional backend agent, model, and thinking level.
+			session := renderTestSession("sf-1", 1)
+			session.OrchestratorID = "orch-1"
+			session.Backend = tc.backend
+			session.BackendAgent = mo.EmptyableToOption(tc.agent)
+			session.Model = mo.EmptyableToOption(tc.model)
+			session.Thinking = mo.EmptyableToOption(tc.thinking)
+
+			// Act by rendering the heading with sufficient width for all launch selections.
+			rows := HistoryHeader(colors, &session, innerWidth, false, 0)
+
+			// Assert the rendered launch suffix matches the expected hyphen-joined and deduplicated form.
+			require.Contains(
+				t,
+				rows[0],
+				colors.Tint(tc.backend, theme.ToneMuted)+colors.Tint(tc.wantSuffix, theme.ToneMuted),
+			)
+		})
+	}
+}
+
 func renderTestSession(id string, seq int64) viewdata.Session {
 	return viewdata.Session{
 		ID:             id,
@@ -104,6 +176,7 @@ func renderTestSession(id string, seq int64) viewdata.Session {
 		Backend:        "",
 		BackendAgent:   mo.None[string](),
 		Model:          mo.None[string](),
+		Thinking:       mo.None[string](),
 		Description:    "",
 		CWD:            "",
 		PhysicalCWD:    "",

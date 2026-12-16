@@ -17,7 +17,7 @@
     {"id":"ack","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack"}},
     {"id":"accepted","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
     {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
-    {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · antigravity [fixture-model] · running","description":"tool detail","contains":["Prompt · Turn 1","gate","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · antigravity [fixture-model-high] · running","description":"tool detail","contains":["Prompt · Turn 1","gate","[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by releasing native planner calls only after the open stream is following the prompt.
     {"id":"calls","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"tool-calls"}},
     // Assert that the live folded frame has all subjects, but no expanded-only fields.

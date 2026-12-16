@@ -828,6 +828,9 @@ components:
         model:
           type: string
           description: Explicit model selector for the original launch, when known.
+        thinking:
+          type: string
+          description: Explicit reasoning or thinking level for the original launch, when known.
         driver:
           type: string
         description:

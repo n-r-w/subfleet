@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
@@ -40,40 +41,52 @@ func TestAgentNamesFromArgs(t *testing.T) {
 	}
 }
 
-// TestSelections checks that a conflict or unrelated operand does not erase the other saved selection.
+// TestSelections checks that a conflict or unrelated operand does not erase the other saved selections.
 func TestSelections(t *testing.T) {
 	t.Parallel()
-	const agent, model = "NamedReviewer", "fixture-model"
+	const agent, model, effort = "NamedReviewer", "fixture-model", "high"
 	// Arrange role settings and explicit CLI choices with separate sources of uncertainty.
 	for _, tc := range []struct {
-		name, agent, model, wantAgent, wantModel string
-		args                                     []string
+		name, agent, model, effort, wantAgent, wantModel, wantThinking string
+		args                                                           []string
 	}{
 		{
-			name: "role agent with conflicting model", agent: agent, model: model, wantAgent: agent, wantModel: "",
+			name: "role agent with conflicting model", agent: agent, model: model, effort: effort,
+			wantAgent: agent, wantModel: "", wantThinking: effort,
 			args: []string{common.ModelFlag, "different"},
 		},
 		{
-			name: "CLI agent selections conflict but model is known", agent: "", model: model, wantAgent: "", wantModel: model,
+			name: "CLI agent selections conflict but model and effort are known", agent: "", model: model, effort: effort,
+			wantAgent: "", wantModel: model, wantThinking: effort,
 			args: []string{agentFlag, agent, agentFlag + "=different"},
 		},
 		{
-			name: "CLI agent and model", agent: "", model: "", wantAgent: agent, wantModel: model,
-			args: []string{agentFlag + "=" + agent, common.ModelFlag, model},
+			name: "CLI agent, model and effort", agent: "", model: "", effort: "",
+			wantAgent: agent, wantModel: model, wantThinking: effort,
+			args: []string{agentFlag + "=" + agent, common.ModelFlag, model, effortFlag, effort},
 		},
 		{
-			name: "prompt operand is not an agent selection", agent: "", model: model, wantAgent: "", wantModel: model,
-			args: []string{"-i", agentFlag, agent},
+			name: "conflicting CLI effort does not hide agent or model", agent: agent, model: model, effort: effort,
+			wantAgent: agent, wantModel: model, wantThinking: "",
+			args: []string{effortFlag, "low"},
+		},
+		{
+			name: "prompt operand is not an agent or effort selection", agent: "", model: model, effort: "",
+			wantAgent: "", wantModel: model, wantThinking: "",
+			args: []string{"-i", agentFlag, agent, "-i", effortFlag, effort},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			// Act by projecting the two original selectors.
-			gotAgent, gotModel := ExtractSelections(tc.agent, tc.model, tc.args)
+			// Act by projecting the original selectors.
+			got := ExtractSelections(tc.agent, tc.model, tc.effort, tc.args)
 
 			// Assert that each fact is preserved or omitted independently.
-			require.Equal(t, tc.wantAgent, gotAgent)
-			require.Equal(t, tc.wantModel, gotModel)
+			require.Equal(t, driver.LaunchSelection{
+				BackendAgent: tc.wantAgent,
+				Model:        tc.wantModel,
+				Thinking:     tc.wantThinking,
+			}, got)
 		})
 	}
 }

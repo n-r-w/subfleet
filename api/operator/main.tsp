@@ -68,6 +68,8 @@ model Session {
   backend_agent?: string;
   /** Explicit model selector for the original launch, when known. */
   `model`?: string;
+  /** Explicit reasoning or thinking level for the original launch, when known. */
+  thinking?: string;
   driver: string;
   description: string;
   cwd: string;

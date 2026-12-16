@@ -33,6 +33,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 			return driver.LaunchSelection{
 				BackendAgent: "NativeReviewer",
 				Model:        "fixture-model",
+				Thinking:     "high",
 			}, nil
 		},
 		driver.CodexAppServer: func(saved driver.SavedLaunch) (driver.LaunchSelection, error) {
@@ -41,6 +42,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 			return driver.LaunchSelection{
 				BackendAgent: "unusable-agent",
 				Model:        "unusable-model",
+				Thinking:     "unusable-thinking",
 			}, decodeErr
 		},
 	})
@@ -164,16 +166,18 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 		LastTurnAt:       mo.Some(lastTurn),
 		BackendAgent:     mo.Some("NativeReviewer"),
 		Model:            mo.Some("fixture-model"),
+		Thinking:         mo.Some("high"),
 		WriteFault:       fault.Failure,
 		AttachHint:       state.AttachHint{},
 	}, list.Sessions[0])
 
-	// Assert that a reader error omits both selectors without removing the row or replacing its committed failure.
+	// Assert that a reader error omits all selectors without removing the row or replacing its committed failure.
 	require.Equal(t, 1, failedReads)
 	unreadable := list.Sessions[1]
 	require.Equal(t, another, unreadable.View)
 	require.Equal(t, mo.None[string](), unreadable.BackendAgent)
 	require.Equal(t, mo.None[string](), unreadable.Model)
+	require.Equal(t, mo.None[string](), unreadable.Thinking)
 	require.True(t, unreadable.WriteFault.IsNone())
 	require.Equal(t, hint, unreadable.AttachHint)
 }

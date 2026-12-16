@@ -16,14 +16,14 @@
     // Assert that only the Pi agent appears in brackets, separate from the role and task.
     {"id":"agent-frame","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · behavior-assessment · pi [SubAgentAnalyst] · idle","description":"Review behavior","contains":["[FOLLOW]"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":100}},
     {"id":"live","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
-    {"id":"check-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"behavior-assessment","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"status":"idle"}]}}}},
+    {"id":"check-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"behavior-assessment","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"thinking":{"$absent":true},"status":"idle"}]}}}},
     // Act by switching both launch settings and reloading the same daemon.
     {"id":"replace","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"use_agent: SubAgentAnalyst","to":"use_agent: Replacement, model: newer-model"}},
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","mode":"partial","expected":{"status":200,"body":{"applied":true}}}},
     {"id":"reloaded","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
     // Assert that reload does not replace the saved name or add the new model to the original session.
-    {"id":"check-reloaded","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reloaded.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","backend_agent":"SubAgentAnalyst","model":{"$absent":true}}]}}}},
+    {"id":"check-reloaded","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reloaded.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"thinking":{"$absent":true}}]}}}},
     // Act by reopening the daemon and the monitor without continuing the session.
     {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"watch-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
@@ -37,5 +37,5 @@
     {"id":"launches","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.project.response.cwd}}","await_release":true,"inspect_commands":true,"inspect_launch":true}},
     {"id":"check-launches","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launches.response}}","mode":"partial","expected":{"gone":true,"launches":1,"submissions":1,"launch":{"subagent":"SubAgentAnalyst"}}}}
   ],
-  "assert":{"code":"OK","response_from_step":"reopened","response_mode":"partial","response":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"behavior-assessment","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"has_runtime":false,"response":"assess"}]}}}
+  "assert":{"code":"OK","response_from_step":"reopened","response_mode":"partial","response":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"behavior-assessment","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"thinking":{"$absent":true},"has_runtime":false,"response":"assess"}]}}}
 }

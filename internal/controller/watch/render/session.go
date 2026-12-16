@@ -2,7 +2,9 @@ package render
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -176,10 +178,14 @@ func headerLaunch(p *theme.Theme, s *viewdata.Session, budget int) string {
 		return visible
 	}
 	var selections []string
-	for _, field := range []string{s.BackendAgent.OrEmpty(), s.Model.OrEmpty()} {
-		if value := theme.SingleLine(field); value != "" {
-			selections = append(selections, value)
-		}
+	if agent := theme.SingleLine(s.BackendAgent.OrEmpty()); agent != "" {
+		selections = append(selections, agent)
+	}
+	if model := modelSelectionLabel(
+		theme.SingleLine(s.Model.OrEmpty()),
+		theme.SingleLine(s.Thinking.OrEmpty()),
+	); model != "" {
+		selections = append(selections, model)
 	}
 	if len(selections) == 0 {
 		return visible
@@ -190,6 +196,36 @@ func headerLaunch(p *theme.Theme, s *viewdata.Session, budget int) string {
 		return visible + p.Tint(suffix, theme.ToneMuted)
 	}
 	return visible
+}
+
+// modelSelectionLabel joins model and thinking with "-" unless model already names that level as a token sequence.
+func modelSelectionLabel(model, thinking string) string {
+	if model == "" {
+		return thinking
+	}
+	if thinking == "" || modelIncludesThinking(model, thinking) {
+		return model
+	}
+	const separator = "-"
+	return model + separator + thinking
+}
+
+// modelIncludesThinking reports whether thinking already appears as contiguous alphanumeric tokens in model.
+func modelIncludesThinking(model, thinking string) bool {
+	isSeparator := func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}
+	needle := strings.FieldsFunc(thinking, isSeparator)
+	if len(needle) == 0 {
+		return false
+	}
+	haystack := strings.FieldsFunc(model, isSeparator)
+	for i := 0; i+len(needle) <= len(haystack); i++ {
+		if slices.EqualFunc(haystack[i:i+len(needle)], needle, strings.EqualFold) {
+			return true
+		}
+	}
+	return false
 }
 
 // MaxPairWidth measures public identity labels without using the global history key as display text.

@@ -43,7 +43,7 @@ func TestServiceSavedSelectionsAndValidation(t *testing.T) {
 		ExtraArgs:       nil,
 		Env:             nil,
 		Model:           "claude-sonnet",
-		Thinking:        "",
+		Thinking:        "medium",
 		Mode:            "",
 		Instructions:    "",
 		ManagedAgent:    "",
@@ -52,13 +52,14 @@ func TestServiceSavedSelectionsAndValidation(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Act: SavedSelections extracts model without I/O.
+	// Act: SavedSelections extracts model and thinking without I/O.
 	sel, err := svc.SavedSelections(driver.SavedLaunch{
 		Snapshot:        snapBytes,
 		HasManagedAgent: false,
 	})
 	require.NoError(t, err)
 	require.Equal(t, "claude-sonnet", sel.Model)
+	require.Equal(t, "medium", sel.Thinking)
 	require.Empty(t, sel.BackendAgent)
 
 	// Act: ValidateSaved accepts matching handler and rejects mismatched handler.

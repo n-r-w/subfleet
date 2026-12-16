@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
@@ -89,13 +90,16 @@ func BuildArguments(input ArgsInput) ([]string, error) {
 }
 
 // ExtractSelections reads the explicit choices without choosing between conflicting occurrences.
-func ExtractSelections(agent, model string, extraArgs []string) (selectedAgent, selectedModel string) {
-	var agents, models common.Selector
+func ExtractSelections(agent, model, effort string, extraArgs []string) driver.LaunchSelection {
+	var agents, models, efforts common.Selector
 	if agent != "" {
 		agents.Add(agent)
 	}
 	if model != "" {
 		models.Add(model)
+	}
+	if effort != "" {
+		efforts.Add(effort)
 	}
 	for flag, operand := range common.Operands(extraArgs, classifySelectionOperand) {
 		switch flag {
@@ -103,9 +107,15 @@ func ExtractSelections(agent, model string, extraArgs []string) (selectedAgent, 
 			agents.Add(operand.SelectorValue(true))
 		case common.ModelFlag:
 			models.Add(operand.SelectorValue(false))
+		case effortFlag:
+			efforts.Add(operand.SelectorValue(false))
 		}
 	}
-	return agents.Value(), models.Value()
+	return driver.LaunchSelection{
+		BackendAgent: agents.Value(),
+		Model:        models.Value(),
+		Thinking:     efforts.Value(),
+	}
 }
 
 // classifySelectionOperand recognizes Antigravity options that take literal values.

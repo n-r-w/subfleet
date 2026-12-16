@@ -72,9 +72,9 @@
 
     // Act: Render Antigravity ACP session through real watch TUI and inspect Operator HTTP API.
     {"id":"http-sessions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-life.response.cwd}}"]}}},
-    {"id":"check-http-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-sessions.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"agy-model-1","response":"agy: hello agy"}]}}}},
+    {"id":"check-http-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-sessions.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"agy-model-1","thinking":"high","response":"agy: hello agy"}]}}}},
     {"id":"watch-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.wd-life.response.cwd}}","agent":"orchestrator"}},
-    {"id":"watch-check","kind":"await","handler":"CheckWatchScreen","request":{"contains":["run_command · echo agy-ok","agy: hello agy"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"watch-check","kind":"await","handler":"CheckWatchScreen","request":{"contains":["[agy-model-1-high]","run_command · echo agy-ok","agy: hello agy"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act: Expand the saved tool rows and verify final arguments and results together.
     {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
     // Assert the replay retains the original values.

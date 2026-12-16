@@ -21,8 +21,8 @@
 
     // Act: Inspect Operator HTTP API session list and events for coalesced thinking, tool_call, tool_result, and text.
     {"id":"http-sessions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-std.response.cwd}}"]}}},
-    // Assert Operator HTTP shows saved model and completed response.
-    {"id":"check-http-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-sessions.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"acp-model-1","response":"reply: hello acp"}]}}}},
+    // Assert Operator HTTP shows saved model, thinking level, and completed response.
+    {"id":"check-http-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-sessions.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"acp-model-1","thinking":"high","response":"reply: hello acp"}]}}}},
     {"id":"std-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='turn_finished' ORDER BY seq DESC LIMIT 1"}},
     {"id":"http-events-std","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.wd-std.response.cwd}}"],"after_seq":["{{steps.std-cursor.response.values.0}}"]}}},
     {"id":"check-http-events-std","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-events-std.response}}","mode":"partial","expected":{"status":200,"body":[{"session_id":"sf-1","prompt_number":1,"kind":"turn_finished","payload":{"outcome":"completed","response":"reply: hello acp"}}]}}},
@@ -41,8 +41,8 @@
 
     // Act: Render the completed ACP session through the real watch TUI harness.
     {"id":"watch-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.wd-std.response.cwd}}","agent":"orchestrator"}},
-    // Assert watch renders the coalesced ACP answer and terminal tool result cleanly.
-    {"id":"watch-check","kind":"await","handler":"CheckWatchScreen","request":{"contains":["bash · echo ok","reply: hello acp"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Assert watch renders the launch model-thinking badge, coalesced ACP answer, and terminal tool result cleanly.
+    {"id":"watch-check","kind":"await","handler":"CheckWatchScreen","request":{"contains":["[acp-model-1-high]","bash · echo ok","reply: hello acp"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act: Expand the saved tool rows and verify final arguments and results together.
     {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
     // Assert the replay retains the original values.

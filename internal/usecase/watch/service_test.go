@@ -111,6 +111,7 @@ func TestScopedSessionMapsSnapshotsErrorsAndJournalCursors(t *testing.T) {
 		Backend:        "pi",
 		BackendAgent:   mo.Some("sub"),
 		Model:          mo.Some("m1"),
+		Thinking:       mo.Some("high"),
 		Description:    "task",
 		CWD:            "/work",
 		PhysicalCWD:    "/work",
@@ -134,6 +135,7 @@ func TestScopedSessionMapsSnapshotsErrorsAndJournalCursors(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, sessions, 1)
 	require.Equal(t, viewdata.SessionRunning, sessions[0].Status)
+	require.Equal(t, mo.Some("high"), sessions[0].Thinking)
 	require.Equal(t, "disk full", sessions[0].WriteFault.MustGet().Message)
 	require.Equal(t, "%1", sessions[0].AttachHint.MustGet().PaneID)
 

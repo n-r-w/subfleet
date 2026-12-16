@@ -16,8 +16,8 @@
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"],"timeout_seconds":2}}},
     {"id":"check-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"inspect"}]}}}},
     {"id":"live","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
-    // Assert that Operator reports the original CLI model and no native agent selection.
-    {"id":"check-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"worker","model":"01-ai/yi-large","backend_agent":{"$absent":true},"response":"inspect"}]}}}},
+    // Assert that Operator reports the original CLI model, configured thinking level, and no native agent selection.
+    {"id":"check-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"worker","model":"01-ai/yi-large","thinking":"high","backend_agent":{"$absent":true},"response":"inspect"}]}}}},
     // Act by reopening with a different configured CLI model without continuing the session.
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     {"id":"replace-selector","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"01-ai/yi-large","to":"changed-model"}},
@@ -29,8 +29,8 @@
     {"id":"check-requests","kind":"verify","handler":"Verify","request":{"actual":"{{steps.requests.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start"]}}},
     // Act by opening watch on the recorded session after restart.
     {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
-    // Assert that the model appears by itself beside the backend and the task stays on its own line.
-    {"id":"model-frame","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · fixture [01-ai/yi-large] · suspended","description":"CLI selection","contains":["[FOLLOW]"],"absent":["changed-model"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}}
+    // Assert that the model and thinking level appear beside the backend and the task stays on its own line.
+    {"id":"model-frame","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · fixture [01-ai/yi-large-high] · suspended","description":"CLI selection","contains":["[FOLLOW]"],"absent":["changed-model"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}}
   ],
-  "assert":{"code":"OK","response_from_step":"reopened","response_mode":"partial","response":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"01-ai/yi-large","backend_agent":{"$absent":true},"has_runtime":false,"response":"inspect"}]}}}
+  "assert":{"code":"OK","response_from_step":"reopened","response_mode":"partial","response":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"01-ai/yi-large","thinking":"high","backend_agent":{"$absent":true},"has_runtime":false,"response":"inspect"}]}}}
 }

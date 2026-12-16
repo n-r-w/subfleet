@@ -16,7 +16,7 @@
     {"id":"older-settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.older.response.structured.session_id}}"],"timeout_seconds":2}}},
     // Arrange a split provider and model with a named agent for the next launch, leaving the prior snapshot intact.
     {"id":"known-backend","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":", extra_args: [--model, fixture-override]","to":", extra_args: [--provider, fixture-provider]"}},
-    {"id":"known-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"model: fixture-role-model","to":"model: fixture-full-medium, use_agent: NamedReviewer"}},
+    {"id":"known-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"model: fixture-role-model","to":"model: fixture-full-medium, thinking: medium, use_agent: NamedReviewer"}},
     {"id":"apply-model","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"check-model-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.apply-model.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"newer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"reading task","prompt":"Check formatting\n\n# Review Notes\n\n```go\nfunc demo() { println(42) }\n```\n\nFirst passage\n\nSecond passage\n\nThird passage\n\nFourth passage\n\nFifth passage\n\nSixth passage\n\nSeventh passage\n\nEighth passage\n\nNinth passage\n\n```sh\nprintf 'TERMINAL_CODE' # THEME_COMMENT\n```\n\nEnd of review"}}},
@@ -145,7 +145,7 @@
     {"id":"restore-after-minimum","kind":"action","handler":"ResizeWatchScreen","request":{"columns":138,"rows":26}},
     // Act by listing the two sessions. Assert the known selector is complete and the conflicting selector is absent.
     {"id":"model-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
-    {"id":"check-model-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.model-list.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-2","agent":"worker","backend_agent":"NamedReviewer","model":"fixture-provider/fixture-full-medium"},{"id":"sf-1","backend_agent":{"$absent":true},"model":{"$absent":true}}]}}}},
+    {"id":"check-model-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.model-list.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-2","agent":"worker","backend_agent":"NamedReviewer","model":"fixture-provider/fixture-full-medium","thinking":"medium"},{"id":"sf-1","backend_agent":{"$absent":true},"model":{"$absent":true},"thinking":{"$absent":true}}]}}}},
     // Act by revoking the top-level grant. Assert that the selected journal remains after eviction.
     {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [worker]}","to":"orchestrator: {agents: []}"}},
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},

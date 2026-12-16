@@ -6,8 +6,9 @@ type SavedLaunch struct {
 	HasManagedAgent bool
 }
 
-// LaunchSelection holds the original named backend agent and explicit model, empty if not known.
+// LaunchSelection holds the original named backend agent, explicit model, and thinking level, empty if not known.
 type LaunchSelection struct {
 	BackendAgent string
 	Model        string
+	Thinking     string
 }

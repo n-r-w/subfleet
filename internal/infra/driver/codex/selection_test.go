@@ -15,63 +15,144 @@ import (
 // TestSavedSelections checks the documented override grammar and the original RPC priority.
 func TestSavedSelections(t *testing.T) {
 	t.Parallel()
-	const model, qualified = "gpt-5.4", "01-ai/yi-large"
-	// Arrange saved launch options with and without a typed RPC model.
+	const model, qualified, effort = "gpt-5.4", "01-ai/yi-large", "high"
+	// Arrange saved launch options with and without typed RPC model and effort.
 	for _, tc := range []struct {
-		name, rpc, want string
-		args            []string
+		name, rpcModel, rpcEffort, wantModel, wantThinking string
+		args                                               []string
 	}{
-		{name: "RPC wins", rpc: "rpc-model", want: "rpc-model", args: []string{"-c", "model=" + model}},
 		{
-			name: "RPC wins over digit-leading qualified model", rpc: "rpc-model", want: "rpc-model",
+			name: "RPC wins", rpcModel: "rpc-model", rpcEffort: "xhigh", wantModel: "rpc-model", wantThinking: "xhigh",
+			args: []string{"-c", "model=" + model, "-c", "model_reasoning_effort=" + effort},
+		},
+		{
+			name: "RPC wins over digit-leading qualified model", rpcModel: "rpc-model", rpcEffort: "",
+			wantModel: "rpc-model", wantThinking: "",
 			args: []string{"-c", "model=" + qualified},
 		},
-		{name: "no model", rpc: "", want: "", args: nil},
-		{name: "split long and double quoted", rpc: "", want: model, args: []string{"--config", `model="gpt-5.4"`}},
-		{name: "split short and bare", rpc: "", want: model, args: []string{"-c", "model=" + model}},
+		{name: "no model or effort", rpcModel: "", rpcEffort: "", wantModel: "", wantThinking: "", args: nil},
 		{
-			name: "unquoted digit-leading qualified model", rpc: "", want: qualified,
+			name: "split long and double quoted", rpcModel: "", rpcEffort: "", wantModel: model, wantThinking: effort,
+			args: []string{"--config", `model="gpt-5.4"`, "--config", `model_reasoning_effort="high"`},
+		},
+		{
+			name: "split short and bare", rpcModel: "", rpcEffort: "", wantModel: model, wantThinking: effort,
+			args: []string{"-c", "model=" + model, "-c", "model_reasoning_effort=" + effort},
+		},
+		{
+			name: "unquoted digit-leading qualified model", rpcModel: "", rpcEffort: "",
+			wantModel: qualified, wantThinking: "",
 			args: []string{"--config", "model=" + qualified},
 		},
 		{
-			name: "quoted digit-leading qualified model", rpc: "", want: qualified,
+			name: "quoted digit-leading qualified model", rpcModel: "", rpcEffort: "",
+			wantModel: qualified, wantThinking: "",
 			args: []string{"--config", `model="01-ai/yi-large"`},
 		},
-		{name: "joined short and literal", rpc: "", want: model, args: []string{`-cmodel='gpt-5.4'`}},
 		{
-			name: "attached long and escapes", rpc: "", want: "vendor/gpt-5.4",
-			args: []string{`--config=model="vendor\u002Fgpt-5.4"`},
+			name: "joined short and literal", rpcModel: "", rpcEffort: "", wantModel: model, wantThinking: "medium",
+			args: []string{`-cmodel='gpt-5.4'`, `-cmodel_reasoning_effort='medium'`},
 		},
 		{
-			name: "same assignment in both forms", rpc: "", want: model,
-			args: []string{"-c=model=" + model, "--config", `model='gpt-5.4'`},
+			name: "attached long and escapes", rpcModel: "", rpcEffort: "",
+			wantModel: "vendor/gpt-5.4", wantThinking: effort,
+			args: []string{`--config=model="vendor\u002Fgpt-5.4"`, `--config=model_reasoning_effort="high"`},
 		},
-		{name: "conflicting assignments", rpc: "", want: "", args: []string{"-c", "model=" + model, "--config=model=other"}},
 		{
-			name: "uncertain scalar cannot confirm original", rpc: "", want: "",
+			name: "same assignment in both forms", rpcModel: "", rpcEffort: "", wantModel: model, wantThinking: effort,
+			args: []string{
+				"-c=model=" + model, "--config", `model='gpt-5.4'`,
+				"-c=model_reasoning_effort=" + effort, "--config", `model_reasoning_effort='high'`,
+			},
+		},
+		{
+			name: "conflicting assignments", rpcModel: "", rpcEffort: "", wantModel: "", wantThinking: "",
+			args: []string{
+				"-c", "model=" + model, "--config=model=other",
+				"-c", "model_reasoning_effort=" + effort, "--config=model_reasoning_effort=low",
+			},
+		},
+		{
+			name: "conflicting effort does not hide model", rpcModel: "", rpcEffort: "",
+			wantModel: model, wantThinking: "",
+			args: []string{
+				"-c", "model=" + model,
+				"-c", "model_reasoning_effort=" + effort, "-c", "model_reasoning_effort=low",
+			},
+		},
+		{
+			name: "RPC effort survives CLI model fallback", rpcModel: "", rpcEffort: effort,
+			wantModel: model, wantThinking: effort,
+			args: []string{"-c", "model=" + model},
+		},
+		{
+			name: "RPC model survives CLI effort fallback", rpcModel: model, rpcEffort: "",
+			wantModel: model, wantThinking: effort,
+			args: []string{"-c", "model_reasoning_effort=" + effort},
+		},
+		{
+			name: "uncertain scalar cannot confirm original", rpcModel: "", rpcEffort: "",
+			wantModel: "", wantThinking: "",
 			args: []string{"-c", "model=" + model, "-c", "model=42"},
 		},
-		{name: "nested model is unrelated", rpc: "", want: "", args: []string{"--config", "profiles.test.model=" + model}},
 		{
-			name: "nested assignment under model makes the scalar uncertain", rpc: "", want: "",
-			args: []string{"--config", `model="gpt-5.4"`, "-c", "model.name=other"},
+			name: "nested model and effort are unrelated", rpcModel: "", rpcEffort: "",
+			wantModel: "", wantThinking: "",
+			args: []string{
+				"--config", "profiles.test.model=" + model,
+				"--config", "profiles.test.model_reasoning_effort=" + effort,
+			},
 		},
 		{
-			name: "config-shaped value belongs to a different option", rpc: "", want: "",
+			name: "nested assignment under model or effort makes the scalar uncertain", rpcModel: "", rpcEffort: "",
+			wantModel: "", wantThinking: "",
+			args: []string{
+				"--config", `model="gpt-5.4"`, "-c", "model.name=other",
+				"--config", `model_reasoning_effort="high"`, "-c", "model_reasoning_effort.mode=other",
+			},
+		},
+		{
+			name: "config-shaped value belongs to a different option", rpcModel: "", rpcEffort: "",
+			wantModel: "", wantThinking: "",
 			args: []string{"--cd", "--config=model=" + model},
 		},
 		{
-			name: "other operands and positional text", rpc: "", want: "",
+			name: "other operands and positional text", rpcModel: "", rpcEffort: "",
+			wantModel: "", wantThinking: "",
 			args: []string{"-c", "fixture=model=gpt-5.4", "--model", model, "--", "--config=model=" + model},
 		},
-		{name: "end marker stops parsing", rpc: "", want: "", args: []string{"--cd", "--", "-c", "model=" + model}},
-		{name: "non-string date", rpc: "", want: "", args: []string{"--config", "model=2026-01-01"}},
-		{name: "non-string integer", rpc: "", want: "", args: []string{"--config", "model=42"}},
-		{name: "non-string float", rpc: "", want: "", args: []string{"--config", "model=1e-2"}},
-		{name: "non-string boolean", rpc: "", want: "", args: []string{"--config", "model=true"}},
-		{name: "non-string array", rpc: "", want: "", args: []string{"--config", "model=[1]"}},
-		{name: "incomplete qualified identifier", rpc: "", want: "", args: []string{"--config", "model=01-ai/"}},
-		{name: "ambiguous escaped value", rpc: "", want: "", args: []string{"--config", `model="gpt\x2d5.4"`}},
+		{
+			name: "end marker stops parsing", rpcModel: "", rpcEffort: "", wantModel: "", wantThinking: "",
+			args: []string{"--cd", "--", "-c", "model=" + model, "-c", "model_reasoning_effort=" + effort},
+		},
+		{
+			name: "non-string date", rpcModel: "", rpcEffort: "", wantModel: "", wantThinking: "",
+			args: []string{"--config", "model=2026-01-01"},
+		},
+		{
+			name: "non-string integer", rpcModel: "", rpcEffort: "", wantModel: "", wantThinking: "",
+			args: []string{"--config", "model=42", "--config", "model_reasoning_effort=42"},
+		},
+		{
+			name: "non-string float", rpcModel: "", rpcEffort: "", wantModel: "", wantThinking: "",
+			args: []string{"--config", "model=1e-2"},
+		},
+		{
+			name: "non-string boolean", rpcModel: "", rpcEffort: "", wantModel: "", wantThinking: "",
+			args: []string{"--config", "model=true", "--config", "model_reasoning_effort=true"},
+		},
+		{
+			name: "non-string array", rpcModel: "", rpcEffort: "", wantModel: "", wantThinking: "",
+			args: []string{"--config", "model=[1]"},
+		},
+		{
+			name: "incomplete qualified identifier", rpcModel: "", rpcEffort: "", wantModel: "", wantThinking: "",
+			args: []string{"--config", "model=01-ai/"},
+		},
+		{
+			name: "ambiguous escaped value", rpcModel: "", rpcEffort: "", wantModel: "", wantThinking: "",
+			args: []string{"--config", `model="gpt\x2d5.4"`},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -80,8 +161,8 @@ func TestSavedSelections(t *testing.T) {
 				ExtraArgs:    tc.args,
 				Env:          nil,
 				Mode:         "",
-				Model:        tc.rpc,
-				Effort:       "",
+				Model:        tc.rpcModel,
+				Effort:       tc.rpcEffort,
 				Instructions: "",
 			})
 			require.NoError(t, err)
@@ -92,11 +173,12 @@ func TestSavedSelections(t *testing.T) {
 				HasManagedAgent: false,
 			})
 
-			// Assert that only the established model is reported, without a made-up agent.
+			// Assert that only the established model and thinking level are reported, without a made-up agent.
 			require.NoError(t, err)
 			require.Equal(t, driver.LaunchSelection{
 				BackendAgent: "",
-				Model:        tc.want,
+				Model:        tc.wantModel,
+				Thinking:     tc.wantThinking,
 			}, got)
 		})
 	}

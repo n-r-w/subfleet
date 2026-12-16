@@ -28,7 +28,7 @@ const (
 	argSessionDir   = "--session-dir"          // argSessionDir selects native state storage.
 	ArgModel        = common.ModelFlag         // ArgModel selects the configured model.
 	ArgProvider     = "--provider"             // ArgProvider selects the model provider separately from the model.
-	argThinking     = "--thinking"             // argThinking selects the configured thinking level.
+	ArgThinking     = "--thinking"             // ArgThinking selects the configured thinking level.
 	argTools        = "--tools"                // argTools selects the allowed tools.
 	argExcludeTools = "--exclude-tools"        // argExcludeTools selects the excluded tools.
 	ArgSubagent     = "--subagent"             // ArgSubagent selects a named native agent.
@@ -82,7 +82,7 @@ func BuildArgs(snapshot Snapshot, id string, cold bool) []string {
 	args := []string{argMode, rpcMode, argApprove}
 	args = appendArg(args, argSessionDir, snapshot.SessionDir)
 	args = appendArg(args, ArgModel, snapshot.Model)
-	args = appendArg(args, argThinking, snapshot.Thinking)
+	args = appendArg(args, ArgThinking, snapshot.Thinking)
 	args = appendArg(args, argTools, strings.Join(snapshot.Tools, listSeparator))
 	args = appendArg(args, argExcludeTools, strings.Join(snapshot.ExcludeTools, listSeparator))
 	args = appendArg(args, ArgSubagent, snapshot.UseAgent)
@@ -151,7 +151,7 @@ func ConsumesLiteral(arg string) bool {
 	switch arg {
 	case ArgProvider, ArgModel, apiKey, argSystemPrompt, argAppendPrompt, name, shortName,
 		sessionPath, ArgSessionID, argSessionDir, models, argTools, shortTools,
-		argExcludeTools, shortExcludeTools, argThinking, exportPath, extension, shortExtension, skill, promptTemplate, theme:
+		argExcludeTools, shortExcludeTools, ArgThinking, exportPath, extension, shortExtension, skill, promptTemplate, theme:
 		return true
 	default:
 		return false

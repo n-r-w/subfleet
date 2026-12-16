@@ -228,7 +228,7 @@ func TestInstructionDeliverySelection(t *testing.T) {
 	require.Nil(t, p.SessionMeta(withoutAppend, snap, false))
 }
 
-// TestSavedSelectionsAndAgentNames verifies BackendAgent and Model extraction across use_agent, managed, extra_args.
+// TestSavedSelectionsAndAgentNames verifies BackendAgent, Model, and Thinking extraction across snapshot sources.
 func TestSavedSelectionsAndAgentNames(t *testing.T) {
 	t.Parallel()
 
@@ -244,7 +244,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		ExtraArgs:       []string{"--model", "fallback-model"},
 		Env:             nil,
 		Model:           "primary-model",
-		Thinking:        "",
+		Thinking:        "high",
 		Mode:            "",
 		Instructions:    "",
 		ManagedAgent:    "",
@@ -254,16 +254,17 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 	require.Equal(t, driver.LaunchSelection{
 		BackendAgent: "reviewer",
 		Model:        "primary-model",
+		Thinking:     "high",
 	}, sel)
 
-	// Act and assert managed agent clears BackendAgent and extra_args --model is not used as fallback.
+	// Act and assert managed agent clears BackendAgent, preserves Thinking, and ignores extra_args --model/--effort.
 	sel = p.SavedSelections(acp.LaunchSnapshot{
 		Profile:         "antigravity",
 		Executable:      "agy",
-		ExtraArgs:       []string{"--agent", "arg-agent", "--model=extra-model"},
+		ExtraArgs:       []string{"--agent", "arg-agent", "--model=extra-model", "--effort", "low"},
 		Env:             nil,
 		Model:           "",
-		Thinking:        "",
+		Thinking:        "medium",
 		Mode:            "",
 		Instructions:    "",
 		ManagedAgent:    "subfleet-acp-worker-12345678",
@@ -273,6 +274,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 	require.Equal(t, driver.LaunchSelection{
 		BackendAgent: "",
 		Model:        "",
+		Thinking:     "medium",
 	}, sel)
 
 	// Act and assert --agent from extra_args is returned when neither managed nor use_agent is set.
@@ -292,6 +294,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 	require.Equal(t, driver.LaunchSelection{
 		BackendAgent: "arg-agent",
 		Model:        "",
+		Thinking:     "",
 	}, sel)
 
 	// Assert AgentNames returns native names from both role settings and extra_args without duplicates.

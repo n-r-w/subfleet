@@ -238,6 +238,7 @@ func (m *model) openRunSession() tea.Cmd {
 		Backend:        "",
 		BackendAgent:   mo.None[string](),
 		Model:          mo.None[string](),
+		Thinking:       mo.None[string](),
 		Description:    r.WorkflowID,
 		CWD:            r.CWD,
 		PhysicalCWD:    r.PhysicalCWD,

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/agents"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/control"
@@ -43,7 +44,7 @@ type profile struct {
 	logsDir             string
 	validateExtraArgs   func(args []string, agentSelected bool) error
 	arguments           func(launch.ArgsInput) ([]string, error)
-	selections          func(agent, model string, extraArgs []string) (string, string)
+	selections          func(agent, model, effort string, extraArgs []string) driver.LaunchSelection
 	agentNames          func(agent string, extraArgs []string) []string
 	definitionExtension func() string
 	renderDefinition    func(tmux.DefinitionInput) (string, error)

@@ -9,13 +9,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
 )
 
-// SavedSelections reads the original named agent and model without resolving native defaults.
+// SavedSelections reads the original named agent, model, and thinking level without resolving native defaults.
 func SavedSelections(saved driver.SavedLaunch) (driver.LaunchSelection, error) {
 	var snapshot launch.Snapshot
 	if err := json.Unmarshal(saved.Snapshot, &snapshot); err != nil {
 		return driver.LaunchSelection{}, err
 	}
-	var agent, model, provider common.Selector
+	var agent, model, provider, thinking common.Selector
 	for flag, operand := range common.Operands(launch.BuildArgs(snapshot, "", false), classifySelectionOperand) {
 		switch flag {
 		case launch.ArgSubagent:
@@ -29,11 +29,14 @@ func SavedSelections(saved driver.SavedLaunch) (driver.LaunchSelection, error) {
 			model.Add(operand.SelectorValue(false))
 		case launch.ArgProvider:
 			provider.Add(operand.SelectorValue(false))
+		case launch.ArgThinking:
+			thinking.Add(operand.SelectorValue(false))
 		}
 	}
 	return driver.LaunchSelection{
 		BackendAgent: agent.Value(),
 		Model:        modelSelection(model.Value(), provider),
+		Thinking:     thinking.Value(),
 	}, nil
 }
 

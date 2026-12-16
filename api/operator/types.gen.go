@@ -497,7 +497,10 @@ type Session struct {
 	PromptNumber   int64           `json:"prompt_number"`
 	Response       *string         `json:"response,omitempty"`
 	Status         SessionStatus   `json:"status"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+
+	// Thinking Explicit reasoning or thinking level for the original launch, when known.
+	Thinking  *string   `json:"thinking,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
 
 	// WriteFault The live storage diagnostic when a failed write changed state without adding an event.
 	WriteFault *Failure `json:"write_fault,omitempty"`

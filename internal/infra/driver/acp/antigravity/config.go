@@ -243,7 +243,7 @@ func (*profile) DecodeAgent(
 	return mode, settings, nil
 }
 
-// SavedSelections extracts original backend agent and model selections from a persisted snapshot without I/O.
+// SavedSelections extracts original backend agent, model, and thinking selections from a snapshot without I/O.
 func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) driver.LaunchSelection {
 	backendAgent := ""
 	if snapshot.ManagedAgent == "" {
@@ -256,6 +256,7 @@ func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) driver.LaunchSelect
 	return driver.LaunchSelection{
 		BackendAgent: backendAgent,
 		Model:        snapshot.Model,
+		Thinking:     snapshot.Thinking,
 	}
 }
 

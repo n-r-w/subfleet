@@ -42,6 +42,7 @@ type Session struct {
 	Backend        string
 	BackendAgent   mo.Option[string]
 	Model          mo.Option[string]
+	Thinking       mo.Option[string]
 	Description    string
 	CWD            string
 	PhysicalCWD    string

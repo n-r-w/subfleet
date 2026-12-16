@@ -119,18 +119,15 @@ func (p profile) ValidateLaunch(ctx tmux.LaunchContext) error {
 	return err
 }
 
-// SavedSelections extracts original Antigravity agent and model selections from an immutable launch context.
+// SavedSelections extracts original Antigravity agent, model, and thinking selections from an immutable launch context.
 func (p profile) SavedSelections(ctx tmux.LaunchContext) driver.LaunchSelection {
 	rOpts, _ := decodeRoleSettings(ctx.RoleSettings)
 	selectedAgent := resolveAgent(ctx.ManagedAgent, rOpts.UseAgent)
-	agent, model := p.selections(selectedAgent, ctx.Model, ctx.ExtraArgs)
+	sel := p.selections(selectedAgent, ctx.Model, ctx.Effort, ctx.ExtraArgs)
 	if ctx.ManagedAgent != "" {
-		agent = ""
+		sel.BackendAgent = ""
 	}
-	return driver.LaunchSelection{
-		BackendAgent: agent,
-		Model:        model,
-	}
+	return sel
 }
 
 // NeedsManagedDefinition reports whether the role requires a materialized Antigravity .md agent definition.
