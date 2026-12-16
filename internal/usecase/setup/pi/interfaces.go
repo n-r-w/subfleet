@@ -28,6 +28,7 @@ type ExtensionSpec struct {
 	BinaryPath          string
 	ClientName          string
 	FlagName            string
+	OwnershipMarker     string
 	Instructions        string
 	ReplaceSystemPrompt bool
 	Tools               mo.Option[[]string]

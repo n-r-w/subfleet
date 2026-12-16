@@ -2,8 +2,10 @@ package pi
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	piuc "github.com/n-r-w/subfleet/internal/usecase/setup/pi"
 )
@@ -68,7 +70,7 @@ type extensionConfigWire struct {
 	ExcludeTools        []string `json:"excludeTools"`
 }
 
-const extensionTemplate = `// managed by subfleet setup; do not edit manually
+const extensionTemplate = `%s
 import { spawn } from "node:child_process";
 
 const CONFIG = %s;
@@ -93,7 +95,7 @@ function isMcpTool(name: string): boolean {
 }
 
 function isMcpToolPattern(pattern: string): boolean {
-  return isMcpTool(pattern) || pattern.startsWith("mcp__");
+  return isMcpTool(pattern);
 }
 
 const allowlistFiltersMcp = CONFIG.hasTools && CONFIG.tools.some((p: string) => isMcpToolPattern(p));
@@ -353,6 +355,9 @@ export default function (pi: any) {
 
 // RenderExtension validates the Pi CLI flag against built-in flags and renders extensions/subfleet.ts.
 func (*Store) RenderExtension(spec piuc.ExtensionSpec) ([]byte, error) {
+	if strings.TrimSpace(spec.OwnershipMarker) == "" {
+		return nil, errors.New("extension ownership marker is required")
+	}
 	if slices.Contains(reservedCLIFlagList(), spec.FlagName) {
 		return nil, fmt.Errorf(
 			"orchestrator agent_name %q conflicts with reserved Pi CLI flag --%s; choose a different agent_name",
@@ -387,5 +392,5 @@ func (*Store) RenderExtension(spec piuc.ExtensionSpec) ([]byte, error) {
 		return nil, fmt.Errorf("encode Pi extension config: %w", err)
 	}
 
-	return fmt.Appendf(nil, extensionTemplate, string(cfgBytes)), nil
+	return fmt.Appendf(nil, extensionTemplate, spec.OwnershipMarker, string(cfgBytes)), nil
 }

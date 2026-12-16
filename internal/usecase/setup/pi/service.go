@@ -122,6 +122,7 @@ func (s *Service) runInstall(configDir string, opts setupuc.Options) ([]setupuc.
 		BinaryPath:          binaryPath,
 		ClientName:          domainclient.Pi,
 		FlagName:            flagName,
+		OwnershipMarker:     extensionOwnershipMarker,
 		Instructions:        instructions,
 		ReplaceSystemPrompt: settings.ReplaceSystemPrompt,
 		Tools:               settings.Tools,
