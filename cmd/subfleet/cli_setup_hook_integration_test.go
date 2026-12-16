@@ -974,3 +974,226 @@ func applyFakeCLIHooksStateEdit(doc map[string]any, quoted string, isNull bool, 
 	stateTbl[key] = val
 	return nil
 }
+
+// TestSetupClaudeCLICommands verifies `subfleet setup claude` end-to-end through the CLI:
+// dry-run, clean install with full orchestrator.clients.claude settings, idempotency,
+// foreign agent & invalid agent_name rejection, and uninstall.
+func TestSetupClaudeCLICommands(t *testing.T) {
+	t.Parallel()
+
+	// Arrange Subfleet config with full orchestrator.clients.claude settings and an isolated Claude config dir.
+	subfleetDir := t.TempDir()
+	instrDir := filepath.Join(subfleetDir, "agents")
+	require.NoError(t, os.MkdirAll(instrDir, 0o750))
+	instrPath := filepath.Join(instrDir, "lead.md")
+	require.NoError(t, os.WriteFile(instrPath, []byte("File-based Claude rules.\n"), 0o600))
+
+	cfgPath := filepath.Join(subfleetDir, "config.yaml")
+	cfgYAML := `
+orchestrator:
+  agents: '*'
+  agent_name: lead
+  instructions: Inline Claude rules.
+  instructions_file: agents/lead.md
+  clients:
+    claude:
+      description: Main Claude orchestrator.
+      tools: [Read, Edit]
+      disallowed_tools: [Bash]
+      model: opus
+      effort: high
+      permission_mode: acceptEdits
+`
+	require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o600))
+
+	claudeDir := filepath.Join(t.TempDir(), "claude-cfg")
+	mcpPath := filepath.Join(claudeDir, ".claude.json")
+	settingsPath := filepath.Join(claudeDir, "settings.json")
+	agentPath := filepath.Join(claudeDir, "agents", "lead.md")
+
+	// Act & Assert --dry-run reports planned creations without creating any files.
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--dry-run", "--config", cfgPath, "--config-dir", claudeDir},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+mcpPath+" (dry-run)\n")
+	require.Contains(t, stdout.String(), "create: "+settingsPath+" (dry-run)\n")
+	require.Contains(t, stdout.String(), "create: "+agentPath+" (dry-run)\n")
+	_, statErr := os.Stat(mcpPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	_, statErr = os.Stat(settingsPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	_, statErr = os.Stat(agentPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+
+	// Act & Assert real install creates .claude.json, settings.json, and agents/lead.md.
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", cfgPath, "--config-dir", claudeDir},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+mcpPath+"\n")
+	require.Contains(t, stdout.String(), "create: "+settingsPath+"\n")
+	require.Contains(t, stdout.String(), "create: "+agentPath+"\n")
+
+	var mcpDoc map[string]any
+	mcpBytes, err := os.ReadFile(mcpPath)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(mcpBytes, &mcpDoc))
+	subfleetServer := mcpDoc["mcpServers"].(map[string]any)["subfleet"].(map[string]any)
+	require.Equal(t, "stdio", subfleetServer["type"])
+	require.Equal(t, []any{"mcp", "--managed-by-hooks"}, subfleetServer["args"])
+	require.EqualValues(t, 3600000, subfleetServer["timeout"])
+	require.Equal(t, true, subfleetServer["alwaysLoad"])
+
+	var settingsDoc map[string]any
+	settingsBytes, err := os.ReadFile(settingsPath)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(settingsBytes, &settingsDoc))
+	require.NotContains(t, settingsDoc, "agent")
+	hooksMap := settingsDoc["hooks"].(map[string]any)
+	require.Contains(t, hooksMap, "SessionStart")
+	require.Contains(t, hooksMap, "PostToolUse")
+
+	agentBytes, err := os.ReadFile(agentPath)
+	require.NoError(t, err)
+	agentText := string(agentBytes)
+	require.True(t, strings.HasPrefix(agentText, "---\n"))
+	require.Contains(t, agentText, "name: lead\n")
+	require.Contains(t, agentText, "description: Main Claude orchestrator.\n")
+	require.Contains(t, agentText, "- Read\n")
+	require.Contains(t, agentText, "- Edit\n")
+	require.Contains(t, agentText, "- Bash\n")
+	require.Contains(t, agentText, "- Agent\n")
+	require.Contains(t, agentText, "model: opus\n")
+	require.Contains(t, agentText, "effort: high\n")
+	require.Contains(t, agentText, "permissionMode: acceptEdits\n")
+	require.Contains(t, agentText, "<!-- managed by subfleet setup; do not edit manually -->\n")
+	require.Contains(t, agentText, "Inline Claude rules.\n\nFile-based Claude rules.\n")
+
+	// Act & Assert second install is idempotent.
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", cfgPath, "--config-dir", claudeDir},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "unchanged: "+mcpPath+"\n")
+	require.Contains(t, stdout.String(), "unchanged: "+settingsPath+"\n")
+	require.Contains(t, stdout.String(), "unchanged: "+agentPath+"\n")
+
+	// Arrange a foreign agent file and a config targeting it.
+	foreignPath := filepath.Join(claudeDir, "agents", "foreign.md")
+	foreignContent := "---\nname: foreign\n---\nUser owned.\n"
+	require.NoError(t, os.WriteFile(foreignPath, []byte(foreignContent), 0o600))
+	conflictCfg := filepath.Join(subfleetDir, "conflict.yaml")
+	require.NoError(t, os.WriteFile(conflictCfg, []byte("orchestrator:\n  agent_name: foreign\n"), 0o600))
+
+	// Act & Assert install rejects foreign target agent without touching it.
+	err = runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", conflictCfg, "--config-dir", claudeDir},
+		strings.NewReader(""),
+		&bytes.Buffer{},
+		&bytes.Buffer{},
+	)
+	require.ErrorContains(t, err, foreignPath)
+	gotForeign, err := os.ReadFile(foreignPath)
+	require.NoError(t, err)
+	require.Equal(t, foreignContent, string(gotForeign))
+
+	// Arrange configs with Claude-invalid agent names (-bad, bad:name).
+	for _, badName := range []string{"-bad", "bad:name"} {
+		badCfg := filepath.Join(subfleetDir, "bad-"+strings.ReplaceAll(badName, ":", "_")+".yaml")
+		require.NoError(t, os.WriteFile(badCfg, []byte("orchestrator:\n  agent_name: "+badName+"\n"), 0o600))
+		err = runWithStdin(
+			t.Context(),
+			[]string{"setup", "claude", "--config", badCfg, "--config-dir", claudeDir},
+			strings.NewReader(""),
+			&bytes.Buffer{},
+			&bytes.Buffer{},
+		)
+		require.Error(t, err)
+	}
+
+	// Act & Assert --uninstall succeeds even after instructions_file is deleted,
+	// removes managed lead.md, updates shared files, and preserves foreign.md.
+	require.NoError(t, os.Remove(instrPath))
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--uninstall", "--config", cfgPath, "--config-dir", claudeDir},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "update: "+mcpPath+"\n")
+	require.Contains(t, stdout.String(), "update: "+settingsPath+"\n")
+	require.Contains(t, stdout.String(), "remove: "+agentPath+"\n")
+	_, statErr = os.Stat(agentPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	gotForeign, err = os.ReadFile(foreignPath)
+	require.NoError(t, err)
+	require.Equal(t, foreignContent, string(gotForeign))
+}
+
+// TestSetupClaudeCLIPathResolution verifies default $HOME/.claude.json vs CLAUDE_CONFIG_DIR vs --config-dir via CLI.
+func TestSetupClaudeCLIPathResolution(t *testing.T) {
+	// Arrange isolated HOME, empty Subfleet config, and unset CLAUDE_CONFIG_DIR.
+	home := t.TempDir()
+	emptyCfg := filepath.Join(t.TempDir(), "empty.yaml")
+	require.NoError(t, os.WriteFile(emptyCfg, []byte(""), 0o600))
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+
+	// Act & Assert default setup creates $HOME/.claude.json and $HOME/.claude/{settings.json,agents/subfleet.md}.
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", emptyCfg},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(home, ".claude.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(home, ".claude", "settings.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(home, ".claude", "agents", "subfleet.md")+"\n")
+
+	// Act & Assert CLAUDE_CONFIG_DIR directs all three files under CLAUDE_CONFIG_DIR.
+	envDir := filepath.Join(home, "custom-env-claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", envDir)
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", emptyCfg},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(envDir, ".claude.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(envDir, "settings.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(envDir, "agents", "subfleet.md")+"\n")
+
+	// Act & Assert --config-dir takes precedence over CLAUDE_CONFIG_DIR.
+	flagDir := filepath.Join(home, "custom-flag-claude")
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", emptyCfg, "--config-dir", flagDir},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(flagDir, ".claude.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(flagDir, "settings.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(flagDir, "agents", "subfleet.md")+"\n")
+}
