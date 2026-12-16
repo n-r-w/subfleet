@@ -1,11 +1,59 @@
 # Subfleet
 
+<p align="center">
+  <img src="docs/assets/banner.png" alt="Subfleet: one catalog for your local coding subagents" width="480" />
+</p>
+
+**Configure your coding subagents and multi-stage workflows once, then use them from any MCP-compatible agent.** Subfleet is a local daemon that gives your primary coding assistant (Claude Code, Codex CLI, Antigravity, VS Code, or any stdio MCP client) two core capabilities: a shared fleet of specialized CLI subagents (Pi, Codex, Antigravity, or any ACP-compatible CLI) and stateful, stage-by-stage [workflows](docs/operation.md#workflows), all visible live in the `sfw` terminal monitor.
+
 > [!WARNING]
 > Subfleet is in early alpha. Configuration, APIs, and CLI behavior are under active development and may change in breaking ways between releases.
 
-Subfleet is a local MCP daemon that lets you configure your coding subagents once (backed by Pi, Antigravity, Codex, or any ACP-compatible CLI) and use them from any coding agent that supports stdio MCP. You can also share [workflows](docs/operation.md#workflows) across clients and resume a task by ID, even after restarting the daemon. Subfleet includes `sfw`, a terminal monitor for following subagent sessions, workflow runs and recent failures.
+## Why Subfleet?
 
-![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
+Working with AI coding tools today usually means living with four trade-offs:
+
+- **Siloed setups:** every coding client has its own way to define subagents, prompts, and processes, so switching tools means rebuilding your setup from scratch.
+- **One CLI does not fit every job:** you may want one tool or model for deep read-only investigation, another for fast focused edits, and a fresh independent session for code review.
+- **Giant prompts fall apart:** stuffing a multi-step engineering process into a single prompt leads agents to skip steps, blur responsibilities, or lose track after context compaction.
+- **Opaque, fragile delegation:** background subagents are hard to follow while they run, and work is easily lost when a client restarts.
+
+Subfleet decouples **the client you talk to** from **the team and processes that do the work**. You define your roles, permissions, and workflows once locally, and any MCP client can run them.
+
+## How it works
+
+![How Subfleet works](docs/assets/overview.svg)
+
+A typical session looks like this:
+
+1. **Start in your preferred client** (Claude Code, Codex, Antigravity, or VS Code) and activate a workflow or ask your agent to tackle a task.
+2. **Delegate in parallel:** your agent starts specialized roles (for example, a read-only `analyst` on Pi and a `coder` on Codex) in isolated background sessions without filling up its own context window.
+3. **Move through structured stages:** each workflow feeds the agent one stage at a time, validates transitions, and routes failed checks back for rework instead of letting steps be skipped.
+4. **Follow live in `sfw`:** open `sfw` in a terminal to watch active sessions, tool calls, reasoning, and workflow stage transitions as they happen, and resume any session or run later by ID.
+
+## Workflows: stage-by-stage execution
+
+Workflows are a first-class part of Subfleet, designed to make complex engineering tasks repeatable across clients and models.
+
+Instead of handing an agent an entire playbook upfront, a workflow guides it **one stage at a time**, delivering only the current stage's goal, instructions, and allowed next moves:
+
+- **Validated state machine:** define stages (`initial` to `final`), forward `advance` transitions (including conditional branches with explicit `grounds`), and `rework` edges that send work back to an earlier stage when verification fails. Subfleet checks every requested transition against the graph.
+- **Standalone or attached to subagents:** run a workflow directly in your main orchestrator, or configure `initial_workflow` on a subagent role so every new delegated session starts in the right stage automatically.
+- **Reusable YAML with prompt fragments:** author workflows once as plain YAML files with shared `{{relative/path}}` includes and use the exact same process from Claude Code, Codex, Antigravity, or VS Code.
+- **Survives compaction and restarts:** active workflow runs, stage progress, and instructions persist locally. After a disconnect, daemon restart, or context compaction, the agent gets its current run state back and continues where it left off.
+
+## Key capabilities
+
+- **Configure once, use anywhere:** expose the same catalog of subagents and workflows to every stdio MCP client on your machine.
+- **Mix CLIs and models freely:** combine Pi, Codex, Antigravity, and any ACP-compatible CLI in the same task, assigning each role its own backend, instructions, and sandbox settings.
+- **Async parallel execution:** launch multiple subagents concurrently, wait for one or all results, send follow-ups, or stop sessions on demand.
+- **Durable and resumable:** sessions and workflow runs persist locally across daemon restarts and client context compaction.
+- **Controlled delegation:** decide which roles external clients or subagents can start, and enforce read-only or sandboxed modes per role.
+- **Full live observability (`sfw`):** inspect session history, live output, workflow runs, stage transitions, and recent errors across all Git worktrees in one terminal UI.
+
+<p align="center">
+  <img src="docs/assets/sfw.png" alt="sfw terminal monitor showing active sessions, tool calls, and workflow transitions" width="760" />
+</p>
 
 ## Install
 
