@@ -18,6 +18,7 @@ import (
 	domainclient "github.com/n-r-w/subfleet/internal/domain/client"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 	piuc "github.com/n-r-w/subfleet/internal/usecase/setup/pi"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 const (
@@ -264,7 +265,7 @@ if (args[2] === "session-start") {
   process.stdout.write("{}");
 }
 `
-	require.NoError(t, os.WriteFile(fakeBinPath, []byte(fakeBin), 0o700))
+	require.NoError(t, testfs.WriteExecutable(fakeBinPath, []byte(fakeBin)))
 
 	store := NewStore("")
 

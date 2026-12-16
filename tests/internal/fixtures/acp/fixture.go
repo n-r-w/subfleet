@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
@@ -56,7 +57,7 @@ printf '%%s\n' "$$" >> acp-pids
 GORACE=atexit_sleep_ms=0 ACP_FIXTURE_PEER=1 ACP_FIXTURE_EXE=%s exec %s -test.run='^TestACPFixturePeer$'
 `
 	content := fmt.Appendf(nil, wrapper, quote(exe), quote(exe))
-	return nil, os.WriteFile(filepath.Join(f.dir, "acp-fixture"), content, 0o700)
+	return nil, testfs.WriteExecutable(filepath.Join(f.dir, "acp-fixture"), content)
 }
 
 // Workdir creates an isolated project directory configured with one ACP peer scenario.
@@ -165,7 +166,7 @@ export GORACE=atexit_sleep_ms=0 ACP_ANTIGRAVITY_FIXTURE_PEER=1 ACP_AGY_LOG_FILE=
 exec %s -test.run='^TestACPAntigravityFixturePeer$'
 `
 	content := fmt.Appendf(nil, wrapper, quote(probeLog), version, quote(exe), quote(exe))
-	return nil, os.WriteFile(filepath.Join(binDir, "agy"), content, 0o700)
+	return nil, testfs.WriteExecutable(filepath.Join(binDir, "agy"), content)
 }
 
 // SeedStaleLog creates a leftover file under <state_dir>/acp-logs to verify startup sweeping.

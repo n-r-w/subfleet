@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
@@ -41,7 +42,7 @@ const piGate = "gate"
 
 // Install writes the test-owned RPC executable used by the configured backend.
 func (h *Fixture) Install(script []byte) error {
-	return os.WriteFile(filepath.Join(h.dir, "pi-fixture"), script, 0o700)
+	return testfs.WriteExecutable(filepath.Join(h.dir, "pi-fixture"), script)
 }
 
 // Gate creates an independent fixture working directory and keeps its FIFO open.

@@ -15,6 +15,7 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestAntigravityConfigDecoding verifies defaults, data_dir rejection, flag conflicts, use_agent, and mode allowlist.
@@ -398,7 +399,7 @@ set -eu
 printf '%s' "${AGY_CLI_DISABLE_AUTO_UPDATE:-unset}" > "$MARKER_FILE"
 echo "antigravity CLI version: 1.5.25"
 `
-	require.NoError(t, os.WriteFile(script, []byte(body), 0o700))
+	require.NoError(t, testfs.WriteExecutable(script, []byte(body)))
 
 	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Antigravity: Registration(filepath.Join(dir, "acp-logs")),

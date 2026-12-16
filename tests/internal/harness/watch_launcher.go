@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // InstallWatchLauncher places the real launcher beside the test's Subfleet executable.
@@ -22,5 +24,5 @@ func InstallWatchLauncher(dir, binary string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, launcher)
-	return path, os.WriteFile(path, data, 0o700)
+	return path, testfs.WriteExecutable(path, data)
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
@@ -67,8 +68,8 @@ fi
 printf '%%s\n' "$$" >> codex-pids
 GORACE=atexit_sleep_ms=0 CODEX_FIXTURE_PEER=1 exec %s -test.run='^TestCodexFixturePeer$'
 `
-	return nil, os.WriteFile(filepath.Join(h.dir, "codex-fixture"),
-		fmt.Appendf(nil, wrapper, quote(native), quote(exe)), 0o700)
+	return nil, testfs.WriteExecutable(filepath.Join(h.dir, "codex-fixture"),
+		fmt.Appendf(nil, wrapper, quote(native), quote(exe)))
 }
 
 // Workdir creates a separate project directory and selects the peer's behavior.

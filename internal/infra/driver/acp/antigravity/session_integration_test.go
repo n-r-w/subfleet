@@ -21,6 +21,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestOpenNewSessionStartupRetryLifecycle verifies Antigravity's per-launch session retries transient model catalog
@@ -84,7 +85,7 @@ while IFS= read -r line; do
   esac
 done
 `
-	require.NoError(t, os.WriteFile(peerBin, []byte(peerScript), 0o700))
+	require.NoError(t, testfs.WriteExecutable(peerBin, []byte(peerScript)))
 
 	encodeBackendSettings := func(t *testing.T, retry startupRetrySettings) []byte {
 		t.Helper()
@@ -469,7 +470,7 @@ while IFS= read -r line; do
   esac
 done
 `
-	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte(script)))
 
 	backendRaw, err := json.Marshal(backendSettings{
 		AgentsDir:    filepath.Join(dir, "agents"),

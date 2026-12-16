@@ -27,6 +27,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/requests"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestTwoRouteDispatch verifies Codex version routing across probing, cold resume, launch, and saved-binding checks.
@@ -71,7 +72,7 @@ while IFS= read -r line; do
   esac
 done
 `, versionFile, initFile, serverReplyFile)
-	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte(script)))
 
 	var acquireCalls, submitCalls, interruptCalls, answerCalls atomic.Int32
 	var mu sync.Mutex
@@ -184,7 +185,7 @@ done
 	probeBin := filepath.Join(dir, "codex-decoder-marker")
 	require.NoError(
 		t,
-		os.WriteFile(probeBin, []byte(fmt.Sprintf("#!/bin/sh\ntouch %q\necho 0.200.0\n", probeMarker)), 0o700),
+		testfs.WriteExecutable(probeBin, []byte(fmt.Sprintf("#!/bin/sh\ntouch %q\necho 0.200.0\n", probeMarker))),
 	)
 	decodedBackend, decOkErr := newConfigDecoderWithCompatibility(
 		table,
@@ -297,7 +298,7 @@ done
 	// Act and Assert ValidateSaved and Launch reject invalid extra_args before spawning any child process.
 	spawnMarker := filepath.Join(dir, "codex-spawned-bad")
 	badBin := filepath.Join(dir, "codex-bad-marker")
-	require.NoError(t, os.WriteFile(badBin, []byte(fmt.Sprintf("#!/bin/sh\ntouch %q\n", spawnMarker)), 0o700))
+	require.NoError(t, testfs.WriteExecutable(badBin, []byte(fmt.Sprintf("#!/bin/sh\ntouch %q\n", spawnMarker))))
 	badSnap, err := json.Marshal(launch.Snapshot{
 		Executable:   badBin,
 		ExtraArgs:    []string{"--v1-only"},
@@ -329,7 +330,7 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 	// Arrange a runnable Codex fixture, prepare a launch, and then remove the executable before Launch.
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "codex-ephemeral")
-	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\necho 'codex-cli 0.172.0'\n"), 0o700))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte("#!/bin/sh\necho 'codex-cli 0.172.0'\n")))
 	svc := New("test")
 	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
 		Initiator: "default",

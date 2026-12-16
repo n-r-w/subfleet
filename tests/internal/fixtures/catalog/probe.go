@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
@@ -48,7 +49,7 @@ func Install(dir string) error {
 		"malformed": `printf 'no version here\n'; printf 'diagnostic!\n' >&2`,
 	} {
 		const prelude = "#!/bin/sh\n" + `: > "${0%/*}/probe-started"` + "\n"
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(prelude+script+"\n"), 0o700); err != nil {
+		if err := testfs.WriteExecutable(filepath.Join(dir, name), []byte(prelude+script+"\n")); err != nil {
 			return err
 		}
 	}
@@ -118,7 +119,7 @@ func (h *Fixture) InstallBlockingProbe() error {
 		signal:   signal,
 		keepOpen: keepOpen,
 	}
-	return os.WriteFile(filepath.Join(h.dir, "probe"), []byte(blockedProbe), 0o700)
+	return testfs.WriteExecutable(filepath.Join(h.dir, "probe"), []byte(blockedProbe))
 }
 
 // Signal reads a line or EOF from the original child-held descriptor.

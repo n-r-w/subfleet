@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/client"
 	codexconfig "github.com/n-r-w/subfleet/internal/infra/codex/config"
 	codexuc "github.com/n-r-w/subfleet/internal/usecase/setup/codex"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestCodexSetupInstallIdempotentAndPreservesExisting verifies clean install, preservation, and byte-identical re-run.
@@ -771,7 +772,7 @@ trusted_hash = %q
 		eofBin := filepath.Join(dir, "codex-eof")
 		require.NoError(
 			t,
-			os.WriteFile(eofBin, []byte("#!/bin/sh\necho 'boom on stderr' >&2\nexit 1\n"), 0o700),
+			testfs.WriteExecutable(eofBin, []byte("#!/bin/sh\necho 'boom on stderr' >&2\nexit 1\n")),
 		)
 
 		cfgDir := t.TempDir()

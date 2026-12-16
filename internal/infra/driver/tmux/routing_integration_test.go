@@ -25,6 +25,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 const testProfileKind driver.ProfileKind = "custom-term"
@@ -157,7 +158,7 @@ case "$cmd" in
     ;;
 esac
 `, paneMatchFile, argvFile, ownedPID, ownedPID, paneMatchFile, displayCountFile, paneDeadFile, keysFile, paneDeadFile)
-	require.NoError(t, os.WriteFile(fakeTmux, []byte(tmuxScript), 0o700))
+	require.NoError(t, testfs.WriteExecutable(fakeTmux, []byte(tmuxScript)))
 
 	cliScript := fmt.Sprintf(`#!/bin/sh
 if [ "$1" = "--version" ]; then
@@ -166,7 +167,7 @@ if [ "$1" = "--version" ]; then
 fi
 exit 0
 `, versionFile)
-	require.NoError(t, os.WriteFile(fakeCLI, []byte(cliScript), 0o700))
+	require.NoError(t, testfs.WriteExecutable(fakeCLI, []byte(cliScript)))
 
 	backendSettingsBytes, err := json.Marshal(backendSettings{
 		Columns:               80,
@@ -424,7 +425,7 @@ func TestProfileDefaultEnvMergedIntoProbeAndLaunch(t *testing.T) {
 		probeEnvFile,
 		f.versionFile,
 	)
-	require.NoError(t, os.WriteFile(f.fakeCLI, []byte(cliScript), 0o700))
+	require.NoError(t, testfs.WriteExecutable(f.fakeCLI, []byte(cliScript)))
 
 	ctrl := gomock.NewController(t)
 	sess := NewMockSession(ctrl)

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestSFWDispatch verifies executable selection and transparent process dispatch from a project directory.
@@ -40,9 +42,9 @@ func TestSFWDispatch(t *testing.T) {
 	sfw := filepath.Join(tools, launcherName)
 	sibling := filepath.Join(tools, binaryName)
 	fallback := filepath.Join(pathBin, binaryName)
-	require.NoError(t, os.WriteFile(sfw, launcher, executable))
+	require.NoError(t, testfs.WriteExecutable(sfw, launcher))
 	for _, path := range []string{sibling, fallback, filepath.Join(project, binaryName)} {
-		require.NoError(t, os.WriteFile(path, []byte(fixture), executable))
+		require.NoError(t, testfs.WriteExecutable(path, []byte(fixture)))
 	}
 
 	// Act by PATH with both candidates available and the fallback directory first.

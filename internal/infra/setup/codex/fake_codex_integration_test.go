@@ -25,6 +25,7 @@ import (
 	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 	codexuc "github.com/n-r-w/subfleet/internal/usecase/setup/codex"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 const (
@@ -85,7 +86,7 @@ func makeFakeCodexShim(t *testing.T, opts fakeCodexOpts) string {
 	}
 	script.WriteString("exec " + infrasetup.ShellQuoteCommand(exe) + " -test.run=^TestHelperFakeCodex$ -- \"$@\"\n")
 
-	require.NoError(t, os.WriteFile(shimPath, []byte(script.String()), 0o700))
+	require.NoError(t, testfs.WriteExecutable(shimPath, []byte(script.String())))
 	return shimPath
 }
 

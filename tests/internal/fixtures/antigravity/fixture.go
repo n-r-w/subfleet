@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 
 	"github.com/stretchr/testify/require"
@@ -140,8 +141,8 @@ printf '%%s' "$SUBFLEET_SESSION_ID" > session-id
 export GORACE=atexit_sleep_ms=0 AGY_FIXTURE_PEER=1
 exec %s -test.run='^TestAntigravityFixturePeer$' -- "$@"
 `
-	return nil, os.WriteFile(filepath.Join(h.dir, "agy-fixture"),
-		fmt.Appendf(nil, wrapper, quoteAgyArg(h.dir), quoteAgyArg(exe)), 0o700)
+	return nil, testfs.WriteExecutable(filepath.Join(h.dir, "agy-fixture"),
+		fmt.Appendf(nil, wrapper, quoteAgyArg(h.dir), quoteAgyArg(exe)))
 }
 
 // quoteAgyArg quotes a literal argument for the test-owned POSIX wrapper.
@@ -217,11 +218,10 @@ if [ -f "$fixture/tmux-fault" ]; then
 fi
 exec "$client" "$@"
 `
-	return os.WriteFile(
+	return testfs.WriteExecutable(
 		filepath.Join(dir, "tmux"),
 		fmt.Appendf(nil, wrapper, quoteAgyArg(socket), quoteAgyArg(endpoint),
 			quoteAgyArg(bin), quoteAgyArg(dir)),
-		0o700,
 	)
 }
 

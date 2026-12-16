@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestCodexForwardingHealth checks which user settings produce an operator warning without disabling Codex.
@@ -74,7 +75,7 @@ func TestCodexForwardingHealth(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "unreadable", "config.toml"), 0o700))
 	t.Setenv("RELEASE", "0.172.0")
 	const script = "#!/bin/sh\necho codex-cli \"$RELEASE\"\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "probe"), []byte(script), 0o700))
+	require.NoError(t, testfs.WriteExecutable(filepath.Join(dir, "probe"), []byte(script)))
 	const yaml = `backends:
   inherited: {type: codex, bin: ./probe}
   physicalMissing: {type: codex, bin: ./probe, env: {CODEX_HOME: %q}}

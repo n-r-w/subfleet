@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestVersionProbeBoundsBothStreams checks parser stability and diagnostic truncation with an actual subprocess.
@@ -26,7 +28,7 @@ if [ -f fail ]; then
   exit 23
 fi
 `
-	require.NoError(t, os.WriteFile(path, []byte(script), 0o700))
+	require.NoError(t, testfs.WriteExecutable(path, []byte(script)))
 	rules := MustNewCompatibility("", nil, []Route[string]{{
 		Since:      "1.7.0",
 		HandlerID:  "fixture",
@@ -55,7 +57,7 @@ fi
 	// Arrange a runnable marker script and an empty compatibility table.
 	marker := filepath.Join(dir, "ran")
 	markerScript := filepath.Join(dir, "marker-cli")
-	require.NoError(t, os.WriteFile(markerScript, []byte("#!/bin/sh\ntouch "+marker+"\necho 1.7.0\n"), 0o700))
+	require.NoError(t, testfs.WriteExecutable(markerScript, []byte("#!/bin/sh\ntouch "+marker+"\necho 1.7.0\n")))
 	var empty Compatibility[string]
 	// Act by probing the runnable script with an empty table.
 	emptyAvail, emptyOps := ProbeExecutable(t.Context(), markerScript, dir, nil, empty)

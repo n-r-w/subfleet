@@ -29,6 +29,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestTwoRouteDispatch verifies Pi version routing across probing, cold resume, launch, and saved-binding checks.
@@ -62,7 +63,7 @@ while IFS= read -r line; do
   esac
 done
 `, versionFile, argvFile)
-	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte(script)))
 
 	var launchCalls, confirmCalls, submitCalls, interruptCalls, observeCalls atomic.Int32
 	v1Ops := defaultOperations()
@@ -167,7 +168,7 @@ done
 	probeBin := filepath.Join(dir, "pi-decoder-marker")
 	require.NoError(
 		t,
-		os.WriteFile(probeBin, []byte(fmt.Sprintf("#!/bin/sh\ntouch %q\necho 2.0.0\n", probeMarker)), 0o700),
+		testfs.WriteExecutable(probeBin, []byte(fmt.Sprintf("#!/bin/sh\ntouch %q\necho 2.0.0\n", probeMarker))),
 	)
 	decodedBackend, decOkErr := newConfigDecoderWithCompatibility(
 		table,
@@ -300,7 +301,7 @@ done
 	spawnMarker := filepath.Join(dir, "spawned-bad")
 	badBin := filepath.Join(dir, "pi-bad-marker")
 	badScript := fmt.Sprintf("#!/bin/sh\ntouch %q\n", spawnMarker)
-	require.NoError(t, os.WriteFile(badBin, []byte(badScript), 0o700))
+	require.NoError(t, testfs.WriteExecutable(badBin, []byte(badScript)))
 	badSnap, err := json.Marshal(launch.Snapshot{
 		Executable:          badBin,
 		ExtraArgs:           []string{"--v1-only"},

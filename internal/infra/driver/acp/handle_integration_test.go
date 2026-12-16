@@ -27,6 +27,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // newBaselineMockProfile configures a mockgen-backed Profile with standard ACP defaults for handle integration tests.
@@ -101,7 +102,7 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "stall-acp")
 	script := "#!/bin/sh\necho 'not-json-banner'\necho 'live-stderr-diagnostic' >&2\nexec sleep 30\n"
-	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte(script)))
 
 	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
@@ -171,7 +172,7 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 	require.NoError(t, os.Mkdir(binDir, 0o700))
 	binName := "acp-only-on-backend-path"
 	script := "#!/bin/sh\necho 'started-from-backend-path' >&2\nexec sleep 30\n"
-	require.NoError(t, os.WriteFile(filepath.Join(binDir, binName), []byte(script), 0o700))
+	require.NoError(t, testfs.WriteExecutable(filepath.Join(binDir, binName), []byte(script)))
 
 	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
@@ -258,7 +259,7 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 		"IFS= read -r _\n" +
 		"printf '" + chunkLine + `\n'` + "\n" +
 		"exit 1\n"
-	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte(script)))
 
 	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
@@ -342,7 +343,7 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 	dir := t.TempDir()
 	agentsDir := filepath.Join(dir, "agents")
 	bin := filepath.Join(dir, "noop-acp")
-	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 5\n"), 0o700))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte("#!/bin/sh\nexec sleep 5\n")))
 
 	def := manageddef.ManagedDefinition{
 		Name:      "subfleet-acp-worker-a1b2c3d4",
@@ -439,7 +440,7 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 	// Arrange an executable binary so LookPath succeeds before LaunchArgs and StartProcess fail.
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "fake-bin")
-	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o700))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte("#!/bin/sh\nexit 0\n")))
 
 	snapBytes, err := json.Marshal(LaunchSnapshot{
 		Profile:         driver.Generic,

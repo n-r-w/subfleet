@@ -5,7 +5,6 @@ package pi
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -22,6 +21,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestTwoRouteSettlementIsolation verifies overriding newSettlement selects isolated per-handle callbacks.
@@ -40,7 +40,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 		"\"content\":[{\"type\":\"text\",\"text\":\"raw\"}],\"stopReason\":\"stop\"}}\\n'; " +
 		"printf '{\"type\":\"agent_settled\"}\\n' ;; esac\n" +
 		"done\n"
-	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte(script)))
 
 	var factories atomic.Int32
 	v2Ops := defaultOperations()

@@ -25,6 +25,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/hook"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestSetupAndHookCLICommands verifies CLI dispatching for setup and fail-open hook commands.
@@ -642,7 +643,7 @@ func TestSetupCodexCLICommands(t *testing.T) {
 		envWantFakeCodexCLI,
 		exe,
 	)
-	require.NoError(t, os.WriteFile(shimPath, []byte(shimScript), 0o700))
+	require.NoError(t, testfs.WriteExecutable(shimPath, []byte(shimScript)))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	subfleetDir := t.TempDir()

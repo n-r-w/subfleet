@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/generic"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestResumeSessionMetaPolicy verifies generic sends advertised _meta on cold resume while Antigravity omits it.
@@ -47,7 +48,7 @@ while IFS= read -r line; do
   esac
 done
 `
-	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+	require.NoError(t, testfs.WriteExecutable(bin, []byte(script)))
 
 	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Generic:     generic.Registration(),
