@@ -357,8 +357,11 @@ func validateClaudeAgentName(name string) error {
 		return fmt.Errorf("invalid Claude orchestrator agent_name %q: must not contain ':', '/', or '\\'", name)
 	}
 	for _, r := range name {
-		if unicode.IsSpace(r) {
-			return fmt.Errorf("invalid Claude orchestrator agent_name %q: must not contain whitespace", name)
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return fmt.Errorf(
+				"invalid Claude orchestrator agent_name %q: must not contain whitespace or control characters",
+				name,
+			)
 		}
 	}
 	if filepath.Base(name) != name {

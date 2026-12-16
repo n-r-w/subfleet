@@ -102,7 +102,7 @@ func (*Decoder) DecodeClient(f fields.Fields) ([]byte, error) {
 	}
 
 	wire := clientSettingsWire{
-		Description:     description,
+		Description:     strings.TrimSpace(description),
 		Tools:           nil,
 		DisallowedTools: nil,
 		Model:           nil,
@@ -110,19 +110,22 @@ func (*Decoder) DecodeClient(f fields.Fields) ([]byte, error) {
 		PermissionMode:  nil,
 	}
 	if hasTools {
-		if tools == nil {
-			tools = []string{}
+		normalized, err := normalizeToolList(claudeToolsKey, tools)
+		if err != nil {
+			return nil, err
 		}
-		wire.Tools = &tools
+		wire.Tools = &normalized
 	}
 	if hasDisallowed {
-		if disallowedTools == nil {
-			disallowedTools = []string{}
+		normalized, err := normalizeToolList(claudeDisallowedToolsKey, disallowedTools)
+		if err != nil {
+			return nil, err
 		}
-		wire.DisallowedTools = &disallowedTools
+		wire.DisallowedTools = &normalized
 	}
 	if hasModel {
-		wire.Model = &model
+		trimmedModel := strings.TrimSpace(model)
+		wire.Model = &trimmedModel
 	}
 	if hasEffort {
 		if err := validateEffort(effort); err != nil {
@@ -155,19 +158,27 @@ func DecodeSettings(raw mo.Option[[]byte]) (Settings, error) {
 		return Settings{}, fmt.Errorf("decode claude orchestrator settings: %w", err)
 	}
 	settings := defaultSettings()
-	if strings.TrimSpace(wire.Description) != "" {
-		settings.Description = wire.Description
+	if trimmedDesc := strings.TrimSpace(wire.Description); trimmedDesc != "" {
+		settings.Description = trimmedDesc
 	}
 	if wire.Tools != nil {
-		copied := append([]string{}, *wire.Tools...)
-		settings.Tools = mo.Some(copied)
+		normalized, err := normalizeToolList(claudeToolsKey, *wire.Tools)
+		if err != nil {
+			return Settings{}, err
+		}
+		settings.Tools = mo.Some(normalized)
 	}
 	if wire.DisallowedTools != nil {
-		copied := append([]string{}, *wire.DisallowedTools...)
-		settings.DisallowedTools = mo.Some(copied)
+		normalized, err := normalizeToolList(claudeDisallowedToolsKey, *wire.DisallowedTools)
+		if err != nil {
+			return Settings{}, err
+		}
+		settings.DisallowedTools = mo.Some(normalized)
 	}
-	if wire.Model != nil && strings.TrimSpace(*wire.Model) != "" {
-		settings.Model = mo.Some(*wire.Model)
+	if wire.Model != nil {
+		if trimmedModel := strings.TrimSpace(*wire.Model); trimmedModel != "" {
+			settings.Model = mo.Some(trimmedModel)
+		}
 	}
 	if wire.Effort != nil {
 		if err := validateEffort(*wire.Effort); err != nil {
@@ -194,6 +205,22 @@ func defaultSettings() Settings {
 		Effort:          mo.None[string](),
 		PermissionMode:  mo.None[string](),
 	}
+}
+
+// normalizeToolList trims tool names and rejects empty or whitespace-only items.
+func normalizeToolList(key string, items []string) ([]string, error) {
+	if len(items) == 0 {
+		return []string{}, nil
+	}
+	normalized := make([]string, 0, len(items))
+	for i, item := range items {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			return nil, fmt.Errorf("%s[%d]: must not be empty", key, i)
+		}
+		normalized = append(normalized, trimmed)
+	}
+	return normalized, nil
 }
 
 // validateEffort checks that value is a supported Claude effort enum value.

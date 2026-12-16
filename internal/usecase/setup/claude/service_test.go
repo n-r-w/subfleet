@@ -532,6 +532,8 @@ func TestServiceInvalidAgentNamePreFlight(t *testing.T) {
 		{label: "backslash", name: `a\b`},
 		{label: "exceeds 256 bytes", name: strings.Repeat("a", maxClaudeAgentNameLen+1)},
 		{label: "whitespace", name: "bad name"},
+		{label: "control character", name: "bad\x1bname"},
+		{label: "nul byte", name: "bad\x00name"},
 		{label: "single dot", name: "."},
 		{label: "double dot", name: ".."},
 		{label: "invalid utf8", name: string([]byte{0xff, 0xfe})},

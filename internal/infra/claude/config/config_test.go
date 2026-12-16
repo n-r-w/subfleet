@@ -208,6 +208,64 @@ func TestConfigDecoder(t *testing.T) {
 
 			_, err = DecodeSettings(mo.Some([]byte(`{"permission_mode":"invalid"}`)))
 			require.ErrorContains(t, err, "permission_mode")
+
+			// Act & Assert blank tool entries in persisted JSON are rejected and padded values are trimmed.
+			_, err = DecodeSettings(mo.Some([]byte(`{"tools":["Read","   "]}`)))
+			require.ErrorContains(t, err, "tools[1]")
+
+			_, err = DecodeSettings(mo.Some([]byte(`{"disallowed_tools":[""]}`)))
+			require.ErrorContains(t, err, "disallowed_tools[0]")
+
+			trimmed, err := DecodeSettings(
+				mo.Some(
+					[]byte(
+						`{"description":"  Custom  ","tools":[" Read "],"disallowed_tools":[" Write "],"model":" sonnet "}`,
+					),
+				),
+			)
+			require.NoError(t, err)
+			require.Equal(t, "Custom", trimmed.Description)
+			require.Equal(t, mo.Some([]string{"Read"}), trimmed.Tools)
+			require.Equal(t, mo.Some([]string{"Write"}), trimmed.DisallowedTools)
+			require.Equal(t, mo.Some("sonnet"), trimmed.Model)
 		},
 	)
+
+	t.Run("trims padded strings and rejects blank tool list entries in DecodeClient", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange padded valid config values.
+		var validNodes map[string]yaml.Node
+		require.NoError(t, yaml.Unmarshal([]byte(`
+description: "  Custom orchestrator  "
+tools: [" Read ", " Grep "]
+disallowed_tools: [" Write "]
+model: " sonnet "
+`), &validNodes))
+
+		// Act & Assert DecodeClient trims values cleanly.
+		raw, err := decoder.DecodeClient(fields.New("/isolated-config", validNodes))
+		require.NoError(t, err)
+		settings, err := DecodeSettings(mo.Some(raw))
+		require.NoError(t, err)
+		require.Equal(t, "Custom orchestrator", settings.Description)
+		require.Equal(t, mo.Some([]string{"Read", "Grep"}), settings.Tools)
+		require.Equal(t, mo.Some([]string{"Write"}), settings.DisallowedTools)
+		require.Equal(t, mo.Some("sonnet"), settings.Model)
+
+		// Act & Assert blank entries in tools and disallowed_tools fail validation.
+		for _, tc := range []struct {
+			name    string
+			yamlDoc string
+			wantErr string
+		}{
+			{name: "blank tools item", yamlDoc: "tools: [\"Read\", \"   \"]\n", wantErr: "tools[1]"},
+			{name: "empty disallowed_tools item", yamlDoc: "disallowed_tools: [\"\"]\n", wantErr: "disallowed_tools[0]"},
+		} {
+			var badNodes map[string]yaml.Node
+			require.NoError(t, yaml.Unmarshal([]byte(tc.yamlDoc), &badNodes), tc.name)
+			_, err := decoder.DecodeClient(fields.New("/isolated-config", badNodes))
+			require.ErrorContains(t, err, tc.wantErr, tc.name)
+		}
+	})
 }
