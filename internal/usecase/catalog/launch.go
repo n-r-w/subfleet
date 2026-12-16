@@ -22,18 +22,18 @@ func (s *Service) SelectLaunch(
 		return session.LaunchSettings{}, initial, err
 	}
 	if !policy.Allows(agent) {
-		return session.LaunchSettings{}, initial, session.LaunchRoleUnavailable.WithCause(
+		return session.LaunchSettings{}, initial, state.UnavailableRole.WithCause(
 			fmt.Errorf("agent %q is not permitted to start subagent %q", actor.Agent, agent),
 		)
 	}
 	role, ok := cfg.Agents[agent]
 	if !ok {
-		return session.LaunchSettings{}, initial, session.LaunchRoleUnavailable.WithCause(
+		return session.LaunchSettings{}, initial, state.UnavailableRole.WithCause(
 			fmt.Errorf("subagent %q is not configured", agent),
 		)
 	}
 	if actor.Depth >= cfg.MaxDepth {
-		return session.LaunchSettings{}, initial, session.LaunchDepthExceeded.WithCause(
+		return session.LaunchSettings{}, initial, state.DelegationDepthExceeded.WithCause(
 			fmt.Errorf("maximum delegation depth %d reached (acting agent depth %d)", cfg.MaxDepth, actor.Depth),
 		)
 	}

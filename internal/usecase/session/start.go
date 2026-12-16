@@ -110,7 +110,7 @@ func (s *Service) prepareStart(
 	defer func() { <-s.selection }()
 	settings, initial, err := s.catalog.SelectLaunch(actor, req.Agent)
 	if err != nil {
-		return NewSession{}, driver.AgentReference{}, classifyLaunchRejection(err)
+		return NewSession{}, driver.AgentReference{}, err
 	}
 	adapter, ok := s.drivers[settings.Backend.Driver]
 	if !ok {
@@ -146,19 +146,6 @@ func (s *Service) prepareStart(
 		Prepared:     prepared,
 		CreatedAt:    time.Now(),
 	}, ref, nil
-}
-
-// classifyLaunchRejection carries a catalog decision across the delegation port without replacing its diagnosis.
-func classifyLaunchRejection(err error) error {
-	if rejection, ok := errors.AsType[launchRejectionError](err); ok {
-		switch rejection.reason {
-		case LaunchRoleUnavailable:
-			return state.UnavailableRole.WithCause(err)
-		case LaunchDepthExceeded:
-			return state.DelegationDepthExceeded.WithCause(err)
-		}
-	}
-	return err
 }
 
 // admitActor reserves work before shutdown can begin draining actors.

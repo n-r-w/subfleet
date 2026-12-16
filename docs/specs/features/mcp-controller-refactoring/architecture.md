@@ -153,7 +153,7 @@ flowchart TD
 - **What was deliberately NOT added or changed**:
   - **No split into 3 separate MCP orchestrator packages**: discovery, delegation, and workflow MCP scenarios share `Orchestrators`, `Catalog`, and `Workflows` dependencies and common auth helpers; splitting would triple consumer interfaces and duplicate methods on leaf use cases.
   - **No separate `WorkflowFormatter` adapter package**: `FormatActivation` / `FormatFollowUp` serialize the exact MCP `runOutput` JSON DTO. Keeping them in `controller/mcp` and wiring them via `workflow.ActivationText` in `internal/app` keeps JSON tags out of `usecase`/`domain` and keeps a single source of truth for `runOutput`.
-  - **Pre-existing low-impact debt deferred**: `usecase/session.LaunchRejectionReason` remains untouched to avoid unnecessary churn in `usecase/session` and `usecase/catalog` tests.
+  - **Redundant `usecase/session.LaunchRejectionReason` removed**: `usecase/catalog.SelectLaunch` returns `domain/session.RejectionReason` (`UnavailableRole`, `DelegationDepthExceeded`) directly, eliminating the intermediate `launchRejectionError` translation in `usecase/session`.
 - **Overspecification (left to implementation)**:
   - Exact internal helper decomposition inside `internal/usecase/mcp` (beyond grouping by scenario in small files < 500 LOC).
   - Exact test structure for `internal/usecase/mcp` (combination of `mockgen` unit tests and in-process integration tests).
@@ -358,7 +358,6 @@ Trust boundaries remain unchanged:
 
 - **Pros**: Single-responsibility `controller/mcp`; zero leaf use cases importing `controller/mcp`; removal of `usecase/catalog -> usecase/orchestrator` edge and 2 redundant catalog methods; zero pass-through methods in `usecase/mcp`; zero duplicated `needInit`/`showInit` policy; elimination of `catalogKey{}` context smuggling; uniform admission/drain across all 13 tools; unified domain errors with `errors.Is`-compatible `OperationError.Unwrap()`.
 - **Cons**: One additional orchestrator package (`internal/usecase/mcp`) with small flat DTO conversions; `usecase/workflow.Activate` continues to accept an explicit `WorkflowCatalog` snapshot from `usecase/mcp` to preserve reload consistency with `Enabled()`.
-- **Deferred pre-existing debt (out of scope)**: `usecase/session.LaunchRejectionReason` indirection.
 
 ## Assumptions
 

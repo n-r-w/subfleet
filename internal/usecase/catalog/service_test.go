@@ -3,6 +3,7 @@
 package catalog
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -271,4 +272,88 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 			Depth:          1,
 		}),
 	)
+}
+
+// TestSelectLaunchRejections verifies that SelectLaunch returns structured domain rejection reasons with diagnostics.
+func TestSelectLaunchRejections(t *testing.T) {
+	t.Parallel()
+	// Arrange a catalog with a restricted orchestrator grant and one configured worker.
+	restricted := discoveryConfig("fixture")
+	restricted.Orchestrator.Agents = config.Grants{
+		All:   false,
+		Names: map[string]struct{}{"worker": {}},
+	}
+	unconfigured := discoveryConfig("fixture")
+	depthLimited := discoveryConfig("fixture")
+	depthLimited.MaxDepth = 1
+
+	cases := []struct {
+		name        string
+		cfg         config.Config
+		actor       state.Identity
+		target      string
+		wantReason  state.RejectionReason
+		wantMessage string
+	}{
+		{
+			name: "unpermitted_agent",
+			cfg:  restricted,
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          config.Orchestrator,
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          0,
+			},
+			target:      "other",
+			wantReason:  state.UnavailableRole,
+			wantMessage: `agent "orchestrator" is not permitted to start subagent "other"`,
+		},
+		{
+			name: "unconfigured_agent",
+			cfg:  unconfigured,
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          config.Orchestrator,
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          0,
+			},
+			target:      "missing",
+			wantReason:  state.UnavailableRole,
+			wantMessage: `subagent "missing" is not configured`,
+		},
+		{
+			name: "depth_exceeded",
+			cfg:  depthLimited,
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          config.Orchestrator,
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          1,
+			},
+			target:      "worker",
+			wantReason:  state.DelegationDepthExceeded,
+			wantMessage: "maximum delegation depth 1 reached (acting agent depth 1)",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange the catalog service for the test case.
+			svc := New(tc.cfg, nil)
+
+			// Act by selecting the launch target.
+			_, _, err := svc.SelectLaunch(tc.actor, tc.target)
+
+			// Assert the domain rejection reason and diagnostic error message are preserved.
+			require.Error(t, err)
+			rejection, ok := errors.AsType[state.RejectionError](err)
+			require.True(t, ok)
+			require.Equal(t, tc.wantReason, rejection.Reason())
+			require.EqualError(t, err, tc.wantMessage)
+		})
+	}
 }
