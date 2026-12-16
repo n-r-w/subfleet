@@ -4,12 +4,11 @@ import (
 	"fmt"
 
 	"github.com/n-r-w/subfleet/internal/config"
-	domainclient "github.com/n-r-w/subfleet/internal/domain/client"
+	"github.com/n-r-w/subfleet/internal/domain/client"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	infraantigravity "github.com/n-r-w/subfleet/internal/infra/antigravity"
 	antigravityconfig "github.com/n-r-w/subfleet/internal/infra/antigravity/config"
-	infracodex "github.com/n-r-w/subfleet/internal/infra/codex"
+	claudeconfig "github.com/n-r-w/subfleet/internal/infra/claude/config"
 	codexconfig "github.com/n-r-w/subfleet/internal/infra/codex/config"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	acpantigravity "github.com/n-r-w/subfleet/internal/infra/driver/acp/antigravity"
@@ -24,9 +23,10 @@ import (
 // OrchestratorClientDecoders returns the registered orchestrator client configuration decoders.
 func OrchestratorClientDecoders() map[string]config.OrchestratorClientConfigDecoder {
 	return map[string]config.OrchestratorClientConfigDecoder{
-		infraantigravity.ClientName: antigravityconfig.NewConfigDecoder(),
-		infracodex.ClientName:       codexconfig.NewConfigDecoder(),
-		domainclient.Pi:             piconfig.NewConfigDecoder(),
+		client.Antigravity: antigravityconfig.NewConfigDecoder(),
+		client.Claude:      claudeconfig.NewConfigDecoder(),
+		client.Codex:       codexconfig.NewConfigDecoder(),
+		client.Pi:          piconfig.NewConfigDecoder(),
 	}
 }
 

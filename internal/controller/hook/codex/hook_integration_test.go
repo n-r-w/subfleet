@@ -26,11 +26,11 @@ import (
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	domaincat "github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/client"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
-	infracodex "github.com/n-r-w/subfleet/internal/infra/codex"
 	"github.com/n-r-w/subfleet/internal/infra/hookclient"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
@@ -284,7 +284,7 @@ func (h *hookHarness) runHook(
 	t.Helper()
 	var out bytes.Buffer
 	runner := clienthook.New(daemon, h.store, nil)
-	err := hook.New(runner, New()).RunHook(t.Context(), infracodex.ClientName, event, hook.Env{
+	err := hook.New(runner, New()).RunHook(t.Context(), client.Codex, event, hook.Env{
 		Stdin:           strings.NewReader(stdinJSON),
 		BoundSession:    boundSession,
 		BoundSessionErr: nil,
@@ -355,7 +355,7 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 
 	// Act: trigger startup for a top-level Codex session.
 	startupPayload := fmt.Sprintf(`{"session_id":"codex-main","cwd":%q,"source":"startup"}`, h.workDir)
-	startupReply := h.runHook(t, infracodex.EventSessionStart, startupPayload, mo.None[string](), h.daemon)
+	startupReply := h.runHook(t, client.EventSessionStart, startupPayload, mo.None[string](), h.daemon)
 
 	// Assert startup context and persisted orchestrator token.
 	startupMsg := decodeAdditionalContext(t, startupReply)
@@ -371,7 +371,7 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 	for _, src := range []string{"clear", "fork"} {
 		sessID := "codex-" + src
 		payload := fmt.Sprintf(`{"session_id":%q,"cwd":%q,"source":%q}`, sessID, h.workDir, src)
-		reply := h.runHook(t, infracodex.EventSessionStart, payload, mo.None[string](), h.daemon)
+		reply := h.runHook(t, client.EventSessionStart, payload, mo.None[string](), h.daemon)
 		msg := decodeAdditionalContext(t, reply)
 		st, loadErr := h.store.Load(sessID)
 		require.NoError(t, loadErr)
@@ -405,7 +405,7 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 	// Act & Assert compact and resume restore active workflow and child sessions via Daemon.Restore.
 	for _, src := range []string{"compact", "resume"} {
 		payload := fmt.Sprintf(`{"session_id":"codex-main","cwd":%q,"source":%q}`, h.workDir, src)
-		reply := h.runHook(t, infracodex.EventSessionStart, payload, mo.None[string](), h.daemon)
+		reply := h.runHook(t, client.EventSessionStart, payload, mo.None[string](), h.daemon)
 		msg := decodeAdditionalContext(t, reply)
 		require.Contains(t, msg, "<subfleet_restored")
 		require.Contains(t, msg, "<orchestrator_token>"+saved.OrchestratorToken+"</orchestrator_token>")
@@ -415,7 +415,7 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 
 	// Act & Assert top-level resume with no saved token falls back to Daemon.SessionStart and persists the new token.
 	missingPayload := fmt.Sprintf(`{"session_id":"codex-untracked","cwd":%q,"source":"resume"}`, h.workDir)
-	missingReply := h.runHook(t, infracodex.EventSessionStart, missingPayload, mo.None[string](), h.daemon)
+	missingReply := h.runHook(t, client.EventSessionStart, missingPayload, mo.None[string](), h.daemon)
 	missingMsg := decodeAdditionalContext(t, missingReply)
 	missingState, err := h.store.Load("codex-untracked")
 	require.NoError(t, err)
@@ -426,7 +426,7 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 	// Act & Assert top-level compact with stale token falls back to Daemon.SessionStart and replaces saved token.
 	require.NoError(t, h.store.SaveSessionStart("codex-stale", "sfo_stale_unknown_token"))
 	stalePayload := fmt.Sprintf(`{"session_id":"codex-stale","cwd":%q,"source":"compact"}`, h.workDir)
-	staleReply := h.runHook(t, infracodex.EventSessionStart, stalePayload, mo.None[string](), h.daemon)
+	staleReply := h.runHook(t, client.EventSessionStart, stalePayload, mo.None[string](), h.daemon)
 	staleMsg := decodeAdditionalContext(t, staleReply)
 	staleState, err := h.store.Load("codex-stale")
 	require.NoError(t, err)
@@ -439,7 +439,7 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 	beforeReqs := h.requests.Load()
 	unknownReply := h.runHook(
 		t,
-		infracodex.EventSessionStart,
+		client.EventSessionStart,
 		`{"session_id":"codex-main","cwd":"/tmp","source":"unexpected"}`,
 		mo.None[string](),
 		h.daemon,
@@ -456,7 +456,7 @@ func TestCodexHookPostToolTokenCapture(t *testing.T) {
 	h := newHookHarness(t)
 	_ = h.runHook(
 		t,
-		infracodex.EventSessionStart,
+		client.EventSessionStart,
 		fmt.Sprintf(`{"session_id":"seed-1","cwd":%q,"source":"startup"}`, h.workDir),
 		mo.None[string](),
 		h.daemon,
@@ -468,7 +468,7 @@ func TestCodexHookPostToolTokenCapture(t *testing.T) {
 
 	_ = h.runHook(
 		t,
-		infracodex.EventSessionStart,
+		client.EventSessionStart,
 		fmt.Sprintf(`{"session_id":"seed-2","cwd":%q,"source":"startup"}`, h.workDir),
 		mo.None[string](),
 		h.daemon,
@@ -488,7 +488,7 @@ func TestCodexHookPostToolTokenCapture(t *testing.T) {
 	require.Equal(
 		t,
 		hook.EmptyHookReply,
-		h.runHook(t, infracodex.EventPostTool, initPostTool, mo.None[string](), h.daemon),
+		h.runHook(t, client.EventPostTool, initPostTool, mo.None[string](), h.daemon),
 	)
 
 	// Assert StateStore recorded the token.
@@ -503,7 +503,7 @@ func TestCodexHookPostToolTokenCapture(t *testing.T) {
 	require.Equal(
 		t,
 		hook.EmptyHookReply,
-		h.runHook(t, infracodex.EventPostTool, wfPostTool, mo.None[string](), h.daemon),
+		h.runHook(t, client.EventPostTool, wfPostTool, mo.None[string](), h.daemon),
 	)
 	st, err = h.store.Load("codex-post")
 	require.NoError(t, err)
@@ -515,7 +515,7 @@ func TestCodexHookPostToolTokenCapture(t *testing.T) {
 	require.Equal(
 		t,
 		hook.EmptyHookReply,
-		h.runHook(t, infracodex.EventPostTool, bashPostTool, mo.None[string](), h.daemon),
+		h.runHook(t, client.EventPostTool, bashPostTool, mo.None[string](), h.daemon),
 	)
 	st, err = h.store.Load("codex-post")
 	require.NoError(t, err)
@@ -530,7 +530,7 @@ func TestCodexHookPostToolTokenCapture(t *testing.T) {
 	require.Equal(
 		t,
 		hook.EmptyHookReply,
-		h.runHook(t, infracodex.EventPostTool, statusPostTool, mo.None[string](), h.daemon),
+		h.runHook(t, client.EventPostTool, statusPostTool, mo.None[string](), h.daemon),
 	)
 	st, err = h.store.Load("codex-post")
 	require.NoError(t, err)
@@ -538,7 +538,7 @@ func TestCodexHookPostToolTokenCapture(t *testing.T) {
 
 	// Assert compact now restores using the updated token from StateStore.
 	compactPayload := fmt.Sprintf(`{"session_id":"codex-post","cwd":%q,"source":"compact"}`, h.workDir)
-	compactReply := h.runHook(t, infracodex.EventSessionStart, compactPayload, mo.None[string](), h.daemon)
+	compactReply := h.runHook(t, client.EventSessionStart, compactPayload, mo.None[string](), h.daemon)
 	compactMsg := decodeAdditionalContext(t, compactReply)
 	require.Contains(t, compactMsg, "<subfleet_restored")
 	require.Contains(t, compactMsg, "<orchestrator_token>"+token2+"</orchestrator_token>")
@@ -552,7 +552,7 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	h := newHookHarness(t)
 	_ = h.runHook(
 		t,
-		infracodex.EventSessionStart,
+		client.EventSessionStart,
 		fmt.Sprintf(`{"session_id":"parent","cwd":%q,"source":"startup"}`, h.workDir),
 		mo.None[string](),
 		h.daemon,
@@ -583,13 +583,13 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	// Act & Assert leaf subagent receives "{}\n" on startup, compact, and resume (never falls back to top-level).
 	for _, src := range []string{"startup", "compact", "resume"} {
 		payload := fmt.Sprintf(`{"session_id":"leaf-sess","cwd":%q,"source":%q}`, h.workDir, src)
-		reply := h.runHook(t, infracodex.EventSessionStart, payload, mo.Some(leaf.ID), h.daemon)
+		reply := h.runHook(t, client.EventSessionStart, payload, mo.Some(leaf.ID), h.daemon)
 		require.Equal(t, hook.EmptyHookReply, reply)
 	}
 
 	// Act & Assert orchestrating subagent startup returns permitted catalogs and child token without initial_workflow.
 	analystStart := fmt.Sprintf(`{"session_id":"analyst-sess","cwd":%q,"source":"startup"}`, h.workDir)
-	analystReply := h.runHook(t, infracodex.EventSessionStart, analystStart, mo.Some(analyst.ID), h.daemon)
+	analystReply := h.runHook(t, client.EventSessionStart, analystStart, mo.Some(analyst.ID), h.daemon)
 	analystMsg := decodeAdditionalContext(t, analystReply)
 	analystState, err := h.store.Load("analyst-sess")
 	require.NoError(t, err)
@@ -636,7 +636,7 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 
 	// Act & Assert orchestrating subagent compact restores its active initial workflow and child token.
 	analystCompact := fmt.Sprintf(`{"session_id":"analyst-sess","cwd":%q,"source":"compact"}`, h.workDir)
-	analystCompactReply := h.runHook(t, infracodex.EventSessionStart, analystCompact, mo.Some(analyst.ID), h.daemon)
+	analystCompactReply := h.runHook(t, client.EventSessionStart, analystCompact, mo.Some(analyst.ID), h.daemon)
 	analystCompactMsg := decodeAdditionalContext(t, analystCompactReply)
 	require.Contains(t, analystCompactMsg, "<subfleet_restored")
 	require.Contains(t, analystCompactMsg, `<active_workflow run_id="`+delegatedRun.ID+`"`)
@@ -650,7 +650,7 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	downDaemon := hookclient.New("http://127.0.0.1:1", 200*time.Millisecond)
 	for _, src := range []string{"startup", "compact"} {
 		payload := fmt.Sprintf(`{"session_id":"down-sess","cwd":%q,"source":%q}`, h.workDir, src)
-		reply := h.runHook(t, infracodex.EventSessionStart, payload, mo.None[string](), downDaemon)
+		reply := h.runHook(t, client.EventSessionStart, payload, mo.None[string](), downDaemon)
 		require.Equal(t, hook.EmptyHookReply, reply)
 	}
 }

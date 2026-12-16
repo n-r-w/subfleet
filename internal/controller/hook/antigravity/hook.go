@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/controller/hook"
-	infraantigravity "github.com/n-r-w/subfleet/internal/infra/antigravity"
+	"github.com/n-r-w/subfleet/internal/domain/client"
 )
 
 const (
@@ -172,7 +172,7 @@ func extractSubfleetToolArgs(call *toolCallPayload) (jsontext.Value, bool) {
 	if server == "" {
 		server = lazy.ServerNameS
 	}
-	if server != infraantigravity.SubfleetServerKey {
+	if server != client.SubfleetServerKey {
 		return nil, false
 	}
 	if len(lazy.Arguments) > 0 {

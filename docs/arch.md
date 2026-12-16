@@ -48,15 +48,15 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 
 - `cmd/subfleet`:
   - Purpose: minimal CLI entry point dispatching `serve`, `mcp`, `watch`, `setup`, and `hook`, loading process environment settings through `internal/config/env` and wiring CLI controllers (`controller/{bridge,hook,setup,watch}`) to their `usecase` and `infra`/`repository` adapters.
-  - Project dependencies: `internal/app`, `internal/config`, `internal/config/{env,watch}`, `internal/domain/{client,config}`, `internal/controller/{bridge,hook,setup,watch,watch/theme}`, `internal/usecase/{bridge,clienthook,setup,watch}`, `internal/repository/hookstate`, and `internal/infra/{antigravity,antigravity/checkpoint,codex,hookclient,mcpbridge,operatorclient,projectdir/watch,setup}`.
+  - Project dependencies: `internal/app`, `internal/config`, `internal/config/{env,watch}`, `internal/domain/{client,config}`, `internal/controller/{bridge,hook,setup,watch,watch/theme}`, `internal/usecase/{bridge,clienthook,setup,watch}`, `internal/repository/hookstate`, and `internal/infra/{antigravity/checkpoint,hookclient,mcpbridge,operatorclient,projectdir/watch,setup}`.
 - `internal/app`:
-  - Purpose: composition root wiring concrete daemon implementations across all layers: exposes `OrchestratorClientDecoders()` (`infra/antigravity/config`, `infra/codex/config`, and `infra/pi/config`, with zero `controller/*` imports) reused by both `LoadConfig` and `cmd/subfleet/setup.go`, wires stateless driver config decoders (`NewConfigDecoder`) into `internal/config` to parse the initial YAML and learn `server.state_dir`, then constructs runtime drivers (`infra/driver/tmux.New(terminalProfiles(<state_dir>/tmux-logs))`, `infra/driver/acp.New(acpProfiles(<state_dir>/acp-logs))`, `infra/driver/pi.New`, `infra/driver/codex.New`), invokes `acpDriver.SweepStaleArtifacts(ctx)` after `sqlite.New` and loopback `listen` succeed (so a second daemon failing to bind the port cannot delete live artifacts), passes maps (`map[driver.Kind]Driver`, `map[driver.Kind]AvailabilityChecker`, `map[driver.Kind]daemon.ManagedAgentManager`) directly into use-case constructors with no wrapper types in `internal/app`, configures `internal/infra/logging` with a shared `*slog.LevelVar` injected directly into `usecase/daemon`, mounts the concrete MCP handler into `controller/http` after session restore, and orchestrates the 4-phase graceful shutdown sequence.
+  - Purpose: composition root wiring concrete daemon implementations across all layers: exposes `OrchestratorClientDecoders()` (`infra/antigravity/config`, `infra/claude/config`, `infra/codex/config`, and `infra/pi/config`, keyed by `domain/client` constants, with zero `controller/*` imports) reused by both `LoadConfig` and `cmd/subfleet/setup.go`, wires stateless driver config decoders (`NewConfigDecoder`) into `internal/config` to parse the initial YAML and learn `server.state_dir`, then constructs runtime drivers (`infra/driver/tmux.New(terminalProfiles(<state_dir>/tmux-logs))`, `infra/driver/acp.New(acpProfiles(<state_dir>/acp-logs))`, `infra/driver/pi.New`, `infra/driver/codex.New`), invokes `acpDriver.SweepStaleArtifacts(ctx)` after `sqlite.New` and loopback `listen` succeed (so a second daemon failing to bind the port cannot delete live artifacts), passes maps (`map[driver.Kind]Driver`, `map[driver.Kind]AvailabilityChecker`, `map[driver.Kind]daemon.ManagedAgentManager`) directly into use-case constructors with no wrapper types in `internal/app`, configures `internal/infra/logging` with a shared `*slog.LevelVar` injected directly into `usecase/daemon`, mounts the concrete MCP handler into `controller/http` after session restore, and orchestrates the 4-phase graceful shutdown sequence.
   - Interfaces: none (uses concrete types only).
 - `internal/config`:
   - Purpose: split into YAML-free `internal/config/env` (process environment variables `SUBFLEET_CONFIG`/`SUBFLEET_SESSION_ID`, default paths/ports/URLs, `ResolvePath`), reusable `internal/config/fields` (YAML `Fields` map decoder and `ReadFile`), `internal/config/watch` (`ThemePreferences` and `LoadThemePreference` for `subfleet watch`), and daemon YAML loader `internal/config` (loads and validates reloadable YAML daemon configuration and the shared `orchestrator:` section, owns the two-level mapping from authored YAML backend `type`/`profile` to `(driver.Kind, driver.ProfileKind)`, uses `ServerConfigDecoder`, `DriverConfigDecoder`, and `OrchestratorClientConfigDecoder` with `fields.Fields`, resolves YAML-relative `instructions_file` paths, and supplies the validated `internal/domain/config` snapshot on startup and reload). Driver and orchestrator-client settings are carried as opaque JSON bytes.
   - Contracts: YAML config file, process environment variables (`SUBFLEET_CONFIG`, `SUBFLEET_SESSION_ID`).
 - `internal/domain`:
-  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`client`, `config`, `session`, `catalog`, `driver`, `workflow`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/session`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
+  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`client`, `config`, `session`, `catalog`, `driver`, `workflow`); `domain/client` defines shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/session`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
 - `internal/usecase/daemon`:
   - Purpose: orchestrates serialized configuration reload, atomic managed-agent materialization and guarded pruning across registered `ManagedAgentManager` drivers, dynamic log-level updates via `*slog.LevelVar`, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
   - Consumes: `SessionLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
@@ -89,8 +89,8 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Consumes: `SessionSource`, `SessionQueryRepository`, `RunQueryRepository`, `ProjectDirResolver`, `WorkflowDiagnostics`.
   - Provides: `controller/http.OperatorUsecase`.
 - `internal/usecase/setup`:
-  - Purpose: orchestrates host-client setup (`setup` root + `setup/antigravity`, `setup/codex`, and `setup/pi` installers) including ownership checks, profile/flag validation, `hooks.state` diffing, and rollback-on-RPC-failure rules without `infra/*` or serialization tags.
-  - Consumes: `Installer` (`setup/antigravity`, `setup/codex`, `setup/pi`), `Store` (`infra/setup/*`), `AppServer` (`infra/setup/codex`).
+  - Purpose: orchestrates host-client setup (`setup` root + `setup/antigravity`, `setup/claude`, `setup/codex`, and `setup/pi` installers) including ownership checks, agent/profile/flag validation, `hooks.state` diffing, and rollback-on-RPC-failure rules without `infra/*` or serialization tags.
+  - Consumes: `Installer` (`setup/antigravity`, `setup/claude`, `setup/codex`, `setup/pi`), `Store` (`infra/setup/*`), `AppServer` (`infra/setup/codex`).
   - Provides: `controller/setup.Usecase`.
 - `internal/usecase/clienthook`:
   - Purpose: provider-neutral client-side hook orchestration (`SessionStart`, `RecordToken`, `Restore`, pseudo-XML formatting) for `subfleet hook`.
@@ -115,7 +115,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/controller/setup`:
   - Purpose: thin CLI controller validating setup options, delegating to `usecase/setup` (`controller/setup.Usecase`), and formatting `[]Action` results to stdout.
 - `internal/controller/hook`:
-  - Purpose: thin fail-open CLI hook dispatch (`Service`, `New`, `Adapter`, `RunHook`, `MaxHookPayload`, `EmptyHookReply`, `ExtractOrchestratorToken`) with `hook/antigravity`, `hook/codex`, and `hook/pi` stdin/stdout JSON envelope codecs delegating to `usecase/clienthook` (`controller/hook.Runner`).
+  - Purpose: thin fail-open CLI hook dispatch (`Service`, `New`, `Adapter`, `RunHook`, `MaxHookPayload`, `EmptyHookReply`, `ExtractOrchestratorToken`) with `hook/antigravity`, `hook/claude`, `hook/codex`, and `hook/pi` stdin/stdout JSON envelope codecs delegating to `usecase/clienthook` (`controller/hook.Runner`), using `domain/client` constants with zero `internal/infra/*` imports in production code.
 - `internal/repository/session`:
   - Purpose: monotonic sequence allocation and atomic transactions for orchestrators, sessions, turn results and event history.
 - `internal/repository/workflow`:
@@ -133,13 +133,15 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/infra/projectdir`:
   - Purpose: OS infrastructure adapter validating working directories, resolving physical paths, and discovering the Git common directory for daemon use cases (`session`, `workflow`, `orchestrator`, `operator`), with CLI-only `projectdir/watch` adapting `usecase/watch.ScopeResolver` so `internal/app` stays isolated from `watch` and TUI packages.
 - `internal/infra/antigravity`:
-  - Purpose: stateless Antigravity leaf constants (`ClientName`, `SubfleetServerKey`, event names) and `.md` agent YAML frontmatter codec (`DefinitionExtension`, `AgentDefinition`, `RenderAgentDefinition`, `EffectiveTools`), with `antigravity/config` (`orchestrator.clients.antigravity` YAML decoder) and `antigravity/checkpoint` (JSONL checkpoint reader for `usecase/clienthook`).
+  - Purpose: stateless Antigravity `.md` agent YAML frontmatter codec (`DefinitionExtension`, `AgentDefinition`, `RenderAgentDefinition`, `EffectiveTools`), with `antigravity/config` (`orchestrator.clients.antigravity` YAML decoder) and `antigravity/checkpoint` (JSONL checkpoint reader for `usecase/clienthook`).
+- `internal/infra/claude`:
+  - Purpose: stateless Claude Code `.md` agent YAML frontmatter codec (`DefinitionExtension`, `BuiltinAgentToolName`, `AgentDefinition`, `RenderAgentDefinition` ensuring line-1 `---` and `Agent` in `disallowedTools`), with `claude/config` (`orchestrator.clients.claude` YAML decoder).
 - `internal/infra/codex`:
-  - Purpose: stateless Codex leaf constants (`ClientName`, event names) and `codex/config` (`orchestrator.clients.codex` YAML decoder).
+  - Purpose: hosts `codex/config` (`orchestrator.clients.codex` YAML decoder).
 - `internal/infra/pi/config`:
   - Purpose: `orchestrator.clients.pi` YAML schema decoder (`tools`, `exclude_tools`, `replace_system_prompt`).
 - `internal/infra/setup`:
-  - Purpose: shared setup filesystem/command helpers (`AtomicWriteFile`, `ShellQuoteCommand`, `ExpandHomePath`, `ResolveExecutablePath`), with `setup/antigravity` (JSON/frontmatter file store), `setup/codex` (`go-toml/v2` config/profile store and `codex app-server --stdio` NDJSON JSON-RPC client), and `setup/pi` (`mcp.json` and ownership-marked `extensions/subfleet.ts` store with Pi built-in flag collision checks) implementing `usecase/setup/*` ports.
+  - Purpose: shared setup filesystem/command helpers (`AtomicWriteFile`, `ShellQuoteCommand`, `ExpandHomePath`, `ResolveExecutablePath`), with `setup/antigravity` (JSON/frontmatter file store), `setup/claude` (`.claude.json`, `settings.json`, and managed `agents/*.md` file store), `setup/codex` (`go-toml/v2` config/profile store and `codex app-server --stdio` NDJSON JSON-RPC client), and `setup/pi` (`mcp.json` and ownership-marked `extensions/subfleet.ts` store with Pi built-in flag collision checks) implementing `usecase/setup/*` ports.
 - `internal/infra/hookclient`:
   - Purpose: loopback `api/operator` HTTP client implementing `usecase/clienthook.DaemonClient` over `infra/loopbackhttp` with strict fail-open handling.
 - `internal/infra/mcpbridge`:
@@ -296,7 +298,7 @@ flowchart TD
     - fields/ - reusable YAML `Fields` mapping decoder and strict `ReadFile`
     - watch/ - `watch.theme` YAML preference loader (`ThemePreferences`, `LoadThemePreference`)
   - domain/ - pure domain models, value objects, and domain errors (zero serialization tags)
-    - client/ - orchestrator client and hook event identifiers (`pi.go`)
+    - client/ - shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`)
     - config/ - immutable runtime configuration model (`Config.ServerDriverSettings`, backend/agent settings as opaque `[]byte`)
     - session/ - caller `Identity`, `Origin`, `Credentials`, session status, turns, settlements, failure facts, and committed `HistoryEvent` records
     - catalog/ - availability states
@@ -313,6 +315,7 @@ flowchart TD
     - operator/ - operator session and run projections, SQLite project watch queries + write-fault overlay merge, history streaming
     - setup/ - host-client setup orchestration (`Service`, `Installer`, untagged `Options`/`Action`)
       - antigravity/ - Antigravity setup rules, ownership checks, and install/uninstall/dry-run planning
+      - claude/ - Claude Code setup rules, agent-name/ownership validation, and install/uninstall/dry-run planning
       - codex/ - Codex setup rules, profile validation, `hooks.state` diffing, and rollback policy
       - pi/ - Pi setup rules, `agent_name` syntax validation, ownership checks, and install/uninstall/dry-run planning
     - clienthook/ - provider-neutral client hook orchestration (`SessionStart`, `RecordToken`, `Restore`, pseudo-XML formatting)
@@ -325,6 +328,7 @@ flowchart TD
     - setup/ - thin CLI setup controller validating options and formatting `[]Action` output
     - hook/ - thin fail-open runtime hook dispatch (`Adapter`, `Registry`, `RunHook`)
       - antigravity/ - Antigravity hook stdin/stdout JSON envelope codec
+      - claude/ - Claude Code `session-start` and `post-tool` (with `agent_id` subagent filtering) stdin/stdout JSON envelope codec
       - codex/ - Codex `session-start` and `post-tool` stdin/stdout JSON envelope codec
       - pi/ - Pi `session-start`, `compact`, and `post-tool` stdin/stdout JSON envelope codec
     - watch/ - `bubbletea/v2` interactive terminal monitor and viewport cache
@@ -344,15 +348,18 @@ flowchart TD
     - mcpwire/ - shared bridge-daemon wire constants (`Path`, bridge headers, `ProtocolAdvice`)
     - projectdir/ - working directory validation, physical path resolution, and Git common directory discovery
       - watch/ - CLI-only `usecase/watch.ScopeResolver` adapter keeping `internal/app` isolated from `watch` and TUI packages
-    - antigravity/ - stateless Antigravity leaf constants and `.md` agent YAML frontmatter codec (`RenderAgentDefinition`, `EffectiveTools`)
+    - antigravity/ - stateless Antigravity `.md` agent YAML frontmatter codec (`RenderAgentDefinition`, `EffectiveTools`)
       - config/ - `orchestrator.clients.antigravity` YAML schema decoder
       - checkpoint/ - JSONL transcript `CHECKPOINT` reader for `usecase/clienthook`
-    - codex/ - stateless Codex leaf constants
+    - claude/ - stateless Claude Code `.md` agent YAML frontmatter codec (`RenderAgentDefinition`, `BuiltinAgentToolName`)
+      - config/ - `orchestrator.clients.claude` YAML schema decoder
+    - codex/ - Codex configuration codecs
       - config/ - `orchestrator.clients.codex` YAML schema decoder
     - pi/
       - config/ - `orchestrator.clients.pi` YAML schema decoder
     - setup/ - shared setup filesystem/command helpers (`AtomicWriteFile`, `ShellQuoteCommand`, `ExpandHomePath`, `ResolveExecutablePath`)
       - antigravity/ - Antigravity `mcp_config.json`, `hooks.json`, and managed orchestrator `.md` file store
+      - claude/ - Claude Code `.claude.json`, `settings.json`, and managed `agents/*.md` file store
       - codex/ - Codex `$CODEX_HOME/config.toml` / `hooks.json` / `<name>.config.toml` store and `codex app-server --stdio` RPC adapter
       - pi/ - Pi `mcp.json` and ownership-marked `extensions/subfleet.ts` store, extension renderer, and built-in flag collision checks
     - hookclient/ - loopback `api/operator` HTTP client for `usecase/clienthook`
@@ -438,15 +445,15 @@ Interfaces and their command/response types are owned by the consuming package a
   - Consumer: `usecase/catalog`; Providers: `infra/driver/*` (wired directly as `map[driver.Kind]AvailabilityChecker` in `internal/app`).
 - `internal/config.DriverConfigDecoder`, `internal/config.OrchestratorClientConfigDecoder`:
   - Location: `internal/config/interfaces.go`
-  - Consumer: `internal/config`; Providers: `infra/driver/pi`, `infra/driver/codex`, `infra/driver/acp`, `infra/driver/tmux` (drivers), and `infra/antigravity/config`, `infra/codex/config`, `infra/pi/config` (orchestrator clients, wired via `app.OrchestratorClientDecoders()`).
+  - Consumer: `internal/config`; Providers: `infra/driver/pi`, `infra/driver/codex`, `infra/driver/acp`, `infra/driver/tmux` (drivers), and `infra/antigravity/config`, `infra/claude/config`, `infra/codex/config`, `infra/pi/config` (orchestrator clients, wired via `app.OrchestratorClientDecoders()`).
 - `infra/driver/acp.Profile` and `infra/driver/acp.Session` (plus optional `SessionOpener`, `ManagedDefinitionProfile`, `OptionFallbackProfile`, and `StartupCleaner`):
   - Location: `internal/infra/driver/acp/interfaces.go`
   - Consumer: `infra/driver/acp`; Providers: `infra/driver/acp/generic`, `infra/driver/acp/antigravity` (wired as `map[driver.ProfileKind]ProfileRegistration` in `internal/app`).
 - `infra/driver/tmux.Profile` and `infra/driver/tmux.Session` (plus optional `ManagedDefinitionProfile`):
   - Location: `internal/infra/driver/tmux/interfaces.go`
   - Consumer: `infra/driver/tmux`; Provider: `infra/driver/tmux/antigravity` (wired as `map[driver.ProfileKind]ProfileRegistration` in `internal/app`).
-- `controller/setup.Usecase`, `usecase/setup.Installer`, `usecase/setup/antigravity.Store`, `usecase/setup/codex.{Store,AppServer}`, `usecase/setup/pi.Store`:
-  - Consumer/Provider chain: `controller/setup` -> `usecase/setup` (+ `antigravity`, `codex`, `pi`) -> `infra/setup/{antigravity,codex,pi}`.
+- `controller/setup.Usecase`, `usecase/setup.Installer`, `usecase/setup/antigravity.Store`, `usecase/setup/claude.Store`, `usecase/setup/codex.{Store,AppServer}`, `usecase/setup/pi.Store`:
+  - Consumer/Provider chain: `controller/setup` -> `usecase/setup` (+ `antigravity`, `claude`, `codex`, `pi`) -> `infra/setup/{antigravity,claude,codex,pi}`.
 - `controller/hook.Runner`, `usecase/clienthook.{DaemonClient,StateStore,CheckpointReader}`:
   - Consumer/Provider chain: `controller/hook` -> `usecase/clienthook` -> `infra/hookclient`, `repository/hookstate`, `infra/antigravity/checkpoint`.
 - `controller/bridge.Usecase`, `usecase/bridge.Upstream`:
@@ -525,7 +532,7 @@ Internal failures retain their causes until serialization. Operator responses an
 - **Daemon configuration** (loaded from reloadable YAML file via `internal/config` into `internal/domain/config`):
   - `server`: `host` (`127.0.0.1`), `port` (default `7337`), `state_dir`, `idle_ttl_seconds`, `max_depth`, `log_level`, `log_max_size_mib` (positive integer, default `10`), `log_max_archives` (positive integer, default `3`), plus driver-owned server fields (`server.tmux_socket` validated by `infra/driver/tmux` even when no tmux backend is configured).
   - `backends`: driver `type`, optional `profile`, executable `bin`, `extra_args`, `env`, and driver/profile-specific backend settings validated by `DriverConfigDecoder` and carried as opaque JSON bytes.
-  - `orchestrator`: optional top-level grants for roles and workflows (each defaulting to all configured targets), shared orchestrator profile settings (`agent_name`, `instructions`, `instructions_file`), and strictly validated client-specific subsections under `orchestrator.clients.<client>` (`antigravity`, `codex`, `pi`) validated by `OrchestratorClientConfigDecoder`.
+  - `orchestrator`: optional top-level grants for roles and workflows (each defaulting to all configured targets), shared orchestrator profile settings (`agent_name`, `instructions`, `instructions_file`), and strictly validated client-specific subsections under `orchestrator.clients.<client>` (`antigravity`, `claude`, `codex`, `pi`) validated by `OrchestratorClientConfigDecoder`.
   - `agents`: launchable roles with their own grants, each defaulting to none. Roles bind a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, and driver-specific per-agent options validated against the selected backend and carried as opaque JSON bytes.
   - `workflows_dir`: optional directory of workflow definitions. Validation and literal prompt expansion precede publication; omission disables workflow requests without changing saved runs.
 - **Restore validation**: persisted `launch_settings_json`, `driver_launch_json`, and `runtime_json` are validated on startup via `Driver.ValidateSaved` without applying YAML-only defaults or path normalization. Start with an empty state directory for a new installation; recovery applies to the same version.

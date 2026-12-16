@@ -3,15 +3,6 @@ package antigravity
 
 import "github.com/samber/mo"
 
-// ClientSpec carries host-client identifiers injected at application composition time.
-type ClientSpec struct {
-	ClientName         string
-	ServerKey          string
-	EventSessionStart  string
-	EventPostTool      string
-	EventPreInvocation string
-}
-
 // ToolSpec describes Antigravity's eager and background settings for one exposed MCP tool.
 type ToolSpec struct {
 	Name       string

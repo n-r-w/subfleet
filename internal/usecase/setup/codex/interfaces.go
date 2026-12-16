@@ -7,14 +7,6 @@ import (
 	"github.com/samber/mo"
 )
 
-// ClientSpec carries host-client identifiers injected at application composition time.
-type ClientSpec struct {
-	ClientName        string
-	EventSessionStart string
-	EventPostTool     string
-	SessionIDEnv      string
-}
-
 // HookCommandSpec describes one shell command hook handler in Codex's hooks.json.
 type HookCommandSpec struct {
 	BinaryPath             string

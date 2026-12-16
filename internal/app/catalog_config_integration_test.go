@@ -44,6 +44,13 @@ orchestrator:
       approval_policy: on-request
       web_search: cached
       shell_tool: false
+    claude:
+      description: Claude orchestrator.
+      tools: [Read, Edit]
+      disallowed_tools: [WebFetch]
+      model: sonnet
+      effort: high
+      permission_mode: acceptEdits
     pi:
       tools: [read, grep, 'mcp__subfleet__*']
       exclude_tools: [bash]
@@ -131,6 +138,34 @@ agents:
 	require.Contains(t, first, run.ID)
 	require.Contains(t, first, `"workflow_id":"audit"`)
 	require.Empty(t, next)
+}
+
+// TestLoadClaudeClientNullAndEmptyBlocks verifies null and empty orchestrator.clients.claude blocks load with defaults.
+func TestLoadClaudeClientNullAndEmptyBlocks(t *testing.T) {
+	t.Parallel()
+
+	// Arrange null and empty Claude orchestrator client YAML blocks.
+	cases := []struct {
+		name string
+		yaml string
+	}{
+		{name: "null claude block", yaml: "orchestrator:\n  clients:\n    claude: null\n"},
+		{name: "empty claude block", yaml: "orchestrator:\n  clients:\n    claude: {}\n"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(tc.yaml), 0o600))
+
+			// Act: load through production LoadConfig with registered orchestrator client decoders.
+			_, err := LoadConfig(path)
+
+			// Assert loading succeeds without error.
+			require.NoError(t, err)
+		})
+	}
 }
 
 // TestRejectWorkflowSelection checks startup against an existing definition and both supported file extensions.
@@ -306,6 +341,21 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 			"invalid codex orchestrator web_search",
 			"orchestrator: {clients: {codex: {web_search: online}}}",
 			"web_search",
+		},
+		{
+			"unknown claude orchestrator client setting",
+			"orchestrator: {clients: {claude: {bad_key: true}}}",
+			"bad_key",
+		},
+		{
+			"invalid claude orchestrator effort",
+			"orchestrator: {clients: {claude: {effort: extreme}}}",
+			"effort",
+		},
+		{
+			"invalid claude orchestrator permission_mode",
+			"orchestrator: {clients: {claude: {permission_mode: unrestricted}}}",
+			"permission_mode",
 		},
 		{
 			"unknown pi orchestrator client setting",

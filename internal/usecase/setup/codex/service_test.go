@@ -11,15 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/domain/client"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 )
 
-var testClientSpec = ClientSpec{
-	ClientName:        "codex",
-	EventSessionStart: "session-start",
-	EventPostTool:     "post-tool",
-	SessionIDEnv:      "SUBFLEET_SESSION_ID",
-}
+const testSessionIDEnv = "SUBFLEET_SESSION_ID"
 
 func makeTestHookEntry(key, eventName, command, currentHash string) HookEntry {
 	return HookEntry{
@@ -112,7 +108,7 @@ func TestBuildUninstallHooksStateEdits(t *testing.T) {
 		}
 
 		// Act compute collision-free edits.
-		svc := New(nil, nil, testClientSpec)
+		svc := New(nil, nil, testSessionIDEnv)
 		edits, err := svc.buildUninstallHooksStateEdits(before, after, persisted)
 		require.NoError(t, err)
 
@@ -154,7 +150,7 @@ func TestBuildUninstallHooksStateEdits(t *testing.T) {
 		}
 
 		// Act compute edits.
-		svc := New(nil, nil, testClientSpec)
+		svc := New(nil, nil, testSessionIDEnv)
 		edits, err := svc.buildUninstallHooksStateEdits(before, after, persisted)
 		require.NoError(t, err)
 
@@ -167,7 +163,7 @@ func TestBuildUninstallHooksStateEdits(t *testing.T) {
 	t.Run("rejects mismatched non-Subfleet hook counts and checks helper rules", func(t *testing.T) {
 		t.Parallel()
 
-		svc := New(nil, nil, testClientSpec)
+		svc := New(nil, nil, testSessionIDEnv)
 		_, err := svc.buildUninstallHooksStateEdits(
 			[]HookEntry{makeTestHookEntry("k0", "sessionStart", "echo a", "")},
 			nil,
@@ -248,8 +244,8 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 			MatchesDesiredMCP: false,
 			HooksState:        map[string]HookStateEntry{},
 		}, nil)
-		svc := New(store, appServer, testClientSpec)
-		require.Equal(t, testClientSpec.ClientName, svc.Name())
+		svc := New(store, appServer, testSessionIDEnv)
+		require.Equal(t, client.Codex, svc.Name())
 
 		wantHooksSpec := svc.buildHooksInstallSpec("/bin/subfleet")
 		require.Len(t, wantHooksSpec.Events, 2)
@@ -347,7 +343,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 			MatchesDesiredMCP: false,
 			HooksState:        map[string]HookStateEntry{},
 		}, nil)
-		svc := New(store, appServer, testClientSpec)
+		svc := New(store, appServer, testSessionIDEnv)
 		store.EXPECT().PlanHooksUninstall(hooksPath, svc.buildHooksUninstallSpec()).Return(HooksPlan{
 			Path:     hooksPath,
 			Original: origHooks,
@@ -394,7 +390,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 		store.EXPECT().ListProfileFiles(cfgDir).Return(nil, nil)
 		store.EXPECT().DirExists(cfgDir).Return(false, nil)
 
-		svc := New(store, appServer, testClientSpec)
+		svc := New(store, appServer, testSessionIDEnv)
 
 		// Act run uninstall on absent dir.
 		actions, err := svc.Setup(t.Context(), setupuc.Options{

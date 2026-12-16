@@ -250,17 +250,13 @@ orchestrator:
 	require.ErrorContains(t, err, "unknown")
 }
 
-// TestHookCodexCLICommands verifies subfleet hook codex session-start, post-tool, restore, and daemon-down fail-open.
-func TestHookCodexCLICommands(t *testing.T) {
-	t.Parallel()
-
-	// Arrange loopback daemon HTTP server recording hook requests and a real StateStore directory.
+// newHookCLITestServer starts a loopback hook server returning tokStart on session-start and recording restore calls.
+func newHookCLITestServer(t *testing.T, tokStart string) (*httptest.Server, func() operator.HookRestoreRequest) {
+	t.Helper()
 	var (
 		mu             sync.Mutex
 		lastRestoreReq operator.HookRestoreRequest
 	)
-	tokStart := "sfo_cli_start"
-	tokInit := "sfo_cli_init"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -302,6 +298,105 @@ func TestHookCodexCLICommands(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
+	return srv, func() operator.HookRestoreRequest {
+		mu.Lock()
+		defer mu.Unlock()
+		return lastRestoreReq
+	}
+}
+
+// assertHookCLIBoundSession verifies SUBFLEET_SESSION_ID forwarding for a client hook's startup and compact events.
+func assertHookCLIBoundSession(t *testing.T, client, sessionID, boundID string) {
+	t.Helper()
+
+	var (
+		mu             sync.Mutex
+		gotSessionID   string
+		gotRestoreSess string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/hooks/session-start":
+			var req operator.HookSessionStartRequest
+			if err := json.UnmarshalRead(r.Body, &req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			if req.SessionId != nil {
+				gotSessionID = *req.SessionId
+			}
+			mu.Unlock()
+			_ = json.MarshalWrite(w, operator.HookSessionStartResponse{
+				OrchestratorToken: nil,
+				Subagents:         nil,
+				Workflows:         nil,
+			})
+		case "/api/v1/hooks/restore":
+			var req operator.HookRestoreRequest
+			if err := json.UnmarshalRead(r.Body, &req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			if req.SessionId != nil {
+				gotRestoreSess = *req.SessionId
+			}
+			mu.Unlock()
+			_ = json.MarshalWrite(w, operator.HookRestoreResponse{
+				OrchestratorToken: nil,
+				Subagents:         nil,
+				Workflows:         nil,
+				WorkflowRun:       nil,
+				Sessions:          nil,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	stateDir := filepath.Join(t.TempDir(), "state")
+
+	// Act: run startup and compact as a delegated leaf subagent.
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", client, "session-start", "-u", srv.URL, "--state-dir", stateDir},
+		strings.NewReader(`{"session_id":"`+sessionID+`","cwd":"/tmp/work","source":"startup"}`),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
+
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", client, "session-start", "-u", srv.URL, "--state-dir", stateDir},
+		strings.NewReader(`{"session_id":"`+sessionID+`","cwd":"/tmp/work","source":"compact"}`),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
+
+	// Assert daemon received the bound session ID on both SessionStart and Restore.
+	mu.Lock()
+	require.Equal(t, boundID, gotSessionID)
+	require.Equal(t, boundID, gotRestoreSess)
+	mu.Unlock()
+}
+
+// TestHookCodexCLICommands verifies subfleet hook codex session-start, post-tool, restore, and daemon-down fail-open.
+func TestHookCodexCLICommands(t *testing.T) {
+	t.Parallel()
+
+	// Arrange loopback daemon HTTP server recording hook requests and a real StateStore directory.
+	const (
+		tokStart = "sfo_cli_start"
+		tokInit  = "sfo_cli_init"
+	)
+	srv, lastRestore := newHookCLITestServer(t, tokStart)
 
 	stateDir := filepath.Join(t.TempDir(), "state")
 
@@ -369,10 +464,9 @@ func TestHookCodexCLICommands(t *testing.T) {
 		"<orchestrator_token>"+tokInit+"</orchestrator_token>",
 	)
 
-	mu.Lock()
-	require.NotNil(t, lastRestoreReq.OrchestratorToken)
-	require.Equal(t, tokInit, *lastRestoreReq.OrchestratorToken)
-	mu.Unlock()
+	restoreReq := lastRestore()
+	require.NotNil(t, restoreReq.OrchestratorToken)
+	require.Equal(t, tokInit, *restoreReq.OrchestratorToken)
 
 	// Act & Assert daemon-down fails open with "{}\n" and nil error.
 	stdout.Reset()
@@ -389,86 +483,140 @@ func TestHookCodexCLICommands(t *testing.T) {
 
 // TestHookCodexCLIBoundSession verifies SUBFLEET_SESSION_ID binding is forwarded by subfleet hook codex.
 func TestHookCodexCLIBoundSession(t *testing.T) {
-	// Arrange loopback daemon HTTP server capturing session_id from SessionStart and SUBFLEET_SESSION_ID env var.
+	// Arrange, Act & Assert delegated session binding for Codex hooks.
 	const boundID = "sf-42"
 	t.Setenv(env.SessionIDEnv, boundID)
+	assertHookCLIBoundSession(t, "codex", "codex-leaf", boundID)
+}
 
-	var (
-		mu             sync.Mutex
-		gotSessionID   string
-		gotRestoreSess string
+// TestHookClaudeCLICommands verifies subfleet hook claude session-start, post-tool, agent_id filtering,
+// restore, daemon-down fail-open, and parse-time fail-open.
+func TestHookClaudeCLICommands(t *testing.T) {
+	t.Parallel()
+
+	// Arrange loopback daemon HTTP server recording hook requests and a real StateStore directory.
+	const (
+		tokStart = "sfo_claude_cli_start"
+		tokInit  = "sfo_claude_cli_init"
 	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/hooks/session-start":
-			var req operator.HookSessionStartRequest
-			if err := json.UnmarshalRead(r.Body, &req); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			mu.Lock()
-			if req.SessionId != nil {
-				gotSessionID = *req.SessionId
-			}
-			mu.Unlock()
-			_ = json.MarshalWrite(w, operator.HookSessionStartResponse{
-				OrchestratorToken: nil,
-				Subagents:         nil,
-				Workflows:         nil,
-			})
-		case "/api/v1/hooks/restore":
-			var req operator.HookRestoreRequest
-			if err := json.UnmarshalRead(r.Body, &req); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			mu.Lock()
-			if req.SessionId != nil {
-				gotRestoreSess = *req.SessionId
-			}
-			mu.Unlock()
-			_ = json.MarshalWrite(w, operator.HookRestoreResponse{
-				OrchestratorToken: nil,
-				Subagents:         nil,
-				Workflows:         nil,
-				WorkflowRun:       nil,
-				Sessions:          nil,
-			})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
+	srv, lastRestore := newHookCLITestServer(t, tokStart)
 
 	stateDir := filepath.Join(t.TempDir(), "state")
 
-	// Act: run startup and compact as a delegated leaf subagent.
+	// Act: invoke subfleet hook claude session-start for startup.
 	var stdout, stderr bytes.Buffer
 	require.NoError(t, runWithStdin(
 		t.Context(),
-		[]string{"hook", "codex", "session-start", "-u", srv.URL, "--state-dir", stateDir},
-		strings.NewReader(`{"session_id":"codex-leaf","cwd":"/tmp/work","source":"startup"}`),
+		[]string{"hook", "claude", "session-start", "-u", srv.URL, "--state-dir", stateDir, "--managed-by-hooks"},
+		strings.NewReader(`{"session_id":"claude-cli-1","cwd":"/tmp/work","source":"startup"}`),
 		&stdout,
 		&stderr,
 	))
-	require.Equal(t, hook.EmptyHookReply, stdout.String())
 
+	// Assert Claude hookSpecificOutput envelope contains startup token.
+	var startReply struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &startReply))
+	require.Equal(t, "SessionStart", startReply.HookSpecificOutput.HookEventName)
+	require.Contains(
+		t,
+		startReply.HookSpecificOutput.AdditionalContext,
+		"<orchestrator_token>"+tokStart+"</orchestrator_token>",
+	)
+
+	// Act: invoke subfleet hook claude post-tool with mcp__subfleet__init updating token.
 	stdout.Reset()
+	stderr.Reset()
+	postToolJSON := `{"session_id":"claude-cli-1","tool_name":"mcp__subfleet__init","tool_input":{},` +
+		`"tool_response":{"content":[{"type":"text","text":"{\"orchestrator_token\":\"` + tokInit + `\"}"}]}}`
 	require.NoError(t, runWithStdin(
 		t.Context(),
-		[]string{"hook", "codex", "session-start", "-u", srv.URL, "--state-dir", stateDir},
-		strings.NewReader(`{"session_id":"codex-leaf","cwd":"/tmp/work","source":"compact"}`),
+		[]string{"hook", "claude", "post-tool", "-u", srv.URL, "--state-dir", stateDir},
+		strings.NewReader(postToolJSON),
 		&stdout,
 		&stderr,
 	))
 	require.Equal(t, hook.EmptyHookReply, stdout.String())
 
-	// Assert daemon received the bound session ID on both SessionStart and Restore.
-	mu.Lock()
-	require.Equal(t, boundID, gotSessionID)
-	require.Equal(t, boundID, gotRestoreSess)
-	mu.Unlock()
+	// Act: invoke subfleet hook claude post-tool with non-empty agent_id (built-in subagent must not clobber token).
+	stdout.Reset()
+	stderr.Reset()
+	subagentPostToolJSON := `{"session_id":"claude-cli-1","agent_id":"builtin-sub-1","tool_name":"mcp__subfleet__init",` +
+		`"tool_input":{"orchestrator_token":"sfo_subagent_clobber"},` +
+		`"tool_response":{"orchestrator_token":"sfo_subagent_clobber"}}`
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "claude", "post-tool", "-u", srv.URL, "--state-dir", stateDir},
+		strings.NewReader(subagentPostToolJSON),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
+
+	// Act: invoke subfleet hook claude session-start for compact and assert restore used tokInit (not subagent token).
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "claude", "session-start", "-u", srv.URL, "--state-dir", stateDir, "--managed-by-hooks"},
+		strings.NewReader(`{"session_id":"claude-cli-1","cwd":"/tmp/work","source":"compact"}`),
+		&stdout,
+		&stderr,
+	))
+	var restoreReply struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &restoreReply))
+	require.Equal(t, "SessionStart", restoreReply.HookSpecificOutput.HookEventName)
+	require.Contains(t, restoreReply.HookSpecificOutput.AdditionalContext, "<subfleet_restored")
+	require.Contains(
+		t,
+		restoreReply.HookSpecificOutput.AdditionalContext,
+		"<orchestrator_token>"+tokInit+"</orchestrator_token>",
+	)
+
+	restoreReq := lastRestore()
+	require.NotNil(t, restoreReq.OrchestratorToken)
+	require.Equal(t, tokInit, *restoreReq.OrchestratorToken)
+
+	// Act & Assert daemon-down fails open with "{}\n" and nil error.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "claude", "session-start", "-u", "http://127.0.0.1:1", "--state-dir", stateDir},
+		strings.NewReader(`{"session_id":"claude-cli-down","cwd":"/tmp/work","source":"startup"}`),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
+
+	// Act & Assert unknown flag after hook claude session-start fails open at parse time with "{}\n" and nil error.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "claude", "session-start", "--unknown-future-flag"},
+		strings.NewReader(`{"session_id":"claude-cli-flag","cwd":"/tmp/work","source":"startup"}`),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
+}
+
+// TestHookClaudeCLIBoundSession verifies SUBFLEET_SESSION_ID binding is forwarded by subfleet hook claude.
+func TestHookClaudeCLIBoundSession(t *testing.T) {
+	// Arrange, Act & Assert delegated session binding for Claude hooks.
+	const boundID = "sf-77"
+	t.Setenv(env.SessionIDEnv, boundID)
+	assertHookCLIBoundSession(t, "claude", "claude-leaf", boundID)
 }
 
 const envWantFakeCodexCLI = "GO_WANT_FAKE_CODEX_CLI"
@@ -825,4 +973,227 @@ func applyFakeCLIHooksStateEdit(doc map[string]any, quoted string, isNull bool, 
 	}
 	stateTbl[key] = val
 	return nil
+}
+
+// TestSetupClaudeCLICommands verifies `subfleet setup claude` end-to-end through the CLI:
+// dry-run, clean install with full orchestrator.clients.claude settings, idempotency,
+// foreign agent & invalid agent_name rejection, and uninstall.
+func TestSetupClaudeCLICommands(t *testing.T) {
+	t.Parallel()
+
+	// Arrange Subfleet config with full orchestrator.clients.claude settings and an isolated Claude config dir.
+	subfleetDir := t.TempDir()
+	instrDir := filepath.Join(subfleetDir, "agents")
+	require.NoError(t, os.MkdirAll(instrDir, 0o750))
+	instrPath := filepath.Join(instrDir, "lead.md")
+	require.NoError(t, os.WriteFile(instrPath, []byte("File-based Claude rules.\n"), 0o600))
+
+	cfgPath := filepath.Join(subfleetDir, "config.yaml")
+	cfgYAML := `
+orchestrator:
+  agents: '*'
+  agent_name: lead
+  instructions: Inline Claude rules.
+  instructions_file: agents/lead.md
+  clients:
+    claude:
+      description: Main Claude orchestrator.
+      tools: [Read, Edit]
+      disallowed_tools: [Bash]
+      model: opus
+      effort: high
+      permission_mode: acceptEdits
+`
+	require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o600))
+
+	claudeDir := filepath.Join(t.TempDir(), "claude-cfg")
+	mcpPath := filepath.Join(claudeDir, ".claude.json")
+	settingsPath := filepath.Join(claudeDir, "settings.json")
+	agentPath := filepath.Join(claudeDir, "agents", "lead.md")
+
+	// Act & Assert --dry-run reports planned creations without creating any files.
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--dry-run", "--config", cfgPath, "--config-dir", claudeDir},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+mcpPath+" (dry-run)\n")
+	require.Contains(t, stdout.String(), "create: "+settingsPath+" (dry-run)\n")
+	require.Contains(t, stdout.String(), "create: "+agentPath+" (dry-run)\n")
+	_, statErr := os.Stat(mcpPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	_, statErr = os.Stat(settingsPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	_, statErr = os.Stat(agentPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+
+	// Act & Assert real install creates .claude.json, settings.json, and agents/lead.md.
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", cfgPath, "--config-dir", claudeDir},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+mcpPath+"\n")
+	require.Contains(t, stdout.String(), "create: "+settingsPath+"\n")
+	require.Contains(t, stdout.String(), "create: "+agentPath+"\n")
+
+	var mcpDoc map[string]any
+	mcpBytes, err := os.ReadFile(mcpPath)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(mcpBytes, &mcpDoc))
+	subfleetServer := mcpDoc["mcpServers"].(map[string]any)["subfleet"].(map[string]any)
+	require.Equal(t, "stdio", subfleetServer["type"])
+	require.Equal(t, []any{"mcp", "--managed-by-hooks"}, subfleetServer["args"])
+	require.EqualValues(t, 3600000, subfleetServer["timeout"])
+	require.Equal(t, true, subfleetServer["alwaysLoad"])
+
+	var settingsDoc map[string]any
+	settingsBytes, err := os.ReadFile(settingsPath)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(settingsBytes, &settingsDoc))
+	require.NotContains(t, settingsDoc, "agent")
+	hooksMap := settingsDoc["hooks"].(map[string]any)
+	require.Contains(t, hooksMap, "SessionStart")
+	require.Contains(t, hooksMap, "PostToolUse")
+
+	agentBytes, err := os.ReadFile(agentPath)
+	require.NoError(t, err)
+	agentText := string(agentBytes)
+	require.True(t, strings.HasPrefix(agentText, "---\n"))
+	require.Contains(t, agentText, "name: lead\n")
+	require.Contains(t, agentText, "description: Main Claude orchestrator.\n")
+	require.Contains(t, agentText, "- Read\n")
+	require.Contains(t, agentText, "- Edit\n")
+	require.Contains(t, agentText, "- Bash\n")
+	require.Contains(t, agentText, "- Agent\n")
+	require.Contains(t, agentText, "model: opus\n")
+	require.Contains(t, agentText, "effort: high\n")
+	require.Contains(t, agentText, "permissionMode: acceptEdits\n")
+	require.Contains(t, agentText, "<!-- managed by subfleet setup; do not edit manually -->\n")
+	require.Contains(t, agentText, "Inline Claude rules.\n\nFile-based Claude rules.\n")
+
+	// Act & Assert second install is idempotent.
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", cfgPath, "--config-dir", claudeDir},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "unchanged: "+mcpPath+"\n")
+	require.Contains(t, stdout.String(), "unchanged: "+settingsPath+"\n")
+	require.Contains(t, stdout.String(), "unchanged: "+agentPath+"\n")
+
+	// Arrange a foreign agent file and a config targeting it.
+	foreignPath := filepath.Join(claudeDir, "agents", "foreign.md")
+	foreignContent := "---\nname: foreign\n---\nUser owned.\n"
+	require.NoError(t, os.WriteFile(foreignPath, []byte(foreignContent), 0o600))
+	conflictCfg := filepath.Join(subfleetDir, "conflict.yaml")
+	require.NoError(t, os.WriteFile(conflictCfg, []byte("orchestrator:\n  agent_name: foreign\n"), 0o600))
+
+	// Act & Assert install rejects foreign target agent without touching it.
+	err = runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", conflictCfg, "--config-dir", claudeDir},
+		strings.NewReader(""),
+		&bytes.Buffer{},
+		&bytes.Buffer{},
+	)
+	require.ErrorContains(t, err, foreignPath)
+	gotForeign, err := os.ReadFile(foreignPath)
+	require.NoError(t, err)
+	require.Equal(t, foreignContent, string(gotForeign))
+
+	// Arrange configs with Claude-invalid agent names (-bad, bad:name).
+	for _, badName := range []string{"-bad", "bad:name"} {
+		badCfg := filepath.Join(subfleetDir, "bad-"+strings.ReplaceAll(badName, ":", "_")+".yaml")
+		require.NoError(t, os.WriteFile(badCfg, []byte("orchestrator:\n  agent_name: "+badName+"\n"), 0o600))
+		err = runWithStdin(
+			t.Context(),
+			[]string{"setup", "claude", "--config", badCfg, "--config-dir", claudeDir},
+			strings.NewReader(""),
+			&bytes.Buffer{},
+			&bytes.Buffer{},
+		)
+		require.Error(t, err)
+	}
+
+	// Act & Assert --uninstall succeeds even after instructions_file is deleted,
+	// removes managed lead.md, updates shared files, and preserves foreign.md.
+	require.NoError(t, os.Remove(instrPath))
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--uninstall", "--config", cfgPath, "--config-dir", claudeDir},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "update: "+mcpPath+"\n")
+	require.Contains(t, stdout.String(), "update: "+settingsPath+"\n")
+	require.Contains(t, stdout.String(), "remove: "+agentPath+"\n")
+	_, statErr = os.Stat(agentPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	gotForeign, err = os.ReadFile(foreignPath)
+	require.NoError(t, err)
+	require.Equal(t, foreignContent, string(gotForeign))
+}
+
+// TestSetupClaudeCLIPathResolution verifies default $HOME/.claude.json vs CLAUDE_CONFIG_DIR vs --config-dir via CLI.
+func TestSetupClaudeCLIPathResolution(t *testing.T) {
+	// Arrange isolated HOME, empty Subfleet config, and unset CLAUDE_CONFIG_DIR.
+	home := t.TempDir()
+	emptyCfg := filepath.Join(t.TempDir(), "empty.yaml")
+	require.NoError(t, os.WriteFile(emptyCfg, []byte(""), 0o600))
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+
+	// Act & Assert default setup creates $HOME/.claude.json and $HOME/.claude/{settings.json,agents/subfleet.md}.
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", emptyCfg},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(home, ".claude.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(home, ".claude", "settings.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(home, ".claude", "agents", "subfleet.md")+"\n")
+
+	// Act & Assert CLAUDE_CONFIG_DIR directs all three files under CLAUDE_CONFIG_DIR.
+	envDir := filepath.Join(home, "custom-env-claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", envDir)
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", emptyCfg},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(envDir, ".claude.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(envDir, "settings.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(envDir, "agents", "subfleet.md")+"\n")
+
+	// Act & Assert --config-dir takes precedence over CLAUDE_CONFIG_DIR.
+	flagDir := filepath.Join(home, "custom-flag-claude")
+	stdout.Reset()
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"setup", "claude", "--config", emptyCfg, "--config-dir", flagDir},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	))
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(flagDir, ".claude.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(flagDir, "settings.json")+"\n")
+	require.Contains(t, stdout.String(), "create: "+filepath.Join(flagDir, "agents", "subfleet.md")+"\n")
 }

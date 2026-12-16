@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	setupctrl "github.com/n-r-w/subfleet/internal/controller/setup"
-	infraag "github.com/n-r-w/subfleet/internal/infra/antigravity"
+	"github.com/n-r-w/subfleet/internal/domain/client"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 	aguc "github.com/n-r-w/subfleet/internal/usecase/setup/antigravity"
 )
@@ -28,13 +28,7 @@ const (
 )
 
 func newTestAntigravityController() *setupctrl.Service {
-	installer := aguc.New(NewStore(), aguc.ClientSpec{
-		ClientName:         infraag.ClientName,
-		ServerKey:          infraag.SubfleetServerKey,
-		EventSessionStart:  infraag.EventSessionStart,
-		EventPostTool:      infraag.EventPostTool,
-		EventPreInvocation: infraag.EventPreInvocation,
-	})
+	installer := aguc.New(NewStore())
 	return setupctrl.New(setupuc.New(nil, installer))
 }
 
@@ -60,7 +54,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Arrange an empty config directory.
 		cfgDir := filepath.Join(t.TempDir(), "gemini-config")
 		req := setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        binPath,
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -134,7 +128,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: run dry-run first and verify files are not modified.
 		var dryOut bytes.Buffer
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        binPath,
 			ConfigDir:         cfgDir,
 			DryRun:            true,
@@ -148,7 +142,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 
 		// Act: apply setup.
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        binPath,
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -181,7 +175,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: run uninstall --dry-run and verify subfleet keys remain.
 		dryOut.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            true,
@@ -193,7 +187,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 
 		// Act: run uninstall.
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -243,7 +237,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: dry-run create reports planned creation without creating subfleet.md.
 		var out bytes.Buffer
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        binPath,
 			ConfigDir:         cfgDir,
 			DryRun:            true,
@@ -257,7 +251,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: install creates subfleet.md with 0600 permissions and leaves foreign main.md untouched.
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        binPath,
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -281,7 +275,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: repeat install reports unchanged.
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        binPath,
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -295,7 +289,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		agentV2.Body = "Second version instructions."
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        binPath,
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -310,7 +304,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: uninstall --dry-run reports remove without deleting managed file.
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            true,
@@ -324,7 +318,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: uninstall without config scans markers, deletes managed file, preserves foreign main.md.
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -341,7 +335,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: uninstall again when orchestrator agent is configured reports unchanged.
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -379,7 +373,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act & Assert install and dry-run both fail and leave all files byte-identical.
 		for _, dryRun := range []bool{false, true} {
 			err := ctrl.Run(t.Context(), setupctrl.Request{
-				Client:            infraag.ClientName,
+				Client:            client.Antigravity,
 				BinaryPath:        binPath,
 				ConfigDir:         cfgDir,
 				DryRun:            dryRun,
@@ -392,7 +386,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 
 		// Act & Assert uninstall on unmarked target agent also fails without modifying mcp_config or hooks.
 		err := ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -431,7 +425,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		}
 		customPath := filepath.Join(agentsDir, "custom-orch.md")
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        binPath,
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -446,7 +440,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: run uninstall with no config (OrchestratorAgent=None).
 		var out bytes.Buffer
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -479,7 +473,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: install with grants-only orchestrator config.
 		var out bytes.Buffer
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        binPath,
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -495,7 +489,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		// Act: uninstall with the same grants-only orchestrator config.
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
-			Client:            infraag.ClientName,
+			Client:            client.Antigravity,
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -538,7 +532,7 @@ func TestSetupFromScratchIdempotentPreserveDryRunAndUninstall(t *testing.T) {
 		} {
 			var out bytes.Buffer
 			err := ctrl.Run(t.Context(), setupctrl.Request{
-				Client:            infraag.ClientName,
+				Client:            client.Antigravity,
 				BinaryPath:        binPath,
 				ConfigDir:         tc.cfgDir,
 				DryRun:            false,

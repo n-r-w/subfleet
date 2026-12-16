@@ -11,16 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/domain/client"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 )
-
-var testClientSpec = ClientSpec{
-	ClientName:         "antigravity",
-	ServerKey:          "subfleet",
-	EventSessionStart:  "session-start",
-	EventPostTool:      "post-tool",
-	EventPreInvocation: "pre-invocation",
-}
 
 // TestHasOwnershipMarker checks exact line matching for Subfleet ownership markers.
 func TestHasOwnershipMarker(t *testing.T) {
@@ -72,8 +65,8 @@ func TestServiceInstall(t *testing.T) {
 			OwnershipMarker: orchestratorOwnershipMarker,
 			Body:            "Body",
 		}).Return(renderedAgent, nil)
-		svc := New(store, testClientSpec)
-		require.Equal(t, testClientSpec.ClientName, svc.Name())
+		svc := New(store)
+		require.Equal(t, client.Antigravity, svc.Name())
 
 		wantMCP := svc.buildMCPServerSpec("/bin/subfleet")
 		wantHooks := svc.buildHooksSpec("/bin/subfleet")
@@ -148,7 +141,7 @@ func TestServiceInstall(t *testing.T) {
 			Description: "Default.",
 			Tools:       mo.None[[]string](),
 		}, nil)
-		svc := New(store, testClientSpec)
+		svc := New(store)
 		store.EXPECT().PlanMCPInstall(mcpPath, svc.buildMCPServerSpec("/bin/subfleet")).Return(ConfigPlan{
 			Path:    mcpPath,
 			Existed: true,
@@ -226,7 +219,7 @@ func TestServiceInstall(t *testing.T) {
 				}, nil)
 				store.EXPECT().InspectFile(agentPath).Return(tc.fileState, nil)
 
-				svc := New(store, testClientSpec)
+				svc := New(store)
 				_, err := svc.Setup(t.Context(), setupuc.Options{
 					BinaryPath: "/bin/subfleet",
 					ConfigDir:  cfgDir,
@@ -251,7 +244,7 @@ func TestServiceInstall(t *testing.T) {
 		store := NewMockStore(ctrl)
 		store.EXPECT().ResolveConfigDir("").Return("/tmp/gemini", nil)
 
-		svc := New(store, testClientSpec)
+		svc := New(store)
 		_, err := svc.Setup(t.Context(), setupuc.Options{
 			BinaryPath:        "   ",
 			ConfigDir:         "",
@@ -302,14 +295,14 @@ func TestServiceUninstall(t *testing.T) {
 			{Path: managedPath, Content: []byte("---\n---\n" + orchestratorOwnershipMarker + "\n")},
 			{Path: foreignPath, Content: []byte("---\n---\nuser file\n")},
 		}, nil)
-		store.EXPECT().PlanMCPUninstall(mcpPath, testClientSpec.ServerKey).Return(ConfigPlan{
+		store.EXPECT().PlanMCPUninstall(mcpPath, client.SubfleetServerKey).Return(ConfigPlan{
 			Path:    mcpPath,
 			Existed: true,
 			Changed: true,
 			Updated: []byte(`{"mcpServers":{}}`),
 		}, nil)
 		store.EXPECT().WriteFile(mcpPath, []byte(`{"mcpServers":{}}`)).Return(nil)
-		store.EXPECT().PlanHooksUninstall(hooksPath, testClientSpec.ServerKey).Return(ConfigPlan{
+		store.EXPECT().PlanHooksUninstall(hooksPath, client.SubfleetServerKey).Return(ConfigPlan{
 			Path:    hooksPath,
 			Existed: true,
 			Changed: false,
@@ -317,7 +310,7 @@ func TestServiceUninstall(t *testing.T) {
 		}, nil)
 		store.EXPECT().RemoveFile(managedPath).Return(nil)
 
-		svc := New(store, testClientSpec)
+		svc := New(store)
 
 		// Act run uninstall.
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
@@ -359,20 +352,20 @@ func TestServiceUninstall(t *testing.T) {
 			Content: nil,
 		}, nil)
 		store.EXPECT().ListAgentFiles(agentsDir).Return(nil, nil)
-		store.EXPECT().PlanMCPUninstall(mcpPath, testClientSpec.ServerKey).Return(ConfigPlan{
+		store.EXPECT().PlanMCPUninstall(mcpPath, client.SubfleetServerKey).Return(ConfigPlan{
 			Path:    mcpPath,
 			Existed: false,
 			Changed: false,
 			Updated: nil,
 		}, nil)
-		store.EXPECT().PlanHooksUninstall(hooksPath, testClientSpec.ServerKey).Return(ConfigPlan{
+		store.EXPECT().PlanHooksUninstall(hooksPath, client.SubfleetServerKey).Return(ConfigPlan{
 			Path:    hooksPath,
 			Existed: false,
 			Changed: false,
 			Updated: nil,
 		}, nil)
 
-		svc := New(store, testClientSpec)
+		svc := New(store)
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
 			BinaryPath: "",
 			ConfigDir:  cfgDir,
@@ -412,7 +405,7 @@ func TestServiceUninstall(t *testing.T) {
 			Content: []byte("foreign content"),
 		}, nil)
 
-		svc := New(store, testClientSpec)
+		svc := New(store)
 		_, err := svc.Setup(t.Context(), setupuc.Options{
 			BinaryPath: "",
 			ConfigDir:  cfgDir,
