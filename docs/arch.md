@@ -345,9 +345,9 @@ Interfaces and their command/response types are owned by the consuming package a
 - `controller/mcp.OrchestratorUsecase` (caller identification and orchestrator initialization/verification), `controller/mcp.StatusUsecase` (owner-scoped `Status` and `Wait` with `onProgress` callback), `controller/mcp.SessionUsecase` (session lifecycle and messaging), `controller/mcp.CatalogUsecase` (acting agent discovery), `controller/mcp.WorkflowUsecase`:
   - Location: `internal/controller/mcp/interfaces.go`
   - Consumer: `controller/mcp`; Providers: `usecase/orchestrator`, `usecase/status`, `usecase/session`, `usecase/catalog`, `usecase/workflow`.
-- `controller/http.ReloadUsecase`, `controller/http.CatalogUsecase`, `controller/http.OperatorUsecase`:
+- `controller/http.ReloadUsecase`, `controller/http.CatalogUsecase`, `controller/http.OperatorUsecase`, `controller/http.HookUsecase`:
   - Location: `internal/controller/http/interfaces.go`
-  - Consumer: `controller/http`; Providers: `usecase/daemon`, `usecase/catalog`, `usecase/operator`.
+  - Consumer: `controller/http`; Providers: `usecase/daemon`, `usecase/catalog`, `usecase/operator`, `usecase/hook`.
 - `usecase/daemon.SessionLifecycle` (atomic sweep of managed definitions for a driver kind, with a prune callback that receives retained references, `BeginShutdown`, `Close`), `CatalogLifecycle` (`Publish`), `ManagedAgentManager` (wired as `map[driver.Kind]ManagedAgentManager` in `internal/app`), `ConfigLoader`:
   - Location: `internal/usecase/daemon/interfaces.go`
   - Consumer: `usecase/daemon`; Providers: `usecase/session`, `usecase/catalog`, `driver/tmux`, `driver/acp`, `internal/config`.
@@ -397,7 +397,7 @@ Interfaces and their command/response types are owned by the consuming package a
   - Location: `internal/controller/mcp/`.
 - **Operator HTTP API**:
   - Type: REST (strict `oapi-codegen`) + dedicated streaming SSE/JSONL over loopback HTTP (`127.0.0.1`).
-  - JSON REST endpoints (`server.gen.go` `StrictServerInterface` with `exclude-tags: [streaming]`; `client.gen.go` `ClientWithResponses`): `GET /health`, `GET /api/v1/agents`, `GET /api/v1/sessions`, `GET /api/v1/workflow-runs`, `GET /api/v1/workflow-errors` (optional `agent`, `project` and `git_common_dir` filters), `POST /api/v1/reload`.
+  - JSON REST endpoints (`server.gen.go` `StrictServerInterface` with `exclude-tags: [streaming]`; `client.gen.go` `ClientWithResponses`): `GET /health`, `GET /api/v1/agents`, `GET /api/v1/sessions`, `GET /api/v1/workflow-runs`, `GET /api/v1/workflow-errors` (optional `agent`, `project` and `git_common_dir` filters), `POST /api/v1/reload`, `POST /api/v1/hooks/session-start`, `POST /api/v1/hooks/restore`.
   - Streaming endpoint (dedicated `http.Handler` in `controller/http`; raw `Client` from `client.gen.go` in `controller/watch`): `GET /api/v1/sessions/{id}/events` (`Accept: application/x-ndjson` or omitted/`*/*` bounded chunked JSONL snapshot, or `Accept: text/event-stream` live SSE stream).
   - Session, run, history and workflow error queries intersect workspace filters with the exact, case-sensitive recorded initiator. This is the external label `orchestrator` or the role that launched the session. A role's current grants and catalog membership do not affect inspection. The monitor sends the same filter when it reconnects to a journal.
   - Each JSONL line or SSE data field carries the generated `HistoryEvent` with a typed `HistoryPayload`. The repository decodes committed rows to history facts, retaining recorded empty or false values. The HTTP publisher maps those facts to public fields for both formats; `watch` reads the generated record, not SQLite JSON. An event with no facts has payload `{}`. Failure text and any saved pane screen are separate members.

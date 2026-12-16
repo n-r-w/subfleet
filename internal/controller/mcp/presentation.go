@@ -94,7 +94,7 @@ func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 			const invalid = "For %s, supply all required arguments, match the listed types and omit extra arguments."
 			const noArguments = "%s takes no arguments."
 			message := fmt.Sprintf(invalid, tool)
-			if tool == toolInit || tool == toolWorkflowList {
+			if tool == toolWorkflowList {
 				message = fmt.Sprintf(noArguments, tool)
 			}
 			// SDK validation errors can quote argument values. Only the operator gets the diagnostic.
