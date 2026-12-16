@@ -10,6 +10,8 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/bridge"
+	"github.com/n-r-w/subfleet/internal/infra/mcpbridge"
+	bridgeuc "github.com/n-r-w/subfleet/internal/usecase/bridge"
 )
 
 const (
@@ -35,13 +37,11 @@ func (c *mcpCmd) Run(ctx context.Context) error {
 	// Report a closed stdout as a write error so the bridge can still delete its HTTP session.
 	signal.Ignore(syscall.SIGPIPE)
 	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout, MaxLineLength: 0}
-	return bridge.Run(
-		ctx,
-		bridge.Options{
-			Endpoint:       c.URL,
-			SessionID:      sessionID,
-			ManagedByHooks: c.ManagedByHooks,
-		},
-		transport,
-	)
+	upstream := mcpbridge.New(mcpbridge.Options{
+		Endpoint:       c.URL,
+		SessionID:      sessionID,
+		ManagedByHooks: c.ManagedByHooks,
+	})
+	svc := bridge.New(bridgeuc.New(upstream, 0))
+	return svc.Run(ctx, transport)
 }

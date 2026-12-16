@@ -7,20 +7,11 @@ import (
 	"io"
 	"strings"
 
-	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/controller/hook"
+	infraantigravity "github.com/n-r-w/subfleet/internal/infra/antigravity"
 )
 
 const (
-	// EventSessionStart initializes Subfleet context when an Antigravity conversation starts.
-	EventSessionStart = "session-start"
-
-	// EventPostTool captures orchestrator_token from manual Subfleet MCP tool calls as a fallback.
-	EventPostTool = "post-tool"
-
-	// EventPreInvocation re-injects Subfleet state after Antigravity compacts a transcript.
-	EventPreInvocation = "pre-invocation"
-
 	// eagerSubfleetPrefix identifies eager Antigravity tool names for the subfleet MCP server.
 	eagerSubfleetPrefix = "mcp_subfleet_"
 
@@ -75,50 +66,34 @@ type systemMessageStep struct {
 }
 
 // handleSessionStart initializes the orchestrator on session start and injects compact startup context.
-func handleSessionStart(ctx context.Context, env hook.Env) ([]byte, error) {
+func handleSessionStart(ctx context.Context, runner hook.Runner, env hook.Env) ([]byte, error) {
 	input, err := readHookInput(env.Stdin)
 	if err != nil {
 		return nil, err
 	}
-	if env.Daemon == nil {
+	if runner == nil {
 		return nil, nil
 	}
-	var sessionID *string
-	if id, ok := env.BoundSession.Get(); ok {
-		sessionID = &id
-	}
-	var cwd *string
-	if trimmed := strings.TrimSpace(input.CWD); trimmed != "" {
-		cwd = &trimmed
-	}
-	resp, err := env.Daemon.SessionStart(ctx, operator.HookSessionStartRequest{
-		SessionId: sessionID,
-		Cwd:       cwd,
+	msg, err := runner.SessionStart(ctx, hook.SessionStartInput{
+		ConversationID:   input.ConversationID,
+		CWD:              input.CWD,
+		BoundSession:     env.BoundSession,
+		ManagedByHooks:   env.ManagedByHooks,
+		CheckpointSource: input.TranscriptPath,
 	})
-	if err != nil {
+	if err != nil || msg == "" {
 		return nil, err
-	}
-	if resp.OrchestratorToken != nil && *resp.OrchestratorToken != "" && input.ConversationID != "" &&
-		env.Store != nil {
-		_ = env.Store.SaveSessionStart(input.ConversationID, *resp.OrchestratorToken)
-	}
-	msg := hook.FormatSessionStart(hook.FormatOptions{
-		WorkflowTakesToken: !env.BoundSession.IsPresent(),
-		ManagedByHooks:     env.ManagedByHooks,
-	}, resp)
-	if msg == "" {
-		return nil, nil
 	}
 	return marshalInjectSystemMessage(msg)
 }
 
 // handlePostTool extracts orchestrator_token from Subfleet MCP tool args or init results.
-func handlePostTool(env hook.Env) ([]byte, error) {
+func handlePostTool(runner hook.Runner, env hook.Env) ([]byte, error) {
 	input, err := readHookInput(env.Stdin)
 	if err != nil {
 		return nil, err
 	}
-	if input.ConversationID == "" || input.ToolCall == nil || env.Store == nil {
+	if input.ConversationID == "" || input.ToolCall == nil || runner == nil {
 		return nil, nil
 	}
 	toolArgs, ok := extractSubfleetToolArgs(input.ToolCall)
@@ -136,71 +111,30 @@ func handlePostTool(env hook.Env) ([]byte, error) {
 		input.Response,
 	)
 	if token != "" {
-		_ = env.Store.UpdateToken(input.ConversationID, token)
+		_ = runner.RecordToken(input.ConversationID, token)
 	}
 	return nil, nil
 }
 
 // handlePreInvocation detects new transcript checkpoints and restores live Subfleet state.
-func handlePreInvocation(ctx context.Context, env hook.Env) ([]byte, error) {
+func handlePreInvocation(ctx context.Context, runner hook.Runner, env hook.Env) ([]byte, error) {
 	input, err := readHookInput(env.Stdin)
-	if err != nil || input.TranscriptPath == "" {
+	if err != nil || input.TranscriptPath == "" || runner == nil {
 		return nil, err
 	}
-	latestStep, found, err := latestCheckpointStep(input.TranscriptPath)
-	if err != nil || !found {
+	msg, err := runner.Restore(ctx, hook.RestoreInput{
+		ConversationID:         input.ConversationID,
+		CWD:                    input.CWD,
+		BoundSession:           env.BoundSession,
+		ManagedByHooks:         env.ManagedByHooks,
+		RequireCheckpoint:      true,
+		CheckpointSource:       input.TranscriptPath,
+		FallbackToSessionStart: false,
+	})
+	if err != nil || msg == "" {
 		return nil, err
-	}
-	state := loadConversationState(env.Store, input.ConversationID)
-	if latestStep <= state.LastCheckpointStep || env.Daemon == nil {
-		return nil, nil
-	}
-	resp, err := env.Daemon.Restore(ctx, buildRestoreRequest(env.BoundSession, state.OrchestratorToken))
-	if err != nil {
-		return nil, err
-	}
-	if env.Store != nil && input.ConversationID != "" {
-		_ = env.Store.SetCheckpoint(input.ConversationID, latestStep)
-	}
-	msg := hook.FormatRestore(hook.FormatOptions{
-		WorkflowTakesToken: !env.BoundSession.IsPresent(),
-		ManagedByHooks:     env.ManagedByHooks,
-	}, resp)
-	if msg == "" {
-		return nil, nil
 	}
 	return marshalInjectSystemMessage(msg)
-}
-
-// loadConversationState reads saved hook state or returns a default NoCheckpoint state.
-func loadConversationState(store *hook.StateStore, conversationID string) hook.ConversationState {
-	if store != nil && conversationID != "" {
-		if loaded, err := store.Load(conversationID); err == nil {
-			return loaded
-		}
-	}
-	return hook.ConversationState{
-		OrchestratorToken:  "",
-		LastCheckpointStep: hook.NoCheckpoint,
-		UpdatedAt:          hook.ConversationState{}.UpdatedAt,
-	}
-}
-
-// buildRestoreRequest converts optional session and token values into the API request body.
-func buildRestoreRequest(boundSession interface{ Get() (string, bool) }, token string) operator.HookRestoreRequest {
-	var sessionID *string
-	if id, ok := boundSession.Get(); ok {
-		sessionID = &id
-	}
-	var tokenPtr *string
-	if token != "" {
-		t := token
-		tokenPtr = &t
-	}
-	return operator.HookRestoreRequest{
-		SessionId:         sessionID,
-		OrchestratorToken: tokenPtr,
-	}
 }
 
 // readHookInput reads and decodes the bounded Antigravity hook JSON payload from stdin.
@@ -238,7 +172,7 @@ func extractSubfleetToolArgs(call *toolCallPayload) (jsontext.Value, bool) {
 	if server == "" {
 		server = lazy.ServerNameS
 	}
-	if server != SubfleetServerKey {
+	if server != infraantigravity.SubfleetServerKey {
 		return nil, false
 	}
 	if len(lazy.Arguments) > 0 {

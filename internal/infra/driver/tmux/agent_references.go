@@ -7,7 +7,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/manageddef"
+	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 )
 
 // referencedPaths interprets current terminal roles and the terminal driver's selected and saved bindings.

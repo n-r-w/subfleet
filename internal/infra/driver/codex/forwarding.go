@@ -9,7 +9,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	configenv "github.com/n-r-w/subfleet/internal/config/env"
-	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 )
 
 // forwardingWarning checks only the user file selected for the probed Codex process.

@@ -4,9 +4,8 @@ package watch
 
 import (
 	"context"
+	"errors"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -15,58 +14,84 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
-	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
-// TestIndependentRefresh verifies a blocked session list cannot delay scoped workflow discovery.
+// TestIndependentRefresh verifies a blocked session list cannot delay scoped workflow discovery in Bubble Tea.
 func TestIndependentRefresh(t *testing.T) {
 	t.Parallel()
-	// Arrange a local Operator peer that withholds the session reply.
-	blocked := make(chan struct{})
-	retry := make(chan struct{})
-	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/sessions" {
-			close(blocked)
-			<-r.Context().Done()
-			return
-		}
-		query := r.URL.Query()
-		if query.Get("agent") != "main" ||
-			query.Get("project") != "/project" || query.Has("git_common_dir") {
-			http.NotFound(w, r)
-			return
-		}
-		select {
-		case <-blocked:
-		case <-r.Context().Done():
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/workflow-runs":
-			_, _ = io.WriteString(w, `{"runs":[{"workflow_id":"outsideGit","run_id":"standalone","status":"active"}]}`)
-		case "/api/v1/workflow-errors":
-			select {
-			case <-retry:
-				_, _ = io.WriteString(w, `{"errors":[{"operation":"save","message":"no delegation"}]}`)
-			default:
-				w.WriteHeader(http.StatusInternalServerError)
-				_, _ = io.WriteString(w, `{"error":"window unavailable"}`)
-			}
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer peer.Close()
+	// Arrange a mocked watch Session whose ListSessions blocks while runs succeed and errors fail then recover.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	c, err := transport.New(peer.URL, "main", "/project", mo.None[string]())
-	require.NoError(t, err)
+	blocked := make(chan struct{})
+	retry := make(chan struct{})
+
+	ctrl := gomock.NewController(t)
+	session := NewMockSession(ctrl)
+	session.EXPECT().PhysicalCWD().Return("/project").AnyTimes()
+	session.EXPECT().ListSessions(gomock.Any()).DoAndReturn(func(callCtx context.Context) ([]viewdata.Session, error) {
+		close(blocked)
+		<-callCtx.Done()
+		return nil, callCtx.Err()
+	}).AnyTimes()
+	session.EXPECT().ListRuns(gomock.Any()).DoAndReturn(func(callCtx context.Context) ([]viewdata.WorkflowRun, error) {
+		select {
+		case <-blocked:
+		case <-callCtx.Done():
+			return nil, callCtx.Err()
+		}
+		return []viewdata.WorkflowRun{{
+			RunID:          "standalone",
+			WorkflowID:     "outsideGit",
+			StageID:        "",
+			StageSummary:   mo.None[string](),
+			Status:         viewdata.WorkflowRunActive,
+			Revision:       0,
+			Initiator:      "",
+			Agent:          mo.None[string](),
+			OrchestratorID: mo.None[string](),
+			SessionID:      mo.None[string](),
+			SuccessorID:    mo.None[string](),
+			Description:    mo.None[string](),
+			CWD:            "",
+			PhysicalCWD:    "",
+			GitCommonDir:   mo.None[string](),
+			Events:         nil,
+			CreatedAt:      time.Time{},
+			UpdatedAt:      time.Time{},
+		}}, nil
+	}).AnyTimes()
+	session.EXPECT().ListErrors(gomock.Any()).DoAndReturn(
+		func(callCtx context.Context) ([]viewdata.WorkflowError, error) {
+			select {
+			case <-blocked:
+			case <-callCtx.Done():
+				return nil, callCtx.Err()
+			}
+			select {
+			case <-retry:
+				return []viewdata.WorkflowError{{
+					OccurredAt:  time.Time{},
+					Operation:   "save",
+					Message:     "no delegation",
+					Initiator:   mo.None[string](),
+					PhysicalCWD: mo.None[string](),
+					RunID:       mo.None[string](),
+					SessionID:   mo.None[string](),
+				}}, nil
+			default:
+				return nil, errors.New("HTTP 500: window unavailable")
+			}
+		},
+	).AnyTimes()
+
 	colors, err := theme.Select(theme.Default)
 	require.NoError(t, err)
-	m := newModel(ctx, c, "/project", colors)
+	m := newModel(ctx, session, colors)
+
 	// Act by allowing recovery only after the terminal reports the failed query.
 	failed := false
 	program := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(io.Discard),
@@ -83,6 +108,7 @@ func TestIndependentRefresh(t *testing.T) {
 			return msg
 		}))
 	_, err = program.Run()
+
 	// Assert both summaries recovered while the session reply was still blocked.
 	require.NoError(t, err)
 	require.True(t, failed)

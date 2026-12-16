@@ -18,9 +18,9 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
-	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
-	"github.com/n-r-w/subfleet/internal/driver/pi/submission"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

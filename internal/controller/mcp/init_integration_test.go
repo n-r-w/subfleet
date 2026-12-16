@@ -15,152 +15,50 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/internal/domain/config"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-// TestInitReturnsCatalogsByCallerAccess verifies init embeds permitted subagents and workflows for each caller profile.
-func TestInitReturnsCatalogsByCallerAccess(t *testing.T) {
+// TestInitFormatsEmbeddedCatalogsAndEmptyArrays verifies init encodes catalogs and emits non-null empty arrays.
+func TestInitFormatsEmbeddedCatalogsAndEmptyArrays(t *testing.T) {
 	t.Parallel()
-
-	allDefinitions := map[string]workflow.Definition{
-		"design": {
-			ID:          "design",
-			Description: "Design a feature",
-			Prompt:      mo.None[string](),
-			Initial:     "",
-			Stages:      nil,
-			Order:       nil,
-			Transitions: nil,
-		},
-		"review": {
-			ID:          "review",
-			Description: "Review a change",
-			Prompt:      mo.None[string](),
-			Initial:     "",
-			Stages:      nil,
-			Order:       nil,
-			Transitions: nil,
-		},
-	}
-	sharedCatalog := config.WorkflowCatalog{
-		Definitions: allDefinitions,
-		Orchestrator: config.Permissions{
-			Agents: config.Grants{
-				All:   true,
-				Names: nil,
-			},
-			Workflows: config.Grants{
-				All:   true,
-				Names: nil,
-			},
-		},
-		Agents: map[string]config.Agent{
-			"analyst": {
-				Permissions: config.Permissions{
-					Agents: config.Grants{
-						All:   false,
-						Names: map[string]struct{}{"reviewer": {}},
-					},
-					Workflows: config.Grants{
-						All:   false,
-						Names: map[string]struct{}{"review": {}},
-					},
-				},
-				InitialWorkflow:  mo.None[string](),
-				Backend:          "pi",
-				Description:      "Analyzes code",
-				Model:            "",
-				Thinking:         "",
-				Instructions:     "",
-				InstructionsFile: "",
-				Tools:            nil,
-				ExcludeTools:     nil,
-				Tags:             nil,
-				IdleTTLSeconds:   0,
-				Settings:         nil,
-			},
-			"workflow_only": {
-				Permissions: config.Permissions{
-					Agents: config.Grants{
-						All:   false,
-						Names: nil,
-					},
-					Workflows: config.Grants{
-						All:   false,
-						Names: map[string]struct{}{"design": {}},
-					},
-				},
-				InitialWorkflow:  mo.None[string](),
-				Backend:          "pi",
-				Description:      "Runs workflows only",
-				Model:            "",
-				Thinking:         "",
-				Instructions:     "",
-				InstructionsFile: "",
-				Tools:            nil,
-				ExcludeTools:     nil,
-				Tags:             nil,
-				IdleTTLSeconds:   0,
-				Settings:         nil,
-			},
-			"agents_only": {
-				Permissions: config.Permissions{
-					Agents: config.Grants{
-						All:   false,
-						Names: map[string]struct{}{"worker": {}},
-					},
-					Workflows: config.Grants{
-						All:   false,
-						Names: nil,
-					},
-				},
-				InitialWorkflow:  mo.None[string](),
-				Backend:          "pi",
-				Description:      "Delegates subagents only",
-				Model:            "",
-				Thinking:         "",
-				Instructions:     "",
-				InstructionsFile: "",
-				Tools:            nil,
-				ExcludeTools:     nil,
-				Tags:             nil,
-				IdleTTLSeconds:   0,
-				Settings:         nil,
-			},
-		},
-	}
 
 	cases := []struct {
 		name          string
 		boundID       mo.Option[string]
-		actor         state.Identity
-		access        ToolAccess
-		subagents     []Subagent
-		catalog       config.WorkflowCatalog
+		initResult    Initialization
 		wantSubagents []subagentOutput
 		wantWorkflows []definitionOutput
 	}{
 		{
-			name:    "orchestrator_agents_and_workflows",
+			name:    "populated_catalogs",
 			boundID: mo.None[string](),
-			actor: state.Identity{
-				Origin:         state.Origin{},
-				Agent:          config.Orchestrator,
-				SessionID:      mo.None[string](),
-				OrchestratorID: mo.None[string](),
-				Depth:          0,
+			initResult: Initialization{
+				Token: "sfo_0123456789abcdef",
+				Subagents: []Subagent{
+					{Name: "analyst", Description: "Analyzes code"},
+					{Name: "reviewer", Description: "Reviews changes"},
+				},
+				Workflows: []workflow.Definition{
+					{
+						ID:          "design",
+						Description: "Design a feature",
+						Prompt:      mo.None[string](),
+						Initial:     "",
+						Stages:      nil,
+						Order:       nil,
+						Transitions: nil,
+					},
+					{
+						ID:          "review",
+						Description: "Review a change",
+						Prompt:      mo.None[string](),
+						Initial:     "",
+						Stages:      nil,
+						Order:       nil,
+						Transitions: nil,
+					},
+				},
 			},
-			access: ToolAccess{
-				Subagents: true,
-				Workflows: true,
-			},
-			subagents: []Subagent{
-				{Name: "analyst", Description: "Analyzes code"},
-				{Name: "reviewer", Description: "Reviews changes"},
-			},
-			catalog: sharedCatalog,
 			wantSubagents: []subagentOutput{
 				{Name: "analyst", Description: "Analyzes code"},
 				{Name: "reviewer", Description: "Reviews changes"},
@@ -171,90 +69,13 @@ func TestInitReturnsCatalogsByCallerAccess(t *testing.T) {
 			},
 		},
 		{
-			name:    "workflows_only_role",
-			boundID: mo.Some("sf-1"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
-				Agent:          "workflow_only",
-				SessionID:      mo.Some("sf-1"),
-				OrchestratorID: mo.None[string](),
-				Depth:          1,
-			},
-			access: ToolAccess{
-				Subagents: false,
-				Workflows: true,
-			},
-			subagents:     nil,
-			catalog:       sharedCatalog,
-			wantSubagents: []subagentOutput{},
-			wantWorkflows: []definitionOutput{
-				{ID: "design", Description: "Design a feature"},
-			},
-		},
-		{
-			name:    "agents_only_role",
-			boundID: mo.Some("sf-2"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
-				Agent:          "agents_only",
-				SessionID:      mo.Some("sf-2"),
-				OrchestratorID: mo.None[string](),
-				Depth:          1,
-			},
-			access: ToolAccess{
-				Subagents: true,
-				Workflows: false,
-			},
-			subagents: []Subagent{
-				{Name: "worker", Description: "Runs tasks"},
-			},
-			catalog: config.WorkflowCatalog{},
-			wantSubagents: []subagentOutput{
-				{Name: "worker", Description: "Runs tasks"},
-			},
-			wantWorkflows: []definitionOutput{},
-		},
-		{
-			name:    "delegated_analyst_limited",
-			boundID: mo.Some("sf-3"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
-				Agent:          "analyst",
-				SessionID:      mo.Some("sf-3"),
-				OrchestratorID: mo.None[string](),
-				Depth:          1,
-			},
-			access: ToolAccess{
-				Subagents: true,
-				Workflows: true,
-			},
-			subagents: []Subagent{
-				{Name: "reviewer", Description: "Reviews changes"},
-			},
-			catalog: sharedCatalog,
-			wantSubagents: []subagentOutput{
-				{Name: "reviewer", Description: "Reviews changes"},
-			},
-			wantWorkflows: []definitionOutput{
-				{ID: "review", Description: "Review a change"},
-			},
-		},
-		{
-			name:    "no_access_returns_empty_arrays",
+			name:    "nil_catalog_slices_emit_json_empty_arrays",
 			boundID: mo.Some("sf-4"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
-				Agent:          "removed",
-				SessionID:      mo.Some("sf-4"),
-				OrchestratorID: mo.None[string](),
-				Depth:          2,
+			initResult: Initialization{
+				Token:     "sfo_0123456789abcdef",
+				Subagents: nil,
+				Workflows: nil,
 			},
-			access: ToolAccess{
-				Subagents: false,
-				Workflows: false,
-			},
-			subagents:     nil,
-			catalog:       sharedCatalog,
 			wantSubagents: []subagentOutput{},
 			wantWorkflows: []definitionOutput{},
 		},
@@ -264,22 +85,11 @@ func TestInitReturnsCatalogsByCallerAccess(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			// Arrange the MCP controller with role-specific catalog access.
-			const token = "sfo_0123456789abcdef"
+			// Arrange the MCP controller with mocked OrchestratorUsecase.Initialize output.
 			mocks := gomock.NewController(t)
 			catalog := NewMockCatalogUsecase(mocks)
 			orchestrators := NewMockOrchestratorUsecase(mocks)
-			orchestrators.EXPECT().Initialize(gomock.Any(), tc.boundID, mo.None[string]()).Return(Initialization{
-				Token: token,
-				Actor: tc.actor,
-			}, nil)
-			catalog.EXPECT().ToolAccess(tc.actor).Return(tc.access)
-			if tc.access.Subagents {
-				catalog.EXPECT().ListSubagents(gomock.Any(), tc.actor).Return(tc.subagents, nil)
-			}
-			if tc.access.Workflows {
-				catalog.EXPECT().WorkflowCatalog().Return(tc.catalog)
-			}
+			orchestrators.EXPECT().Initialize(gomock.Any(), tc.boundID, mo.None[string]()).Return(tc.initResult, nil)
 
 			service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
 			server := httptest.NewServer(service)
@@ -294,7 +104,7 @@ func TestInitReturnsCatalogsByCallerAccess(t *testing.T) {
 			const call = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"init"}}`
 			status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, call)
 
-			// Assert structured payload contains the token and non-null subagents/workflows arrays.
+			// Assert structured payload contains the token and non-null JSON arrays for subagents and workflows.
 			require.Equal(t, http.StatusOK, status, "%s", body)
 			var reply struct {
 				Result struct {
@@ -304,7 +114,7 @@ func TestInitReturnsCatalogsByCallerAccess(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(body, &reply))
 			require.False(t, reply.Result.IsError)
-			require.Equal(t, token, reply.Result.StructuredContent.Token)
+			require.Equal(t, tc.initResult.Token, reply.Result.StructuredContent.Token)
 			require.NotNil(t, reply.Result.StructuredContent.Subagents)
 			require.NotNil(t, reply.Result.StructuredContent.Workflows)
 			require.Equal(t, tc.wantSubagents, reply.Result.StructuredContent.Subagents)
@@ -313,30 +123,17 @@ func TestInitReturnsCatalogsByCallerAccess(t *testing.T) {
 	}
 }
 
-// TestInitPropagatesSubagentDiscoveryError verifies init returns a tool error if subagent discovery fails.
-func TestInitPropagatesSubagentDiscoveryError(t *testing.T) {
+// TestInitSurfacesOrchestratorError verifies init returns a tool error when OrchestratorUsecase.Initialize fails.
+func TestInitSurfacesOrchestratorError(t *testing.T) {
 	t.Parallel()
 
-	// Arrange an MCP controller whose subagent discovery fails after credential issuance.
+	// Arrange an MCP controller whose orchestrator initialization fails.
 	mocks := gomock.NewController(t)
 	catalog := NewMockCatalogUsecase(mocks)
 	orchestrators := NewMockOrchestratorUsecase(mocks)
-	actor := state.Identity{
-		Origin:         state.Origin{},
-		Agent:          config.Orchestrator,
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.None[string](),
-		Depth:          0,
-	}
-	orchestrators.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.None[string]()).Return(Initialization{
-		Token: "sfo_0123456789abcdef",
-		Actor: actor,
-	}, nil)
-	catalog.EXPECT().ToolAccess(actor).Return(ToolAccess{
-		Subagents: true,
-		Workflows: false,
-	})
-	catalog.EXPECT().ListSubagents(gomock.Any(), actor).Return(nil, errors.New("probe canceled"))
+	orchestrators.EXPECT().
+		Initialize(gomock.Any(), mo.None[string](), mo.None[string]()).
+		Return(Initialization{}, errors.New("probe canceled"))
 
 	service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
 	server := httptest.NewServer(service)
@@ -370,21 +167,11 @@ func TestInitForwardsOptionalCWD(t *testing.T) {
 	mocks := gomock.NewController(t)
 	catalog := NewMockCatalogUsecase(mocks)
 	orchestrators := NewMockOrchestratorUsecase(mocks)
-	actor := state.Identity{
-		Origin:         state.Origin{},
-		Agent:          config.Orchestrator,
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.None[string](),
-		Depth:          0,
-	}
 	orchestrators.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.Some("/repo-a")).Return(Initialization{
-		Token: "sfo_0123456789abcdef",
-		Actor: actor,
+		Token:     "sfo_0123456789abcdef",
+		Subagents: nil,
+		Workflows: nil,
 	}, nil)
-	catalog.EXPECT().ToolAccess(actor).Return(ToolAccess{
-		Subagents: false,
-		Workflows: false,
-	})
 
 	service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
 	server := httptest.NewServer(service)

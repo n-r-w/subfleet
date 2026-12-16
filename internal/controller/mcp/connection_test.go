@@ -20,6 +20,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -50,13 +51,10 @@ func TestConnectionBinding(t *testing.T) {
 				actor.SessionID = boundID
 				orchestrators.EXPECT().Identify(gomock.Any(), boundID).Return(actor, nil)
 				orchestrators.EXPECT().Initialize(gomock.Any(), boundID, mo.None[string]()).Return(Initialization{
-					Token: token,
-					Actor: actor,
+					Token:     token,
+					Subagents: nil,
+					Workflows: nil,
 				}, nil)
-				catalog.EXPECT().ToolAccess(actor).Return(ToolAccess{
-					Subagents: false,
-					Workflows: false,
-				})
 				catalog.EXPECT().WorkflowCatalog().Return(config.WorkflowCatalog{})
 				service := New(catalog, orchestrators, nil, nil, nil, appVersion)
 				server := httptest.NewServer(service)
@@ -209,7 +207,7 @@ func sendMCPRequest(
 	t *testing.T, ctx context.Context, server *httptest.Server, method string, headers http.Header, payload string,
 ) (int, http.Header, []byte) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(ctx, method, server.URL+Path, strings.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, method, server.URL+mcpwire.Path, strings.NewReader(payload))
 	require.NoError(t, err)
 	req.Header = headers.Clone()
 	const (

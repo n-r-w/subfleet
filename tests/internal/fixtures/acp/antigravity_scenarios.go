@@ -7,9 +7,9 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
-	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
-	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 )
 
 // handleAgyPermissionsPrompt tests interaction_* cancellation and agy.security.warning avoidance.

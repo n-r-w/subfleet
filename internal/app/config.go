@@ -4,26 +4,26 @@ import (
 	"fmt"
 
 	"github.com/n-r-w/subfleet/internal/config"
-	hookantigravity "github.com/n-r-w/subfleet/internal/controller/hook/antigravity"
-	hookcodex "github.com/n-r-w/subfleet/internal/controller/hook/codex"
-	setupantigravity "github.com/n-r-w/subfleet/internal/controller/setup/antigravity"
-	setupcodex "github.com/n-r-w/subfleet/internal/controller/setup/codex"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/acp"
-	acpantigravity "github.com/n-r-w/subfleet/internal/driver/acp/antigravity"
-	acpgeneric "github.com/n-r-w/subfleet/internal/driver/acp/generic"
-	"github.com/n-r-w/subfleet/internal/driver/codex"
-	"github.com/n-r-w/subfleet/internal/driver/pi"
-	"github.com/n-r-w/subfleet/internal/driver/tmux"
-	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity"
+	infraantigravity "github.com/n-r-w/subfleet/internal/infra/antigravity"
+	antigravityconfig "github.com/n-r-w/subfleet/internal/infra/antigravity/config"
+	infracodex "github.com/n-r-w/subfleet/internal/infra/codex"
+	codexconfig "github.com/n-r-w/subfleet/internal/infra/codex/config"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
+	acpantigravity "github.com/n-r-w/subfleet/internal/infra/driver/acp/antigravity"
+	acpgeneric "github.com/n-r-w/subfleet/internal/infra/driver/acp/generic"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity"
 )
 
 // OrchestratorClientDecoders returns the registered orchestrator client configuration decoders.
 func OrchestratorClientDecoders() map[string]config.OrchestratorClientConfigDecoder {
 	return map[string]config.OrchestratorClientConfigDecoder{
-		hookantigravity.ClientName: setupantigravity.NewConfigDecoder(),
-		hookcodex.ClientName:       setupcodex.NewConfigDecoder(),
+		infraantigravity.ClientName: antigravityconfig.NewConfigDecoder(),
+		infracodex.ClientName:       codexconfig.NewConfigDecoder(),
 	}
 }
 

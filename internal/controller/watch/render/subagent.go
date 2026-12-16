@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/n-r-w/subfleet/internal/controller/watch/history"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 const (
@@ -28,7 +28,7 @@ const (
 // subagentCall renders one subagent_* or init MCP tool call card in collapsed or expanded form.
 func subagentCall(
 	p *theme.Theme,
-	call *history.SubagentCall,
+	call *viewdata.SubagentCall,
 	roles map[string]string,
 	width int,
 	expand bool,
@@ -54,67 +54,67 @@ func subagentCall(
 }
 
 // subagentCallTone maps a subagent MCP tool call state to its palette tone.
-func subagentCallTone(call *history.SubagentCall) theme.Tone {
+func subagentCallTone(call *viewdata.SubagentCall) theme.Tone {
 	switch call.State {
-	case history.SubagentFailed:
+	case viewdata.SubagentFailed:
 		return theme.ToneFailure
-	case history.SubagentSucceeded:
-		if call.Op == history.SubagentOpWait && call.WaitTimeout {
+	case viewdata.SubagentSucceeded:
+		if call.Op == viewdata.SubagentOpWait && call.WaitTimeout {
 			return theme.ToneActivity
 		}
 		return theme.ToneSuccess
-	case history.SubagentPending:
+	case viewdata.SubagentPending:
 		return theme.ToneAccent
 	default:
 		return theme.ToneAccent
 	}
 }
 
-func subagentHeading(call *history.SubagentCall, roles map[string]string) string {
-	heading := workflowIcon + call.Op
+func subagentHeading(call *viewdata.SubagentCall, roles map[string]string) string {
+	heading := workflowIcon + string(call.Op)
 	if summary := subagentSummary(call, roles); summary != "" {
 		heading += workflowStageSep + summary
 	}
-	if call.State == history.SubagentFailed {
+	if call.State == viewdata.SubagentFailed {
 		heading += workflowStageSep + subagentFailedSuffix
 	}
 	return heading
 }
 
-func subagentSummary(call *history.SubagentCall, roles map[string]string) string {
+func subagentSummary(call *viewdata.SubagentCall, roles map[string]string) string {
 	switch call.Op {
-	case history.SubagentOpInit:
+	case viewdata.SubagentOpInit:
 		return subagentInitSummary(call)
-	case history.SubagentOpList:
+	case viewdata.SubagentOpList:
 		return subagentListSummary(call)
-	case history.SubagentOpStart:
+	case viewdata.SubagentOpStart:
 		return subagentStartSummary(call)
-	case history.SubagentOpSend, history.SubagentOpStop:
-		return formatSessionRef(call.SessionID, roles)
-	case history.SubagentOpWait:
+	case viewdata.SubagentOpSend, viewdata.SubagentOpStop:
+		return formatSessionRef(theme.SingleLine(call.SessionID), roles)
+	case viewdata.SubagentOpWait:
 		return subagentWaitSummary(call, roles)
-	case history.SubagentOpStatus:
+	case viewdata.SubagentOpStatus:
 		return subagentStatusSummary(call, roles)
 	default:
 		return ""
 	}
 }
 
-func subagentInitSummary(call *history.SubagentCall) string {
+func subagentInitSummary(call *viewdata.SubagentCall) string {
 	switch call.State {
-	case history.SubagentPending:
+	case viewdata.SubagentPending:
 		return subagentInitPending
-	case history.SubagentSucceeded:
+	case viewdata.SubagentSucceeded:
 		return subagentInitReady
-	case history.SubagentFailed:
+	case viewdata.SubagentFailed:
 		return ""
 	default:
 		return ""
 	}
 }
 
-func subagentListSummary(call *history.SubagentCall) string {
-	if call.State != history.SubagentSucceeded || !call.ListParsed {
+func subagentListSummary(call *viewdata.SubagentCall) string {
+	if call.State != viewdata.SubagentSucceeded || !call.ListParsed {
 		return ""
 	}
 	if len(call.ListItems) == 0 {
@@ -122,7 +122,7 @@ func subagentListSummary(call *history.SubagentCall) string {
 	}
 	names := make([]string, 0, len(call.ListItems))
 	for _, item := range call.ListItems {
-		if name := history.SingleLine(item.Name); name != "" {
+		if name := theme.SingleLine(item.Name); name != "" {
 			names = append(names, name)
 		}
 	}
@@ -132,21 +132,23 @@ func subagentListSummary(call *history.SubagentCall) string {
 	return strings.Join(names, ", ")
 }
 
-func subagentStartSummary(call *history.SubagentCall) string {
+func subagentStartSummary(call *viewdata.SubagentCall) string {
+	subagent := theme.SingleLine(call.Subagent)
+	startedID := theme.SingleLine(call.StartedID)
 	switch {
-	case call.Subagent != "" && call.StartedID != "":
-		return fmt.Sprintf("%s (%s)", call.Subagent, call.StartedID)
-	case call.Subagent != "":
-		return call.Subagent
-	case call.StartedID != "":
-		return call.StartedID
+	case subagent != "" && startedID != "":
+		return fmt.Sprintf("%s (%s)", subagent, startedID)
+	case subagent != "":
+		return subagent
+	case startedID != "":
+		return startedID
 	default:
 		return ""
 	}
 }
 
-func subagentWaitSummary(call *history.SubagentCall, roles map[string]string) string {
-	if call.State == history.SubagentPending {
+func subagentWaitSummary(call *viewdata.SubagentCall, roles map[string]string) string {
+	if call.State == viewdata.SubagentPending {
 		if len(call.SessionIDs) == 0 {
 			return subagentWaitPending
 		}
@@ -156,13 +158,13 @@ func subagentWaitSummary(call *history.SubagentCall, roles map[string]string) st
 		}
 		return fmt.Sprintf("%s (%s)", list, subagentWaitPending)
 	}
-	if call.State == history.SubagentFailed || !call.WaitParsed {
+	if call.State == viewdata.SubagentFailed || !call.WaitParsed {
 		return formatSessionList(call.SessionIDs, roles)
 	}
 	parts := make([]string, 0, len(call.WaitResults))
 	for _, item := range call.WaitResults {
-		ref := formatSessionRef(history.SingleLine(item.ID), roles)
-		outcome := cmp.Or(history.SingleLine(item.Outcome), subagentOutcomeDone)
+		ref := formatSessionRef(theme.SingleLine(item.ID), roles)
+		outcome := cmp.Or(theme.SingleLine(item.Outcome), subagentOutcomeDone)
 		if ref != "" {
 			parts = append(parts, ref+": "+outcome)
 		} else {
@@ -184,35 +186,40 @@ func subagentWaitSummary(call *history.SubagentCall, roles map[string]string) st
 	return formatSessionList(call.SessionIDs, roles)
 }
 
-func subagentStatusSummary(call *history.SubagentCall, roles map[string]string) string {
-	if call.State != history.SubagentSucceeded || !call.StatusParsed {
-		return formatSessionRef(call.SessionID, roles)
+func subagentStatusSummary(call *viewdata.SubagentCall, roles map[string]string) string {
+	if call.State != viewdata.SubagentSucceeded || !call.StatusParsed {
+		return formatSessionRef(theme.SingleLine(call.SessionID), roles)
 	}
 	switch len(call.Sessions) {
 	case 0:
 		return subagentZeroSessions
 	case 1:
 		s := call.Sessions[0]
-		ref := formatSessionRefWithRole(history.SingleLine(s.ID), history.SingleLine(s.Subagent), roles)
+		ref := formatSessionRefWithRole(theme.SingleLine(s.ID), theme.SingleLine(s.Subagent), roles)
 		return ref + ": " + effectiveSessionStatus(s)
 	default:
 		return fmt.Sprintf("%d sessions (%s)", len(call.Sessions), summarizeSessionCounts(call.Sessions))
 	}
 }
 
-func renderSubagentCollapsedBody(p *theme.Theme, call *history.SubagentCall, width int) []string {
+func renderSubagentCollapsedBody(p *theme.Theme, call *viewdata.SubagentCall, width int) []string {
 	var rows []string
 	switch call.Op {
-	case history.SubagentOpStart:
-		if preview := cmp.Or(history.SingleLine(call.Description), firstNonEmptyLine(call.Prompt)); preview != "" {
+	case viewdata.SubagentOpStart:
+		if preview := cmp.Or(theme.SingleLine(call.Description), firstNonEmptyLine(call.Prompt)); preview != "" {
 			rows = append(rows, p.DetailRows(preview, width, theme.ToneText)...)
 		}
-	case history.SubagentOpSend:
+	case viewdata.SubagentOpSend:
 		if preview := firstNonEmptyLine(call.Message); preview != "" {
 			rows = append(rows, p.DetailRows(preview, width, theme.ToneText)...)
 		}
+	case viewdata.SubagentOpInit,
+		viewdata.SubagentOpList,
+		viewdata.SubagentOpWait,
+		viewdata.SubagentOpStatus,
+		viewdata.SubagentOpStop:
 	}
-	if call.State == history.SubagentFailed && call.ErrorText != "" {
+	if call.State == viewdata.SubagentFailed && call.ErrorText != "" {
 		rows = append(rows, p.DetailRows(call.ErrorText, width, theme.ToneFailure)...)
 	}
 	return rows
@@ -226,7 +233,7 @@ func formatSessionRefWithRole(id, explicitRole string, roles map[string]string) 
 	if id == "" {
 		return ""
 	}
-	role := cmp.Or(explicitRole, roles[id])
+	role := cmp.Or(explicitRole, theme.SingleLine(roles[id]))
 	if role == "" {
 		return id
 	}
@@ -244,11 +251,12 @@ func formatSessionListWithFlag(ids []string, roles map[string]string) (string, b
 	}
 	parts := make([]string, 0, len(ids))
 	hasRole := false
-	for _, id := range ids {
+	for _, rawID := range ids {
+		id := theme.SingleLine(rawID)
 		if id == "" {
 			continue
 		}
-		if roles[id] != "" {
+		if theme.SingleLine(roles[id]) != "" {
 			hasRole = true
 		}
 		parts = append(parts, formatSessionRef(id, roles))
@@ -256,16 +264,16 @@ func formatSessionListWithFlag(ids []string, roles map[string]string) (string, b
 	return strings.Join(parts, ", "), hasRole
 }
 
-func effectiveSessionStatus(s history.SubagentStatusSession) string {
-	status := history.SingleLine(s.Status)
-	outcome := history.SingleLine(s.Outcome)
+func effectiveSessionStatus(s viewdata.SubagentStatusSession) string {
+	status := theme.SingleLine(s.Status)
+	outcome := theme.SingleLine(s.Outcome)
 	if status == subagentOutcomeRunning {
 		return subagentOutcomeRunning
 	}
 	return cmp.Or(outcome, status, subagentOutcomeDone)
 }
 
-func summarizeSessionCounts(sessions []history.SubagentStatusSession) string {
+func summarizeSessionCounts(sessions []viewdata.SubagentStatusSession) string {
 	counts := make(map[string]int, len(sessions))
 	for _, s := range sessions {
 		counts[effectiveSessionStatus(s)]++
@@ -306,8 +314,8 @@ func subagentOutcomeTone(outcome string) theme.Tone {
 }
 
 func firstNonEmptyLine(text string) string {
-	for line := range strings.SplitSeq(text, "\n") {
-		if s := history.SingleLine(line); s != "" {
+	for line := range strings.SplitSeq(theme.Clean(text), "\n") {
+		if s := theme.SingleLine(line); s != "" {
 			return s
 		}
 	}

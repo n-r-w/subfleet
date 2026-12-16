@@ -11,7 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/manageddef"
+	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	usecasecatalog "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/session"

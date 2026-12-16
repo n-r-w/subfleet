@@ -14,6 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 )
 
 const (
@@ -53,6 +54,22 @@ func (s *Service) AvailableSubagents(ctx context.Context, actor state.Identity) 
 	available := make([]hook.Subagent, 0, len(names))
 	for _, name := range names {
 		available = append(available, hook.Subagent{
+			Name:        name,
+			Description: cfg.Agents[name].Description,
+		})
+	}
+	return available, nil
+}
+
+// DiscoverSubagents probes permitted roles and returns orchestrator-facing summaries for those currently available.
+func (s *Service) DiscoverSubagents(ctx context.Context, actor state.Identity) ([]orchestrator.Subagent, error) {
+	cfg, names, err := s.availableSubagentNames(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	available := make([]orchestrator.Subagent, 0, len(names))
+	for _, name := range names {
+		available = append(available, orchestrator.Subagent{
 			Name:        name,
 			Description: cfg.Agents[name].Description,
 		})

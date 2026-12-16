@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/controller/watch/history"
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 const (
@@ -17,11 +18,11 @@ const (
 )
 
 // workflowEventTone maps a workflow lifecycle kind to a palette tone.
-func workflowEventTone(kind operator.WorkflowEventKind) theme.Tone {
+func workflowEventTone(kind viewdata.WorkflowEventKind) theme.Tone {
 	switch kind {
-	case operator.Exit:
+	case viewdata.WorkflowExit:
 		return theme.ToneSuccess
-	case operator.InitialWorkflow, operator.Activate, operator.Transition, operator.Replace:
+	case viewdata.WorkflowInitial, viewdata.WorkflowActivate, viewdata.WorkflowTransition, viewdata.WorkflowReplace:
 		return theme.ToneAccent
 	default:
 		return theme.ToneAccent
@@ -29,12 +30,13 @@ func workflowEventTone(kind operator.WorkflowEventKind) theme.Tone {
 }
 
 // formatStageRef formats a stage ID with its description or goal when available.
-func formatStageRef(stage *operator.WorkflowStage) string {
-	if stage == nil {
+func formatStageRef(stage mo.Option[viewdata.WorkflowStage]) string {
+	st, ok := stage.Get()
+	if !ok {
 		return ""
 	}
-	id := history.SingleLine(stage.Id)
-	summary := history.SingleLine(stage.Summary)
+	id := theme.SingleLine(st.ID)
+	summary := theme.SingleLine(st.Summary)
 	if summary == "" {
 		return id
 	}
@@ -42,7 +44,7 @@ func formatStageRef(stage *operator.WorkflowStage) string {
 }
 
 // workflowEventHeading builds the card title for one workflow lifecycle event.
-func workflowEventHeading(ev *operator.WorkflowEvent, withMeta bool) string {
+func workflowEventHeading(ev *viewdata.WorkflowEvent, withMeta bool) string {
 	const (
 		initialLabel    = "initial_workflow"
 		activateLabel   = "workflow_activate"
@@ -51,24 +53,24 @@ func workflowEventHeading(ev *operator.WorkflowEvent, withMeta bool) string {
 		exitLabel       = "workflow_exit"
 		metaFormat      = " · r%d · %s"
 	)
-	wfID := history.SingleLine(ev.WorkflowId)
+	wfID := theme.SingleLine(ev.WorkflowID)
 	var label string
 	switch ev.Kind {
-	case operator.InitialWorkflow:
+	case viewdata.WorkflowInitial:
 		label = initialLabel + workflowStageSep + wfID
-	case operator.Activate:
+	case viewdata.WorkflowActivate:
 		label = activateLabel + workflowStageSep + wfID
-	case operator.Transition:
+	case viewdata.WorkflowTransition:
 		label = transitionLabel + workflowStageSep + wfID
-	case operator.Replace:
+	case viewdata.WorkflowReplace:
 		label = replaceLabel + workflowStageSep + wfID
-		if ev.SuccessorWorkflowId != nil && *ev.SuccessorWorkflowId != "" {
-			label += workflowReplaceArrow + history.SingleLine(*ev.SuccessorWorkflowId)
+		if succ := ev.SuccessorWorkflowID.OrEmpty(); succ != "" {
+			label += workflowReplaceArrow + theme.SingleLine(succ)
 		}
-	case operator.Exit:
+	case viewdata.WorkflowExit:
 		label = exitLabel + workflowStageSep + wfID
 	default:
-		label = history.SingleLine(string(ev.Kind)) + workflowStageSep + wfID
+		label = theme.SingleLine(string(ev.Kind)) + workflowStageSep + wfID
 	}
 	if withMeta {
 		label += fmt.Sprintf(metaFormat, ev.Revision, ev.CreatedAt.Local().Format(workflowTimeLayout))
@@ -79,7 +81,7 @@ func workflowEventHeading(ev *operator.WorkflowEvent, withMeta bool) string {
 // workflowEvent renders one workflow lifecycle card for either the session journal or the runs chronology.
 func workflowEvent(
 	p *theme.Theme,
-	ev *operator.WorkflowEvent,
+	ev *viewdata.WorkflowEvent,
 	width int,
 	expand, showRationale, withMeta bool,
 ) []string {
@@ -99,7 +101,7 @@ func workflowEvent(
 	return rows
 }
 
-func renderWorkflowStageLines(p *theme.Theme, ev *operator.WorkflowEvent, width int, showRationale bool) []string {
+func renderWorkflowStageLines(p *theme.Theme, ev *viewdata.WorkflowEvent, width int, showRationale bool) []string {
 	const (
 		stagePrefix  = "Stage: "
 		fromPrefix   = "From: "
@@ -108,44 +110,41 @@ func renderWorkflowStageLines(p *theme.Theme, ev *operator.WorkflowEvent, width 
 	)
 	var rows []string
 	switch ev.Kind {
-	case operator.InitialWorkflow, operator.Activate:
+	case viewdata.WorkflowInitial, viewdata.WorkflowActivate:
 		if text := formatStageRef(ev.To); text != "" {
 			rows = append(rows, p.DetailRows(stagePrefix+text, width, theme.ToneText)...)
 		}
-	case operator.Transition:
+	case viewdata.WorkflowTransition:
 		if text := formatStageRef(ev.From); text != "" {
 			rows = append(rows, p.DetailRows(fromPrefix+text, width, theme.ToneMuted)...)
 		}
 		if text := formatStageRef(ev.To); text != "" {
 			rows = append(rows, p.DetailRows(toPrefix+text, width, theme.ToneText)...)
 		}
-	case operator.Replace:
+	case viewdata.WorkflowReplace:
 		rows = append(rows, renderReplaceLines(p, ev, width)...)
-	case operator.Exit:
+	case viewdata.WorkflowExit:
 		if text := formatStageRef(ev.From); text != "" {
 			rows = append(rows, p.DetailRows(stagePrefix+text, width, theme.ToneText)...)
 		}
-		if !showRationale && ev.Reason != nil && strings.TrimSpace(*ev.Reason) != "" {
-			rows = append(rows, p.DetailRows(reasonPrefix+history.SingleLine(*ev.Reason), width, theme.ToneMuted)...)
+		if reason := ev.Reason.OrEmpty(); !showRationale && strings.TrimSpace(reason) != "" {
+			rows = append(rows, p.DetailRows(reasonPrefix+theme.SingleLine(reason), width, theme.ToneMuted)...)
 		}
 	}
 	return rows
 }
 
-func renderReplaceLines(p *theme.Theme, ev *operator.WorkflowEvent, width int) []string {
+func renderReplaceLines(p *theme.Theme, ev *viewdata.WorkflowEvent, width int) []string {
 	const (
 		fromPrefix = "From: "
 		toPrefix   = "To: "
 	)
-	fromText := history.SingleLine(ev.WorkflowId)
+	fromText := theme.SingleLine(ev.WorkflowID)
 	if stage := formatStageRef(ev.From); stage != "" {
 		fromText += " / " + stage
 	}
 	rows := p.DetailRows(fromPrefix+fromText, width, theme.ToneMuted)
-	toText := ""
-	if ev.SuccessorWorkflowId != nil {
-		toText = history.SingleLine(*ev.SuccessorWorkflowId)
-	}
+	toText := theme.SingleLine(ev.SuccessorWorkflowID.OrEmpty())
 	if stage := formatStageRef(ev.SuccessorStage); stage != "" {
 		if toText != "" {
 			toText += " / "
@@ -160,7 +159,7 @@ func renderReplaceLines(p *theme.Theme, ev *operator.WorkflowEvent, width int) [
 
 func renderWorkflowExtraLines(
 	p *theme.Theme,
-	ev *operator.WorkflowEvent,
+	ev *viewdata.WorkflowEvent,
 	width int,
 	expand, showRationale bool,
 ) []string {
@@ -173,29 +172,29 @@ func renderWorkflowExtraLines(
 	)
 	var rows []string
 	if expand || showRationale {
-		if ev.Ground != nil && strings.TrimSpace(*ev.Ground) != "" {
-			rows = append(rows, p.DetailRows(groundPrefix+history.SingleLine(*ev.Ground), width, theme.ToneMuted)...)
+		if ground := ev.Ground.OrEmpty(); strings.TrimSpace(ground) != "" {
+			rows = append(rows, p.DetailRows(groundPrefix+theme.SingleLine(ground), width, theme.ToneMuted)...)
 		}
-		if ev.Basis != nil && strings.TrimSpace(*ev.Basis) != "" {
-			rows = append(rows, p.DetailRows(basisPrefix+history.Clean(*ev.Basis), width, theme.ToneText)...)
+		if basis := ev.Basis.OrEmpty(); strings.TrimSpace(basis) != "" {
+			rows = append(rows, p.DetailRows(basisPrefix+theme.Clean(basis), width, theme.ToneText)...)
 		}
-		if ev.Reason != nil && strings.TrimSpace(*ev.Reason) != "" {
-			rows = append(rows, p.DetailRows(reasonPrefix+history.Clean(*ev.Reason), width, theme.ToneText)...)
+		if reason := ev.Reason.OrEmpty(); strings.TrimSpace(reason) != "" {
+			rows = append(rows, p.DetailRows(reasonPrefix+theme.Clean(reason), width, theme.ToneText)...)
 		}
 	}
 	if expand {
 		rows = append(
 			rows,
 			p.DetailRows(
-				fmt.Sprintf(runMetaFormat, history.SingleLine(ev.RunId), ev.Revision),
+				fmt.Sprintf(runMetaFormat, theme.SingleLine(ev.RunID), ev.Revision),
 				width,
 				theme.ToneMuted,
 			)...,
 		)
-		if ev.SuccessorId != nil && strings.TrimSpace(*ev.SuccessorId) != "" {
+		if succ := ev.SuccessorID.OrEmpty(); strings.TrimSpace(succ) != "" {
 			rows = append(
 				rows,
-				p.DetailRows(successorPrefix+history.SingleLine(*ev.SuccessorId), width, theme.ToneMuted)...,
+				p.DetailRows(successorPrefix+theme.SingleLine(succ), width, theme.ToneMuted)...,
 			)
 		}
 	}

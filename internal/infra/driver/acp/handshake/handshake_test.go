@@ -11,8 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
-	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 )
 
 // TestInitializeVersionCheck verifies protocolVersion == 1, clientInfo version propagation, and mismatch rejection.

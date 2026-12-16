@@ -13,7 +13,7 @@ import (
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
 // managedProfileMock composes mockgen-generated Profile and ManagedDefinitionProfile mocks.

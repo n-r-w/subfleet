@@ -7,19 +7,10 @@ import (
 	"io"
 	"strings"
 
-	"github.com/samber/mo"
-
-	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/controller/hook"
 )
 
 const (
-	// EventSessionStart initializes or restores Subfleet context when a Codex session starts, compacts, or resumes.
-	EventSessionStart = "session-start"
-
-	// EventPostTool captures orchestrator_token from Subfleet MCP tool calls.
-	EventPostTool = "post-tool"
-
 	// sourceStartup indicates a newly started Codex session.
 	sourceStartup = "startup"
 
@@ -72,21 +63,35 @@ type sessionStartOutput struct {
 }
 
 // handleSessionStart dispatches startup/clear/fork and compact/resume events for Codex SessionStart hooks.
-func handleSessionStart(ctx context.Context, env hook.Env) ([]byte, error) {
+func handleSessionStart(ctx context.Context, runner hook.Runner, env hook.Env) ([]byte, error) {
 	input, err := readHookJSON[sessionStartInput](env.Stdin)
 	if err != nil {
 		return nil, err
 	}
-	if env.Daemon == nil {
+	if runner == nil {
 		return nil, nil
 	}
 
 	var msg string
 	switch input.Source {
 	case sourceStartup, sourceClear, sourceFork:
-		msg, err = runSessionStart(ctx, env, input)
+		msg, err = runner.SessionStart(ctx, hook.SessionStartInput{
+			ConversationID:   input.SessionID,
+			CWD:              input.CWD,
+			BoundSession:     env.BoundSession,
+			ManagedByHooks:   env.ManagedByHooks,
+			CheckpointSource: "",
+		})
 	case sourceCompact, sourceResume:
-		msg, err = runRestore(ctx, env, input)
+		msg, err = runner.Restore(ctx, hook.RestoreInput{
+			ConversationID:         input.SessionID,
+			CWD:                    input.CWD,
+			BoundSession:           env.BoundSession,
+			ManagedByHooks:         env.ManagedByHooks,
+			RequireCheckpoint:      false,
+			CheckpointSource:       "",
+			FallbackToSessionStart: true,
+		})
 	default:
 		return nil, nil
 	}
@@ -96,100 +101,32 @@ func handleSessionStart(ctx context.Context, env hook.Env) ([]byte, error) {
 	return marshalSessionStartReply(msg)
 }
 
-// runSessionStart registers a new orchestrator or binds a delegated session and formats startup context.
-func runSessionStart(ctx context.Context, env hook.Env, input sessionStartInput) (string, error) {
-	var sessionID *string
-	if id, ok := env.BoundSession.Get(); ok {
-		sessionID = &id
-	}
-	var cwd *string
-	if trimmed := strings.TrimSpace(input.CWD); trimmed != "" {
-		cwd = &trimmed
-	}
-	resp, err := env.Daemon.SessionStart(ctx, operator.HookSessionStartRequest{
-		SessionId: sessionID,
-		Cwd:       cwd,
-	})
-	if err != nil {
-		return "", err
-	}
-	if resp.OrchestratorToken != nil && *resp.OrchestratorToken != "" && input.SessionID != "" && env.Store != nil {
-		_ = env.Store.SaveSessionStart(input.SessionID, *resp.OrchestratorToken)
-	}
-	return hook.FormatSessionStart(hook.FormatOptions{
-		WorkflowTakesToken: !env.BoundSession.IsPresent(),
-		ManagedByHooks:     env.ManagedByHooks,
-	}, resp), nil
-}
-
-// runRestore restores active Subfleet state after compaction or resume, falling back to SessionStart for top-level.
-func runRestore(ctx context.Context, env hook.Env, input sessionStartInput) (string, error) {
-	var token string
-	if env.Store != nil && input.SessionID != "" {
-		if loaded, err := env.Store.Load(input.SessionID); err == nil {
-			token = loaded.OrchestratorToken
-		}
-	}
-
-	var msg string
-	if env.BoundSession.IsPresent() || token != "" {
-		resp, err := env.Daemon.Restore(ctx, buildRestoreRequest(env.BoundSession, token))
-		if err != nil {
-			return "", err
-		}
-		msg = hook.FormatRestore(hook.FormatOptions{
-			WorkflowTakesToken: !env.BoundSession.IsPresent(),
-			ManagedByHooks:     env.ManagedByHooks,
-		}, resp)
-	}
-	if !env.BoundSession.IsPresent() && msg == "" {
-		return runSessionStart(ctx, env, input)
-	}
-	return msg, nil
-}
-
-// handlePostTool captures orchestrator_token from Subfleet MCP tool calls and persists it in StateStore.
-func handlePostTool(env hook.Env) ([]byte, error) {
+// handlePostTool captures orchestrator_token from Subfleet MCP tool calls and delegates persistence to runner.
+func handlePostTool(runner hook.Runner, env hook.Env) ([]byte, error) {
 	input, err := readHookJSON[postToolInput](env.Stdin)
 	if err != nil {
 		return nil, err
 	}
-	if input.SessionID == "" || env.Store == nil {
+	if input.SessionID == "" || runner == nil {
 		return nil, nil
 	}
-	if token := extractPostToolToken(input); token != "" {
-		_ = env.Store.UpdateToken(input.SessionID, token)
+	if payloads := extractPostToolPayloads(input); len(payloads) > 0 {
+		if token := hook.ExtractOrchestratorToken(payloads...); token != "" {
+			_ = runner.RecordToken(input.SessionID, token)
+		}
 	}
 	return nil, nil
 }
 
-// extractPostToolToken extracts orchestrator_token from Subfleet MCP tool inputs and init responses.
-func extractPostToolToken(input postToolInput) string {
+// extractPostToolPayloads returns ordered candidate JSON payloads for Subfleet MCP tool calls.
+func extractPostToolPayloads(input postToolInput) [][]byte {
 	if !strings.HasPrefix(input.ToolName, subfleetToolPrefix) {
-		return ""
+		return nil
 	}
-	token := hook.ExtractOrchestratorToken(input.ToolInput)
-	if token == "" && input.ToolName == subfleetInitTool {
-		token = hook.ExtractOrchestratorToken(input.ToolResponse)
+	if input.ToolName == subfleetInitTool {
+		return [][]byte{input.ToolInput, input.ToolResponse}
 	}
-	return token
-}
-
-// buildRestoreRequest converts optional bound session and saved token into the restore request payload.
-func buildRestoreRequest(boundSession mo.Option[string], token string) operator.HookRestoreRequest {
-	var sessionID *string
-	if id, ok := boundSession.Get(); ok {
-		sessionID = &id
-	}
-	var tokenPtr *string
-	if token != "" {
-		t := token
-		tokenPtr = &t
-	}
-	return operator.HookRestoreRequest{
-		SessionId:         sessionID,
-		OrchestratorToken: tokenPtr,
-	}
+	return [][]byte{input.ToolInput}
 }
 
 // readHookJSON reads a bounded JSON payload from stdin and unmarshals it into T.

@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 // TestHistoryHeader keeps state and scroll mode readable at minimum width without changing the task line.
@@ -20,10 +21,10 @@ func TestHistoryHeader(t *testing.T) {
 	// Arrange a focused, suspended session scrolled far from the live end.
 	colors := testRenderTheme(t)
 	session := renderTestSession("sf-34", 1)
-	session.OrchestratorId = "orch-12"
+	session.OrchestratorID = "orch-12"
 	session.Backend = "long-backend"
-	session.Model = new("fixture-provider/full-model")
-	session.Status = operator.Suspended
+	session.Model = mo.Some("fixture-provider/full-model")
+	session.Status = viewdata.SessionSuspended
 	session.Description = "separate task"
 	const innerWidth = 22
 
@@ -49,7 +50,12 @@ func TestHistoryHeader(t *testing.T) {
 	label = strings.Trim(label, " ·")
 	state := strings.TrimRight(strings.ToLower(label), ".…")
 	require.GreaterOrEqual(t, len(state), len("sus"))
-	require.True(t, strings.HasPrefix(string(operator.Suspended), state), "unrecognizable suspended state %q", label)
+	require.True(
+		t,
+		strings.HasPrefix(string(viewdata.SessionSuspended), state),
+		"unrecognizable suspended state %q",
+		label,
+	)
 	require.Contains(t, rows[0], colors.Tint(pair, theme.ToneAccent))
 	require.Contains(t, rows[0], colors.Tint(label, theme.ToneMuted))
 }
@@ -60,16 +66,16 @@ func TestHistoryHeaderTones(t *testing.T) {
 	// Arrange a wide header with independent session and transcript facts.
 	colors := testRenderTheme(t)
 	session := renderTestSession("sf-1", 1)
-	session.OrchestratorId = "orch-2"
+	session.OrchestratorID = "orch-2"
 	session.Backend = "fixture"
-	session.Model = new("fixture-provider/full-model")
+	session.Model = mo.Some("fixture-provider/full-model")
 	const innerWidth = 98
 	const pair = "orch-2: sf-1"
-	for status, color := range map[operator.SessionStatus]theme.Tone{
-		operator.Idle:     theme.ToneSuccess,
-		operator.Starting: theme.ToneActivity,
-		operator.Running:  theme.ToneActivity,
-		operator.Error:    theme.ToneFailure,
+	for status, color := range map[viewdata.SessionStatus]theme.Tone{
+		viewdata.SessionIdle:     theme.ToneSuccess,
+		viewdata.SessionStarting: theme.ToneActivity,
+		viewdata.SessionRunning:  theme.ToneActivity,
+		viewdata.SessionError:    theme.ToneFailure,
 	} {
 		// Act by rendering the same selection with each current state while keyboard focus is on the list.
 		session.Status = status
@@ -88,34 +94,24 @@ func TestHistoryHeaderTones(t *testing.T) {
 	}
 }
 
-func renderTestSession(id string, seq int64) operator.Session {
-	return operator.Session{
-		Agent:            "worker",
-		AttachHint:       nil,
-		Backend:          "",
-		BackendSessionId: nil,
-		Initiator:        "host",
-		CreatedAt:        time.Time{},
-		Cwd:              "",
-		Description:      "",
-		Driver:           "",
-		Failure:          nil,
-		HandlerId:        nil,
-		HasRuntime:       false,
-		Id:               id,
-		InstalledVersion: nil,
-		LastEventSeq:     seq,
-		LastTurnAt:       nil,
-		LocalSessionId:   id,
-		BackendAgent:     nil,
-		Model:            nil,
-		OrchestratorId:   "owner",
-		Outcome:          nil,
-		PhysicalCwd:      "",
-		PromptNumber:     1,
-		Response:         nil,
-		Status:           operator.Running,
-		UpdatedAt:        time.Time{},
-		WriteFault:       nil,
+func renderTestSession(id string, seq int64) viewdata.Session {
+	return viewdata.Session{
+		ID:             id,
+		OrchestratorID: "owner",
+		LocalSessionID: id,
+		Initiator:      "host",
+		Agent:          "worker",
+		Backend:        "",
+		BackendAgent:   mo.None[string](),
+		Model:          mo.None[string](),
+		Description:    "",
+		CWD:            "",
+		PhysicalCWD:    "",
+		Status:         viewdata.SessionRunning,
+		WriteFault:     mo.None[viewdata.WriteFault](),
+		AttachHint:     mo.None[viewdata.AttachHint](),
+		LastEventSeq:   seq,
+		CreatedAt:      time.Time{},
+		UpdatedAt:      time.Time{},
 	}
 }

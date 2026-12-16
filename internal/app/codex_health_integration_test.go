@@ -17,7 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator"
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/codex"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 )
 

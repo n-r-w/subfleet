@@ -11,8 +11,8 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/acp"
-	"github.com/n-r-w/subfleet/internal/driver/acp/generic"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/generic"
 )
 
 // TestGenericConfigDecoding verifies required bin, opaque mode, tools rejection, and unknown key rejection.

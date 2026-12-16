@@ -51,6 +51,21 @@ func TestDefaultTheme(t *testing.T) {
 	}
 }
 
+// TestCleanAndSingleLine verifies ANSI/control stripping, newline retention, and single-line folding.
+func TestCleanAndSingleLine(t *testing.T) {
+	t.Parallel()
+	// Arrange text containing ANSI escapes, CRLF, tabs, and non-newline control runes.
+	const raw = "hello\x1b[31m\t\r\nworld\x07\x1b[2J"
+
+	// Act by cleaning for multiline display and collapsing for single-line labels.
+	cleaned := Clean(raw)
+	folded := SingleLine(raw)
+
+	// Assert Clean keeps newlines and expands tabs while SingleLine collapses all whitespace.
+	require.Equal(t, "hello    \nworld", cleaned)
+	require.Equal(t, "hello world", folded)
+}
+
 // BenchmarkSelectTheme measures uncached monitor palette derivation from the embedded presets.
 func BenchmarkSelectTheme(b *testing.B) {
 	for _, name := range []string{"terminal", "tokyo-night", "catppuccin-latte", "nord", "bw"} {

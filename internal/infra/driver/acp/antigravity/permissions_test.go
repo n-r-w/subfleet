@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
 )
 
 // TestResolvePermission verifies interaction_* cancellation with diagnostic and agy.security.warning avoidance.

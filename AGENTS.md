@@ -85,8 +85,7 @@ Do not duplicate information. Instead, provide links to existing documents.
 │   ├── usecase/                              # business scenarios
 │   ├── domain/                               # domain model without external dependencies
 │   ├── repository/                           # storage access
-│   ├── infra/                                # infrastructure I/O adapters (logging, etc.)
-│   ├── driver/                               # agent wrappers
+│   ├── infra/                                # infrastructure I/O adapters (logging, driver/, etc.)
 │   └── utils/                                # shared utilities and helpers
 └── tests/                                    # end-to-end tests
 ```

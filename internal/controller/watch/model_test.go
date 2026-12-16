@@ -4,6 +4,7 @@ package watch
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -11,11 +12,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
-	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 // TestWatchResumesAppliedHistory checks that interruption preserves history and waits for renewed list admission.
@@ -29,28 +31,28 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 		newAnswer  = "RESUMED_ANSWER"
 	)
 	// Arrange a selection whose list summary knows about a newer event than the reader has applied.
-	m := newModel(t.Context(), &transport.Client{}, "/project", testWatchTheme(t))
+	ctrl := gomock.NewController(t)
+	m, journals := newTestModel(t, ctrl, "/project")
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 25})
 	var cursors []int64
 	var stream *journalStream
-	var queue chan transport.Batch
-	m.subscribe = func(requestID string, after int64) *journalStream {
-		require.Equal(t, id, requestID)
-		cursors = append(cursors, after)
+	var queue chan Batch
+	m.subscribe = func(journal Journal) *journalStream {
+		cursors = append(cursors, journal.Cursor())
 		stream, queue = newWatchTestStream(t)
 		return stream
 	}
 	list := collection{
-		sessions: []operator.Session{watchTestSession(id, laterSeq)},
+		sessions: []viewdata.Session{watchTestSession(id, laterSeq)},
 		err:      nil,
 	}
 	read := m.useCollection(list)
 	require.NotNil(t, read)
+	apply := journals[m.selection.journal]
 
 	// Act by applying a history batch that ends with an interrupted SSE frame.
-	queue <- transport.Batch{
-		Stream:   nil,
-		Events:   []operator.HistoryEvent{watchTestAnswer(id, appliedSeq, oldAnswer)},
+	queue <- Batch{
+		Apply:    func() { apply(appliedSeq, watchTestAnswerEntry(oldAnswer)) },
 		Admitted: false,
 		Err:      io.ErrUnexpectedEOF,
 		Closed:   false,
@@ -80,11 +82,10 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 	require.NotNil(t, read)
 
 	// Act by delivering a repeated frame followed by the new event.
-	queue <- transport.Batch{
-		Stream: nil,
-		Events: []operator.HistoryEvent{
-			watchTestAnswer(id, appliedSeq, oldAnswer),
-			watchTestAnswer(id, laterSeq, newAnswer),
+	queue <- Batch{
+		Apply: func() {
+			apply(appliedSeq, watchTestAnswerEntry(oldAnswer))
+			apply(laterSeq, watchTestAnswerEntry(newAnswer))
 		},
 		Admitted: false,
 		Err:      nil,
@@ -100,16 +101,15 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 	// Act on a clean interruption and a later refresh containing only another session.
 	m.useEvents(received{
 		stream: stream,
-		batch: transport.Batch{
-			Stream:   nil,
-			Events:   nil,
+		batch: Batch{
+			Apply:    nil,
 			Admitted: false,
 			Err:      io.EOF,
 			Closed:   true,
 		},
 	})
 	m.useCollection(collection{
-		sessions: []operator.Session{watchTestSession("sf-2", 1)},
+		sessions: []viewdata.Session{watchTestSession("sf-2", 1)},
 		err:      nil,
 	})
 	// Assert the original selection resumes from its last applied sequence.
@@ -118,15 +118,11 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 	// Act on actual denial rather than omission.
 	m.useEvents(received{
 		stream: stream,
-		batch: transport.Batch{
-			Stream:   nil,
-			Events:   nil,
+		batch: Batch{
+			Apply:    nil,
 			Admitted: false,
-			Err: &transport.RejectionError{
-				Status: 404,
-				Detail: "gone",
-			},
-			Closed: false,
+			Err:      fmt.Errorf("%w: gone", ErrDenied),
+			Closed:   false,
 		},
 	})
 	// Assert the denied transcript is no longer visible.
@@ -144,22 +140,23 @@ func TestWatchIgnoresQueuedHistoryAfterReselect(t *testing.T) {
 		newAnswer = "CURRENT_ANSWER"
 	)
 	// Arrange two listed sessions and a journal delivery already queued for the first selection.
-	m := newModel(t.Context(), &transport.Client{}, "/project", testWatchTheme(t))
+	ctrl := gomock.NewController(t)
+	m, journals := newTestModel(t, ctrl, "/project")
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 25})
 	var stream *journalStream
-	var queue chan transport.Batch
-	m.subscribe = func(string, int64) *journalStream {
+	var queue chan Batch
+	m.subscribe = func(Journal) *journalStream {
 		stream, queue = newWatchTestStream(t)
 		return stream
 	}
 	oldRead := m.useCollection(collection{
-		sessions: []operator.Session{watchTestSession(id, 12), watchTestSession(other, 0)},
+		sessions: []viewdata.Session{watchTestSession(id, 12), watchTestSession(other, 0)},
 		err:      nil,
 	})
 	require.NotNil(t, oldRead)
-	queue <- transport.Batch{
-		Stream:   nil,
-		Events:   []operator.HistoryEvent{watchTestAnswer(id, 12, oldAnswer)},
+	oldApply := journals[m.selection.journal]
+	queue <- Batch{
+		Apply:    func() { oldApply(12, watchTestAnswerEntry(oldAnswer)) },
 		Admitted: false,
 		Err:      nil,
 		Closed:   false,
@@ -169,6 +166,7 @@ func TestWatchIgnoresQueuedHistoryAfterReselect(t *testing.T) {
 	require.NotNil(t, m.move(listPane, 1))
 	currentRead := m.move(listPane, -1)
 	require.NotNil(t, currentRead)
+	newApply := journals[m.selection.journal]
 	_, next := m.Update(oldRead())
 
 	// Assert that the obsolete command neither projects its answer nor schedules another receive.
@@ -176,9 +174,8 @@ func TestWatchIgnoresQueuedHistoryAfterReselect(t *testing.T) {
 	require.Nil(t, next)
 
 	// Act by delivering an earlier sequence from the new reader for the same global ID.
-	queue <- transport.Batch{
-		Stream:   nil,
-		Events:   []operator.HistoryEvent{watchTestAnswer(id, 7, newAnswer)},
+	queue <- Batch{
+		Apply:    func() { newApply(7, watchTestAnswerEntry(newAnswer)) },
 		Admitted: false,
 		Err:      nil,
 		Closed:   false,
@@ -191,6 +188,56 @@ func TestWatchIgnoresQueuedHistoryAfterReselect(t *testing.T) {
 	require.NotContains(t, view, oldAnswer)
 }
 
+// TestResumeQuietJournal checks that quiet-journal admission clears a disconnect error without losing the cursor.
+func TestResumeQuietJournal(t *testing.T) {
+	t.Parallel()
+	// Arrange a selected session that applies seq 7 and loses its stream.
+	ctrl := gomock.NewController(t)
+	m, journals := newTestModel(t, ctrl, "/project")
+	var cursors []int64
+	var queue chan Batch
+	m.subscribe = func(journal Journal) *journalStream {
+		cursors = append(cursors, journal.Cursor())
+		var stream *journalStream
+		stream, queue = newWatchTestStream(t)
+		return stream
+	}
+	read := m.useCollection(collection{
+		sessions: []viewdata.Session{watchTestSession("sf-9", 7)},
+		err:      nil,
+	})
+	require.NotNil(t, read)
+	apply := journals[m.selection.journal]
+
+	// Act through the last applied event and stream interruption.
+	queue <- Batch{
+		Apply:    func() { apply(7, watchTestAnswerEntry("evidence")) },
+		Admitted: false,
+		Err:      io.EOF,
+		Closed:   true,
+	}
+	read = m.useEvents(read().(received))
+	require.Nil(t, read)
+	require.Equal(t, int64(7), m.selection.journal.Cursor())
+	require.Error(t, m.selection.err)
+
+	// Act on a list refresh omitting the session, followed by quiet-journal admission.
+	read = m.useCollection(collection{})
+	require.NotNil(t, read)
+	queue <- Batch{
+		Apply:    nil,
+		Admitted: true,
+		Err:      nil,
+		Closed:   false,
+	}
+	m.Update(read())
+
+	// Assert admission clears the error without losing the cursor and resumed from sequence 7.
+	require.NoError(t, m.selection.err)
+	require.Equal(t, int64(7), m.selection.journal.Cursor())
+	require.Equal(t, []int64{0, 7}, cursors)
+}
+
 // testWatchTheme returns the default monitor theme for tests of presentation and interaction.
 func testWatchTheme(t *testing.T) *theme.Theme {
 	t.Helper()
@@ -199,12 +246,45 @@ func testWatchTheme(t *testing.T) *theme.Theme {
 	return p
 }
 
+type journalApplyFn func(seq int64, entry viewdata.Entry)
+
+func newTestModel(t *testing.T, ctrl *gomock.Controller, project string) (*model, map[Journal]journalApplyFn) {
+	t.Helper()
+	session := NewMockSession(ctrl)
+	session.EXPECT().PhysicalCWD().Return(project).AnyTimes()
+	appliers := make(map[Journal]journalApplyFn)
+	session.EXPECT().OpenJournal(gomock.Any()).DoAndReturn(func(string) Journal {
+		j, apply := newTestJournal(t, ctrl)
+		appliers[j] = apply
+		return j
+	}).AnyTimes()
+	return newModel(t.Context(), session, testWatchTheme(t)), appliers
+}
+
+func newTestJournal(t *testing.T, ctrl *gomock.Controller) (*MockJournal, journalApplyFn) {
+	t.Helper()
+	var cursor int64
+	var snap viewdata.HistorySnapshot
+	j := NewMockJournal(ctrl)
+	j.EXPECT().Cursor().DoAndReturn(func() int64 { return cursor }).AnyTimes()
+	j.EXPECT().Snapshot().DoAndReturn(func() viewdata.HistorySnapshot { return snap }).AnyTimes()
+	apply := func(seq int64, entry viewdata.Entry) {
+		if seq <= cursor {
+			return
+		}
+		snap.Entries = append(snap.Entries, entry)
+		snap.Revision++
+		cursor = seq
+	}
+	return j, apply
+}
+
 // newWatchTestStream supplies a buffered journal for direct execution of model commands.
-func newWatchTestStream(t *testing.T) (*journalStream, chan transport.Batch) {
+func newWatchTestStream(t *testing.T) (*journalStream, chan Batch) {
 	t.Helper()
 	_, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	queue := make(chan transport.Batch, 64)
+	queue := make(chan Batch, 64)
 	var stream *journalStream
 	stream = &journalStream{
 		receive: func() tea.Msg {
@@ -212,9 +292,8 @@ func newWatchTestStream(t *testing.T) (*journalStream, chan transport.Batch) {
 			if !ok {
 				return received{
 					stream: stream,
-					batch: transport.Batch{
-						Stream:   nil,
-						Events:   nil,
+					batch: Batch{
+						Apply:    nil,
 						Admitted: false,
 						Err:      io.EOF,
 						Closed:   true,
@@ -232,64 +311,40 @@ func newWatchTestStream(t *testing.T) (*journalStream, chan transport.Batch) {
 }
 
 // watchTestSession supplies a list row with the journal sequence last known to the list.
-func watchTestSession(id string, seq int64) operator.Session {
-	return operator.Session{
-		Agent:            "worker",
-		AttachHint:       nil,
-		Backend:          "",
-		BackendSessionId: nil,
-		Initiator:        "host",
-		CreatedAt:        time.Time{},
-		Cwd:              "",
-		Description:      "",
-		Driver:           "",
-		Failure:          nil,
-		HandlerId:        nil,
-		HasRuntime:       false,
-		Id:               id,
-		InstalledVersion: nil,
-		LastEventSeq:     seq,
-		LastTurnAt:       nil,
-		LocalSessionId:   id,
-		BackendAgent:     nil,
-		Model:            nil,
-		OrchestratorId:   "owner",
-		Outcome:          nil,
-		PhysicalCwd:      "",
-		PromptNumber:     1,
-		Response:         nil,
-		Status:           operator.Running,
-		UpdatedAt:        time.Time{},
-		WriteFault:       nil,
+func watchTestSession(id string, seq int64) viewdata.Session {
+	return viewdata.Session{
+		ID:             id,
+		OrchestratorID: "owner",
+		LocalSessionID: id,
+		Initiator:      "host",
+		Agent:          "worker",
+		Backend:        "",
+		BackendAgent:   mo.None[string](),
+		Model:          mo.None[string](),
+		Description:    "",
+		CWD:            "",
+		PhysicalCWD:    "",
+		Status:         viewdata.SessionRunning,
+		WriteFault:     mo.None[viewdata.WriteFault](),
+		AttachHint:     mo.None[viewdata.AttachHint](),
+		LastEventSeq:   seq,
+		CreatedAt:      time.Time{},
+		UpdatedAt:      time.Time{},
 	}
 }
 
-// watchTestAnswer supplies a committed assistant text event for projection.
-func watchTestAnswer(id string, seq int64, answer string) operator.HistoryEvent {
-	return operator.HistoryEvent{
-		CreatedAt:    time.Time{},
-		Kind:         operator.Output,
-		PromptNumber: 1,
-		Seq:          seq,
-		SessionId:    id,
-		Payload: operator.HistoryPayload{
-			BackendSessionId: nil,
-			Prompt:           nil,
-			Kind:             new(operator.Text),
-			Text:             new(answer),
-			Tool:             nil,
-			ToolId:           nil,
-			IsError:          nil,
-			Outcome:          nil,
-			Response:         nil,
-			Failure:          nil,
-			Detail:           nil,
-			PaneScreen:       nil,
-			HandlerId:        nil,
-			InstalledVersion: nil,
-			Subject:          nil,
-			Args:             nil,
-			Workflow:         nil,
-		},
+// watchTestAnswerEntry supplies a projected assistant answer entry for model tests.
+func watchTestAnswerEntry(answer string) viewdata.Entry {
+	return viewdata.Entry{
+		Kind:       viewdata.AnswerEntry,
+		Title:      "●  Assistant",
+		Settlement: "",
+		Detail:     answer,
+		Result:     "",
+		Args:       nil,
+		Workflow:   mo.None[viewdata.WorkflowEvent](),
+		Subagent:   mo.None[viewdata.SubagentCall](),
+		Hidden:     false,
+		Status:     viewdata.StatusAssistant,
 	}
 }

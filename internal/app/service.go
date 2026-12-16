@@ -16,10 +16,11 @@ import (
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/acp"
-	"github.com/n-r-w/subfleet/internal/driver/codex"
-	"github.com/n-r-w/subfleet/internal/driver/pi"
-	"github.com/n-r-w/subfleet/internal/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
@@ -121,14 +122,14 @@ func New(
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr),
 			listener.Close(), db.Close())
 	}
-	orchestrators := orchestrator.New(repo, dirs, sessions, time.Now)
+	orchestrators := orchestrator.New(repo, dirs, sessions, agents, time.Now)
 	statuses := status.New(repo, sessions, time.Now)
 	controller := mcpcontroller.New(agents, orchestrators, statuses, sessions, workflows, appVersion)
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
 		listener: listener,
-		http:     httpcontroller.New(port, mcpcontroller.Path, controller, agents, inspection, lifecycle, hooks),
+		http:     httpcontroller.New(port, mcpwire.Path, controller, agents, inspection, lifecycle, hooks),
 		mcp:      controller,
 		db:       db,
 		daemon:   lifecycle,

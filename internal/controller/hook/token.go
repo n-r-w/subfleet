@@ -7,9 +7,6 @@ import (
 )
 
 const (
-	// MaxHookPayload bounds stdin read from client lifecycle hook invocations.
-	MaxHookPayload = 4 << 20
-
 	// orchestratorTokenKey is the JSON field carrying a Subfleet bearer token.
 	orchestratorTokenKey = "orchestrator_token"
 
@@ -19,9 +16,9 @@ const (
 
 // ExtractOrchestratorToken scans candidate JSON payloads in order and returns the first non-empty orchestrator_token.
 // It recursively descends into JSON objects, arrays, and JSON-encoded strings up to a bounded depth.
-func ExtractOrchestratorToken(values ...jsontext.Value) string {
+func ExtractOrchestratorToken(values ...[]byte) string {
 	for _, raw := range values {
-		if token := extractTokenDepth(raw, maxTokenExtractDepth); token != "" {
+		if token := extractTokenDepth(jsontext.Value(raw), maxTokenExtractDepth); token != "" {
 			return token
 		}
 	}

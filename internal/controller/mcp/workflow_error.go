@@ -115,6 +115,6 @@ func (e WorkflowError) message() string {
 	}
 	const current = "Change refused: %s. Current revision %d, stage: %s"
 	// Only validated strings, arrays and booleans are serialized.
-	data, _ := json.Marshal(stageResult(run, false))
+	data, _ := json.Marshal(stageResult(run.ActiveStageProjection(false)))
 	return fmt.Sprintf(current, advice, run.Revision, data)
 }

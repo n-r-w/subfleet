@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
 // SavedSelections reads the original Codex model, giving an explicit RPC model priority over CLI config.

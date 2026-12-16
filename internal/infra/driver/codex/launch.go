@@ -7,8 +7,8 @@ import (
 	"fmt"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

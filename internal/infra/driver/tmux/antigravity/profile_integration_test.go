@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 )
 
 // TestRestoreSettledReturnsNilObserver verifies that settled recovery returns an untyped nil tmux.Observer.

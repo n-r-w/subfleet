@@ -16,23 +16,10 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
 const (
-	// Path is the daemon's Streamable HTTP endpoint.
-	Path = "/mcp"
-
-	// AuthorizationHeader carries the public bridge marker on every request.
-	AuthorizationHeader = "Authorization"
-	// BridgeMarker prevents accidental use of the internal HTTP transport.
-	BridgeMarker = "Bearer subfleet-bridge"
-	// DelegatedSessionHeader carries the global session ID for delegated clients.
-	DelegatedSessionHeader = "X-Subfleet-Session-Id"
-	// ManagedByHooksHeader marks bridge connections whose client manages discovery via lifecycle hooks.
-	ManagedByHooksHeader = "X-Subfleet-Managed-By-Hooks"
-	// ManagedByHooksValue is the sole accepted value for ManagedByHooksHeader.
-	ManagedByHooksValue = "true"
-
 	// protocolHeader carries the explicit MCP protocol version for a request.
 	protocolHeader = "Mcp-Protocol-Version"
 
@@ -185,7 +172,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		invalidManagedByHooks = "Invalid Subfleet managed-by-hooks header."
 		noQuery               = "Use subfleet mcp without a query."
 	)
-	if values := r.Header.Values(AuthorizationHeader); len(values) != 1 || values[0] != BridgeMarker {
+	if values := r.Header.Values(mcpwire.AuthorizationHeader); len(values) != 1 || values[0] != mcpwire.BridgeMarker {
 		http.Error(w, useBridge, http.StatusForbidden)
 		return
 	}
@@ -194,7 +181,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := mo.None[string]()
-	if values := r.Header.Values(DelegatedSessionHeader); len(values) > 0 {
+	if values := r.Header.Values(mcpwire.DelegatedSessionHeader); len(values) > 0 {
 		if len(values) != 1 || !session.ValidID(values[0]) {
 			http.Error(w, invalidBinding, http.StatusBadRequest)
 			return
@@ -202,8 +189,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id = mo.Some(values[0])
 	}
 	managedByHooks := false
-	if values := r.Header.Values(ManagedByHooksHeader); len(values) > 0 {
-		if len(values) != 1 || values[0] != ManagedByHooksValue {
+	if values := r.Header.Values(mcpwire.ManagedByHooksHeader); len(values) > 0 {
+		if len(values) != 1 || values[0] != mcpwire.ManagedByHooksValue {
 			http.Error(w, invalidManagedByHooks, http.StatusBadRequest)
 			return
 		}
@@ -246,23 +233,10 @@ func (s *Service) initialize(
 	if err != nil {
 		return initOutput{}, err
 	}
-	access := s.catalog.ToolAccess(result.Actor)
-	subagents := make([]subagentOutput, 0)
-	if access.Subagents {
-		agents, listErr := s.catalog.ListSubagents(ctx, result.Actor)
-		if listErr != nil {
-			return initOutput{}, listErr
-		}
-		subagents = toSubagentOutputs(agents)
-	}
-	workflows := make([]definitionOutput, 0)
-	if access.Workflows {
-		workflows = listWorkflowOutputs(s.catalog.WorkflowCatalog(), result.Actor.Agent)
-	}
 	return initOutput{
 		Token:     result.Token,
-		Subagents: subagents,
-		Workflows: workflows,
+		Subagents: toSubagentOutputs(result.Subagents),
+		Workflows: toWorkflowOutputs(result.Workflows),
 	}, nil
 }
 

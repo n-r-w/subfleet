@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/driver/proc"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

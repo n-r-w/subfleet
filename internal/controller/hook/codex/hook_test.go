@@ -13,47 +13,47 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/controller/hook"
+	infracodex "github.com/n-r-w/subfleet/internal/infra/codex"
 )
 
 // TestAdapterMetadataAndFailOpenGuards verifies client naming, event dispatch, and fail-open input guards.
 func TestAdapterMetadataAndFailOpenGuards(t *testing.T) {
 	t.Parallel()
 
-	// Arrange Codex adapter and hook registry.
+	// Arrange Codex adapter and hook service.
 	adapter := New()
-	registry := hook.NewRegistry(adapter)
+	svc := hook.New(nil, adapter)
 
 	// Assert adapter exposes the expected CLI client name.
-	require.Equal(t, ClientName, adapter.Name())
-	require.Equal(t, "codex", ClientName)
+	require.Equal(t, infracodex.ClientName, adapter.Name())
+	require.Equal(t, "codex", infracodex.ClientName)
 
-	// Act & Assert unsupported event returns an error directly and fails open through Registry.
-	_, err := adapter.Hook(t.Context(), "unknown-event", hook.Env{})
+	// Act & Assert unsupported event returns an error directly and fails open through Service.
+	_, err := adapter.Hook(t.Context(), "unknown-event", nil, hook.Env{})
 	require.Error(t, err)
 
 	var out bytes.Buffer
-	require.NoError(t, registry.RunHook(t.Context(), ClientName, "unknown-event", hook.Env{}, &out))
+	require.NoError(t, svc.RunHook(t.Context(), infracodex.ClientName, "unknown-event", hook.Env{}, &out))
 	require.Equal(t, hook.EmptyHookReply, out.String())
 
 	// Act & Assert malformed JSON fails open on both session-start and post-tool.
-	for _, event := range []string{EventSessionStart, EventPostTool} {
+	for _, event := range []string{infracodex.EventSessionStart, infracodex.EventPostTool} {
 		out.Reset()
 		env := hook.Env{
-			Stdin:          strings.NewReader(`{not-json`),
-			BoundSession:   mo.None[string](),
-			Daemon:         nil,
-			Store:          nil,
-			ManagedByHooks: true,
+			Stdin:           strings.NewReader(`{not-json`),
+			BoundSession:    mo.None[string](),
+			BoundSessionErr: nil,
+			ManagedByHooks:  true,
 		}
-		_, hookErr := adapter.Hook(t.Context(), event, env)
+		_, hookErr := adapter.Hook(t.Context(), event, nil, env)
 		require.Error(t, hookErr)
 
 		env.Stdin = strings.NewReader(`{not-json`)
-		require.NoError(t, registry.RunHook(t.Context(), ClientName, event, env, &out))
+		require.NoError(t, svc.RunHook(t.Context(), infracodex.ClientName, event, env, &out))
 		require.Equal(t, hook.EmptyHookReply, out.String())
 	}
 
-	// Act & Assert session-start with empty stdin, unknown source, or nil daemon returns empty reply without error.
+	// Act & Assert session-start with empty stdin, unknown source, or nil runner returns empty reply without error.
 	noOpPayloads := []string{
 		"",
 		`{"session_id":"sess-1","cwd":"/tmp","source":""}`,
@@ -61,12 +61,11 @@ func TestAdapterMetadataAndFailOpenGuards(t *testing.T) {
 		`{"session_id":"sess-1","cwd":"/tmp","source":"startup"}`,
 	}
 	for _, payload := range noOpPayloads {
-		reply, hookErr := adapter.Hook(t.Context(), EventSessionStart, hook.Env{
-			Stdin:          strings.NewReader(payload),
-			BoundSession:   mo.None[string](),
-			Daemon:         nil,
-			Store:          nil,
-			ManagedByHooks: true,
+		reply, hookErr := adapter.Hook(t.Context(), infracodex.EventSessionStart, nil, hook.Env{
+			Stdin:           strings.NewReader(payload),
+			BoundSession:    mo.None[string](),
+			BoundSessionErr: nil,
+			ManagedByHooks:  true,
 		})
 		require.NoError(t, hookErr)
 		require.Empty(t, reply)
@@ -145,7 +144,7 @@ func TestExtractPostToolToken(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tc.want, extractPostToolToken(tc.input))
+			require.Equal(t, tc.want, hook.ExtractOrchestratorToken(extractPostToolPayloads(tc.input)...))
 		})
 	}
 }

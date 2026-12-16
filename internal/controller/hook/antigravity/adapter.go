@@ -1,4 +1,4 @@
-// Package antigravity implements Subfleet runtime lifecycle hook handling for Antigravity.
+// Package antigravity implements Subfleet runtime lifecycle hook codecs for Antigravity.
 package antigravity
 
 import (
@@ -6,17 +6,8 @@ import (
 	"fmt"
 
 	"github.com/n-r-w/subfleet/internal/controller/hook"
+	infraantigravity "github.com/n-r-w/subfleet/internal/infra/antigravity"
 )
-
-const (
-	// ClientName identifies the Antigravity adapter on the CLI.
-	ClientName = "antigravity"
-
-	// SubfleetServerKey is Subfleet's owned key in Antigravity's mcp_config.json, hooks.json, and lazy MCP calls.
-	SubfleetServerKey = "subfleet"
-)
-
-//go:generate go tool mockgen -destination=catalog_mock_test.go -package=antigravity -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/catalog AvailabilityChecker
 
 // Adapter integrates Antigravity's lifecycle hooks with Subfleet.
 type Adapter struct{}
@@ -30,18 +21,18 @@ func New() *Adapter {
 
 // Name returns the CLI identifier for Antigravity.
 func (*Adapter) Name() string {
-	return ClientName
+	return infraantigravity.ClientName
 }
 
 // Hook processes one Antigravity lifecycle hook event.
-func (*Adapter) Hook(ctx context.Context, event string, env hook.Env) ([]byte, error) {
+func (*Adapter) Hook(ctx context.Context, event string, runner hook.Runner, env hook.Env) ([]byte, error) {
 	switch event {
-	case EventSessionStart:
-		return handleSessionStart(ctx, env)
-	case EventPostTool:
-		return handlePostTool(env)
-	case EventPreInvocation:
-		return handlePreInvocation(ctx, env)
+	case infraantigravity.EventSessionStart:
+		return handleSessionStart(ctx, runner, env)
+	case infraantigravity.EventPostTool:
+		return handlePostTool(runner, env)
+	case infraantigravity.EventPreInvocation:
+		return handlePreInvocation(ctx, runner, env)
 	default:
 		return nil, fmt.Errorf("unsupported antigravity hook event %q", event)
 	}

@@ -3,6 +3,7 @@
 package watch
 
 import (
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -10,31 +11,33 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 // TestWorkflowErrors keeps a long diagnostic selected across polling and journal navigation.
 func TestWorkflowErrors(t *testing.T) {
 	t.Parallel()
 	// Arrange a paused history and similarly timed operations with distinct scopes.
-	m := newModel(t.Context(), &transport.Client{}, "/project", testWatchTheme(t))
+	ctrl := gomock.NewController(t)
+	m, journals := newTestModel(t, ctrl, "/project")
 	m.Update(tea.WindowSizeMsg{Width: 180, Height: 20})
 	stream, _ := newWatchTestStream(t)
-	m.subscribe = func(string, int64) *journalStream { return stream }
+	m.subscribe = func(Journal) *journalStream { return stream }
 	m.Update(collection{
-		sessions: []operator.Session{watchTestSession("sf-1", 1)},
+		sessions: []viewdata.Session{watchTestSession("sf-1", 1)},
 		err:      nil,
 	})
+	apply := journals[m.selection.journal]
 	m.key("p")
 	m.Update(
 		received{
 			stream: stream,
-			batch: transport.Batch{
-				Stream:   nil,
-				Events:   []operator.HistoryEvent{watchTestAnswer("sf-1", 1, strings.Repeat("passage\n\n", 25))},
+			batch: Batch{
+				Apply:    func() { apply(1, watchTestAnswerEntry(strings.Repeat("passage\n\n", 25))) },
 				Admitted: false,
 				Err:      nil,
 				Closed:   false,
@@ -44,17 +47,17 @@ func TestWorkflowErrors(t *testing.T) {
 	m.move(historyPane, -4)
 	top := m.selection.viewport.top
 	frame := func() string { return ansi.Strip(m.View().Content) }
-	first := operator.WorkflowError{
+	first := viewdata.WorkflowError{
 		Message:     "\x1b[31mSENSITIVE-HEAD\n" + strings.Repeat("X", 1400) + "\nSENSITIVE-TAIL",
 		Operation:   "persist",
 		OccurredAt:  time.Unix(1, 0).UTC(),
-		Initiator:   new("Role"),
-		PhysicalCwd: new("/work/tree"),
-		RunId:       new("A"),
-		SessionId:   new("sf-3"),
+		Initiator:   mo.Some("Role"),
+		PhysicalCWD: mo.Some("/work/tree"),
+		RunID:       mo.Some("A"),
+		SessionID:   mo.Some("sf-3"),
 	}
 	second := first
-	second.SessionId = new("sf-5")
+	second.SessionID = mo.Some("sf-5")
 	// Act by opening errors before the first successful result.
 	m.key("e")
 	m.Update(errorCollection{
@@ -66,7 +69,7 @@ func TestWorkflowErrors(t *testing.T) {
 	require.Contains(t, frame(), io.ErrUnexpectedEOF.Error())
 	// Act by recovering and selecting the older entry via the wheel.
 	m.Update(errorCollection{
-		failures: []operator.WorkflowError{second, first},
+		failures: []viewdata.WorkflowError{second, first},
 		err:      nil,
 	})
 	mouse := tea.Mouse{Button: tea.MouseWheelDown, X: 1, Y: 2, Mod: 0}
@@ -82,9 +85,9 @@ func TestWorkflowErrors(t *testing.T) {
 	for range 6 {
 		m.key("pgdown")
 	}
-	first.SessionId = new("sf-3")
+	first.SessionID = mo.Some("sf-3")
 	m.Update(errorCollection{
-		failures: []operator.WorkflowError{{}, second, first},
+		failures: []viewdata.WorkflowError{{}, second, first},
 		err:      nil,
 	})
 	m.Update(errorCollection{
@@ -96,21 +99,17 @@ func TestWorkflowErrors(t *testing.T) {
 	require.Contains(t, frame(), io.ErrUnexpectedEOF.Error())
 	require.Contains(t, frame(), "errors: !")
 	// Act by returning to the session list.
-
 	m.key("e")
 	// Assert the journal never moved or reconnected.
 	require.Same(t, stream, m.selection.stream)
-	require.Equal(t, int64(1), m.selection.cursor)
+	require.Equal(t, int64(1), m.selection.journal.Cursor())
 	require.Equal(t, top, m.selection.viewport.top)
 	require.Contains(t, frame(), "[SCROLL")
 	// Act and assert: a denial clears stale data, then an empty refresh restores the count.
 	m.key("e")
 	m.Update(errorCollection{
 		failures: nil,
-		err: &transport.RejectionError{
-			Status: 403,
-			Detail: "forbidden",
-		},
+		err:      fmt.Errorf("%w: forbidden", ErrDenied),
 	})
 	require.NotContains(t, frame(), "SENSITIVE-TAIL")
 	m.Update(errorCollection{})
@@ -122,8 +121,9 @@ func TestWorkflowErrors(t *testing.T) {
 func TestCompactErrorCount(t *testing.T) {
 	t.Parallel()
 	// Arrange a full window and a pair of names that just fits the smallest terminal.
-	m := newModel(t.Context(), &transport.Client{}, "/project", testWatchTheme(t))
-	m.subscribe = func(string, int64) *journalStream {
+	ctrl := gomock.NewController(t)
+	m, _ := newTestModel(t, ctrl, "/project")
+	m.subscribe = func(Journal) *journalStream {
 		stream, _ := newWatchTestStream(t)
 		return stream
 	}
@@ -131,11 +131,11 @@ func TestCompactErrorCount(t *testing.T) {
 	s.Initiator = "orchestrator"
 	s.Agent = "worker"
 	m.Update(collection{
-		sessions: []operator.Session{s},
+		sessions: []viewdata.Session{s},
 		err:      nil,
 	})
 	m.Update(errorCollection{
-		failures: make([]operator.WorkflowError, 20),
+		failures: make([]viewdata.WorkflowError, 20),
 		err:      nil,
 	})
 	// Act by shrinking the terminal.

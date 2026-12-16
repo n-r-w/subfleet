@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 )
 
 // TestNativeToolProgressKeepsStatus verifies that a nonzero command exit is tool progress, not a result.

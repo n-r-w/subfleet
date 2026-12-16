@@ -22,10 +22,10 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
-	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet/internal/driver/codex/requests"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/requests"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

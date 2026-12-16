@@ -8,8 +8,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
 // ConfigDecoder validates Codex installation and role settings.

@@ -2,31 +2,31 @@ package watch
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/controller/watch/history"
 	"github.com/n-r-w/subfleet/internal/controller/watch/render"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
-	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 // refreshInterval gives live session summaries time to change between serial requests.
 const refreshInterval = 500 * time.Millisecond
 
-// journalStream adapts one transport subscription into Bubble Tea commands with pointer-identity fencing.
+// journalStream adapts one journal subscription into Bubble Tea commands with pointer-identity fencing.
 type journalStream struct {
 	receive tea.Cmd
 	cancel  func()
 }
 
-// received wraps one transport batch with the stream identity that produced it.
+// received wraps one journal batch with the stream identity that produced it.
 type received struct {
 	stream *journalStream
-	batch  transport.Batch
+	batch  Batch
 }
 
 // model owns the terminal's selection, viewport and only active history subscription.
@@ -39,7 +39,7 @@ type model struct {
 	mouse         bool
 	expanded      bool
 	loaded        bool
-	sessions      []operator.Session
+	sessions      []viewdata.Session
 	listError     error
 	selection     *selection
 	view          listView
@@ -48,25 +48,25 @@ type model struct {
 	runs          runPane
 	refreshRuns   tea.Cmd
 	refresh       tea.Cmd
-	subscribe     func(string, int64) *journalStream
+	openJournal   func(string) Journal
+	subscribe     func(Journal) *journalStream
 }
 
 var _ tea.Model = (*model)(nil)
 
-// selection keeps a global session ID and its stream generation, cursor, projected history, and viewport cache.
+// selection keeps a global session ID, its journal projector, stream generation, and viewport cache.
 type selection struct {
-	summary  operator.Session
+	summary  viewdata.Session
+	journal  Journal
 	stream   *journalStream
-	cursor   int64
 	faultTop int
-	history  history.History
 	viewport historyViewport
 	err      error
 }
 
 // collection is the result of one Operator refresh.
 type collection struct {
-	sessions []operator.Session
+	sessions []viewdata.Session
 	err      error
 }
 
@@ -110,7 +110,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if l, ok := m.layout(); ok && m.selection != nil {
 		m.selection.viewport.format(
-			&m.selection.history,
+			m.selection.journal.Snapshot(),
 			l.history.innerWidth(),
 			l.history.bodyHeight(),
 			m.expanded,
@@ -124,9 +124,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) useCollection(msg collection) tea.Cmd {
 	m.loaded, m.listError = true, msg.err
 	if msg.err != nil {
-		if transport.IsDenied(msg.err) {
+		if errors.Is(msg.err, ErrDenied) {
 			m.sessions = nil
-			return m.selectSession(operator.Session{})
+			return m.selectSession(viewdata.Session{})
 		}
 		return nil
 	}
@@ -138,8 +138,9 @@ func (m *model) useCollection(msg collection) tea.Cmd {
 		return m.selectSession(m.sessions[0])
 	}
 	if i := m.selectedIndex(); i >= 0 {
-		if before, after := m.selection.summary.WriteFault, m.sessions[i].WriteFault; before == nil || after == nil ||
-			before.Message != after.Message {
+		before, beforeOK := m.selection.summary.WriteFault.Get()
+		after, afterOK := m.sessions[i].WriteFault.Get()
+		if !beforeOK || !afterOK || before.Message != after.Message {
 			m.selection.faultTop = 0
 		}
 		m.selection.summary = m.sessions[i]
@@ -157,43 +158,37 @@ func (m *model) useEvents(msg received) tea.Cmd {
 		return nil
 	}
 	s.err = msg.batch.Err
-	for i := range msg.batch.Events {
-		ev := &msg.batch.Events[i]
-		if ev.Seq <= s.cursor {
-			continue
-		}
-		s.history.Apply(ev)
-		s.cursor = ev.Seq
+	if msg.batch.Apply != nil {
+		msg.batch.Apply()
 	}
 	if msg.batch.Err == nil && !msg.batch.Closed {
 		return s.stream.receive
 	}
 	s.stream.cancel()
 	s.stream = nil
-	if transport.IsDenied(msg.batch.Err) {
-		return m.selectSession(operator.Session{})
+	if errors.Is(msg.batch.Err, ErrDenied) {
+		return m.selectSession(viewdata.Session{})
 	}
 	return nil
 }
 
 // selectSession cancels the previous reader before moving to another global journal key.
-func (m *model) selectSession(selected operator.Session) tea.Cmd {
-	if m.selection != nil && m.selection.summary.Id == selected.Id {
+func (m *model) selectSession(selected viewdata.Session) tea.Cmd {
+	if m.selection != nil && m.selection.summary.ID == selected.ID {
 		return nil
 	}
 	if m.selection != nil && m.selection.stream != nil {
 		m.selection.stream.cancel()
 	}
 	m.selection = nil
-	if selected.Id == "" {
+	if selected.ID == "" {
 		return nil
 	}
 	m.selection = &selection{
 		summary:  selected,
+		journal:  m.openJournal(selected.ID),
 		stream:   nil,
-		cursor:   0,
 		faultTop: 0,
-		history:  history.History{},
 		viewport: historyViewport{},
 		err:      nil,
 	}
@@ -203,7 +198,7 @@ func (m *model) selectSession(selected operator.Session) tea.Cmd {
 // openSelected starts one reader and resumes an interrupted, still visible stream at its cursor.
 func (m *model) openSelected() tea.Cmd {
 	s := m.selection
-	s.stream = m.subscribe(s.summary.Id, s.cursor)
+	s.stream = m.subscribe(s.journal)
 	return s.stream.receive
 }
 
@@ -212,53 +207,46 @@ func (m *model) selectedIndex() int {
 	if m.selection == nil {
 		return -1
 	}
-	return slices.IndexFunc(m.sessions, func(s operator.Session) bool { return s.Id == m.selection.summary.Id })
+	return slices.IndexFunc(m.sessions, func(s viewdata.Session) bool { return s.ID == m.selection.summary.ID })
 }
 
 // openRunSession jumps from a delegated workflow run to its session journal.
 func (m *model) openRunSession() tea.Cmd {
 	r, ok := m.runs.selected()
-	if !ok || r.SessionId == nil || *r.SessionId == "" {
+	sessionID := ""
+	if ok {
+		sessionID = r.SessionID.OrEmpty()
+	}
+	if !ok || sessionID == "" {
 		return nil
 	}
-	sessionID := *r.SessionId
 	m.view = sessionsView
 	m.focus = historyPane
-	if i := slices.IndexFunc(m.sessions, func(s operator.Session) bool { return s.Id == sessionID }); i >= 0 {
+	if i := slices.IndexFunc(m.sessions, func(s viewdata.Session) bool { return s.ID == sessionID }); i >= 0 {
 		return m.selectSession(m.sessions[i])
 	}
 	agent := r.Initiator
-	if r.Agent != nil && *r.Agent != "" {
-		agent = *r.Agent
+	if delegated := r.Agent.OrEmpty(); delegated != "" {
+		agent = delegated
 	}
-	return m.selectSession(operator.Session{
-		Id:               sessionID,
-		OrchestratorId:   "",
-		LocalSessionId:   sessionID,
-		Initiator:        r.Initiator,
-		Agent:            agent,
-		Backend:          "",
-		BackendAgent:     nil,
-		Model:            nil,
-		Driver:           "",
-		Description:      r.WorkflowId,
-		Cwd:              r.Cwd,
-		PhysicalCwd:      r.PhysicalCwd,
-		Status:           operator.Idle,
-		Outcome:          nil,
-		Response:         nil,
-		Failure:          nil,
-		WriteFault:       nil,
-		HasRuntime:       false,
-		AttachHint:       nil,
-		BackendSessionId: nil,
-		HandlerId:        nil,
-		InstalledVersion: nil,
-		PromptNumber:     0,
-		LastEventSeq:     0,
-		CreatedAt:        r.CreatedAt,
-		UpdatedAt:        r.UpdatedAt,
-		LastTurnAt:       nil,
+	return m.selectSession(viewdata.Session{
+		ID:             sessionID,
+		OrchestratorID: "",
+		LocalSessionID: sessionID,
+		Initiator:      r.Initiator,
+		Agent:          agent,
+		Backend:        "",
+		BackendAgent:   mo.None[string](),
+		Model:          mo.None[string](),
+		Description:    r.WorkflowID,
+		CWD:            r.CWD,
+		PhysicalCWD:    r.PhysicalCWD,
+		Status:         viewdata.SessionIdle,
+		WriteFault:     mo.None[viewdata.WriteFault](),
+		AttachHint:     mo.None[viewdata.AttachHint](),
+		LastEventSeq:   0,
+		CreatedAt:      r.CreatedAt,
+		UpdatedAt:      r.UpdatedAt,
 	})
 }
 
@@ -276,7 +264,7 @@ func (m *model) layout() (layout, bool) {
 		if m.selection.err != nil {
 			l.history.headers++ // Reserve a row for the error without replacing the task description.
 		}
-		if fault := m.selection.summary.WriteFault; fault != nil {
+		if fault, hasFault := m.selection.summary.WriteFault.Get(); hasFault {
 			l.showFault(fault.Message, m.selection.faultTop)
 		} else if l.history.bodyHeight() > 1 {
 			l.history.headers++ // Leave at least one row for the transcript.
@@ -286,10 +274,10 @@ func (m *model) layout() (layout, bool) {
 	return l, ok
 }
 
-// newModel connects terminal actions to the context-bound Operator operations.
-func newModel(ctx context.Context, client *transport.Client, project string, colors *theme.Theme) *model {
+// newModel connects terminal actions to the context-bound watch session.
+func newModel(ctx context.Context, session Session, colors *theme.Theme) *model {
 	return &model{
-		project:   project,
+		project:   session.PhysicalCWD(),
 		palette:   colors,
 		width:     0,
 		height:    0,
@@ -303,7 +291,7 @@ func newModel(ctx context.Context, client *transport.Client, project string, col
 		view:      sessionsView,
 		errors:    errorPane{},
 		refreshErrors: func() tea.Msg {
-			failures, err := client.ListErrors(ctx)
+			failures, err := session.ListErrors(ctx)
 			return errorCollection{
 				failures: failures,
 				err:      err,
@@ -311,21 +299,22 @@ func newModel(ctx context.Context, client *transport.Client, project string, col
 		},
 		runs: runPane{},
 		refreshRuns: func() tea.Msg {
-			runs, err := client.ListRuns(ctx)
+			runs, err := session.ListRuns(ctx)
 			return runCollection{
 				runs: runs,
 				err:  err,
 			}
 		},
 		refresh: func() tea.Msg {
-			sessions, err := client.ListSessions(ctx)
+			sessions, err := session.ListSessions(ctx)
 			return collection{
 				sessions: sessions,
 				err:      err,
 			}
 		},
-		subscribe: func(id string, after int64) *journalStream {
-			sub := client.Subscribe(ctx, id, after)
+		openJournal: session.OpenJournal,
+		subscribe: func(journal Journal) *journalStream {
+			sub := journal.Subscribe(ctx)
 			var stream *journalStream
 			stream = &journalStream{
 				receive: func() tea.Msg {

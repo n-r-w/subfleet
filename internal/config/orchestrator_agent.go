@@ -18,12 +18,10 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/config/fields"
+	domainconfig "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 const (
-	// DefaultOrchestratorAgentName is the default orchestrator agent name managed by setup.
-	DefaultOrchestratorAgentName = "subfleet"
-
 	orchestratorAgentNameKey          = "agent_name"
 	orchestratorClientsKey            = "clients"
 	orchestratorInstructionsKey       = "instructions"
@@ -146,7 +144,7 @@ func readOrchestratorAgent(
 	clientDecoders map[string]OrchestratorClientConfigDecoder,
 	verifyInstructionsFile bool,
 ) (OrchestratorAgent, error) {
-	agentName := DefaultOrchestratorAgentName
+	agentName := domainconfig.DefaultOrchestratorAgentName
 	var (
 		instructions     string
 		instructionsFile string

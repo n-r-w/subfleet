@@ -11,15 +11,17 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 )
 
 // Service verifies caller identities and issues durable orchestrator credentials.
 type Service struct {
-	repo   Repository
-	dirs   ProjectDirResolver
-	faults WriteFaultReader
-	now    func() time.Time
+	repo    Repository
+	dirs    ProjectDirResolver
+	faults  WriteFaultReader
+	catalog Catalog
+	now     func() time.Time
 }
 
 var (
@@ -32,17 +34,19 @@ func New(
 	repo Repository,
 	dirs ProjectDirResolver,
 	faults WriteFaultReader,
+	catalog Catalog,
 	now func() time.Time,
 ) *Service {
 	return &Service{
-		repo:   repo,
-		dirs:   dirs,
-		faults: faults,
-		now:    now,
+		repo:    repo,
+		dirs:    dirs,
+		faults:  faults,
+		catalog: catalog,
+		now:     now,
 	}
 }
 
-// Initialize issues a credential only after its verifier has been committed.
+// Initialize issues a credential only after its verifier has been committed and embeds permitted catalogs.
 func (s *Service) Initialize(
 	ctx context.Context,
 	sessionID mo.Option[string],
@@ -56,9 +60,30 @@ func (s *Service) Initialize(
 	if err != nil {
 		return mcp.Initialization{}, err
 	}
+	access := s.catalog.DiscoveryToolAccess(actor)
+	var subagents []mcp.Subagent
+	if access.Subagents {
+		var discovered []Subagent
+		discovered, err = s.catalog.DiscoverSubagents(ctx, actor)
+		if err != nil {
+			return mcp.Initialization{}, err
+		}
+		subagents = make([]mcp.Subagent, 0, len(discovered))
+		for _, agent := range discovered {
+			subagents = append(subagents, mcp.Subagent{
+				Name:        agent.Name,
+				Description: agent.Description,
+			})
+		}
+	}
+	var workflows []workflow.Definition
+	if access.Workflows {
+		workflows = s.catalog.WorkflowCatalog().List(actor.Agent)
+	}
 	return mcp.Initialization{
-		Token: token,
-		Actor: actor,
+		Token:     token,
+		Subagents: subagents,
+		Workflows: workflows,
 	}, nil
 }
 

@@ -10,8 +10,8 @@ import (
 	"io"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
-	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

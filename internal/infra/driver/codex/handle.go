@@ -6,12 +6,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
-	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
-	codexsession "github.com/n-r-w/subfleet/internal/driver/codex/session"
-	"github.com/n-r-w/subfleet/internal/driver/codex/settlement"
-	"github.com/n-r-w/subfleet/internal/driver/codex/submission"
-	"github.com/n-r-w/subfleet/internal/driver/proc"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
+	codexsession "github.com/n-r-w/subfleet/internal/infra/driver/codex/session"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/settlement"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/submission"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

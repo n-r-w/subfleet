@@ -1,10 +1,10 @@
 package watch
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
-	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
 )
 
 // listView determines which collection receives input in the discovery pane.
@@ -27,7 +27,7 @@ type workflowPane[T any] struct {
 // apply retains the selected record across reordering and transient failures.
 func (p *workflowPane[T]) apply(items []T, err error, same func(*T, *T) bool) {
 	p.loaded, p.err = true, err
-	if err != nil && !transport.IsDenied(err) {
+	if err != nil && !errors.Is(err, ErrDenied) {
 		return
 	}
 	previous := p.items

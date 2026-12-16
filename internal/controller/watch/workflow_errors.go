@@ -5,10 +5,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/samber/mo"
-
-	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 // errorsDue schedules another independent refresh of recent workflow failures.
@@ -16,22 +14,22 @@ type errorsDue struct{}
 
 // errorCollection carries one result from the scoped workflow error window.
 type errorCollection struct {
-	failures []operator.WorkflowError
+	failures []viewdata.WorkflowError
 	err      error
 }
 
 // errorPane shows one recent failure with its own operation and attribution.
 type errorPane struct {
-	workflowPane[operator.WorkflowError]
+	workflowPane[viewdata.WorkflowError]
 }
 
 // sameFailure compares recorded values because the error window has no record IDs.
-func sameFailure(a, b *operator.WorkflowError) bool {
+func sameFailure(a, b *viewdata.WorkflowError) bool {
 	return a.OccurredAt.Equal(b.OccurredAt) && a.Operation == b.Operation && a.Message == b.Message &&
-		mo.PointerToOption(a.Initiator).Equal(mo.PointerToOption(b.Initiator)) &&
-		mo.PointerToOption(a.PhysicalCwd).Equal(mo.PointerToOption(b.PhysicalCwd)) &&
-		mo.PointerToOption(a.RunId).Equal(mo.PointerToOption(b.RunId)) &&
-		mo.PointerToOption(a.SessionId).Equal(mo.PointerToOption(b.SessionId))
+		a.Initiator.Equal(b.Initiator) &&
+		a.PhysicalCWD.Equal(b.PhysicalCWD) &&
+		a.RunID.Equal(b.RunID) &&
+		a.SessionID.Equal(b.SessionID)
 }
 
 // count distinguishes a successful empty refresh from pending or stale data.
@@ -74,17 +72,17 @@ func (p *errorPane) details(width int) []string {
 		fmt.Sprintf(heading, p.index+1, len(p.items), f.Operation),
 		f.OccurredAt.Format(time.RFC3339Nano),
 	}
-	if f.Initiator != nil {
-		fields = append(fields, initiator+*f.Initiator)
+	if v, ok := f.Initiator.Get(); ok {
+		fields = append(fields, initiator+v)
 	}
-	if f.PhysicalCwd != nil {
-		fields = append(fields, directory+*f.PhysicalCwd)
+	if v, ok := f.PhysicalCWD.Get(); ok {
+		fields = append(fields, directory+v)
 	}
-	if f.RunId != nil {
-		fields = append(fields, run+*f.RunId)
+	if v, ok := f.RunID.Get(); ok {
+		fields = append(fields, run+v)
 	}
-	if f.SessionId != nil {
-		fields = append(fields, session+*f.SessionId)
+	if v, ok := f.SessionID.Get(); ok {
+		fields = append(fields, session+v)
 	}
 	return theme.WrapDetails(append(fields, f.Message), width)
 }

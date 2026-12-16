@@ -21,11 +21,11 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
-	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
-	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
-	"github.com/n-r-w/subfleet/internal/driver/manageddef"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

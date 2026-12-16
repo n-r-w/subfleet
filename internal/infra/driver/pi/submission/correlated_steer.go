@@ -17,8 +17,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
-	"github.com/n-r-w/subfleet/internal/driver/proc"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

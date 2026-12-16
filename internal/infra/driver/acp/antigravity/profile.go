@@ -9,12 +9,12 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/driver/acp"
-	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
-	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
-	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
 	infraag "github.com/n-r-w/subfleet/internal/infra/antigravity"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
 const (

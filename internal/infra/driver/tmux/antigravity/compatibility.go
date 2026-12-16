@@ -1,8 +1,8 @@
 package antigravity
 
 import (
-	"github.com/n-r-w/subfleet/internal/driver/compat"
-	"github.com/n-r-w/subfleet/internal/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 )
 
 // compatibility returns the Antigravity version parser and supported route table.

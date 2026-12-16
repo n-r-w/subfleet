@@ -9,44 +9,40 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 // TestWriteFault follows the selected summary independently of committed failures and stream errors.
 func TestWriteFault(t *testing.T) {
 	t.Parallel()
-	// Arrange a paused journal and another session with only a recorded failure.
-	m := newModel(t.Context(), &transport.Client{}, "/project", testWatchTheme(t))
+	// Arrange a paused journal and another session without a write fault.
+	ctrl := gomock.NewController(t)
+	m, journals := newTestModel(t, ctrl, "/project")
 	m.Update(tea.WindowSizeMsg{Width: 24, Height: 12})
-	m.subscribe = func(string, int64) *journalStream {
+	m.subscribe = func(Journal) *journalStream {
 		stream, _ := newWatchTestStream(t)
 		return stream
 	}
 	current, other := watchTestSession("sf-1", 1), watchTestSession("sf-2", 1)
-	other.Failure = &operator.Failure{
-		Code:           "failed",
-		Message:        "recorded",
-		Uncertain:      false,
-		MayHaveEffects: nil,
-	}
 	refresh := func() {
 		m.Update(collection{
-			sessions: []operator.Session{current, other},
+			sessions: []viewdata.Session{current, other},
 			err:      nil,
 		})
 	}
 	refresh()
 	stream := m.selection.stream
+	apply := journals[m.selection.journal]
 	m.key("p")
 	m.Update(
 		received{
 			stream: stream,
-			batch: transport.Batch{
-				Stream:   nil,
-				Events:   []operator.HistoryEvent{watchTestAnswer("sf-1", 1, strings.Repeat("passage\n\n", 20))},
+			batch: Batch{
+				Apply:    func() { apply(1, watchTestAnswerEntry(strings.Repeat("passage\n\n", 20))) },
 				Admitted: false,
 				Err:      nil,
 				Closed:   false,
@@ -57,12 +53,12 @@ func TestWriteFault(t *testing.T) {
 	top := m.selection.viewport.top
 	frame := func() string { return ansi.Strip(m.View().Content) }
 	// Act on a summary-only failure and page through its full cause at minimum size.
-	current.WriteFault = &operator.Failure{
+	current.WriteFault = mo.Some(viewdata.WriteFault{
 		Code:           "storage_write_failed",
 		Message:        "HEAD\n" + strings.Repeat("x", 90) + "\nTAIL",
 		Uncertain:      true,
-		MayHaveEffects: nil,
-	}
+		MayHaveEffects: mo.None[bool](),
+	})
 	refresh()
 	// Assert the alert does not take the last journal row.
 	require.Contains(t, frame(), "Storage error")
@@ -78,15 +74,14 @@ func TestWriteFault(t *testing.T) {
 	require.Contains(t, frame(), "TAIL")
 	require.Contains(t, frame(), "Storage error")
 	require.Equal(t, top, m.selection.viewport.top)
-	require.Equal(t, int64(1), m.selection.cursor)
+	require.Equal(t, int64(1), m.selection.journal.Cursor())
 	require.Same(t, stream, m.selection.stream)
 	// Act by resizing and interrupting the journal, then reading from the start.
 	m.Update(tea.WindowSizeMsg{Width: 140, Height: 32})
 	m.Update(received{
 		stream: stream,
-		batch: transport.Batch{
-			Stream:   nil,
-			Events:   nil,
+		batch: Batch{
+			Apply:    nil,
 			Admitted: false,
 			Err:      io.EOF,
 			Closed:   true,
@@ -103,7 +98,7 @@ func TestWriteFault(t *testing.T) {
 	require.NotContains(t, frame(), "Storage error")
 	m.key("up")
 	require.Contains(t, frame(), "HEAD")
-	current.WriteFault = nil
+	current.WriteFault = mo.None[viewdata.WriteFault]()
 	refresh()
 	require.NotContains(t, frame(), "Storage error")
 	require.NotContains(t, frame(), "HEAD")

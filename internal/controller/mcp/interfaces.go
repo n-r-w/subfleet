@@ -117,10 +117,11 @@ type WaitResult struct {
 	Results  []session.View
 }
 
-// Initialization is the credential an agent uses to address its orchestrator.
+// Initialization is the credential and embedded catalogs returned to an initializing caller.
 type Initialization struct {
-	Token string
-	Actor session.Identity
+	Token     string
+	Subagents []Subagent
+	Workflows []workflow.Definition
 }
 
 // Subagent describes an available role permitted by the acting agent.

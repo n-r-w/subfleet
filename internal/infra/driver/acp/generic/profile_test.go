@@ -8,10 +8,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp"
-	"github.com/n-r-w/subfleet/internal/driver/acp/generic"
-	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
-	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/generic"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
 )
 
 // TestGenericProfileBehavior verifies permissions, native instruction detection, binding validation, and optional caps.

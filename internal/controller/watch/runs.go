@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/controller/watch/history"
 	"github.com/n-r-w/subfleet/internal/controller/watch/render"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 // runItemRows gives each run a compact two-line summary in the left list.
@@ -18,20 +17,20 @@ type runsDue struct{}
 
 // runCollection carries one completed workflow query.
 type runCollection struct {
-	runs []operator.WorkflowRun
+	runs []viewdata.WorkflowRun
 	err  error
 }
 
 // runPane shows the runs list on the left and the selected run's chronology on the right.
 type runPane struct {
-	workflowPane[operator.WorkflowRun]
+	workflowPane[viewdata.WorkflowRun]
 }
 
 // sameRun identifies a run even when its status or revision changes.
-func sameRun(a, b *operator.WorkflowRun) bool { return a.RunId == b.RunId }
+func sameRun(a, b *viewdata.WorkflowRun) bool { return a.RunID == b.RunID }
 
 // selected returns the currently highlighted run, if any.
-func (p *runPane) selected() (*operator.WorkflowRun, bool) {
+func (p *runPane) selected() (*viewdata.WorkflowRun, bool) {
 	if len(p.items) == 0 || p.index < 0 || p.index >= len(p.items) {
 		return nil, false
 	}
@@ -66,7 +65,7 @@ func (p *runPane) summary() string {
 	latest := &p.items[0]
 	for i := range p.items {
 		run := &p.items[i]
-		if run.Status == operator.WorkflowRunStatusActive {
+		if run.Status == viewdata.WorkflowRunActive {
 			active++
 		}
 		if run.UpdatedAt.After(latest.UpdatedAt) {
@@ -74,12 +73,12 @@ func (p *runPane) summary() string {
 		}
 	}
 	owner := render.RunOwner(latest)
-	workflow := history.SingleLine(latest.WorkflowId)
-	stage := history.SingleLine(latest.StageId)
-	if latest.Status == operator.WorkflowRunStatusActive {
+	workflow := theme.SingleLine(latest.WorkflowID)
+	stage := theme.SingleLine(latest.StageID)
+	if latest.Status == viewdata.WorkflowRunActive {
 		return fmt.Sprintf(activeFormat, active, owner, workflow, stage)
 	}
-	return fmt.Sprintf(closedFormat, active, owner, workflow, stage, history.SingleLine(string(latest.Status)))
+	return fmt.Sprintf(closedFormat, active, owner, workflow, stage, theme.SingleLine(string(latest.Status)))
 }
 
 // listRange keeps the selected run in view in the left pane.

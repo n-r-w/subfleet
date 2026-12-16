@@ -16,8 +16,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/codex"
-	"github.com/n-r-w/subfleet/internal/driver/pi"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
@@ -58,17 +58,18 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, db.Close()) })
 			repo := repository.New(db, nil)
 			dirs := projectdir.New()
+			cat := catalog.New(cfg, nil)
 			delegation := session.New(
 				repo,
 				dirs,
-				catalog.New(cfg, nil),
+				cat,
 				nil,
 				map[driver.Kind]session.Driver{
 					driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New("test"),
 				},
 			)
 			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
-			orchestrators := orchestrator.New(repo, dirs, delegation, time.Now)
+			orchestrators := orchestrator.New(repo, dirs, delegation, cat, time.Now)
 			statusSvc := statusuc.New(repo, delegation, time.Now)
 			access := mo.None[string]()
 			owner, err := orchestrators.Initialize(ctx, access, mo.None[string]())

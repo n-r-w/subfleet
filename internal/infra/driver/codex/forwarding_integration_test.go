@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 )
 
 // TestRelativeCodexHome keeps backend discovery independent of the daemon's working directory.

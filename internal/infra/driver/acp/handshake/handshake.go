@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 )
 
 // Standard ACP config option categories and client metadata.

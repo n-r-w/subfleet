@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
 // errorOutput is the entire public payload of a failed tool call.
@@ -64,12 +65,9 @@ func addTool[In, Out any](
 	)
 }
 
-// ProtocolAdvice marks a caller-facing protocol message on the private daemon-to-bridge hop.
-const ProtocolAdvice = `"agent-advice"`
-
 // protocolAdvice distinguishes intentional guidance from SDK errors that can quote entire requests.
 func protocolAdvice(code int64, message string) error {
-	return &jsonrpc.Error{Code: code, Message: message, Data: []byte(ProtocolAdvice)}
+	return &jsonrpc.Error{Code: code, Message: message, Data: []byte(mcpwire.ProtocolAdvice)}
 }
 
 // presentSDKToolErrors converts SDK argument errors without parsing their diagnostic text.

@@ -16,7 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
 // TestConfigDecoderUsesInjectedProfile verifies defaults, default-route delegation, and missing profile errors.

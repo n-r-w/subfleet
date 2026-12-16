@@ -5,8 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/samber/mo"
 
@@ -14,8 +12,14 @@ import (
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/setup"
-	setupantigravity "github.com/n-r-w/subfleet/internal/controller/setup/antigravity"
-	setupcodex "github.com/n-r-w/subfleet/internal/controller/setup/codex"
+	infraag "github.com/n-r-w/subfleet/internal/infra/antigravity"
+	infracodex "github.com/n-r-w/subfleet/internal/infra/codex"
+	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
+	aginfra "github.com/n-r-w/subfleet/internal/infra/setup/antigravity"
+	codexinfra "github.com/n-r-w/subfleet/internal/infra/setup/codex"
+	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
+	aguc "github.com/n-r-w/subfleet/internal/usecase/setup/antigravity"
+	codexuc "github.com/n-r-w/subfleet/internal/usecase/setup/codex"
 )
 
 const (
@@ -40,9 +44,26 @@ type setupCmd struct {
 	Config    string `       help:"${setup_config_help}"                placeholder:"PATH"`
 }
 
-// newSetupRegistry returns the supported orchestrator client setup adapters.
-func newSetupRegistry() *setup.Registry {
-	return setup.NewRegistry(setupantigravity.New(), setupcodex.New())
+// newSetupController wires the host-client setup adapters, use cases, and CLI controller.
+func newSetupController() *setup.Service {
+	agInstaller := aguc.New(aginfra.NewStore(), aguc.ClientSpec{
+		ClientName:         infraag.ClientName,
+		ServerKey:          infraag.SubfleetServerKey,
+		EventSessionStart:  infraag.EventSessionStart,
+		EventPostTool:      infraag.EventPostTool,
+		EventPreInvocation: infraag.EventPreInvocation,
+	})
+	codexInstaller := codexuc.New(
+		codexinfra.NewStore(os.Getenv(codexinfra.HomeEnvVar)),
+		codexinfra.NewAppServer(),
+		codexuc.ClientSpec{
+			ClientName:        infracodex.ClientName,
+			EventSessionStart: infracodex.EventSessionStart,
+			EventPostTool:     infracodex.EventPostTool,
+			SessionIDEnv:      env.SessionIDEnv,
+		},
+	)
+	return setup.New(setupuc.New(infrasetup.ResolveExecutablePath, agInstaller, codexInstaller))
 }
 
 // Run dispatches client setup or uninstall to the selected client adapter.
@@ -52,79 +73,42 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 		return fmt.Errorf("read environment: %w", err)
 	}
 	configPath := cmp.Or(c.Config, cfgEnv.ConfigPath)
-	clientDecoders := app.OrchestratorClientDecoders()
-	var agentCfgOpt mo.Option[config.OrchestratorAgent]
-	if c.Uninstall {
-		agentCfgOpt, err = config.LoadOrchestratorAgentForUninstall(configPath, clientDecoders)
-	} else {
-		agentCfgOpt, err = config.LoadOrchestratorAgent(configPath, clientDecoders)
-	}
+	agentCfgOpt, err := loadOrchestratorConfig(configPath, c.Uninstall)
 	if err != nil {
 		return fmt.Errorf("load orchestrator agent configuration: %w", err)
 	}
-
-	binaryPath := ""
-	if !c.Uninstall {
-		exe, exeErr := resolveSubfleetBinary()
-		if exeErr != nil {
-			return fmt.Errorf("resolve subfleet executable path: %w", exeErr)
-		}
-		binaryPath = exe
-	}
-
-	agentOpt, err := buildOrchestratorSetupOptions(agentCfgOpt, c.Client, c.Uninstall)
-	if err != nil {
-		return err
-	}
-
-	return newSetupRegistry().RunSetup(ctx, c.Client, setup.Options{
-		BinaryPath:        binaryPath,
-		ConfigDir:         c.ConfigDir,
-		DryRun:            c.DryRun,
-		Uninstall:         c.Uninstall,
-		OrchestratorAgent: agentOpt,
+	return newSetupController().RunCommand(ctx, setup.Command{
+		Client:       c.Client,
+		ConfigDir:    c.ConfigDir,
+		DryRun:       c.DryRun,
+		Uninstall:    c.Uninstall,
+		Orchestrator: agentCfgOpt,
 	}, rt.stdout)
 }
 
-// buildOrchestratorSetupOptions maps loaded orchestrator agent config into client setup options.
-func buildOrchestratorSetupOptions(
-	agentCfgOpt mo.Option[config.OrchestratorAgent],
-	clientName string,
-	uninstall bool,
-) (mo.Option[setup.OrchestratorAgent], error) {
+// loadOrchestratorConfig loads the orchestrator section and maps it to the setup controller input DTO.
+func loadOrchestratorConfig(configPath string, uninstall bool) (mo.Option[setup.OrchestratorConfig], error) {
+	decoders := app.OrchestratorClientDecoders()
+	var (
+		agentCfgOpt mo.Option[config.OrchestratorAgent]
+		err         error
+	)
+	if uninstall {
+		agentCfgOpt, err = config.LoadOrchestratorAgentForUninstall(configPath, decoders)
+	} else {
+		agentCfgOpt, err = config.LoadOrchestratorAgent(configPath, decoders)
+	}
+	if err != nil {
+		return mo.None[setup.OrchestratorConfig](), err
+	}
 	agentCfg, ok := agentCfgOpt.Get()
 	if !ok {
-		return mo.None[setup.OrchestratorAgent](), nil
+		return mo.None[setup.OrchestratorConfig](), nil
 	}
-	body := ""
-	if !uninstall {
-		resolvedBody, resolveErr := agentCfg.ResolvedBody()
-		if resolveErr != nil {
-			return mo.None[setup.OrchestratorAgent](),
-				fmt.Errorf("resolve orchestrator instructions: %w", resolveErr)
-		}
-		body = resolvedBody
-	}
-	clientSettingsOpt := mo.None[[]byte]()
-	if raw, hasClient := agentCfg.Clients[strings.ToLower(strings.TrimSpace(clientName))]; hasClient {
-		clientSettingsOpt = mo.Some(raw)
-	}
-	return mo.Some(setup.OrchestratorAgent{
+	return mo.Some(setup.OrchestratorConfig{
 		Name:            agentCfg.AgentName,
 		HasInstructions: agentCfg.HasInstructions(),
-		Body:            body,
-		ClientSettings:  clientSettingsOpt,
+		ResolveBody:     agentCfg.ResolvedBody,
+		Clients:         agentCfg.Clients,
 	}), nil
-}
-
-// resolveSubfleetBinary returns the absolute path of the current subfleet executable.
-func resolveSubfleetBinary() (string, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	if resolved, evalErr := filepath.EvalSymlinks(exe); evalErr == nil {
-		return resolved, nil
-	}
-	return exe, nil
 }

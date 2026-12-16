@@ -12,9 +12,9 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/common"
-	"github.com/n-r-w/subfleet/internal/driver/tmux"
-	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/status"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/status"
 )
 
 // Observer jointly interprets an append-only transcript, SQLite status tables, and turn-scoped launch logs.

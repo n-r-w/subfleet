@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
 // TestRejectBridgeHeaders checks duplicates and empty values before the SDK can negotiate a session.
@@ -28,7 +30,7 @@ func TestRejectBridgeHeaders(t *testing.T) {
 		{[]string{marker}, []string{"sf-0"}, http.StatusBadRequest},
 	} {
 		for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
-			req := httptest.NewRequestWithContext(t.Context(), method, Path, nil)
+			req := httptest.NewRequestWithContext(t.Context(), method, mcpwire.Path, nil)
 			req.Header["Authorization"] = tc.marker
 			req.Header["X-Subfleet-Session-Id"] = tc.session
 			w := httptest.NewRecorder()

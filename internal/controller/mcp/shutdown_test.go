@@ -16,6 +16,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
 // TestShutdownDrainsAdmittedCall checks closed admission while initialization and a wait are canceled and drained.
@@ -79,7 +80,7 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 			request := httptest.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
-				Path,
+				mcpwire.Path,
 				strings.NewReader(payload),
 			)
 			request.Header.Set("Authorization", "Bearer subfleet-bridge")

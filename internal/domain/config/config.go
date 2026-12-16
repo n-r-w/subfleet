@@ -41,6 +41,9 @@ func (g Grants) Any() bool {
 // Orchestrator names the external initiator and is reserved outside the role catalog.
 const Orchestrator = "orchestrator"
 
+// DefaultOrchestratorAgentName is the default orchestrator agent name managed by setup.
+const DefaultOrchestratorAgentName = "subfleet"
+
 // Permissions selects delegation targets and workflows independently.
 type Permissions struct {
 	Agents    Grants

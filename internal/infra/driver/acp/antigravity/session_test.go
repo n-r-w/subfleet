@@ -13,8 +13,8 @@ import (
 	"github.com/cenkalti/backoff/v7"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp"
-	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 )
 
 // TestStartupRetrySettingsValidate verifies bounds checking for retry attempts, multiplier, and float64 durations.

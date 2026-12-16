@@ -6,9 +6,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/controller/watch/history"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 const (
@@ -34,7 +33,7 @@ type ListColumns struct {
 }
 
 // MeasureColumns budgets room for the complete state label before allocating detail space.
-func MeasureColumns(sessions []operator.Session, width, rows int) ListColumns {
+func MeasureColumns(sessions []viewdata.Session, width, rows int) ListColumns {
 	c := ListColumns{
 		pair:        MaxPairWidth(sessions),
 		agent:       0,
@@ -43,9 +42,9 @@ func MeasureColumns(sessions []operator.Session, width, rows int) ListColumns {
 	}
 	for i := range sessions {
 		s := &sessions[i]
-		c.agent = max(c.agent, ansi.StringWidth(history.SingleLine(s.Agent)))
-		c.status = max(c.status, ansi.StringWidth(history.SingleLine(string(s.Status))))
-		c.description = max(c.description, ansi.StringWidth(history.SingleLine(s.Description)))
+		c.agent = max(c.agent, ansi.StringWidth(theme.SingleLine(s.Agent)))
+		c.status = max(c.status, ansi.StringWidth(theme.SingleLine(string(s.Status))))
+		c.description = max(c.description, ansi.StringWidth(theme.SingleLine(s.Description)))
 	}
 	const markerWidth, pairPrefix, columnGap, maxPreview, previewSpaceDivisor = 3, 22, 2, 14, 2
 	prefix := markerWidth
@@ -65,7 +64,7 @@ func MeasureColumns(sessions []operator.Session, width, rows int) ListColumns {
 // SessionListItem formats one session, marking its selection across all of its rows.
 func SessionListItem(
 	p *theme.Theme,
-	s *operator.Session,
+	s *viewdata.Session,
 	selected, focused bool,
 	width, count int,
 	c ListColumns,
@@ -82,10 +81,10 @@ func SessionListItem(
 	}
 	date := marker + p.Tint(s.CreatedAt.Local().Format(dateLayout), theme.ToneMuted)
 	pair := p.Tint(publicPair(s, pairSeparator), identifierTone(focused))
-	status := theme.Pad(history.SingleLine(string(s.Status)), c.status)
-	details := p.Tint(theme.Pad(history.SingleLine(s.Agent), c.agent), theme.ToneText) +
+	status := theme.Pad(theme.SingleLine(string(s.Status)), c.status)
+	details := p.Tint(theme.Pad(theme.SingleLine(s.Agent), c.agent), theme.ToneText) +
 		columnGap + p.Tint(status, stateTone(s.Status))
-	if description := history.SingleLine(s.Description); description != "" && c.description > 0 {
+	if description := theme.SingleLine(s.Description); description != "" && c.description > 0 {
 		details += columnGap + p.Tint(theme.Fit(description, c.description), theme.ToneText)
 	}
 	var lines []string
@@ -118,9 +117,9 @@ func SessionListItem(
 }
 
 // HistoryHeader reserves room for the badge and status before laying out identity and launch details.
-func HistoryHeader(p *theme.Theme, s *operator.Session, width int, focused bool, below int) []string {
+func HistoryHeader(p *theme.Theme, s *viewdata.Session, width int, focused bool, below int) []string {
 	const follow, scrolled, compactScroll = "[FOLLOW]", "[SCROLL +%d]", "[SCROLL]"
-	status := history.SingleLine(string(s.Status))
+	status := theme.SingleLine(string(s.Status))
 	compact := compactPublicPair(s)
 	badge, badgeTone := follow, theme.ToneSuccess
 	if below > 0 {
@@ -150,19 +149,19 @@ func HistoryHeader(p *theme.Theme, s *operator.Session, width int, focused bool,
 	line := name + launch + p.Tint(separator, theme.ToneMuted) + p.Tint(status, stateTone(s.Status))
 	return []string{
 		theme.Pad(line, beforeBadge) + badgeGap + p.Tint(badge, badgeTone),
-		p.Tint(history.SingleLine(s.Description), theme.ToneText),
+		p.Tint(theme.SingleLine(s.Description), theme.ToneText),
 	}
 }
 
 // headerLaunch adds complete labels in priority order and omits selections that cannot fit in full.
-func headerLaunch(p *theme.Theme, s *operator.Session, budget int) string {
-	backend := history.SingleLine(s.Backend)
+func headerLaunch(p *theme.Theme, s *viewdata.Session, budget int) string {
+	backend := theme.SingleLine(s.Backend)
 	var visible string
 	for _, field := range []struct {
 		label string
 		color theme.Tone
 	}{
-		{label: history.SingleLine(s.Agent), color: theme.ToneText},
+		{label: theme.SingleLine(s.Agent), color: theme.ToneText},
 		{label: backend, color: theme.ToneMuted},
 	} {
 		if field.label == "" {
@@ -177,11 +176,8 @@ func headerLaunch(p *theme.Theme, s *operator.Session, budget int) string {
 		return visible
 	}
 	var selections []string
-	for _, field := range []*string{s.BackendAgent, s.Model} {
-		if field == nil {
-			continue
-		}
-		if value := history.SingleLine(*field); value != "" {
+	for _, field := range []string{s.BackendAgent.OrEmpty(), s.Model.OrEmpty()} {
+		if value := theme.SingleLine(field); value != "" {
 			selections = append(selections, value)
 		}
 	}
@@ -197,7 +193,7 @@ func headerLaunch(p *theme.Theme, s *operator.Session, budget int) string {
 }
 
 // MaxPairWidth measures public identity labels without using the global history key as display text.
-func MaxPairWidth(sessions []operator.Session) int {
+func MaxPairWidth(sessions []viewdata.Session) int {
 	width := 13
 	for i := range sessions {
 		width = max(width, ansi.StringWidth(publicPair(&sessions[i], " / ")))
@@ -206,13 +202,13 @@ func MaxPairWidth(sessions []operator.Session) int {
 }
 
 // publicPair identifies the orchestrator and its owner-local session number.
-func publicPair(s *operator.Session, sep string) string {
-	return history.SingleLine(s.OrchestratorId) + sep + history.SingleLine(s.LocalSessionId)
+func publicPair(s *viewdata.Session, sep string) string {
+	return theme.SingleLine(s.OrchestratorID) + sep + theme.SingleLine(s.LocalSessionID)
 }
 
 // backendLabel differentiates the role from its backend when they have different labels.
-func backendLabel(s *operator.Session) string {
-	if label := history.SingleLine(s.Backend); label != "" && label != history.SingleLine(s.Agent) {
+func backendLabel(s *viewdata.Session) string {
+	if label := theme.SingleLine(s.Backend); label != "" && label != theme.SingleLine(s.Agent) {
 		const labelFormat = " [%s]"
 		return fmt.Sprintf(labelFormat, label)
 	}
@@ -220,15 +216,15 @@ func backendLabel(s *operator.Session) string {
 }
 
 // stateTone colors the current session status independently of historical turn outcomes.
-func stateTone(status operator.SessionStatus) theme.Tone {
+func stateTone(status viewdata.SessionStatus) theme.Tone {
 	switch status {
-	case operator.Starting, operator.Running:
+	case viewdata.SessionStarting, viewdata.SessionRunning:
 		return theme.ToneActivity
-	case operator.Idle:
+	case viewdata.SessionIdle:
 		return theme.ToneSuccess
-	case operator.Error:
+	case viewdata.SessionError:
 		return theme.ToneFailure
-	case operator.Suspended:
+	case viewdata.SessionSuspended:
 		return theme.ToneMuted
 	}
 	return theme.ToneMuted
@@ -251,8 +247,8 @@ func FocusTone(focused bool) theme.Tone {
 }
 
 // compactPublicPair retains both owner-local numbers without their prefixes at minimum width.
-func compactPublicPair(s *operator.Session) string {
-	owner := strings.TrimPrefix(history.SingleLine(s.OrchestratorId), "orch-")
-	local := strings.TrimPrefix(history.SingleLine(s.LocalSessionId), "sf-")
+func compactPublicPair(s *viewdata.Session) string {
+	owner := strings.TrimPrefix(theme.SingleLine(s.OrchestratorID), "orch-")
+	local := strings.TrimPrefix(theme.SingleLine(s.LocalSessionID), "sf-")
 	return owner + ":" + local
 }

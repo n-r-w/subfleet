@@ -2,8 +2,8 @@
 package agents
 
 import (
-	"github.com/n-r-w/subfleet/internal/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 )
 
 // DefinitionExtension returns Antigravity's managed agent file suffix.

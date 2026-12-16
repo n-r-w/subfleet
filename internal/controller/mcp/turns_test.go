@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
 // TestWaitDefaultsToAllForThirtyMinutes checks the observation options when neither is supplied.
@@ -175,7 +176,7 @@ func postInMemoryMCP(t *testing.T, service *Service, sessionID, payload string) 
 	request := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodPost,
-		Path,
+		mcpwire.Path,
 		strings.NewReader(payload),
 	)
 	request.Header.Set("Authorization", "Bearer subfleet-bridge")

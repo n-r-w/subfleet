@@ -1,6 +1,6 @@
 //go:build integration
 
-package bridge
+package bridge_test
 
 import (
 	"context"
@@ -17,7 +17,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	daemonmcp "github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/controller/bridge"
+	"github.com/n-r-w/subfleet/internal/infra/mcpbridge"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+	bridgeuc "github.com/n-r-w/subfleet/internal/usecase/bridge"
 )
 
 // TestForwarding interleaves a GET, a held SSE call, a JSON call and a cancellation on one connection.
@@ -227,7 +230,7 @@ func TestForwardingManagedByHooksHeader(t *testing.T) {
 		managedByHooks bool
 		wantHeader     string
 	}{
-		{name: "enabled", managedByHooks: true, wantHeader: daemonmcp.ManagedByHooksValue},
+		{name: "enabled", managedByHooks: true, wantHeader: mcpwire.ManagedByHooksValue},
 		{name: "disabled", managedByHooks: false, wantHeader: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,7 +242,7 @@ func TestForwardingManagedByHooksHeader(t *testing.T) {
 				switch r.Method {
 				case http.MethodPost:
 					select {
-					case seenHeader <- r.Header.Get(daemonmcp.ManagedByHooksHeader):
+					case seenHeader <- r.Header.Get(mcpwire.ManagedByHooksHeader):
 					default:
 					}
 					w.Header().Set("Content-Type", "application/json")
@@ -304,10 +307,16 @@ type bridgePeer struct {
 	done  <-chan error
 }
 
+// Options aliases the upstream client options for bridge integration fixtures.
+type Options = mcpbridge.Options
+
+// cancelMethod is the MCP protocol notification method for abandoned RPCs.
+const cancelMethod = "notifications/cancelled" //nolint:misspell // MCP defines this spelling.
+
 // startBridge connects a test-owned stdio host without filesystem or process dependencies.
 func startBridge(t *testing.T, options Options) bridgePeer {
 	t.Helper()
-	return startBridgeWithBudget(t, options, controlTimeout, 5*time.Second)
+	return startBridgeWithBudget(t, options, 0, 5*time.Second)
 }
 
 // startBridgeWithBudget keeps the host failure deadline independent of the bridge control budget.
@@ -323,7 +332,8 @@ func startBridgeWithBudget(t *testing.T, options Options, budget, hostTimeout ti
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	done := make(chan error, 1)
-	go func() { done <- runWithControlBudget(ctx, options, transport, budget) }()
+	svc := bridge.New(bridgeuc.New(mcpbridge.New(options), budget))
+	go func() { done <- svc.Run(ctx, transport) }()
 	return bridgePeer{
 		ctx:   ctx,
 		input: input,

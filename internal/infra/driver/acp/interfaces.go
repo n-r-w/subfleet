@@ -10,14 +10,14 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
-	"github.com/n-r-w/subfleet/internal/driver/acp/handshake"
-	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
-	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
-	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/driver/acp Profile,ManagedDefinitionProfile,Session
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session
 
 // ProfileRegistration binds an ACP profile's metadata, default environment, and strategy implementation.
 type ProfileRegistration struct {

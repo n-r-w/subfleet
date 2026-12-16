@@ -3,7 +3,6 @@
 package hook
 
 import (
-	"encoding/json/jsontext"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -16,23 +15,23 @@ func TestExtractOrchestratorToken(t *testing.T) {
 	// Arrange candidate JSON payloads covering direct objects, arrays, nested strings, and edge cases.
 	tests := []struct {
 		name   string
-		values []jsontext.Value
+		values [][]byte
 		want   string
 	}{
 		{
 			name:   "direct object field",
-			values: []jsontext.Value{jsontext.Value(`{"orchestrator_token":"sfo_direct"}`)},
+			values: [][]byte{[]byte(`{"orchestrator_token":"sfo_direct"}`)},
 			want:   "sfo_direct",
 		},
 		{
 			name:   "trimmed whitespace",
-			values: []jsontext.Value{jsontext.Value(`{"orchestrator_token":"  sfo_trimmed  "}`)},
+			values: [][]byte{[]byte(`{"orchestrator_token":"  sfo_trimmed  "}`)},
 			want:   "sfo_trimmed",
 		},
 		{
 			name: "mcp call tool result text array",
-			values: []jsontext.Value{
-				jsontext.Value(
+			values: [][]byte{
+				[]byte(
 					`{"content":[{"type":"text","text":"{\"orchestrator_token\":\"sfo_mcp_result\",\"extra\":1}"}]}`,
 				),
 			},
@@ -40,35 +39,35 @@ func TestExtractOrchestratorToken(t *testing.T) {
 		},
 		{
 			name: "selects first non-empty candidate",
-			values: []jsontext.Value{
-				jsontext.Value(`{"other":"value"}`),
-				jsontext.Value(`{"orchestrator_token":"   "}`),
-				jsontext.Value(`{"nested":{"orchestrator_token":"sfo_second"}}`),
-				jsontext.Value(`{"orchestrator_token":"sfo_third"}`),
+			values: [][]byte{
+				[]byte(`{"other":"value"}`),
+				[]byte(`{"orchestrator_token":"   "}`),
+				[]byte(`{"nested":{"orchestrator_token":"sfo_second"}}`),
+				[]byte(`{"orchestrator_token":"sfo_third"}`),
 			},
 			want: "sfo_second",
 		},
 		{
 			name:   "plain string without embedded json",
-			values: []jsontext.Value{jsontext.Value(`"not json at all"`)},
+			values: [][]byte{[]byte(`"not json at all"`)},
 			want:   "",
 		},
 		{
 			name:   "null and malformed json",
-			values: []jsontext.Value{nil, jsontext.Value(`null`), jsontext.Value(`{invalid`), jsontext.Value(`123`)},
+			values: [][]byte{nil, []byte(`null`), []byte(`{invalid`), []byte(`123`)},
 			want:   "",
 		},
 		{
 			name: "exceeds max depth bound",
-			values: []jsontext.Value{
-				jsontext.Value(`{"a":{"b":{"c":{"d":{"e":{"f":{"orchestrator_token":"sfo_too_deep"}}}}}}}`),
+			values: [][]byte{
+				[]byte(`{"a":{"b":{"c":{"d":{"e":{"f":{"orchestrator_token":"sfo_too_deep"}}}}}}}`),
 			},
 			want: "",
 		},
 		{
 			name: "within max depth bound",
-			values: []jsontext.Value{
-				jsontext.Value(`{"a":{"b":{"c":{"d":{"e":{"orchestrator_token":"sfo_at_limit"}}}}}}`),
+			values: [][]byte{
+				[]byte(`{"a":{"b":{"c":{"d":{"e":{"orchestrator_token":"sfo_at_limit"}}}}}}`),
 			},
 			want: "sfo_at_limit",
 		},
@@ -81,7 +80,4 @@ func TestExtractOrchestratorToken(t *testing.T) {
 			require.Equal(t, tc.want, ExtractOrchestratorToken(tc.values...))
 		})
 	}
-
-	// Assert MaxHookPayload constant is set to 4 MiB.
-	require.Equal(t, 4<<20, MaxHookPayload)
 }

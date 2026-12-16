@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
-	"github.com/n-r-w/subfleet/internal/driver/acp/submission"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 )
 
 const (

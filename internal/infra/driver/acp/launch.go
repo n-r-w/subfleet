@@ -9,10 +9,10 @@ import (
 	"slices"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/common"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
-	"github.com/n-r-w/subfleet/internal/driver/manageddef"
-	"github.com/n-r-w/subfleet/internal/driver/proc"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

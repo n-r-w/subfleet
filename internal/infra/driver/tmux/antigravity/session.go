@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/n-r-w/subfleet/internal/driver/tmux"
-	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/launch"
-	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/observation"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/observation"
 )
 
 // privateDirectory limits runtime log directories to the daemon user.

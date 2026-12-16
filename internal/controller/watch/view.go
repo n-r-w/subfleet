@@ -7,11 +7,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/controller/watch/history"
 	"github.com/n-r-w/subfleet/internal/controller/watch/render"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
-	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 const (
@@ -100,7 +98,7 @@ func (m *model) listFrame(l layout, caption string) []string {
 func (m *model) summary() (header, caption string) {
 	var running int
 	for i := range m.sessions {
-		if m.sessions[i].Status == operator.Running {
+		if m.sessions[i].Status == viewdata.SessionRunning {
 			running++
 		}
 	}
@@ -110,12 +108,12 @@ func (m *model) summary() (header, caption string) {
 	indicator := errorLabel + n
 	counts := fmt.Sprintf(countsFormat, running, len(m.sessions))
 	caption = m.runs.summary()
-	label := history.SingleLine(m.project)
+	label := theme.SingleLine(m.project)
 	prefix := appTitle
 	if m.selection != nil {
 		const attribution = " %s → %s · "
 		s := &m.selection.summary
-		prefix = fmt.Sprintf(attribution, history.SingleLine(s.Initiator), history.SingleLine(s.Agent))
+		prefix = fmt.Sprintf(attribution, theme.SingleLine(s.Initiator), theme.SingleLine(s.Agent))
 	} else if ansi.StringWidth(prefix+label+counts+indicator) > m.width {
 		prefix = " "
 	}
@@ -129,7 +127,7 @@ func (m *model) summary() (header, caption string) {
 	if m.selection != nil && ansi.StringWidth(prefix+indicator) > m.width {
 		const arrow, roles = "→", 2
 		s := &m.selection.summary
-		initiator, agent := history.SingleLine(s.Initiator), history.SingleLine(s.Agent)
+		initiator, agent := theme.SingleLine(s.Initiator), theme.SingleLine(s.Agent)
 		budget := m.width - ansi.StringWidth(arrow+indicator)
 		left := theme.Fit(initiator, max(budget/roles, budget-ansi.StringWidth(agent)))
 		prefix = left + arrow + theme.Fit(agent, budget-ansi.StringWidth(left))
@@ -260,5 +258,5 @@ func (m *model) listLines(l layout, v viewRange) []string {
 
 // diagnosticLine formats a transport or refresh error as a single terminal-safe line.
 func diagnosticLine(err error) string {
-	return history.SingleLine(transport.DiagnosticText(err))
+	return theme.SingleLine(err.Error())
 }

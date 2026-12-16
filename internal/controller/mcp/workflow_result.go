@@ -79,35 +79,31 @@ type groundOutput struct {
 
 // describeRun adds full guidance on demand, on activation and on first entry.
 func describeRun(run workflow.Run, full, activation bool) runOutput {
-	const (
-		inspect = "Use workflow_inspect for full instructions."
-		exit    = "Call workflow_exit with a reason when finished."
-	)
+	const inspect = "Use workflow_inspect for full instructions."
+	proj := run.ActiveStageProjection(full)
 	out := runOutput{
 		RunID:        run.ID,
 		Revision:     run.Revision,
 		WorkflowID:   run.Definition.ID,
 		Status:       run.Status,
-		Stage:        stageResult(run, full),
+		Stage:        stageResult(proj),
 		SuccessorID:  run.Successor.OrEmpty(),
 		Reason:       run.Reason.OrEmpty(),
-		SharedPrompt: "",
+		SharedPrompt: proj.SharedPrompt,
 		Guidance:     "",
 		Map:          nil,
 	}
-	if run.Status != workflow.Active {
+	if !proj.Active {
 		return out
 	}
-	if full {
-		out.SharedPrompt = run.Definition.Prompt.OrEmpty()
-	} else {
+	if !full {
 		out.Guidance = inspect
 	}
-	if run.Stage().Final {
+	if proj.FinalActive {
 		if out.Guidance != "" {
 			out.Guidance += " "
 		}
-		out.Guidance += exit
+		out.Guidance += workflow.FinalStageGuidance
 	}
 	if activation {
 		d := run.Definition
@@ -130,22 +126,14 @@ func describeRun(run workflow.Run, full, activation bool) runOutput {
 }
 
 // stageResult retains the last stage after closure without instructions.
-func stageResult(run workflow.Run, full bool) stageOutput {
-	stage := run.Stage()
-	result := stageOutput{
-		ID:          stage.ID,
-		Goal:        "",
-		Prompt:      "",
-		Final:       stage.Final,
-		Transitions: edgeResults(run.Eligible(), false),
+func stageResult(proj workflow.StageProjection) stageOutput {
+	return stageOutput{
+		ID:          proj.ID,
+		Goal:        proj.Goal,
+		Prompt:      proj.Prompt,
+		Final:       proj.Final,
+		Transitions: edgeResults(proj.Transitions, false),
 	}
-	if run.Status == workflow.Active {
-		result.Goal = stage.Goal
-		if full {
-			result.Prompt = stage.Prompt
-		}
-	}
-	return result
 }
 
 // edgeResults preserves transition and ground order in guidance and refusals.

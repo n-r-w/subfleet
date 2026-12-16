@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
 // ACP session/update discriminator values.

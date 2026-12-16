@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/driver/common"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
-	"github.com/n-r-w/subfleet/internal/driver/proc"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

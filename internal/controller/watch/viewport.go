@@ -6,9 +6,9 @@ import (
 	"charm.land/glamour/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/n-r-w/subfleet/internal/controller/watch/history"
 	"github.com/n-r-w/subfleet/internal/controller/watch/render"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 // historyRow ties a wrapped row to its entry and line for viewport restoration after reflow.
@@ -31,17 +31,20 @@ type historyViewport struct {
 }
 
 // format updates the transcript layout and preserves an explicitly scrolled anchor.
-func (v *historyViewport) format(h *history.History, width, height int, expanded bool, colors *theme.Theme) {
-	reflowRev := h.ReflowRevision()
-	rev := h.Revision()
+func (v *historyViewport) format(
+	snap viewdata.HistorySnapshot,
+	width, height int,
+	expanded bool,
+	colors *theme.Theme,
+) {
 	switch {
-	case v.width != width || v.expanded != expanded || v.reflowRevision != reflowRev:
-		v.reflow(h, width, expanded, colors)
-		v.revision = rev
-		v.reflowRevision = reflowRev
-	case v.revision != rev || v.formatted < len(h.Entries()):
-		v.addRows(h, expanded, colors)
-		v.revision = rev
+	case v.width != width || v.expanded != expanded || v.reflowRevision != snap.ReflowRevision:
+		v.reflow(snap, width, expanded, colors)
+		v.revision = snap.Revision
+		v.reflowRevision = snap.ReflowRevision
+	case v.revision != snap.Revision || v.formatted < len(snap.Entries):
+		v.addRows(snap, expanded, colors)
+		v.revision = snap.Revision
 	}
 	bottom := max(0, len(v.rows)-height)
 	if !v.paused || v.top >= bottom {
@@ -50,14 +53,19 @@ func (v *historyViewport) format(h *history.History, width, height int, expanded
 }
 
 // reflow rebuilds the lines and finds the closest position within the same entry.
-func (v *historyViewport) reflow(h *history.History, width int, expanded bool, colors *theme.Theme) {
+func (v *historyViewport) reflow(
+	snap viewdata.HistorySnapshot,
+	width int,
+	expanded bool,
+	colors *theme.Theme,
+) {
 	var anchor historyRow
 	anchored := v.paused && v.top < len(v.rows)
 	if anchored {
 		anchor = v.rows[v.top]
 	}
 	v.rows, v.formatted, v.width, v.expanded = v.rows[:0], 0, width, expanded
-	v.addRows(h, expanded, colors)
+	v.addRows(snap, expanded, colors)
 	if !anchored {
 		return
 	}
@@ -72,16 +80,16 @@ func (v *historyViewport) reflow(h *history.History, width int, expanded bool, c
 }
 
 // addRows renders only newly appended entries at the current width.
-func (v *historyViewport) addRows(h *history.History, expanded bool, colors *theme.Theme) {
+func (v *historyViewport) addRows(snap viewdata.HistorySnapshot, expanded bool, colors *theme.Theme) {
 	var renderer *glamour.TermRenderer
-	entries := h.Entries()
-	roles := h.SubagentRoles()
+	entries := snap.Entries
+	roles := snap.SubagentRoles
 	for i := v.formatted; i < len(entries); i++ {
 		item := &entries[i]
 		if item.Hidden {
 			continue
 		}
-		if renderer == nil && (item.Kind == history.PromptEntry || item.Kind == history.AnswerEntry) {
+		if renderer == nil && (item.Kind == viewdata.PromptEntry || item.Kind == viewdata.AnswerEntry) {
 			renderer = colors.MakeMarkdown(v.width)
 		}
 		for offset, line := range render.Entry(item, v.width, expanded, renderer, colors, roles) {

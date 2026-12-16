@@ -22,6 +22,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
 // TestListToolsFilteredByCallerAccess checks dynamic tools/list filtering across roles and concurrent sessions.
@@ -473,8 +474,8 @@ func TestListToolsManagedByHooks(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		headers := make(http.Header)
-		headers.Set(AuthorizationHeader, BridgeMarker)
-		headers.Set(ManagedByHooksHeader, "yes")
+		headers.Set(mcpwire.AuthorizationHeader, mcpwire.BridgeMarker)
+		headers.Set(mcpwire.ManagedByHooksHeader, "yes")
 
 		// Act & Assert the invalid header value is rejected with HTTP 400.
 		const handshake = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
@@ -544,12 +545,12 @@ func initTestMCPSession(
 ) http.Header {
 	t.Helper()
 	headers := make(http.Header)
-	headers.Set(AuthorizationHeader, BridgeMarker)
+	headers.Set(mcpwire.AuthorizationHeader, mcpwire.BridgeMarker)
 	if id, present := boundID.Get(); present {
-		headers.Set(DelegatedSessionHeader, id)
+		headers.Set(mcpwire.DelegatedSessionHeader, id)
 	}
 	if managedByHooks {
-		headers.Set(ManagedByHooksHeader, ManagedByHooksValue)
+		headers.Set(mcpwire.ManagedByHooksHeader, mcpwire.ManagedByHooksValue)
 	}
 	const handshake = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
 		`{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`

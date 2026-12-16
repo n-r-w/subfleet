@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/n-r-w/subfleet/internal/driver/codex/framing"
-	"github.com/n-r-w/subfleet/internal/driver/codex/launch"
-	codexsession "github.com/n-r-w/subfleet/internal/driver/codex/session"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
+	codexsession "github.com/n-r-w/subfleet/internal/infra/driver/codex/session"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

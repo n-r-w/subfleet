@@ -8,24 +8,24 @@ import (
 	"charm.land/glamour/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/n-r-w/subfleet/internal/controller/watch/history"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 // entryTone maps a semantic history status to its palette tone.
-func entryTone(status history.EntryStatus) theme.Tone {
+func entryTone(status viewdata.EntryStatus) theme.Tone {
 	switch status {
-	case history.StatusNeutral:
+	case viewdata.StatusNeutral:
 		return theme.ToneMuted
-	case history.StatusInfo:
+	case viewdata.StatusInfo:
 		return theme.ToneAccent
-	case history.StatusAssistant:
+	case viewdata.StatusAssistant:
 		return theme.ToneAssistant
-	case history.StatusSuccess:
+	case viewdata.StatusSuccess:
 		return theme.ToneSuccess
-	case history.StatusWarning:
+	case viewdata.StatusWarning:
 		return theme.ToneActivity
-	case history.StatusFailure:
+	case viewdata.StatusFailure:
 		return theme.ToneFailure
 	default:
 		return theme.ToneMuted
@@ -34,45 +34,55 @@ func entryTone(status history.EntryStatus) theme.Tone {
 
 // Entry produces one formatted history entry at the available pane width.
 func Entry(
-	e *history.Entry,
+	e *viewdata.Entry,
 	width int,
 	expand bool,
 	markdown *glamour.TermRenderer,
 	p *theme.Theme,
 	roles map[string]string,
 ) []string {
-	entryTone := entryTone(e.Status)
-	heading := theme.Bold(p.Tint(e.Title, entryTone))
+	tone := entryTone(e.Status)
+	heading := theme.Bold(p.Tint(strings.ReplaceAll(theme.Clean(e.Title), "\n", " "), tone))
 	switch e.Kind {
-	case history.PromptEntry, history.AnswerEntry:
-		return renderCard(e, width, expand, markdown, heading, entryTone, p)
-	case history.ToolEntry:
-		rows := renderTool(e, width, expand, heading, entryTone, p)
+	case viewdata.PromptEntry, viewdata.AnswerEntry:
+		return renderCard(e, width, expand, markdown, heading, tone, p)
+	case viewdata.ToolEntry:
+		rows := renderTool(e, width, expand, heading, tone, p)
 		for i, line := range rows {
 			rows[i] = p.Fill(line, width, theme.ToneToolBackground)
 		}
 		return rows
-	case history.WorkflowEntry:
-		return workflowEvent(p, e.Workflow, width, expand, false, false)
-	case history.SubagentEntry:
-		return subagentCall(p, e.Subagent, roles, width, expand)
-	case history.PlainEntry:
-		return append([]string{heading}, p.DetailRows(e.Detail, width, entryTone)...)
+	case viewdata.WorkflowEntry:
+		ev, ok := e.Workflow.Get()
+		if !ok {
+			return nil
+		}
+		return workflowEvent(p, &ev, width, expand, false, false)
+	case viewdata.SubagentEntry:
+		call, ok := e.Subagent.Get()
+		if !ok {
+			return nil
+		}
+		return subagentCall(p, &call, roles, width, expand)
+	case viewdata.PlainEntry:
+		return append([]string{heading}, p.DetailRows(e.Detail, width, tone)...)
 	}
 	return nil
 }
 
 // toolArgs keeps multiline values indented under their argument names.
-func toolArgs(p *theme.Theme, args []history.ToolArgument, width int) []string {
+func toolArgs(p *theme.Theme, args []viewdata.ToolArgument, width int) []string {
 	var rows []string
 	for _, arg := range args {
-		if strings.Contains(arg.Value, "\n") {
-			rows = append(rows, p.DetailRows(arg.Key+":", width, theme.ToneMuted)...)
+		key := theme.SingleLine(arg.Key)
+		val := theme.Clean(arg.Value)
+		if strings.Contains(val, "\n") {
+			rows = append(rows, p.DetailRows(key+":", width, theme.ToneMuted)...)
 			rows = append(
 				rows,
-				p.DetailRows("  "+strings.ReplaceAll(arg.Value, "\n", "\n  "), width, theme.ToneText)...)
+				p.DetailRows("  "+strings.ReplaceAll(val, "\n", "\n  "), width, theme.ToneText)...)
 		} else {
-			rows = append(rows, p.DetailRows(arg.Key+": "+arg.Value, width, theme.ToneText)...)
+			rows = append(rows, p.DetailRows(key+": "+val, width, theme.ToneText)...)
 		}
 	}
 	return rows
@@ -80,23 +90,24 @@ func toolArgs(p *theme.Theme, args []history.ToolArgument, width int) []string {
 
 // renderCard formats Markdown before folding the message to a short preview.
 func renderCard(
-	e *history.Entry,
+	e *viewdata.Entry,
 	width int,
 	expand bool,
 	markdown *glamour.TermRenderer,
 	heading string,
-	entryTone theme.Tone,
+	tone theme.Tone,
 	p *theme.Theme,
 ) []string {
 	color := theme.ToneAnswerBackground
-	if e.Kind == history.PromptEntry {
+	if e.Kind == viewdata.PromptEntry {
 		color = theme.TonePromptBackground
 	}
-	rows := renderCardHeading(e, heading, width, color, entryTone, p)
-	if e.Detail == "" {
+	rows := renderCardHeading(e, heading, width, color, tone, p)
+	detail := theme.Clean(e.Detail)
+	if detail == "" {
 		return rows
 	}
-	body := p.RenderMarkdown(markdown, e.Detail)
+	body := p.RenderMarkdown(markdown, detail)
 	lines := strings.Split(strings.Trim(body, "\n"), "\n")
 	for len(lines) > 0 && strings.TrimSpace(ansi.Strip(lines[len(lines)-1])) == "" {
 		lines = lines[:len(lines)-1]
@@ -121,19 +132,20 @@ func renderCard(
 
 // renderTool shows the call subject by default and the recorded arguments and result on expansion.
 func renderTool(
-	e *history.Entry,
+	e *viewdata.Entry,
 	width int,
 	expand bool,
 	heading string,
-	entryTone theme.Tone,
+	tone theme.Tone,
 	p *theme.Theme,
 ) []string {
+	detail := theme.Clean(e.Detail)
 	if !expand {
-		line, _, _ := strings.Cut(e.Detail, "\n")
+		line, _, _ := strings.Cut(detail, "\n")
 		if line != "" {
-			heading += p.Tint(" · "+history.SingleLine(line), theme.ToneMuted)
+			heading += p.Tint(" · "+theme.SingleLine(line), theme.ToneMuted)
 		}
-		if e.Status != history.StatusFailure || e.Result == "" {
+		if e.Status != viewdata.StatusFailure || theme.Clean(e.Result) == "" {
 			return []string{heading}
 		}
 		return append([]string{heading}, p.DetailRows(e.Result, width, theme.ToneFailure)...)
@@ -142,30 +154,31 @@ func renderTool(
 	if len(e.Args) != 0 {
 		rows = append(rows, toolArgs(p, e.Args, width)...)
 	} else {
-		rows = append(rows, p.DetailRows(e.Detail, width, theme.ToneText)...)
+		rows = append(rows, p.DetailRows(detail, width, theme.ToneText)...)
 	}
-	return append(rows, p.DetailRows(e.Result, width, entryTone)...)
+	return append(rows, p.DetailRows(e.Result, width, tone)...)
 }
 
 // renderCardHeading moves the settlement label to its own row if it does not fit beside the heading.
 func renderCardHeading(
-	e *history.Entry,
+	e *viewdata.Entry,
 	heading string,
 	width int,
 	background theme.Tone,
-	entryTone theme.Tone,
+	tone theme.Tone,
 	p *theme.Theme,
 ) []string {
 	const indent, separator = " ", " · "
 	heading = indent + heading
-	if e.Settlement == "" {
+	settlement := theme.SingleLine(e.Settlement)
+	if settlement == "" {
 		return []string{p.Fill(heading, width, background)}
 	}
-	if ansi.StringWidth(heading+separator+e.Settlement) <= width {
-		return []string{p.Fill(heading+theme.Bold(p.Tint(separator+e.Settlement, entryTone)), width, background)}
+	if ansi.StringWidth(heading+separator+settlement) <= width {
+		return []string{p.Fill(heading+theme.Bold(p.Tint(separator+settlement, tone)), width, background)}
 	}
 	return []string{
 		p.Fill(heading, width, background),
-		p.Fill(indent+theme.Bold(p.Tint(e.Settlement, entryTone)), width, background),
+		p.Fill(indent+theme.Bold(p.Tint(settlement, tone)), width, background),
 	}
 }

@@ -9,10 +9,10 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet/internal/driver/tmux Profile,ManagedDefinitionProfile,Session,Observer
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet/internal/infra/driver/tmux Profile,ManagedDefinitionProfile,Session,Observer
 
 // ProfileRegistration binds a terminal profile's diagnostic label, default env, and compatibility routes.
 type ProfileRegistration struct {

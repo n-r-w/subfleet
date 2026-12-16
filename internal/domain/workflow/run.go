@@ -15,6 +15,9 @@ const (
 	Failed   = "failed"
 	exited   = "exited"
 	replaced = "replaced"
+
+	// FinalStageGuidance instructs an executor on an active final workflow stage to close the run when finished.
+	FinalStageGuidance = "Call workflow_exit with a reason when finished."
 )
 
 // Run refusals distinguish invalid input from an unavailable transition.
@@ -40,8 +43,45 @@ type Run struct {
 	UpdatedAt             time.Time
 }
 
+// StageProjection is the transport-agnostic view of a run's current stage and eligible moves.
+type StageProjection struct {
+	ID           string
+	Goal         string
+	Prompt       string
+	SharedPrompt string
+	Final        bool
+	FinalActive  bool
+	Active       bool
+	Transitions  []Transition
+}
+
 // Stage returns the stage at the tip of the retained route.
 func (r Run) Stage() Stage { return r.Definition.Stages[r.Route[len(r.Route)-1]] }
+
+// ActiveStageProjection projects the current stage, gating instructions and transitions on active status.
+func (r Run) ActiveStageProjection(full bool) StageProjection {
+	stage := r.Stage()
+	active := r.Status == Active
+	proj := StageProjection{
+		ID:           stage.ID,
+		Goal:         "",
+		Prompt:       "",
+		SharedPrompt: "",
+		Final:        stage.Final,
+		FinalActive:  active && stage.Final,
+		Active:       active,
+		Transitions:  r.Eligible(),
+	}
+	if !active {
+		return proj
+	}
+	proj.Goal = stage.Goal
+	if full {
+		proj.Prompt = stage.Prompt
+		proj.SharedPrompt = r.Definition.Prompt.OrEmpty()
+	}
+	return proj
+}
 
 // Eligible reports the authored moves still reachable on this route.
 func (r Run) Eligible() []Transition {

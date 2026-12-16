@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/driver/common"
-	"github.com/n-r-w/subfleet/internal/driver/manageddef"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
+	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 )
 
 // managedDefinitionPrefix namespaces generated tmux agent definitions.

@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 )
 
 // TestWriteFrameBoundedByContext verifies pipe writes fail promptly with ErrWriteFrame when a peer stops reading.

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 )
 
 // Permission outcome discriminators in ACP session/request_permission replies.

@@ -3,10 +3,10 @@ package pi
 import (
 	"context"
 
-	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
-	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
-	"github.com/n-r-w/subfleet/internal/driver/pi/submission"
-	"github.com/n-r-w/subfleet/internal/driver/proc"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 

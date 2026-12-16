@@ -3,6 +3,7 @@
 package watch
 
 import (
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -10,31 +11,33 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
-	"github.com/n-r-w/subfleet/internal/controller/watch/transport"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 // TestRunNavigation checks compact paging and selection independently of the pinned, paused journal.
 func TestRunNavigation(t *testing.T) {
 	t.Parallel()
 	// Arrange a long paused journal and a newer closure behind an active run.
-	m := newModel(t.Context(), &transport.Client{}, "/project", testWatchTheme(t))
+	ctrl := gomock.NewController(t)
+	m, journals := newTestModel(t, ctrl, "/project")
 	m.Update(tea.WindowSizeMsg{Width: 24, Height: 16})
 	stream, _ := newWatchTestStream(t)
-	m.subscribe = func(string, int64) *journalStream { return stream }
+	m.subscribe = func(Journal) *journalStream { return stream }
 	m.key("p")
 	m.Update(collection{
-		sessions: []operator.Session{watchTestSession("sf-7", 10)},
+		sessions: []viewdata.Session{watchTestSession("sf-7", 10)},
 		err:      nil,
 	})
+	apply := journals[m.selection.journal]
 	m.Update(received{
 		stream: stream,
-		batch: transport.Batch{
-			Stream:   nil,
-			Events:   []operator.HistoryEvent{watchTestAnswer("sf-7", 8, strings.Repeat("passage\n\n", 20))},
+		batch: Batch{
+			Apply:    func() { apply(8, watchTestAnswerEntry(strings.Repeat("passage\n\n", 20))) },
 			Admitted: false,
 			Err:      nil,
 			Closed:   false,
@@ -43,34 +46,34 @@ func TestRunNavigation(t *testing.T) {
 	m.move(historyPane, -4)
 	top := m.selection.viewport.top
 	require.Positive(t, top)
-	run := operator.WorkflowRun{
-		Agent:          new("reviewer"),
+	run := viewdata.WorkflowRun{
+		Agent:          mo.Some("reviewer"),
 		Initiator:      "parent",
-		OrchestratorId: nil,
-		RunId:          "ONE",
-		WorkflowId:     "draft",
-		StageId:        "check",
-		StageSummary:   nil,
-		Description:    nil,
-		Status:         operator.WorkflowRunStatusActive,
+		OrchestratorID: mo.None[string](),
+		RunID:          "ONE",
+		WorkflowID:     "draft",
+		StageID:        "check",
+		StageSummary:   mo.None[string](),
+		Description:    mo.None[string](),
+		Status:         viewdata.WorkflowRunActive,
 		Revision:       2,
-		Cwd:            "/alias",
-		PhysicalCwd:    "/very/long/physical/path/WORKTREE",
-		GitCommonDir:   new("/git"),
+		CWD:            "/alias",
+		PhysicalCWD:    "/very/long/physical/path/WORKTREE",
+		GitCommonDir:   mo.Some("/git"),
 		CreatedAt:      time.Unix(1, 0).UTC(),
 		UpdatedAt:      time.Unix(2, 0).UTC(),
-		SessionId:      new("sf-88"),
-		SuccessorId:    nil,
+		SessionID:      mo.Some("sf-88"),
+		SuccessorID:    mo.None[string](),
 		Events:         nil,
 	}
 	closed := run
-	closed.Agent = new("qa")
-	closed.RunId, closed.WorkflowId = "TWO", "new"
-	closed.Status, closed.UpdatedAt = operator.WorkflowRunStatusReplaced, time.Unix(3, 0).UTC()
-	closed.SuccessorId = new("ONE")
+	closed.Agent = mo.Some("qa")
+	closed.RunID, closed.WorkflowID = "TWO", "new"
+	closed.Status, closed.UpdatedAt = viewdata.WorkflowRunReplaced, time.Unix(3, 0).UTC()
+	closed.SuccessorID = mo.Some("ONE")
 	// Act by opening workflow details and evicting the journal from discovery.
 	m.Update(runCollection{
-		runs: []operator.WorkflowRun{run, closed},
+		runs: []viewdata.WorkflowRun{run, closed},
 		err:  nil,
 	})
 	m.key("w")
@@ -99,9 +102,9 @@ func TestRunNavigation(t *testing.T) {
 	}
 	require.Contains(t, frame(), "draft")
 	m.key("down")
-	run.Status = operator.WorkflowRunStatusExited
+	run.Status = viewdata.WorkflowRunExited
 	m.Update(runCollection{
-		runs: []operator.WorkflowRun{closed, run},
+		runs: []viewdata.WorkflowRun{closed, run},
 		err:  nil,
 	})
 	m.Update(runCollection{
@@ -113,46 +116,40 @@ func TestRunNavigation(t *testing.T) {
 	require.Contains(t, frame(), "new")
 	require.NotContains(t, frame(), "draft")
 	require.Same(t, stream, m.selection.stream)
-	require.Equal(t, int64(8), m.selection.cursor)
+	require.Equal(t, int64(8), m.selection.journal.Cursor())
 	require.Equal(t, top, m.selection.viewport.top)
 	// Act by interrupting history while the journal is paused outside discovery.
 	m.Update(received{
 		stream: stream,
-		batch: transport.Batch{
-			Stream:   nil,
-			Events:   nil,
+		batch: Batch{
+			Apply:    nil,
 			Admitted: false,
 			Err:      io.EOF,
 			Closed:   true,
 		},
 	})
 	resumed, _ := newWatchTestStream(t)
-	m.subscribe = func(id string, after int64) *journalStream {
-		require.Equal(t, "sf-7", id)
-		require.Equal(t, int64(8), after)
+	m.subscribe = func(journal Journal) *journalStream {
+		require.Equal(t, int64(8), journal.Cursor())
 		return resumed
 	}
 	m.Update(collection{})
 	m.Update(received{
 		stream: resumed,
-		batch: transport.Batch{
-			Stream:   nil,
-			Events:   []operator.HistoryEvent{watchTestAnswer("sf-7", 9, "new event")},
+		batch: Batch{
+			Apply:    func() { apply(9, watchTestAnswerEntry("new event")) },
 			Admitted: false,
 			Err:      nil,
 			Closed:   false,
 		},
 	})
 	// Assert replay advances the cursor without moving the reading position.
-	require.Equal(t, int64(9), m.selection.cursor)
+	require.Equal(t, int64(9), m.selection.journal.Cursor())
 	require.Equal(t, top, m.selection.viewport.top)
 	// Act on actual denial of the run collection only.
 	m.Update(runCollection{
 		runs: nil,
-		err: &transport.RejectionError{
-			Status: 403,
-			Detail: "denied",
-		},
+		err:  fmt.Errorf("%w: denied", ErrDenied),
 	})
 	// Assert the affected data clears, but the omitted journal stays pinned.
 	require.NotContains(t, frame(), "new")
@@ -164,139 +161,144 @@ func TestRunsPanelListChronologyAndSessionJump(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a wide terminal with one delegated run and one standalone run, each with transition history.
-	m := newModel(t.Context(), &transport.Client{}, "/project", testWatchTheme(t))
+	ctrl := gomock.NewController(t)
+	m, _ := newTestModel(t, ctrl, "/project")
 	m.Update(tea.WindowSizeMsg{Width: 140, Height: 30})
 	stream, _ := newWatchTestStream(t)
 	var openedID string
-	m.subscribe = func(id string, _ int64) *journalStream {
+	origOpenJournal := m.openJournal
+	m.openJournal = func(id string) Journal {
 		openedID = id
+		return origOpenJournal(id)
+	}
+	m.subscribe = func(Journal) *journalStream {
 		return stream
 	}
 	sess := watchTestSession("sf-42", 10)
 	m.Update(collection{
-		sessions: []operator.Session{sess},
+		sessions: []viewdata.Session{sess},
 		err:      nil,
 	})
 	ts := time.Date(2026, 12, 14, 15, 4, 5, 0, time.UTC)
-	delegated := operator.WorkflowRun{
-		RunId:          "run-del",
-		WorkflowId:     "subagent-analysis",
-		StageId:        "deliver",
-		StageSummary:   new("Deliver the verified analysis"),
-		Description:    nil,
-		Status:         operator.WorkflowRunStatusActive,
+	delegated := viewdata.WorkflowRun{
+		RunID:          "run-del",
+		WorkflowID:     "subagent-analysis",
+		StageID:        "deliver",
+		StageSummary:   mo.Some("Deliver the verified analysis"),
+		Description:    mo.None[string](),
+		Status:         viewdata.WorkflowRunActive,
 		Revision:       2,
 		Initiator:      "orchestrator",
-		OrchestratorId: nil,
-		Agent:          new("analyst"),
-		SessionId:      new("sf-42"),
-		SuccessorId:    nil,
-		Cwd:            "/very/long/project/workspace",
-		PhysicalCwd:    "/very/long/project/workspace",
-		GitCommonDir:   new("/very/long/project/.git"),
+		OrchestratorID: mo.None[string](),
+		Agent:          mo.Some("analyst"),
+		SessionID:      mo.Some("sf-42"),
+		SuccessorID:    mo.None[string](),
+		CWD:            "/very/long/project/workspace",
+		PhysicalCWD:    "/very/long/project/workspace",
+		GitCommonDir:   mo.Some("/very/long/project/.git"),
 		CreatedAt:      ts,
 		UpdatedAt:      ts.Add(time.Minute),
-		Events: []operator.WorkflowEvent{
+		Events: []viewdata.WorkflowEvent{
 			{
-				RunId:      "run-del",
-				WorkflowId: "subagent-analysis",
+				RunID:      "run-del",
+				WorkflowID: "subagent-analysis",
 				Revision:   1,
-				Kind:       operator.InitialWorkflow,
-				From:       nil,
-				To: &operator.WorkflowStage{
-					Id:      "synthesize",
+				Kind:       viewdata.WorkflowInitial,
+				From:       mo.None[viewdata.WorkflowStage](),
+				To: mo.Some(viewdata.WorkflowStage{
+					ID:      "synthesize",
 					Summary: "Synthesize findings",
-				},
-				Ground:              nil,
-				Basis:               nil,
-				Reason:              nil,
-				SuccessorId:         nil,
-				SuccessorWorkflowId: nil,
-				SuccessorStage:      nil,
+				}),
+				Ground:              mo.None[string](),
+				Basis:               mo.None[string](),
+				Reason:              mo.None[string](),
+				SuccessorID:         mo.None[string](),
+				SuccessorWorkflowID: mo.None[string](),
+				SuccessorStage:      mo.None[viewdata.WorkflowStage](),
 				CreatedAt:           ts,
 			},
 			{
-				RunId:      "run-del",
-				WorkflowId: "subagent-analysis",
+				RunID:      "run-del",
+				WorkflowID: "subagent-analysis",
 				Revision:   2,
-				Kind:       operator.Transition,
-				From: &operator.WorkflowStage{
-					Id:      "synthesize",
+				Kind:       viewdata.WorkflowTransition,
+				From: mo.Some(viewdata.WorkflowStage{
+					ID:      "synthesize",
 					Summary: "Synthesize findings",
-				},
-				To: &operator.WorkflowStage{
-					Id:      "deliver",
+				}),
+				To: mo.Some(viewdata.WorkflowStage{
+					ID:      "deliver",
 					Summary: "Deliver the verified analysis",
-				},
-				Ground:              nil,
-				Basis:               new("Checked all call sites"),
-				Reason:              nil,
-				SuccessorId:         nil,
-				SuccessorWorkflowId: nil,
-				SuccessorStage:      nil,
+				}),
+				Ground:              mo.None[string](),
+				Basis:               mo.Some("Checked all call sites"),
+				Reason:              mo.None[string](),
+				SuccessorID:         mo.None[string](),
+				SuccessorWorkflowID: mo.None[string](),
+				SuccessorStage:      mo.None[viewdata.WorkflowStage](),
 				CreatedAt:           ts.Add(time.Minute),
 			},
 		},
 	}
-	standalone := operator.WorkflowRun{
-		RunId:          "run-stand",
-		WorkflowId:     "plan",
-		StageId:        "done",
-		StageSummary:   new("Plan ready"),
-		Description:    nil,
-		Status:         operator.WorkflowRunStatusExited,
+	standalone := viewdata.WorkflowRun{
+		RunID:          "run-stand",
+		WorkflowID:     "plan",
+		StageID:        "done",
+		StageSummary:   mo.Some("Plan ready"),
+		Description:    mo.None[string](),
+		Status:         viewdata.WorkflowRunExited,
 		Revision:       2,
 		Initiator:      "orchestrator",
-		OrchestratorId: nil,
-		Agent:          nil,
-		SessionId:      nil,
-		SuccessorId:    nil,
-		Cwd:            "/very/long/standalone/path",
-		PhysicalCwd:    "/very/long/standalone/path",
-		GitCommonDir:   nil,
+		OrchestratorID: mo.None[string](),
+		Agent:          mo.None[string](),
+		SessionID:      mo.None[string](),
+		SuccessorID:    mo.None[string](),
+		CWD:            "/very/long/standalone/path",
+		PhysicalCWD:    "/very/long/standalone/path",
+		GitCommonDir:   mo.None[string](),
 		CreatedAt:      ts,
 		UpdatedAt:      ts.Add(2 * time.Minute),
-		Events: []operator.WorkflowEvent{
+		Events: []viewdata.WorkflowEvent{
 			{
-				RunId:      "run-stand",
-				WorkflowId: "plan",
+				RunID:      "run-stand",
+				WorkflowID: "plan",
 				Revision:   1,
-				Kind:       operator.Activate,
-				From:       nil,
-				To: &operator.WorkflowStage{
-					Id:      "done",
+				Kind:       viewdata.WorkflowActivate,
+				From:       mo.None[viewdata.WorkflowStage](),
+				To: mo.Some(viewdata.WorkflowStage{
+					ID:      "done",
 					Summary: "Plan ready",
-				},
-				Ground:              nil,
-				Basis:               nil,
-				Reason:              nil,
-				SuccessorId:         nil,
-				SuccessorWorkflowId: nil,
-				SuccessorStage:      nil,
+				}),
+				Ground:              mo.None[string](),
+				Basis:               mo.None[string](),
+				Reason:              mo.None[string](),
+				SuccessorID:         mo.None[string](),
+				SuccessorWorkflowID: mo.None[string](),
+				SuccessorStage:      mo.None[viewdata.WorkflowStage](),
 				CreatedAt:           ts,
 			},
 			{
-				RunId:      "run-stand",
-				WorkflowId: "plan",
+				RunID:      "run-stand",
+				WorkflowID: "plan",
 				Revision:   2,
-				Kind:       operator.Exit,
-				From: &operator.WorkflowStage{
-					Id:      "done",
+				Kind:       viewdata.WorkflowExit,
+				From: mo.Some(viewdata.WorkflowStage{
+					ID:      "done",
 					Summary: "Plan ready",
-				},
-				To:                  nil,
-				Ground:              nil,
-				Basis:               nil,
-				Reason:              new("User approved plan"),
-				SuccessorId:         nil,
-				SuccessorWorkflowId: nil,
-				SuccessorStage:      nil,
+				}),
+				To:                  mo.None[viewdata.WorkflowStage](),
+				Ground:              mo.None[string](),
+				Basis:               mo.None[string](),
+				Reason:              mo.Some("User approved plan"),
+				SuccessorID:         mo.None[string](),
+				SuccessorWorkflowID: mo.None[string](),
+				SuccessorStage:      mo.None[viewdata.WorkflowStage](),
 				CreatedAt:           ts.Add(2 * time.Minute),
 			},
 		},
 	}
 	m.Update(runCollection{
-		runs: []operator.WorkflowRun{delegated, standalone},
+		runs: []viewdata.WorkflowRun{delegated, standalone},
 		err:  nil,
 	})
 
@@ -361,29 +363,29 @@ func TestRunSummaryFormatting(t *testing.T) {
 	baseTime := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
 	makeRun := func(
 		runID, workflow, stage string,
-		status operator.WorkflowRunStatus,
-		agent, sessionID *string,
+		status viewdata.WorkflowRunStatus,
+		agent, sessionID mo.Option[string],
 		updatedAt time.Time,
-	) operator.WorkflowRun {
-		return operator.WorkflowRun{
+	) viewdata.WorkflowRun {
+		return viewdata.WorkflowRun{
 			Agent:          agent,
 			CreatedAt:      baseTime,
-			Cwd:            "/project",
-			Description:    nil,
+			CWD:            "/project",
+			Description:    mo.None[string](),
 			Events:         nil,
-			GitCommonDir:   nil,
+			GitCommonDir:   mo.None[string](),
 			Initiator:      "orchestrator",
-			OrchestratorId: nil,
-			PhysicalCwd:    "/project",
+			OrchestratorID: mo.None[string](),
+			PhysicalCWD:    "/project",
 			Revision:       1,
-			RunId:          runID,
-			SessionId:      sessionID,
-			StageId:        stage,
-			StageSummary:   nil,
+			RunID:          runID,
+			SessionID:      sessionID,
+			StageID:        stage,
+			StageSummary:   mo.None[string](),
 			Status:         status,
-			SuccessorId:    nil,
+			SuccessorID:    mo.None[string](),
 			UpdatedAt:      updatedAt,
-			WorkflowId:     workflow,
+			WorkflowID:     workflow,
 		}
 	}
 
@@ -404,7 +406,7 @@ func TestRunSummaryFormatting(t *testing.T) {
 		{
 			name: "unavailable",
 			pane: runPane{
-				workflowPane: workflowPane[operator.WorkflowRun]{
+				workflowPane: workflowPane[viewdata.WorkflowRun]{
 					loaded: true,
 					items:  nil,
 					index:  0,
@@ -420,7 +422,7 @@ func TestRunSummaryFormatting(t *testing.T) {
 		{
 			name: "empty",
 			pane: runPane{
-				workflowPane: workflowPane[operator.WorkflowRun]{
+				workflowPane: workflowPane[viewdata.WorkflowRun]{
 					loaded: true,
 					items:  nil,
 					index:  0,
@@ -436,16 +438,16 @@ func TestRunSummaryFormatting(t *testing.T) {
 		{
 			name: "active delegated omits duplicate status and run id",
 			pane: runPane{
-				workflowPane: workflowPane[operator.WorkflowRun]{
+				workflowPane: workflowPane[viewdata.WorkflowRun]{
 					loaded: true,
-					items: []operator.WorkflowRun{
+					items: []viewdata.WorkflowRun{
 						makeRun(
 							delegatedRunID,
 							"subagent-analysis",
 							"gather",
-							operator.WorkflowRunStatusActive,
-							new("analyst"),
-							new("sf-1"),
+							viewdata.WorkflowRunActive,
+							mo.Some("analyst"),
+							mo.Some("sf-1"),
 							baseTime.Add(time.Minute),
 						),
 					},
@@ -463,16 +465,16 @@ func TestRunSummaryFormatting(t *testing.T) {
 		{
 			name: "active standalone uses standalone owner without duplicate status",
 			pane: runPane{
-				workflowPane: workflowPane[operator.WorkflowRun]{
+				workflowPane: workflowPane[viewdata.WorkflowRun]{
 					loaded: true,
-					items: []operator.WorkflowRun{
+					items: []viewdata.WorkflowRun{
 						makeRun(
 							standaloneRunID,
 							"task",
 							"scope",
-							operator.WorkflowRunStatusActive,
-							nil,
-							nil,
+							viewdata.WorkflowRunActive,
+							mo.None[string](),
+							mo.None[string](),
 							baseTime.Add(time.Minute),
 						),
 					},
@@ -490,16 +492,16 @@ func TestRunSummaryFormatting(t *testing.T) {
 		{
 			name: "exited run keeps status suffix",
 			pane: runPane{
-				workflowPane: workflowPane[operator.WorkflowRun]{
+				workflowPane: workflowPane[viewdata.WorkflowRun]{
 					loaded: true,
-					items: []operator.WorkflowRun{
+					items: []viewdata.WorkflowRun{
 						makeRun(
 							delegatedRunID,
 							"subagent-analysis",
 							"deliver",
-							operator.WorkflowRunStatusExited,
-							new("analyst"),
-							new("sf-2"),
+							viewdata.WorkflowRunExited,
+							mo.Some("analyst"),
+							mo.Some("sf-2"),
 							baseTime.Add(2*time.Minute),
 						),
 					},
@@ -516,25 +518,25 @@ func TestRunSummaryFormatting(t *testing.T) {
 		{
 			name: "replaced latest run keeps status while counting active runs",
 			pane: runPane{
-				workflowPane: workflowPane[operator.WorkflowRun]{
+				workflowPane: workflowPane[viewdata.WorkflowRun]{
 					loaded: true,
-					items: []operator.WorkflowRun{
+					items: []viewdata.WorkflowRun{
 						makeRun(
 							delegatedRunID,
 							"subagent-analysis",
 							"gather",
-							operator.WorkflowRunStatusActive,
-							new("analyst"),
-							new("sf-1"),
+							viewdata.WorkflowRunActive,
+							mo.Some("analyst"),
+							mo.Some("sf-1"),
 							baseTime.Add(time.Minute),
 						),
 						makeRun(
 							replacedRunID,
 							"draft",
 							"check",
-							operator.WorkflowRunStatusReplaced,
-							new("reviewer"),
-							new("sf-3"),
+							viewdata.WorkflowRunReplaced,
+							mo.Some("reviewer"),
+							mo.Some("sf-3"),
 							baseTime.Add(3*time.Minute),
 						),
 					},
@@ -552,16 +554,16 @@ func TestRunSummaryFormatting(t *testing.T) {
 		{
 			name: "delegated run without agent falls back to session id",
 			pane: runPane{
-				workflowPane: workflowPane[operator.WorkflowRun]{
+				workflowPane: workflowPane[viewdata.WorkflowRun]{
 					loaded: true,
-					items: []operator.WorkflowRun{
+					items: []viewdata.WorkflowRun{
 						makeRun(
 							delegatedRunID,
 							"plan",
 							"verify",
-							operator.WorkflowRunStatusFailed,
-							nil,
-							new("sf-7"),
+							viewdata.WorkflowRunFailed,
+							mo.None[string](),
+							mo.Some("sf-7"),
 							baseTime.Add(time.Minute),
 						),
 					},
@@ -578,28 +580,28 @@ func TestRunSummaryFormatting(t *testing.T) {
 		{
 			name: "standalone run with orchestrator id shows orch-N in summary",
 			pane: runPane{
-				workflowPane: workflowPane[operator.WorkflowRun]{
+				workflowPane: workflowPane[viewdata.WorkflowRun]{
 					loaded: true,
-					items: []operator.WorkflowRun{
+					items: []viewdata.WorkflowRun{
 						{
-							Agent:          nil,
+							Agent:          mo.None[string](),
 							CreatedAt:      baseTime,
-							Cwd:            "/project",
-							Description:    new("Audit auth flow"),
+							CWD:            "/project",
+							Description:    mo.Some("Audit auth flow"),
 							Events:         nil,
-							GitCommonDir:   nil,
+							GitCommonDir:   mo.None[string](),
 							Initiator:      "orchestrator",
-							OrchestratorId: new("orch-7"),
-							PhysicalCwd:    "/project",
+							OrchestratorID: mo.Some("orch-7"),
+							PhysicalCWD:    "/project",
 							Revision:       1,
-							RunId:          standaloneRunID,
-							SessionId:      nil,
-							StageId:        "plan",
-							StageSummary:   nil,
-							Status:         operator.WorkflowRunStatusActive,
-							SuccessorId:    nil,
+							RunID:          standaloneRunID,
+							SessionID:      mo.None[string](),
+							StageID:        "plan",
+							StageSummary:   mo.None[string](),
+							Status:         viewdata.WorkflowRunActive,
+							SuccessorID:    mo.None[string](),
 							UpdatedAt:      baseTime.Add(time.Minute),
-							WorkflowId:     "review",
+							WorkflowID:     "review",
 						},
 					},
 					index: 0,
@@ -634,28 +636,28 @@ func TestStandaloneRunOrchestratorAndDescriptionRendering(t *testing.T) {
 
 	// Arrange a standalone run attributed to orch-7 with a task description.
 	now := time.Date(2026, 12, 14, 15, 30, 0, 0, time.UTC)
-	run := operator.WorkflowRun{
-		Agent:          nil,
+	run := viewdata.WorkflowRun{
+		Agent:          mo.None[string](),
 		CreatedAt:      now,
-		Cwd:            "/repo",
-		Description:    new("Audit auth flow"),
+		CWD:            "/repo",
+		Description:    mo.Some("Audit auth flow"),
 		Events:         nil,
-		GitCommonDir:   nil,
+		GitCommonDir:   mo.None[string](),
 		Initiator:      "orchestrator",
-		OrchestratorId: new("orch-7"),
-		PhysicalCwd:    "/repo",
+		OrchestratorID: mo.Some("orch-7"),
+		PhysicalCWD:    "/repo",
 		Revision:       2,
-		RunId:          "01JRUN00000000000000000007",
-		SessionId:      nil,
-		StageId:        "review",
-		StageSummary:   nil,
-		Status:         operator.WorkflowRunStatusActive,
-		SuccessorId:    nil,
+		RunID:          "01JRUN00000000000000000007",
+		SessionID:      mo.None[string](),
+		StageID:        "review",
+		StageSummary:   mo.None[string](),
+		Status:         viewdata.WorkflowRunActive,
+		SuccessorID:    mo.None[string](),
 		UpdatedAt:      now,
-		WorkflowId:     "audit",
+		WorkflowID:     "audit",
 	}
 	var pane runPane
-	pane.apply([]operator.WorkflowRun{run}, nil, sameRun)
+	pane.apply([]viewdata.WorkflowRun{run}, nil, sameRun)
 	colors, err := theme.Select(theme.Default)
 	require.NoError(t, err)
 

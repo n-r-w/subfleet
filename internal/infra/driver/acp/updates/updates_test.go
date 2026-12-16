@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 )
 
 // TestCoalescerBlockTransitionsAndTools verifies chunk coalescing, tool normalization, and idle filtering.

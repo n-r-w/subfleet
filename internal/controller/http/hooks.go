@@ -12,10 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-const (
-	hookFinalStageGuidance = "Call workflow_exit with a reason when finished."
-	errHooksNotConfigured  = "hook service is not configured"
-)
+const errHooksNotConfigured = "hook service is not configured"
 
 // PostHookSessionStart initializes startup credentials and catalogs for a client SessionStart hook.
 func (s *Service) PostHookSessionStart(
@@ -198,10 +195,9 @@ func toHookWorkflows(in []HookWorkflow) *[]operator.HookWorkflow {
 
 // toHookWorkflowRun formats an active workflow run with full workflow_inspect detail.
 func toHookWorkflowRun(run workflow.Run) operator.HookWorkflowRun {
-	stage := run.Stage()
-	eligible := run.Eligible()
-	edges := make([]operator.HookWorkflowEdge, 0, len(eligible))
-	for _, edge := range eligible {
+	proj := run.ActiveStageProjection(true)
+	edges := make([]operator.HookWorkflowEdge, 0, len(proj.Transitions))
+	for _, edge := range proj.Transitions {
 		grounds := make([]operator.HookWorkflowGround, 0, len(edge.Grounds))
 		for _, g := range edge.Grounds {
 			grounds = append(grounds, operator.HookWorkflowGround{
@@ -217,22 +213,23 @@ func toHookWorkflowRun(run workflow.Run) operator.HookWorkflowRun {
 	}
 
 	var sharedPrompt *string
-	if sp := run.Definition.Prompt.OrEmpty(); sp != "" {
+	if proj.SharedPrompt != "" {
+		sp := proj.SharedPrompt
 		sharedPrompt = &sp
 	}
 	var guidance *string
-	if run.Status == workflow.Active && stage.Final {
-		g := hookFinalStageGuidance
+	if proj.FinalActive {
+		g := workflow.FinalStageGuidance
 		guidance = &g
 	}
 	var goal *string
-	if run.Status == workflow.Active && stage.Goal != "" {
-		g := stage.Goal
+	if proj.Goal != "" {
+		g := proj.Goal
 		goal = &g
 	}
 	var prompt *string
-	if run.Status == workflow.Active && stage.Prompt != "" {
-		p := stage.Prompt
+	if proj.Prompt != "" {
+		p := proj.Prompt
 		prompt = &p
 	}
 	return operator.HookWorkflowRun{
@@ -243,10 +240,10 @@ func toHookWorkflowRun(run workflow.Run) operator.HookWorkflowRun {
 		SharedPrompt: sharedPrompt,
 		Guidance:     guidance,
 		Stage: operator.HookWorkflowStage{
-			Id:          stage.ID,
+			Id:          proj.ID,
 			Goal:        goal,
 			Prompt:      prompt,
-			Final:       stage.Final,
+			Final:       proj.Final,
 			Transitions: edges,
 		},
 	}

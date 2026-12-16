@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp/requests"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
 )
 
 const (

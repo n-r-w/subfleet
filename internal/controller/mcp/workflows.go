@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // Workflow operations use explicit selection, never an ambient active run.
@@ -234,7 +235,10 @@ func (s *Service) listWorkflows(ctx context.Context, actor session.Identity, _ s
 
 // listWorkflowOutputs formats permitted workflows for the caller, always non-nil.
 func listWorkflowOutputs(catalog config.WorkflowCatalog, agent string) []definitionOutput {
-	defs := catalog.List(agent)
+	return toWorkflowOutputs(catalog.List(agent))
+}
+
+func toWorkflowOutputs(defs []workflow.Definition) []definitionOutput {
 	out := make([]definitionOutput, 0, len(defs))
 	for i := range defs {
 		d := &defs[i]

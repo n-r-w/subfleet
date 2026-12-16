@@ -90,6 +90,21 @@ func TestSetupAndHookCLICommands(t *testing.T) {
 	require.NoError(t, run(t.Context(), []string{"mcp", "--help"}, &stdout, &stderr))
 	require.Contains(t, stderr.String(), "--managed-by-hooks")
 
+	// Act & Assert subfleet hook fails open with "{}\n" and empty stderr on malformed or non-loopback --url.
+	for _, badURL := range []string{"http://example.com:7337", "://bad-url"} {
+		stdout.Reset()
+		stderr.Reset()
+		require.NoError(t, runWithStdin(
+			t.Context(),
+			[]string{"hook", "antigravity", "session-start", "--url", badURL, "--state-dir", stateDir},
+			strings.NewReader(`{"conversationId":"cli-bad-url"}`),
+			&stdout,
+			&stderr,
+		))
+		require.Equal(t, hook.EmptyHookReply, stdout.String())
+		require.Empty(t, stderr.String())
+	}
+
 	// Act & Assert subfleet hook fails open with "{}\n" on an unknown flag after <client> <event>.
 	stdout.Reset()
 	stderr.Reset()

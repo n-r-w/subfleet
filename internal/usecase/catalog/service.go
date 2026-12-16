@@ -12,6 +12,7 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
@@ -30,6 +31,7 @@ var (
 	_ session.CatalogPolicy         = (*Service)(nil)
 	_ daemon.CatalogLifecycle       = (*Service)(nil)
 	_ hook.Catalog                  = (*Service)(nil)
+	_ orchestrator.Catalog          = (*Service)(nil)
 )
 
 // New takes ownership of the validated configuration snapshot.
@@ -65,6 +67,15 @@ func (s *Service) ToolAccess(actor state.Identity) mcp.ToolAccess {
 func (s *Service) StartupToolAccess(actor state.Identity) hook.ToolAccess {
 	subagents, workflows := s.toolAccess(actor)
 	return hook.ToolAccess{
+		Subagents: subagents,
+		Workflows: workflows,
+	}
+}
+
+// DiscoveryToolAccess reports which tool families an initializing orchestrator caller may discover.
+func (s *Service) DiscoveryToolAccess(actor state.Identity) orchestrator.ToolAccess {
+	subagents, workflows := s.toolAccess(actor)
+	return orchestrator.ToolAccess{
 		Subagents: subagents,
 		Workflows: workflows,
 	}

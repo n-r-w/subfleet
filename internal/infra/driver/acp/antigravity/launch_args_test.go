@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 )
 
 // TestBuildArgs verifies Antigravity ACP CLI argument construction with optional agent selection and extra_args.

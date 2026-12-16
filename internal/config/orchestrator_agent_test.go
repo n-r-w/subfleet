@@ -12,6 +12,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/n-r-w/subfleet/internal/config/fields"
+	domainconfig "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 // TestParseOrchestratorAgent checks defaults, field decoding, client decoders, instruction detection, and validation.
@@ -34,7 +35,7 @@ func TestParseOrchestratorAgent(t *testing.T) {
 			yaml:             `{}`,
 			setupClients:     nil,
 			wantError:        "",
-			wantAgentName:    DefaultOrchestratorAgentName,
+			wantAgentName:    domainconfig.DefaultOrchestratorAgentName,
 			wantClients:      nil,
 			wantInstructions: mo.None[string](),
 			wantHasInstr:     false,
@@ -54,7 +55,7 @@ func TestParseOrchestratorAgent(t *testing.T) {
 			yaml:             "instructions: \"  \\n\\t  \"\n",
 			setupClients:     nil,
 			wantError:        "",
-			wantAgentName:    DefaultOrchestratorAgentName,
+			wantAgentName:    domainconfig.DefaultOrchestratorAgentName,
 			wantClients:      nil,
 			wantInstructions: mo.None[string](),
 			wantHasInstr:     false,
@@ -64,7 +65,7 @@ func TestParseOrchestratorAgent(t *testing.T) {
 			yaml:             "instructions: Always verify.\n",
 			setupClients:     nil,
 			wantError:        "",
-			wantAgentName:    DefaultOrchestratorAgentName,
+			wantAgentName:    domainconfig.DefaultOrchestratorAgentName,
 			wantClients:      nil,
 			wantInstructions: mo.Some("Always verify."),
 			wantHasInstr:     true,
@@ -87,7 +88,7 @@ func TestParseOrchestratorAgent(t *testing.T) {
 				return map[string]OrchestratorClientConfigDecoder{"antigravity": dec}
 			},
 			wantError:        "",
-			wantAgentName:    DefaultOrchestratorAgentName,
+			wantAgentName:    domainconfig.DefaultOrchestratorAgentName,
 			wantClients:      map[string][]byte{"antigravity": []byte(`{"description":"Custom"}`)},
 			wantInstructions: mo.None[string](),
 			wantHasInstr:     false,
@@ -106,7 +107,7 @@ func TestParseOrchestratorAgent(t *testing.T) {
 				return map[string]OrchestratorClientConfigDecoder{"antigravity": dec}
 			},
 			wantError:        "",
-			wantAgentName:    DefaultOrchestratorAgentName,
+			wantAgentName:    domainconfig.DefaultOrchestratorAgentName,
 			wantClients:      map[string][]byte{"antigravity": []byte(`{}`)},
 			wantInstructions: mo.None[string](),
 			wantHasInstr:     false,
@@ -120,7 +121,7 @@ func TestParseOrchestratorAgent(t *testing.T) {
 				return map[string]OrchestratorClientConfigDecoder{"antigravity": dec}
 			},
 			wantError:        "",
-			wantAgentName:    DefaultOrchestratorAgentName,
+			wantAgentName:    domainconfig.DefaultOrchestratorAgentName,
 			wantClients:      map[string][]byte{"antigravity": []byte(`{}`)},
 			wantInstructions: mo.None[string](),
 			wantHasInstr:     false,

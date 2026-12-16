@@ -9,7 +9,7 @@ import (
 
 // WrapDetails preserves multiline diagnostics and breaks long identifiers at terminal cell boundaries.
 func WrapDetails(fields []string, width int) []string {
-	return strings.Split(ansi.Hardwrap(stripControl(strings.Join(fields, "\n")), width, true), "\n")
+	return strings.Split(ansi.Hardwrap(Clean(strings.Join(fields, "\n")), width, true), "\n")
 }
 
 // Tint adds a foreground tone without resetting a containing row's background.
@@ -51,6 +51,7 @@ func (p *Theme) Fill(s string, width int, color Tone) string {
 
 // DetailRows wraps plain journal details without interpreting them as Markdown.
 func (p *Theme) DetailRows(s string, width int, color Tone) []string {
+	s = Clean(s)
 	if s == "" {
 		return nil
 	}
@@ -62,8 +63,8 @@ func (p *Theme) DetailRows(s string, width int, color Tone) []string {
 	return lines
 }
 
-// stripControl removes terminal escape sequences and control characters while keeping newlines and tab indentation.
-func stripControl(text string) string {
+// Clean removes terminal escape sequences and control characters while keeping newlines and tab indentation.
+func Clean(text string) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(ansi.Strip(text), "\t", "    ")
 	return strings.Map(func(r rune) rune {
@@ -73,3 +74,6 @@ func stripControl(text string) string {
 		return r
 	}, text)
 }
+
+// SingleLine renders arbitrary metadata as one safe summary line.
+func SingleLine(s string) string { return strings.Join(strings.Fields(Clean(s)), " ") }

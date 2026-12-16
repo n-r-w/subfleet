@@ -6,8 +6,8 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/n-r-w/subfleet/internal/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
 const (

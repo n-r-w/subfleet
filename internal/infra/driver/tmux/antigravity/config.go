@@ -9,8 +9,8 @@ import (
 	configfields "github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/driver/tmux"
-	"github.com/n-r-w/subfleet/internal/driver/tmux/antigravity/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/launch"
 )
 
 const (

@@ -6,17 +6,17 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/alecthomas/kong"
-	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/config/env"
+	watchcfg "github.com/n-r-w/subfleet/internal/config/watch"
 	"github.com/n-r-w/subfleet/internal/controller/watch"
-	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	"github.com/n-r-w/subfleet/internal/infra/operatorclient"
+	projectdirwatch "github.com/n-r-w/subfleet/internal/infra/projectdir/watch"
+	watchuc "github.com/n-r-w/subfleet/internal/usecase/watch"
 )
 
 const (
@@ -25,9 +25,6 @@ const (
 
 	// agentFlagDescription explains how the optional watch agent affects visibility.
 	agentFlagDescription = "Filter sessions, runs and errors by exact initiator (orchestrator for external clients)."
-
-	// listThemesFlag prints available monitor themes without starting watch.
-	listThemesFlag = "list-themes"
 
 	// listThemesDescription explains how to discover monitor themes.
 	listThemesDescription = "Print available watch themes and exit."
@@ -68,39 +65,21 @@ func (watchCmd) Help() string {
 // Run prints available themes or gives the terminal to the watch client.
 func (c *watchCmd) Run(ctx context.Context, rt *cliRuntime) error {
 	if c.ListThemes {
-		_, err := fmt.Fprintln(rt.stdout, strings.Join(theme.Names(), "\n"))
-		return err
+		return watch.ListThemes(rt.stdout)
 	}
 	cfgEnv, err := env.ReadEnvironment()
 	if err != nil {
 		return fmt.Errorf("load process configuration: %w", err)
 	}
-	preferences, err := watch.LoadThemePreference(cfgEnv.ConfigPath)
+	preferences, err := watchcfg.LoadThemePreference(cfgEnv.ConfigPath)
 	if err != nil {
 		return err
 	}
-	selectedTheme, err := theme.Select(preferences.Theme.OrElse(theme.Default))
-	if err != nil {
-		return fmt.Errorf(
-			"configuration %q: %w; run sfw --%s to list available themes",
-			preferences.Path,
-			err,
-			listThemesFlag,
-		)
-	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGHUP)
 	defer stop()
-	dirs := projectdir.New()
-	resolveScope := func(ctx context.Context, cwd string) (string, mo.Option[string], error) {
-		physical, resolveErr := dirs.ResolveWorkingDirectory(cwd)
-		if resolveErr != nil {
-			return "", mo.None[string](), fmt.Errorf("resolve watch directory: %w", resolveErr)
-		}
-		gitCommonDir, gitErr := dirs.ResolveGitCommonDir(ctx, physical)
-		if gitErr != nil {
-			return "", mo.None[string](), gitErr
-		}
-		return physical, gitCommonDir, nil
-	}
-	return watch.Run(ctx, resolveScope, c.URL, string(c.Agent), selectedTheme, os.Stdin, os.Stdout)
+	uc := watchuc.New(projectdirwatch.New(), operatorclient.NewOpener(c.URL, string(c.Agent)))
+	return watch.New(uc).Run(ctx, watch.ThemePreference{
+		Theme:      preferences.Theme,
+		ConfigPath: preferences.Path,
+	}, os.Stdin, os.Stdout)
 }

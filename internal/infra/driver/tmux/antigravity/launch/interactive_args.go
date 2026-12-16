@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/n-r-w/subfleet/internal/driver/common"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
 // ArgsInput holds Antigravity-specific selections and paths for building interactive CLI arguments.

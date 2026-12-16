@@ -6,11 +6,11 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/driver/compat"
-	"github.com/n-r-w/subfleet/internal/driver/pi/framing"
-	"github.com/n-r-w/subfleet/internal/driver/pi/launch"
-	"github.com/n-r-w/subfleet/internal/driver/pi/settlement"
-	"github.com/n-r-w/subfleet/internal/driver/pi/submission"
+	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/settlement"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )

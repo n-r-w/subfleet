@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/n-r-w/subfleet/internal/controller/watch/history"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
+	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 const (
@@ -33,38 +33,38 @@ const (
 
 func renderSubagentExpandedBody(
 	p *theme.Theme,
-	call *history.SubagentCall,
+	call *viewdata.SubagentCall,
 	roles map[string]string,
 	width int,
 ) []string {
 	var rows []string
 	switch call.Op {
-	case history.SubagentOpInit:
+	case viewdata.SubagentOpInit:
 		rows = append(rows, renderSubagentInitExpanded(p, call, width)...)
-	case history.SubagentOpList:
+	case viewdata.SubagentOpList:
 		rows = append(rows, renderSubagentListExpanded(p, call, width)...)
-	case history.SubagentOpStart:
+	case viewdata.SubagentOpStart:
 		rows = append(rows, renderSubagentStartExpanded(p, call, width)...)
-	case history.SubagentOpSend:
+	case viewdata.SubagentOpSend:
 		rows = append(rows, renderSubagentSendExpanded(p, call, roles, width)...)
-	case history.SubagentOpWait:
+	case viewdata.SubagentOpWait:
 		rows = append(rows, renderSubagentWaitExpanded(p, call, roles, width)...)
-	case history.SubagentOpStatus:
+	case viewdata.SubagentOpStatus:
 		rows = append(rows, renderSubagentStatusExpanded(p, call, roles, width)...)
-	case history.SubagentOpStop:
+	case viewdata.SubagentOpStop:
 		rows = append(rows, renderSubagentStopExpanded(p, call, roles, width)...)
 	}
-	if call.State == history.SubagentFailed && call.ErrorText != "" {
+	if call.State == viewdata.SubagentFailed && call.ErrorText != "" {
 		rows = append(rows, renderSubagentField(p, subagentLabelError, call.ErrorText, width, theme.ToneFailure)...)
 	}
 	return rows
 }
 
-func renderSubagentInitExpanded(p *theme.Theme, call *history.SubagentCall, width int) []string {
+func renderSubagentInitExpanded(p *theme.Theme, call *viewdata.SubagentCall, width int) []string {
 	switch call.State {
-	case history.SubagentPending:
+	case viewdata.SubagentPending:
 		return renderSubagentField(p, subagentLabelStatus, subagentInitPendingState, width, theme.ToneMuted)
-	case history.SubagentSucceeded:
+	case viewdata.SubagentSucceeded:
 		rows := renderSubagentField(p, subagentLabelStatus, subagentInitReady, width, theme.ToneMuted)
 		rows = append(
 			rows,
@@ -87,42 +87,42 @@ func renderSubagentInitExpanded(p *theme.Theme, call *history.SubagentCall, widt
 			)...,
 		)
 		return rows
-	case history.SubagentFailed:
+	case viewdata.SubagentFailed:
 		return nil
 	default:
 		return nil
 	}
 }
 
-func formatInitSubagents(items []history.SubagentListItem) string {
+func formatInitSubagents(items []viewdata.SubagentListItem) string {
 	names := make([]string, 0, len(items))
 	for _, item := range items {
-		if name := history.SingleLine(item.Name); name != "" {
+		if name := theme.SingleLine(item.Name); name != "" {
 			names = append(names, name)
 		}
 	}
 	return strings.Join(names, ", ")
 }
 
-func formatInitWorkflows(items []history.SubagentWorkflowItem) string {
+func formatInitWorkflows(items []viewdata.SubagentWorkflowItem) string {
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
-		if id := history.SingleLine(item.ID); id != "" {
+		if id := theme.SingleLine(item.ID); id != "" {
 			ids = append(ids, id)
 		}
 	}
 	return strings.Join(ids, ", ")
 }
 
-func renderSubagentListExpanded(p *theme.Theme, call *history.SubagentCall, width int) []string {
+func renderSubagentListExpanded(p *theme.Theme, call *viewdata.SubagentCall, width int) []string {
 	if call.ListParsed {
 		if len(call.ListItems) == 0 {
 			return p.DetailRows(subagentNoRolesText, width, theme.ToneMuted)
 		}
 		rows := make([]string, 0, len(call.ListItems))
 		for _, item := range call.ListItems {
-			name := history.SingleLine(item.Name)
-			desc := history.SingleLine(item.Description)
+			name := theme.SingleLine(item.Name)
+			desc := theme.SingleLine(item.Description)
 			line := name
 			if desc != "" {
 				line = name + ": " + desc
@@ -133,40 +133,43 @@ func renderSubagentListExpanded(p *theme.Theme, call *history.SubagentCall, widt
 		}
 		return rows
 	}
-	if call.State == history.SubagentSucceeded && call.RawResult != "" {
+	if call.State == viewdata.SubagentSucceeded && call.RawResult != "" {
 		return p.DetailRows(call.RawResult, width, theme.ToneText)
 	}
 	return nil
 }
 
-func renderSubagentStartExpanded(p *theme.Theme, call *history.SubagentCall, width int) []string {
-	rows := renderSubagentField(p, subagentLabelSubagent, call.Subagent, width, theme.ToneText)
-	rows = append(rows, renderSubagentField(p, subagentLabelSession, call.StartedID, width, theme.ToneText)...)
+func renderSubagentStartExpanded(p *theme.Theme, call *viewdata.SubagentCall, width int) []string {
+	rows := renderSubagentField(p, subagentLabelSubagent, theme.SingleLine(call.Subagent), width, theme.ToneText)
+	rows = append(
+		rows,
+		renderSubagentField(p, subagentLabelSession, theme.SingleLine(call.StartedID), width, theme.ToneText)...,
+	)
 	rows = append(
 		rows,
 		renderSubagentField(
 			p,
 			subagentLabelDescription,
-			history.SingleLine(call.Description),
+			theme.SingleLine(call.Description),
 			width,
 			theme.ToneText,
 		)...,
 	)
-	rows = append(rows, renderSubagentField(p, subagentLabelCWD, call.CWD, width, theme.ToneMuted)...)
+	rows = append(rows, renderSubagentField(p, subagentLabelCWD, theme.SingleLine(call.CWD), width, theme.ToneMuted)...)
 	rows = append(rows, renderSubagentField(p, subagentLabelPrompt, call.Prompt, width, theme.ToneText)...)
 	return rows
 }
 
 func renderSubagentSendExpanded(
 	p *theme.Theme,
-	call *history.SubagentCall,
+	call *viewdata.SubagentCall,
 	roles map[string]string,
 	width int,
 ) []string {
 	rows := renderSubagentField(
 		p,
 		subagentLabelSession,
-		formatSessionRef(call.SessionID, roles),
+		formatSessionRef(theme.SingleLine(call.SessionID), roles),
 		width,
 		theme.ToneText,
 	)
@@ -176,7 +179,7 @@ func renderSubagentSendExpanded(
 
 func renderSubagentWaitExpanded(
 	p *theme.Theme,
-	call *history.SubagentCall,
+	call *viewdata.SubagentCall,
 	roles map[string]string,
 	width int,
 ) []string {
@@ -191,7 +194,10 @@ func renderSubagentWaitExpanded(
 			theme.ToneMuted,
 		)...,
 	)
-	rows = append(rows, renderSubagentField(p, subagentLabelMode, call.Mode, width, theme.ToneMuted)...)
+	rows = append(
+		rows,
+		renderSubagentField(p, subagentLabelMode, theme.SingleLine(call.Mode), width, theme.ToneMuted)...,
+	)
 	if seconds, ok := call.TimeoutSeconds.Get(); ok {
 		rows = append(
 			rows,
@@ -208,7 +214,7 @@ func renderSubagentWaitExpanded(
 		rows = append(rows, renderSubagentField(p, subagentLabelTimedOut, subagentYes, width, theme.ToneActivity)...)
 	}
 	if !call.WaitParsed {
-		if call.State == history.SubagentSucceeded && call.RawResult != "" {
+		if call.State == viewdata.SubagentSucceeded && call.RawResult != "" {
 			rows = append(rows, p.DetailRows(call.RawResult, width, theme.ToneText)...)
 		}
 		return rows
@@ -221,21 +227,22 @@ func renderSubagentWaitExpanded(
 
 func renderSubagentWaitResult(
 	p *theme.Theme,
-	item history.SubagentWaitResult,
+	item viewdata.SubagentWaitResult,
 	roles map[string]string,
 	width int,
 ) []string {
-	ref := formatSessionRef(history.SingleLine(item.ID), roles)
-	outcome := cmp.Or(history.SingleLine(item.Outcome), subagentOutcomeDone)
+	ref := formatSessionRef(theme.SingleLine(item.ID), roles)
+	outcome := cmp.Or(theme.SingleLine(item.Outcome), subagentOutcomeDone)
 	label := outcome
 	if ref != "" {
 		label = ref + ": " + outcome
 	}
 	rows := p.DetailRows(label, width, subagentOutcomeTone(outcome))
-	if item.Response == nil {
+	rawResp, ok := item.Response.Get()
+	if !ok {
 		return rows
 	}
-	if resp := history.Clean(*item.Response); resp != "" {
+	if resp := theme.Clean(rawResp); resp != "" {
 		rows = append(rows, p.DetailRows("  "+strings.ReplaceAll(resp, "\n", "\n  "), width, theme.ToneText)...)
 	}
 	return rows
@@ -243,7 +250,7 @@ func renderSubagentWaitResult(
 
 func renderSubagentStatusExpanded(
 	p *theme.Theme,
-	call *history.SubagentCall,
+	call *viewdata.SubagentCall,
 	roles map[string]string,
 	width int,
 ) []string {
@@ -253,10 +260,10 @@ func renderSubagentStatusExpanded(
 		}
 		rows := make([]string, 0, len(call.Sessions))
 		for _, item := range call.Sessions {
-			ref := formatSessionRefWithRole(history.SingleLine(item.ID), history.SingleLine(item.Subagent), roles)
+			ref := formatSessionRefWithRole(theme.SingleLine(item.ID), theme.SingleLine(item.Subagent), roles)
 			status := effectiveSessionStatus(item)
 			line := ref + ": " + status
-			if desc := history.SingleLine(item.Description); desc != "" {
+			if desc := theme.SingleLine(item.Description); desc != "" {
 				line += workflowStageSep + desc
 			}
 			rows = append(rows, p.DetailRows(line, width, subagentOutcomeTone(status))...)
@@ -269,12 +276,12 @@ func renderSubagentStatusExpanded(
 		renderSubagentField(
 			p,
 			subagentLabelSession,
-			formatSessionRef(call.SessionID, roles),
+			formatSessionRef(theme.SingleLine(call.SessionID), roles),
 			width,
 			theme.ToneMuted,
 		)...,
 	)
-	if call.State == history.SubagentSucceeded && call.RawResult != "" {
+	if call.State == viewdata.SubagentSucceeded && call.RawResult != "" {
 		rows = append(rows, p.DetailRows(call.RawResult, width, theme.ToneText)...)
 	}
 	return rows
@@ -282,18 +289,21 @@ func renderSubagentStatusExpanded(
 
 func renderSubagentStopExpanded(
 	p *theme.Theme,
-	call *history.SubagentCall,
+	call *viewdata.SubagentCall,
 	roles map[string]string,
 	width int,
 ) []string {
 	rows := renderSubagentField(
 		p,
 		subagentLabelSession,
-		formatSessionRef(call.SessionID, roles),
+		formatSessionRef(theme.SingleLine(call.SessionID), roles),
 		width,
 		theme.ToneText,
 	)
-	rows = append(rows, renderSubagentField(p, subagentLabelOutcome, call.StopOutcome, width, theme.ToneMuted)...)
+	rows = append(
+		rows,
+		renderSubagentField(p, subagentLabelOutcome, theme.SingleLine(call.StopOutcome), width, theme.ToneMuted)...,
+	)
 	return rows
 }
 
@@ -303,6 +313,7 @@ func renderSubagentField(
 	width int,
 	valueTone theme.Tone,
 ) []string {
+	value = theme.Clean(value)
 	if value == "" {
 		return nil
 	}
