@@ -10,6 +10,7 @@ import (
 const (
 	activationInstruction = "This workflow is active. Follow stage.prompt and any shared_prompt: %s | "
 	followUpInstruction   = "Before acting, use workflow_inspect with run_id=%s. | "
+	finalStageGuidance    = "Call workflow_exit with a reason when finished."
 )
 
 // FormatActivation presents the same full activation to a newly assigned subagent as to a manual caller.
@@ -103,7 +104,7 @@ func describeRun(run workflow.Run, full, activation bool) runOutput {
 		if out.Guidance != "" {
 			out.Guidance += " "
 		}
-		out.Guidance += workflow.FinalStageGuidance
+		out.Guidance += finalStageGuidance
 	}
 	if activation {
 		d := run.Definition

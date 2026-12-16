@@ -63,15 +63,6 @@ func (s *Service) ToolAccess(actor state.Identity) mcp.ToolAccess {
 	}
 }
 
-// StartupToolAccess reports which tool families a startup or restore hook caller may use.
-func (s *Service) StartupToolAccess(actor state.Identity) hook.ToolAccess {
-	subagents, workflows := s.toolAccess(actor)
-	return hook.ToolAccess{
-		Subagents: subagents,
-		Workflows: workflows,
-	}
-}
-
 // DiscoveryToolAccess reports which tool families an initializing orchestrator caller may discover.
 func (s *Service) DiscoveryToolAccess(actor state.Identity) orchestrator.ToolAccess {
 	subagents, workflows := s.toolAccess(actor)
@@ -83,7 +74,11 @@ func (s *Service) DiscoveryToolAccess(actor state.Identity) orchestrator.ToolAcc
 
 // toolAccess evaluates subagent and workflow discovery permissions for actor under the active configuration.
 func (s *Service) toolAccess(actor state.Identity) (subagents, workflows bool) {
-	cfg := s.active.Load()
+	return toolAccessFrom(s.active.Load(), actor)
+}
+
+// toolAccessFrom evaluates subagent and workflow discovery permissions for actor against one snapshot.
+func toolAccessFrom(cfg *config.Config, actor state.Identity) (subagents, workflows bool) {
 	catalog := cfg.Catalog()
 	permissions, ok := catalog.PermissionsFor(actor.Agent)
 	if !ok {

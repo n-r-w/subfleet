@@ -45,11 +45,24 @@ func (s *Service) ListSubagents(ctx context.Context, actor state.Identity) ([]mc
 	return available, nil
 }
 
-// AvailableSubagents probes only permitted roles and returns hook-facing summaries for those currently available.
-func (s *Service) AvailableSubagents(ctx context.Context, actor state.Identity) ([]hook.Subagent, error) {
-	cfg, names, err := s.availableSubagentNames(ctx, actor)
+// StartupCatalog resolves hook tool access, workflow catalog, and available subagents from one configuration snapshot.
+func (s *Service) StartupCatalog(ctx context.Context, actor state.Identity) (hook.CatalogSnapshot, error) {
+	cfg := s.active.Load()
+	subagentsAccess, workflowsAccess := toolAccessFrom(cfg, actor)
+	snapshot := hook.CatalogSnapshot{
+		Access: hook.ToolAccess{
+			Subagents: subagentsAccess,
+			Workflows: workflowsAccess,
+		},
+		Workflows: cfg.Catalog(),
+		Subagents: nil,
+	}
+	if !subagentsAccess {
+		return snapshot, nil
+	}
+	names, err := s.availableSubagentNamesFrom(ctx, cfg, actor)
 	if err != nil {
-		return nil, err
+		return hook.CatalogSnapshot{}, err
 	}
 	available := make([]hook.Subagent, 0, len(names))
 	for _, name := range names {
@@ -58,7 +71,8 @@ func (s *Service) AvailableSubagents(ctx context.Context, actor state.Identity) 
 			Description: cfg.Agents[name].Description,
 		})
 	}
-	return available, nil
+	snapshot.Subagents = available
+	return snapshot, nil
 }
 
 // DiscoverSubagents probes permitted roles and returns orchestrator-facing summaries for those currently available.
@@ -80,16 +94,29 @@ func (s *Service) DiscoverSubagents(ctx context.Context, actor state.Identity) (
 // availableSubagentNames resolves the sorted names of permitted roles whose backends are currently available.
 func (s *Service) availableSubagentNames(ctx context.Context, actor state.Identity) (*config.Config, []string, error) {
 	cfg := s.active.Load()
-	allowed, err := grants(cfg, actor)
+	available, err := s.availableSubagentNamesFrom(ctx, cfg, actor)
 	if err != nil {
 		return nil, nil, err
 	}
+	return cfg, available, nil
+}
+
+// availableSubagentNamesFrom resolves available permitted role names against one configuration snapshot.
+func (s *Service) availableSubagentNamesFrom(
+	ctx context.Context,
+	cfg *config.Config,
+	actor state.Identity,
+) ([]string, error) {
+	allowed, err := grants(cfg, actor)
+	if err != nil {
+		return nil, err
+	}
 	if actor.Depth >= cfg.MaxDepth {
-		return cfg, nil, nil
+		return nil, nil
 	}
 	selected, checked := s.checkVisibleAgents(ctx, cfg, allowed)
 	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, nil, contextErr
+		return nil, contextErr
 	}
 	available := make([]string, 0, len(selected))
 	for _, name := range selected {
@@ -97,7 +124,7 @@ func (s *Service) availableSubagentNames(ctx context.Context, actor state.Identi
 			available = append(available, name)
 		}
 	}
-	return cfg, available, nil
+	return available, nil
 }
 
 // ListAgents includes unavailable roles so the operator can diagnose failures.

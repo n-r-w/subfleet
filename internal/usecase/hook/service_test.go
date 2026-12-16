@@ -152,13 +152,15 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Depth:          0,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: true,
-			Workflows: true,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
-		cat.EXPECT().AvailableSubagents(gomock.Any(), actor).Return([]Subagent{
-			{Name: "analyst", Description: "Analyst role"},
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+			Access: ToolAccess{
+				Subagents: true,
+				Workflows: true,
+			},
+			Workflows: testWorkflowCatalog(),
+			Subagents: []Subagent{
+				{Name: "analyst", Description: "Analyst role"},
+			},
 		}, nil)
 		orchs.EXPECT().
 			InitializeForStartup(gomock.Any(), mo.None[string](), mo.None[string]()).
@@ -196,11 +198,14 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Depth:          0,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: false,
-			Workflows: false,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+			Access: ToolAccess{
+				Subagents: false,
+				Workflows: false,
+			},
+			Workflows: testWorkflowCatalog(),
+			Subagents: nil,
+		}, nil)
 
 		// Act: run SessionStart and assert empty result without calling InitializeForStartup.
 		got, err := svc.SessionStart(t.Context(), mo.None[string](), mo.None[string]())
@@ -228,13 +233,15 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Depth:          1,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: true,
-			Workflows: true,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
-		cat.EXPECT().AvailableSubagents(gomock.Any(), actor).Return([]Subagent{
-			{Name: "extractor", Description: "Extractor role"},
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+			Access: ToolAccess{
+				Subagents: true,
+				Workflows: true,
+			},
+			Workflows: testWorkflowCatalog(),
+			Subagents: []Subagent{
+				{Name: "extractor", Description: "Extractor role"},
+			},
 		}, nil)
 		orchs.EXPECT().InitializeForStartup(gomock.Any(), sid, mo.None[string]()).Return(Initialization{
 			Token: "sfo_analyst",
@@ -275,11 +282,14 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Depth:          1,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: false,
-			Workflows: true,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+			Access: ToolAccess{
+				Subagents: false,
+				Workflows: true,
+			},
+			Workflows: testWorkflowCatalog(),
+			Subagents: nil,
+		}, nil)
 
 		// Act & Assert extra workflow is returned without issuing an orchestrator token.
 		got, err := svc.SessionStart(t.Context(), sid, mo.None[string]())
@@ -308,11 +318,14 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Depth:          1,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: false,
-			Workflows: true,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+			Access: ToolAccess{
+				Subagents: false,
+				Workflows: true,
+			},
+			Workflows: testWorkflowCatalog(),
+			Subagents: nil,
+		}, nil)
 
 		// Act & Assert empty result with no orchestrator initialization.
 		got, err := svc.SessionStart(t.Context(), sid, mo.None[string]())
@@ -348,12 +361,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		}
 		listErr := errors.New("list failed")
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: true,
-			Workflows: false,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
-		cat.EXPECT().AvailableSubagents(gomock.Any(), actor).Return(nil, listErr)
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{}, listErr)
 
 		_, err = svc.SessionStart(t.Context(), mo.None[string](), mo.None[string]())
 		require.ErrorIs(t, err, listErr)
@@ -361,11 +369,14 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		// Arrange failing InitializeForStartup.
 		initErr := errors.New("db write failed")
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: false,
-			Workflows: true,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+			Access: ToolAccess{
+				Subagents: false,
+				Workflows: true,
+			},
+			Workflows: testWorkflowCatalog(),
+			Subagents: nil,
+		}, nil)
 		orchs.EXPECT().
 			InitializeForStartup(gomock.Any(), mo.None[string](), mo.None[string]()).
 			Return(Initialization{}, initErr)
@@ -442,14 +453,16 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Depth:          0,
 		}
 		orchs.EXPECT().VerifyOrchestrator(gomock.Any(), creds).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: true,
-			Workflows: true,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
-		cat.EXPECT().AvailableSubagents(gomock.Any(), actor).Return([]Subagent{
-			{Name: "analyst", Description: "Analyst role"},
-			{Name: "coder", Description: "Coder role"},
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+			Access: ToolAccess{
+				Subagents: true,
+				Workflows: true,
+			},
+			Workflows: testWorkflowCatalog(),
+			Subagents: []Subagent{
+				{Name: "analyst", Description: "Analyst role"},
+				{Name: "coder", Description: "Coder role"},
+			},
 		}, nil)
 		wfs.EXPECT().FindActiveRuns(gomock.Any(), actor, "").Return([]Candidate{
 			{
@@ -543,13 +556,15 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Depth:          0,
 		}
 		orchs.EXPECT().VerifyOrchestrator(gomock.Any(), creds).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: true,
-			Workflows: true,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
-		cat.EXPECT().AvailableSubagents(gomock.Any(), actor).Return([]Subagent{
-			{Name: "analyst", Description: "Analyst role"},
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+			Access: ToolAccess{
+				Subagents: true,
+				Workflows: true,
+			},
+			Workflows: testWorkflowCatalog(),
+			Subagents: []Subagent{
+				{Name: "analyst", Description: "Analyst role"},
+			},
 		}, nil)
 		wfs.EXPECT().FindActiveRuns(gomock.Any(), actor, "").Return(nil, nil)
 		statusSvc.EXPECT().Status(gomock.Any(), "orch-idle", "").Return(nil, nil)
@@ -588,13 +603,15 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 				Depth:          1,
 			}
 			orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
-			cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-				Subagents: true,
-				Workflows: true,
-			})
-			cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
-			cat.EXPECT().AvailableSubagents(gomock.Any(), actor).Return([]Subagent{
-				{Name: "extractor", Description: "Extractor role"},
+			cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+				Access: ToolAccess{
+					Subagents: true,
+					Workflows: true,
+				},
+				Workflows: testWorkflowCatalog(),
+				Subagents: []Subagent{
+					{Name: "extractor", Description: "Extractor role"},
+				},
 			}, nil)
 			wfs.EXPECT().FindActiveRuns(gomock.Any(), actor, "").Return([]Candidate{
 				{
@@ -631,13 +648,15 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			verified := actor
 			verified.OrchestratorID = mo.Some("orch-del")
 			orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
-			cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-				Subagents: true,
-				Workflows: true,
-			})
-			cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
-			cat.EXPECT().AvailableSubagents(gomock.Any(), actor).Return([]Subagent{
-				{Name: "extractor", Description: "Extractor role"},
+			cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+				Access: ToolAccess{
+					Subagents: true,
+					Workflows: true,
+				},
+				Workflows: testWorkflowCatalog(),
+				Subagents: []Subagent{
+					{Name: "extractor", Description: "Extractor role"},
+				},
 			}, nil)
 			wfs.EXPECT().FindActiveRuns(gomock.Any(), actor, "").Return(nil, nil)
 			orchs.EXPECT().VerifyOrchestrator(gomock.Any(), session.Credentials{
@@ -692,11 +711,14 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Depth:          1,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: false,
-			Workflows: false,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
+			Access: ToolAccess{
+				Subagents: false,
+				Workflows: false,
+			},
+			Workflows: testWorkflowCatalog(),
+			Subagents: nil,
+		}, nil)
 		wfs.EXPECT().FindActiveRuns(gomock.Any(), actor, "").Return(nil, nil)
 
 		// Act: restore leaf role state.
@@ -731,12 +753,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 		}
 		listErr := errors.New("subagent catalog failed")
 		orchs.EXPECT().VerifyOrchestrator(gomock.Any(), creds).Return(actor, nil)
-		cat.EXPECT().StartupToolAccess(actor).Return(ToolAccess{
-			Subagents: true,
-			Workflows: false,
-		})
-		cat.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog())
-		cat.EXPECT().AvailableSubagents(gomock.Any(), actor).Return(nil, listErr)
+		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{}, listErr)
 
 		// Act & Assert error propagation.
 		_, err := svc.Restore(t.Context(), mo.None[string](), "sfo_err")

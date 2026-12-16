@@ -12,7 +12,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-const errHooksNotConfigured = "hook service is not configured"
+const (
+	errHooksNotConfigured = "hook service is not configured"
+	finalStageGuidance    = "Call workflow_exit with a reason when finished."
+)
 
 // PostHookSessionStart initializes startup credentials and catalogs for a client SessionStart hook.
 func (s *Service) PostHookSessionStart(
@@ -219,7 +222,7 @@ func toHookWorkflowRun(run workflow.Run) operator.HookWorkflowRun {
 	}
 	var guidance *string
 	if proj.FinalActive {
-		g := workflow.FinalStageGuidance
+		g := finalStageGuidance
 		guidance = &g
 	}
 	var goal *string

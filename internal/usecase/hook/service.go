@@ -42,12 +42,12 @@ func (s *Service) SessionStart(
 	if err != nil {
 		return httpcontroller.HookSessionStartResult{}, fmt.Errorf("%w: %w", httpcontroller.ErrHookForbidden, err)
 	}
-	access := s.catalog.StartupToolAccess(actor)
-	workflows, subagents, err := s.permittedCatalogs(ctx, actor, access, sessionID.IsPresent())
+	snapshot, err := s.catalog.StartupCatalog(ctx, actor)
 	if err != nil {
 		return httpcontroller.HookSessionStartResult{}, err
 	}
-	needInit := access.Subagents || (!sessionID.IsPresent() && access.Workflows)
+	workflows, subagents := permittedCatalogs(snapshot, actor, sessionID.IsPresent())
+	needInit := snapshot.Access.Subagents || (!sessionID.IsPresent() && snapshot.Access.Workflows)
 	if !needInit && len(workflows) == 0 {
 		return httpcontroller.HookSessionStartResult{}, nil
 	}
@@ -88,11 +88,11 @@ func (s *Service) restoreDelegated(
 	if err != nil {
 		return httpcontroller.HookRestoreResult{}, fmt.Errorf("%w: %w", httpcontroller.ErrHookForbidden, err)
 	}
-	access := s.catalog.StartupToolAccess(actor)
-	workflows, subagents, err := s.permittedCatalogs(ctx, actor, access, true)
+	snapshot, err := s.catalog.StartupCatalog(ctx, actor)
 	if err != nil {
 		return httpcontroller.HookRestoreResult{}, err
 	}
+	workflows, subagents := permittedCatalogs(snapshot, actor, true)
 	res := httpcontroller.HookRestoreResult{
 		OrchestratorToken: "",
 		Workflows:         workflows,
@@ -127,11 +127,11 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 		//nolint:nilerr // Invalid or stale orchestrator tokens restore no state.
 		return httpcontroller.HookRestoreResult{}, nil
 	}
-	access := s.catalog.StartupToolAccess(actor)
-	workflows, subagents, err := s.permittedCatalogs(ctx, actor, access, false)
+	snapshot, err := s.catalog.StartupCatalog(ctx, actor)
 	if err != nil {
 		return httpcontroller.HookRestoreResult{}, err
 	}
+	workflows, subagents := permittedCatalogs(snapshot, actor, false)
 	return httpcontroller.HookRestoreResult{
 		OrchestratorToken: token,
 		Workflows:         workflows,
@@ -141,32 +141,24 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 	}, nil
 }
 
-// permittedCatalogs resolves permitted workflows and launchable subagent roles for actor.
-func (s *Service) permittedCatalogs(
-	ctx context.Context,
+// permittedCatalogs resolves permitted workflows and launchable subagent roles from one catalog snapshot.
+func permittedCatalogs(
+	snapshot CatalogSnapshot,
 	actor session.Identity,
-	access ToolAccess,
 	delegated bool,
-) ([]httpcontroller.HookWorkflow, []httpcontroller.HookSubagent, error) {
-	workflows := permittedWorkflows(s.catalog.WorkflowCatalog(), actor, access, delegated)
-	if !access.Subagents {
-		return workflows, nil, nil
+) ([]httpcontroller.HookWorkflow, []httpcontroller.HookSubagent) {
+	workflows := permittedWorkflows(snapshot.Workflows, actor, snapshot.Access, delegated)
+	if !snapshot.Access.Subagents || len(snapshot.Subagents) == 0 {
+		return workflows, nil
 	}
-	agents, err := s.catalog.AvailableSubagents(ctx, actor)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(agents) == 0 {
-		return workflows, nil, nil
-	}
-	subagents := make([]httpcontroller.HookSubagent, 0, len(agents))
-	for _, a := range agents {
+	subagents := make([]httpcontroller.HookSubagent, 0, len(snapshot.Subagents))
+	for _, a := range snapshot.Subagents {
 		subagents = append(subagents, httpcontroller.HookSubagent{
 			Name:        a.Name,
 			Description: a.Description,
 		})
 	}
-	return workflows, subagents, nil
+	return workflows, subagents
 }
 
 // findActiveWorkflow returns the full active run for actor when one exists.

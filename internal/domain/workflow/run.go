@@ -15,9 +15,6 @@ const (
 	Failed   = "failed"
 	exited   = "exited"
 	replaced = "replaced"
-
-	// FinalStageGuidance instructs an executor on an active final workflow stage to close the run when finished.
-	FinalStageGuidance = "Call workflow_exit with a reason when finished."
 )
 
 // Run refusals distinguish invalid input from an unavailable transition.

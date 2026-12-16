@@ -15,7 +15,6 @@ import (
 	context "context"
 	reflect "reflect"
 
-	config "github.com/n-r-w/subfleet/internal/domain/config"
 	session "github.com/n-r-w/subfleet/internal/domain/session"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
 	mo "github.com/samber/mo"
@@ -46,47 +45,19 @@ func (m *MockCatalog) EXPECT() *MockCatalogMockRecorder {
 	return m.recorder
 }
 
-// AvailableSubagents mocks base method.
-func (m *MockCatalog) AvailableSubagents(ctx context.Context, actor session.Identity) ([]Subagent, error) {
+// StartupCatalog mocks base method.
+func (m *MockCatalog) StartupCatalog(ctx context.Context, actor session.Identity) (CatalogSnapshot, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AvailableSubagents", ctx, actor)
-	ret0, _ := ret[0].([]Subagent)
+	ret := m.ctrl.Call(m, "StartupCatalog", ctx, actor)
+	ret0, _ := ret[0].(CatalogSnapshot)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// AvailableSubagents indicates an expected call of AvailableSubagents.
-func (mr *MockCatalogMockRecorder) AvailableSubagents(ctx, actor any) *gomock.Call {
+// StartupCatalog indicates an expected call of StartupCatalog.
+func (mr *MockCatalogMockRecorder) StartupCatalog(ctx, actor any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AvailableSubagents", reflect.TypeOf((*MockCatalog)(nil).AvailableSubagents), ctx, actor)
-}
-
-// StartupToolAccess mocks base method.
-func (m *MockCatalog) StartupToolAccess(actor session.Identity) ToolAccess {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "StartupToolAccess", actor)
-	ret0, _ := ret[0].(ToolAccess)
-	return ret0
-}
-
-// StartupToolAccess indicates an expected call of StartupToolAccess.
-func (mr *MockCatalogMockRecorder) StartupToolAccess(actor any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartupToolAccess", reflect.TypeOf((*MockCatalog)(nil).StartupToolAccess), actor)
-}
-
-// WorkflowCatalog mocks base method.
-func (m *MockCatalog) WorkflowCatalog() config.WorkflowCatalog {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "WorkflowCatalog")
-	ret0, _ := ret[0].(config.WorkflowCatalog)
-	return ret0
-}
-
-// WorkflowCatalog indicates an expected call of WorkflowCatalog.
-func (mr *MockCatalogMockRecorder) WorkflowCatalog() *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowCatalog", reflect.TypeOf((*MockCatalog)(nil).WorkflowCatalog))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartupCatalog", reflect.TypeOf((*MockCatalog)(nil).StartupCatalog), ctx, actor)
 }
 
 // MockOrchestrators is a mock of Orchestrators interface.
