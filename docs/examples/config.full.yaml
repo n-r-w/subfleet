@@ -120,12 +120,13 @@ workflows_dir: workflows
 
 # Omitted top-level grants permit all targets in their category. Use [] for none.
 # Optional shared orchestrator profile settings and client-specific subsections are used by
-# `subfleet setup antigravity` and `subfleet setup codex`.
+# `subfleet setup antigravity`, `subfleet setup codex`, and `subfleet setup pi`.
 orchestrator:
   agents: [analyst, coder, reviewer]
   workflows: [review]
   # Optional orchestrator agent/profile name. Default: subfleet.
   # For `subfleet setup codex`, must match [A-Za-z0-9_-]+.
+  # For `subfleet setup pi`, must match [A-Za-z0-9][A-Za-z0-9_-]* and not collide with Pi built-in CLI flags.
   agent_name: subfleet
   # Optional shared instructions (inline text and/or YAML-relative or ~/ file path).
   # instructions: Coordinate work through delegated subagents.
@@ -147,6 +148,14 @@ orchestrator:
       web_search: cached
       # shell_tool: true | false (written under [features] in the profile TOML)
       shell_tool: true
+    pi:
+      # Optional list of allowed Pi tool names or * globs. Omit for default active tools.
+      # Explicit empty [] disables built-in/non-MCP tools while keeping active MCP tools (such as mcp__subfleet__*).
+      # tools: [read, grep, find, ls]
+      # Optional list of excluded Pi tool names or * globs (applies to all tools, including MCP).
+      # exclude_tools: [write, edit, bash]
+      # Optional. Replace Pi's default prompt preamble when instructions are non-empty. Default: false.
+      replace_system_prompt: false
 
 # Each role needs a backend and description. Omitted grants on roles permit nothing.
 # Use '*' for all targets, including later additions.

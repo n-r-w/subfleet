@@ -178,9 +178,25 @@ subfleet setup antigravity
 
 This idempotently updates only the `subfleet` entries in `~/.gemini/config/mcp_config.json` and `~/.gemini/config/hooks.json`, leaving other MCP servers, hook groups, and `AGENTS.md` untouched. It enables automatic startup initialization (`SessionStart`, injecting `orchestrator_token` and available catalogs without extra tool calls) and automatic state restoration after context compaction (`PreInvocation`). Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, `--config-dir <path>` to target another directory, or `--uninstall` to remove Subfleet's entries and managed agent files.
 
+**Pi CLI (1.10.0+):**
+
+```sh
+subfleet setup pi
+```
+
+This idempotently registers `mcpServers.subfleet` in `$PI_CODING_AGENT_DIR/mcp.json` (default `~/.pi/agent/mcp.json`, with `--managed-by-hooks`, `exposure: "direct"`, and `timeout: 3600`) and installs an ownership-marked extension at `$PI_CODING_AGENT_DIR/extensions/subfleet.ts` while leaving other MCP servers and settings untouched. Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, `--config-dir <path>` to override `$PI_CODING_AGENT_DIR`, or `--uninstall` to remove Subfleet's `mcp.json` entry and managed extension.
+
+Launch Pi in orchestrator mode to enable orchestrator instructions and `orchestrator.clients.pi` tool settings (plain `pi` still keeps Subfleet MCP and lifecycle hooks active):
+
+```sh
+pi --subfleet
+```
+
+Replace `subfleet` with your configured `orchestrator.agent_name` if customized. When passing a positional prompt alongside `--subfleet`, separate it with `--` or use `-p` (for example, `pi --subfleet -- "your prompt"` or `pi --subfleet -p "your prompt"`), because Pi's CLI parser otherwise consumes the immediately following positional argument as the flag value. See [Pi setup and hooks](docs/operation.md#pi-setup-and-hooks) for details.
+
 **Orchestrator profile and agent configuration (`config.yaml`):**
 
-Both `subfleet setup antigravity` and `subfleet setup codex` read shared orchestrator settings (`agent_name`, `instructions`, `instructions_file`) and client-specific settings under `orchestrator.clients.<client>` from `~/.config/subfleet/config.yaml`:
+`subfleet setup antigravity`, `subfleet setup codex`, and `subfleet setup pi` read shared orchestrator settings (`agent_name`, `instructions`, `instructions_file`) and client-specific settings under `orchestrator.clients.<client>` from `~/.config/subfleet/config.yaml`:
 
 ```yaml
 orchestrator:
@@ -197,6 +213,10 @@ orchestrator:
       approval_policy: on-request   # optional: untrusted | on-request | never
       web_search: cached            # optional: disabled | cached | live
       shell_tool: true              # optional: bool
+    pi:
+      tools: [read, grep, find, ls] # optional allowlist; [] disables non-MCP tools while keeping active MCP tools
+      exclude_tools: [write, edit, bash] # optional denylist (applies to all tools, including MCP)
+      replace_system_prompt: false # optional: bool; replaces default prompt preamble when instructions are non-empty
 ```
 
 - `subfleet setup codex` always creates or updates `$CODEX_HOME/<agent_name>.config.toml` (with `[agents] enabled = false`, optional `developer_instructions` from `instructions` / `instructions_file`, and any settings under `orchestrator.clients.codex`) using an ownership marker so user-authored files are never overwritten or deleted.
@@ -206,7 +226,9 @@ orchestrator:
 agy --agent subfleet
 ```
 
-Replace `subfleet` with your configured `orchestrator.agent_name` if customized. Re-run `subfleet setup antigravity` or `subfleet setup codex` after editing `orchestrator` settings. Run `--uninstall` before changing `orchestrator.agent_name` if you want the previously generated file removed automatically. See [Antigravity setup and hooks](docs/operation.md#antigravity-setup-and-hooks) and [Codex setup and hooks](docs/operation.md#codex-setup-and-hooks) for details.
+- `subfleet setup pi` always creates or updates `$PI_CODING_AGENT_DIR/extensions/subfleet.ts` (also ownership-marked) with the configured `--<agent_name>` flag, orchestrator instructions, and `orchestrator.clients.pi` settings. Launch Pi in orchestrator mode with `pi --subfleet` (or `pi --subfleet -- "your prompt"` / `pi --subfleet -p "your prompt"`).
+
+Replace `subfleet` with your configured `orchestrator.agent_name` if customized. Re-run `subfleet setup antigravity`, `subfleet setup codex`, or `subfleet setup pi` after editing `orchestrator` settings. Run `--uninstall` before changing `orchestrator.agent_name` on Antigravity or Codex if you want the previously generated file removed automatically. See [Antigravity setup and hooks](docs/operation.md#antigravity-setup-and-hooks), [Codex setup and hooks](docs/operation.md#codex-setup-and-hooks), and [Pi setup and hooks](docs/operation.md#pi-setup-and-hooks) for details.
 
 ### Troubleshooting the connection
 

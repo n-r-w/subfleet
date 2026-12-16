@@ -86,6 +86,7 @@ In addition to `agents` and `workflows` grants, `orchestrator:` accepts shared o
 - Shared fields: `agent_name` (optional, default `"subfleet"`), `instructions` (optional inline text), and `instructions_file` (optional path resolved relative to `config.yaml` or `~/`).
 - `orchestrator.clients.antigravity`: optional `description` (non-empty string, default `"Subfleet orchestrator agent."`) and `tools` (list of Antigravity tool names).
 - `orchestrator.clients.codex`: optional `sandbox_mode` (`read-only`, `workspace-write`, or `danger-full-access`), `approval_policy` (`untrusted`, `on-request`, or `never`), `web_search` (`disabled`, `cached`, or `live`), and `shell_tool` (`true` or `false`).
+- `orchestrator.clients.pi`: optional `tools` (allowlist of Pi tool names or `*` glob patterns; omitting allows default active tools, while an explicit empty `[]` disables built-in and non-MCP tools while keeping active MCP tools such as `mcp__subfleet__*`), `exclude_tools` (denylist of tool names or `*` glob patterns applied to all tools, including MCP tools), and `replace_system_prompt` (`true` or `false`, default `false`; replaces Pi's default prompt preamble when `instructions` / `instructions_file` are non-empty, and is a no-op when instructions are empty).
 
 Both `subfleet serve` and `subfleet setup <client>` reject unknown client names under `orchestrator.clients` and unknown keys inside any client block.
 
@@ -152,6 +153,38 @@ The registered hooks run fail-open (returning `{}` with exit code `0` if the dae
 
 - **`SessionStart`** (`subfleet hook codex session-start --managed-by-hooks`): on `startup`, `clear`, or `fork`, initializes an orchestrator with the daemon, saves the token, and injects `<subfleet>` via `hookSpecificOutput.additionalContext`. On `compact` or `resume`, restores active workflow and child-session state via `<subfleet_restored>` (falling back to fresh initialization for top-level sessions if no token was saved or restore returns empty). Delegated Codex subagents (`SUBFLEET_SESSION_ID` set) bind to their delegated session so leaf subagents receive `{}` and orchestrating subagents receive only their permitted catalogs and child token.
 - **`PostToolUse`** (`subfleet hook codex post-tool`): matches `mcp__subfleet__*` calls and persists `orchestrator_token` from `tool_input` (or from `tool_response` on `mcp__subfleet__init`) as a fallback if the daemon was unavailable during `SessionStart`.
+
+#### Pi setup and hooks
+
+Run one command to configure standalone vanilla Pi CLI (`1.10.0+`) in its agent config directory:
+
+```sh
+subfleet setup pi
+```
+
+Configuration directory precedence: `--config-dir <path>` -> `$PI_CODING_AGENT_DIR` -> `~/.pi/agent`.
+
+Supported flags:
+
+- `--dry-run`: validate `config.yaml`, `orchestrator.agent_name`, ownership of `extensions/subfleet.ts`, and `mcp.json` structure, and print planned actions (`create`, `update`, `remove`, `unchanged`) without modifying any files.
+- `--uninstall`: remove `mcpServers.subfleet` from `mcp.json` (reporting `unchanged` if missing or absent) and remove `extensions/subfleet.ts` after verifying its ownership marker. Uninstall skips `orchestrator.agent_name` and `orchestrator.clients.pi` validation as well as `instructions_file` checks so it succeeds even after `config.yaml` edits.
+- `--config-dir <path>`: target a custom Pi agent config directory instead of `$PI_CODING_AGENT_DIR` or `~/.pi/agent`.
+- `--config <path>`: read a non-default Subfleet configuration file instead of `SUBFLEET_CONFIG` or `~/.config/subfleet/config.yaml`.
+
+Setup is idempotent and non-destructive:
+
+- **MCP registration** (`mcp.json`): registers `mcpServers.subfleet` with the resolved `subfleet` binary path, `args: ["mcp", "--managed-by-hooks"]`, `exposure: "direct"`, and `timeout: 3600`, preserving `$schema`, unrelated top-level keys, and other `mcpServers` entries. Malformed JSON, non-object roots, or non-object `mcpServers` values are rejected.
+- **Managed extension** (`extensions/subfleet.ts`): always created or updated at the fixed path `<config-dir>/extensions/subfleet.ts` with the line-1 ownership marker `// managed by subfleet setup; do not edit manually`. Before modifying files, setup checks ownership of that fixed path and refuses symlinks, non-regular files, or regular files without the marker.
+- **Opt-in orchestrator activation**: the extension registers `--<agent_name>` (default `pi --subfleet`). `orchestrator.agent_name` must match `^[A-Za-z0-9][A-Za-z0-9_-]*$` and must not collide with any of Pi's 42 built-in CLI long flags (`agent-dir`, `api-key`, `append-system-prompt`, `approve`, `continue`, `exclude-tools`, `export`, `extension`, `fork`, `help`, `list-models`, `mode`, `model`, `models`, `name`, `no-approve`, `no-builtin-tools`, `no-context-files`, `no-extensions`, `no-mcp`, `no-prompt-templates`, `no-session`, `no-skills`, `no-themes`, `no-tools`, `offline`, `print`, `prompt-template`, `provider`, `resume`, `session`, `session-dir`, `session-id`, `skill`, `system-prompt`, `theme`, `thinking`, `tools`, `tui-mode`, `use-theme`, `verbose`, `version`).
+  - Plain `pi` without `--<agent_name>` keeps Subfleet MCP and lifecycle hooks active without injecting orchestrator instructions or applying `orchestrator.clients.pi` tool restrictions.
+  - Launch orchestrator sessions with `pi --subfleet` (or `pi --<agent_name>`). When combining `--subfleet` with a positional prompt, pass `--` or `-p` (for example, `pi --subfleet -- "your prompt"` or `pi --subfleet -p "your prompt"`), because Pi's CLI parser consumes an immediately following positional argument as the flag value.
+- **Delegated subagent isolation**: delegated `pi` subagents inherit `SUBFLEET_SESSION_ID` automatically through stdio MCP. When `SUBFLEET_SESSION_ID` is set, `extensions/subfleet.ts` isolates the subagent from top-level orchestrator instructions and `orchestrator.clients.pi` tool filtering across all Pi modes (`tui`, `rpc`, `json`, `print`), while `subfleet hook pi` still serves delegated roles with nested grants and returns `{}` for leaf subagents.
+
+The extension bridges Pi's lifecycle events to `subfleet hook pi <event>`, which runs fail-open (returning `{}` with exit code `0` if the daemon is stopped, unreachable, or times out):
+
+- **`session-start`** (`subfleet hook pi session-start --managed-by-hooks`): dispatches `startup`, `new`, and `fork` to session initialization; dispatches `resume` to state restoration (falling back to session initialization if needed); and treats `reload` (`/reload`) as a no-op returning `{}`.
+- **`compact`** (`subfleet hook pi compact --managed-by-hooks`): restores active workflow and child-session state after compaction, including overflow auto-compaction retries where `before_agent_start` does not re-fire.
+- **`post-tool`** (`subfleet hook pi post-tool`): captures `orchestrator_token` from `mcp__subfleet__*` tool inputs (and from `mcp__subfleet__init` responses) as a fallback if the daemon was unavailable at startup.
 
 Recognized native commands retain their arguments. Pi checks its command inventory. ACP uses advertised commands and preserves Antigravity’s bare `/compact`, and Codex app-server receives task text. The Antigravity terminal profile recognizes known built-ins, but cannot discover every dynamic command. For path-first tasks that could be mistaken for a command, put the action first, for example `Inspect /help`.
 
