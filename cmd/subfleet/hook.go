@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/hook"
 	hookantigravity "github.com/n-r-w/subfleet/internal/controller/hook/antigravity"
 	hookcodex "github.com/n-r-w/subfleet/internal/controller/hook/codex"
+	hookpi "github.com/n-r-w/subfleet/internal/controller/hook/pi"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity/checkpoint"
 	"github.com/n-r-w/subfleet/internal/infra/hookclient"
 	"github.com/n-r-w/subfleet/internal/repository/hookstate"
@@ -81,6 +82,6 @@ func (c *hookCmd) Run(ctx context.Context, rt *cliRuntime) error {
 		BoundSessionErr: boundSessionErr,
 		ManagedByHooks:  c.ManagedByHooks,
 	}
-	return hook.New(runner, hookantigravity.New(), hookcodex.New()).
+	return hook.New(runner, hookantigravity.New(), hookcodex.New(), hookpi.New()).
 		RunHook(ctx, c.Client, c.Event, hookEnv, rt.stdout)
 }

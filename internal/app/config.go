@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/n-r-w/subfleet/internal/config"
+	domainclient "github.com/n-r-w/subfleet/internal/domain/client"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	infraantigravity "github.com/n-r-w/subfleet/internal/infra/antigravity"
@@ -17,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity"
+	piconfig "github.com/n-r-w/subfleet/internal/infra/pi/config"
 )
 
 // OrchestratorClientDecoders returns the registered orchestrator client configuration decoders.
@@ -24,6 +26,7 @@ func OrchestratorClientDecoders() map[string]config.OrchestratorClientConfigDeco
 	return map[string]config.OrchestratorClientConfigDecoder{
 		infraantigravity.ClientName: antigravityconfig.NewConfigDecoder(),
 		infracodex.ClientName:       codexconfig.NewConfigDecoder(),
+		domainclient.Pi:             piconfig.NewConfigDecoder(),
 	}
 }
 

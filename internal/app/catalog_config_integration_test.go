@@ -44,6 +44,10 @@ orchestrator:
       approval_policy: on-request
       web_search: cached
       shell_tool: false
+    pi:
+      tools: [read, grep, 'mcp__subfleet__*']
+      exclude_tools: [bash]
+      replace_system_prompt: true
 agents:
   review: {backend: codex-review, description: Review, mode: read-only,
            workflows: '*', initial_workflow: audit}
@@ -302,6 +306,16 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 			"invalid codex orchestrator web_search",
 			"orchestrator: {clients: {codex: {web_search: online}}}",
 			"web_search",
+		},
+		{
+			"unknown pi orchestrator client setting",
+			"orchestrator: {clients: {pi: {bad_key: true}}}",
+			"bad_key",
+		},
+		{
+			"blank pi orchestrator tool entry",
+			"orchestrator: {clients: {pi: {tools: [' ']}}}",
+			"tools",
 		},
 	}
 	for _, tc := range cases {
