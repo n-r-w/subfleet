@@ -6,9 +6,9 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // Activate starts independent work or replaces only the named run.
@@ -18,13 +18,20 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 	}
 	def, ok := in.Catalog.Lookup(actor.Agent, in.WorkflowID)
 	if !ok {
-		return workflow.Run{}, deny(mcp.ErrWorkflowForbidden)
+		return workflow.Run{}, deny(workflow.ErrWorkflowForbidden)
 	}
 	if actor.SessionID.IsNone() {
 		dir := in.CWD.OrEmpty()
 		physical, resolveErr := s.dirs.ResolveWorkingDirectory(dir)
 		if resolveErr != nil {
-			return workflow.Run{}, s.failure(ctx, opStartDirectory, actor, "", resolveErr, mcp.ErrWorkflowDirectory)
+			return workflow.Run{}, s.failure(
+				ctx,
+				opStartDirectory,
+				actor,
+				"",
+				resolveErr,
+				workflow.ErrWorkflowDirectory,
+			)
 		}
 		actor.Origin = session.Origin{
 			Initiator:    actor.Agent,
@@ -34,7 +41,7 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 		}
 		git, gitErr := s.dirs.ResolveGitCommonDir(ctx, physical)
 		if gitErr != nil {
-			return workflow.Run{}, s.failure(ctx, opGit, actor, "", gitErr, mcp.ErrWorkflowStart)
+			return workflow.Run{}, s.failure(ctx, opGit, actor, "", gitErr, workflow.ErrWorkflowStart)
 		}
 		actor.Origin.GitCommonDir = git
 	}
@@ -42,13 +49,13 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 	run := def.Start()
 	created, err := s.repo.Create(ctx, ownerOf(actor), actor.Origin, description, run)
 	if err != nil {
-		return workflow.Run{}, s.failure(ctx, opActivate, actor, run.ID, err, mcp.ErrWorkflowStart)
+		return workflow.Run{}, s.failure(ctx, opActivate, actor, run.ID, err, workflow.ErrWorkflowStart)
 	}
 	if created {
 		s.emitSessionEvent(ctx, actor.SessionID, workflow.NewStartEvent(run, workflow.EventActivate))
 		return run, nil
 	}
-	return workflow.Run{}, deny(mcp.ErrActiveRun)
+	return workflow.Run{}, deny(workflow.ErrActiveRun)
 }
 
 // replace keeps the original workspace even if the request supplies another one.
@@ -63,11 +70,11 @@ func (s *Service) replace(
 		return workflow.Run{}, err
 	}
 	if record.Run.Definition.ID == in.WorkflowID {
-		return workflow.Run{}, refused(mcp.ErrSameWorkflow, mo.Some(record.Run))
+		return workflow.Run{}, refused(workflow.ErrSameWorkflow, mo.Some(record.Run))
 	}
 	def, ok := in.Catalog.Lookup(actor.Agent, in.WorkflowID)
 	if !ok {
-		return workflow.Run{}, deny(mcp.ErrWorkflowForbidden)
+		return workflow.Run{}, deny(workflow.ErrWorkflowForbidden)
 	}
 	next := record.Run.Replace(def)
 	nextDesc := strings.TrimSpace(in.Description.OrEmpty())

@@ -9,24 +9,22 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
+	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // Service verifies caller identities and issues durable orchestrator credentials.
 type Service struct {
-	repo    Repository
-	dirs    ProjectDirResolver
-	faults  WriteFaultReader
-	catalog Catalog
-	now     func() time.Time
+	repo   Repository
+	dirs   ProjectDirResolver
+	faults WriteFaultReader
+	now    func() time.Time
 }
 
 var (
-	_ mcp.OrchestratorUsecase = (*Service)(nil)
-	_ hook.Orchestrators      = (*Service)(nil)
+	_ mcpuc.Orchestrators = (*Service)(nil)
+	_ hook.Orchestrators  = (*Service)(nil)
 )
 
 // New constructs the orchestrator authentication and initialization service.
@@ -34,57 +32,31 @@ func New(
 	repo Repository,
 	dirs ProjectDirResolver,
 	faults WriteFaultReader,
-	catalog Catalog,
 	now func() time.Time,
 ) *Service {
 	return &Service{
-		repo:    repo,
-		dirs:    dirs,
-		faults:  faults,
-		catalog: catalog,
-		now:     now,
+		repo:   repo,
+		dirs:   dirs,
+		faults: faults,
+		now:    now,
 	}
 }
 
-// Initialize issues a credential only after its verifier has been committed and embeds permitted catalogs.
+// Initialize issues a credential only after its verifier has been committed.
 func (s *Service) Initialize(
 	ctx context.Context,
 	sessionID mo.Option[string],
 	cwd mo.Option[string],
-) (mcp.Initialization, error) {
+) (string, state.Identity, error) {
 	actor, err := s.Identify(ctx, sessionID)
 	if err != nil {
-		return mcp.Initialization{}, err
+		return "", state.Identity{}, err
 	}
 	token, err := s.createOrchestrator(ctx, actor, cwd)
 	if err != nil {
-		return mcp.Initialization{}, err
+		return "", state.Identity{}, err
 	}
-	access := s.catalog.DiscoveryToolAccess(actor)
-	var subagents []mcp.Subagent
-	if access.Subagents {
-		var discovered []Subagent
-		discovered, err = s.catalog.DiscoverSubagents(ctx, actor)
-		if err != nil {
-			return mcp.Initialization{}, err
-		}
-		subagents = make([]mcp.Subagent, 0, len(discovered))
-		for _, agent := range discovered {
-			subagents = append(subagents, mcp.Subagent{
-				Name:        agent.Name,
-				Description: agent.Description,
-			})
-		}
-	}
-	var workflows []workflow.Definition
-	if access.Workflows {
-		workflows = s.catalog.WorkflowCatalog().List(actor.Agent)
-	}
-	return mcp.Initialization{
-		Token:     token,
-		Subagents: subagents,
-		Workflows: workflows,
-	}, nil
+	return token, actor, nil
 }
 
 // InitializeForStartup issues a credential during startup hooks, including starting delegated sessions.

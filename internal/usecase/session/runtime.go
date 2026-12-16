@@ -8,7 +8,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
@@ -207,12 +206,12 @@ func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, c
 // canSubmit rejects unsafe continuation before any external input.
 func (a *actor) canSubmit(kind commandKind) error {
 	if a.queued {
-		return mcp.PreviousMessagePending.WithCause(
+		return state.PreviousMessagePending.WithCause(
 			errors.New("the backend has not delivered the preceding steering input"),
 		)
 	}
 	if a.runtime != "" && a.handle == nil {
-		return mcp.SessionNotResumable.WithCause(
+		return state.SessionNotResumable.WithCause(
 			fmt.Errorf("session %q retains an unreleased resource", a.view.LocalID),
 		)
 	}
@@ -221,11 +220,11 @@ func (a *actor) canSubmit(kind commandKind) error {
 	}
 	if kind != startCommand && a.view.Status == state.Error {
 		if cause, ok := a.view.Failure.Get(); ok {
-			return mcp.SessionNotResumable.WithCause(
+			return state.SessionNotResumable.WithCause(
 				fmt.Errorf("session %q cannot be resumed: %w", a.view.LocalID, cause),
 			)
 		}
-		return mcp.SessionNotResumable.WithCause(fmt.Errorf("session %q is in error state", a.view.LocalID))
+		return state.SessionNotResumable.WithCause(fmt.Errorf("session %q is in error state", a.view.LocalID))
 	}
 	if kind == startCommand || a.handle != nil {
 		return nil
@@ -234,11 +233,11 @@ func (a *actor) canSubmit(kind commandKind) error {
 		return nil
 	}
 	if cause, ok := a.view.Failure.Get(); ok {
-		return mcp.SessionNotResumable.WithCause(
+		return state.SessionNotResumable.WithCause(
 			fmt.Errorf("session %q cannot be resumed: %w", a.view.LocalID, cause),
 		)
 	}
-	return mcp.SessionNotResumable.WithCause(fmt.Errorf("session %q has no resumable handle", a.view.LocalID))
+	return state.SessionNotResumable.WithCause(fmt.Errorf("session %q has no resumable handle", a.view.LocalID))
 }
 
 // submit snapshots the next worker operation without giving it ownership of actor state.

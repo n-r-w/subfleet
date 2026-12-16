@@ -42,6 +42,7 @@ import (
 	cataloguc "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/clienthook"
 	hookuc "github.com/n-r-w/subfleet/internal/usecase/hook"
+	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	operatoruc "github.com/n-r-w/subfleet/internal/usecase/operator"
 	orchestratoruc "github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	sessionuc "github.com/n-r-w/subfleet/internal/usecase/session"
@@ -250,7 +251,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
 	sessions := sessionuc.New(repo, dirs, agents, workflows, map[driver.Kind]sessionuc.Driver{})
-	orchestrators := orchestratoruc.New(repo, dirs, sessions, agents, time.Now)
+	orchestrators := orchestratoruc.New(repo, dirs, sessions, time.Now)
 	statusSvc := statusuc.New(repo, sessions, time.Now)
 	hooks := hookuc.New(agents, orchestrators, statusSvc, workflows)
 
@@ -493,12 +494,12 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 
 	// --- 6b. Main chat compaction with active workflow and child sessions ---
 	// Arrange an active standalone workflow run for main chat.
-	mainRun, err := h.workflows.Activate(t.Context(), mainActor, mcpcontroller.Activation{
+	mainRun, err := h.workflows.Activate(t.Context(), mainActor, mcpuc.Activation{
 		Catalog:     h.catalog.WorkflowCatalog(),
 		WorkflowID:  "feature",
 		CWD:         mo.Some(h.workDir),
 		Description: mo.Some("implement hooks"),
-		Replace:     mo.None[mcpcontroller.Selection](),
+		Replace:     mo.None[mcpuc.Selection](),
 	})
 	require.NoError(t, err)
 
@@ -577,12 +578,12 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	}))
 	analystActor, err := h.orchestrators.Identify(t.Context(), mo.Some(analystView.ID))
 	require.NoError(t, err)
-	delegatedRun, err := h.workflows.Activate(t.Context(), analystActor, mcpcontroller.Activation{
+	delegatedRun, err := h.workflows.Activate(t.Context(), analystActor, mcpuc.Activation{
 		Catalog:     h.catalog.WorkflowCatalog(),
 		WorkflowID:  "analysis",
 		CWD:         mo.None[string](),
 		Description: mo.None[string](),
-		Replace:     mo.None[mcpcontroller.Selection](),
+		Replace:     mo.None[mcpuc.Selection](),
 	})
 	require.NoError(t, err)
 

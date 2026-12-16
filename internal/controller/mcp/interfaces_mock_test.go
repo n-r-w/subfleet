@@ -15,136 +15,98 @@ import (
 	context "context"
 	reflect "reflect"
 
-	config "github.com/n-r-w/subfleet/internal/domain/config"
 	session "github.com/n-r-w/subfleet/internal/domain/session"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
 
-// MockCatalogUsecase is a mock of CatalogUsecase interface.
-type MockCatalogUsecase struct {
+// MockUsecase is a mock of Usecase interface.
+type MockUsecase struct {
 	ctrl     *gomock.Controller
-	recorder *MockCatalogUsecaseMockRecorder
+	recorder *MockUsecaseMockRecorder
 	isgomock struct{}
 }
 
-// MockCatalogUsecaseMockRecorder is the mock recorder for MockCatalogUsecase.
-type MockCatalogUsecaseMockRecorder struct {
-	mock *MockCatalogUsecase
+// MockUsecaseMockRecorder is the mock recorder for MockUsecase.
+type MockUsecaseMockRecorder struct {
+	mock *MockUsecase
 }
 
-// NewMockCatalogUsecase creates a new mock instance.
-func NewMockCatalogUsecase(ctrl *gomock.Controller) *MockCatalogUsecase {
-	mock := &MockCatalogUsecase{ctrl: ctrl}
-	mock.recorder = &MockCatalogUsecaseMockRecorder{mock}
+// NewMockUsecase creates a new mock instance.
+func NewMockUsecase(ctrl *gomock.Controller) *MockUsecase {
+	mock := &MockUsecase{ctrl: ctrl}
+	mock.recorder = &MockUsecaseMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockCatalogUsecase) EXPECT() *MockCatalogUsecaseMockRecorder {
+func (m *MockUsecase) EXPECT() *MockUsecaseMockRecorder {
 	return m.recorder
 }
 
-// ListSubagents mocks base method.
-func (m *MockCatalogUsecase) ListSubagents(ctx context.Context, actor session.Identity) ([]Subagent, error) {
+// ActivateWorkflow mocks base method.
+func (m *MockUsecase) ActivateWorkflow(ctx context.Context, creds session.Credentials, req Activation) (workflow.Run, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListSubagents", ctx, actor)
-	ret0, _ := ret[0].([]Subagent)
+	ret := m.ctrl.Call(m, "ActivateWorkflow", ctx, creds, req)
+	ret0, _ := ret[0].(workflow.Run)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// ListSubagents indicates an expected call of ListSubagents.
-func (mr *MockCatalogUsecaseMockRecorder) ListSubagents(ctx, actor any) *gomock.Call {
+// ActivateWorkflow indicates an expected call of ActivateWorkflow.
+func (mr *MockUsecaseMockRecorder) ActivateWorkflow(ctx, creds, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSubagents", reflect.TypeOf((*MockCatalogUsecase)(nil).ListSubagents), ctx, actor)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ActivateWorkflow", reflect.TypeOf((*MockUsecase)(nil).ActivateWorkflow), ctx, creds, req)
 }
 
-// ToolAccess mocks base method.
-func (m *MockCatalogUsecase) ToolAccess(actor session.Identity) ToolAccess {
+// ExitWorkflow mocks base method.
+func (m *MockUsecase) ExitWorkflow(ctx context.Context, creds session.Credentials, run Selection, reason string) (workflow.Run, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ToolAccess", actor)
-	ret0, _ := ret[0].(ToolAccess)
-	return ret0
-}
-
-// ToolAccess indicates an expected call of ToolAccess.
-func (mr *MockCatalogUsecaseMockRecorder) ToolAccess(actor any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ToolAccess", reflect.TypeOf((*MockCatalogUsecase)(nil).ToolAccess), actor)
-}
-
-// WorkflowCatalog mocks base method.
-func (m *MockCatalogUsecase) WorkflowCatalog() config.WorkflowCatalog {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "WorkflowCatalog")
-	ret0, _ := ret[0].(config.WorkflowCatalog)
-	return ret0
-}
-
-// WorkflowCatalog indicates an expected call of WorkflowCatalog.
-func (mr *MockCatalogUsecaseMockRecorder) WorkflowCatalog() *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowCatalog", reflect.TypeOf((*MockCatalogUsecase)(nil).WorkflowCatalog))
-}
-
-// MockOrchestratorUsecase is a mock of OrchestratorUsecase interface.
-type MockOrchestratorUsecase struct {
-	ctrl     *gomock.Controller
-	recorder *MockOrchestratorUsecaseMockRecorder
-	isgomock struct{}
-}
-
-// MockOrchestratorUsecaseMockRecorder is the mock recorder for MockOrchestratorUsecase.
-type MockOrchestratorUsecaseMockRecorder struct {
-	mock *MockOrchestratorUsecase
-}
-
-// NewMockOrchestratorUsecase creates a new mock instance.
-func NewMockOrchestratorUsecase(ctrl *gomock.Controller) *MockOrchestratorUsecase {
-	mock := &MockOrchestratorUsecase{ctrl: ctrl}
-	mock.recorder = &MockOrchestratorUsecaseMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockOrchestratorUsecase) EXPECT() *MockOrchestratorUsecaseMockRecorder {
-	return m.recorder
-}
-
-// Identify mocks base method.
-func (m *MockOrchestratorUsecase) Identify(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Identify", ctx, sessionID)
-	ret0, _ := ret[0].(session.Identity)
+	ret := m.ctrl.Call(m, "ExitWorkflow", ctx, creds, run, reason)
+	ret0, _ := ret[0].(workflow.Run)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Identify indicates an expected call of Identify.
-func (mr *MockOrchestratorUsecaseMockRecorder) Identify(ctx, sessionID any) *gomock.Call {
+// ExitWorkflow indicates an expected call of ExitWorkflow.
+func (mr *MockUsecaseMockRecorder) ExitWorkflow(ctx, creds, run, reason any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Identify", reflect.TypeOf((*MockOrchestratorUsecase)(nil).Identify), ctx, sessionID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExitWorkflow", reflect.TypeOf((*MockUsecase)(nil).ExitWorkflow), ctx, creds, run, reason)
 }
 
-// IdentifyForDiscovery mocks base method.
-func (m *MockOrchestratorUsecase) IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error) {
+// FindWorkflows mocks base method.
+func (m *MockUsecase) FindWorkflows(ctx context.Context, creds session.Credentials, cwd string) ([]Candidate, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "IdentifyForDiscovery", ctx, sessionID)
-	ret0, _ := ret[0].(session.Identity)
+	ret := m.ctrl.Call(m, "FindWorkflows", ctx, creds, cwd)
+	ret0, _ := ret[0].([]Candidate)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// IdentifyForDiscovery indicates an expected call of IdentifyForDiscovery.
-func (mr *MockOrchestratorUsecaseMockRecorder) IdentifyForDiscovery(ctx, sessionID any) *gomock.Call {
+// FindWorkflows indicates an expected call of FindWorkflows.
+func (mr *MockUsecaseMockRecorder) FindWorkflows(ctx, creds, cwd any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IdentifyForDiscovery", reflect.TypeOf((*MockOrchestratorUsecase)(nil).IdentifyForDiscovery), ctx, sessionID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindWorkflows", reflect.TypeOf((*MockUsecase)(nil).FindWorkflows), ctx, creds, cwd)
+}
+
+// GetWorkflowPreview mocks base method.
+func (m *MockUsecase) GetWorkflowPreview(ctx context.Context, sessionID mo.Option[string], workflowID string) (mo.Option[WorkflowPreview], error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkflowPreview", ctx, sessionID, workflowID)
+	ret0, _ := ret[0].(mo.Option[WorkflowPreview])
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkflowPreview indicates an expected call of GetWorkflowPreview.
+func (mr *MockUsecaseMockRecorder) GetWorkflowPreview(ctx, sessionID, workflowID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkflowPreview", reflect.TypeOf((*MockUsecase)(nil).GetWorkflowPreview), ctx, sessionID, workflowID)
 }
 
 // Initialize mocks base method.
-func (m *MockOrchestratorUsecase) Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error) {
+func (m *MockUsecase) Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Initialize", ctx, sessionID, cwd)
 	ret0, _ := ret[0].(Initialization)
@@ -153,258 +115,172 @@ func (m *MockOrchestratorUsecase) Initialize(ctx context.Context, sessionID, cwd
 }
 
 // Initialize indicates an expected call of Initialize.
-func (mr *MockOrchestratorUsecaseMockRecorder) Initialize(ctx, sessionID, cwd any) *gomock.Call {
+func (mr *MockUsecaseMockRecorder) Initialize(ctx, sessionID, cwd any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockOrchestratorUsecase)(nil).Initialize), ctx, sessionID, cwd)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockUsecase)(nil).Initialize), ctx, sessionID, cwd)
 }
 
-// VerifyOrchestrator mocks base method.
-func (m *MockOrchestratorUsecase) VerifyOrchestrator(ctx context.Context, credentials session.Credentials) (session.Identity, error) {
+// InspectWorkflow mocks base method.
+func (m *MockUsecase) InspectWorkflow(ctx context.Context, creds session.Credentials, runID string) (workflow.Run, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "VerifyOrchestrator", ctx, credentials)
-	ret0, _ := ret[0].(session.Identity)
+	ret := m.ctrl.Call(m, "InspectWorkflow", ctx, creds, runID)
+	ret0, _ := ret[0].(workflow.Run)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// VerifyOrchestrator indicates an expected call of VerifyOrchestrator.
-func (mr *MockOrchestratorUsecaseMockRecorder) VerifyOrchestrator(ctx, credentials any) *gomock.Call {
+// InspectWorkflow indicates an expected call of InspectWorkflow.
+func (mr *MockUsecaseMockRecorder) InspectWorkflow(ctx, creds, runID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyOrchestrator", reflect.TypeOf((*MockOrchestratorUsecase)(nil).VerifyOrchestrator), ctx, credentials)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectWorkflow", reflect.TypeOf((*MockUsecase)(nil).InspectWorkflow), ctx, creds, runID)
 }
 
-// MockStatusUsecase is a mock of StatusUsecase interface.
-type MockStatusUsecase struct {
-	ctrl     *gomock.Controller
-	recorder *MockStatusUsecaseMockRecorder
-	isgomock struct{}
-}
-
-// MockStatusUsecaseMockRecorder is the mock recorder for MockStatusUsecase.
-type MockStatusUsecaseMockRecorder struct {
-	mock *MockStatusUsecase
-}
-
-// NewMockStatusUsecase creates a new mock instance.
-func NewMockStatusUsecase(ctrl *gomock.Controller) *MockStatusUsecase {
-	mock := &MockStatusUsecase{ctrl: ctrl}
-	mock.recorder = &MockStatusUsecaseMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockStatusUsecase) EXPECT() *MockStatusUsecaseMockRecorder {
-	return m.recorder
-}
-
-// Status mocks base method.
-func (m *MockStatusUsecase) Status(ctx context.Context, owner, localID string) ([]session.View, error) {
+// ListSubagents mocks base method.
+func (m *MockUsecase) ListSubagents(ctx context.Context, creds session.Credentials) ([]Subagent, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Status", ctx, owner, localID)
-	ret0, _ := ret[0].([]session.View)
+	ret := m.ctrl.Call(m, "ListSubagents", ctx, creds)
+	ret0, _ := ret[0].([]Subagent)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Status indicates an expected call of Status.
-func (mr *MockStatusUsecaseMockRecorder) Status(ctx, owner, localID any) *gomock.Call {
+// ListSubagents indicates an expected call of ListSubagents.
+func (mr *MockUsecaseMockRecorder) ListSubagents(ctx, creds any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Status", reflect.TypeOf((*MockStatusUsecase)(nil).Status), ctx, owner, localID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSubagents", reflect.TypeOf((*MockUsecase)(nil).ListSubagents), ctx, creds)
 }
 
-// Wait mocks base method.
-func (m *MockStatusUsecase) Wait(ctx context.Context, owner string, request WaitRequest, onProgress func(context.Context, WaitProgress)) (WaitResult, error) {
+// ListWorkflowPreviews mocks base method.
+func (m *MockUsecase) ListWorkflowPreviews(ctx context.Context, sessionID mo.Option[string]) ([]workflow.Definition, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Wait", ctx, owner, request, onProgress)
-	ret0, _ := ret[0].(WaitResult)
+	ret := m.ctrl.Call(m, "ListWorkflowPreviews", ctx, sessionID)
+	ret0, _ := ret[0].([]workflow.Definition)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Wait indicates an expected call of Wait.
-func (mr *MockStatusUsecaseMockRecorder) Wait(ctx, owner, request, onProgress any) *gomock.Call {
+// ListWorkflowPreviews indicates an expected call of ListWorkflowPreviews.
+func (mr *MockUsecaseMockRecorder) ListWorkflowPreviews(ctx, sessionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Wait", reflect.TypeOf((*MockStatusUsecase)(nil).Wait), ctx, owner, request, onProgress)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListWorkflowPreviews", reflect.TypeOf((*MockUsecase)(nil).ListWorkflowPreviews), ctx, sessionID)
 }
 
-// MockSessionUsecase is a mock of SessionUsecase interface.
-type MockSessionUsecase struct {
-	ctrl     *gomock.Controller
-	recorder *MockSessionUsecaseMockRecorder
-	isgomock struct{}
-}
-
-// MockSessionUsecaseMockRecorder is the mock recorder for MockSessionUsecase.
-type MockSessionUsecaseMockRecorder struct {
-	mock *MockSessionUsecase
-}
-
-// NewMockSessionUsecase creates a new mock instance.
-func NewMockSessionUsecase(ctrl *gomock.Controller) *MockSessionUsecase {
-	mock := &MockSessionUsecase{ctrl: ctrl}
-	mock.recorder = &MockSessionUsecaseMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockSessionUsecase) EXPECT() *MockSessionUsecaseMockRecorder {
-	return m.recorder
-}
-
-// Send mocks base method.
-func (m *MockSessionUsecase) Send(ctx context.Context, owner, localID, message string) error {
+// ListWorkflows mocks base method.
+func (m *MockUsecase) ListWorkflows(ctx context.Context, sessionID mo.Option[string]) ([]workflow.Definition, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Send", ctx, owner, localID, message)
+	ret := m.ctrl.Call(m, "ListWorkflows", ctx, sessionID)
+	ret0, _ := ret[0].([]workflow.Definition)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListWorkflows indicates an expected call of ListWorkflows.
+func (mr *MockUsecaseMockRecorder) ListWorkflows(ctx, sessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListWorkflows", reflect.TypeOf((*MockUsecase)(nil).ListWorkflows), ctx, sessionID)
+}
+
+// SendSubagent mocks base method.
+func (m *MockUsecase) SendSubagent(ctx context.Context, creds session.Credentials, localID, message string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SendSubagent", ctx, creds, localID, message)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// Send indicates an expected call of Send.
-func (mr *MockSessionUsecaseMockRecorder) Send(ctx, owner, localID, message any) *gomock.Call {
+// SendSubagent indicates an expected call of SendSubagent.
+func (mr *MockUsecaseMockRecorder) SendSubagent(ctx, creds, localID, message any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockSessionUsecase)(nil).Send), ctx, owner, localID, message)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SendSubagent", reflect.TypeOf((*MockUsecase)(nil).SendSubagent), ctx, creds, localID, message)
 }
 
-// Start mocks base method.
-func (m *MockSessionUsecase) Start(ctx context.Context, owner string, actor session.Identity, request StartRequest) (string, error) {
+// StartSubagent mocks base method.
+func (m *MockUsecase) StartSubagent(ctx context.Context, creds session.Credentials, req StartRequest) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Start", ctx, owner, actor, request)
+	ret := m.ctrl.Call(m, "StartSubagent", ctx, creds, req)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Start indicates an expected call of Start.
-func (mr *MockSessionUsecaseMockRecorder) Start(ctx, owner, actor, request any) *gomock.Call {
+// StartSubagent indicates an expected call of StartSubagent.
+func (mr *MockUsecaseMockRecorder) StartSubagent(ctx, creds, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Start", reflect.TypeOf((*MockSessionUsecase)(nil).Start), ctx, owner, actor, request)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartSubagent", reflect.TypeOf((*MockUsecase)(nil).StartSubagent), ctx, creds, req)
 }
 
-// Stop mocks base method.
-func (m *MockSessionUsecase) Stop(ctx context.Context, owner, localID string) (session.Outcome, error) {
+// StopSubagent mocks base method.
+func (m *MockUsecase) StopSubagent(ctx context.Context, creds session.Credentials, localID string) (session.Outcome, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Stop", ctx, owner, localID)
+	ret := m.ctrl.Call(m, "StopSubagent", ctx, creds, localID)
 	ret0, _ := ret[0].(session.Outcome)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Stop indicates an expected call of Stop.
-func (mr *MockSessionUsecaseMockRecorder) Stop(ctx, owner, localID any) *gomock.Call {
+// StopSubagent indicates an expected call of StopSubagent.
+func (mr *MockUsecaseMockRecorder) StopSubagent(ctx, creds, localID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stop", reflect.TypeOf((*MockSessionUsecase)(nil).Stop), ctx, owner, localID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StopSubagent", reflect.TypeOf((*MockUsecase)(nil).StopSubagent), ctx, creds, localID)
 }
 
-// MockWorkflowUsecase is a mock of WorkflowUsecase interface.
-type MockWorkflowUsecase struct {
-	ctrl     *gomock.Controller
-	recorder *MockWorkflowUsecaseMockRecorder
-	isgomock struct{}
-}
-
-// MockWorkflowUsecaseMockRecorder is the mock recorder for MockWorkflowUsecase.
-type MockWorkflowUsecaseMockRecorder struct {
-	mock *MockWorkflowUsecase
-}
-
-// NewMockWorkflowUsecase creates a new mock instance.
-func NewMockWorkflowUsecase(ctrl *gomock.Controller) *MockWorkflowUsecase {
-	mock := &MockWorkflowUsecase{ctrl: ctrl}
-	mock.recorder = &MockWorkflowUsecaseMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockWorkflowUsecase) EXPECT() *MockWorkflowUsecaseMockRecorder {
-	return m.recorder
-}
-
-// Activate mocks base method.
-func (m *MockWorkflowUsecase) Activate(arg0 context.Context, arg1 session.Identity, arg2 Activation) (workflow.Run, error) {
+// SubagentStatus mocks base method.
+func (m *MockUsecase) SubagentStatus(ctx context.Context, creds session.Credentials, localID string) ([]session.View, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Activate", arg0, arg1, arg2)
-	ret0, _ := ret[0].(workflow.Run)
+	ret := m.ctrl.Call(m, "SubagentStatus", ctx, creds, localID)
+	ret0, _ := ret[0].([]session.View)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Activate indicates an expected call of Activate.
-func (mr *MockWorkflowUsecaseMockRecorder) Activate(arg0, arg1, arg2 any) *gomock.Call {
+// SubagentStatus indicates an expected call of SubagentStatus.
+func (mr *MockUsecaseMockRecorder) SubagentStatus(ctx, creds, localID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Activate", reflect.TypeOf((*MockWorkflowUsecase)(nil).Activate), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubagentStatus", reflect.TypeOf((*MockUsecase)(nil).SubagentStatus), ctx, creds, localID)
 }
 
-// Exit mocks base method.
-func (m *MockWorkflowUsecase) Exit(arg0 context.Context, arg1 session.Identity, arg2 Selection, arg3 string) (workflow.Run, error) {
+// ToolAccess mocks base method.
+func (m *MockUsecase) ToolAccess(ctx context.Context, sessionID mo.Option[string]) (ToolAccess, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Exit", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(workflow.Run)
+	ret := m.ctrl.Call(m, "ToolAccess", ctx, sessionID)
+	ret0, _ := ret[0].(ToolAccess)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Exit indicates an expected call of Exit.
-func (mr *MockWorkflowUsecaseMockRecorder) Exit(arg0, arg1, arg2, arg3 any) *gomock.Call {
+// ToolAccess indicates an expected call of ToolAccess.
+func (mr *MockUsecaseMockRecorder) ToolAccess(ctx, sessionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exit", reflect.TypeOf((*MockWorkflowUsecase)(nil).Exit), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ToolAccess", reflect.TypeOf((*MockUsecase)(nil).ToolAccess), ctx, sessionID)
 }
 
-// Find mocks base method.
-func (m *MockWorkflowUsecase) Find(arg0 context.Context, arg1 session.Identity, arg2 string) ([]Candidate, error) {
+// TransitionWorkflow mocks base method.
+func (m *MockUsecase) TransitionWorkflow(ctx context.Context, creds session.Credentials, req Move) (workflow.Run, bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Find", arg0, arg1, arg2)
-	ret0, _ := ret[0].([]Candidate)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// Find indicates an expected call of Find.
-func (mr *MockWorkflowUsecaseMockRecorder) Find(arg0, arg1, arg2 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockWorkflowUsecase)(nil).Find), arg0, arg1, arg2)
-}
-
-// Inspect mocks base method.
-func (m *MockWorkflowUsecase) Inspect(arg0 context.Context, arg1 session.Identity, arg2 string) (workflow.Run, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Inspect", arg0, arg1, arg2)
-	ret0, _ := ret[0].(workflow.Run)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// Inspect indicates an expected call of Inspect.
-func (mr *MockWorkflowUsecaseMockRecorder) Inspect(arg0, arg1, arg2 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Inspect", reflect.TypeOf((*MockWorkflowUsecase)(nil).Inspect), arg0, arg1, arg2)
-}
-
-// ReportIdentityFailure mocks base method.
-func (m *MockWorkflowUsecase) ReportIdentityFailure(arg0 context.Context, arg1 error) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ReportIdentityFailure", arg0, arg1)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// ReportIdentityFailure indicates an expected call of ReportIdentityFailure.
-func (mr *MockWorkflowUsecaseMockRecorder) ReportIdentityFailure(arg0, arg1 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReportIdentityFailure", reflect.TypeOf((*MockWorkflowUsecase)(nil).ReportIdentityFailure), arg0, arg1)
-}
-
-// Transition mocks base method.
-func (m *MockWorkflowUsecase) Transition(arg0 context.Context, arg1 session.Identity, arg2 Move) (workflow.Run, bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Transition", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "TransitionWorkflow", ctx, creds, req)
 	ret0, _ := ret[0].(workflow.Run)
 	ret1, _ := ret[1].(bool)
 	ret2, _ := ret[2].(error)
 	return ret0, ret1, ret2
 }
 
-// Transition indicates an expected call of Transition.
-func (mr *MockWorkflowUsecaseMockRecorder) Transition(arg0, arg1, arg2 any) *gomock.Call {
+// TransitionWorkflow indicates an expected call of TransitionWorkflow.
+func (mr *MockUsecaseMockRecorder) TransitionWorkflow(ctx, creds, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Transition", reflect.TypeOf((*MockWorkflowUsecase)(nil).Transition), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TransitionWorkflow", reflect.TypeOf((*MockUsecase)(nil).TransitionWorkflow), ctx, creds, req)
+}
+
+// WaitSubagents mocks base method.
+func (m *MockUsecase) WaitSubagents(ctx context.Context, creds session.Credentials, req WaitRequest, onProgress func(context.Context, WaitProgress)) (WaitResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WaitSubagents", ctx, creds, req, onProgress)
+	ret0, _ := ret[0].(WaitResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// WaitSubagents indicates an expected call of WaitSubagents.
+func (mr *MockUsecaseMockRecorder) WaitSubagents(ctx, creds, req, onProgress any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitSubagents", reflect.TypeOf((*MockUsecase)(nil).WaitSubagents), ctx, creds, req, onProgress)
 }

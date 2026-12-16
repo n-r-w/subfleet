@@ -8,7 +8,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
@@ -55,11 +54,11 @@ func (c command) wait(ctx context.Context) (state.Outcome, error) {
 		// An admitted command can finish after its caller stops waiting.
 		switch c.kind {
 		case startCommand:
-			return "", mcp.StartOutcomeUnknown.WithCause(ctx.Err())
+			return "", state.StartOutcomeUnknown.WithCause(ctx.Err())
 		case stopCommand:
-			return "", mcp.StopOutcomeUnknown.WithCause(ctx.Err())
+			return "", state.StopOutcomeUnknown.WithCause(ctx.Err())
 		case sendCommand:
-			return "", mcp.SendDeliveryUnknown.WithCause(ctx.Err())
+			return "", state.SendDeliveryUnknown.WithCause(ctx.Err())
 		}
 		return "", ctx.Err()
 	}
@@ -85,11 +84,11 @@ func (s *Service) control(
 ) (state.Outcome, error) {
 	if strings.TrimSpace(localID) == "" {
 		const blankID = "session_id must not be blank"
-		return "", mcp.BlankSessionID.WithDiagnostic(blankID)
+		return "", state.BlankSessionID.WithDiagnostic(blankID)
 	}
 	if cmd.kind == sendCommand && strings.TrimSpace(cmd.prompt) == "" {
 		const blankMessage = "message must not be blank"
-		return "", mcp.BlankMessage.WithDiagnostic(blankMessage)
+		return "", state.BlankMessage.WithDiagnostic(blankMessage)
 	}
 	for {
 		observed := s.SubscribeChanges()
@@ -120,7 +119,7 @@ func (s *Service) control(
 
 // unknownSession does not distinguish an absent ID from an ID owned by someone else.
 func unknownSession(id string) error {
-	return mcp.UnknownSession.WithCause(fmt.Errorf("unknown owned session %q", id))
+	return state.UnknownSession.WithCause(fmt.Errorf("unknown owned session %q", id))
 }
 
 // enqueue serializes handoff with registration and eviction under the registry lock.

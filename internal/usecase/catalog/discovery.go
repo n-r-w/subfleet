@@ -10,11 +10,10 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 
 	operator "github.com/n-r-w/subfleet/internal/controller/http"
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
-	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 const (
@@ -30,14 +29,14 @@ const (
 )
 
 // ListSubagents probes only permitted roles and returns those currently available.
-func (s *Service) ListSubagents(ctx context.Context, actor state.Identity) ([]mcp.Subagent, error) {
+func (s *Service) ListSubagents(ctx context.Context, actor state.Identity) ([]mcpuc.Subagent, error) {
 	cfg, names, err := s.availableSubagentNames(ctx, actor)
 	if err != nil {
 		return nil, err
 	}
-	available := make([]mcp.Subagent, 0, len(names))
+	available := make([]mcpuc.Subagent, 0, len(names))
 	for _, name := range names {
-		available = append(available, mcp.Subagent{
+		available = append(available, mcpuc.Subagent{
 			Name:        name,
 			Description: cfg.Agents[name].Description,
 		})
@@ -45,50 +44,91 @@ func (s *Service) ListSubagents(ctx context.Context, actor state.Identity) ([]mc
 	return available, nil
 }
 
-// StartupCatalog resolves hook tool access, workflow catalog, and available subagents from one configuration snapshot.
-func (s *Service) StartupCatalog(ctx context.Context, actor state.Identity) (hook.CatalogSnapshot, error) {
+type discoverySnapshot struct {
+	subagentsAccess bool
+	workflowsAccess bool
+	initNeeded      bool
+	workflows       config.WorkflowCatalog
+	cfg             *config.Config
+	names           []string
+}
+
+// loadDiscoverySnapshot evaluates tool access, workflow catalog, and available subagents from one active snapshot.
+func (s *Service) loadDiscoverySnapshot(ctx context.Context, actor state.Identity) (discoverySnapshot, error) {
 	cfg := s.active.Load()
-	subagentsAccess, workflowsAccess := toolAccessFrom(cfg, actor)
-	snapshot := hook.CatalogSnapshot{
-		Access: hook.ToolAccess{
-			Subagents: subagentsAccess,
-			Workflows: workflowsAccess,
-		},
-		Workflows: cfg.Catalog(),
-		Subagents: nil,
+	subagentsAccess, workflowsAccess, initNeeded := toolAccessFrom(cfg, actor)
+	snapshot := discoverySnapshot{
+		subagentsAccess: subagentsAccess,
+		workflowsAccess: workflowsAccess,
+		initNeeded:      initNeeded,
+		workflows:       cfg.Catalog(),
+		cfg:             cfg,
+		names:           nil,
 	}
 	if !subagentsAccess {
 		return snapshot, nil
 	}
 	names, err := s.availableSubagentNamesFrom(ctx, cfg, actor)
 	if err != nil {
-		return hook.CatalogSnapshot{}, err
+		return discoverySnapshot{}, err
 	}
-	available := make([]hook.Subagent, 0, len(names))
-	for _, name := range names {
-		available = append(available, hook.Subagent{
-			Name:        name,
-			Description: cfg.Agents[name].Description,
-		})
-	}
-	snapshot.Subagents = available
+	snapshot.names = names
 	return snapshot, nil
 }
 
-// DiscoverSubagents probes permitted roles and returns orchestrator-facing summaries for those currently available.
-func (s *Service) DiscoverSubagents(ctx context.Context, actor state.Identity) ([]orchestrator.Subagent, error) {
-	cfg, names, err := s.availableSubagentNames(ctx, actor)
+func mapDiscoverySubagents[T any](snap discoverySnapshot, build func(name, description string) T) []T {
+	if !snap.subagentsAccess {
+		return nil
+	}
+	available := make([]T, 0, len(snap.names))
+	for _, name := range snap.names {
+		available = append(available, build(name, snap.cfg.Agents[name].Description))
+	}
+	return available
+}
+
+// StartupCatalog resolves hook tool access, workflow catalog, and available subagents from one configuration snapshot.
+func (s *Service) StartupCatalog(ctx context.Context, actor state.Identity) (hook.CatalogSnapshot, error) {
+	snap, err := s.loadDiscoverySnapshot(ctx, actor)
 	if err != nil {
-		return nil, err
+		return hook.CatalogSnapshot{}, err
 	}
-	available := make([]orchestrator.Subagent, 0, len(names))
-	for _, name := range names {
-		available = append(available, orchestrator.Subagent{
-			Name:        name,
-			Description: cfg.Agents[name].Description,
-		})
+	return hook.CatalogSnapshot{
+		Access: hook.ToolAccess{
+			Subagents: snap.subagentsAccess,
+			Workflows: snap.workflowsAccess,
+			Init:      snap.initNeeded,
+		},
+		Workflows: snap.workflows,
+		Subagents: mapDiscoverySubagents(snap, func(name, description string) hook.Subagent {
+			return hook.Subagent{
+				Name:        name,
+				Description: description,
+			}
+		}),
+	}, nil
+}
+
+// InitCatalog resolves MCP tool access, workflow catalog, and available subagents from one configuration snapshot.
+func (s *Service) InitCatalog(ctx context.Context, actor state.Identity) (mcpuc.CatalogSnapshot, error) {
+	snap, err := s.loadDiscoverySnapshot(ctx, actor)
+	if err != nil {
+		return mcpuc.CatalogSnapshot{}, err
 	}
-	return available, nil
+	return mcpuc.CatalogSnapshot{
+		Access: mcpuc.ToolAccess{
+			Subagents: snap.subagentsAccess,
+			Workflows: snap.workflowsAccess,
+			Init:      snap.initNeeded,
+		},
+		Workflows: snap.workflows,
+		Subagents: mapDiscoverySubagents(snap, func(name, description string) mcpuc.Subagent {
+			return mcpuc.Subagent{
+				Name:        name,
+				Description: description,
+			}
+		}),
+	}, nil
 }
 
 // availableSubagentNames resolves the sorted names of permitted roles whose backends are currently available.

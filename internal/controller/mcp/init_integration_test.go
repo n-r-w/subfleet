@@ -85,13 +85,12 @@ func TestInitFormatsEmbeddedCatalogsAndEmptyArrays(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			// Arrange the MCP controller with mocked OrchestratorUsecase.Initialize output.
+			// Arrange the MCP controller with mocked Usecase.Initialize output.
 			mocks := gomock.NewController(t)
-			catalog := NewMockCatalogUsecase(mocks)
-			orchestrators := NewMockOrchestratorUsecase(mocks)
-			orchestrators.EXPECT().Initialize(gomock.Any(), tc.boundID, mo.None[string]()).Return(tc.initResult, nil)
+			usecase := NewMockUsecase(mocks)
+			usecase.EXPECT().Initialize(gomock.Any(), tc.boundID, mo.None[string]()).Return(tc.initResult, nil)
 
-			service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
+			service := New(usecase, "v0.2.0")
 			server := httptest.NewServer(service)
 			t.Cleanup(server.Close)
 			t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -123,19 +122,18 @@ func TestInitFormatsEmbeddedCatalogsAndEmptyArrays(t *testing.T) {
 	}
 }
 
-// TestInitSurfacesOrchestratorError verifies init returns a tool error when OrchestratorUsecase.Initialize fails.
+// TestInitSurfacesOrchestratorError verifies init returns a tool error when Usecase.Initialize fails.
 func TestInitSurfacesOrchestratorError(t *testing.T) {
 	t.Parallel()
 
 	// Arrange an MCP controller whose orchestrator initialization fails.
 	mocks := gomock.NewController(t)
-	catalog := NewMockCatalogUsecase(mocks)
-	orchestrators := NewMockOrchestratorUsecase(mocks)
-	orchestrators.EXPECT().
+	usecase := NewMockUsecase(mocks)
+	usecase.EXPECT().
 		Initialize(gomock.Any(), mo.None[string](), mo.None[string]()).
 		Return(Initialization{}, errors.New("probe canceled"))
 
-	service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
+	service := New(usecase, "v0.2.0")
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -159,21 +157,20 @@ func TestInitSurfacesOrchestratorError(t *testing.T) {
 	require.True(t, reply.Result.IsError)
 }
 
-// TestInitForwardsOptionalCWD verifies MCP init parses optional cwd and passes it to OrchestratorUsecase.Initialize.
+// TestInitForwardsOptionalCWD verifies MCP init parses optional cwd and passes it to Usecase.Initialize.
 func TestInitForwardsOptionalCWD(t *testing.T) {
 	t.Parallel()
 
 	// Arrange an MCP controller expecting init with trimmed cwd "/repo-a".
 	mocks := gomock.NewController(t)
-	catalog := NewMockCatalogUsecase(mocks)
-	orchestrators := NewMockOrchestratorUsecase(mocks)
-	orchestrators.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.Some("/repo-a")).Return(Initialization{
+	usecase := NewMockUsecase(mocks)
+	usecase.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.Some("/repo-a")).Return(Initialization{
 		Token:     "sfo_0123456789abcdef",
 		Subagents: nil,
 		Workflows: nil,
 	}, nil)
 
-	service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
+	service := New(usecase, "v0.2.0")
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })

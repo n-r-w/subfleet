@@ -5,9 +5,9 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // selected requires an owned active run at the caller's observed revision.
@@ -17,7 +17,7 @@ func (s *Service) selected(ctx context.Context, actor session.Identity, selectio
 		return Record{}, err
 	}
 	if record.Run.Status != workflow.Active || record.Run.Revision != selection.Revision {
-		return Record{}, refused(mcp.ErrRevisionChanged, mo.Some(record.Run))
+		return Record{}, refused(workflow.ErrRevisionChanged, mo.Some(record.Run))
 	}
 	return record, nil
 }
@@ -74,7 +74,7 @@ func (s *Service) save(
 	actor.Origin = record.Origin
 	saved, err := s.repo.Save(ctx, ownerOf(actor), record, event, next)
 	if err != nil {
-		return s.failure(ctx, opSave, actor, record.Run.ID, err, mcp.ErrWorkflowSave)
+		return s.failure(ctx, opSave, actor, record.Run.ID, err, workflow.ErrWorkflowSave)
 	}
 	if saved {
 		return nil
@@ -83,5 +83,5 @@ func (s *Service) save(
 	if err != nil {
 		return err
 	}
-	return refused(mcp.ErrRevisionChanged, mo.Some(current))
+	return refused(workflow.ErrRevisionChanged, mo.Some(current))
 }

@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
@@ -108,8 +107,11 @@ func TestCanSubmitRejectsQueuedSteeringWithNeutralWording(t *testing.T) {
 	err := a.canSubmit(sendCommand)
 
 	// Assert rejection preserves PreviousMessagePending with backend-neutral wording.
-	require.Equal(t,
-		mcp.PreviousMessagePending.WithCause(errors.New("the backend has not delivered the preceding steering input")),
+	require.Equal(
+		t,
+		state.PreviousMessagePending.WithCause(
+			errors.New("the backend has not delivered the preceding steering input"),
+		),
 		err,
 	)
 	require.NotContains(t, err.Error(), "Pi")

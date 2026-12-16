@@ -1,0 +1,160 @@
+//go:build !integration
+
+package mcp
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+)
+
+// TestServiceDelegation verifies verification, owner extraction, and progress forwarding for subagent tools.
+func TestServiceDelegation(t *testing.T) {
+	t.Parallel()
+
+	creds := session.Credentials{
+		SessionID: mo.None[string](),
+		Token:     "sfo_tok",
+	}
+	actor := testStandaloneActor()
+
+	t.Run("list subagents", func(t *testing.T) {
+		t.Parallel()
+		// Arrange verified actor and available subagents.
+		m := newTestMocks(t)
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(actor, nil)
+		m.catalog.EXPECT().ListSubagents(t.Context(), actor).Return([]Subagent{
+			{Name: "worker", Description: "Worker role"},
+		}, nil)
+
+		// Act by listing subagents.
+		got, err := m.service.ListSubagents(t.Context(), creds)
+
+		// Assert mapped subagents.
+		require.NoError(t, err)
+		assert.Equal(t, []mcpcontroller.Subagent{{Name: "worker", Description: "Worker role"}}, got)
+	})
+
+	t.Run("start send stop status", func(t *testing.T) {
+		t.Parallel()
+		// Arrange verified actor for start, send, stop, and status calls.
+		m := newTestMocks(t)
+		startReq := mcpcontroller.StartRequest{
+			Agent:       "worker",
+			CWD:         "/workspace",
+			Description: "Task",
+			Prompt:      "Do it",
+		}
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(actor, nil).Times(4)
+		m.sessions.EXPECT().Start(t.Context(), "orch-1", actor, StartRequest(startReq)).Return("local-1", nil)
+		m.sessions.EXPECT().Send(t.Context(), "orch-1", "local-1", "follow-up").Return(nil)
+		m.sessions.EXPECT().Stop(t.Context(), "orch-1", "local-1").Return(session.Stopped, nil)
+		views := []session.View{{
+			ID:          "sf-1",
+			LocalID:     "local-1",
+			Agent:       "worker",
+			Description: "Task",
+			Status:      session.Idle,
+			LastSeq:     1,
+			HasRuntime:  false,
+			Outcome:     mo.None[session.Outcome](),
+			Response:    mo.None[string](),
+			Failure:     mo.None[session.FailureError](),
+		}}
+		m.status.EXPECT().Status(t.Context(), "orch-1", "local-1").Return(views, nil)
+
+		// Act across delegation methods.
+		id, err := m.service.StartSubagent(t.Context(), creds, startReq)
+		require.NoError(t, err)
+		assert.Equal(t, "local-1", id)
+
+		require.NoError(t, m.service.SendSubagent(t.Context(), creds, "local-1", "follow-up"))
+
+		outcome, err := m.service.StopSubagent(t.Context(), creds, "local-1")
+		require.NoError(t, err)
+		assert.Equal(t, session.Stopped, outcome)
+
+		gotViews, err := m.service.SubagentStatus(t.Context(), creds, "local-1")
+		require.NoError(t, err)
+		assert.Equal(t, views, gotViews)
+	})
+
+	t.Run("wait subagents translates progress callback", func(t *testing.T) {
+		t.Parallel()
+		// Arrange verified actor and a wait call that emits progress.
+		m := newTestMocks(t)
+		req := mcpcontroller.WaitRequest{
+			LocalIDs: []string{"local-1"},
+			Any:      false,
+			Timeout:  time.Second,
+		}
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(actor, nil)
+		m.status.EXPECT().Wait(t.Context(), "orch-1", WaitRequest(req), gomock.Not(gomock.Nil())).
+			DoAndReturn(func(
+				ctx context.Context,
+				_ string,
+				_ WaitRequest,
+				onProgress func(context.Context, WaitProgress),
+			) (WaitResult, error) {
+				onProgress(ctx, WaitProgress{
+					Settled: 1,
+					Total:   2,
+				})
+				return WaitResult{
+					TimedOut: false,
+					Results: []session.View{{
+						ID:          "sf-1",
+						LocalID:     "local-1",
+						Agent:       "worker",
+						Description: "Task",
+						Status:      session.Idle,
+						LastSeq:     1,
+						HasRuntime:  false,
+						Outcome:     mo.None[session.Outcome](),
+						Response:    mo.None[string](),
+						Failure:     mo.None[session.FailureError](),
+					}},
+				}, nil
+			})
+
+		// Act by waiting with a progress callback.
+		var updates []mcpcontroller.WaitProgress
+		res, err := m.service.WaitSubagents(
+			t.Context(),
+			creds,
+			req,
+			func(_ context.Context, p mcpcontroller.WaitProgress) {
+				updates = append(updates, p)
+			},
+		)
+
+		// Assert progress forwarding and result mapping.
+		require.NoError(t, err)
+		assert.Equal(t, []mcpcontroller.WaitProgress{{Settled: 1, Total: 2}}, updates)
+		assert.False(t, res.TimedOut)
+		require.Len(t, res.Results, 1)
+		assert.Equal(t, "local-1", res.Results[0].LocalID)
+	})
+
+	t.Run("verification failure stops delegation", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a credential rejection.
+		m := newTestMocks(t)
+		rejected := session.InvalidOrchestratorToken.WithDiagnostic("bad token")
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(session.Identity{}, rejected)
+
+		// Act by attempting to start a subagent.
+		_, err := m.service.StartSubagent(t.Context(), creds, mcpcontroller.StartRequest{})
+
+		// Assert that the rejection is returned immediately.
+		require.ErrorIs(t, err, rejected)
+	})
+}

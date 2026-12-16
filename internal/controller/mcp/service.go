@@ -53,13 +53,9 @@ const (
 
 // Service admits MCP connections, serves tools, and cancels in-flight calls during shutdown.
 type Service struct {
-	catalog       CatalogUsecase
-	orchestrators OrchestratorUsecase
-	status        StatusUsecase
-	sessions      SessionUsecase
-	workflows     WorkflowUsecase
-	server        *mcp.Server
-	transport     http.Handler
+	usecase   Usecase
+	server    *mcp.Server
+	transport http.Handler
 
 	mu      sync.Mutex
 	closing bool
@@ -90,14 +86,7 @@ type initOutput struct {
 }
 
 // New registers delegation and workflow tools on a shared stateful server.
-func New(
-	catalog CatalogUsecase,
-	orchestrators OrchestratorUsecase,
-	status StatusUsecase,
-	sessions SessionUsecase,
-	workflows WorkflowUsecase,
-	serverVersion string,
-) *Service {
+func New(usecase Usecase, serverVersion string) *Service {
 	//nolint:exhaustruct_v5 // The SDK supplies defaults for optional implementation and server settings.
 	server := mcp.NewServer(
 		&mcp.Implementation{Name: serverName, Title: serverName, Version: serverVersion},
@@ -118,12 +107,8 @@ func New(
 		},
 	)
 	s := &Service{
-		catalog:       catalog,
-		orchestrators: orchestrators,
-		status:        status,
-		sessions:      sessions,
-		workflows:     workflows,
-		server:        server,
+		usecase: usecase,
+		server:  server,
 		transport: auth.RequireBearerToken(bridgeIdentity, &auth.RequireBearerTokenOptions{
 			ResourceMetadataURL: "", Scopes: nil, AllowMissingExpiration: true, ClockSkew: 0,
 		})(transport),
@@ -229,7 +214,7 @@ func (s *Service) initialize(
 	}
 	defer release()
 	cwd := mo.EmptyableToOption(strings.TrimSpace(in.CWD))
-	result, err := s.orchestrators.Initialize(ctx, boundSession(ctx), cwd)
+	result, err := s.usecase.Initialize(ctx, boundSession(ctx), cwd)
 	if err != nil {
 		return initOutput{}, err
 	}

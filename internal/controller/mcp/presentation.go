@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
@@ -151,8 +152,8 @@ func callLogAttrs(ctx context.Context, in any) []slog.Attr {
 // reportToolFailure logs the diagnostic and presents only agent-relevant information.
 func reportToolFailure(ctx context.Context, tool string, cause error, extra ...slog.Attr) *mcp.CallToolResult {
 	// The workflow owner logs operational failures with their original attribution.
-	if failure, ok := errors.AsType[WorkflowError](cause); ok {
-		return errorOutput{Error: failure.message()}.result(cause)
+	if failure, ok := errors.AsType[workflow.OperationError](cause); ok {
+		return errorOutput{Error: workflowErrorMessage(failure)}.result(cause)
 	}
 	logToolFailure(ctx, tool, cause, extra...)
 	return errorOutput{Error: toolErrorMessage(tool, cause)}.result(cause)
@@ -198,8 +199,12 @@ func toolErrorMessage(tool string, cause error) string {
 	if invalid, ok := errors.AsType[invalidToolArgumentError](cause); ok {
 		return string(invalid)
 	}
-	if rejection, ok := errors.AsType[delegationRejectionError](cause); ok {
-		return rejection.reason.agentAdvice()
+	if errors.Is(cause, workflow.ErrWorkflowsUnavailable) {
+		const unavailable = "Workflows are unavailable."
+		return unavailable
+	}
+	if rejection, ok := errors.AsType[session.RejectionError](cause); ok {
+		return rejectionAgentAdvice(rejection.Reason())
 	}
 	if failure, ok := errors.AsType[session.FailureError](cause); ok {
 		const verifySentEffects = "The message may have taken effect without starting a new task. " +
@@ -216,8 +221,8 @@ func toolErrorMessage(tool string, cause error) string {
 	return toolFailureMessage(tool)
 }
 
-// agentAdvice translates delegation reasons into instructions for the MCP caller.
-func (reason RejectionReason) agentAdvice() string {
+// rejectionAgentAdvice translates delegation reasons into instructions for the MCP caller.
+func rejectionAgentAdvice(reason session.RejectionReason) string {
 	const (
 		invalidToken   = "Invalid orchestrator_token. Use the token returned by init."
 		unknownSession = "Unknown session. Use a session_id returned by subagent_start with this orchestrator_token."
@@ -236,22 +241,22 @@ func (reason RejectionReason) agentAdvice() string {
 		pendingSession = "Task acceptance is pending. Wait briefly, then retry this call."
 	)
 	advice := [...]string{
-		InvalidSession:           invalidSession,
-		PendingSession:           pendingSession,
-		InvalidOrchestratorToken: invalidToken,
-		UnknownSession:           unknownSession,
-		UnavailableRole:          chooseRole,
-		DelegationDepthExceeded:  depthReached,
-		InvalidWorkingDirectory:  invalidCWD,
-		BlankDescription:         emptySummary,
-		BlankPrompt:              emptyPrompt,
-		BlankSessionID:           emptySessionID,
-		BlankMessage:             emptyMessage,
-		SessionNotResumable:      cannotResume,
-		PreviousMessagePending:   pendingMessage,
-		SendDeliveryUnknown:      uncertainSendAdvice,
-		StartOutcomeUnknown:      uncertainStartAdvice,
-		StopOutcomeUnknown:       uncertainStopAdvice,
+		session.InvalidSession:           invalidSession,
+		session.PendingSession:           pendingSession,
+		session.InvalidOrchestratorToken: invalidToken,
+		session.UnknownSession:           unknownSession,
+		session.UnavailableRole:          chooseRole,
+		session.DelegationDepthExceeded:  depthReached,
+		session.InvalidWorkingDirectory:  invalidCWD,
+		session.BlankDescription:         emptySummary,
+		session.BlankPrompt:              emptyPrompt,
+		session.BlankSessionID:           emptySessionID,
+		session.BlankMessage:             emptyMessage,
+		session.SessionNotResumable:      cannotResume,
+		session.PreviousMessagePending:   pendingMessage,
+		session.SendDeliveryUnknown:      uncertainSendAdvice,
+		session.StartOutcomeUnknown:      uncertainStartAdvice,
+		session.StopOutcomeUnknown:       uncertainStopAdvice,
 	}
 	if reason == 0 || int(reason) >= len(advice) {
 		return callFailed

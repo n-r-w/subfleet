@@ -54,6 +54,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			access: ToolAccess{
 				Subagents: true,
 				Workflows: true,
+				Init:      true,
 			},
 			wantInit:  true,
 			wantSub:   true,
@@ -73,6 +74,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			access: ToolAccess{
 				Subagents: true,
 				Workflows: true,
+				Init:      true,
 			},
 			wantInit:  true,
 			wantSub:   true,
@@ -92,6 +94,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			access: ToolAccess{
 				Subagents: false,
 				Workflows: true,
+				Init:      false,
 			},
 			wantInit:  false,
 			wantSub:   false,
@@ -111,6 +114,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			access: ToolAccess{
 				Subagents: true,
 				Workflows: false,
+				Init:      true,
 			},
 			wantInit:  true,
 			wantSub:   true,
@@ -130,6 +134,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			access: ToolAccess{
 				Subagents: false,
 				Workflows: false,
+				Init:      false,
 			},
 			wantInit:  false,
 			wantSub:   false,
@@ -139,14 +144,12 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 	}
 
 	mocks := gomock.NewController(t)
-	catalog := NewMockCatalogUsecase(mocks)
-	orchestrators := NewMockOrchestratorUsecase(mocks)
+	usecase := NewMockUsecase(mocks)
 	for _, tc := range cases {
-		orchestrators.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
-		catalog.EXPECT().ToolAccess(tc.actor).Return(tc.access).AnyTimes()
+		usecase.EXPECT().ToolAccess(gomock.Any(), tc.boundID).Return(tc.access, nil).AnyTimes()
 	}
 
-	service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
+	service := New(usecase, "v0.2.0")
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -222,6 +225,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			access: ToolAccess{
 				Subagents: false,
 				Workflows: true,
+				Init:      true,
 			},
 			wantInit:  true,
 			wantSub:   false,
@@ -241,6 +245,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			access: ToolAccess{
 				Subagents: false,
 				Workflows: false,
+				Init:      false,
 			},
 			wantInit:  false,
 			wantSub:   false,
@@ -251,11 +256,9 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			subMocks := gomock.NewController(t)
-			subCatalog := NewMockCatalogUsecase(subMocks)
-			subOrchestrators := NewMockOrchestratorUsecase(subMocks)
-			subOrchestrators.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
-			subCatalog.EXPECT().ToolAccess(tc.actor).Return(tc.access).AnyTimes()
-			subSvc := New(subCatalog, subOrchestrators, nil, nil, nil, "v0.2.0")
+			subUsecase := NewMockUsecase(subMocks)
+			subUsecase.EXPECT().ToolAccess(gomock.Any(), tc.boundID).Return(tc.access, nil).AnyTimes()
+			subSvc := New(subUsecase, "v0.2.0")
 			subSrv := httptest.NewServer(subSvc)
 			t.Cleanup(subSrv.Close)
 			t.Cleanup(func() { require.NoError(t, subSvc.CloseSessions()) })
@@ -313,6 +316,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 			access: ToolAccess{
 				Subagents: true,
 				Workflows: true,
+				Init:      true,
 			},
 			wantSub:   true,
 			wantFlow:  true,
@@ -331,6 +335,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 			access: ToolAccess{
 				Subagents: true,
 				Workflows: true,
+				Init:      true,
 			},
 			wantSub:   true,
 			wantFlow:  true,
@@ -349,6 +354,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 			access: ToolAccess{
 				Subagents: false,
 				Workflows: true,
+				Init:      false,
 			},
 			wantSub:   false,
 			wantFlow:  true,
@@ -367,6 +373,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 			access: ToolAccess{
 				Subagents: true,
 				Workflows: false,
+				Init:      true,
 			},
 			wantSub:   true,
 			wantFlow:  false,
@@ -385,6 +392,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 			access: ToolAccess{
 				Subagents: false,
 				Workflows: true,
+				Init:      true,
 			},
 			wantSub:   false,
 			wantFlow:  true,
@@ -403,6 +411,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 			access: ToolAccess{
 				Subagents: false,
 				Workflows: false,
+				Init:      false,
 			},
 			wantSub:   false,
 			wantFlow:  false,
@@ -416,12 +425,10 @@ func TestListToolsManagedByHooks(t *testing.T) {
 
 			// Arrange an MCP server for the role.
 			mocks := gomock.NewController(t)
-			catalog := NewMockCatalogUsecase(mocks)
-			orchestrators := NewMockOrchestratorUsecase(mocks)
-			orchestrators.EXPECT().IdentifyForDiscovery(gomock.Any(), tc.boundID).Return(tc.actor, nil).AnyTimes()
-			catalog.EXPECT().ToolAccess(tc.actor).Return(tc.access).AnyTimes()
+			usecase := NewMockUsecase(mocks)
+			usecase.EXPECT().ToolAccess(gomock.Any(), tc.boundID).Return(tc.access, nil).AnyTimes()
 
-			service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
+			service := New(usecase, "v0.2.0")
 			server := httptest.NewServer(service)
 			t.Cleanup(server.Close)
 			t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -466,7 +473,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 
 		// Arrange an MCP server and a request with an invalid ManagedByHooksHeader value.
 		mocks := gomock.NewController(t)
-		service := New(NewMockCatalogUsecase(mocks), NewMockOrchestratorUsecase(mocks), nil, nil, nil, "v0.2.0")
+		service := New(NewMockUsecase(mocks), "v0.2.0")
 		server := httptest.NewServer(service)
 		t.Cleanup(server.Close)
 		t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -491,17 +498,16 @@ func TestListToolsIdentityFailures(t *testing.T) {
 
 	// Arrange two delegated sessions: one rejected as invalid and one failing with a storage error.
 	mocks := gomock.NewController(t)
-	catalog := NewMockCatalogUsecase(mocks)
-	orchestrators := NewMockOrchestratorUsecase(mocks)
+	usecase := NewMockUsecase(mocks)
 	const invalidID, brokenID = "sf-91", "sf-92"
-	orchestrators.EXPECT().
-		IdentifyForDiscovery(gomock.Any(), mo.Some(invalidID)).
-		Return(state.Identity{}, InvalidSession.WithDiagnostic("unknown session"))
-	orchestrators.EXPECT().
-		IdentifyForDiscovery(gomock.Any(), mo.Some(brokenID)).
-		Return(state.Identity{}, errors.New("sqlite locked"))
+	usecase.EXPECT().
+		ToolAccess(gomock.Any(), mo.Some(invalidID)).
+		Return(ToolAccess{}, state.InvalidSession.WithDiagnostic("unknown session"))
+	usecase.EXPECT().
+		ToolAccess(gomock.Any(), mo.Some(brokenID)).
+		Return(ToolAccess{}, errors.New("sqlite locked"))
 
-	service := New(catalog, orchestrators, nil, nil, nil, "v0.2.0")
+	service := New(usecase, "v0.2.0")
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })

@@ -124,7 +124,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 // issueCredential invokes the initialization use case with the migrated repository.
 func issueCredential(t *testing.T, repo *Service) string {
 	t.Helper()
-	issuer := orchestrator.New(repo, nil, nil, nil, time.Now)
+	issuer := orchestrator.New(repo, nil, nil, time.Now)
 	issued, err := issuer.InitializeForStartup(t.Context(), mo.None[string](), mo.None[string]())
 	require.NoError(t, err)
 	require.NotEmpty(t, issued.Token)

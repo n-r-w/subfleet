@@ -7,8 +7,8 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // errClosing reports that observation ended because the session service is shutting down.
@@ -149,7 +149,7 @@ func selectBatch(views []state.View, ids []string) ([]state.View, error) {
 
 // unknownSession does not distinguish an absent ID from an ID owned by someone else.
 func unknownSession(id string) error {
-	return mcp.UnknownSession.WithCause(fmt.Errorf("unknown owned session %q", id))
+	return state.UnknownSession.WithCause(fmt.Errorf("unknown owned session %q", id))
 }
 
 // read applies owner-scoped live faults, leaving settled turns authoritative for wait.

@@ -156,6 +156,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Access: ToolAccess{
 				Subagents: true,
 				Workflows: true,
+				Init:      true,
 			},
 			Workflows: testWorkflowCatalog(),
 			Subagents: []Subagent{
@@ -202,6 +203,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Access: ToolAccess{
 				Subagents: false,
 				Workflows: false,
+				Init:      false,
 			},
 			Workflows: testWorkflowCatalog(),
 			Subagents: nil,
@@ -237,6 +239,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Access: ToolAccess{
 				Subagents: true,
 				Workflows: true,
+				Init:      true,
 			},
 			Workflows: testWorkflowCatalog(),
 			Subagents: []Subagent{
@@ -286,6 +289,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Access: ToolAccess{
 				Subagents: false,
 				Workflows: true,
+				Init:      false,
 			},
 			Workflows: testWorkflowCatalog(),
 			Subagents: nil,
@@ -322,6 +326,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Access: ToolAccess{
 				Subagents: false,
 				Workflows: true,
+				Init:      false,
 			},
 			Workflows: testWorkflowCatalog(),
 			Subagents: nil,
@@ -373,6 +378,7 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 			Access: ToolAccess{
 				Subagents: false,
 				Workflows: true,
+				Init:      true,
 			},
 			Workflows: testWorkflowCatalog(),
 			Subagents: nil,
@@ -457,6 +463,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Access: ToolAccess{
 				Subagents: true,
 				Workflows: true,
+				Init:      true,
 			},
 			Workflows: testWorkflowCatalog(),
 			Subagents: []Subagent{
@@ -560,6 +567,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Access: ToolAccess{
 				Subagents: true,
 				Workflows: true,
+				Init:      true,
 			},
 			Workflows: testWorkflowCatalog(),
 			Subagents: []Subagent{
@@ -607,6 +615,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 				Access: ToolAccess{
 					Subagents: true,
 					Workflows: true,
+					Init:      true,
 				},
 				Workflows: testWorkflowCatalog(),
 				Subagents: []Subagent{
@@ -652,6 +661,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 				Access: ToolAccess{
 					Subagents: true,
 					Workflows: true,
+					Init:      true,
 				},
 				Workflows: testWorkflowCatalog(),
 				Subagents: []Subagent{
@@ -715,6 +725,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Access: ToolAccess{
 				Subagents: false,
 				Workflows: false,
+				Init:      false,
 			},
 			Workflows: testWorkflowCatalog(),
 			Subagents: nil,

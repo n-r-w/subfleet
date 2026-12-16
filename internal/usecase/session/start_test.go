@@ -12,11 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // TestLaunchRejectionKeepsCatalogCause checks that translating a launch rejection preserves the whole catalog error.
@@ -31,7 +31,7 @@ func TestLaunchRejectionKeepsCatalogCause(t *testing.T) {
 	err := classifyLaunchRejection(launch)
 
 	// Assert the launch and original cause both remain available with the unchanged diagnostic.
-	require.Equal(t, mcp.UnavailableRole.WithCause(launch), err)
+	require.Equal(t, state.UnavailableRole.WithCause(launch), err)
 	require.EqualError(t, err, diagnostic.Error())
 	require.ErrorIs(t, err, launch)
 	require.ErrorIs(t, err, cause)

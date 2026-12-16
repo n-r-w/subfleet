@@ -18,8 +18,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/config"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -45,18 +43,14 @@ func TestConnectionBinding(t *testing.T) {
 					appVersion = "v0.2.0"
 				)
 				mocks := gomock.NewController(t)
-				catalog := NewMockCatalogUsecase(mocks)
-				orchestrators := NewMockOrchestratorUsecase(mocks)
-				var actor state.Identity
-				actor.SessionID = boundID
-				orchestrators.EXPECT().Identify(gomock.Any(), boundID).Return(actor, nil)
-				orchestrators.EXPECT().Initialize(gomock.Any(), boundID, mo.None[string]()).Return(Initialization{
+				usecase := NewMockUsecase(mocks)
+				usecase.EXPECT().ListWorkflowPreviews(gomock.Any(), boundID).Return(nil, nil)
+				usecase.EXPECT().Initialize(gomock.Any(), boundID, mo.None[string]()).Return(Initialization{
 					Token:     token,
 					Subagents: nil,
 					Workflows: nil,
 				}, nil)
-				catalog.EXPECT().WorkflowCatalog().Return(config.WorkflowCatalog{})
-				service := New(catalog, orchestrators, nil, nil, nil, appVersion)
+				service := New(usecase, appVersion)
 				server := httptest.NewServer(service)
 				t.Cleanup(server.Close)
 				t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
@@ -148,11 +142,9 @@ func TestSDKDiagnostics(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	mocks := gomock.NewController(t)
-	catalog := NewMockCatalogUsecase(mocks)
-	orchestrators := NewMockOrchestratorUsecase(mocks)
-	orchestrators.EXPECT().Identify(gomock.Any(), mo.None[string]()).Return(state.Identity{}, nil)
-	catalog.EXPECT().WorkflowCatalog().Return(config.WorkflowCatalog{})
-	service := New(catalog, orchestrators, nil, nil, nil, "test")
+	usecase := NewMockUsecase(mocks)
+	usecase.EXPECT().ListWorkflowPreviews(gomock.Any(), mo.None[string]()).Return(nil, nil)
+	service := New(usecase, "test")
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })

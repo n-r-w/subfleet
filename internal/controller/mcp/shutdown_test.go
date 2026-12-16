@@ -39,39 +39,40 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 				`"arguments":{"orchestrator_token":"token","session_ids":["sf-1"],"timeout_seconds":60}}}`
 		)
 		mocks := gomock.NewController(t)
-		catalog := NewMockCatalogUsecase(mocks)
-		orchestrators := NewMockOrchestratorUsecase(mocks)
-		statusSvc := NewMockStatusUsecase(mocks)
+		usecase := NewMockUsecase(mocks)
 		initializing := make(chan context.Context, 1)
 		waiting := make(chan context.Context, 1)
 		release := make(chan struct{}, 2)
-		orchestrators.EXPECT().
+		usecase.EXPECT().
 			Initialize(gomock.Any(), gomock.Any(), gomock.Any()).
 			DoAndReturn(func(ctx context.Context, _, _ mo.Option[string]) (Initialization, error) {
 				initializing <- ctx
 				<-release
 				return Initialization{}, ctx.Err()
 			})
-		orchestrators.EXPECT().
-			VerifyOrchestrator(gomock.Any(), state.Credentials{
-				SessionID: mo.None[string](),
-				Token:     "token",
-			}).
-			Return(state.Identity{
-				Origin:         state.Origin{},
-				Agent:          "orchestrator",
-				Depth:          0,
-				SessionID:      mo.None[string](),
-				OrchestratorID: mo.Some("orch-1"),
-			}, nil)
-		statusSvc.EXPECT().Wait(gomock.Any(), "orch-1", gomock.Any(), gomock.Any()).DoAndReturn(
-			func(ctx context.Context, _ string, _ WaitRequest, _ func(context.Context, WaitProgress)) (WaitResult, error) {
-				waiting <- ctx
-				<-release
-				return WaitResult{}, ctx.Err()
-			},
-		)
-		service := New(catalog, orchestrators, statusSvc, nil, nil, "test")
+		usecase.EXPECT().
+			WaitSubagents(
+				gomock.Any(),
+				state.Credentials{
+					SessionID: mo.None[string](),
+					Token:     "token",
+				},
+				gomock.Any(),
+				gomock.Any(),
+			).
+			DoAndReturn(
+				func(
+					ctx context.Context,
+					_ state.Credentials,
+					_ WaitRequest,
+					_ func(context.Context, WaitProgress),
+				) (WaitResult, error) {
+					waiting <- ctx
+					<-release
+					return WaitResult{}, ctx.Err()
+				},
+			)
+		service := New(usecase, "test")
 		defer func() { require.NoError(t, service.CloseSessions()) }()
 		defer close(release)
 

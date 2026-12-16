@@ -1,0 +1,174 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+
+	"github.com/samber/mo"
+
+	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+)
+
+// ListWorkflows returns permitted workflows from one enabled catalog snapshot.
+func (s *Service) ListWorkflows(
+	ctx context.Context,
+	sessionID mo.Option[string],
+) ([]workflow.Definition, error) {
+	catalog, err := s.requireWorkflowCatalog()
+	if err != nil {
+		return nil, err
+	}
+	actor, err := s.workflowCaller(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return catalog.List(actor.Agent), nil
+}
+
+// ActivateWorkflow starts or replaces a workflow run against one enabled catalog snapshot.
+func (s *Service) ActivateWorkflow(
+	ctx context.Context,
+	creds session.Credentials,
+	req mcpcontroller.Activation,
+) (workflow.Run, error) {
+	catalog, err := s.requireWorkflowCatalog()
+	if err != nil {
+		return workflow.Run{}, err
+	}
+	actor, err := s.workflowAuthorizedCaller(ctx, creds)
+	if err != nil {
+		return workflow.Run{}, err
+	}
+	replace := mo.None[Selection]()
+	if selected, ok := req.Replace.Get(); ok {
+		replace = mo.Some(Selection(selected))
+	}
+	return s.workflows.Activate(ctx, actor, Activation{
+		Catalog:     catalog,
+		WorkflowID:  req.WorkflowID,
+		CWD:         req.CWD,
+		Description: req.Description,
+		Replace:     replace,
+	})
+}
+
+// FindWorkflows returns unfinished workflow runs accessible to the authorized caller.
+func (s *Service) FindWorkflows(
+	ctx context.Context,
+	creds session.Credentials,
+	cwd string,
+) ([]mcpcontroller.Candidate, error) {
+	if _, err := s.requireWorkflowCatalog(); err != nil {
+		return nil, err
+	}
+	actor, err := s.workflowAuthorizedCaller(ctx, creds)
+	if err != nil {
+		return nil, err
+	}
+	candidates, err := s.workflows.Find(ctx, actor, cwd)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]mcpcontroller.Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		out = append(out, mcpcontroller.Candidate(candidate))
+	}
+	return out, nil
+}
+
+// InspectWorkflow returns the current state and guidance for one authorized workflow run.
+func (s *Service) InspectWorkflow(
+	ctx context.Context,
+	creds session.Credentials,
+	runID string,
+) (workflow.Run, error) {
+	if _, err := s.requireWorkflowCatalog(); err != nil {
+		return workflow.Run{}, err
+	}
+	actor, err := s.workflowAuthorizedCaller(ctx, creds)
+	if err != nil {
+		return workflow.Run{}, err
+	}
+	return s.workflows.Inspect(ctx, actor, runID)
+}
+
+// TransitionWorkflow moves an authorized workflow run to a permitted destination stage.
+func (s *Service) TransitionWorkflow(
+	ctx context.Context,
+	creds session.Credentials,
+	req mcpcontroller.Move,
+) (workflow.Run, bool, error) {
+	if _, err := s.requireWorkflowCatalog(); err != nil {
+		return workflow.Run{}, false, err
+	}
+	actor, err := s.workflowAuthorizedCaller(ctx, creds)
+	if err != nil {
+		return workflow.Run{}, false, err
+	}
+	return s.workflows.Transition(ctx, actor, Move{
+		Run:    Selection(req.Run),
+		To:     req.To,
+		Basis:  req.Basis,
+		Ground: req.Ground,
+	})
+}
+
+// ExitWorkflow ends an authorized workflow run at the observed revision.
+func (s *Service) ExitWorkflow(
+	ctx context.Context,
+	creds session.Credentials,
+	run mcpcontroller.Selection,
+	reason string,
+) (workflow.Run, error) {
+	if _, err := s.requireWorkflowCatalog(); err != nil {
+		return workflow.Run{}, err
+	}
+	actor, err := s.workflowAuthorizedCaller(ctx, creds)
+	if err != nil {
+		return workflow.Run{}, err
+	}
+	return s.workflows.Exit(ctx, actor, Selection(run), reason)
+}
+
+// requireWorkflowCatalog loads one active workflow catalog snapshot and fails when workflows are disabled.
+func (s *Service) requireWorkflowCatalog() (config.WorkflowCatalog, error) {
+	catalog := s.catalog.WorkflowCatalog()
+	if !catalog.Enabled() {
+		return config.WorkflowCatalog{}, workflow.ErrWorkflowsUnavailable
+	}
+	return catalog, nil
+}
+
+// workflowCaller identifies the caller and reports non-rejection storage failures via workflow diagnostics.
+func (s *Service) workflowCaller(
+	ctx context.Context,
+	sessionID mo.Option[string],
+) (session.Identity, error) {
+	actor, err := s.orchestrators.Identify(ctx, sessionID)
+	if err != nil {
+		if _, refused := errors.AsType[session.RejectionError](err); !refused {
+			return session.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)
+		}
+	}
+	return actor, err
+}
+
+// workflowAuthorizedCaller resolves a delegated caller by bound session or a standalone caller by orchestrator token.
+func (s *Service) workflowAuthorizedCaller(
+	ctx context.Context,
+	creds session.Credentials,
+) (session.Identity, error) {
+	if creds.SessionID.IsSome() {
+		return s.workflowCaller(ctx, creds.SessionID)
+	}
+	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
+	if err != nil {
+		if _, refused := errors.AsType[session.RejectionError](err); !refused {
+			return session.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)
+		}
+	}
+	return actor, err
+}

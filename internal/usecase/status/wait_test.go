@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // TestWaitDeadlineKeepsTimelyBatch checks all-mode partial results and any-mode expiry.
@@ -386,7 +386,7 @@ func TestWaitRejectsUnknownSession(t *testing.T) {
 
 	// Assert UnknownSession is returned with the missing ID in the cause.
 	require.Error(t, err)
-	require.Equal(t, mcp.UnknownSession.WithCause(errors.Unwrap(err)), err)
+	require.Equal(t, state.UnknownSession.WithCause(errors.Unwrap(err)), err)
 	require.ErrorContains(t, err, "sf-missing")
 }
 

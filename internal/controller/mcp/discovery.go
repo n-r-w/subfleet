@@ -56,11 +56,7 @@ func (s *Service) discover(
 		return discoveryOutput{}, err
 	}
 	defer release()
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, input.credentials(ctx))
-	if err != nil {
-		return discoveryOutput{}, err
-	}
-	agents, err := s.catalog.ListSubagents(ctx, actor)
+	agents, err := s.usecase.ListSubagents(ctx, input.credentials(ctx))
 	if err != nil {
 		return discoveryOutput{}, err
 	}

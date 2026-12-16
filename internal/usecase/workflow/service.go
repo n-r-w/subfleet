@@ -7,9 +7,9 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
@@ -30,7 +30,7 @@ type Service struct {
 
 // Service serves the workflow tools, session worker and local operator.
 var (
-	_ mcp.WorkflowUsecase          = (*Service)(nil)
+	_ mcp.Workflows                = (*Service)(nil)
 	_ session.WorkflowSupport      = (*Service)(nil)
 	_ operator.WorkflowDiagnostics = (*Service)(nil)
 	_ hook.Workflows               = (*Service)(nil)

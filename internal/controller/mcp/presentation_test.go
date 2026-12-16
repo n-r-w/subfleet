@@ -47,7 +47,7 @@ func TestWorkflowRefusal(t *testing.T) {
 	run.Status = workflow.Active
 	run.Route = []string{"first"}
 	run.Definition.Stages = map[string]workflow.Stage{"first": stage}
-	refusal := WorkflowError{
+	refusal := workflow.OperationError{
 		Reason:  fmt.Errorf("%s: %w", diagnostic, workflow.ErrBlankBasis),
 		Cause:   nil,
 		Current: mo.Some(run),
@@ -74,7 +74,7 @@ func TestMisplacedBearerAdvice(t *testing.T) {
 	token := "sfo_" + strings.Repeat("b", 64)
 	id := "private-session-" + token
 	original := errors.New("unknown session " + id)
-	cause := UnknownSession.WithCause(original)
+	cause := session.UnknownSession.WithCause(original)
 
 	// Act through the same rejection path as an authenticated status lookup.
 	result := reportToolFailure(t.Context(), toolStatus, cause)
@@ -97,7 +97,7 @@ func TestDelegationRejectionWithoutCause(t *testing.T) {
 	t.Parallel()
 	// Arrange a cause-less application rejection whose diagnostic is not agent advice.
 	const diagnostic = "application rejected an empty follow-up"
-	rejection := BlankMessage.WithDiagnostic(diagnostic)
+	rejection := session.BlankMessage.WithDiagnostic(diagnostic)
 
 	// Act by presenting that rejection.
 	result := reportToolFailure(t.Context(), toolSend, rejection)
@@ -200,4 +200,45 @@ func TestReportToolFailureLogsContext(t *testing.T) {
 	require.Equal(t, ownerValue, entry["mode"])
 	require.Equal(t, "bad ID "+otherToken, entry["error"])
 	require.Equal(t, []string{"sf-1", otherToken, ownerValue}, ids)
+}
+
+// TestWorkflowUnavailablePresentationAndLogging checks ErrWorkflowsUnavailable presentation and OperationError logging.
+//
+//nolint:paralleltest // Replaces the process-wide slog default logger for the duration of the test.
+func TestWorkflowUnavailablePresentationAndLogging(t *testing.T) {
+	// Arrange a JSON slog default logger.
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	// Act by reporting plain workflow.ErrWorkflowsUnavailable.
+	unavailableResult := reportToolFailure(t.Context(), toolWorkflowList, workflow.ErrWorkflowsUnavailable)
+
+	// Assert the public message is explicit, server error is preserved, and a WARN log is emitted.
+	require.True(t, unavailableResult.IsError)
+	require.ErrorIs(t, unavailableResult.GetError(), workflow.ErrWorkflowsUnavailable)
+	payload, ok := unavailableResult.StructuredContent.(errorOutput)
+	require.True(t, ok)
+	require.Equal(t, "Workflows are unavailable.", payload.Error)
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
+	require.Equal(t, "WARN", entry["level"])
+	require.Equal(t, toolWorkflowList, entry["tool"])
+
+	// Arrange a workflow.OperationError and reset the log buffer.
+	buf.Reset()
+	opErr := workflow.OperationError{
+		Reason:  workflow.ErrRunUnavailable,
+		Cause:   nil,
+		Current: mo.None[workflow.Run](),
+	}
+
+	// Act by reporting the workflow operation error.
+	opResult := reportToolFailure(t.Context(), toolInspect, opErr)
+
+	// Assert the public reply carries workflow advice without emitting a duplicate WARN log.
+	require.True(t, opResult.IsError)
+	require.ErrorIs(t, opResult.GetError(), workflow.ErrRunUnavailable)
+	require.Empty(t, buf.String())
 }

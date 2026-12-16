@@ -13,7 +13,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
@@ -21,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 	statusuc "github.com/n-r-w/subfleet/internal/usecase/status"
@@ -69,14 +69,14 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 				},
 			)
 			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
-			orchestrators := orchestrator.New(repo, dirs, delegation, cat, time.Now)
+			orchestrators := orchestrator.New(repo, dirs, delegation, time.Now)
 			statusSvc := statusuc.New(repo, delegation, time.Now)
 			access := mo.None[string]()
-			owner, err := orchestrators.Initialize(ctx, access, mo.None[string]())
+			token, _, err := orchestrators.Initialize(ctx, access, mo.None[string]())
 			require.NoError(t, err)
 			actor, err := orchestrators.VerifyOrchestrator(ctx, state.Credentials{
 				SessionID: access,
-				Token:     owner.Token,
+				Token:     token,
 			})
 			require.NoError(t, err)
 			_, err = h.daemon.ExecSQLite(ctx, struct {

@@ -18,6 +18,7 @@ import (
 type ToolAccess struct {
 	Subagents bool
 	Workflows bool
+	Init      bool
 }
 
 // Subagent describes an available role permitted for the hook caller.

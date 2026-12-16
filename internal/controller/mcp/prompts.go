@@ -11,44 +11,24 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-// catalogKey carries the generation that admitted this request across SDK schema validation.
-type catalogKey struct{}
+const (
+	previewUnavailable = "Could not access workflow previews."
+	admitPreviewFailed = "admit workflow preview"
+)
 
-// workflowRequests applies caller-scoped tool and workflow availability without mutating the shared SDK registry.
+// workflowRequests applies caller-scoped tool and workflow preview handling without mutating the shared SDK registry.
 func (s *Service) workflowRequests(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		switch call := req.(type) {
 		case *mcp.ListToolsRequest:
 			return s.listTools(ctx, method, req, next)
-		case *mcp.ListPromptsRequest, *mcp.GetPromptRequest:
-			const unavailable = "Could not access workflow previews."
-			admitted, release, err := s.admitTool(ctx, req)
-			if err != nil {
-				const failed = "admit workflow preview"
-				slog.WarnContext(ctx, failed, "error", err)
-				return nil, protocolAdvice(jsonrpc.CodeInternalError, unavailable)
-			}
-			defer release()
-			actor, err := s.workflowCaller(admitted)
-			if err != nil {
-				if rejected, ok := errors.AsType[delegationRejectionError](err); ok {
-					return nil, protocolAdvice(jsonrpc.CodeInvalidParams, rejected.reason.agentAdvice())
-				}
-				return nil, protocolAdvice(jsonrpc.CodeInternalError, unavailable)
-			}
-			catalog := s.catalog.WorkflowCatalog()
-			if list, ok := call.(*mcp.ListPromptsRequest); ok {
-				return listPrompts(admitted, catalog, actor, list.Params)
-			}
-			return getPrompt(catalog, actor, call.(*mcp.GetPromptRequest).Params)
-		case *mcp.CallToolRequest:
-			if strings.HasPrefix(call.Params.Name, workflowPrefix) {
-				ctx = context.WithValue(ctx, catalogKey{}, s.catalog.WorkflowCatalog())
-			}
+		case *mcp.ListPromptsRequest:
+			return s.listPrompts(ctx, call)
+		case *mcp.GetPromptRequest:
+			return s.getPrompt(ctx, call)
 		}
 		return next(ctx, method, req)
 	}
@@ -69,30 +49,25 @@ func (s *Service) listTools(
 		return nil, protocolAdvice(jsonrpc.CodeInternalError, unavailable)
 	}
 	defer release()
-	actor, err := s.orchestrators.IdentifyForDiscovery(admitted, boundSession(admitted))
+	access, err := s.usecase.ToolAccess(admitted, boundSession(admitted))
 	if err != nil {
-		if rejected, ok := errors.AsType[delegationRejectionError](err); ok {
-			return nil, protocolAdvice(jsonrpc.CodeInvalidParams, rejected.reason.agentAdvice())
+		if rejected, ok := errors.AsType[session.RejectionError](err); ok {
+			return nil, protocolAdvice(jsonrpc.CodeInvalidParams, rejectionAgentAdvice(rejected.Reason()))
 		}
-		const failed = "identify tool list caller"
+		const failed = "resolve tool access"
 		slog.WarnContext(ctx, failed, "error", err)
 		return nil, protocolAdvice(jsonrpc.CodeInternalError, unavailable)
 	}
 	result, err := next(admitted, method, req)
 	if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
-		list.Tools = filterTools(
-			list.Tools,
-			s.catalog.ToolAccess(actor),
-			actor.SessionID.IsNone(),
-			managedByHooks(admitted),
-		)
+		list.Tools = filterTools(list.Tools, access, managedByHooks(admitted))
 	}
 	return result, err
 }
 
 // filterTools returns a fresh slice containing only tools from permitted families.
-func filterTools(tools []*mcp.Tool, access ToolAccess, topLevel, hideDiscovery bool) []*mcp.Tool {
-	showInit := !hideDiscovery && (access.Subagents || (access.Workflows && topLevel))
+func filterTools(tools []*mcp.Tool, access ToolAccess, hideDiscovery bool) []*mcp.Tool {
+	showInit := !hideDiscovery && access.Init
 	filtered := make([]*mcp.Tool, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Name == toolInit && !showInit {
@@ -116,26 +91,33 @@ func filterTools(tools []*mcp.Tool, access ToolAccess, topLevel, hideDiscovery b
 const promptPageSize = 100
 
 // listPrompts paginates only the definitions permitted for the verified caller.
-func listPrompts(
+func (s *Service) listPrompts(
 	ctx context.Context,
-	catalog config.WorkflowCatalog,
-	actor session.Identity,
-	params *mcp.ListPromptsParams,
+	req *mcp.ListPromptsRequest,
 ) (*mcp.ListPromptsResult, error) {
 	const invalidCursor = "Invalid cursor. List prompts again."
+	admitted, release, err := s.admitTool(ctx, req)
+	if err != nil {
+		slog.WarnContext(ctx, admitPreviewFailed, "error", err)
+		return nil, protocolAdvice(jsonrpc.CodeInternalError, previewUnavailable)
+	}
+	defer release()
+	defs, err := s.usecase.ListWorkflowPreviews(admitted, boundSession(admitted))
+	if err != nil {
+		return nil, previewProtocolError(err)
+	}
 	var after string
-	if params != nil && params.Cursor != "" {
-		id, err := base64.RawURLEncoding.DecodeString(params.Cursor)
-		if err != nil {
+	if req.Params != nil && req.Params.Cursor != "" {
+		id, decodeErr := base64.RawURLEncoding.DecodeString(req.Params.Cursor)
+		if decodeErr != nil {
 			const failed = "decode workflow preview cursor"
-			slog.WarnContext(ctx, failed, "error", err)
+			slog.WarnContext(admitted, failed, "error", decodeErr)
 			return nil, protocolAdvice(jsonrpc.CodeInvalidParams, invalidCursor)
 		}
 		after = string(id)
 	}
 	result := &mcp.ListPromptsResult{}
 	result.Prompts = []*mcp.Prompt{}
-	defs := catalog.List(actor.Agent)
 	for i := range defs {
 		def := &defs[i]
 		if def.ID <= after {
@@ -152,10 +134,9 @@ func listPrompts(
 }
 
 // getPrompt returns a preview without starting a run.
-func getPrompt(
-	catalog config.WorkflowCatalog,
-	actor session.Identity,
-	params *mcp.GetPromptParams,
+func (s *Service) getPrompt(
+	ctx context.Context,
+	req *mcp.GetPromptRequest,
 ) (*mcp.GetPromptResult, error) {
 	const (
 		unavailable = "Prompt unavailable. If prompts are listed, choose one and omit arguments."
@@ -164,18 +145,36 @@ func getPrompt(
 		standalone  = "Supply orchestrator_token (from init) and the absolute task directory as cwd."
 		delegated   = "Omit orchestrator_token and cwd to use your delegated workspace."
 	)
-	def, ok := catalog.Lookup(actor.Agent, params.Name)
-	if !ok || len(params.Arguments) != 0 {
+	admitted, release, err := s.admitTool(ctx, req)
+	if err != nil {
+		slog.WarnContext(ctx, admitPreviewFailed, "error", err)
+		return nil, protocolAdvice(jsonrpc.CodeInternalError, previewUnavailable)
+	}
+	defer release()
+	found, err := s.usecase.GetWorkflowPreview(admitted, boundSession(admitted), req.Params.Name)
+	if err != nil {
+		return nil, previewProtocolError(err)
+	}
+	item, ok := found.Get()
+	if !ok || len(req.Params.Arguments) != 0 {
 		return nil, protocolAdvice(jsonrpc.CodeInvalidParams, unavailable)
 	}
 	guidance := standalone
-	if actor.SessionID.IsSome() {
+	if item.Delegated {
 		guidance = delegated
 	}
-	text := fmt.Sprintf(preview, def.Description, def.ID, guidance)
+	text := fmt.Sprintf(preview, item.Definition.Description, item.Definition.ID, guidance)
 	//nolint:exhaustruct_v5 // The SDK defaults optional metadata and multi-round-trip fields.
 	return &mcp.GetPromptResult{
-		Description: def.Description,
+		Description: item.Definition.Description,
 		Messages:    []*mcp.PromptMessage{{Role: userRole, Content: &mcp.TextContent{Text: text}}},
 	}, nil
+}
+
+// previewProtocolError translates workflow preview authorization errors into JSON-RPC advice.
+func previewProtocolError(err error) error {
+	if rejected, ok := errors.AsType[session.RejectionError](err); ok {
+		return protocolAdvice(jsonrpc.CodeInvalidParams, rejectionAgentAdvice(rejected.Reason()))
+	}
+	return protocolAdvice(jsonrpc.CodeInternalError, previewUnavailable)
 }

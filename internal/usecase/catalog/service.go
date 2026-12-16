@@ -6,13 +6,12 @@ import (
 	"sync/atomic"
 
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
-	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
@@ -26,12 +25,11 @@ type Service struct {
 // Service supplies the host and Operator views of the catalog.
 var (
 	_ workflow.Catalog              = (*Service)(nil)
-	_ mcp.CatalogUsecase            = (*Service)(nil)
+	_ mcpuc.Catalog                 = (*Service)(nil)
 	_ httpcontroller.CatalogUsecase = (*Service)(nil)
 	_ session.CatalogPolicy         = (*Service)(nil)
 	_ daemon.CatalogLifecycle       = (*Service)(nil)
 	_ hook.Catalog                  = (*Service)(nil)
-	_ orchestrator.Catalog          = (*Service)(nil)
 )
 
 // New takes ownership of the validated configuration snapshot.
@@ -55,36 +53,31 @@ func (s *Service) WorkflowCatalog() config.WorkflowCatalog {
 }
 
 // ToolAccess reports which tool families the caller may discover under the active configuration.
-func (s *Service) ToolAccess(actor state.Identity) mcp.ToolAccess {
-	subagents, workflows := s.toolAccess(actor)
-	return mcp.ToolAccess{
+func (s *Service) ToolAccess(actor state.Identity) mcpuc.ToolAccess {
+	subagents, workflows, initNeeded := s.toolAccess(actor)
+	return mcpuc.ToolAccess{
 		Subagents: subagents,
 		Workflows: workflows,
+		Init:      initNeeded,
 	}
 }
 
-// DiscoveryToolAccess reports which tool families an initializing orchestrator caller may discover.
-func (s *Service) DiscoveryToolAccess(actor state.Identity) orchestrator.ToolAccess {
-	subagents, workflows := s.toolAccess(actor)
-	return orchestrator.ToolAccess{
-		Subagents: subagents,
-		Workflows: workflows,
-	}
-}
-
-// toolAccess evaluates subagent and workflow discovery permissions for actor under the active configuration.
-func (s *Service) toolAccess(actor state.Identity) (subagents, workflows bool) {
+// toolAccess evaluates subagent, workflow, and init discovery permissions for actor under the active configuration.
+func (s *Service) toolAccess(actor state.Identity) (subagents, workflows, initNeeded bool) {
 	return toolAccessFrom(s.active.Load(), actor)
 }
 
-// toolAccessFrom evaluates subagent and workflow discovery permissions for actor against one snapshot.
-func toolAccessFrom(cfg *config.Config, actor state.Identity) (subagents, workflows bool) {
+// toolAccessFrom evaluates subagent, workflow, and init discovery permissions for actor against one snapshot.
+func toolAccessFrom(cfg *config.Config, actor state.Identity) (subagents, workflows, initNeeded bool) {
 	catalog := cfg.Catalog()
 	permissions, ok := catalog.PermissionsFor(actor.Agent)
 	if !ok {
-		return false, false
+		return false, false, false
 	}
-	return actor.Depth < cfg.MaxDepth && permissions.Agents.Any(), catalog.Enabled() && permissions.Workflows.Any()
+	subagents = actor.Depth < cfg.MaxDepth && permissions.Agents.Any()
+	workflows = catalog.Enabled() && permissions.Workflows.Any()
+	initNeeded = subagents || (actor.SessionID.IsNone() && workflows)
+	return subagents, workflows, initNeeded
 }
 
 // grants returns only the current permissions of the acting identity.

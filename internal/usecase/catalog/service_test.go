@@ -9,10 +9,10 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // TestDiscoveryRequiresCurrentEligibility checks executor eligibility and the shared depth bound.
@@ -103,7 +103,7 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 	cases := []struct {
 		name  string
 		actor state.Identity
-		want  mcp.ToolAccess
+		want  mcpuc.ToolAccess
 	}{
 		{
 			name: "orchestrator",
@@ -114,9 +114,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				OrchestratorID: mo.None[string](),
 				Depth:          0,
 			},
-			want: mcp.ToolAccess{
+			want: mcpuc.ToolAccess{
 				Subagents: true,
 				Workflows: true,
+				Init:      true,
 			},
 		},
 		{
@@ -128,9 +129,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				OrchestratorID: mo.None[string](),
 				Depth:          1,
 			},
-			want: mcp.ToolAccess{
+			want: mcpuc.ToolAccess{
 				Subagents: true,
 				Workflows: true,
+				Init:      true,
 			},
 		},
 		{
@@ -142,9 +144,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				OrchestratorID: mo.None[string](),
 				Depth:          2,
 			},
-			want: mcp.ToolAccess{
+			want: mcpuc.ToolAccess{
 				Subagents: false,
 				Workflows: true,
+				Init:      false,
 			},
 		},
 		{
@@ -156,9 +159,25 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				OrchestratorID: mo.None[string](),
 				Depth:          1,
 			},
-			want: mcp.ToolAccess{
+			want: mcpuc.ToolAccess{
 				Subagents: false,
 				Workflows: true,
+				Init:      false,
+			},
+		},
+		{
+			name: "top_level_workflow_only",
+			actor: state.Identity{
+				Origin:         state.Origin{},
+				Agent:          "workflow_only",
+				SessionID:      mo.None[string](),
+				OrchestratorID: mo.None[string](),
+				Depth:          0,
+			},
+			want: mcpuc.ToolAccess{
+				Subagents: false,
+				Workflows: true,
+				Init:      true,
 			},
 		},
 		{
@@ -170,9 +189,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				OrchestratorID: mo.None[string](),
 				Depth:          1,
 			},
-			want: mcp.ToolAccess{
+			want: mcpuc.ToolAccess{
 				Subagents: true,
 				Workflows: false,
+				Init:      true,
 			},
 		},
 		{
@@ -184,9 +204,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				OrchestratorID: mo.None[string](),
 				Depth:          1,
 			},
-			want: mcp.ToolAccess{
+			want: mcpuc.ToolAccess{
 				Subagents: false,
 				Workflows: false,
+				Init:      false,
 			},
 		},
 		{
@@ -198,9 +219,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				OrchestratorID: mo.None[string](),
 				Depth:          1,
 			},
-			want: mcp.ToolAccess{
+			want: mcpuc.ToolAccess{
 				Subagents: false,
 				Workflows: false,
+				Init:      false,
 			},
 		},
 	}
@@ -221,9 +243,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 	// Assert workflow tools disappear even for roles with workflow grants.
 	require.Equal(
 		t,
-		mcp.ToolAccess{
+		mcpuc.ToolAccess{
 			Subagents: true,
 			Workflows: false,
+			Init:      true,
 		},
 		svcDisabled.ToolAccess(state.Identity{
 			Origin:         state.Origin{},
@@ -235,9 +258,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 	)
 	require.Equal(
 		t,
-		mcp.ToolAccess{
+		mcpuc.ToolAccess{
 			Subagents: false,
 			Workflows: false,
+			Init:      false,
 		},
 		svcDisabled.ToolAccess(state.Identity{
 			Origin:         state.Origin{},

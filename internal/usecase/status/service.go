@@ -4,8 +4,8 @@ package status
 import (
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // Service reads owner-scoped committed session views overlaid with live write faults.
@@ -16,7 +16,7 @@ type Service struct {
 }
 
 var (
-	_ mcp.StatusUsecase  = (*Service)(nil)
+	_ mcp.Status         = (*Service)(nil)
 	_ hook.SessionStatus = (*Service)(nil)
 )
 

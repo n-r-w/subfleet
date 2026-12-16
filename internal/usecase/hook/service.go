@@ -47,7 +47,7 @@ func (s *Service) SessionStart(
 		return httpcontroller.HookSessionStartResult{}, err
 	}
 	workflows, subagents := permittedCatalogs(snapshot, actor, sessionID.IsPresent())
-	needInit := snapshot.Access.Subagents || (!sessionID.IsPresent() && snapshot.Access.Workflows)
+	needInit := snapshot.Access.Init
 	if !needInit && len(workflows) == 0 {
 		return httpcontroller.HookSessionStartResult{}, nil
 	}

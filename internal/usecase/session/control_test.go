@@ -12,17 +12,16 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 // TestCanceledAdmittedCommand distinguishes an unknown outcome from a rejected command.
 func TestCanceledAdmittedCommand(t *testing.T) {
 	t.Parallel()
-	for kind, reason := range map[commandKind]mcp.RejectionReason{
-		startCommand: mcp.StartOutcomeUnknown,
-		sendCommand:  mcp.SendDeliveryUnknown,
-		stopCommand:  mcp.StopOutcomeUnknown,
+	for kind, reason := range map[commandKind]state.RejectionReason{
+		startCommand: state.StartOutcomeUnknown,
+		sendCommand:  state.SendDeliveryUnknown,
+		stopCommand:  state.StopOutcomeUnknown,
 	} {
 		// Arrange an admitted command that can complete after its caller disconnects.
 		cmd := newCommand(kind, "follow-up")

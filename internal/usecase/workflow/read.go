@@ -5,10 +5,10 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // ownerOf extracts the workflow ownership scope from the verified caller identity.
@@ -51,7 +51,7 @@ func (s *Service) findCandidates(ctx context.Context, actor session.Identity, cw
 	if actor.SessionID.IsNone() && cwd != "" {
 		dir, err := s.dirs.ResolveWorkingDirectory(cwd)
 		if err != nil {
-			return nil, s.failure(ctx, opSearchDirectory, actor, "", err, mcp.ErrWorkflowDirectory)
+			return nil, s.failure(ctx, opSearchDirectory, actor, "", err, workflow.ErrWorkflowDirectory)
 		}
 		actor.Origin.PhysicalCWD = dir
 		physicalCWD = mo.Some(dir)
@@ -64,7 +64,7 @@ func (s *Service) findCandidates(ctx context.Context, actor session.Identity, cw
 				actor.Origin.GitCommonDir = git
 			}
 		}
-		return nil, s.failure(ctx, opFind, actor, "", err, mcp.ErrWorkflowRead)
+		return nil, s.failure(ctx, opFind, actor, "", err, workflow.ErrWorkflowRead)
 	}
 	return rows, nil
 }
@@ -85,10 +85,10 @@ func (s *Service) load(ctx context.Context, actor session.Identity, id string) (
 			actor.Origin = record.Origin
 			knownID = id
 		}
-		return Record{}, s.failure(ctx, opRead, actor, knownID, err, mcp.ErrWorkflowRead)
+		return Record{}, s.failure(ctx, opRead, actor, knownID, err, workflow.ErrWorkflowRead)
 	}
 	if !found {
-		return Record{}, deny(mcp.ErrRunUnavailable)
+		return Record{}, deny(workflow.ErrRunUnavailable)
 	}
 	return record, nil
 }
@@ -125,7 +125,7 @@ func (s *Service) Guidance(
 		}, runID)
 		record, found := saved.Get()
 		if err == nil && !found {
-			err = mcp.ErrRunUnavailable
+			err = workflow.ErrRunUnavailable
 		}
 		if err != nil {
 			s.ReportWorkflowFailure(ctx, opFollowUp, origin, mo.Some(id), runID, err)

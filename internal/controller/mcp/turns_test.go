@@ -82,8 +82,8 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 // TestReadStatusValidatesBlankIDBeforeAuth checks subagent_status rejects blank session_id before auth.
 func TestReadStatusValidatesBlankIDBeforeAuth(t *testing.T) {
 	t.Parallel()
-	// Arrange an in-memory MCP service with nil orchestrators so any VerifyOrchestrator call would panic.
-	service := New(nil, nil, nil, nil, nil, "test")
+	// Arrange an in-memory MCP service with nil usecase so any usecase call would panic.
+	service := New(nil, "test")
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 	sessionID := openInMemoryMCPSession(t, service)
 
@@ -106,8 +106,8 @@ func TestReadStatusValidatesBlankIDBeforeAuth(t *testing.T) {
 // TestWaitTurnsValidatesArgumentsBeforeAuth checks subagent_wait validates arguments before auth.
 func TestWaitTurnsValidatesArgumentsBeforeAuth(t *testing.T) {
 	t.Parallel()
-	// Arrange an in-memory MCP service with nil orchestrators so any VerifyOrchestrator call would panic.
-	service := New(nil, nil, nil, nil, nil, "test")
+	// Arrange an in-memory MCP service with nil usecase so any usecase call would panic.
+	service := New(nil, "test")
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 	sessionID := openInMemoryMCPSession(t, service)
 

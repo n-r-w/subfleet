@@ -8,7 +8,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
@@ -32,7 +31,7 @@ const (
 
 // refused adds current state only after the owner has been established.
 func refused(reason error, current mo.Option[workflow.Run]) error {
-	return mcp.WorkflowError{
+	return workflow.OperationError{
 		Reason:  reason,
 		Cause:   nil,
 		Current: current,
@@ -44,7 +43,7 @@ func deny(reason error) error { return refused(reason, mo.None[workflow.Run]()) 
 
 // ReportIdentityFailure records a storage failure before any ownership was established.
 func (s *Service) ReportIdentityFailure(ctx context.Context, cause error) error {
-	return s.failure(ctx, opVerify, session.Identity{}, "", cause, mcp.ErrWorkflowAccess)
+	return s.failure(ctx, opVerify, session.Identity{}, "", cause, workflow.ErrWorkflowAccess)
 }
 
 // failure reports the original cause once and identifies the failed operation for the caller.
@@ -60,7 +59,7 @@ func (s *Service) failure(
 		origin.Initiator = actor.Agent
 	}
 	s.ReportWorkflowFailure(ctx, op, origin, actor.SessionID, id, cause)
-	return mcp.WorkflowError{
+	return workflow.OperationError{
 		Cause:   cause,
 		Reason:  reason,
 		Current: mo.None[workflow.Run](),

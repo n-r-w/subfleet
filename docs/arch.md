@@ -61,26 +61,30 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: orchestrates serialized configuration reload, atomic managed-agent materialization and guarded pruning across registered `ManagedAgentManager` drivers, dynamic log-level updates via `*slog.LevelVar`, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
   - Consumes: `SessionLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
   - Provides: `controller/http.ReloadUsecase`.
+- `internal/usecase/mcp`:
+  - Purpose: application-layer orchestrator for all 16 MCP operations (discovery/init/workflow previews, delegation tools, and workflow tools), enforcing caller auth selection, single-snapshot catalog consistency, and workflow identity-failure attribution.
+  - Consumes: `Catalog`, `Orchestrators`, `Sessions`, `Status`, and `Workflows` (declared in `internal/usecase/mcp/interfaces.go`).
+  - Provides: `controller/mcp.Usecase`.
 - `internal/usecase/catalog`:
-  - Purpose: single atomic owner of the active `domain/config.Config` snapshot (updated by `CatalogLifecycle.Publish`); checks current grants, depth and backend availability for discovery and launch.
+  - Purpose: single atomic owner of the active `domain/config.Config` snapshot (updated by `CatalogLifecycle.Publish`); computes caller tool-family access (including `Init`) from one `toolAccessFrom` helper, serves atomic `StartupCatalog` and `InitCatalog` snapshots, and checks current grants, depth, and backend availability for discovery and launch.
   - Consumes: `AvailabilityChecker` (wired as `map[driver.Kind]AvailabilityChecker` from `internal/app`).
-  - Provides: `controller/mcp.CatalogUsecase`, `controller/http.CatalogUsecase`, `usecase/daemon.CatalogLifecycle`, `usecase/hook.Catalog`, `usecase/orchestrator.Catalog`, `usecase/session.CatalogPolicy`, `usecase/workflow.Catalog`.
+  - Provides: `usecase/mcp.Catalog`, `controller/http.CatalogUsecase`, `usecase/daemon.CatalogLifecycle`, `usecase/hook.Catalog`, `usecase/session.CatalogPolicy`, `usecase/workflow.Catalog`.
 - `internal/usecase/orchestrator`:
-  - Purpose: owns agent authentication (`Identify`, `IdentifyForDiscovery`, `VerifyOrchestrator` via `domain/session.Credentials`) and orchestrator management (`Initialize`, `InitializeForStartup`), composing catalog workflows, tool access, and subagent discovery.
-  - Consumes: `repository/session`, `infra/projectdir`, `usecase/session` (`WriteFaultReader`), and `usecase/catalog` (`Catalog`).
-  - Provides: `controller/mcp.OrchestratorUsecase`, `usecase/hook.Orchestrators`.
+  - Purpose: owns agent authentication (`Identify`, `IdentifyForDiscovery`, `VerifyOrchestrator` via `domain/session.Credentials`) and orchestrator credential issuance (`Initialize`, `InitializeForStartup`).
+  - Consumes: `repository/session`, `infra/projectdir`, and `usecase/session` (`WriteFaultReader`).
+  - Provides: `usecase/mcp.Orchestrators`, `usecase/hook.Orchestrators`.
 - `internal/usecase/status`:
   - Purpose: owns owner-scoped status and wait queries (`Status`, `Wait`).
   - Consumes: `repository/session` (`SessionReader`) and `usecase/session` (`LiveObserver`).
-  - Provides: `controller/mcp.StatusUsecase`, `usecase/hook.SessionStatus`.
+  - Provides: `usecase/mcp.Status`, `usecase/hook.SessionStatus`.
 - `internal/usecase/session`:
   - Purpose: single owner of session execution, actor state transitions, lazy session actors and serialized command workers with race-free manager-to-actor handoff, handle-epoch isolation, turn ordering, live overlays (`AttachHint` + write-fault states) and manager-level broadcast/SSE coalescing wakeups, managed-agent selection gating, serialized workflow-event journaling, idle TTL release, retained-resource cleanup for cold sessions, startup recovery, and consumer-owned driver contracts (`driver_contract.go`, `driver_event.go`, `driver_errors.go`).
   - Consumes: `SessionRepository`, `ProjectDirResolver`, `Driver` (wired as `map[driver.Kind]Driver`), `CatalogPolicy`, `WorkflowSupport`.
-  - Provides: `controller/mcp.SessionUsecase`, `usecase/daemon.SessionLifecycle`, `usecase/operator.SessionSource`, `usecase/orchestrator.WriteFaultReader`, `usecase/status.LiveObserver`.
+  - Provides: `usecase/mcp.Sessions`, `usecase/daemon.SessionLifecycle`, `usecase/operator.SessionSource`, `usecase/orchestrator.WriteFaultReader`, `usecase/status.LiveObserver`.
 - `internal/usecase/workflow`:
   - Purpose: applies grants to new work, checks ownership and revision on saved runs, and records recent operational failures independently of SQLite.
   - Consumes: `Repository`, `ProjectDirResolver`, `Catalog`, `ActivationText`.
-  - Provides: `controller/mcp.WorkflowUsecase`, `usecase/hook.Workflows`, `usecase/session.WorkflowSupport`, `usecase/operator.WorkflowDiagnostics`.
+  - Provides: `usecase/mcp.Workflows`, `usecase/hook.Workflows`, `usecase/session.WorkflowSupport`, `usecase/operator.WorkflowDiagnostics`.
 - `internal/usecase/hook`:
   - Purpose: orchestrates daemon-side `SessionStart` and compaction-restore hook responses over consumer-owned inter-usecase contracts (`Catalog`, `Orchestrators`, `SessionStatus`, `Workflows`) without importing `controller/mcp`.
   - Provides: `controller/http.HookUsecase`.
@@ -107,7 +111,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/controller/http`:
   - Purpose: enforces loopback-only `Host`/`Origin` checks, implements `api/operator.StrictServerInterface` for JSON REST routes (`/health`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/workflow-runs`, `/api/v1/workflow-errors`, `/api/v1/reload`, `/api/v1/hooks/session-start`, and `/api/v1/hooks/restore`), reads `domain/workflow.Run` active-stage projection, serves on the HTTP context supplied and canceled by `internal/app`, while the daemon use case detaches a reload from request cancellation only after admitting it, mounts a dedicated `http.Handler` on the same `http.ServeMux` for streaming `GET /api/v1/sessions/{id}/events` (chunked JSONL snapshot by default or live SSE with keepalives, backpressure, pre-header auth errors, and disconnect handling), and mounts `/mcp` as a standard-library `http.Handler` supplied by `internal/app`.
 - `internal/controller/mcp`:
-  - Purpose: checks the `mcpwire.BridgeMarker` and binds the SDK transport session to the external context or one global session ID, delegating `initialize` composition to `usecase/orchestrator`. Middleware filters tool availability and prompt previews by the published catalog. Tool and prompt handlers participate in cancellation and drain. The [MCP tool contract](mcp-contract.md) separates corrective guidance from operator diagnostics.
+  - Purpose: thin Streamable HTTP MCP transport and presentation adapter. Checks `mcpwire.BridgeMarker`, binds the SDK transport session to the external context or one global session ID, tracks admitted tool/prompt calls in cancellation and drain, validates wire-format arguments, filters `tools/list` and paginates `prompts/list`, translates domain errors (`domain/session.RejectionError`, `domain/workflow.OperationError`, `domain/workflow.ErrWorkflowsUnavailable`) into agent-safe guidance per the [MCP tool contract](mcp-contract.md), and delegates all 16 application operations to a single `controller/mcp.Usecase` interface (implemented by `usecase/mcp`).
 - `internal/controller/bridge`:
   - Purpose: thin stdio MCP controller (`mcp.IOTransport` / `mcp.Connection` framing, lossless comparable `CallID` / `Frame` conversion, and JSON-RPC error sanitization via `mcpwire.ProtocolAdvice`), delegating session lifecycle and recovery to `controller/bridge.Usecase` (implemented by `usecase/bridge.Service`). Zero `net/http`, zero SSE, zero `controller/mcp` import.
 - `internal/controller/watch`:
@@ -195,6 +199,8 @@ flowchart TD
         direction LR
         DaemonUC["`**usecase/daemon**
         lifecycle + reload`"]
+        MCPUC["`**usecase/mcp**
+        MCP orchestration`"]
         CatalogUC["`**usecase/catalog**
         agent grants + probes`"]
         OrchestratorUC["`**usecase/orchestrator**
@@ -233,11 +239,12 @@ flowchart TD
     HTTP -->|Reload use case| DaemonUC
     HTTP -->|CatalogUsecase| CatalogUC
     HTTP -->|OperatorUsecase| OperatorUC
-    MCP -->|OrchestratorUsecase| OrchestratorUC
-    MCP -->|StatusUsecase| StatusUC
-    MCP -->|SessionUsecase| SessionUC
-    MCP -->|CatalogUsecase| CatalogUC
-    MCP -->|WorkflowUsecase| WorkflowUC
+    MCP -->|Usecase| MCPUC
+    MCPUC -->|Orchestrators| OrchestratorUC
+    MCPUC -->|Status| StatusUC
+    MCPUC -->|Sessions| SessionUC
+    MCPUC -->|Catalog| CatalogUC
+    MCPUC -->|Workflows| WorkflowUC
     WorkflowUC -->|Catalog| CatalogUC
     WorkflowUC -->|Repository| Runs
     SessionUC -->|WorkflowSupport| WorkflowUC
@@ -300,15 +307,16 @@ flowchart TD
   - domain/ - pure domain models, value objects, and domain errors (zero serialization tags)
     - client/ - shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`)
     - config/ - immutable runtime configuration model (`Config.ServerDriverSettings`, backend/agent settings as opaque `[]byte`)
-    - session/ - caller `Identity`, `Origin`, `Credentials`, session status, turns, settlements, failure facts, and committed `HistoryEvent` records
+    - session/ - caller `Identity`, `Origin`, `Credentials`, `RejectionReason`/`RejectionError`, session status, turns, settlements, failure facts, and committed `HistoryEvent` records
     - catalog/ - availability states
-    - workflow/ - graph compilation, stage and route rules
+    - workflow/ - graph compilation, stage and route rules, `OperationError`, and workflow operation sentinels (`ErrWorkflowsUnavailable`, etc.)
     - driver/ - driver kind, profile kind, `AgentReference`, `SavedLaunch`, and `LaunchSelection` value objects
   - usecase/ - business scenarios and consumer-owned dependency interfaces
     - daemon/ - serialized reload, managed-agent sweep, log-level reload, shutdown phases
-    - catalog/ - current grants, agent discovery, availability probing
+    - mcp/ - MCP application-scenario orchestrator (discovery/init/previews, delegation, workflows)
+    - catalog/ - current grants, single-source `Init` capability, atomic `StartupCatalog`/`InitCatalog`, agent discovery, availability probing
     - workflow/ - authorization, continuation and diagnostics
-    - orchestrator/ - agent authentication (`Identify`, `IdentifyForDiscovery`, `VerifyOrchestrator`) and orchestrator management (`Initialize`, `InitializeForStartup`)
+    - orchestrator/ - agent authentication (`Identify`, `IdentifyForDiscovery`, `VerifyOrchestrator`) and orchestrator credential issuance (`Initialize`, `InitializeForStartup`)
     - status/ - owner-scoped status and wait queries (`Status`, `Wait`)
     - hook/ - daemon-side client hook responses (`SessionStart`, `Restore`) with consumer-owned inter-usecase DTOs
     - session/ - `SessionManager` (live overlay, broadcast/SSE wakeups, managed-agent selection gating), lazy actors + command workers, `DriverEvent` and driver contracts (`driver_contract.go`, `driver_event.go`, `driver_errors.go`), turn execution, serialized workflow-event journaling, idle TTL, recovery
@@ -323,7 +331,7 @@ flowchart TD
     - watch/ - `subfleet watch` data loading, SSE/polling subscriptions, and transcript `History` projection/redaction
   - controller/ - thin external input/output adapters and transport validation
     - http/ - loopback HTTP server, strict `/api/v1/...` + `/health` handlers, dedicated streaming handler for `/api/v1/sessions/{id}/events`, `/mcp` handler mount
-    - mcp/ - shared `*mcp.Server` Streamable HTTP handler with SDK transport identity binding, handler drain tracking, and handlers for 7 delegation tools plus 6 workflow tools when a catalog is configured
+    - mcp/ - thin shared `*mcp.Server` Streamable HTTP transport and presentation adapter delegating all 16 MCP operations to `controller/mcp.Usecase`
     - bridge/ - thin stdio `mcp.IOTransport` / `mcp.Connection` framing and JSON-RPC error sanitization delegating to `usecase/bridge`
     - setup/ - thin CLI setup controller validating options and formatting `[]Action` output
     - hook/ - thin fail-open runtime hook dispatch (`Adapter`, `Registry`, `RunHook`)
@@ -407,9 +415,12 @@ All durable data is stored in a single SQLite database (`state_dir/subfleet.db`)
 
 Interfaces and their command/response types are owned by the consuming package and verified with compile-time assertions in implementing packages. All exported constructors (`controller/mcp.New`, `controller/http.New`, `infra/logging.New`, `driver/*.New`, etc.) return concrete pointer types while their packages declare compile-time assertions for every implemented interface (including standard-library `http.Handler` and `slog.Handler`). When one provider satisfies multiple consumer interfaces (`usecase/catalog`, `infra/projectdir`), consumers either use distinct method names for distinct views or share `internal/domain/*` / standard-library types to avoid Go method-name collisions:
 
-- `controller/mcp.OrchestratorUsecase` (caller identification and orchestrator initialization/verification), `controller/mcp.StatusUsecase` (owner-scoped `Status` and `Wait` with `onProgress` callback), `controller/mcp.SessionUsecase` (session lifecycle and messaging), `controller/mcp.CatalogUsecase` (acting agent discovery), `controller/mcp.WorkflowUsecase`:
+- `controller/mcp.Usecase` (all 16 MCP discovery, delegation, and workflow operations):
   - Location: `internal/controller/mcp/interfaces.go`
-  - Consumer: `controller/mcp`; Providers: `usecase/orchestrator`, `usecase/status`, `usecase/session`, `usecase/catalog`, `usecase/workflow`.
+  - Consumer: `controller/mcp`; Provider: `usecase/mcp`.
+- `usecase/mcp.Catalog`, `usecase/mcp.Orchestrators`, `usecase/mcp.Sessions`, `usecase/mcp.Status`, `usecase/mcp.Workflows`:
+  - Location: `internal/usecase/mcp/interfaces.go`
+  - Consumer: `usecase/mcp`; Providers: `usecase/catalog`, `usecase/orchestrator`, `usecase/session`, `usecase/status`, `usecase/workflow`.
 - `controller/http.ReloadUsecase`, `controller/http.CatalogUsecase`, `controller/http.OperatorUsecase`, `controller/http.HookUsecase`:
   - Location: `internal/controller/http/interfaces.go`
   - Consumer: `controller/http`; Providers: `usecase/daemon`, `usecase/catalog`, `usecase/operator`, `usecase/hook`.
@@ -420,9 +431,9 @@ Interfaces and their command/response types are owned by the consuming package a
 - `usecase/operator.SessionSource` (manager-owned non-blocking coalescing wakeup subscriptions + in-memory live overlay carrying `AttachHint` and active write-fault states), `SessionQueryRepository` (unscoped listings, SQL project watch queries, keyset-paginated event history reads), `RunQueryRepository` (active and recent progress), `ProjectDirResolver`, `WorkflowDiagnostics`:
   - Location: `internal/usecase/operator/interfaces.go`
   - Consumer: `usecase/operator`; Providers: `usecase/session`, `repository/session`, `repository/workflow`, `infra/projectdir`, `usecase/workflow`.
-- `usecase/orchestrator.Repository`, `ProjectDirResolver`, `WriteFaultReader`, `Catalog`:
+- `usecase/orchestrator.Repository`, `ProjectDirResolver`, `WriteFaultReader`:
   - Location: `internal/usecase/orchestrator/interfaces.go`
-  - Consumer: `usecase/orchestrator`; Providers: `repository/session`, `infra/projectdir`, `usecase/session`, `usecase/catalog`.
+  - Consumer: `usecase/orchestrator`; Providers: `repository/session`, `infra/projectdir`, `usecase/session`.
 - `usecase/status.SessionReader`, `LiveObserver`:
   - Location: `internal/usecase/status/interfaces.go`
   - Consumer: `usecase/status`; Providers: `repository/session`, `usecase/session`.

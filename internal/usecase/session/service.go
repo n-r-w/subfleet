@@ -5,10 +5,10 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
@@ -39,7 +39,7 @@ type Service struct {
 
 // Service provides session execution, lifecycle, inspection, and live observation ports.
 var (
-	_ mcp.SessionUsecase            = (*Service)(nil)
+	_ mcp.Sessions                  = (*Service)(nil)
 	_ operator.SessionSource        = (*Service)(nil)
 	_ daemon.SessionLifecycle       = (*Service)(nil)
 	_ orchestrator.WriteFaultReader = (*Service)(nil)

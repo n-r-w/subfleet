@@ -6,30 +6,10 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=orchestrator -build_constraint=!integration . Repository,ProjectDirResolver,WriteFaultReader,Catalog
-
-// ToolAccess reports which discovery tool families the caller may use.
-type ToolAccess struct {
-	Subagents bool
-	Workflows bool
-}
-
-// Subagent describes an available role permitted for the caller.
-type Subagent struct {
-	Name        string
-	Description string
-}
-
-// Catalog exposes caller-scoped discovery permissions, subagents, and workflow definitions.
-type Catalog interface {
-	WorkflowCatalog() config.WorkflowCatalog
-	DiscoveryToolAccess(actor state.Identity) ToolAccess
-	DiscoverSubagents(ctx context.Context, actor state.Identity) ([]Subagent, error)
-}
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=orchestrator -build_constraint=!integration . Repository,ProjectDirResolver,WriteFaultReader
 
 // Repository persists orchestrator verifiers and reads durable delegated session identities.
 type Repository interface {

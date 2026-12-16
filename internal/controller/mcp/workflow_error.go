@@ -5,50 +5,11 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/samber/mo"
-
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-// Workflow operation reasons complement the domain's move and exit refusals.
-var (
-	ErrWorkflowAccess    = errors.New("session verification failed")
-	ErrWorkflowDirectory = errors.New("workflow directory resolution failed")
-	ErrWorkflowRead      = errors.New("workflow read failed")
-	ErrWorkflowStart     = errors.New("workflow activation failed")
-	ErrWorkflowSave      = errors.New("workflow save failed")
-	ErrRunUnavailable    = errors.New("run unavailable")
-	ErrWorkflowForbidden = errors.New("workflow not permitted")
-	ErrRevisionChanged   = errors.New("selected revision no longer active")
-	ErrActiveRun         = errors.New("already has an active run")
-	ErrSameWorkflow      = errors.New("replacement matches current workflow")
-)
-
-// WorkflowError carries a refusal or failure reason, any runtime cause and authorized state.
-type WorkflowError struct {
-	Reason  error
-	Cause   error
-	Current mo.Option[workflow.Run]
-}
-
-// Error keeps the original operator diagnostic.
-func (e WorkflowError) Error() string {
-	if err := e.Unwrap(); err != nil {
-		return err.Error()
-	}
-	return callFailed
-}
-
-// Unwrap preserves the runtime cause or the original refusal.
-func (e WorkflowError) Unwrap() error {
-	if e.Cause != nil {
-		return e.Cause
-	}
-	return e.Reason
-}
-
-// agentAdvice selects the correction from the decision alone, never the runtime cause.
-func (e WorkflowError) agentAdvice() string {
+// workflowAgentAdvice selects the correction from the decision alone, never the runtime cause.
+func workflowAgentAdvice(err workflow.OperationError) string {
 	const (
 		accessFailure = "Could not verify session access."
 		readFailure   = "Could not read the workflow."
@@ -72,16 +33,16 @@ func (e WorkflowError) agentAdvice() string {
 		reason  error
 		message string
 	}{
-		{ErrWorkflowAccess, accessFailure},
-		{ErrWorkflowDirectory, badDirectory},
-		{ErrWorkflowRead, readFailure},
-		{ErrWorkflowStart, startFailure},
-		{ErrWorkflowSave, writeFailure},
-		{ErrRunUnavailable, unavailable},
-		{ErrWorkflowForbidden, forbidden},
-		{ErrRevisionChanged, changed},
-		{ErrActiveRun, busy},
-		{ErrSameWorkflow, same},
+		{workflow.ErrWorkflowAccess, accessFailure},
+		{workflow.ErrWorkflowDirectory, badDirectory},
+		{workflow.ErrWorkflowRead, readFailure},
+		{workflow.ErrWorkflowStart, startFailure},
+		{workflow.ErrWorkflowSave, writeFailure},
+		{workflow.ErrRunUnavailable, unavailable},
+		{workflow.ErrWorkflowForbidden, forbidden},
+		{workflow.ErrRevisionChanged, changed},
+		{workflow.ErrActiveRun, busy},
+		{workflow.ErrSameWorkflow, same},
 		{workflow.ErrBlankBasis, basisRequired},
 		{workflow.ErrUnavailableMove, unavailableMove},
 		{workflow.ErrMissingGround, requiredChoice},
@@ -90,17 +51,17 @@ func (e WorkflowError) agentAdvice() string {
 		{workflow.ErrBlankReason, reasonRequired},
 	}
 	for _, entry := range advice {
-		if errors.Is(e.Reason, entry.reason) {
+		if errors.Is(err.Reason, entry.reason) {
 			return entry.message
 		}
 	}
 	return callFailed
 }
 
-// message provides the actual stage and choices only for an authorized refusal.
-func (e WorkflowError) message() string {
-	advice := e.agentAdvice()
-	run, ok := e.Current.Get()
+// workflowErrorMessage provides the actual stage and choices only for an authorized refusal.
+func workflowErrorMessage(err workflow.OperationError) string {
+	advice := workflowAgentAdvice(err)
+	run, ok := err.Current.Get()
 	if !ok {
 		return advice
 	}

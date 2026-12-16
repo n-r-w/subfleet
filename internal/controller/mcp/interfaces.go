@@ -6,65 +6,58 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=mcp -build_constraint=integration
 
-// CatalogUsecase selects the available launch targets for a verified agent.
-type CatalogUsecase interface {
-	WorkflowCatalog() config.WorkflowCatalog
-	ToolAccess(actor session.Identity) ToolAccess
-	ListSubagents(ctx context.Context, actor session.Identity) ([]Subagent, error)
+// Usecase handles all MCP discovery, delegation, and workflow application scenarios.
+type Usecase interface {
+	ToolAccess(ctx context.Context, sessionID mo.Option[string]) (ToolAccess, error)
+	Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error)
+	ListWorkflowPreviews(ctx context.Context, sessionID mo.Option[string]) ([]workflow.Definition, error)
+	GetWorkflowPreview(
+		ctx context.Context,
+		sessionID mo.Option[string],
+		workflowID string,
+	) (mo.Option[WorkflowPreview], error)
+
+	ListSubagents(ctx context.Context, creds session.Credentials) ([]Subagent, error)
+	StartSubagent(ctx context.Context, creds session.Credentials, req StartRequest) (string, error)
+	SendSubagent(ctx context.Context, creds session.Credentials, localID, message string) error
+	StopSubagent(ctx context.Context, creds session.Credentials, localID string) (session.Outcome, error)
+	SubagentStatus(ctx context.Context, creds session.Credentials, localID string) ([]session.View, error)
+	WaitSubagents(
+		ctx context.Context,
+		creds session.Credentials,
+		req WaitRequest,
+		onProgress func(context.Context, WaitProgress),
+	) (WaitResult, error)
+
+	ListWorkflows(ctx context.Context, sessionID mo.Option[string]) ([]workflow.Definition, error)
+	ActivateWorkflow(ctx context.Context, creds session.Credentials, req Activation) (workflow.Run, error)
+	FindWorkflows(ctx context.Context, creds session.Credentials, cwd string) ([]Candidate, error)
+	InspectWorkflow(ctx context.Context, creds session.Credentials, runID string) (workflow.Run, error)
+	TransitionWorkflow(ctx context.Context, creds session.Credentials, req Move) (workflow.Run, bool, error)
+	ExitWorkflow(ctx context.Context, creds session.Credentials, run Selection, reason string) (workflow.Run, error)
 }
 
 // ToolAccess reports which MCP tool families a caller may discover.
 type ToolAccess struct {
 	Subagents bool
 	Workflows bool
+	Init      bool
 }
 
-// OrchestratorUsecase identifies callers and manages orchestrator credentials.
-type OrchestratorUsecase interface {
-	Identify(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error)
-	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error)
-	Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error)
-	VerifyOrchestrator(ctx context.Context, credentials session.Credentials) (session.Identity, error)
-}
-
-// StatusUsecase reads owner-scoped session state and observes settled turns.
-type StatusUsecase interface {
-	Status(ctx context.Context, owner, localID string) ([]session.View, error)
-	Wait(
-		ctx context.Context,
-		owner string,
-		request WaitRequest,
-		onProgress func(context.Context, WaitProgress),
-	) (WaitResult, error)
-}
-
-// SessionUsecase starts and controls owner-scoped subagent sessions.
-type SessionUsecase interface {
-	Start(ctx context.Context, owner string, actor session.Identity, request StartRequest) (string, error)
-	Send(ctx context.Context, owner, localID, message string) error
-	Stop(ctx context.Context, owner, localID string) (session.Outcome, error)
-}
-
-// WorkflowUsecase authorizes work for a verified executor.
-type WorkflowUsecase interface {
-	Activate(context.Context, session.Identity, Activation) (workflow.Run, error)
-	Find(context.Context, session.Identity, string) ([]Candidate, error)
-	Inspect(context.Context, session.Identity, string) (workflow.Run, error)
-	Transition(context.Context, session.Identity, Move) (workflow.Run, bool, error)
-	Exit(context.Context, session.Identity, Selection, string) (workflow.Run, error)
-	ReportIdentityFailure(context.Context, error) error
+// WorkflowPreview carries a permitted workflow definition and whether the caller is delegated.
+type WorkflowPreview struct {
+	Definition workflow.Definition
+	Delegated  bool
 }
 
 // Activation selects either a fresh task or one specific run to replace.
 type Activation struct {
-	Catalog     config.WorkflowCatalog
 	WorkflowID  string
 	CWD         mo.Option[string]
 	Description mo.Option[string]

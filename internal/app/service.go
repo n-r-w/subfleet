@@ -28,6 +28,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
+	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
@@ -122,9 +123,10 @@ func New(
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr),
 			listener.Close(), db.Close())
 	}
-	orchestrators := orchestrator.New(repo, dirs, sessions, agents, time.Now)
+	orchestrators := orchestrator.New(repo, dirs, sessions, time.Now)
 	statuses := status.New(repo, sessions, time.Now)
-	controller := mcpcontroller.New(agents, orchestrators, statuses, sessions, workflows, appVersion)
+	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, sessions, workflows)
+	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{

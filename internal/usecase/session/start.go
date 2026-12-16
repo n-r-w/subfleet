@@ -10,10 +10,10 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // errClosing reports that no new work can be admitted.
@@ -23,11 +23,11 @@ var errClosing = errors.New("session service is shutting down")
 func (s *Service) Start(ctx context.Context, owner string, actor state.Identity, req mcp.StartRequest) (string, error) {
 	if strings.TrimSpace(req.Description) == "" {
 		const blankDescription = "description must not be blank"
-		return "", mcp.BlankDescription.WithDiagnostic(blankDescription)
+		return "", state.BlankDescription.WithDiagnostic(blankDescription)
 	}
 	if strings.TrimSpace(req.Prompt) == "" {
 		const blankPrompt = "prompt must not be blank"
-		return "", mcp.BlankPrompt.WithDiagnostic(blankPrompt)
+		return "", state.BlankPrompt.WithDiagnostic(blankPrompt)
 	}
 	reservation, ref, err := s.prepareStart(ctx, req, owner, actor)
 	if err != nil {
@@ -121,7 +121,7 @@ func (s *Service) prepareStart(
 	}
 	physical, err := s.dirs.ResolveWorkingDirectory(req.CWD)
 	if err != nil {
-		return NewSession{}, driver.AgentReference{}, mcp.InvalidWorkingDirectory.WithCause(err)
+		return NewSession{}, driver.AgentReference{}, state.InvalidWorkingDirectory.WithCause(err)
 	}
 	prepared, err := adapter.PrepareLaunch(ctx, settings, physical)
 	if err != nil {
@@ -153,9 +153,9 @@ func classifyLaunchRejection(err error) error {
 	if rejection, ok := errors.AsType[launchRejectionError](err); ok {
 		switch rejection.reason {
 		case LaunchRoleUnavailable:
-			return mcp.UnavailableRole.WithCause(err)
+			return state.UnavailableRole.WithCause(err)
 		case LaunchDepthExceeded:
-			return mcp.DelegationDepthExceeded.WithCause(err)
+			return state.DelegationDepthExceeded.WithCause(err)
 		}
 	}
 	return err

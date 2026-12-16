@@ -135,15 +135,9 @@ func (s *Service) startTurn(
 		return startOutput{}, err
 	}
 	defer release()
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, in.credentials(ctx))
-	if err != nil {
-		return startOutput{}, err
-	}
-
-	id, err := s.sessions.Start(
+	id, err := s.usecase.StartSubagent(
 		ctx,
-		actor.OrchestratorID.OrEmpty(),
-		actor,
+		in.credentials(ctx),
 		StartRequest{
 			Agent:       in.Agent,
 			CWD:         in.CWD,
@@ -173,11 +167,7 @@ func (s *Service) readStatus(
 			return statusOutput{}, blankID
 		}
 	}
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, in.credentials(ctx))
-	if err != nil {
-		return statusOutput{}, err
-	}
-	views, err := s.status.Status(ctx, actor.OrchestratorID.OrEmpty(), id)
+	views, err := s.usecase.SubagentStatus(ctx, in.credentials(ctx), id)
 	if err != nil {
 		return statusOutput{}, err
 	}
@@ -213,11 +203,7 @@ func (s *Service) waitTurns(
 	if err != nil {
 		return waitOutput{}, err
 	}
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, in.credentials(ctx))
-	if err != nil {
-		return waitOutput{}, err
-	}
-	result, err := s.status.Wait(ctx, actor.OrchestratorID.OrEmpty(), cmd, s.notifyWaitProgress(req))
+	result, err := s.usecase.WaitSubagents(ctx, in.credentials(ctx), cmd, s.notifyWaitProgress(req))
 	if err != nil {
 		return waitOutput{}, err
 	}

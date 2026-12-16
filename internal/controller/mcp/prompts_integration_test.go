@@ -4,16 +4,19 @@ package mcp
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
-
-	"github.com/samber/mo"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -47,56 +50,121 @@ func TestFilteredPromptPages(t *testing.T) {
 		Orchestrator: config.Permissions{},
 		Agents:       map[string]config.Agent{"reader": agent},
 	}
-	var actor session.Identity
-	actor.Agent = "reader"
-	actor.SessionID = mo.Some("sf-1")
+	boundID := mo.Some("sf-1")
+	permitted := catalog.List("reader")
+
+	mocks := gomock.NewController(t)
+	usecase := NewMockUsecase(mocks)
+	usecase.EXPECT().ListWorkflows(gomock.Any(), boundID).Return(permitted, nil)
+	usecase.EXPECT().ListWorkflowPreviews(gomock.Any(), boundID).Return(permitted, nil).AnyTimes()
+	usecase.EXPECT().GetWorkflowPreview(gomock.Any(), boundID, fmt.Sprintf(idFormat, width, 2)).
+		Return(mo.None[WorkflowPreview](), nil)
+	usecase.EXPECT().GetWorkflowPreview(gomock.Any(), boundID, fmt.Sprintf(idFormat, width, 1)).
+		Return(mo.Some(WorkflowPreview{
+			Definition: defs[fmt.Sprintf(idFormat, width, 1)],
+			Delegated:  true,
+		}), nil)
+
+	service := New(usecase, "v0.2.0")
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	headers := initTestMCPSession(t, ctx, server, boundID, false)
+
 	// Act and assert: workflow_list offers exactly the same ordered names as the permitted preview set.
-	ctx := context.WithValue(t.Context(), catalogKey{}, catalog)
-	list, listErr := new(Service).listWorkflows(ctx, actor, struct{}{})
-	require.NoError(t, listErr)
-	require.Len(t, list.Workflows, granted)
-	for i, item := range list.Workflows {
+	const listWorkflowsCall = `{"jsonrpc":"2.0","id":2,"method":"tools/call",` +
+		`"params":{"name":"workflow_list","arguments":{}}}`
+	status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, listWorkflowsCall)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var listReply struct {
+		Result struct {
+			IsError           bool               `json:"isError"`
+			StructuredContent workflowListOutput `json:"structuredContent"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(body, &listReply))
+	require.False(t, listReply.Result.IsError)
+	require.Len(t, listReply.Result.StructuredContent.Workflows, granted)
+	for i, item := range listReply.Result.StructuredContent.Workflows {
 		require.Equal(t, want[i], item.ID)
 	}
-	var params *mcp.ListPromptsParams
+
+	var cursor string
+	reqID := 3
 	for len(want) > 0 {
 		// Act by listing the first page or following the previous cursor.
-		page, err := listPrompts(ctx, catalog, actor, params)
+		var payload string
+		if cursor == "" {
+			payload = fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"prompts/list","params":{}}`, reqID)
+		} else {
+			payload = fmt.Sprintf(
+				`{"jsonrpc":"2.0","id":%d,"method":"prompts/list","params":{"cursor":%q}}`,
+				reqID,
+				cursor,
+			)
+		}
+		reqID++
+		status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, headers, payload)
+		require.Equal(t, http.StatusOK, status, "%s", body)
+		var pageReply struct {
+			Result mcp.ListPromptsResult `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(body, &pageReply))
+
 		// Assert each page contains the next permitted IDs in order.
-		require.NoError(t, err)
 		size := min(promptPageSize, len(want))
-		require.Len(t, page.Prompts, size)
-		for i, prompt := range page.Prompts {
+		require.Len(t, pageReply.Result.Prompts, size)
+		for i, prompt := range pageReply.Result.Prompts {
 			require.Equal(t, want[i], prompt.Name)
 		}
 		want = want[size:]
 		// Assert the cursor ends exactly when the grants run out.
 		if len(want) == 0 {
-			require.Empty(t, page.NextCursor)
+			require.Empty(t, pageReply.Result.NextCursor)
 		} else {
-			require.NotEmpty(t, page.NextCursor)
-			params = &mcp.ListPromptsParams{Meta: nil, Cursor: page.NextCursor}
+			require.NotEmpty(t, pageReply.Result.NextCursor)
+			cursor = pageReply.Result.NextCursor
 		}
 	}
 
-	// Act with a malformed cursor and an existing but ungranted ID.
-	_, invalid := listPrompts(ctx, catalog, actor, &mcp.ListPromptsParams{Meta: nil, Cursor: "!"})
-	//nolint:exhaustruct_v5 // The SDK defaults prompt arguments and metadata.
-	_, denied := getPrompt(catalog, actor, &mcp.GetPromptParams{Name: fmt.Sprintf(idFormat, width, 2)})
-	// Act with a granted ID but unexpected arguments.
-	_, extra := getPrompt(
-		catalog,
-		actor,
-		&mcp.GetPromptParams{
-			Meta:           nil,
-			Name:           fmt.Sprintf(idFormat, width, 1),
-			Arguments:      map[string]string{"agent": "other"},
-			InputResponses: nil,
-			RequestState:   "",
-		},
+	// Act with a malformed cursor, an existing but ungranted ID, and a granted ID with unexpected arguments.
+	var errReply struct {
+		Error *struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, headers,
+		`{"jsonrpc":"2.0","id":90,"method":"prompts/list","params":{"cursor":"!"}}`)
+	require.Equal(t, http.StatusOK, status)
+	require.NoError(t, json.Unmarshal(body, &errReply))
+	require.NotNil(t, errReply.Error)
+
+	errReply.Error = nil
+	status, _, body = sendMCPRequest(
+		t,
+		ctx,
+		server,
+		http.MethodPost,
+		headers,
+		fmt.Sprintf(
+			`{"jsonrpc":"2.0","id":91,"method":"prompts/get","params":{"name":%q}}`,
+			fmt.Sprintf(idFormat, width, 2),
+		),
 	)
-	// Assert each request fails.
-	require.Error(t, extra)
-	require.Error(t, invalid)
-	require.Error(t, denied)
+	require.Equal(t, http.StatusOK, status)
+	require.NoError(t, json.Unmarshal(body, &errReply))
+	require.NotNil(t, errReply.Error)
+
+	errReply.Error = nil
+	status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, headers,
+		fmt.Sprintf(
+			`{"jsonrpc":"2.0","id":92,"method":"prompts/get","params":{"name":%q,"arguments":{"agent":"other"}}}`,
+			fmt.Sprintf(idFormat, width, 1),
+		))
+	require.Equal(t, http.StatusOK, status)
+	require.NoError(t, json.Unmarshal(body, &errReply))
+	require.NotNil(t, errReply.Error)
 }

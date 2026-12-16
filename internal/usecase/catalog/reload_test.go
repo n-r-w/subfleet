@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // TestDiscoveryKeepsOneSnapshotAcrossPublication checks that probing an old installation cannot return a new role.
@@ -39,7 +39,7 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 			checker.EXPECT().CheckAvailability(gomock.Any(), candidate.Backends["new"]).Return(catalog.Availability{}),
 		)
 		service := New(initial, map[driver.Kind]AvailabilityChecker{driver.PiRPC: checker})
-		listed := make(chan []mcp.Subagent, 1)
+		listed := make(chan []mcpuc.Subagent, 1)
 		failures := make(chan error, 1)
 
 		// Act by publishing during the first discovery call and listing again after its probe completes.
@@ -69,14 +69,77 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 
 		// Assert each discovery's description belongs to its probed installation.
 		require.NoError(t, err)
-		require.Equal(t, []mcp.Subagent{{
+		require.Equal(t, []mcpuc.Subagent{{
 			Name:        "worker",
 			Description: "old",
 		}}, initialResult)
-		require.Equal(t, []mcp.Subagent{{
+		require.Equal(t, []mcpuc.Subagent{{
 			Name:        "worker",
 			Description: "new",
 		}}, current)
+	})
+}
+
+// TestInitCatalogKeepsOneSnapshotAcrossPublication checks that InitCatalog evaluates one atomic snapshot.
+func TestInitCatalogKeepsOneSnapshotAcrossPublication(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange an availability check that pauses during InitCatalog while a new config is published.
+		checker := NewMockAvailabilityChecker(gomock.NewController(t))
+		initial, candidate := discoveryConfig("old"), discoveryConfig("new")
+		probing, release := make(chan struct{}), make(chan struct{})
+		checker.EXPECT().CheckAvailability(gomock.Any(), initial.Backends["old"]).DoAndReturn(
+			func(context.Context, config.Backend) catalog.Availability {
+				close(probing)
+				<-release
+				return catalog.Availability{}
+			},
+		)
+		service := New(initial, map[driver.Kind]AvailabilityChecker{driver.PiRPC: checker})
+		actor := state.Identity{
+			Origin:         state.Origin{},
+			Agent:          config.Orchestrator,
+			SessionID:      mo.None[string](),
+			OrchestratorID: mo.None[string](),
+			Depth:          0,
+		}
+		snapshots := make(chan mcpuc.CatalogSnapshot, 1)
+		failures := make(chan error, 1)
+
+		// Act by publishing a new config while InitCatalog is probing the initial snapshot.
+		go func() {
+			snap, err := service.InitCatalog(t.Context(), actor)
+			snapshots <- snap
+			failures <- err
+		}()
+		<-probing
+		service.Publish(candidate)
+		close(release)
+		got := <-snapshots
+		require.NoError(t, <-failures)
+
+		// Assert the returned snapshot reflects the initial configuration consistently.
+		require.Equal(t, mcpuc.ToolAccess{
+			Subagents: true,
+			Workflows: false,
+			Init:      true,
+		}, got.Access)
+		require.Equal(t, []mcpuc.Subagent{{Name: "worker", Description: "old"}}, got.Subagents)
+
+		// Act with a role that has no subagent access.
+		noSubagents := discoveryConfig("none")
+		noSubagents.MaxDepth = 0
+		service.Publish(noSubagents)
+		emptySnap, err := service.InitCatalog(t.Context(), actor)
+
+		// Assert subagent probing is skipped when Subagents access is false.
+		require.NoError(t, err)
+		require.Equal(t, mcpuc.ToolAccess{
+			Subagents: false,
+			Workflows: false,
+			Init:      false,
+		}, emptySnap.Access)
+		require.Nil(t, emptySnap.Subagents)
 	})
 }
 

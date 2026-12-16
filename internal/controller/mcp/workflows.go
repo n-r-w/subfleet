@@ -3,14 +3,12 @@ package mcp
 import (
 	"context"
 	"encoding/json/jsontext"
-	"errors"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
@@ -59,18 +57,19 @@ const (
  }`
 )
 
-// workflowTokenInput extracts the optional standalone orchestrator token from workflow tool arguments.
-type workflowTokenInput interface {
-	workflowToken() string
-}
-
 // workflowAuth carries the orchestrator credential required for standalone workflow operations.
 type workflowAuth struct {
 	//nolint:lll // Struct tag carries the exact MCP parameter description.
 	Token string `json:"orchestrator_token,omitempty" jsonschema:"Token returned by init. Required for standalone runs; omit for delegated work."`
 }
 
-func (a workflowAuth) workflowToken() string { return a.Token }
+// credentials pairs the optional standalone orchestrator token with the admitted bridge context.
+func (a workflowAuth) credentials(ctx context.Context) session.Credentials {
+	return session.Credentials{
+		SessionID: boundSession(ctx),
+		Token:     a.Token,
+	}
+}
 
 // activateInput distinguishes a fresh start from replacement.
 type activateInput struct {
@@ -161,11 +160,11 @@ func (s *Service) registerWorkflows() {
 	addWorkflow(s, toolExit, exit, s.exit)
 }
 
-// addWorkflow verifies the caller before each workflow operation.
+// addWorkflow admits each workflow tool request before delegating to the handler.
 func addWorkflow[In, Out any](
 	s *Service,
 	name, description string,
-	run func(context.Context, session.Identity, In) (Out, error),
+	run func(context.Context, In) (Out, error),
 ) {
 	//nolint:exhaustruct_v5 // The SDK infers the tool schemas and defaults the optional metadata.
 	tool := &mcp.Tool{Name: name, Description: description}
@@ -177,65 +176,22 @@ func addWorkflow[In, Out any](
 	}
 	addTool(s, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (Out, error) {
 		var zero Out
-		if !ctx.Value(catalogKey{}).(config.WorkflowCatalog).Enabled() {
-			const unavailable invalidToolArgumentError = "Workflows are unavailable."
-			return zero, unavailable
-		}
 		ctx, release, err := s.admitTool(ctx, req)
 		if err != nil {
 			return zero, err
 		}
 		defer release()
-		var actor session.Identity
-		if auth, ok := any(in).(workflowTokenInput); ok {
-			actor, err = s.workflowAuthorizedCaller(ctx, auth.workflowToken())
-		} else {
-			actor, err = s.workflowCaller(ctx)
-		}
-		if err != nil {
-			return zero, err
-		}
-		return run(ctx, actor, in)
+		return run(ctx, in)
 	})
 }
 
-// workflowAuthorizedCaller resolves a delegated caller by bound session or a standalone caller by orchestrator token.
-func (s *Service) workflowAuthorizedCaller(ctx context.Context, token string) (session.Identity, error) {
-	if boundSession(ctx).IsSome() {
-		return s.workflowCaller(ctx)
-	}
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, session.Credentials{
-		SessionID: mo.None[string](),
-		Token:     token,
-	})
+// listWorkflows returns permitted workflows from the active workflow catalog.
+func (s *Service) listWorkflows(ctx context.Context, _ struct{}) (workflowListOutput, error) {
+	defs, err := s.usecase.ListWorkflows(ctx, boundSession(ctx))
 	if err != nil {
-		if _, refused := errors.AsType[delegationRejectionError](err); !refused {
-			return session.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)
-		}
+		return workflowListOutput{}, err
 	}
-	return actor, err
-}
-
-// workflowCaller records storage failures without attributing them to an unverified caller.
-func (s *Service) workflowCaller(ctx context.Context) (session.Identity, error) {
-	actor, err := s.orchestrators.Identify(ctx, boundSession(ctx))
-	if err != nil {
-		if _, refused := errors.AsType[delegationRejectionError](err); !refused {
-			return session.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)
-		}
-	}
-	return actor, err
-}
-
-// listWorkflows uses the same generation as middleware admission.
-func (s *Service) listWorkflows(ctx context.Context, actor session.Identity, _ struct{}) (workflowListOutput, error) {
-	catalog := ctx.Value(catalogKey{}).(config.WorkflowCatalog)
-	return workflowListOutput{Workflows: listWorkflowOutputs(catalog, actor.Agent)}, nil
-}
-
-// listWorkflowOutputs formats permitted workflows for the caller, always non-nil.
-func listWorkflowOutputs(catalog config.WorkflowCatalog, agent string) []definitionOutput {
-	return toWorkflowOutputs(catalog.List(agent))
+	return workflowListOutput{Workflows: toWorkflowOutputs(defs)}, nil
 }
 
 func toWorkflowOutputs(defs []workflow.Definition) []definitionOutput {
@@ -250,8 +206,8 @@ func toWorkflowOutputs(defs []workflow.Definition) []definitionOutput {
 	return out
 }
 
-// activate rejects mixed request modes before reading a run.
-func (s *Service) activate(ctx context.Context, actor session.Identity, in activateInput) (runOutput, error) {
+// activate rejects mixed request modes before invoking workflow activation.
+func (s *Service) activate(ctx context.Context, in activateInput) (runOutput, error) {
 	const (
 		missing = "Supply a workflow_id from workflow_list."
 		mode    = "Supply both run_id and revision to replace an active run, or omit both to start a new run."
@@ -260,7 +216,6 @@ func (s *Service) activate(ctx context.Context, actor session.Identity, in activ
 		return runOutput{}, invalidToolArgumentError(missing)
 	}
 	input := Activation{
-		Catalog:     ctx.Value(catalogKey{}).(config.WorkflowCatalog),
 		WorkflowID:  in.WorkflowID,
 		CWD:         mo.PointerToOption(in.CWD),
 		Description: mo.PointerToOption(in.Description),
@@ -275,7 +230,7 @@ func (s *Service) activate(ctx context.Context, actor session.Identity, in activ
 	case in.RunID != nil || in.Revision != nil:
 		return runOutput{}, invalidToolArgumentError(mode)
 	}
-	run, err := s.workflows.Activate(ctx, actor, input)
+	run, err := s.usecase.ActivateWorkflow(ctx, in.credentials(ctx), input)
 	if err != nil {
 		return runOutput{}, err
 	}
@@ -283,8 +238,8 @@ func (s *Service) activate(ctx context.Context, actor session.Identity, in activ
 }
 
 // find returns selectable references without attaching to a task.
-func (s *Service) find(ctx context.Context, actor session.Identity, in findInput) (findOutput, error) {
-	runs, err := s.workflows.Find(ctx, actor, in.CWD)
+func (s *Service) find(ctx context.Context, in findInput) (findOutput, error) {
+	runs, err := s.usecase.FindWorkflows(ctx, in.credentials(ctx), in.CWD)
 	if err != nil {
 		return findOutput{}, err
 	}
@@ -303,8 +258,8 @@ func (s *Service) find(ctx context.Context, actor session.Identity, in findInput
 }
 
 // inspect returns full guidance for an active run or its disposition.
-func (s *Service) inspect(ctx context.Context, actor session.Identity, in inspectInput) (runOutput, error) {
-	run, err := s.workflows.Inspect(ctx, actor, in.RunID)
+func (s *Service) inspect(ctx context.Context, in inspectInput) (runOutput, error) {
+	run, err := s.usecase.InspectWorkflow(ctx, in.credentials(ctx), in.RunID)
 	if err != nil {
 		return runOutput{}, err
 	}
@@ -312,8 +267,8 @@ func (s *Service) inspect(ctx context.Context, actor session.Identity, in inspec
 }
 
 // transition requests a revision-guarded stage change.
-func (s *Service) transition(ctx context.Context, actor session.Identity, in transitionInput) (runOutput, error) {
-	run, first, err := s.workflows.Transition(ctx, actor, Move{
+func (s *Service) transition(ctx context.Context, in transitionInput) (runOutput, error) {
+	run, first, err := s.usecase.TransitionWorkflow(ctx, in.credentials(ctx), Move{
 		Run: Selection{
 			ID:       in.RunID,
 			Revision: in.Revision,
@@ -329,8 +284,8 @@ func (s *Service) transition(ctx context.Context, actor session.Identity, in tra
 }
 
 // exit closes the selected run at the observed revision.
-func (s *Service) exit(ctx context.Context, actor session.Identity, in exitInput) (runOutput, error) {
-	run, err := s.workflows.Exit(ctx, actor, Selection{
+func (s *Service) exit(ctx context.Context, in exitInput) (runOutput, error) {
+	run, err := s.usecase.ExitWorkflow(ctx, in.credentials(ctx), Selection{
 		ID:       in.RunID,
 		Revision: in.Revision,
 	}, in.Reason)

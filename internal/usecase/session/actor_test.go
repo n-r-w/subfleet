@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
@@ -413,7 +412,7 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 	require.ErrorIs(t, sendErr, cause)
 	require.Equal(
 		t,
-		mcp.SessionNotResumable.WithCause(
+		state.SessionNotResumable.WithCause(
 			fmt.Errorf("session %q cannot be resumed: %w", "sf-1", a.view.Failure.OrEmpty()),
 		),
 		sendErr,

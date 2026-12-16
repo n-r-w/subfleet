@@ -1,0 +1,31 @@
+package mcp
+
+import mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
+
+// Service orchestrates MCP discovery, delegation, and workflow scenarios across leaf use cases.
+type Service struct {
+	catalog       Catalog
+	orchestrators Orchestrators
+	status        Status
+	sessions      Sessions
+	workflows     Workflows
+}
+
+var _ mcpcontroller.Usecase = (*Service)(nil)
+
+// New constructs the MCP application-scenario orchestrator.
+func New(
+	catalog Catalog,
+	orchestrators Orchestrators,
+	status Status,
+	sessions Sessions,
+	workflows Workflows,
+) *Service {
+	return &Service{
+		catalog:       catalog,
+		orchestrators: orchestrators,
+		status:        status,
+		sessions:      sessions,
+		workflows:     workflows,
+	}
+}

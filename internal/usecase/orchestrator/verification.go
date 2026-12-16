@@ -9,7 +9,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 )
@@ -58,16 +57,16 @@ func (s *Service) identify(
 		return state.Identity{}, fmt.Errorf("read delegated identity: %w", err)
 	}
 	if identity.SessionID.IsNone() {
-		return state.Identity{}, mcp.InvalidSession.WithDiagnostic("unknown or unaccepted delegated session")
+		return state.Identity{}, state.InvalidSession.WithDiagnostic("unknown or unaccepted delegated session")
 	}
 	if !accepted {
 		// A failed acceptance write leaves the reservation unchanged until recovery.
 		fault, failed := s.faults.WriteFault(id)
 		if failed {
-			return state.Identity{}, mcp.InvalidSession.WithCause(fault.Failure.OrEmpty())
+			return state.Identity{}, state.InvalidSession.WithCause(fault.Failure.OrEmpty())
 		}
 		if requireAccepted {
-			return state.Identity{}, mcp.PendingSession.WithDiagnostic("first input not accepted yet")
+			return state.Identity{}, state.PendingSession.WithDiagnostic("first input not accepted yet")
 		}
 	}
 	return identity, nil
@@ -91,14 +90,14 @@ func (s *Service) owner(ctx context.Context, credentials state.Credentials) (str
 		return "", state.Identity{}, err
 	}
 	if credentials.Token == "" {
-		return "", state.Identity{}, mcp.InvalidOrchestratorToken.WithDiagnostic(invalid)
+		return "", state.Identity{}, state.InvalidOrchestratorToken.WithDiagnostic(invalid)
 	}
 	id, err := s.repo.OrchestratorID(ctx, tokenVerifier(credentials.Token), actor.SessionID)
 	if err != nil {
 		return "", state.Identity{}, fmt.Errorf("verify orchestrator: %w", err)
 	}
 	if id == "" {
-		return "", state.Identity{}, mcp.InvalidOrchestratorToken.WithDiagnostic(invalid)
+		return "", state.Identity{}, state.InvalidOrchestratorToken.WithDiagnostic(invalid)
 	}
 	return id, actor, nil
 }

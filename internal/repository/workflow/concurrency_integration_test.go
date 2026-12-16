@@ -13,12 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	loader "github.com/n-r-w/subfleet/internal/config"
-	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
@@ -100,9 +100,9 @@ transitions: [{from: first, to: last, type: advance}]
 			winnerID = ids[i]
 			continue
 		}
-		var refused mcp.WorkflowError
+		var refused workflow.OperationError
 		require.ErrorAs(t, errs[i], &refused)
-		require.ErrorIs(t, errs[i], mcp.ErrActiveRun)
+		require.ErrorIs(t, errs[i], workflow.ErrActiveRun)
 		require.True(t, refused.Current.IsNone())
 	}
 	require.Equal(t, 1, wins)
@@ -172,10 +172,10 @@ transitions: [{from: first, to: last, type: advance}]
 	_, hiddenPeer := s.Inspect(ctx, peer, selected.ID)
 	_, absent := s.Inspect(ctx, actor, "missing")
 	// Assert none of the denials reveal a run or distinguish its existence.
-	var rejected mcp.WorkflowError
+	var rejected workflow.OperationError
 	for _, denial := range []error{hiddenSession, hiddenPeer, absent} {
 		require.ErrorAs(t, denial, &rejected)
-		require.ErrorIs(t, denial, mcp.ErrRunUnavailable)
+		require.ErrorIs(t, denial, workflow.ErrRunUnavailable)
 		require.True(t, rejected.Current.IsNone())
 	}
 
@@ -225,9 +225,9 @@ transitions: [{from: first, to: last, type: advance}]
 				wins++
 				continue
 			}
-			var refusal mcp.WorkflowError
+			var refusal workflow.OperationError
 			require.ErrorAs(t, failure, &refusal)
-			require.ErrorIs(t, failure, mcp.ErrRevisionChanged)
+			require.ErrorIs(t, failure, workflow.ErrRevisionChanged)
 			require.Equal(t, selected.Revision+1, refusal.Current.MustGet().Revision)
 		}
 		require.Equal(t, 1, wins)
