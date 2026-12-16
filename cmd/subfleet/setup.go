@@ -17,9 +17,11 @@ import (
 	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
 	aginfra "github.com/n-r-w/subfleet/internal/infra/setup/antigravity"
 	codexinfra "github.com/n-r-w/subfleet/internal/infra/setup/codex"
+	piinfra "github.com/n-r-w/subfleet/internal/infra/setup/pi"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 	aguc "github.com/n-r-w/subfleet/internal/usecase/setup/antigravity"
 	codexuc "github.com/n-r-w/subfleet/internal/usecase/setup/codex"
+	piuc "github.com/n-r-w/subfleet/internal/usecase/setup/pi"
 )
 
 const (
@@ -63,7 +65,8 @@ func newSetupController() *setup.Service {
 			SessionIDEnv:      env.SessionIDEnv,
 		},
 	)
-	return setup.New(setupuc.New(infrasetup.ResolveExecutablePath, agInstaller, codexInstaller))
+	piInstaller := piuc.New(piinfra.NewStore(os.Getenv(piinfra.HomeEnvVar)))
+	return setup.New(setupuc.New(infrasetup.ResolveExecutablePath, agInstaller, codexInstaller, piInstaller))
 }
 
 // Run dispatches client setup or uninstall to the selected client adapter.
