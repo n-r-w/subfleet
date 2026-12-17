@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Drawer, Empty, Spin } from 'antd';
+import { Alert, Drawer, Empty, Spin, Splitter } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
@@ -26,6 +26,45 @@ import { TranscriptView } from './TranscriptView';
 
 const SESSIONS_PAGE_SIZE = 20;
 const NARROW_MEDIA_QUERY = '(max-width: 991px)';
+const PANE_WIDTHS_STORAGE_KEY = 'subfleet:pane-widths:v1';
+const DEFAULT_PROJECTS_WIDTH = 245;
+const DEFAULT_SESSIONS_WIDTH = 320;
+const MIN_PROJECTS_WIDTH = 180;
+const MIN_SESSIONS_WIDTH = 240;
+const MIN_DETAIL_WIDTH = 320;
+
+function readStoredPaneWidths(): [number, number] {
+  try {
+    const raw = window.localStorage.getItem(PANE_WIDTHS_STORAGE_KEY);
+    if (!raw) {
+      return [DEFAULT_PROJECTS_WIDTH, DEFAULT_SESSIONS_WIDTH];
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === 'number' &&
+      typeof parsed[1] === 'number' &&
+      Number.isFinite(parsed[0]) &&
+      Number.isFinite(parsed[1]) &&
+      parsed[0] >= MIN_PROJECTS_WIDTH &&
+      parsed[1] >= MIN_SESSIONS_WIDTH
+    ) {
+      return [parsed[0], parsed[1]];
+    }
+  } catch {
+    // Ignore unavailable or corrupt localStorage.
+  }
+  return [DEFAULT_PROJECTS_WIDTH, DEFAULT_SESSIONS_WIDTH];
+}
+
+function saveStoredPaneWidths(widths: [number, number]): void {
+  try {
+    window.localStorage.setItem(PANE_WIDTHS_STORAGE_KEY, JSON.stringify(widths));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
 
 function useIsNarrowViewport(): boolean {
   const [isNarrow, setIsNarrow] = useState<boolean>(() => {
@@ -67,6 +106,44 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const [roleFilter, setRoleFilter] = useState<string | undefined>(undefined);
   const [projectsDrawerOpen, setProjectsDrawerOpen] = useState(false);
   const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
+  const [paneWidths, setPaneWidths] = useState<[number, number]>(readStoredPaneWidths);
+
+  const handleSplitterResize = useCallback((sizes: number[]) => {
+    const projectsSize = sizes[0];
+    const sessionsSize = sizes[1];
+    if (
+      typeof projectsSize === 'number' &&
+      typeof sessionsSize === 'number' &&
+      projectsSize >= MIN_PROJECTS_WIDTH &&
+      sessionsSize >= MIN_SESSIONS_WIDTH
+    ) {
+      setPaneWidths([projectsSize, sessionsSize]);
+    }
+  }, []);
+
+  const handleSplitterResizeEnd = useCallback((sizes: number[]) => {
+    const projectsSize = sizes[0];
+    const sessionsSize = sizes[1];
+    if (
+      typeof projectsSize === 'number' &&
+      typeof sessionsSize === 'number' &&
+      projectsSize >= MIN_PROJECTS_WIDTH &&
+      sessionsSize >= MIN_SESSIONS_WIDTH
+    ) {
+      const rounded: [number, number] = [Math.round(projectsSize), Math.round(sessionsSize)];
+      setPaneWidths(rounded);
+      saveStoredPaneWidths(rounded);
+    }
+  }, []);
+
+  const handleSplitterDoubleClick = useCallback((index: number) => {
+    setPaneWidths((prev) => {
+      const next: [number, number] =
+        index === 0 ? [DEFAULT_PROJECTS_WIDTH, prev[1]] : [prev[0], DEFAULT_SESSIONS_WIDTH];
+      saveStoredPaneWidths(next);
+      return next;
+    });
+  }, []);
 
   // Reset filters when switching projects so previous filters do not hide another project's sessions.
   if (filterProjectKey !== projectKey) {
@@ -451,12 +528,35 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           ) : null}
         </main>
       ) : (
-        <main className="sf-desktop-grid">
-          {projectsPaneNode}
-          {sessionsPaneNode}
-          <section className="sf-pane sf-detail-pane" aria-label="Session detail">
-            {renderDetailPane()}
-          </section>
+        <main className="sf-desktop-main">
+          <Splitter
+            className="sf-desktop-splitter"
+            onResize={handleSplitterResize}
+            onResizeEnd={handleSplitterResizeEnd}
+            onDraggerDoubleClick={handleSplitterDoubleClick}
+          >
+            <Splitter.Panel
+              size={paneWidths[0]}
+              min={MIN_PROJECTS_WIDTH}
+              max="40%"
+              className="sf-splitter-panel"
+            >
+              {projectsPaneNode}
+            </Splitter.Panel>
+            <Splitter.Panel
+              size={paneWidths[1]}
+              min={MIN_SESSIONS_WIDTH}
+              max="55%"
+              className="sf-splitter-panel"
+            >
+              {sessionsPaneNode}
+            </Splitter.Panel>
+            <Splitter.Panel min={MIN_DETAIL_WIDTH} className="sf-splitter-panel">
+              <section className="sf-pane sf-detail-pane" aria-label="Session detail">
+                {renderDetailPane()}
+              </section>
+            </Splitter.Panel>
+          </Splitter>
         </main>
       )}
     </div>

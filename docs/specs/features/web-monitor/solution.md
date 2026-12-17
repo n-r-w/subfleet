@@ -258,7 +258,7 @@ Each browser tab opens **one** `EventSource` to `GET /api/v1/web/stream` (stayin
    - **URL reconciliation (`FRQ.09`, `SCN.08`):** Direct `/projects/:projectKey/sessions/:sessionId` checks `detail.project_key === projectKey` and redirects (`replace`) to the canonical project route if mismatched; `/sessions/:sessionId` resolves `detail.project_key` and redirects (`replace`) to `/projects/:projectKey/sessions/:sessionId`.
    - **Auto-follow and scroll navigation (`FRQ.06`):** Transcript scroll container tracks bottom proximity (`<= 20px`) and top offset (`> 20px`); auto-scrolls on new entries while active, pauses when scrolled up, and provides both `Jump to top` (pausing auto-follow and scrolling to top) and `Jump to live tail`.
    - **Top bar mode badge and config reload (`FRQ.07`, `FRQ.08`):** Top bar displays a concise access-mode badge (`Local · <addr>` or `LAN · <addr>`) and a `Reload config` button using TanStack Query `useMutation` calling `POST /api/v1/reload`, disabling the button with `loading` state while in flight and rendering an inline dismissible Ant Design `Alert` for success, non-fatal warning, or failure reason without leaving the current view.
-   - **Responsive layout (`NRQ.04`):** 3-column layout on desktop (`>= 992px`); Ant Design `Drawer` / stacked navigation for Projects and Sessions on narrow/tablet viewports (`< 992px`).
+   - **Responsive layout (`NRQ.04`):** Resizable 3-column Ant Design `Splitter` layout on desktop (`>= 992px`) with pane widths persisted in `localStorage` (double-clicking a divider resets to defaults); Ant Design `Drawer` / stacked navigation for Projects and Sessions on narrow/tablet viewports (`< 992px`).
 
 ### Verification Plan
 
