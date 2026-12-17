@@ -567,3 +567,18 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 	require.Equal(t, http.StatusOK, recFavicon.Code)
 	require.Equal(t, "ICO", recFavicon.Body.String())
 }
+
+// TestNewWithAssetsPanicsWhenIndexMissing verifies startup fails fast when embedded index.html is absent.
+func TestNewWithAssetsPanicsWhenIndexMissing(t *testing.T) {
+	t.Parallel()
+	// Arrange controller dependencies with an asset filesystem missing index.html.
+	ctrl := gomock.NewController(t)
+	monitor := NewMockMonitorUsecase(ctrl)
+	reloader := NewMockReloadUsecase(ctrl)
+	assets := fstest.MapFS{}
+
+	// Act / Assert constructing the controller panics instead of serving empty HTML.
+	require.Panics(t, func() {
+		newWithAssets(policy.WebModeLocal, "127.0.0.1:7337", monitor, reloader, assets)
+	})
+}

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -72,7 +73,10 @@ func newWithAssets(
 	reloader ReloadUsecase,
 	assets fs.FS,
 ) *Service {
-	indexHTML, _ := fs.ReadFile(assets, indexFileName)
+	indexHTML, err := fs.ReadFile(assets, indexFileName)
+	if err != nil {
+		panic(fmt.Errorf("read embedded %s: %w", indexFileName, err))
+	}
 	apiMux := http.NewServeMux()
 	s := &Service{
 		webMode:           webMode,

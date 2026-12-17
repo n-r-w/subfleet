@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../api/types';
 import { TranscriptView } from './TranscriptView';
 
@@ -264,5 +264,78 @@ describe('TranscriptView folding and auto-follow', () => {
 
     // Assert scrollTop again followed the grown scrollHeight.
     expect(scroller.scrollTop).toBe(1400);
+  });
+
+  it('CopyButton resets its timer on repeat clicks and suppresses clipboard rejections', async () => {
+    vi.useFakeTimers();
+    const originalClipboard = navigator.clipboard;
+    try {
+      // Arrange clipboard mock that resolves first and then rejects.
+      const writeText = vi
+        .fn<(text: string) => Promise<void>>()
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('permission denied'));
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText },
+      });
+
+      const entry = makeEntry(1, { kind: 'prompt', text: 'Payload text' });
+      const { unmount } = render(
+        <TranscriptView
+          sessionId="sf-copy"
+          lastEventSeq={1}
+          entries={[entry]}
+          subagentRoles={{}}
+        />,
+      );
+
+      // Expand the collapsed entry so CopyButton is rendered.
+      fireEvent.click(screen.getByText('Payload text'));
+      const copyButton = screen.getByRole('button', { name: /Copy/i });
+
+      // Act click Copy, advance 1000ms, then click again so the reset timer must extend.
+      await act(async () => {
+        fireEvent.click(copyButton);
+        await Promise.resolve();
+      });
+      expect(screen.getByRole('button', { name: /Copied/i })).toBeTruthy();
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Copied/i }));
+        await Promise.resolve();
+      });
+
+      // Assert still Copied after another 1000ms (2000ms since first click, 1000ms since second).
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByRole('button', { name: /Copied/i })).toBeTruthy();
+
+      // Assert resets to Copy once 1500ms elapse after the second click.
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(screen.getByRole('button', { name: /Copy/i })).toBeTruthy();
+
+      // Act trigger a rejected clipboard write and verify no unhandled rejection occurs.
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Copy/i }));
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledTimes(3);
+
+      unmount();
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: originalClipboard,
+      });
+      vi.useRealTimers();
+    }
   });
 });

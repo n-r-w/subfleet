@@ -88,9 +88,8 @@ export function useWebStream({
   }, [clearReconnectTimer]);
 
   useEffect(() => {
-    if (reconnectNonce < 0) {
-      return;
-    }
+    // Reference reconnectNonce so manual/backoff increments recreate the EventSource.
+    void reconnectNonce;
     clearReconnectTimer();
 
     if (hadPriorStreamRef.current) {

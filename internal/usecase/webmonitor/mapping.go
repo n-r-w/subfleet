@@ -1,7 +1,6 @@
 package webmonitor
 
 import (
-	"encoding/json/v2"
 	"slices"
 	"time"
 
@@ -140,48 +139,48 @@ func mapTranscriptPatches(patches []transcript.Patch) []webcontroller.Transcript
 	return out
 }
 
-// normalizedFailure holds only comparable scalar fields for deterministic JSON summary comparison.
+// normalizedFailure holds only comparable scalar fields for deterministic summary comparison.
 type normalizedFailure struct {
-	Code           string `json:"code"`
-	Message        string `json:"message"`
-	Uncertain      bool   `json:"uncertain"`
-	MayHaveEffects bool   `json:"may_have_effects"`
+	Code           string
+	Message        string
+	Uncertain      bool
+	MayHaveEffects bool
 }
 
-// normalizedSessionSummary holds all wire-visible SessionDetail fields in deterministic JSON form.
+// normalizedSessionSummary holds all wire-visible SessionDetail fields in comparable value form.
 type normalizedSessionSummary struct {
-	ID               string             `json:"id"`
-	LocalID          string             `json:"local_id"`
-	Agent            string             `json:"agent"`
-	Initiator        string             `json:"initiator"`
-	CWD              string             `json:"cwd"`
-	PhysicalCWD      string             `json:"physical_cwd"`
-	Status           state.Status       `json:"status"`
-	Outcome          *state.Outcome     `json:"outcome,omitempty"`
-	Description      string             `json:"description"`
-	HasWriteFault    bool               `json:"has_write_fault"`
-	WriteFault       *normalizedFailure `json:"write_fault,omitempty"`
-	Failure          *normalizedFailure `json:"failure,omitempty"`
-	CreatedAt        string             `json:"created_at"`
-	UpdatedAt        string             `json:"updated_at"`
-	LastTurnAt       *string            `json:"last_turn_at,omitempty"`
-	LastActivityAt   *string            `json:"last_activity_at,omitempty"`
-	LatestActivityAt string             `json:"latest_activity_at"`
-	OrchestratorID   string             `json:"orchestrator_id"`
-	Backend          string             `json:"backend"`
-	Driver           string             `json:"driver"`
-	Model            *string            `json:"model,omitempty"`
-	Thinking         *string            `json:"thinking,omitempty"`
-	LastEventSeq     int64              `json:"last_event_seq"`
-	HasRuntime       bool               `json:"has_runtime"`
-	Response         *string            `json:"response,omitzero"`
-	TurnStartedAt    *string            `json:"turn_started_at,omitempty"`
+	ID               string
+	LocalID          string
+	Agent            string
+	Initiator        string
+	CWD              string
+	PhysicalCWD      string
+	Status           state.Status
+	Outcome          mo.Option[state.Outcome]
+	Description      string
+	HasWriteFault    bool
+	WriteFault       mo.Option[normalizedFailure]
+	Failure          mo.Option[normalizedFailure]
+	CreatedAt        string
+	UpdatedAt        string
+	LastTurnAt       mo.Option[string]
+	LastActivityAt   mo.Option[string]
+	LatestActivityAt string
+	OrchestratorID   string
+	Backend          string
+	Driver           string
+	Model            mo.Option[string]
+	Thinking         mo.Option[string]
+	LastEventSeq     int64
+	HasRuntime       bool
+	Response         mo.Option[string]
+	TurnStartedAt    mo.Option[string]
 }
 
-// canonicalSessionSummaryBytes encodes SessionDetail into canonical JSON for safe change detection.
-func canonicalSessionSummaryBytes(detail *webcontroller.SessionDetail) ([]byte, error) {
+// normalizeSessionSummary converts SessionDetail into a comparable value struct for safe change detection.
+func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSessionSummary {
 	s := &detail.Summary
-	normalized := normalizedSessionSummary{
+	return normalizedSessionSummary{
 		ID:               s.ID,
 		LocalID:          s.LocalID,
 		Agent:            s.Agent,
@@ -189,7 +188,7 @@ func canonicalSessionSummaryBytes(detail *webcontroller.SessionDetail) ([]byte, 
 		CWD:              s.CWD,
 		PhysicalCWD:      s.PhysicalCWD,
 		Status:           s.Status,
-		Outcome:          s.Outcome.ToPointer(),
+		Outcome:          s.Outcome,
 		Description:      s.Description,
 		HasWriteFault:    s.HasWriteFault,
 		WriteFault:       normalizeFailure(s.WriteFault),
@@ -202,33 +201,32 @@ func canonicalSessionSummaryBytes(detail *webcontroller.SessionDetail) ([]byte, 
 		OrchestratorID:   detail.OrchestratorID,
 		Backend:          detail.Backend,
 		Driver:           detail.Driver,
-		Model:            detail.Model.ToPointer(),
-		Thinking:         detail.Thinking.ToPointer(),
+		Model:            detail.Model,
+		Thinking:         detail.Thinking,
 		LastEventSeq:     detail.LastEventSeq,
 		HasRuntime:       detail.HasRuntime,
-		Response:         detail.Response.ToPointer(),
+		Response:         detail.Response,
 		TurnStartedAt:    formatOptionalTime(detail.TurnStartedAt),
 	}
-	return json.Marshal(normalized)
 }
 
-func normalizeFailure(failure mo.Option[state.FailureError]) *normalizedFailure {
+func normalizeFailure(failure mo.Option[state.FailureError]) mo.Option[normalizedFailure] {
 	val, ok := failure.Get()
 	if !ok {
-		return nil
+		return mo.None[normalizedFailure]()
 	}
-	return &normalizedFailure{
+	return mo.Some(normalizedFailure{
 		Code:           val.Code,
 		Message:        val.Error(),
 		Uncertain:      val.Uncertain,
 		MayHaveEffects: val.MayHaveEffects,
-	}
+	})
 }
 
-func formatOptionalTime(value mo.Option[time.Time]) *string {
+func formatOptionalTime(value mo.Option[time.Time]) mo.Option[string] {
 	ts, ok := value.Get()
 	if !ok {
-		return nil
+		return mo.None[string]()
 	}
-	return new(ts.UTC().Format(time.RFC3339Nano))
+	return mo.Some(ts.UTC().Format(time.RFC3339Nano))
 }

@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	// rootSessionsAllCTE resolves every session to its top-level root project identity safely across parent cycles.
-	rootSessionsAllCTE = `lineage(session_id, cur_session_id, cur_orch_id, visited) AS (
+	rootSessionsCTEHead = `lineage(session_id, cur_session_id, cur_orch_id, visited) AS (
     SELECT s.id, s.id, s.orchestrator_id, ',' || s.id || ','
-    FROM sessions s
+    FROM sessions s`
+
+	rootSessionsCTETail = `
     UNION ALL
     SELECT c.session_id, p.id, p.orchestrator_id, c.visited || p.id || ','
     FROM lineage c
@@ -42,33 +43,11 @@ roots AS (
        OR instr(c.visited, ',' || o.parent_session_id || ',') > 0
 )`
 
+	// rootSessionsAllCTE resolves every session to its top-level root project identity safely across parent cycles.
+	rootSessionsAllCTE = rootSessionsCTEHead + rootSessionsCTETail
+
 	// rootSessionSeededCTE resolves one target session by primary key to its canonical root project identity.
-	rootSessionSeededCTE = `lineage(session_id, cur_session_id, cur_orch_id, visited) AS (
-    SELECT s.id, s.id, s.orchestrator_id, ',' || s.id || ','
-    FROM sessions s
-    WHERE s.id = ?
-    UNION ALL
-    SELECT c.session_id, p.id, p.orchestrator_id, c.visited || p.id || ','
-    FROM lineage c
-    JOIN orchestrators o ON o.id = c.cur_orch_id
-    JOIN sessions p ON p.id = o.parent_session_id
-    WHERE o.parent_session_id IS NOT NULL
-      AND instr(c.visited, ',' || o.parent_session_id || ',') = 0
-),
-roots AS (
-    SELECT
-        c.session_id,
-        COALESCE(root.git_common_dir, '') AS project_git_dir,
-        CASE
-            WHEN COALESCE(root.git_common_dir, '') != '' THEN ''
-            ELSE root.physical_cwd
-        END AS project_dir
-    FROM lineage c
-    JOIN orchestrators o ON o.id = c.cur_orch_id
-    JOIN sessions root ON root.id = c.cur_session_id
-    WHERE o.parent_session_id IS NULL
-       OR instr(c.visited, ',' || o.parent_session_id || ',') > 0
-)`
+	rootSessionSeededCTE = rootSessionsCTEHead + "\n    WHERE s.id = ?" + rootSessionsCTETail
 
 	emptyFaultOverridesCTE = `fault_overrides(session_id, expected_seq, status) AS (
     SELECT '', -1, '' WHERE 0

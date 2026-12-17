@@ -1,7 +1,6 @@
 package webmonitor
 
 import (
-	"bytes"
 	"context"
 	"maps"
 	"math"
@@ -26,7 +25,7 @@ type transcriptStream struct {
 	releaseHistory        func()
 	eventPage             []state.HistoryEvent
 	initialSummaryPending bool
-	lastSummary           []byte
+	lastSummary           mo.Option[normalizedSessionSummary]
 
 	changes          <-chan struct{}
 	throttlePending  bool
@@ -54,7 +53,7 @@ func (s *Service) OpenStream(
 		releaseHistory:        nil,
 		eventPage:             nil,
 		initialSummaryPending: false,
-		lastSummary:           nil,
+		lastSummary:           mo.None[normalizedSessionSummary](),
 		changes:               s.source.SubscribeChanges(),
 		throttlePending:       false,
 		throttleTimer:         nil,
@@ -289,14 +288,11 @@ func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontro
 		return missingSessionEvent(s.sessionID), true, nil
 	}
 
-	encoded, err := canonicalSessionSummaryBytes(&detail)
-	if err != nil {
-		return webcontroller.StreamEvent{}, false, err
-	}
-	if bytes.Equal(encoded, s.lastSummary) {
+	summary := normalizeSessionSummary(&detail)
+	if prev, ok := s.lastSummary.Get(); ok && prev == summary {
 		return webcontroller.StreamEvent{}, false, nil
 	}
-	s.lastSummary = encoded
+	s.lastSummary = mo.Some(summary)
 
 	return webcontroller.StreamEvent{
 		Kind:              webcontroller.StreamEventSessionUpdated,
