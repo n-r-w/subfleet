@@ -315,7 +315,7 @@ Each browser tab opens **one** `EventSource` to `GET /api/v1/web/stream` (stayin
 - **Avoided complexity:**
   - No charting library (`uPlot`), no SSR/framework mode for React Router, no new SQLite schema migrations, no keyset pagination over live fault overlays, no authentication subsystem, and no session control mutations beyond `POST /api/v1/reload`.
 - **Deliberately left to the implementer:**
-  - Exact Ant Design 6 theme tokens, spacing, typography sizes, and light/dark toggle persistence.
+  - Exact Ant Design 6 component composition, theme tokens, spacing, typography sizes, and light/dark toggle persistence (`mockup.html` is a technology-agnostic conceptual wireframe illustrating layout and information hierarchy, not a literal visual or markup specification).
   - Exact internal file split under `web/src/` and `internal/usecase/transcript/`.
   - Exact preview truncation length for collapsed transcript entry headers.
   - Exact minor/patch versions pinned in `web/package.json` within the approved major versions.
@@ -329,6 +329,7 @@ No open questions blocking the technical solution.
 - [problem.md](problem.md) - Approved problem statement.
 - [terms.md](terms.md) - Feature terminology.
 - [prd.md](prd.md) - Approved functional/non-functional requirements and critical scenarios.
+- [mockup.html](mockup.html) - Conceptual, technology-agnostic UI layout mockup (illustrative layout and hierarchy reference only; not a literal specification of visual styling, DOM markup, or frontend technologies).
 - [api/operator/main.tsp](../../../../api/operator/main.tsp) - TypeSpec Operator API specification.
 - [internal/app/service.go](../../../../internal/app/service.go) - Daemon assembly, TCP listener binding, and graceful shutdown.
 - [internal/controller/http/service.go](../../../../internal/controller/http/service.go) - Loopback HTTP admission boundary and route mounting.

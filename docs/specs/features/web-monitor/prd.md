@@ -152,6 +152,7 @@ No technical supplement items recorded at the requirements stage.
 
 - [problem.md](problem.md)
 - [terms.md](terms.md)
+- [mockup.html](mockup.html) - Conceptual, technology-agnostic UI layout mockup illustrating information hierarchy, 3-column desktop / stacked narrow layout, and default-collapsed transcript entries (illustrative reference only, not a literal visual or markup specification).
 - [docs/terms.md](../../../terms.md)
 - [docs/operation.md](../../../operation.md)
 - [docs/arch.md](../../../arch.md)

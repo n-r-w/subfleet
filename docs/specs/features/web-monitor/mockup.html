@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<!--
+  Conceptual UI layout mockup (technology-agnostic wireframe).
+  Illustrates information hierarchy, 3-column desktop / stacked narrow layout,
+  and default-collapsed transcript behavior only. Not a literal specification of
+  styling, CSS, DOM markup, or frontend implementation technologies.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Subfleet Web Monitor Mockup v2</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, #0e1116);
+    color: var(--foreground, #e6edf3);
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .sf-shell {
+    --sf-ok: #16a34a;
+    --sf-ok-bg: rgba(22, 163, 74, 0.14);
+    --sf-run: #2563eb;
+    --sf-run-bg: rgba(37, 99, 235, 0.15);
+    --sf-warn: #d97706;
+    --sf-warn-bg: rgba(217, 119, 6, 0.16);
+    --sf-err: #dc2626;
+    --sf-err-bg: rgba(220, 38, 38, 0.14);
+    --sf-purple: #7c3aed;
+    --sf-purple-bg: rgba(124, 58, 237, 0.14);
+
+    background: var(--card, #161b22);
+    color: var(--card-foreground, #e6edf3);
+    border-radius: var(--radius, 10px);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sf-preview-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--muted, #1f2630);
+    color: var(--muted-foreground, #9aa4b2);
+    border-radius: calc(var(--radius, 10px) - 2px);
+    font-size: 11.5px;
+  }
+  .sf-preview-url {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    color: var(--foreground, #e6edf3);
+    background: var(--background, #0e1116);
+    border: 1px solid var(--border, #30363d);
+    border-radius: 5px;
+    padding: 2px 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .sf-preview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sf-btn {
+    appearance: none;
+    border: 1px solid var(--border, #30363d);
+    background: var(--secondary, #21262d);
+    color: var(--secondary-foreground, #e6edf3);
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .sf-btn:hover:not(:disabled) {
+    background: var(--accent, #2d333b);
+    color: var(--accent-foreground, #ffffff);
+  }
+  .sf-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .sf-btn-sm { padding: 2px 7px; font-size: 11.5px; }
+  .sf-btn-active {
+    border-color: var(--primary, #2563eb);
+    background: var(--sf-run-bg);
+    color: var(--foreground, #e6edf3);
+  }
+
+  .sf-input, .sf-select {
+    background: var(--background, #0e1116);
+    color: var(--foreground, #e6edf3);
+    border: 1px solid var(--input, var(--border, #30363d));
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+  }
+  .sf-input:focus, .sf-select:focus { border-color: var(--ring, #3b82f6); }
+
+  .sf-app {
+    border: 1px solid var(--border, #30363d);
+    border-radius: calc(var(--radius, 10px) - 2px);
+    background: var(--background, #0e1116);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .sf-app.sf-narrow { max-width: 440px; margin: 0 auto; width: 100%; }
+
+  .sf-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--card, #161b22);
+    border-bottom: 1px solid var(--border, #30363d);
+  }
+  .sf-brand-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .sf-brand { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; display: inline-flex; align-items: center; gap: 6px; }
+  .sf-brand-mark { width: 8px; height: 8px; border-radius: 50%; background: var(--primary, #3b82f6); display: inline-block; }
+  .sf-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .sf-pill-live { background: var(--sf-ok-bg); color: var(--sf-ok); }
+  .sf-pill-off { background: var(--sf-err-bg); color: var(--sf-err); }
+  .sf-pill-mode { background: var(--muted, #1f2630); color: var(--muted-foreground, #9aa4b2); font-family: var(--font-mono, ui-monospace, monospace); font-weight: 500; }
+  .sf-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; }
+  .sf-topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .sf-banner {
+    padding: 7px 12px;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid var(--border, #30363d);
+  }
+  .sf-banner-err { background: var(--sf-err-bg); color: var(--sf-err); }
+  .sf-banner-warn { background: var(--sf-warn-bg); color: var(--sf-warn); }
+  .sf-banner-ok { background: var(--sf-ok-bg); color: var(--sf-ok); }
+
+  .sf-grid {
+    display: grid;
+    grid-template-columns: 205px 290px minmax(0, 1fr);
+    height: 600px;
+  }
+  .sf-app.sf-narrow .sf-grid { grid-template-columns: 1fr; height: auto; }
+  @media (max-width: 820px) { .sf-grid { grid-template-columns: 1fr; height: auto; } }
+
+  .sf-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    border-right: 1px solid var(--border, #30363d);
+  }
+  .sf-pane:last-child { border-right: none; }
+  .sf-app.sf-narrow .sf-pane { border-right: none; border-bottom: 1px solid var(--border, #30363d); }
+  @media (max-width: 820px) { .sf-pane { border-right: none; border-bottom: 1px solid var(--border, #30363d); } }
+
+  .sf-pane-head {
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--border, #30363d);
+    background: var(--card, #161b22);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .sf-pane-title-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .sf-pane-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-foreground, #9aa4b2); }
+  .sf-scroll { overflow-y: auto; flex: 1; min-height: 0; }
+  .sf-app.sf-narrow .sf-scroll-projects { max-height: 145px; }
+  .sf-app.sf-narrow .sf-scroll-sessions { max-height: 220px; }
+  .sf-app.sf-narrow .sf-scroll-transcript { max-height: 380px; }
+
+  .sf-proj-item, .sf-sess-item {
+    width: 100%;
+    text-align: left;
+    border: none;
+    border-bottom: 1px solid var(--border, #30363d);
+    background: transparent;
+    color: var(--foreground, #e6edf3);
+    padding: 9px 11px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-family: inherit;
+  }
+  .sf-proj-item:hover, .sf-sess-item:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #ffffff);
+  }
+  .sf-proj-item.active, .sf-sess-item.active {
+    background: var(--muted, #1f2630);
+    box-shadow: inset 3px 0 0 var(--primary, #3b82f6);
+  }
+  .sf-proj-name { font-weight: 600; font-size: 12.5px; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .sf-proj-path { font-family: var(--font-mono, ui-monospace, monospace); font-size: 10.5px; color: var(--muted-foreground, #9aa4b2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+  .sf-badge { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .sf-b-run { background: var(--sf-run-bg); color: var(--sf-run); }
+  .sf-b-idle { background: var(--muted, #1f2630); color: var(--muted-foreground, #9aa4b2); }
+  .sf-b-err { background: var(--sf-err-bg); color: var(--sf-err); }
+  .sf-b-warn { background: var(--sf-warn-bg); color: var(--sf-warn); }
+  .sf-b-ok { background: var(--sf-ok-bg); color: var(--sf-ok); }
+  .sf-b-role { background: var(--sf-purple-bg); color: var(--sf-purple); font-family: var(--font-mono, monospace); }
+
+  .sf-filters { display: flex; flex-direction: column; gap: 5px; }
+  .sf-filter-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .sf-summary-strip { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--muted-foreground, #9aa4b2); }
+  .sf-sess-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .sf-sess-id { font-family: var(--font-mono, ui-monospace, monospace); font-weight: 700; font-size: 12px; }
+  .sf-sess-desc { font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .sf-sess-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--muted-foreground, #9aa4b2); }
+  .sf-load-more { padding: 10px; text-align: center; border-bottom: 1px solid var(--border, #30363d); }
+
+  .sf-detail-head {
+    padding: 10px 14px;
+    background: var(--card, #161b22);
+    border-bottom: 1px solid var(--border, #30363d);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .sf-detail-title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; }
+  .sf-detail-title-left { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .sf-detail-desc { font-weight: 600; font-size: 13.5px; }
+  .sf-meta-grid { display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: 11.5px; color: var(--muted-foreground, #9aa4b2); }
+  .sf-meta-grid b { color: var(--foreground, #e6edf3); font-weight: 500; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; }
+  .sf-fault-box { padding: 7px 10px; border-radius: 6px; background: var(--sf-warn-bg); color: var(--sf-warn); font-size: 12px; border: 1px solid rgba(217, 119, 6, 0.35); }
+  .sf-fail-box { padding: 7px 10px; border-radius: 6px; background: var(--sf-err-bg); color: var(--sf-err); font-size: 12px; border: 1px solid rgba(220, 38, 38, 0.35); }
+
+  /* Transcript: all major entries collapsed by default */
+  .sf-transcript {
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  details.sf-details {
+    border: 1px solid var(--border, #30363d);
+    border-radius: 7px;
+    background: var(--card, #161b22);
+    overflow: hidden;
+  }
+  details.sf-details.sf-kind-prompt { border-left: 3px solid var(--primary, #3b82f6); }
+  details.sf-details.sf-kind-answer { border-left: 3px solid var(--sf-ok); }
+  details.sf-details.sf-kind-tool-err { border-left: 3px solid var(--sf-err); }
+
+  details.sf-details summary {
+    padding: 6px 10px;
+    cursor: pointer;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    list-style: none;
+  }
+  details.sf-details summary:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #ffffff);
+  }
+  details.sf-details summary::-webkit-details-marker { display: none; }
+  details.sf-details[open] summary {
+    border-bottom: 1px solid var(--border, #30363d);
+    background: var(--muted, #1f2630);
+  }
+  .sf-details-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+  }
+  .sf-details-preview {
+    color: var(--muted-foreground, #9aa4b2);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  details.sf-details summary:hover .sf-details-preview {
+    color: var(--accent-foreground, #ffffff);
+  }
+  .sf-details-time {
+    color: var(--muted-foreground, #9aa4b2);
+    font-size: 11px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .sf-chev { display: inline-block; transition: transform 0.12s; margin-left: 3px; }
+  details.sf-details[open] .sf-chev { transform: rotate(180deg); }
+
+  .sf-details-body {
+    padding: 9px 11px;
+    font-size: 12.5px;
+    user-select: text;
+  }
+  .sf-details-body p { margin: 0 0 7px 0; }
+  .sf-details-body p:last-child { margin-bottom: 0; }
+  .sf-details-body ul { margin: 4px 0 7px 18px; padding: 0; }
+
+  .sf-code {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11.5px;
+    background: var(--background, #0e1116);
+    border: 1px solid var(--border, #30363d);
+    border-radius: 5px;
+    padding: 8px 10px;
+    overflow-x: auto;
+    margin: 6px 0 0 0;
+    white-space: pre;
+    user-select: text;
+  }
+  .sf-inline-code {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 11.5px;
+    background: var(--muted, #1f2630);
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .sf-kv {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 10px;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 11.5px;
+  }
+  .sf-kv-k { color: var(--muted-foreground, #9aa4b2); }
+
+  .sf-chip-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    background: var(--muted, #1f2630);
+    font-size: 11.5px;
+    color: var(--muted-foreground, #9aa4b2);
+  }
+  .sf-chip-row strong { color: var(--foreground, #e6edf3); }
+  .sf-link {
+    color: var(--primary, #3b82f6);
+    text-decoration: underline;
+    cursor: pointer;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+  }
+
+  .sf-tailbar {
+    padding: 6px 12px;
+    border-top: 1px solid var(--border, #30363d);
+    background: var(--card, #161b22);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--muted-foreground, #9aa4b2);
+    flex-shrink: 0;
+  }
+  .sf-empty { padding: 28px 16px; text-align: center; color: var(--muted-foreground, #9aa4b2); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="sf-shell">
+  <div class="sf-preview-bar">
+    <span class="sf-preview-url" id="urlPreview">http://192.168.1.42:7338/projects/p_subfleet_go/sessions/sf-48</span>
+    <div class="sf-preview-actions">
+      <span>Conceptual wireframe (tech-agnostic, not literal UI spec):</span>
+      <button class="sf-btn sf-btn-sm sf-btn-active" id="btnDesktop" type="button">Desktop</button>
+      <button class="sf-btn sf-btn-sm" id="btnNarrow" type="button">Tablet / Narrow</button>
+      <button class="sf-btn sf-btn-sm" id="btnSimEvent" type="button">+ Live event</button>
+      <button class="sf-btn sf-btn-sm" id="btnToggleConn" type="button">Simulate disconnect</button>
+    </div>
+  </div>
+
+  <div class="sf-app" id="sfApp">
+    <div class="sf-topbar">
+      <div class="sf-brand-group">
+        <span class="sf-brand"><span class="sf-brand-mark"></span> subfleet</span>
+        <span class="sf-pill sf-pill-live" id="connPill"><span class="sf-dot"></span> Live</span>
+        <span class="sf-pill sf-pill-mode">LAN · 0.0.0.0:7338 (MCP local-only)</span>
+      </div>
+      <div class="sf-topbar-right">
+        <button class="sf-btn" id="btnReload" type="button">↻ Reload config</button>
+      </div>
+    </div>
+
+    <div class="sf-banner sf-banner-err" id="disconnectBanner" style="display:none;">
+      <span>Connection lost to daemon. Showing last loaded state; reconnecting automatically...</span>
+      <button class="sf-btn sf-btn-sm" id="btnReconnectNow" type="button">Reconnect</button>
+    </div>
+    <div class="sf-banner" id="reloadBanner" style="display:none;">
+      <span id="reloadText"></span>
+      <button class="sf-btn sf-btn-sm" id="btnDismissReload" type="button">Dismiss</button>
+    </div>
+
+    <div class="sf-grid">
+      <div class="sf-pane">
+        <div class="sf-pane-head">
+          <div class="sf-pane-title-row">
+            <span class="sf-pane-title" id="projectsTitle">Projects (3)</span>
+          </div>
+        </div>
+        <div class="sf-scroll sf-scroll-projects" id="projectsList"></div>
+      </div>
+
+      <div class="sf-pane">
+        <div class="sf-pane-head">
+          <div class="sf-pane-title-row">
+            <span class="sf-pane-title" id="sessionsTitle">Sessions</span>
+            <button class="sf-btn sf-btn-sm" id="btnClearFilters" type="button" style="display:none;">Reset</button>
+          </div>
+          <div class="sf-summary-strip" id="projectSummary"></div>
+          <div class="sf-filters">
+            <input class="sf-input" id="searchInput" type="text" placeholder="Search ID, role, description, cwd...">
+            <div class="sf-filter-row">
+              <select class="sf-select" id="statusFilter">
+                <option value="">All statuses</option>
+                <option value="running">running</option>
+                <option value="starting">starting</option>
+                <option value="idle">idle</option>
+                <option value="suspended">suspended</option>
+                <option value="error">error</option>
+              </select>
+              <select class="sf-select" id="roleFilter">
+                <option value="">All roles</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="sf-scroll sf-scroll-sessions" id="sessionsList"></div>
+      </div>
+
+      <div class="sf-pane">
+        <div class="sf-detail-head" id="detailHead"></div>
+        <div class="sf-scroll sf-scroll-transcript" id="transcriptScroll">
+          <div class="sf-transcript" id="transcriptBody"></div>
+        </div>
+        <div class="sf-tailbar">
+          <span id="tailStatus">● Following live output</span>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="sf-btn sf-btn-sm" id="btnToggleAll" type="button">Expand all</button>
+            <button class="sf-btn sf-btn-sm" id="btnJumpTail" type="button" style="display:none;">↓ Jump to live tail</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const DATA = {
+  projects: [
+    {
+      id: "subfleet-go",
+      name: "subfleet-go",
+      kind: "git",
+      path: "~/dev/nrw/subfleet-go",
+      extraOlderCount: 35,
+      sessions: [
+        {
+          id: "sf-48",
+          role: "coder",
+          initiator: "orchestrator",
+          orchestratorId: "orch-14",
+          backend: "codex",
+          driver: "acp",
+          model: "gpt-5.4",
+          thinking: "high",
+          cwd: "~/dev/nrw/subfleet-go",
+          status: "running",
+          outcome: null,
+          fault: null,
+          failure: null,
+          turns: 2,
+          updated: "12s ago",
+          description: "Implement web monitoring HTTP handlers and LAN listener isolation",
+          transcript: [
+            { type: "prompt", turn: 1, time: "01:18:04", preview: "Add the read-only web UI handlers and verify that enabling LAN access keeps /mcp and /api/v1/hooks/* strictly bound to 127.0.0.1.", text: "Add the read-only web UI handlers and verify that enabling LAN access keeps /mcp and /api/v1/hooks/* strictly bound to 127.0.0.1. Also cover reload and SSE recovery in integration tests." },
+            { type: "thinking", time: "01:18:09", preview: "Checking internal/app/service.go listener wiring and internal/controller/http/service.go admission boundary...", full: "1. Read internal/app/service.go to inspect listener startup.\n2. Keep primary daemon listener on 127.0.0.1 for MCP + hooks + Operator API.\n3. Verify how embedded web assets and SSE project/session updates interact with graceful shutdown." },
+            { type: "workflow", time: "01:18:14", text: "workflow coding: define_solution → implement (advance)" },
+            { type: "tool", time: "01:18:22", name: "mcp__subfleet__subagent_start", subject: "investigator · Trace HTTP shutdown & SSE flush timeouts", isError: false, args: { subagent: "investigator", cwd: "/home/rvnikulenk/dev/nrw/subfleet-go", description: "Trace HTTP shutdown & SSE flush timeouts" }, result: '{"session_id": "sf-49"}' },
+            { type: "subagent", time: "01:18:23", targetId: "sf-49", targetRole: "investigator", text: "Delegated investigation started in sf-49 (investigator)" },
+            { type: "answer", turn: 1, time: "01:21:10", preview: "Completed the isolation boundary and listener wiring. Kept /mcp and /api/v1/hooks/* strictly on loopback...", html: '<p>Completed the isolation boundary and listener wiring. Summary of changes:</p><ul><li>Kept <span class="sf-inline-code">/mcp</span> and <span class="sf-inline-code">/api/v1/hooks/*</span> strictly on the loopback listener.</li><li>Exposed the monitoring UI and reload action on the configured web listener.</li></ul><pre class="sf-code">if !isLoopbackPeer(r.RemoteAddr) {\n    writeJSONError(w, http.StatusForbidden, "loopback only")\n    return\n}</pre>' },
+            { type: "prompt", turn: 2, time: "01:23:40", preview: "Run integration tests covering LAN monitoring access and confirm /mcp rejection from non-loopback peers.", text: "Run integration tests covering LAN monitoring access and confirm /mcp rejection from non-loopback peers." },
+            { type: "tool", time: "01:24:02", name: "run_command", subject: "task check", isError: false, args: { command: "task check" }, result: "Running unit and integration tests with -race..." }
+          ]
+        },
+        {
+          id: "sf-49",
+          role: "investigator",
+          initiator: "coder",
+          orchestratorId: "orch-15",
+          backend: "claude",
+          driver: "acp",
+          model: "claude-sonnet-4",
+          thinking: "medium",
+          cwd: "~/dev/nrw/subfleet-go/.worktrees/http-audit",
+          status: "running",
+          outcome: null,
+          fault: null,
+          failure: null,
+          turns: 1,
+          updated: "28s ago",
+          description: "Trace HTTP shutdown & SSE flush timeouts (nested child in worktree)",
+          transcript: [
+            { type: "prompt", turn: 1, time: "01:18:23", preview: "Inspect internal/app/http_runtime.go and internal/controller/http/history.go for SSE keepalive and shutdown behavior.", text: "Inspect internal/app/http_runtime.go and internal/controller/http/history.go for SSE keepalive and shutdown behavior." },
+            { type: "thinking", time: "01:18:31", preview: "Checking ConnState tracking and per-flush 2s write deadlines...", full: "ConnState tracks active HTTP/1.x connections during reload; SSE handler uses 15s keepalive and 2s write deadline per frame." },
+            { type: "answer", turn: 1, time: "01:19:50", preview: "Verified in internal/controller/http/history.go: SSE uses 15s keepalive and 2s write deadline per flush...", html: '<p>Verified in <span class="sf-inline-code">internal/controller/http/history.go</span>: SSE uses 15s keepalive and 2s write deadline per flush; shutdown cancels <span class="sf-inline-code">admission</span> context cleanly.</p>' }
+          ]
+        },
+        {
+          id: "sf-44",
+          role: "analyst",
+          initiator: "orchestrator",
+          orchestratorId: "orch-12",
+          backend: "codex",
+          driver: "acp",
+          model: "gpt-5.4",
+          thinking: "high",
+          cwd: "~/dev/nrw/subfleet-go",
+          status: "idle",
+          outcome: "completed",
+          fault: null,
+          failure: null,
+          turns: 1,
+          updated: "2h ago",
+          description: "Compare single-listener vs dedicated web listener trade-offs",
+          transcript: [
+            { type: "prompt", turn: 1, time: "23:10:01", preview: "Compare exposing web monitoring on a separate listener vs sharing the main port.", text: "Compare exposing web monitoring on a separate listener vs sharing the main port." },
+            { type: "answer", turn: 1, time: "23:14:22", preview: "Dedicated listener provides OS-level isolation for /mcp and hooks, while keeping local-only default simple.", html: '<p>Dedicated listener provides OS-level isolation for <span class="sf-inline-code">/mcp</span> and hooks, while keeping local-only default simple.</p>' }
+          ]
+        },
+        {
+          id: "sf-19",
+          role: "coder",
+          initiator: "orchestrator",
+          orchestratorId: "orch-05",
+          backend: "pi",
+          driver: "pi",
+          model: "claude-sonnet-4",
+          thinking: null,
+          cwd: "~/dev/nrw/subfleet-go",
+          status: "idle",
+          outcome: "completed",
+          fault: null,
+          failure: null,
+          turns: 3,
+          updated: "3d ago",
+          description: "Historical session (>48h old): Pi orchestrator extension setup",
+          transcript: [
+            { type: "prompt", turn: 1, time: "Dec 14 19:02", preview: "Add Pi CLI orchestrator setup command and managed extension.", text: "Add Pi CLI orchestrator setup command and managed extension." },
+            { type: "answer", turn: 1, time: "Dec 14 19:41", preview: "Implemented subfleet setup pi and integration coverage. All checks passed.", html: '<p>Implemented <span class="sf-inline-code">subfleet setup pi</span> and integration coverage. All checks passed.</p>' }
+          ]
+        }
+      ]
+    },
+    {
+      id: "payments-api",
+      name: "payments-api",
+      kind: "git",
+      path: "~/dev/work/payments-api",
+      extraOlderCount: 6,
+      sessions: [
+        {
+          id: "sf-47",
+          role: "coder",
+          initiator: "orchestrator",
+          orchestratorId: "orch-13",
+          backend: "claude",
+          driver: "acp",
+          model: "claude-sonnet-4",
+          thinking: "high",
+          cwd: "~/dev/work/payments-api",
+          status: "error",
+          outcome: "failed",
+          fault: null,
+          failure: { code: "backend_exit", message: "Backend process exited with status 1 while running migration checks." },
+          turns: 2,
+          updated: "6m ago",
+          description: "Add idempotency key validation to refund endpoint",
+          transcript: [
+            { type: "prompt", turn: 1, time: "01:09:11", preview: "Validate X-Idempotency-Key header on POST /refunds and add integration test.", text: "Validate X-Idempotency-Key header on POST /refunds and add integration test." },
+            { type: "tool", time: "01:12:40", name: "run_command", subject: "go test ./internal/handler/...", isError: true, args: { command: "go test ./internal/handler/..." }, result: "FAIL internal/handler/refund_test.go:84: expected 409 Conflict, got 500 Internal Server Error" },
+            { type: "lifecycle", time: "01:13:02", text: "process_exit: backend exited with code 1 (failed)" }
+          ]
+        },
+        {
+          id: "sf-45",
+          role: "investigator",
+          initiator: "orchestrator",
+          orchestratorId: "orch-11",
+          backend: "codex",
+          driver: "acp",
+          model: "gpt-5.4",
+          thinking: "medium",
+          cwd: "~/dev/work/payments-api",
+          status: "idle",
+          outcome: "completed",
+          fault: { code: "storage_write_failed", message: "SQLite CommitTurn failed: database is locked (busy timeout exceeded). In-memory view retained." },
+          failure: null,
+          turns: 1,
+          updated: "41m ago",
+          description: "Inspect webhook retry backoff behavior under transient 503s",
+          transcript: [
+            { type: "prompt", turn: 1, time: "00:35:00", preview: "Trace webhook retry delays in internal/worker/dispatch.go.", text: "Trace webhook retry delays in internal/worker/dispatch.go." },
+            { type: "answer", turn: 1, time: "00:38:15", preview: "Exponential backoff starts at 2s and caps at 5m with jitter enabled.", html: '<p>Exponential backoff starts at 2s and caps at 5m with jitter enabled.</p>' }
+          ]
+        }
+      ]
+    },
+    {
+      id: "infra-scripts",
+      name: "infra-scripts",
+      kind: "dir",
+      path: "~/ops/scripts",
+      extraOlderCount: 0,
+      sessions: [
+        {
+          id: "sf-31",
+          role: "coder-simple",
+          initiator: "orchestrator",
+          orchestratorId: "orch-08",
+          backend: "codex",
+          driver: "acp",
+          model: "gpt-5.4-mini",
+          thinking: null,
+          cwd: "~/ops/scripts",
+          status: "suspended",
+          outcome: "stopped",
+          fault: null,
+          failure: null,
+          turns: 1,
+          updated: "1d ago",
+          description: "Update backup rotation shell script for weekly snapshots",
+          transcript: [
+            { type: "prompt", turn: 1, time: "Dec 16 14:20", preview: "Keep 4 weekly backups in rotate.sh.", text: "Keep 4 weekly backups in rotate.sh." },
+            { type: "lifecycle", time: "Dec 16 14:22", text: "session_suspended: stopped by orchestrator" }
+          ]
+        }
+      ]
+    }
+  ]
+};
+
+let state = {
+  projectId: "subfleet-go",
+  sessionId: "sf-48",
+  search: "",
+  status: "",
+  role: "",
+  loadedExtra: {},
+  disconnected: false,
+  autoFollow: true,
+  allExpanded: false,
+  reloadStep: 0,
+  reloading: false,
+  liveCounter: 0
+};
+
+function currentProject() {
+  return DATA.projects.find(p => p.id === state.projectId) || DATA.projects[0];
+}
+
+function projectSessions(proj) {
+  let list = [...proj.sessions];
+  if (state.loadedExtra[proj.id]) {
+    list.push({
+      id: "sf-07",
+      role: "investigator",
+      initiator: "orchestrator",
+      orchestratorId: "orch-02",
+      backend: "codex",
+      driver: "acp",
+      model: "gpt-5.4",
+      thinking: null,
+      cwd: proj.path,
+      status: "idle",
+      outcome: "completed",
+      fault: null,
+      failure: null,
+      turns: 1,
+      updated: "9d ago",
+      description: "Loaded older session page: initial daemon smoke verification",
+      transcript: [
+        { type: "prompt", turn: 1, time: "Dec 08 11:10", preview: "Verify initial daemon smoke test.", text: "Verify initial daemon smoke test." },
+        { type: "answer", turn: 1, time: "Dec 08 11:12", preview: "All smoke checks passed.", html: "<p>All smoke checks passed.</p>" }
+      ]
+    });
+  }
+  return list;
+}
+
+function filteredSessions(proj) {
+  const q = state.search.trim().toLowerCase();
+  return projectSessions(proj).filter(s => {
+    if (state.status && s.status !== state.status) return false;
+    if (state.role && s.role !== state.role) return false;
+    if (q) {
+      const hay = `${s.id} ${s.role} ${s.initiator} ${s.description} ${s.cwd}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function statusBadge(status) {
+  const map = {
+    running: '<span class="sf-badge sf-b-run">● running</span>',
+    starting: '<span class="sf-badge sf-b-run">◌ starting</span>',
+    idle: '<span class="sf-badge sf-b-idle">idle</span>',
+    suspended: '<span class="sf-badge sf-b-warn">◐ suspended</span>',
+    error: '<span class="sf-badge sf-b-err">✕ error</span>'
+  };
+  return map[status] || `<span class="sf-badge sf-b-idle">${status}</span>`;
+}
+
+function updateUrlPreview() {
+  const el = document.getElementById("urlPreview");
+  const base = `http://192.168.1.42:7338/projects/${encodeURIComponent(state.projectId)}`;
+  el.textContent = state.sessionId ? `${base}/sessions/${encodeURIComponent(state.sessionId)}` : base;
+}
+
+function renderProjects() {
+  const container = document.getElementById("projectsList");
+  document.getElementById("projectsTitle").textContent = `Projects (${DATA.projects.length})`;
+  container.innerHTML = DATA.projects.map(p => {
+    const activeCount = p.sessions.filter(s => s.status === "running" || s.status === "starting").length;
+    const errCount = p.sessions.filter(s => s.status === "error").length;
+    const faultCount = p.sessions.filter(s => s.fault).length;
+    const total = p.sessions.length + p.extraOlderCount;
+    return `
+      <button class="sf-proj-item ${p.id === state.projectId ? "active" : ""}" data-proj="${p.id}" type="button">
+        <div class="sf-proj-name">
+          <span>${p.name}</span>
+          <span class="sf-badge sf-b-idle">${p.kind === "git" ? "git" : "dir"}</span>
+        </div>
+        <div class="sf-proj-path" title="${p.path}">${p.path}</div>
+        <div class="sf-badges">
+          ${activeCount ? `<span class="sf-badge sf-b-run">${activeCount} active</span>` : ""}
+          ${errCount ? `<span class="sf-badge sf-b-err">${errCount} err</span>` : ""}
+          ${faultCount ? `<span class="sf-badge sf-b-warn">⚠ ${faultCount} fault</span>` : ""}
+          <span class="sf-badge sf-b-idle">${total} total</span>
+        </div>
+      </button>
+    `;
+  }).join("");
+
+  container.querySelectorAll("[data-proj]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.projectId = btn.dataset.proj;
+      state.search = "";
+      state.status = "";
+      state.role = "";
+      state.allExpanded = false;
+      document.getElementById("searchInput").value = "";
+      document.getElementById("statusFilter").value = "";
+      const proj = currentProject();
+      state.sessionId = proj.sessions[0] ? proj.sessions[0].id : null;
+      renderAll();
+    });
+  });
+}
+
+function renderRoleFilter(proj) {
+  const sel = document.getElementById("roleFilter");
+  const roles = [...new Set(projectSessions(proj).map(s => s.role))].sort();
+  sel.innerHTML = `<option value="">All roles</option>` + roles.map(r => `<option value="${r}" ${r === state.role ? "selected" : ""}>${r}</option>`).join("");
+}
+
+function renderSessions() {
+  const proj = currentProject();
+  renderRoleFilter(proj);
+  const all = projectSessions(proj);
+  const list = filteredSessions(proj);
+
+  document.getElementById("sessionsTitle").textContent = `${proj.name} · Sessions`;
+  const hasFilters = Boolean(state.search || state.status || state.role);
+  document.getElementById("btnClearFilters").style.display = hasFilters ? "inline-flex" : "none";
+
+  const active = all.filter(s => s.status === "running" || s.status === "starting").length;
+  const errored = all.filter(s => s.status === "error").length;
+  const faulted = all.filter(s => s.fault).length;
+  document.getElementById("projectSummary").innerHTML = `
+    <span>${all.length + (state.loadedExtra[proj.id] ? proj.extraOlderCount - 1 : proj.extraOlderCount)} total</span>
+    <span>·</span><span>${active} active</span>
+    ${errored ? `<span>·</span><span style="color:var(--sf-err)">${errored} error</span>` : ""}
+    ${faulted ? `<span>·</span><span style="color:var(--sf-warn)">${faulted} fault</span>` : ""}
+  `;
+
+  const container = document.getElementById("sessionsList");
+  if (list.length === 0) {
+    container.innerHTML = `<div class="sf-empty">No sessions match current filters in <strong>${proj.name}</strong>.</div>`;
+    return;
+  }
+
+  let html = list.map(s => `
+    <button class="sf-sess-item ${s.id === state.sessionId ? "active" : ""}" data-sess="${s.id}" type="button">
+      <div class="sf-sess-top">
+        <div style="display:flex;align-items:center;gap:5px;">
+          <span class="sf-sess-id">${s.id}</span>
+          <span class="sf-badge sf-b-role">${s.role}</span>
+        </div>
+        <div class="sf-badges">
+          ${statusBadge(s.status)}
+          ${s.fault ? '<span class="sf-badge sf-b-warn">⚠ fault</span>' : ""}
+        </div>
+      </div>
+      <div class="sf-sess-desc">${s.description}</div>
+      <div class="sf-sess-meta">
+        <span>← ${s.initiator}${s.outcome ? ` · ${s.outcome}` : ""}</span>
+        <span>${s.updated}</span>
+      </div>
+    </button>
+  `).join("");
+
+  if (proj.extraOlderCount > 0 && !state.loadedExtra[proj.id] && !hasFilters) {
+    html += `
+      <div class="sf-load-more">
+        <button class="sf-btn sf-btn-sm" id="btnLoadMore" type="button">Load older sessions (${proj.extraOlderCount} more)</button>
+      </div>
+    `;
+  }
+
+  container.innerHTML = html;
+
+  container.querySelectorAll("[data-sess]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.sessionId = btn.dataset.sess;
+      state.autoFollow = true;
+      state.allExpanded = false;
+      renderSessions();
+      renderDetail();
+      updateUrlPreview();
+    });
+  });
+
+  const loadBtn = document.getElementById("btnLoadMore");
+  if (loadBtn) {
+    loadBtn.addEventListener("click", () => {
+      state.loadedExtra[proj.id] = true;
+      renderSessions();
+    });
+  }
+}
+
+function renderDetail() {
+  const proj = currentProject();
+  const sess = projectSessions(proj).find(s => s.id === state.sessionId);
+  const head = document.getElementById("detailHead");
+  const body = document.getElementById("transcriptBody");
+  const openAttr = state.allExpanded ? "open" : "";
+  document.getElementById("btnToggleAll").textContent = state.allExpanded ? "Collapse all" : "Expand all";
+
+  if (!sess) {
+    head.innerHTML = `<div class="sf-detail-desc">No session selected</div>`;
+    body.innerHTML = `<div class="sf-empty">Select a session from <strong>${proj.name}</strong> to inspect its metadata and chronological transcript.</div>`;
+    return;
+  }
+
+  head.innerHTML = `
+    <div class="sf-detail-title-row">
+      <div class="sf-detail-title-left">
+        <span class="sf-sess-id" style="font-size:13.5px;">${sess.id}</span>
+        <span class="sf-badge sf-b-role">${sess.role}</span>
+        ${statusBadge(sess.status)}
+        ${sess.outcome ? `<span class="sf-badge sf-b-idle">${sess.outcome}</span>` : ""}
+        <span class="sf-detail-desc">${sess.description}</span>
+      </div>
+    </div>
+    <div class="sf-meta-grid">
+      <span>Initiator: <b>${sess.initiator}</b></span>
+      <span>Orchestrator: <b>${sess.orchestratorId}</b></span>
+      <span>Backend: <b>${sess.backend}/${sess.driver}</b></span>
+      ${sess.model ? `<span>Model: <b>${sess.model}${sess.thinking ? " (" + sess.thinking + ")" : ""}</b></span>` : ""}
+      <span>CWD: <b>${sess.cwd}</b></span>
+      <span>Turns: <b>${sess.turns}</b></span>
+      <span>Updated: <b>${sess.updated}</b></span>
+    </div>
+    ${sess.fault ? `<div class="sf-fault-box"><strong>Storage fault (${sess.fault.code}):</strong> ${sess.fault.message}</div>` : ""}
+    ${sess.failure ? `<div class="sf-fail-box"><strong>Failure (${sess.failure.code}):</strong> ${sess.failure.message}</div>` : ""}
+  `;
+
+  body.innerHTML = sess.transcript.map(ev => {
+    if (ev.type === "prompt") {
+      return `
+        <details class="sf-details sf-kind-prompt" ${openAttr}>
+          <summary>
+            <div class="sf-details-left">
+              <span class="sf-badge sf-b-run">Prompt · T${ev.turn}</span>
+              <span class="sf-details-preview">${ev.preview}</span>
+            </div>
+            <span class="sf-details-time">${ev.time}<span class="sf-chev">▾</span></span>
+          </summary>
+          <div class="sf-details-body">${ev.text}</div>
+        </details>
+      `;
+    }
+    if (ev.type === "answer") {
+      return `
+        <details class="sf-details sf-kind-answer" ${openAttr}>
+          <summary>
+            <div class="sf-details-left">
+              <span class="sf-badge sf-b-ok">Answer · T${ev.turn}</span>
+              <span class="sf-details-preview">${ev.preview}</span>
+            </div>
+            <span class="sf-details-time">${ev.time}<span class="sf-chev">▾</span></span>
+          </summary>
+          <div class="sf-details-body">${ev.html}</div>
+        </details>
+      `;
+    }
+    if (ev.type === "thinking") {
+      return `
+        <details class="sf-details" ${openAttr}>
+          <summary>
+            <div class="sf-details-left">
+              <span class="sf-badge sf-b-idle">Thinking</span>
+              <span class="sf-details-preview">${ev.preview}</span>
+            </div>
+            <span class="sf-details-time">${ev.time}<span class="sf-chev">▾</span></span>
+          </summary>
+          <div class="sf-details-body"><pre class="sf-code" style="margin:0;">${ev.full}</pre></div>
+        </details>
+      `;
+    }
+    if (ev.type === "tool") {
+      const argRows = Object.entries(ev.args).map(([k, v]) => `<div class="sf-kv-k">${k}</div><div>${String(v)}</div>`).join("");
+      return `
+        <details class="sf-details ${ev.isError ? "sf-kind-tool-err" : ""}" ${openAttr}>
+          <summary>
+            <div class="sf-details-left">
+              <span class="sf-badge ${ev.isError ? "sf-b-err" : "sf-b-idle"}">${ev.isError ? "✕ Tool error" : "⚙ Tool"}</span>
+              <span class="sf-inline-code">${ev.name}</span>
+              <span class="sf-details-preview">${ev.subject}</span>
+            </div>
+            <span class="sf-details-time">${ev.time}<span class="sf-chev">▾</span></span>
+          </summary>
+          <div class="sf-details-body">
+            <div class="sf-kv">${argRows}</div>
+            <pre class="sf-code">${ev.result}</pre>
+          </div>
+        </details>
+      `;
+    }
+    if (ev.type === "subagent") {
+      return `
+        <div class="sf-chip-row">
+          <span>↗ <strong>Subagent:</strong> ${ev.text} · <button class="sf-link" data-jump="${ev.targetId}" type="button">Open ${ev.targetId}</button></span>
+          <span>${ev.time}</span>
+        </div>
+      `;
+    }
+    if (ev.type === "workflow") {
+      return `<div class="sf-chip-row"><span>⇄ <strong>Workflow:</strong> ${ev.text}</span><span>${ev.time}</span></div>`;
+    }
+    return `<div class="sf-chip-row"><span>• <strong>Lifecycle:</strong> ${ev.text}</span><span>${ev.time}</span></div>`;
+  }).join("");
+
+  body.querySelectorAll("[data-jump]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.sessionId = btn.dataset.jump;
+      state.autoFollow = true;
+      state.allExpanded = false;
+      renderSessions();
+      renderDetail();
+      updateUrlPreview();
+    });
+  });
+
+  const sc = document.getElementById("transcriptScroll");
+  if (state.autoFollow) {
+    sc.scrollTop = sc.scrollHeight;
+  }
+  updateTailBar();
+}
+
+function updateTailBar() {
+  const sc = document.getElementById("transcriptScroll");
+  const atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight <= 18;
+  state.autoFollow = atBottom;
+  document.getElementById("tailStatus").textContent = atBottom
+    ? "● Following live output"
+    : "⏸ Auto-follow paused (scrolled up)";
+  document.getElementById("btnJumpTail").style.display = atBottom ? "none" : "inline-flex";
+}
+
+function renderAll() {
+  renderProjects();
+  renderSessions();
+  renderDetail();
+  updateUrlPreview();
+}
+
+document.getElementById("searchInput").addEventListener("input", e => { state.search = e.target.value; renderSessions(); });
+document.getElementById("statusFilter").addEventListener("change", e => { state.status = e.target.value; renderSessions(); });
+document.getElementById("roleFilter").addEventListener("change", e => { state.role = e.target.value; renderSessions(); });
+document.getElementById("btnClearFilters").addEventListener("click", () => {
+  state.search = ""; state.status = ""; state.role = "";
+  document.getElementById("searchInput").value = "";
+  document.getElementById("statusFilter").value = "";
+  document.getElementById("roleFilter").value = "";
+  renderSessions();
+});
+
+document.getElementById("transcriptScroll").addEventListener("scroll", updateTailBar);
+document.getElementById("btnJumpTail").addEventListener("click", () => {
+  const sc = document.getElementById("transcriptScroll");
+  sc.scrollTop = sc.scrollHeight;
+  state.autoFollow = true;
+  updateTailBar();
+});
+document.getElementById("btnToggleAll").addEventListener("click", () => {
+  state.allExpanded = !state.allExpanded;
+  document.querySelectorAll("#transcriptBody details.sf-details").forEach(d => { d.open = state.allExpanded; });
+  document.getElementById("btnToggleAll").textContent = state.allExpanded ? "Collapse all" : "Expand all";
+  updateTailBar();
+});
+
+document.getElementById("btnDesktop").addEventListener("click", () => {
+  document.getElementById("sfApp").classList.remove("sf-narrow");
+  document.getElementById("btnDesktop").classList.add("sf-btn-active");
+  document.getElementById("btnNarrow").classList.remove("sf-btn-active");
+});
+document.getElementById("btnNarrow").addEventListener("click", () => {
+  document.getElementById("sfApp").classList.add("sf-narrow");
+  document.getElementById("btnNarrow").classList.add("sf-btn-active");
+  document.getElementById("btnDesktop").classList.remove("sf-btn-active");
+});
+
+document.getElementById("btnSimEvent").addEventListener("click", () => {
+  state.liveCounter++;
+  const proj = currentProject();
+  const sess = projectSessions(proj).find(s => s.id === state.sessionId) || proj.sessions[0];
+  if (!sess) return;
+  sess.updated = "just now";
+  sess.transcript.push({
+    type: "answer",
+    turn: sess.turns,
+    time: "01:25:0" + (state.liveCounter % 10),
+    preview: `Live streamed update #${state.liveCounter}: integration test TestLANMonitorIsolation passed.`,
+    html: `<p>Live streamed update #${state.liveCounter}: integration test <span class="sf-inline-code">TestLANMonitorIsolation</span> passed.</p>`
+  });
+  renderSessions();
+  renderDetail();
+});
+
+function setDisconnected(off) {
+  state.disconnected = off;
+  const pill = document.getElementById("connPill");
+  const banner = document.getElementById("disconnectBanner");
+  const btn = document.getElementById("btnToggleConn");
+  if (off) {
+    pill.className = "sf-pill sf-pill-off";
+    pill.innerHTML = '<span class="sf-dot"></span> Disconnected';
+    banner.style.display = "flex";
+    btn.textContent = "Restore connection";
+  } else {
+    pill.className = "sf-pill sf-pill-live";
+    pill.innerHTML = '<span class="sf-dot"></span> Live';
+    banner.style.display = "none";
+    btn.textContent = "Simulate disconnect";
+  }
+}
+document.getElementById("btnToggleConn").addEventListener("click", () => setDisconnected(!state.disconnected));
+document.getElementById("btnReconnectNow").addEventListener("click", () => setDisconnected(false));
+
+document.getElementById("btnReload").addEventListener("click", () => {
+  if (state.reloading) return;
+  state.reloading = true;
+  const btn = document.getElementById("btnReload");
+  btn.disabled = true;
+  btn.textContent = "↻ Reloading...";
+  const outcomes = [
+    { cls: "sf-banner sf-banner-ok", text: "Config reloaded successfully (active sessions unaffected)." },
+    { cls: "sf-banner sf-banner-warn", text: "Config reloaded with warning: server.port changes require daemon restart to take effect." },
+    { cls: "sf-banner sf-banner-err", text: "Config reload failed: line 42: unknown field 'agents.coder.invalid_key'." }
+  ];
+  const pick = outcomes[state.reloadStep % outcomes.length];
+  state.reloadStep++;
+  setTimeout(() => {
+    state.reloading = false;
+    btn.disabled = false;
+    btn.textContent = "↻ Reload config";
+    const b = document.getElementById("reloadBanner");
+    b.className = pick.cls;
+    document.getElementById("reloadText").textContent = pick.text;
+    b.style.display = "flex";
+  }, 550);
+});
+document.getElementById("btnDismissReload").addEventListener("click", () => {
+  document.getElementById("reloadBanner").style.display = "none";
+});
+
+renderAll();
+</script>
+</body>
+</html>
