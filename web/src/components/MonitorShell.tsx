@@ -22,6 +22,8 @@ import {
   sessionDetailQueryKey,
   useWebStream,
 } from '../state/useWebStream';
+import { FileViewerDrawer } from './fileviewer/FileViewerDrawer';
+import type { FileRequest } from './fileviewer/linkText';
 import { ProjectsPane } from './ProjectsPane';
 import { SessionHeader } from './SessionHeader';
 import { SessionsPane } from './SessionsPane';
@@ -103,6 +105,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const queryClient = useQueryClient();
   const isNarrow = useIsNarrowViewport();
 
+  const [file, setFile] = useState<FileRequest>();
+  const [fileSession, setFileSession] = useState(sessionId);
+  if (fileSession !== sessionId) {
+    setFileSession(sessionId);
+    setFile(undefined);
+  }
   const [filterProjectKey, setFilterProjectKey] = useState(projectKey);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -471,6 +479,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           onSelectSession={handleSelectSession}
         />
         <TranscriptView
+          onOpenFile={setFile}
           sessionId={sessionDetail.session.id}
           lastEventSeq={sessionDetail.last_event_seq}
           entries={visibleEntries}
@@ -496,6 +505,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         selectedProjectName={selectedProject?.name}
       />
 
+      <FileViewerDrawer
+        request={file}
+        isNarrow={isNarrow}
+        onClose={() => setFile(undefined)}
+        refetch={sessionDetailQuery.refetch}
+      />
       {isNarrow ? (
         <main className="sf-narrow-main">
           {sessionId ? (

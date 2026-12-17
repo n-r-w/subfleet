@@ -1,0 +1,135 @@
+import { Button, Spin } from 'antd';
+import { useCallback, useState } from 'react';
+import { Link } from 'react-router';
+import { buildFileContentUrl, WebFileApiError } from '../../api/client';
+import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
+import { renderSafeMarkdown } from '../../markdown/render';
+import { CodeViewer } from './CodeViewer';
+import { Download, type MarkdownMode } from './FileViewerHeader';
+
+const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
+  grant_invalid: 'Expired or invalid file link',
+  file_not_found: 'File not found on the host',
+  permission_denied: 'Permission denied on the host',
+  non_regular_file: 'Not a regular file',
+  internal_error: 'Unable to open file',
+  unreachable: 'Daemon unreachable',
+};
+
+interface BodyProps {
+  file?: WebFileResponse;
+  error: Error | null;
+  standalone: boolean;
+  mode: MarkdownMode;
+  lineStart?: number;
+  lineEnd?: number;
+  scrollNonce: number;
+}
+
+function MarkdownPreview({ text }: { text: string }) {
+  const showPreview = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node) node.innerHTML = renderSafeMarkdown(text, { allowAppRoutes: false });
+    },
+    [text],
+  );
+  return <div className="sf-markdown sf-file-markdown" ref={showPreview} />;
+}
+
+function ImagePreview({ file }: { file: WebFileResponse }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="sf-image-canvas">
+      {failed ? (
+        <div role="alert">Image preview unavailable. Reopen the link or download the file.</div>
+      ) : (
+        <img
+          src={buildFileContentUrl(file.token, false)}
+          alt={file.name}
+          onError={() => setFailed(true)}
+        />
+      )}
+    </div>
+  );
+}
+
+export function FileViewerBody({
+  file,
+  error,
+  standalone,
+  mode,
+  lineStart,
+  lineEnd,
+  scrollNonce,
+}: BodyProps) {
+  if (error) {
+    const code =
+      error instanceof WebFileApiError
+        ? error.status === 0
+          ? 'unreachable'
+          : (error.code ?? 'internal_error')
+        : 'internal_error';
+    return (
+      <section className="sf-file-card" role="alert" data-code={code}>
+        <h3>{errorTitles[code]}</h3>
+        <p>{error.message}</p>
+        {code === 'grant_invalid' ? (
+          <>
+            <p>Return to the session transcript and reopen the file link.</p>
+            {standalone && !(error instanceof WebFileApiError && error.sessionId) ? (
+              <Link to="/">Open Web Monitor</Link>
+            ) : null}
+          </>
+        ) : null}
+      </section>
+    );
+  }
+  if (!file)
+    return (
+      <div className="sf-empty-pad">
+        <Spin />
+      </div>
+    );
+  const kind = file.preview_kind;
+  if (kind === 'markdown' && mode === 'preview') {
+    return <MarkdownPreview text={file.text ?? ''} />;
+  }
+  if (kind === 'text' || kind === 'markdown') {
+    return (
+      <CodeViewer
+        text={file.text ?? ''}
+        language={kind === 'markdown' ? 'markdown' : file.language}
+        lineStart={lineStart}
+        lineEnd={lineEnd}
+        scrollNonce={scrollNonce}
+      />
+    );
+  }
+  if (kind === 'image') return <ImagePreview file={file} />;
+  return (
+    <section className="sf-file-card">
+      <h3>{file.name}</h3>
+      <p>{file.path}</p>
+      <p>{file.size} bytes</p>
+      {kind === 'oversized' ? (
+        <p>Preview limit: {file.preview_limit_bytes} bytes. Download to read the full file.</p>
+      ) : null}
+      {kind === 'binary' ? (
+        <>
+          <p>{file.media_type}</p>
+          <p>No preview is available for this format.</p>
+        </>
+      ) : null}
+      {kind === 'pdf' ? (
+        <Button
+          href={buildFileContentUrl(file.token, false)}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Open PDF in new tab
+        </Button>
+      ) : null}
+      <Download token={file.token} />
+    </section>
+  );
+}

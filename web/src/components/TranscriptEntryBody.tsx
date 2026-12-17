@@ -1,13 +1,20 @@
 import { CopyOutlined } from '@ant-design/icons';
 import { Button, Tag } from 'antd';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { TranscriptEntry } from '../api/types';
 import { renderSafeMarkdown } from '../markdown/render';
+import {
+  handleFileLinkClick,
+  type OpenFile,
+  parseFileViewerRoute,
+  renderTextWithFileLinks,
+} from './fileviewer/linkText';
 import { SubagentCallBody } from './SubagentCallBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
 export interface TranscriptEntryBodyProps {
   entry: TranscriptEntry;
+  onOpenFile?: OpenFile;
   subagentRoles: Record<string, string>;
 }
 
@@ -54,13 +61,47 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-export function TranscriptEntryBody({ entry, subagentRoles }: TranscriptEntryBodyProps) {
+export function TranscriptEntryBody({
+  entry,
+  subagentRoles,
+  onOpenFile,
+}: TranscriptEntryBodyProps) {
+  const markdownRef = useRef<HTMLDivElement>(null);
   const sanitizedMarkdown = useMemo(() => {
     if (entry.kind !== 'answer') {
       return '';
     }
-    return renderSafeMarkdown(entry.text ?? '');
-  }, [entry.kind, entry.text]);
+    return renderSafeMarkdown(entry.text ?? '', { fileLinks: entry.file_links });
+  }, [entry.kind, entry.text, entry.file_links]);
+
+  useLayoutEffect(() => {
+    if (markdownRef.current) markdownRef.current.innerHTML = sanitizedMarkdown;
+  }, [sanitizedMarkdown]);
+
+  useEffect(() => {
+    const root = markdownRef.current;
+    if (!root || !onOpenFile) return;
+    const handleClick = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const anchor = event.target.closest('a[href^="/files/"]');
+      const target = parseFileViewerRoute(anchor?.getAttribute('href') ?? '');
+      if (!target) return;
+      const link = entry.file_links?.find(
+        (item) =>
+          item.token === target.token &&
+          item.line_start === target.lineStart &&
+          item.line_end === target.lineEnd,
+      );
+      if (link)
+        handleFileLinkClick(
+          event,
+          { ...target, sourceRef: { entryIndex: entry.index, rawTarget: link.raw_target } },
+          onOpenFile,
+        );
+    };
+    root.addEventListener('click', handleClick);
+    return () => root.removeEventListener('click', handleClick);
+  }, [entry, onOpenFile]);
 
   if (entry.kind === 'answer') {
     const showCopy = canUseClipboard() && Boolean(entry.text);
@@ -71,13 +112,7 @@ export function TranscriptEntryBody({ entry, subagentRoles }: TranscriptEntryBod
             <CopyButton text={entry.text ?? ''} />
           </div>
         ) : null}
-        {entry.text ? (
-          <div
-            className="sf-markdown"
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: HTML is strictly sanitized via DOMPurify in renderSafeMarkdown.
-            dangerouslySetInnerHTML={{ __html: sanitizedMarkdown }}
-          />
-        ) : null}
+        {entry.text ? <div ref={markdownRef} className="sf-markdown" /> : null}
       </div>
     );
   }
@@ -117,7 +152,7 @@ export function TranscriptEntryBody({ entry, subagentRoles }: TranscriptEntryBod
             <dl className="sf-args-list">
               {(() => {
                 const seenKeys = new Map<string, number>();
-                return entry.tool_args.map((arg) => {
+                return entry.tool_args.map((arg, index) => {
                   const occurrence = seenKeys.get(arg.key) ?? 0;
                   seenKeys.set(arg.key, occurrence + 1);
                   const rowKey = occurrence === 0 ? arg.key : `${arg.key}#${occurrence}`;
@@ -127,7 +162,15 @@ export function TranscriptEntryBody({ entry, subagentRoles }: TranscriptEntryBod
                         <code>{arg.key}</code>
                       </dt>
                       <dd>
-                        <pre className="sf-code-block">{arg.value}</pre>
+                        <pre className="sf-code-block">
+                          {renderTextWithFileLinks(
+                            arg.value,
+                            arg.file_links,
+                            entry.index,
+                            onOpenFile,
+                            { index, key: arg.key },
+                          )}
+                        </pre>
                       </dd>
                     </div>
                   );
@@ -169,7 +212,13 @@ export function TranscriptEntryBody({ entry, subagentRoles }: TranscriptEntryBod
           {showCopy ? <CopyButton text={copySource} /> : null}
         </div>
       ) : null}
-      {entry.text ? <pre className="sf-plain-text">{entry.text}</pre> : null}
+      {entry.text ? (
+        <pre className="sf-plain-text">
+          {entry.kind === 'prompt'
+            ? renderTextWithFileLinks(entry.text, entry.file_links, entry.index, onOpenFile)
+            : entry.text}
+        </pre>
+      ) : null}
       {entry.detail && entry.detail !== entry.text ? (
         <pre className="sf-plain-text">{entry.detail}</pre>
       ) : null}

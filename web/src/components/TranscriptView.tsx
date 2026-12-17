@@ -15,6 +15,7 @@ import {
   formatShortTime,
   hasExpandableTranscriptBody,
 } from '../utils/format';
+import type { OpenFile } from './fileviewer/linkText';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 
 const SCROLL_THRESHOLD_PX = 20;
@@ -22,6 +23,7 @@ const SCROLL_THRESHOLD_PX = 20;
 export interface TranscriptViewProps {
   sessionId: string;
   lastEventSeq?: number;
+  onOpenFile?: OpenFile;
   entries: TranscriptEntry[];
   subagentRoles: Record<string, string>;
 }
@@ -29,6 +31,7 @@ export interface TranscriptViewProps {
 export function TranscriptView({
   sessionId,
   lastEventSeq,
+  onOpenFile,
   entries,
   subagentRoles,
 }: TranscriptViewProps) {
@@ -150,11 +153,15 @@ export function TranscriptView({
             </div>
           ),
           children: expandable ? (
-            <TranscriptEntryBody entry={entry} subagentRoles={subagentRoles} />
+            <TranscriptEntryBody
+              onOpenFile={onOpenFile}
+              entry={entry}
+              subagentRoles={subagentRoles}
+            />
           ) : null,
         };
       }),
-    [entries, subagentRoles],
+    [entries, subagentRoles, onOpenFile],
   );
 
   return (

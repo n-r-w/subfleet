@@ -142,13 +142,14 @@ export function useWebStream({
         needsReplacementFleetSyncRef.current = false;
         fleetRefreshRef.current?.requestAll();
 
+        // A restart invalidates grants even for previously healthy sessions.
+        void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
         const currentSession = activeSessionRef.current;
         if (currentSession) {
-          const detailKey = sessionDetailQueryKey(currentSession);
-          const state = queryClient.getQueryState(detailKey);
-          if (state?.status === 'error') {
-            void queryClient.refetchQueries({ queryKey: detailKey, exact: true });
-          }
+          void queryClient.refetchQueries({
+            queryKey: sessionDetailQueryKey(currentSession),
+            exact: true,
+          });
         }
       } else if (needsReplacementFleetSyncRef.current) {
         needsReplacementFleetSyncRef.current = false;

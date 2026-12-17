@@ -1,7 +1,22 @@
-import { describe, expect, it } from 'vitest';
-import { buildProjectSessionsUrl, buildWebStreamUrl } from './client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  buildFileContentUrl,
+  buildFileViewerRoute,
+  buildProjectSessionsUrl,
+  buildWebStreamUrl,
+  fetchWebFile,
+  WebFileApiError,
+} from './client';
 
 describe('API URL builders', () => {
+  it('encodes grants as one path segment and keeps locators out of content requests', () => {
+    expect(buildFileViewerRoute('a/b')).toBe('/files/a%2Fb');
+    expect(buildFileViewerRoute('abc', 2)).toBe('/files/abc#L2');
+    expect(buildFileViewerRoute('abc', 2, 5)).toBe('/files/abc#L2-L5');
+    expect(buildFileContentUrl('a/b', false)).toBe('/api/v1/web/files/a%2Fb/content');
+    expect(buildFileContentUrl('abc', true)).toBe('/api/v1/web/files/abc/content?download=true');
+  });
+
   // Verifies unset or empty query parameters are strictly omitted on project sessions requests.
   it('omits unset and empty query parameters in buildProjectSessionsUrl', () => {
     expect(buildProjectSessionsUrl('p_123')).toBe('/api/v1/projects/p_123/sessions');
@@ -31,5 +46,47 @@ describe('API URL builders', () => {
     expect(buildWebStreamUrl(null, 5)).toBe('/api/v1/web/stream');
     expect(buildWebStreamUrl('sf-1', 0)).toBe('/api/v1/web/stream?session=sf-1&after_seq=0');
     expect(buildWebStreamUrl('sf-1', 42)).toBe('/api/v1/web/stream?session=sf-1&after_seq=42');
+  });
+});
+
+describe('fetchWebFile', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  it('passes cancellation through and preserves empty text', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ text: '' }));
+    vi.stubGlobal('fetch', fetcher);
+    const signal = new AbortController().signal;
+    expect(await fetchWebFile('a/b', signal)).toEqual({ text: '' });
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/v1/web/files/a%2Fb',
+      expect.objectContaining({ signal }),
+    );
+  });
+  it('distinguishes structured and plain HTTP errors from network failures', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json(
+            { code: 'file_not_found', error: 'gone', path: '/x', session_id: 's' },
+            { status: 404 },
+          ),
+        )
+        .mockResolvedValueOnce(new Response('gateway', { status: 502 }))
+        .mockRejectedValueOnce(new TypeError('offline')),
+    );
+    const error = await fetchWebFile('t').catch((e) => e);
+    expect(error).toBeInstanceOf(WebFileApiError);
+    expect(error).toMatchObject({
+      status: 404,
+      code: 'file_not_found',
+      message: 'gone',
+      path: '/x',
+      sessionId: 's',
+    });
+    await expect(fetchWebFile('t')).rejects.toMatchObject({ status: 502, message: 'gateway' });
+    await expect(fetchWebFile('t')).rejects.toMatchObject({ status: 0, message: 'offline' });
   });
 });

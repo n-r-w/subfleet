@@ -5,6 +5,9 @@ import type {
   ProjectsResponse,
   ReloadResult,
   SessionDetailResponse,
+  WebFileErrorCode,
+  WebFileErrorDetail,
+  WebFileResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -19,24 +22,26 @@ export class ApiError extends Error {
   }
 }
 
-async function parseErrorMessage(response: Response): Promise<string> {
+type ParsedError = ErrorDetail & Partial<WebFileErrorDetail>;
+
+async function parseErrorDetail(response: Response): Promise<ParsedError> {
   const fallback = `HTTP ${response.status} ${response.statusText || 'Error'}`.trim();
   const contentType = response.headers.get('content-type') ?? '';
   if (contentType.includes('application/json')) {
     try {
-      const payload = (await response.json()) as Partial<ErrorDetail>;
+      const payload = (await response.json()) as Partial<WebFileErrorDetail>;
       if (typeof payload.error === 'string' && payload.error.trim().length > 0) {
-        return payload.error;
+        return { ...payload, error: payload.error };
       }
     } catch {
-      return fallback;
+      return { error: fallback };
     }
   }
   try {
     const text = (await response.text()).trim();
-    return text.length > 0 ? text : fallback;
+    return { error: text || fallback };
   } catch {
-    return fallback;
+    return { error: fallback };
   }
 }
 
@@ -49,8 +54,8 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!response.ok) {
-    const detail = await parseErrorMessage(response);
-    throw new ApiError(response.status, detail);
+    const detail = await parseErrorDetail(response);
+    throw new ApiError(response.status, detail.error);
   }
   return (await response.json()) as T;
 }
@@ -117,6 +122,46 @@ export function fetchSessionDetail(
   return requestJson<SessionDetailResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
     signal,
   });
+}
+
+export class WebFileApiError extends ApiError {
+  readonly code?: WebFileErrorCode;
+  readonly path?: string;
+  readonly sessionId?: string;
+
+  // A zero status means the daemon could not be reached.
+  constructor(status: number, detail: ParsedError) {
+    super(status, detail.error);
+    this.name = 'WebFileApiError';
+    this.code = detail.code;
+    this.path = detail.path;
+    this.sessionId = detail.session_id;
+  }
+}
+
+function fileUrl(token: string) {
+  return `/api/v1/web/files/${encodeURIComponent(token)}`;
+}
+
+export function buildFileContentUrl(token: string, download: boolean): string {
+  return `${fileUrl(token)}/content${download ? '?download=true' : ''}`;
+}
+
+export function buildFileViewerRoute(token: string, lineStart?: number, lineEnd?: number): string {
+  const hash = lineStart ? `#L${lineStart}${lineEnd ? `-L${lineEnd}` : ''}` : '';
+  return `/files/${encodeURIComponent(token)}${hash}`;
+}
+
+export async function fetchWebFile(token: string, signal?: AbortSignal): Promise<WebFileResponse> {
+  let response: Response;
+  try {
+    response = await fetch(fileUrl(token), { signal, headers: { Accept: 'application/json' } });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new WebFileApiError(0, { error: error instanceof Error ? error.message : String(error) });
+  }
+  if (!response.ok) throw new WebFileApiError(response.status, await parseErrorDetail(response));
+  return response.json();
 }
 
 export function postReload(): Promise<ReloadResult> {

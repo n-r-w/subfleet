@@ -292,7 +292,7 @@ describe('useWebStream hook', () => {
     expect(FakeEventSource.instances).toHaveLength(4);
     expect(FakeEventSource.instances[3]?.url).toBe('/api/v1/web/stream?session=sf-1&after_seq=11');
 
-    // Act reopen after disconnect -> invalidates projects/projectSessions; does not refetch healthy sessionDetail.
+    // Act reopen after disconnect -> refreshes active grants, leaving inactive sessions stale.
     act(() => {
       FakeEventSource.instances[3]?.emitOpen();
     });
@@ -305,9 +305,14 @@ describe('useWebStream hook', () => {
       { queryKey: ['projectSessions'] },
       { cancelRefetch: false },
     );
-    expect(refetchSpy).not.toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: sessionDetailQueryKey('sf-1') }),
-    );
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ['sessionDetail'],
+      refetchType: 'none',
+    });
+    expect(queryClient.getQueryState(sessionDetailQueryKey('sf-2'))?.isInvalidated).toBe(true);
+    expect(
+      refetchSpy.mock.calls.filter(([filters]) => filters?.queryKey?.[0] === 'sessionDetail'),
+    ).toEqual([[{ queryKey: sessionDetailQueryKey('sf-1'), exact: true }]]);
 
     // Act receive session_missing for sf-1 -> marks missing and detaches ?session= from stream.
     act(() => {
@@ -352,7 +357,7 @@ describe('useWebStream hook', () => {
     );
   });
 
-  // Verifies reconnect refetches sessionDetail only when its query is currently in error state.
+  // Verifies reconnect refetches sessionDetail also when its query is currently in error state.
   it('refetches errored sessionDetail on reconnect after outage', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

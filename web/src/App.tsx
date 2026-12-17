@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { theme as antdTheme, ConfigProvider } from 'antd';
 import { useMemo } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { FileViewerPage } from './components/fileviewer/FileViewerPage';
 import { MonitorShell } from './components/MonitorShell';
 import { useThemeMode } from './state/theme';
 
@@ -56,6 +57,7 @@ export function App() {
               path="/sessions/:sessionId"
               element={<MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />}
             />
+            <Route path="/files/:token" element={<FileViewerPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>

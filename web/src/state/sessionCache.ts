@@ -36,7 +36,37 @@ export function mergeSessionDetailSnapshot(
     existing.session.id === incoming.session.id &&
     incoming.last_event_seq < existing.last_event_seq
   ) {
-    return existing;
+    // A live patch overtook the snapshot. Refresh grants, never the older entry contents.
+    let entries: SessionDetailCache['entriesByIndex'] | undefined;
+    for (const entry of incoming.entries) {
+      const current = existing.entriesByIndex[entry.index];
+      if (!current || current.kind !== entry.kind || current.text !== entry.text) continue;
+      const args = current.tool_args;
+      if (
+        args?.length !== entry.tool_args?.length ||
+        args?.some((arg, i) => {
+          const candidate = entry.tool_args?.[i];
+          return arg.key !== candidate?.key || arg.value !== candidate.value;
+        })
+      )
+        continue;
+      if (
+        !current.file_links &&
+        !entry.file_links &&
+        !args?.some((arg, i) => arg.file_links || entry.tool_args?.[i]?.file_links)
+      )
+        continue;
+      entries ??= { ...existing.entriesByIndex };
+      entries[entry.index] = {
+        ...current,
+        file_links: entry.file_links,
+        tool_args: args?.map((arg, i) => ({
+          ...arg,
+          file_links: entry.tool_args?.[i]?.file_links,
+        })),
+      };
+    }
+    return entries ? { ...existing, entriesByIndex: entries } : existing;
   }
   return createSessionDetailCache(incoming);
 }

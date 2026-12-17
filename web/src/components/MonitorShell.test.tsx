@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSessionsResponse, ProjectsResponse } from '../api/types';
 import { formatTimestamp } from '../utils/format';
@@ -134,6 +134,120 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
+
+  it.each(['success', 'grant_invalid', 'internal_error'])(
+    'recovers a live grant once without losing scroll or expansion (retry result: %s)',
+    async (result) => {
+      const success = result === 'success';
+      const original = {
+        index: 1,
+        kind: 'answer',
+        text: '[src](src.go#L2)',
+        created_at: PRIOR_DAY_ISO,
+        hidden: false,
+        turn_number: 1,
+        status: 'info',
+      };
+      const entry = (token: string) => ({
+        ...original,
+        file_links: [{ raw_target: 'src.go#L2', line_start: 2, token }],
+      });
+      const snapshot = {
+        session: { ...SAMPLE_SESSIONS.sessions[0], last_event_seq: 1 },
+        project_key: 'p_alpha',
+        entries: [],
+        last_event_seq: 1,
+        subagent_roles: {},
+      };
+      let resolveRefresh: (r: Response) => void = () => {};
+      const pending = new Promise<Response>((resolve) => {
+        resolveRefresh = resolve;
+      });
+      const requests: string[] = [];
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requests.push(url);
+        if (url === '/api/v1/projects') return Response.json(SAMPLE_PROJECTS);
+        if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
+        if (url.includes('/api/v1/sessions/'))
+          return requests.indexOf(url) === requests.length - 1 ? Response.json(snapshot) : pending;
+        if (result === 'internal_error' && url.endsWith('/fresh'))
+          return Response.json({ code: result, error: 'read failure' }, { status: 500 });
+        if (success && url.endsWith('/fresh'))
+          return Response.json({
+            token: 'fresh',
+            session_id: 'sf-cached-1',
+            name: 'src.go',
+            path: '/src.go',
+            size: 10,
+            preview_kind: 'text',
+            language: 'go',
+            text: 'package main\n// value',
+          });
+        return Response.json({ code: 'grant_invalid', error: 'expired grant' }, { status: 404 });
+      });
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })}
+        >
+          <MemoryRouter initialEntries={['/projects/p_alpha/sessions/sf-cached-1']}>
+            <Link to="/projects/p_alpha/sessions/other">switch session</Link>
+            <Routes>
+              <Route
+                path="/projects/:projectKey/sessions/:sessionId"
+                element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      const scroll = await screen.findByTestId('transcript-scroll-container');
+      await waitFor(() =>
+        expect(StubEventSource.instances.at(-1)?.url).toContain('session=sf-cached-1'),
+      );
+      act(() =>
+        StubEventSource.instances.at(-1)?.emitEvent('transcript_patches', {
+          seq: 2,
+          patches: [{ op: 'append', entry: entry('old') }],
+        }),
+      );
+      fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
+      Object.defineProperties(scroll, {
+        scrollHeight: { value: 1200 },
+        clientHeight: { value: 300 },
+      });
+      scroll.scrollTop = 115;
+      fireEvent.scroll(scroll);
+      fireEvent.click(await screen.findByRole('link', { name: 'src' }));
+      const dialog = await screen.findByRole('dialog');
+      await waitFor(() =>
+        expect(requests.filter((u) => u.endsWith('/sessions/sf-cached-1'))).toHaveLength(2),
+      );
+      expect(within(dialog).queryByRole('alert')).toBeNull();
+      expect(dialog.querySelector('.ant-spin')).not.toBeNull();
+      resolveRefresh(Response.json({ ...snapshot, entries: [entry('fresh')] }));
+      if (success) {
+        const rows = await within(dialog).findAllByRole('row');
+        expect(rows[1]).toHaveClass('sf-line-target');
+        expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute(
+          'href',
+          '/api/v1/web/files/fresh/content?download=true',
+        );
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      } else {
+        expect(await within(dialog).findByRole('alert')).toHaveAttribute('data-code', result);
+      }
+      expect(requests.filter((u) => u.includes('/web/files/'))).toEqual([
+        '/api/v1/web/files/old',
+        '/api/v1/web/files/fresh',
+      ]);
+      expect(requests.filter((u) => u.endsWith('/sessions/sf-cached-1'))).toHaveLength(2);
+      expect(scroll.scrollTop).toBe(115);
+      expect(scroll.querySelector('a')).toHaveAttribute('href', '/files/fresh#L2');
+      if (!success) fireEvent.click(screen.getByText('switch session'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    },
+  );
 
   // Verifies Finding #5 and Finding #8: cached Projects and Sessions panes stay visible when background refreshes fail during disconnect, and timestamps include full-timestamp tooltips.
   it('retains cached Projects and Sessions lists when background refreshes fail and exposes full timestamp tooltips', async () => {

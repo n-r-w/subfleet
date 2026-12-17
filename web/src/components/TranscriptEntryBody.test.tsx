@@ -1,0 +1,144 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TranscriptEntry } from '../api/types';
+import { TranscriptEntryBody } from './TranscriptEntryBody';
+
+const base: TranscriptEntry = {
+  index: 7,
+  kind: 'answer',
+  created_at: 'now',
+  hidden: false,
+  turn_number: 1,
+  status: 'info',
+};
+
+describe('transcript file links', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  it('updates grants without text changes, intercepts only ordinary clicks and copies original Markdown', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const onOpenFile = vi.fn();
+    const text = '[**source**](a.go#L2-L4)';
+    const body = (token: string) => (
+      <TranscriptEntryBody
+        entry={{
+          ...base,
+          text,
+          file_links: [{ raw_target: 'a.go#L2-L4', token, line_start: 2, line_end: 4 }],
+        }}
+        subagentRoles={{}}
+        onOpenFile={onOpenFile}
+      />
+    );
+    const { rerender } = render(body('first'));
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/files/first#L2-L4');
+    rerender(body('fresh'));
+    const link = screen.getByRole('link');
+    expect(link).toHaveAttribute('href', '/files/fresh#L2-L4');
+    const native: boolean[] = [];
+    link.parentElement?.parentElement?.addEventListener('click', (e) => {
+      native.push(!e.defaultPrevented);
+      e.preventDefault();
+    });
+    for (const options of [
+      { ctrlKey: true },
+      { metaKey: true },
+      { shiftKey: true },
+      { altKey: true },
+      { button: 1 },
+      {},
+    ]) {
+      fireEvent.click(screen.getByText('source'), options);
+    }
+    expect(native).toEqual([true, true, true, true, true, false]);
+    expect(onOpenFile).toHaveBeenCalledExactlyOnceWith({
+      token: 'fresh',
+      lineStart: 2,
+      lineEnd: 4,
+      sourceRef: { entryIndex: 7, rawTarget: 'a.go#L2-L4' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button'));
+    });
+    expect(writeText).toHaveBeenCalledWith(text);
+  });
+
+  it('keeps prompt punctuation and ungranted longer URIs as selectable plain text', () => {
+    const short = 'file:///tmp/x';
+    const long = `${short}.go#L7`;
+    const text = `${short} ${long}, ${short}.go.bak ${short}/extra ${long}0 ./x`;
+    const onOpenFile = vi.fn();
+    const { container } = render(
+      <TranscriptEntryBody
+        entry={{
+          ...base,
+          kind: 'prompt',
+          text,
+          file_links: [
+            { token: 'a', raw_target: short },
+            { token: 'b', raw_target: long, line_start: 7 },
+          ],
+        }}
+        subagentRoles={{}}
+        onOpenFile={onOpenFile}
+      />,
+    );
+    expect(container.querySelector('pre')?.textContent).toBe(text);
+    expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual([short, long]);
+    fireEvent.click(screen.getByText(long));
+    expect(onOpenFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        token: 'b',
+        lineStart: 7,
+        sourceRef: { entryIndex: 7, rawTarget: long },
+      }),
+    );
+  });
+
+  it('matches scalar and escaped JSON values without changing keys, sibling fields, commands or whitespace', () => {
+    const path = 'a"b\\c.go';
+    const changes = JSON.stringify(
+      [{ kind: 'update', path: 'update' }, { kind: path, path }, { path: [path] }],
+      null,
+      2,
+    );
+    const file_links = [
+      { raw_target: path, token: 'a' },
+      { raw_target: 'update', token: 'b' },
+    ];
+    const tool_args = [
+      { key: 'Path', value: `  ${path} `, file_links },
+      { key: 'changes', value: changes, file_links },
+      { key: 'files', value: JSON.stringify([path, 'not it']), file_links },
+      { key: 'files', value: JSON.stringify({ update: path }), file_links },
+      { key: 'command', value: `cat ${path}` },
+    ];
+    const onOpenFile = vi.fn();
+    const { container } = render(
+      <TranscriptEntryBody
+        entry={{ ...base, kind: 'tool', tool_args }}
+        subagentRoles={{}}
+        onOpenFile={onOpenFile}
+      />,
+    );
+    const rows = [...container.querySelectorAll('pre')];
+    expect(rows.map((r) => r.textContent)).toEqual(tool_args.map((a) => a.value));
+    expect(rows.map((r) => r.querySelectorAll('a').length)).toEqual([1, 2, 1, 1, 0]);
+    const links = screen.getAllByRole('link');
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      '/files/a',
+      '/files/b',
+      '/files/a',
+      '/files/a',
+      '/files/a',
+    ]);
+    const change = links[2];
+    if (!change) throw new Error('missing path');
+    fireEvent.click(change);
+    expect(onOpenFile).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceRef: { entryIndex: 7, toolArgIndex: 1, rawTarget: path } }),
+    );
+  });
+});

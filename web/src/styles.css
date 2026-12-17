@@ -16,6 +16,12 @@
   --sf-accent: #1677ff;
   --sf-code-bg: #0b0e14;
   --sf-err-border: #f5222d;
+  --sf-hl-keyword: #ff7b72;
+  --sf-hl-string: #a5d6ff;
+  --sf-hl-value: #79c0ff;
+  --sf-hl-symbol: #d2a8ff;
+  --sf-hl-comment: #9da7b3;
+  --sf-hl-addition: #7ee787;
 }
 
 :root[data-theme="light"] {
@@ -30,6 +36,12 @@
   --sf-accent: #1677ff;
   --sf-code-bg: #f6f8fa;
   --sf-err-border: #cf1322;
+  --sf-hl-keyword: #cf222e;
+  --sf-hl-string: #0a3069;
+  --sf-hl-value: #0550ae;
+  --sf-hl-symbol: #6639ba;
+  --sf-hl-comment: #59636e;
+  --sf-hl-addition: #116329;
 }
 
 *,
@@ -932,4 +944,232 @@ pre {
 
 .sf-empty-pad {
   padding: 16px;
+}
+
+.sf-file-link,
+.sf-viewer a:not(.ant-btn) {
+  color: var(--sf-hl-value);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sf-viewer {
+  container-type: inline-size;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--sf-text);
+  background: var(--sf-bg);
+}
+
+.sf-viewer-header {
+  flex: none;
+  padding: 8px 12px;
+  background: var(--sf-surface);
+  border-bottom: 1px solid var(--sf-border);
+}
+
+.sf-viewer-row,
+.sf-viewer-actions,
+.sf-viewer-return {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.sf-viewer-actions {
+  margin-left: auto;
+}
+
+.sf-viewer-name,
+.sf-viewer-path,
+.sf-viewer-return span:last-child {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-family: var(--sf-font-mono);
+}
+
+.sf-viewer-size,
+.sf-viewer-path {
+  color: var(--sf-text-muted);
+  font-size: 12px;
+}
+
+.sf-viewer-return {
+  max-width: 16cqw;
+  font-size: 12px;
+}
+
+.sf-viewer-path {
+  display: block;
+  max-width: 100%;
+  margin-top: 4px;
+  background: none;
+  border: none;
+  padding: 0;
+  line-height: 18px;
+  cursor: copy;
+}
+
+.sf-viewer-path:hover {
+  color: var(--sf-text);
+}
+
+.sf-viewer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.sf-file-markdown {
+  padding: 16px;
+  max-width: 960px;
+  margin: auto;
+}
+
+.sf-file-markdown img {
+  max-width: 100%;
+}
+
+.sf-file-card {
+  margin: 24px auto;
+  width: min(480px, 92%);
+  padding: 16px;
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  background: var(--sf-surface);
+  overflow-wrap: anywhere;
+}
+
+.sf-file-card[role="alert"] {
+  border-color: var(--sf-err-border);
+}
+
+.sf-file-card .ant-btn {
+  margin: 4px 8px 0 0;
+}
+
+.sf-image-canvas {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 12px;
+}
+
+.sf-image-canvas img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.sf-source {
+  min-width: 100%;
+  border-spacing: 0;
+  background: var(--sf-code-bg);
+  font: 13px / 1.6 var(--sf-font-mono);
+  white-space: pre;
+  tab-size: 4;
+}
+
+.sf-source th {
+  position: sticky;
+  left: 0;
+  width: 1%;
+  padding: 0 10px;
+  border-right: 1px solid var(--sf-border);
+  background: var(--sf-surface);
+  color: var(--sf-text-muted);
+  font-weight: normal;
+  text-align: right;
+  user-select: none;
+}
+
+.sf-source td {
+  padding: 0 12px;
+}
+
+.sf-line-target td,
+.sf-line-target th {
+  background: color-mix(in srgb, var(--sf-accent) 20%, var(--sf-code-bg));
+}
+
+.sf-line-target th {
+  box-shadow: inset 3px 0 var(--sf-accent);
+  color: var(--sf-text);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--sf-hl-comment);
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-deletion {
+  color: var(--sf-hl-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-meta {
+  color: var(--sf-hl-string);
+}
+
+.hljs-literal,
+.hljs-number,
+.hljs-attr,
+.hljs-built_in {
+  color: var(--sf-hl-value);
+}
+
+.hljs-type,
+.hljs-title,
+.hljs-section {
+  color: var(--sf-hl-symbol);
+}
+
+.hljs-addition,
+.hljs-name {
+  color: var(--sf-hl-addition);
+}
+
+@container (max-width: 640px) {
+  .sf-viewer-header {
+    padding: 6px;
+  }
+
+  .sf-viewer-row,
+  .sf-viewer-actions,
+  .sf-viewer-return {
+    gap: 3px;
+  }
+
+  .sf-download-label {
+    display: none;
+  }
+
+  .sf-viewer-actions .ant-btn-primary {
+    width: 24px;
+    padding: 0;
+  }
+
+  .sf-viewer-header .sf-line-chip,
+  .sf-viewer-header .ant-segmented-item-label {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+
+  .sf-viewer-name,
+  .sf-viewer-size {
+    font-size: 11px;
+  }
+
+  .sf-viewer-return {
+    max-width: 12cqw;
+  }
 }

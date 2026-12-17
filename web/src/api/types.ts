@@ -26,6 +26,11 @@ export type TranscriptSubagentWorkflowItem =
   components['schemas']['TranscriptSubagentWorkflowItem'];
 export type TranscriptToolArgument = components['schemas']['TranscriptToolArgument'];
 export type TranscriptToolState = components['schemas']['TranscriptToolState'];
+export type TranscriptFileLink = components['schemas']['TranscriptFileLink'];
+export type WebFileResponse = components['schemas']['WebFileResponse'];
+export type WebFilePreviewKind = components['schemas']['WebFilePreviewKind'];
+export type WebFileErrorDetail = components['schemas']['WebFileErrorDetail'];
+export type WebFileErrorCode = components['schemas']['WebFileErrorCode'];
 export type WebMode = components['schemas']['WebMode'];
 export type WebSessionDetail = components['schemas']['WebSessionDetail'];
 export type WebSessionOutcome = components['schemas']['WebSessionOutcome'];

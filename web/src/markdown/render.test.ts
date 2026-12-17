@@ -2,6 +2,53 @@ import { describe, expect, it } from 'vitest';
 import { renderSafeMarkdown } from './render';
 
 describe('renderSafeMarkdown', () => {
+  it('rewrites only granted destinations, preserving formatting and exact targets ahead of normalized variants', () => {
+    const markdown =
+      '[**report**](50%_report.md) [one](a%20b) [two](<c d>) [three](file:///a#L4-L8) [abs](/a) [exact](x%20y)';
+    const fileLinks = [
+      { raw_target: '50%_report.md', token: 'a/b' },
+      { raw_target: 'a b', token: 'one' },
+      { raw_target: 'c%20d', token: 'two' },
+      { raw_target: 'file:///a#L4-L8', token: 'three', line_start: 4, line_end: 8 },
+      { raw_target: '/a', token: 'four', line_start: 1 },
+      { raw_target: 'x%20y', token: 'exact' },
+      { raw_target: 'x y', token: 'other' },
+    ];
+    const box = document.createElement('div');
+    box.innerHTML = renderSafeMarkdown(markdown, { fileLinks });
+    expect([...box.querySelectorAll('a.sf-file-link')].map((a) => a.getAttribute('href'))).toEqual([
+      '/files/a%2Fb',
+      '/files/one',
+      '/files/two',
+      '/files/three#L4-L8',
+      '/files/four#L1',
+      '/files/exact',
+    ]);
+    expect(box.querySelector('a strong')?.textContent).toBe('report');
+    box.innerHTML = renderSafeMarkdown(markdown);
+    expect(box.querySelector('a[href]')).toBeNull();
+  });
+
+  it('isolates app routes and local images from previews without leaking policy across calls', () => {
+    const source =
+      '[host](/home/dev) [file](file:///x) [rel](a.md) [js](javascript:alert) [project](/projects/p) [session](/sessions/s) [grant](/files/t) [web](https://example.com) [anchor](#a) ![](/local.png)';
+    const box = document.createElement('div');
+    for (const allowAppRoutes of [true, false, true]) {
+      box.innerHTML = renderSafeMarkdown(source, {
+        fileLinks: [{ raw_target: 'missing', token: 't' }],
+        allowAppRoutes,
+      });
+      expect([...box.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))).toEqual([
+        ...(allowAppRoutes ? ['/projects/p', '/sessions/s', '/files/t'] : []),
+        'https://example.com',
+        '#a',
+      ]);
+      expect(box.querySelector('img')?.getAttribute('src')).toBe(
+        allowAppRoutes ? '/local.png' : null,
+      );
+    }
+  });
+
   // Verifies script tags, inline event handlers, and javascript:/data: URIs are stripped while safe links and code blocks remain intact.
   it('strips dangerous HTML and unsafe URI schemes while preserving safe links and fenced code blocks', () => {
     // Arrange malicious and benign Markdown payloads.
