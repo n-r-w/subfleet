@@ -75,6 +75,7 @@ func (s *Service) GetProjectSessions(
 		AvailableRoles: roles,
 		Sessions:       sessions,
 		TotalMatching:  page.TotalMatching,
+		TotalGroups:    page.TotalGroups,
 		HasMore:        page.HasMore,
 	}, nil
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatShortTime } from './format';
+import type { TranscriptEntry } from '../api/types';
+import { buildEntryPreview, formatShortTime } from './format';
 
 describe('formatShortTime', () => {
   // Verifies Finding #8: same local calendar day renders time-only while prior days include month and day.
@@ -51,5 +52,38 @@ describe('formatShortTime', () => {
   it('handles empty and invalid timestamps gracefully', () => {
     expect(formatShortTime(undefined)).toBe('');
     expect(formatShortTime('not-a-date')).toBe('not-a-date');
+  });
+});
+
+describe('buildEntryPreview', () => {
+  // Verifies long single-line previews stay intact past 110 chars so CSS handles width-based ellipsis, and outcome precedes event_kind.
+  it('preserves full preview text for CSS truncation and prefers semantic outcome over event_kind', () => {
+    const longText =
+      'Uncovered conditional logic detected in the web controller mapping implementation, specifically around flag evaluation and nested parent session hierarchy handling across paginated orchestrator trees.';
+    const thinkingEntry: TranscriptEntry = {
+      index: 0,
+      kind: 'thinking',
+      hidden: false,
+      turn_number: 1,
+      created_at: '2026-12-17T14:00:00Z',
+      status: 'info',
+      event_kind: 'output',
+      text: longText,
+    };
+
+    expect(buildEntryPreview(thinkingEntry, {})).toBe(longText);
+
+    const otherFinished: TranscriptEntry = {
+      index: 1,
+      kind: 'turn_finished_other',
+      hidden: false,
+      turn_number: 1,
+      created_at: '2026-12-17T14:00:01Z',
+      status: 'info',
+      event_kind: 'turn_finished',
+      outcome: 'timed_out',
+    };
+
+    expect(buildEntryPreview(otherFinished, {})).toBe('timed_out');
   });
 });

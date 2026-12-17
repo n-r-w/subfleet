@@ -1,56 +1,15 @@
 import { WarningOutlined } from '@ant-design/icons';
-import { Alert, Descriptions, Tag } from 'antd';
+import { Alert, Tag } from 'antd';
 import type { WebSessionDetail } from '../api/types';
 import { formatTimestamp, sessionOutcomeColor, sessionStatusColor } from '../utils/format';
 
 export interface SessionHeaderProps {
   session: WebSessionDetail;
+  onSelectSession?: (sessionId: string) => void;
 }
 
-export function SessionHeader({ session }: SessionHeaderProps) {
-  const items: { key: string; label: string; children: React.ReactNode }[] = [
-    { key: 'id', label: 'Session ID', children: <code>{session.id}</code> },
-    { key: 'role', label: 'Subagent role', children: <Tag color="purple">{session.agent}</Tag> },
-    { key: 'initiator', label: 'Initiator', children: <code>{session.initiator}</code> },
-    {
-      key: 'orchestrator',
-      label: 'Orchestrator',
-      children: <code>{session.orchestrator_id}</code>,
-    },
-    { key: 'backend', label: 'Backend', children: <code>{session.backend}</code> },
-    { key: 'driver', label: 'Driver', children: <code>{session.driver}</code> },
-  ];
-
-  if (session.local_id && session.local_id !== session.id) {
-    items.push({ key: 'local_id', label: 'Local ID', children: <code>{session.local_id}</code> });
-  }
-  if (session.model) {
-    items.push({ key: 'model', label: 'Model', children: <code>{session.model}</code> });
-  }
-  if (session.thinking) {
-    items.push({ key: 'thinking', label: 'Thinking', children: <code>{session.thinking}</code> });
-  }
-  items.push(
-    {
-      key: 'cwd',
-      label: 'Working dir',
-      children: <code className="sf-wrap-code">{session.cwd}</code>,
-    },
-    { key: 'created', label: 'Created', children: formatTimestamp(session.created_at) },
-    { key: 'updated', label: 'Updated', children: formatTimestamp(session.updated_at) },
-    {
-      key: 'activity',
-      label: 'Latest activity',
-      children: formatTimestamp(session.latest_activity_at),
-    },
-  );
-  if (session.last_turn_at) {
-    items.push({
-      key: 'last_turn',
-      label: 'Last turn',
-      children: formatTimestamp(session.last_turn_at),
-    });
-  }
+export function SessionHeader({ session, onSelectSession }: SessionHeaderProps) {
+  const modelDisplay = [session.model, session.thinking].filter(Boolean).join(' · ');
 
   return (
     <div className="sf-detail-head">
@@ -68,16 +27,68 @@ export function SessionHeader({ session }: SessionHeaderProps) {
             </Tag>
           ) : null}
         </div>
+        <div className="sf-detail-dates">
+          <span>
+            <span className="sf-meta-key">Created:</span> {formatTimestamp(session.created_at)}
+          </span>
+          <span className="sf-meta-sep" aria-hidden="true">
+            ·
+          </span>
+          <span>
+            <span className="sf-meta-key">Last change:</span>{' '}
+            {formatTimestamp(session.latest_activity_at)}
+          </span>
+        </div>
       </div>
 
       {session.description ? <div className="sf-detail-desc">{session.description}</div> : null}
 
-      <Descriptions
-        size="small"
-        column={{ xs: 1, sm: 2, lg: 3 }}
-        items={items}
-        className="sf-meta-descriptions"
-      />
+      <div className="sf-detail-meta-strip">
+        <span className="sf-meta-chip">
+          <span className="sf-meta-key">Initiator</span>
+          <code>{session.initiator}</code>
+        </span>
+        <span className="sf-meta-chip">
+          <span className="sf-meta-key">Orchestrator</span>
+          <code>{session.orchestrator_id}</code>
+        </span>
+        {session.parent_session_id ? (
+          <span className="sf-meta-chip">
+            <span className="sf-meta-key">Parent</span>
+            {onSelectSession ? (
+              <button
+                type="button"
+                className="sf-inline-link"
+                onClick={() => {
+                  if (session.parent_session_id) {
+                    onSelectSession(session.parent_session_id);
+                  }
+                }}
+              >
+                <code className="sf-inline-link-code">{session.parent_session_id}</code>
+              </button>
+            ) : (
+              <code>{session.parent_session_id}</code>
+            )}
+          </span>
+        ) : null}
+        <span className="sf-meta-chip">
+          <span className="sf-meta-key">Backend</span>
+          <code>
+            {session.backend} ({session.driver})
+          </code>
+        </span>
+        {modelDisplay ? (
+          <span className="sf-meta-chip">
+            <span className="sf-meta-key">Model</span>
+            <code>{modelDisplay}</code>
+          </span>
+        ) : null}
+        <span className="sf-meta-chip sf-meta-chip-cwd">
+          <span className="sf-meta-key">Dir</span>
+          <code className="sf-wrap-code">{session.cwd}</code>
+        </span>
+      </div>
 
       {session.has_write_fault || session.write_fault ? (
         <Alert

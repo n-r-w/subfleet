@@ -128,6 +128,7 @@ func (s *Service) ListProjectSessions(
 		AvailableRoles: result.AvailableRoles,
 		Sessions:       sessions,
 		TotalMatching:  result.TotalMatching,
+		TotalGroups:    result.TotalGroups,
 		HasMore:        result.HasMore,
 	}, nil
 }
@@ -205,16 +206,15 @@ func (s *Service) loadSessionDetail(
 	key = projectKey(record.ProjectGitDir, record.ProjectDir)
 
 	return webcontroller.SessionDetail{
-		Summary:        summary,
-		OrchestratorID: record.Owner,
-		Backend:        record.Backend,
-		Driver:         record.Driver,
-		Model:          mo.EmptyableToOption(launch.Model),
-		Thinking:       mo.EmptyableToOption(launch.Thinking),
-		LastEventSeq:   record.View.LastSeq,
-		HasRuntime:     record.View.HasRuntime,
-		Response:       record.View.Response,
-		TurnStartedAt:  record.TurnStartedAt,
+		Summary:       summary,
+		Backend:       record.Backend,
+		Driver:        record.Driver,
+		Model:         mo.EmptyableToOption(launch.Model),
+		Thinking:      mo.EmptyableToOption(launch.Thinking),
+		LastEventSeq:  record.View.LastSeq,
+		HasRuntime:    record.View.HasRuntime,
+		Response:      record.View.Response,
+		TurnStartedAt: record.TurnStartedAt,
 	}, key, true, nil
 }
 
@@ -269,23 +269,27 @@ func buildSessionSummary(record *SessionRecord, faults map[string]state.View) we
 	}
 
 	return webcontroller.SessionSummary{
-		ID:               view.ID,
-		LocalID:          view.LocalID,
-		Agent:            view.Agent,
-		Initiator:        record.Initiator,
-		CWD:              record.CWD,
-		PhysicalCWD:      record.PhysicalCWD,
-		Status:           view.Status,
-		Outcome:          view.Outcome,
-		Description:      view.Description,
-		HasWriteFault:    hasWriteFault,
-		WriteFault:       writeFault,
-		Failure:          view.Failure,
-		CreatedAt:        record.CreatedAt,
-		UpdatedAt:        record.UpdatedAt,
-		LastTurnAt:       record.LastTurnAt,
-		LastActivityAt:   lastActivity,
-		LatestActivityAt: record.LatestActivityAt,
+		ID:                 view.ID,
+		LocalID:            view.LocalID,
+		OrchestratorID:     record.Owner,
+		RootOrchestratorID: record.RootOrchestratorID,
+		ParentSessionID:    record.ParentSessionID,
+		Agent:              view.Agent,
+		Initiator:          record.Initiator,
+		CWD:                record.CWD,
+		PhysicalCWD:        record.PhysicalCWD,
+		Status:             view.Status,
+		Outcome:            view.Outcome,
+		Description:        view.Description,
+		HasWriteFault:      hasWriteFault,
+		WriteFault:         writeFault,
+		Failure:            view.Failure,
+		CreatedAt:          record.CreatedAt,
+		UpdatedAt:          record.UpdatedAt,
+		LastTurnAt:         record.LastTurnAt,
+		LastActivityAt:     lastActivity,
+		LatestActivityAt:   record.LatestActivityAt,
+		ContextOnly:        record.ContextOnly,
 	}
 }
 

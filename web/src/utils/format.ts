@@ -6,7 +6,7 @@ import type {
   WebSessionStatus,
 } from '../api/types';
 
-const PREVIEW_MAX_LENGTH = 110;
+const PREVIEW_MAX_LENGTH = 500;
 
 export function formatTimestamp(iso?: string): string {
   if (!iso) {
@@ -198,10 +198,38 @@ export function buildEntryPreview(
         .join(' · '),
     );
   }
-  const primary = entry.text || entry.detail || entry.result || entry.event_kind || entry.outcome;
+  if (entry.kind === 'session_started') {
+    return truncateOneLine(entry.detail || 'Session started');
+  }
+  if (entry.kind === 'session_suspended') {
+    return truncateOneLine(entry.detail || 'Session suspended');
+  }
+  const primary = entry.text || entry.detail || entry.result || entry.outcome || entry.event_kind;
   if (entry.settlement) {
     const prefix = `[${entry.settlement}] `;
     return truncateOneLine(prefix + (primary ?? ''));
   }
   return truncateOneLine(primary || '(empty)');
+}
+
+/**
+ * Returns true only when an entry has body content worth expanding inside a collapse panel.
+ */
+export function hasExpandableTranscriptBody(entry: TranscriptEntry): boolean {
+  switch (entry.kind) {
+    case 'answer':
+      return Boolean(entry.text);
+    case 'subagent':
+      return Boolean(entry.subagent);
+    case 'workflow':
+      return Boolean(entry.workflow);
+    case 'tool':
+      return Boolean(
+        entry.detail || entry.result || (entry.tool_args && entry.tool_args.length > 0),
+      );
+    case 'unknown_event':
+      return Boolean(entry.text || entry.detail || entry.result || entry.event_kind);
+    default:
+      return Boolean(entry.text || entry.detail || entry.result);
+  }
 }

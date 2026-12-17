@@ -24,7 +24,7 @@ import { SessionsPane } from './SessionsPane';
 import { TopBar } from './TopBar';
 import { TranscriptView } from './TranscriptView';
 
-const SESSIONS_PAGE_SIZE = 50;
+const SESSIONS_PAGE_SIZE = 20;
 const NARROW_MEDIA_QUERY = '(max-width: 991px)';
 
 function useIsNarrowViewport(): boolean {
@@ -179,7 +179,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       if (!lastPage.has_more) {
         return undefined;
       }
-      return allPages.reduce((sum, page) => sum + page.sessions.length, 0);
+      return allPages.length * SESSIONS_PAGE_SIZE;
     },
   });
 
@@ -279,11 +279,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
   const sessionsPaneNode = activeProjectKey ? (
     <SessionsPane
+      projectKey={activeProjectKey}
       projectName={selectedProject?.name}
       summary={firstSessionsPage?.summary}
       availableRoles={firstSessionsPage?.available_roles ?? []}
       sessions={sessions}
       totalMatching={lastSessionsPage?.total_matching ?? 0}
+      totalGroups={lastSessionsPage?.total_groups ?? 0}
       hasMore={Boolean(sessionsQuery.hasNextPage)}
       isLoading={sessionsQuery.isLoading}
       isFetchingNextPage={sessionsQuery.isFetchingNextPage}
@@ -292,6 +294,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       refreshErrorMessage={sessionsRefreshError}
       selectedSessionId={sessionId}
       searchInput={searchInput}
+      appliedSearchQuery={debouncedQuery}
       statusFilter={statusFilter}
       roleFilter={roleFilter}
       onSearchChange={setSearchInput}
@@ -380,7 +383,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
     return (
       <>
-        <SessionHeader session={sessionDetail.session} />
+        <SessionHeader session={sessionDetail.session} onSelectSession={handleSelectSession} />
         <TranscriptView
           sessionId={sessionDetail.session.id}
           lastEventSeq={sessionDetail.last_event_seq}

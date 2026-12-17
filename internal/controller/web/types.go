@@ -51,47 +51,51 @@ type ProjectSessionsSummary struct {
 
 // SessionSummary holds one session row displayed in the selected project's session list.
 type SessionSummary struct {
-	ID               string
-	LocalID          string
-	Agent            string
-	Initiator        string
-	CWD              string
-	PhysicalCWD      string
-	Status           state.Status
-	Outcome          mo.Option[state.Outcome]
-	Description      string
-	HasWriteFault    bool
-	WriteFault       mo.Option[state.FailureError]
-	Failure          mo.Option[state.FailureError]
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	LastTurnAt       mo.Option[time.Time]
-	LastActivityAt   mo.Option[time.Time]
-	LatestActivityAt time.Time
+	ID                 string
+	LocalID            string
+	OrchestratorID     string
+	RootOrchestratorID string
+	ParentSessionID    mo.Option[string]
+	Agent              string
+	Initiator          string
+	CWD                string
+	PhysicalCWD        string
+	Status             state.Status
+	Outcome            mo.Option[state.Outcome]
+	Description        string
+	HasWriteFault      bool
+	WriteFault         mo.Option[state.FailureError]
+	Failure            mo.Option[state.FailureError]
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	LastTurnAt         mo.Option[time.Time]
+	LastActivityAt     mo.Option[time.Time]
+	LatestActivityAt   time.Time
+	ContextOnly        bool
 }
 
-// ProjectSessionsPage contains project metadata, unfiltered roles, and one paginated session slice.
+// ProjectSessionsPage contains project metadata, unfiltered roles, and one paginated slice of root-orchestrator trees.
 type ProjectSessionsPage struct {
 	Project        ProjectSummary
 	Summary        ProjectSessionsSummary
 	AvailableRoles []string
 	Sessions       []SessionSummary
 	TotalMatching  int64
+	TotalGroups    int64
 	HasMore        bool
 }
 
 // SessionDetail holds full metadata for a selected session.
 type SessionDetail struct {
-	Summary        SessionSummary
-	OrchestratorID string
-	Backend        string
-	Driver         string
-	Model          mo.Option[string]
-	Thinking       mo.Option[string]
-	LastEventSeq   int64
-	HasRuntime     bool
-	Response       mo.Option[string]
-	TurnStartedAt  mo.Option[time.Time]
+	Summary       SessionSummary
+	Backend       string
+	Driver        string
+	Model         mo.Option[string]
+	Thinking      mo.Option[string]
+	LastEventSeq  int64
+	HasRuntime    bool
+	Response      mo.Option[string]
+	TurnStartedAt mo.Option[time.Time]
 }
 
 // TranscriptToolArgument holds one formatted tool argument key-value pair.

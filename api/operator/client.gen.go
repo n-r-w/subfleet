@@ -122,7 +122,7 @@ type ClientInterface interface {
 
 	// GetProjectSessions performs a GET /api/v1/projects/{projectKey}/sessions (the `GetProjectSessions` operationId) request.
 	//
-	// List paginated active and historical sessions strictly for the selected project with optional filters.
+	// List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.
 	GetProjectSessions(ctx context.Context, projectKey string, params *GetProjectSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PostReload performs a POST /api/v1/reload (the `PostReload` operationId) request.
@@ -262,7 +262,7 @@ func (c *Client) GetProjects(ctx context.Context, reqEditors ...RequestEditorFn)
 
 // GetProjectSessions performs a GET /api/v1/projects/{projectKey}/sessions (the `GetProjectSessions` operationId) request.
 //
-// List paginated active and historical sessions strictly for the selected project with optional filters.
+// List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.
 func (c *Client) GetProjectSessions(ctx context.Context, projectKey string, params *GetProjectSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetProjectSessionsRequest(c.Server, projectKey, params)
 	if err != nil {
@@ -1241,7 +1241,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetProjectSessionsWithResponse performs a GET /api/v1/projects/{projectKey}/sessions (the `GetProjectSessions` operationId) request.
 	//
-	// List paginated active and historical sessions strictly for the selected project with optional filters.
+	// List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetProjectSessionsWithResponse(ctx context.Context, projectKey string, params *GetProjectSessionsParams, reqEditors ...RequestEditorFn) (*GetProjectSessionsResponse, error)
@@ -2126,7 +2126,7 @@ func (c *ClientWithResponses) GetProjectsWithResponse(ctx context.Context, reqEd
 
 // GetProjectSessionsWithResponse performs a GET /api/v1/projects/{projectKey}/sessions (the `GetProjectSessions` operationId) request.
 //
-// List paginated active and historical sessions strictly for the selected project with optional filters.
+// List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetProjectSessionsWithResponse(ctx context.Context, projectKey string, params *GetProjectSessionsParams, reqEditors ...RequestEditorFn) (*GetProjectSessionsResponse, error) {

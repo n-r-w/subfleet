@@ -673,6 +673,9 @@ model ProjectSessionsSummary {
 model WebSessionSummary {
   id: string;
   local_id: string;
+  orchestrator_id: string;
+  root_orchestrator_id: string;
+  parent_session_id?: string;
   agent: string;
   initiator: string;
   cwd: string;
@@ -688,22 +691,23 @@ model WebSessionSummary {
   last_turn_at?: utcDateTime;
   last_activity_at?: utcDateTime;
   latest_activity_at: utcDateTime;
+  context_only?: boolean;
 }
 
-/** Paginated sessions, summary counters, and unfiltered available roles for one project. */
+/** Paginated root-orchestrator session trees, summary counters, and unfiltered available roles for one project. */
 model ProjectSessionsResponse {
   project: ProjectSummary;
   summary: ProjectSessionsSummary;
   available_roles: string[];
   sessions: WebSessionSummary[];
   total_matching: int64;
+  total_groups: int64;
   has_more: boolean;
 }
 
 /** Full metadata for a selected session, including live storage fault overlay. */
 model WebSessionDetail {
   ...WebSessionSummary;
-  orchestrator_id: string;
   backend: string;
   driver: string;
   `model`?: string;
@@ -847,13 +851,15 @@ op getProjects(): ProjectsResponse
 @route("/api/v1/projects/{projectKey}/sessions")
 @operationId("GetProjectSessions")
 @tag("web")
-@doc("List paginated active and historical sessions strictly for the selected project with optional filters.")
+@doc("List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.")
 op getProjectSessions(
   @path projectKey: string,
   @query status?: WebSessionStatus,
   @query role?: string,
   @query q?: string,
+  @doc("Maximum number of root orchestrator groups returned in this page.")
   @query @minValue(1) @maxValue(200) limit?: integer,
+  @doc("Number of root orchestrator groups to skip before this page.")
   @query @minValue(0) offset?: integer,
 ): ProjectSessionsResponse
   | { @statusCode status: 400; @body detail: ErrorDetail; }

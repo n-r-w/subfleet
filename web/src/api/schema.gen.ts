@@ -78,7 +78,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description List paginated active and historical sessions strictly for the selected project with optional filters. */
+        /** @description List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters. */
         get: operations["GetProjectSessions"];
         put?: never;
         post?: never;
@@ -413,7 +413,7 @@ export interface components {
          * @enum {string}
          */
         ProjectKind: "git" | "dir";
-        /** @description Paginated sessions, summary counters, and unfiltered available roles for one project. */
+        /** @description Paginated root-orchestrator session trees, summary counters, and unfiltered available roles for one project. */
         ProjectSessionsResponse: {
             project: components["schemas"]["ProjectSummary"];
             summary: components["schemas"]["ProjectSessionsSummary"];
@@ -421,6 +421,8 @@ export interface components {
             sessions: components["schemas"]["WebSessionSummary"][];
             /** Format: int64 */
             total_matching: number;
+            /** Format: int64 */
+            total_groups: number;
             has_more: boolean;
         };
         /** @description Unfiltered status counts for the selected project. */
@@ -654,6 +656,9 @@ export interface components {
         WebSessionDetail: {
             id: string;
             local_id: string;
+            orchestrator_id: string;
+            root_orchestrator_id: string;
+            parent_session_id?: string;
             agent: string;
             initiator: string;
             cwd: string;
@@ -674,7 +679,7 @@ export interface components {
             last_activity_at?: string;
             /** Format: date-time */
             latest_activity_at: string;
-            orchestrator_id: string;
+            context_only?: boolean;
             backend: string;
             driver: string;
             model?: string;
@@ -700,6 +705,9 @@ export interface components {
         WebSessionSummary: {
             id: string;
             local_id: string;
+            orchestrator_id: string;
+            root_orchestrator_id: string;
+            parent_session_id?: string;
             agent: string;
             initiator: string;
             cwd: string;
@@ -720,6 +728,7 @@ export interface components {
             last_activity_at?: string;
             /** Format: date-time */
             latest_activity_at: string;
+            context_only?: boolean;
         };
         /** @description SSE payload for fleet_changed events notifying the browser to refresh project and session summaries. */
         WebStreamFleetChanged: {
@@ -1017,7 +1026,9 @@ export interface operations {
                 status?: components["schemas"]["WebSessionStatus"];
                 role?: string;
                 q?: string;
+                /** @description Maximum number of root orchestrator groups returned in this page. */
                 limit?: number;
+                /** @description Number of root orchestrator groups to skip before this page. */
                 offset?: number;
             };
             header?: never;

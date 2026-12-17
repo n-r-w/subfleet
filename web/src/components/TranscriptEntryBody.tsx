@@ -63,20 +63,21 @@ export function TranscriptEntryBody({ entry, subagentRoles }: TranscriptEntryBod
   }, [entry.kind, entry.text]);
 
   if (entry.kind === 'answer') {
+    const showCopy = canUseClipboard() && Boolean(entry.text);
     return (
       <div className="sf-entry-body">
-        <div className="sf-entry-body-actions">
-          <CopyButton text={entry.text ?? ''} />
-        </div>
+        {showCopy ? (
+          <div className="sf-entry-body-actions">
+            <CopyButton text={entry.text ?? ''} />
+          </div>
+        ) : null}
         {entry.text ? (
           <div
             className="sf-markdown"
             // biome-ignore lint/security/noDangerouslySetInnerHtml: HTML is strictly sanitized via DOMPurify in renderSafeMarkdown.
             dangerouslySetInnerHTML={{ __html: sanitizedMarkdown }}
           />
-        ) : (
-          <span className="sf-muted">(empty answer)</span>
-        )}
+        ) : null}
       </div>
     );
   }
@@ -154,23 +155,25 @@ export function TranscriptEntryBody({ entry, subagentRoles }: TranscriptEntryBod
   }
 
   const copySource = entry.text ?? entry.detail ?? entry.result ?? '';
+  const showCopy = canUseClipboard() && Boolean(copySource);
+  const showUnknownEventKind = entry.kind === 'unknown_event' && Boolean(entry.event_kind);
+  const showOutcome = Boolean(entry.outcome);
+  const hasActions = showCopy || showUnknownEventKind || showOutcome;
 
   return (
     <div className="sf-entry-body">
-      <div className="sf-entry-body-actions">
-        {entry.settlement ? <Tag color="warning">{entry.settlement}</Tag> : null}
-        {entry.event_kind ? <Tag>{entry.event_kind}</Tag> : null}
-        {entry.outcome ? <Tag>{entry.outcome}</Tag> : null}
-        <CopyButton text={copySource} />
-      </div>
+      {hasActions ? (
+        <div className="sf-entry-body-actions">
+          {showUnknownEventKind ? <Tag>{entry.event_kind}</Tag> : null}
+          {showOutcome ? <Tag>{entry.outcome}</Tag> : null}
+          {showCopy ? <CopyButton text={copySource} /> : null}
+        </div>
+      ) : null}
       {entry.text ? <pre className="sf-plain-text">{entry.text}</pre> : null}
       {entry.detail && entry.detail !== entry.text ? (
         <pre className="sf-plain-text">{entry.detail}</pre>
       ) : null}
       {entry.result ? <pre className="sf-code-block">{entry.result}</pre> : null}
-      {!entry.text && !entry.detail && !entry.result ? (
-        <span className="sf-muted">(no additional details)</span>
-      ) : null}
     </div>
   );
 }

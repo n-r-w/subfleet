@@ -335,7 +335,7 @@ type Failure struct {
 // ProjectKind Canonical project identity classification.
 type ProjectKind string
 
-// ProjectSessionsResponse Paginated sessions, summary counters, and unfiltered available roles for one project.
+// ProjectSessionsResponse Paginated root-orchestrator session trees, summary counters, and unfiltered available roles for one project.
 type ProjectSessionsResponse struct {
 	AvailableRoles []string `json:"available_roles"`
 	HasMore        bool     `json:"has_more"`
@@ -346,6 +346,7 @@ type ProjectSessionsResponse struct {
 
 	// Summary Unfiltered status counts for the selected project.
 	Summary       ProjectSessionsSummary `json:"summary"`
+	TotalGroups   int64                  `json:"total_groups"`
 	TotalMatching int64                  `json:"total_matching"`
 }
 
@@ -525,6 +526,7 @@ type WebMode string
 type WebSessionDetail struct {
 	Agent       string    `json:"agent"`
 	Backend     string    `json:"backend"`
+	ContextOnly *bool     `json:"context_only,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	Cwd         string    `json:"cwd"`
 	Description string    `json:"description"`
@@ -545,9 +547,11 @@ type WebSessionDetail struct {
 	OrchestratorId   string     `json:"orchestrator_id"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
-	Outcome     *WebSessionOutcome `json:"outcome,omitempty"`
-	PhysicalCwd string             `json:"physical_cwd"`
-	Response    *string            `json:"response,omitzero"`
+	Outcome            *WebSessionOutcome `json:"outcome,omitempty"`
+	ParentSessionId    *string            `json:"parent_session_id,omitempty"`
+	PhysicalCwd        string             `json:"physical_cwd"`
+	Response           *string            `json:"response,omitzero"`
+	RootOrchestratorId string             `json:"root_orchestrator_id"`
 
 	// Status Session lifecycle status exposed by the Web Monitoring API.
 	Status        WebSessionStatus `json:"status"`
@@ -568,6 +572,7 @@ type WebSessionStatus string
 // WebSessionSummary Session summary row displayed in the selected project's session list.
 type WebSessionSummary struct {
 	Agent       string    `json:"agent"`
+	ContextOnly *bool     `json:"context_only,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	Cwd         string    `json:"cwd"`
 	Description string    `json:"description"`
@@ -581,10 +586,13 @@ type WebSessionSummary struct {
 	LastTurnAt       *time.Time `json:"last_turn_at,omitempty"`
 	LatestActivityAt time.Time  `json:"latest_activity_at"`
 	LocalId          string     `json:"local_id"`
+	OrchestratorId   string     `json:"orchestrator_id"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
-	Outcome     *WebSessionOutcome `json:"outcome,omitempty"`
-	PhysicalCwd string             `json:"physical_cwd"`
+	Outcome            *WebSessionOutcome `json:"outcome,omitempty"`
+	ParentSessionId    *string            `json:"parent_session_id,omitempty"`
+	PhysicalCwd        string             `json:"physical_cwd"`
+	RootOrchestratorId string             `json:"root_orchestrator_id"`
 
 	// Status Session lifecycle status exposed by the Web Monitoring API.
 	Status    WebSessionStatus `json:"status"`
@@ -633,8 +641,12 @@ type GetProjectSessionsParams struct {
 	Status *WebSessionStatus `form:"status,omitempty" json:"status,omitempty"`
 	Role   *string           `form:"role,omitempty" json:"role,omitempty"`
 	Q      *string           `form:"q,omitempty" json:"q,omitempty"`
-	Limit  *int              `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset *int              `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Limit Maximum number of root orchestrator groups returned in this page.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of root orchestrator groups to skip before this page.
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ServerInterface represents all server handlers.

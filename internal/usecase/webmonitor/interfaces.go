@@ -43,34 +43,38 @@ type ProjectSessionsQuery struct {
 	Faults        []FaultOverride
 }
 
-// SessionRecord holds durable session metadata together with its resolved root project identity.
+// SessionRecord holds durable session metadata together with its resolved root project and hierarchy identity.
 type SessionRecord struct {
-	View             state.View
-	Owner            string
-	Initiator        string
-	Backend          string
-	Driver           string
-	CWD              string
-	PhysicalCWD      string
-	ProjectGitDir    string
-	ProjectDir       string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	LastActivityAt   time.Time
-	TurnStartedAt    mo.Option[time.Time]
-	LastTurnAt       mo.Option[time.Time]
-	LatestActivityAt time.Time
-	HasWriteFault    bool
-	Launch           driver.SavedLaunch
+	View               state.View
+	Owner              string
+	RootOrchestratorID string
+	ParentSessionID    mo.Option[string]
+	Initiator          string
+	Backend            string
+	Driver             string
+	CWD                string
+	PhysicalCWD        string
+	ProjectGitDir      string
+	ProjectDir         string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	LastActivityAt     time.Time
+	TurnStartedAt      mo.Option[time.Time]
+	LastTurnAt         mo.Option[time.Time]
+	LatestActivityAt   time.Time
+	HasWriteFault      bool
+	ContextOnly        bool
+	Launch             driver.SavedLaunch
 }
 
-// ProjectSessionsResult holds one consistent transaction snapshot of project counters, roles, and sessions.
+// ProjectSessionsResult holds one consistent transaction snapshot of project counters, roles, and session trees.
 type ProjectSessionsResult struct {
 	Found          bool
 	Project        ProjectRow
 	AvailableRoles []string
 	Sessions       []SessionRecord
 	TotalMatching  int64
+	TotalGroups    int64
 	HasMore        bool
 }
 

@@ -93,6 +93,8 @@ const SAMPLE_SESSIONS: ProjectSessionsResponse = {
     {
       id: 'sf-cached-1',
       local_id: 'sf-cached-1',
+      orchestrator_id: 'orch-alpha',
+      root_orchestrator_id: 'orch-alpha',
       agent: 'coder',
       initiator: 'orchestrator',
       cwd: '/work/alpha-repo',
@@ -106,6 +108,7 @@ const SAMPLE_SESSIONS: ProjectSessionsResponse = {
     },
   ],
   total_matching: 1,
+  total_groups: 1,
   has_more: false,
 };
 

@@ -26,23 +26,27 @@ const expectedCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'un
 
 func makeSessionSummary(id string, now time.Time) SessionSummary {
 	return SessionSummary{
-		ID:               id,
-		LocalID:          "loc-" + id,
-		Agent:            "coder",
-		Initiator:        "orchestrator",
-		CWD:              "/repos/demo",
-		PhysicalCWD:      "/repos/demo",
-		Status:           state.Idle,
-		Outcome:          mo.Some(state.Completed),
-		Description:      "test session",
-		HasWriteFault:    false,
-		WriteFault:       mo.None[state.FailureError](),
-		Failure:          mo.None[state.FailureError](),
-		CreatedAt:        now,
-		UpdatedAt:        now,
-		LastTurnAt:       mo.Some(now),
-		LastActivityAt:   mo.Some(now),
-		LatestActivityAt: now,
+		ID:                 id,
+		LocalID:            "loc-" + id,
+		OrchestratorID:     "orch-1",
+		RootOrchestratorID: "orch-1",
+		ParentSessionID:    mo.None[string](),
+		Agent:              "coder",
+		Initiator:          "orchestrator",
+		CWD:                "/repos/demo",
+		PhysicalCWD:        "/repos/demo",
+		Status:             state.Idle,
+		Outcome:            mo.Some(state.Completed),
+		Description:        "test session",
+		HasWriteFault:      false,
+		WriteFault:         mo.None[state.FailureError](),
+		Failure:            mo.None[state.FailureError](),
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		LastTurnAt:         mo.Some(now),
+		LastActivityAt:     mo.Some(now),
+		LatestActivityAt:   now,
+		ContextOnly:        false,
 	}
 }
 
@@ -161,7 +165,16 @@ func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
 	reloader := NewMockReloadUsecase(ctrl)
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
-	faultedSummary := makeSessionSummary("sf-1", now)
+	parentContextSummary := makeSessionSummary("sf-parent", now)
+	parentContextSummary.OrchestratorID = "orch-1"
+	parentContextSummary.RootOrchestratorID = "orch-1"
+	parentContextSummary.Status = state.Suspended
+	parentContextSummary.ContextOnly = true
+
+	faultedSummary := makeSessionSummary("sf-child", now)
+	faultedSummary.OrchestratorID = "orch-sub-1"
+	faultedSummary.RootOrchestratorID = "orch-1"
+	faultedSummary.ParentSessionID = mo.Some("sf-parent")
 	faultedSummary.HasWriteFault = true
 	faultedSummary.Failure = mo.Some(state.FailureError{
 		Code:           "turn_failed",
@@ -220,8 +233,9 @@ func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
 			Faulted: 1,
 		},
 		AvailableRoles: nil,
-		Sessions:       []SessionSummary{faultedSummary},
+		Sessions:       []SessionSummary{parentContextSummary, faultedSummary},
 		TotalMatching:  1,
+		TotalGroups:    1,
 		HasMore:        false,
 	}, nil)
 
@@ -275,12 +289,27 @@ func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(rec200.Body.Bytes(), &body))
 	require.Equal(t, []any{}, body["available_roles"])
+	require.EqualValues(t, 1, body["total_groups"])
 	sessions := body["sessions"].([]any)
-	require.Len(t, sessions, 1)
-	first := sessions[0].(map[string]any)
-	require.Equal(t, true, first["has_write_fault"])
-	require.NotNil(t, first["write_fault"])
-	require.NotNil(t, first["failure"])
+	require.Len(t, sessions, 2)
+	parent := sessions[0].(map[string]any)
+	require.Equal(t, "sf-parent", parent["id"])
+	require.Equal(t, "orch-1", parent["orchestrator_id"])
+	require.Equal(t, "orch-1", parent["root_orchestrator_id"])
+	require.Equal(t, true, parent["context_only"])
+	_, parentHasParent := parent["parent_session_id"]
+	require.False(t, parentHasParent)
+
+	child := sessions[1].(map[string]any)
+	require.Equal(t, "sf-child", child["id"])
+	require.Equal(t, "orch-sub-1", child["orchestrator_id"])
+	require.Equal(t, "orch-1", child["root_orchestrator_id"])
+	require.Equal(t, "sf-parent", child["parent_session_id"])
+	_, childHasContextOnly := child["context_only"]
+	require.False(t, childHasContextOnly)
+	require.Equal(t, true, child["has_write_fault"])
+	require.NotNil(t, child["write_fault"])
+	require.NotNil(t, child["failure"])
 }
 
 // TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings checks JSON parity and init raw_result omission.
@@ -346,16 +375,15 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 		ProjectKey:   "p_abc",
 		LastEventSeq: 4,
 		Session: SessionDetail{
-			Summary:        makeSessionSummary("sf-1", now),
-			OrchestratorID: "orch-1",
-			Backend:        "local",
-			Driver:         "pi_rpc",
-			Model:          mo.Some("sonnet"),
-			Thinking:       mo.Some("high"),
-			LastEventSeq:   4,
-			HasRuntime:     true,
-			Response:       mo.Some(""),
-			TurnStartedAt:  mo.Some(now),
+			Summary:       makeSessionSummary("sf-1", now),
+			Backend:       "local",
+			Driver:        "pi_rpc",
+			Model:         mo.Some("sonnet"),
+			Thinking:      mo.Some("high"),
+			LastEventSeq:  4,
+			HasRuntime:    true,
+			Response:      mo.Some(""),
+			TurnStartedAt: mo.Some(now),
 		},
 		Entries:       []TranscriptEntry{initEntry, waitEntry, wfEntry, toolEntry},
 		SubagentRoles: nil,

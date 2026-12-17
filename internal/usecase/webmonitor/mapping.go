@@ -149,64 +149,68 @@ type normalizedFailure struct {
 
 // normalizedSessionSummary holds all wire-visible SessionDetail fields in comparable value form.
 type normalizedSessionSummary struct {
-	ID               string
-	LocalID          string
-	Agent            string
-	Initiator        string
-	CWD              string
-	PhysicalCWD      string
-	Status           state.Status
-	Outcome          mo.Option[state.Outcome]
-	Description      string
-	HasWriteFault    bool
-	WriteFault       mo.Option[normalizedFailure]
-	Failure          mo.Option[normalizedFailure]
-	CreatedAt        string
-	UpdatedAt        string
-	LastTurnAt       mo.Option[string]
-	LastActivityAt   mo.Option[string]
-	LatestActivityAt string
-	OrchestratorID   string
-	Backend          string
-	Driver           string
-	Model            mo.Option[string]
-	Thinking         mo.Option[string]
-	LastEventSeq     int64
-	HasRuntime       bool
-	Response         mo.Option[string]
-	TurnStartedAt    mo.Option[string]
+	ID                 string
+	LocalID            string
+	OrchestratorID     string
+	RootOrchestratorID string
+	ParentSessionID    mo.Option[string]
+	Agent              string
+	Initiator          string
+	CWD                string
+	PhysicalCWD        string
+	Status             state.Status
+	Outcome            mo.Option[state.Outcome]
+	Description        string
+	HasWriteFault      bool
+	WriteFault         mo.Option[normalizedFailure]
+	Failure            mo.Option[normalizedFailure]
+	CreatedAt          string
+	UpdatedAt          string
+	LastTurnAt         mo.Option[string]
+	LastActivityAt     mo.Option[string]
+	LatestActivityAt   string
+	Backend            string
+	Driver             string
+	Model              mo.Option[string]
+	Thinking           mo.Option[string]
+	LastEventSeq       int64
+	HasRuntime         bool
+	Response           mo.Option[string]
+	TurnStartedAt      mo.Option[string]
 }
 
 // normalizeSessionSummary converts SessionDetail into a comparable value struct for safe change detection.
 func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSessionSummary {
 	s := &detail.Summary
 	return normalizedSessionSummary{
-		ID:               s.ID,
-		LocalID:          s.LocalID,
-		Agent:            s.Agent,
-		Initiator:        s.Initiator,
-		CWD:              s.CWD,
-		PhysicalCWD:      s.PhysicalCWD,
-		Status:           s.Status,
-		Outcome:          s.Outcome,
-		Description:      s.Description,
-		HasWriteFault:    s.HasWriteFault,
-		WriteFault:       normalizeFailure(s.WriteFault),
-		Failure:          normalizeFailure(s.Failure),
-		CreatedAt:        s.CreatedAt.UTC().Format(time.RFC3339Nano),
-		UpdatedAt:        s.UpdatedAt.UTC().Format(time.RFC3339Nano),
-		LastTurnAt:       formatOptionalTime(s.LastTurnAt),
-		LastActivityAt:   formatOptionalTime(s.LastActivityAt),
-		LatestActivityAt: s.LatestActivityAt.UTC().Format(time.RFC3339Nano),
-		OrchestratorID:   detail.OrchestratorID,
-		Backend:          detail.Backend,
-		Driver:           detail.Driver,
-		Model:            detail.Model,
-		Thinking:         detail.Thinking,
-		LastEventSeq:     detail.LastEventSeq,
-		HasRuntime:       detail.HasRuntime,
-		Response:         detail.Response,
-		TurnStartedAt:    formatOptionalTime(detail.TurnStartedAt),
+		ID:                 s.ID,
+		LocalID:            s.LocalID,
+		OrchestratorID:     s.OrchestratorID,
+		RootOrchestratorID: s.RootOrchestratorID,
+		ParentSessionID:    s.ParentSessionID,
+		Agent:              s.Agent,
+		Initiator:          s.Initiator,
+		CWD:                s.CWD,
+		PhysicalCWD:        s.PhysicalCWD,
+		Status:             s.Status,
+		Outcome:            s.Outcome,
+		Description:        s.Description,
+		HasWriteFault:      s.HasWriteFault,
+		WriteFault:         normalizeFailure(s.WriteFault),
+		Failure:            normalizeFailure(s.Failure),
+		CreatedAt:          s.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:          s.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		LastTurnAt:         formatOptionalTime(s.LastTurnAt),
+		LastActivityAt:     formatOptionalTime(s.LastActivityAt),
+		LatestActivityAt:   s.LatestActivityAt.UTC().Format(time.RFC3339Nano),
+		Backend:            detail.Backend,
+		Driver:             detail.Driver,
+		Model:              detail.Model,
+		Thinking:           detail.Thinking,
+		LastEventSeq:       detail.LastEventSeq,
+		HasRuntime:         detail.HasRuntime,
+		Response:           detail.Response,
+		TurnStartedAt:      formatOptionalTime(detail.TurnStartedAt),
 	}
 }
 

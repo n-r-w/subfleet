@@ -338,4 +338,68 @@ describe('TranscriptView folding and auto-follow', () => {
       vi.useRealTimers();
     }
   });
+
+  // Verifies empty lifecycle entries render as non-expandable static rows, internal event_kind pills are hidden except for unknown_event, and Jump to top works.
+  it('renders empty lifecycle rows statically, hides redundant event_kind pills, and supports Jump to top', () => {
+    // Arrange a mix of empty lifecycle rows, an expandable thinking row with raw event_kind, and an unknown_event row.
+    const startedEntry = makeEntry(0, {
+      kind: 'session_started',
+      event_kind: 'session_started',
+      text: undefined,
+    });
+    const thinkingEntry = makeEntry(1, {
+      kind: 'thinking',
+      event_kind: 'output',
+      text: 'Checking internal layout carefully.',
+    });
+    const suspendedEntry = makeEntry(2, {
+      kind: 'session_suspended',
+      event_kind: 'session_suspended',
+      text: undefined,
+    });
+    const unknownEntry = makeEntry(3, {
+      kind: 'unknown_event',
+      event_kind: 'future_event_v9',
+      text: 'opaque payload',
+    });
+
+    render(
+      <TranscriptView
+        sessionId="sf-ux"
+        lastEventSeq={4}
+        entries={[startedEntry, thinkingEntry, suspendedEntry, unknownEntry]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert empty lifecycle entries have readable previews, carry the static class, and have no expand arrow.
+    expect(screen.getByText('Session started')).toBeInTheDocument();
+    expect(screen.getByText('Session suspended')).toBeInTheDocument();
+    const staticPanels = document.querySelectorAll('.sf-entry-static');
+    expect(staticPanels).toHaveLength(2);
+    for (const panel of staticPanels) {
+      expect(panel.querySelector('.ant-collapse-expand-icon')).toBeNull();
+    }
+
+    // Act expand all expandable entries.
+    fireEvent.click(screen.getByRole('button', { name: /expand all/i }));
+
+    // Assert thinking body is visible without a redundant internal "output" pill, while unknown_event keeps its raw event_kind tag.
+    expect(
+      screen.getAllByText('Checking internal layout carefully.').length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText('output')).not.toBeInTheDocument();
+    expect(screen.getByText('future_event_v9')).toBeInTheDocument();
+    expect(screen.queryByText('(no additional details)')).not.toBeInTheDocument();
+
+    // Assert Jump to top appears when scrolled away from top and scrolls back to top while pausing auto-follow.
+    const scroller = screen.getByTestId('transcript-scroll-container');
+    mockScrollMetrics(scroller, { scrollHeight: 1200, clientHeight: 400, scrollTop: 500 });
+    fireEvent.scroll(scroller);
+
+    const jumpTopButton = screen.getByRole('button', { name: /jump to top/i });
+    fireEvent.click(jumpTopButton);
+    expect(scroller.scrollTop).toBe(0);
+    expect(screen.getByRole('button', { name: /jump to live tail/i })).toBeInTheDocument();
+  });
 });

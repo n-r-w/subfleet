@@ -335,6 +335,8 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 	dir := "/srv/history"
 
 	for i := 1; i <= 25; i++ {
+		orchID := fmt.Sprintf("orch-hist-%02d", i)
+		seedOrchestrator(t, writer, orchID, mo.None[string]())
 		ts := now.Add(-72*time.Hour - time.Duration(i)*time.Minute)
 		desc := fmt.Sprintf("ordinary task %02d", i)
 		role := "coder"
@@ -348,7 +350,7 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 		}
 		seedWebSession(t, writer, webSeed{
 			id:            fmt.Sprintf("sf-hist-%02d", i),
-			orchID:        "orch-1",
+			orchID:        orchID,
 			localID:       fmt.Sprintf("loc-%02d", i),
 			agent:         role,
 			initiator:     "orchestrator",
@@ -445,11 +447,13 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 	require.Equal(t, []string{"coder", "reviewer"}, searchPage.AvailableRoles)
 
 	require.Equal(t, int64(25), page1.TotalMatching)
+	require.Equal(t, int64(25), page1.TotalGroups)
 	require.True(t, page1.HasMore)
 	require.Len(t, page1.Sessions, 10)
 	require.Equal(t, "sf-hist-01", page1.Sessions[0].View.ID)
 
 	require.Equal(t, int64(25), page3.TotalMatching)
+	require.Equal(t, int64(25), page3.TotalGroups)
 	require.False(t, page3.HasMore)
 	require.Len(t, page3.Sessions, 5)
 	require.Equal(t, "sf-hist-25", page3.Sessions[4].View.ID)
@@ -463,6 +467,168 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 	require.Len(t, events, 2)
 	require.Equal(t, int64(2), events[0].Seq)
 	require.Equal(t, int64(3), events[1].Seq)
+}
+
+// TestWebMonitorRootOrchestratorTreeAndFilteredAncestors verifies pagination by root orchestrator groups
+// keeps complete subtrees intact and preserves ancestor chains as context-only when filtering a descendant.
+func TestWebMonitorRootOrchestratorTreeAndFilteredAncestors(t *testing.T) {
+	t.Parallel()
+
+	// Arrange two root orchestrators in one project: orch-tree (parent -> child -> grandchild + sibling) and orch-old.
+	repo, writer := openOperatorRepo(t)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	dir := "/srv/tree-proj"
+
+	seedOrchestrator(t, writer, "orch-tree", mo.None[string]())
+	seedOrchestrator(t, writer, "orch-child", mo.Some("sf-parent"))
+	seedOrchestrator(t, writer, "orch-grand", mo.Some("sf-child"))
+	seedOrchestrator(t, writer, "orch-old", mo.None[string]())
+
+	seedWebSession(t, writer, webSeed{
+		id:            "sf-parent",
+		orchID:        "orch-tree",
+		localID:       "s-1",
+		agent:         "investigator",
+		initiator:     "orchestrator",
+		cwd:           dir,
+		physicalCWD:   dir,
+		gitCommonDir:  mo.None[string](),
+		description:   "Root parent session",
+		status:        state.Idle,
+		lastEventSeq:  1,
+		createdAt:     now.Add(-10 * time.Minute),
+		updatedAt:     now.Add(-5 * time.Minute),
+		lastActivity:  now.Add(-5 * time.Minute),
+		turnStartedAt: mo.None[time.Time](),
+		lastTurnAt:    mo.Some(now.Add(-5 * time.Minute)),
+	})
+	seedWebSession(t, writer, webSeed{
+		id:            "sf-sibling",
+		orchID:        "orch-tree",
+		localID:       "s-2",
+		agent:         "coder",
+		initiator:     "orchestrator",
+		cwd:           dir,
+		physicalCWD:   dir,
+		gitCommonDir:  mo.None[string](),
+		description:   "Unrelated sibling",
+		status:        state.Idle,
+		lastEventSeq:  1,
+		createdAt:     now.Add(-9 * time.Minute),
+		updatedAt:     now.Add(-4 * time.Minute),
+		lastActivity:  now.Add(-4 * time.Minute),
+		turnStartedAt: mo.None[time.Time](),
+		lastTurnAt:    mo.Some(now.Add(-4 * time.Minute)),
+	})
+	seedWebSession(t, writer, webSeed{
+		id:            "sf-child",
+		orchID:        "orch-child",
+		localID:       "s-1",
+		agent:         "analyst",
+		initiator:     "investigator",
+		cwd:           dir,
+		physicalCWD:   dir,
+		gitCommonDir:  mo.None[string](),
+		description:   "Intermediate child",
+		status:        state.Idle,
+		lastEventSeq:  1,
+		createdAt:     now.Add(-8 * time.Minute),
+		updatedAt:     now.Add(-3 * time.Minute),
+		lastActivity:  now.Add(-3 * time.Minute),
+		turnStartedAt: mo.None[time.Time](),
+		lastTurnAt:    mo.Some(now.Add(-3 * time.Minute)),
+	})
+	seedWebSession(t, writer, webSeed{
+		id:            "sf-grandchild",
+		orchID:        "orch-grand",
+		localID:       "s-1",
+		agent:         "extractor",
+		initiator:     "analyst",
+		cwd:           dir,
+		physicalCWD:   dir,
+		gitCommonDir:  mo.None[string](),
+		description:   "Failed leaf task",
+		status:        state.Error,
+		lastEventSeq:  1,
+		createdAt:     now.Add(-7 * time.Minute),
+		updatedAt:     now.Add(-1 * time.Minute),
+		lastActivity:  now.Add(-1 * time.Minute),
+		turnStartedAt: mo.None[time.Time](),
+		lastTurnAt:    mo.Some(now.Add(-1 * time.Minute)),
+	})
+	seedWebSession(t, writer, webSeed{
+		id:            "sf-old",
+		orchID:        "orch-old",
+		localID:       "s-1",
+		agent:         "coder",
+		initiator:     "orchestrator",
+		cwd:           dir,
+		physicalCWD:   dir,
+		gitCommonDir:  mo.None[string](),
+		description:   "Older root orchestrator session",
+		status:        state.Idle,
+		lastEventSeq:  1,
+		createdAt:     now.Add(-30 * time.Minute),
+		updatedAt:     now.Add(-20 * time.Minute),
+		lastActivity:  now.Add(-20 * time.Minute),
+		turnStartedAt: mo.None[time.Time](),
+		lastTurnAt:    mo.Some(now.Add(-20 * time.Minute)),
+	})
+
+	// Act by fetching page 1 with limit=1 (one root orchestrator group) and by filtering status=error.
+	page1, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{
+		ProjectGitDir: "",
+		ProjectDir:    dir,
+		Status:        mo.None[state.Status](),
+		Role:          mo.None[string](),
+		Query:         mo.None[string](),
+		Limit:         1,
+		Offset:        0,
+		Faults:        nil,
+	})
+	require.NoError(t, err)
+
+	filtered, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{
+		ProjectGitDir: "",
+		ProjectDir:    dir,
+		Status:        mo.Some(state.Error),
+		Role:          mo.None[string](),
+		Query:         mo.None[string](),
+		Limit:         10,
+		Offset:        0,
+		Faults:        nil,
+	})
+	require.NoError(t, err)
+
+	// Assert page 1 contains all 4 sessions of orch-tree with intact parent links and HasMore=true for orch-old.
+	require.Equal(t, int64(5), page1.TotalMatching)
+	require.Equal(t, int64(2), page1.TotalGroups)
+	require.True(t, page1.HasMore)
+	require.Len(t, page1.Sessions, 4)
+	byID := make(map[string]webmonitor.SessionRecord, len(page1.Sessions))
+	for _, s := range page1.Sessions {
+		require.Equal(t, "orch-tree", s.RootOrchestratorID)
+		require.False(t, s.ContextOnly)
+		byID[s.View.ID] = s
+	}
+	require.True(t, byID["sf-parent"].ParentSessionID.IsNone())
+	require.Equal(t, mo.Some("sf-parent"), byID["sf-child"].ParentSessionID)
+	require.Equal(t, mo.Some("sf-child"), byID["sf-grandchild"].ParentSessionID)
+
+	// Assert status=error returns sf-grandchild plus its ancestors as ContextOnly while pruning sf-sibling and sf-old.
+	require.Equal(t, int64(1), filtered.TotalMatching)
+	require.Equal(t, int64(1), filtered.TotalGroups)
+	require.False(t, filtered.HasMore)
+	require.Len(t, filtered.Sessions, 3)
+	filteredByID := make(map[string]webmonitor.SessionRecord, len(filtered.Sessions))
+	for _, s := range filtered.Sessions {
+		filteredByID[s.View.ID] = s
+	}
+	require.False(t, filteredByID["sf-grandchild"].ContextOnly)
+	require.True(t, filteredByID["sf-child"].ContextOnly)
+	require.True(t, filteredByID["sf-parent"].ContextOnly)
+	require.NotContains(t, filteredByID, "sf-sibling")
+	require.NotContains(t, filteredByID, "sf-old")
 }
 
 func seedOrchestrator(t *testing.T, writer *sql.DB, id string, parentSessionID mo.Option[string]) {

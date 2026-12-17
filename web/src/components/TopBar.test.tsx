@@ -106,7 +106,8 @@ describe('TopBar reload config and status indicators', () => {
       onReconnect,
     });
 
-    expect(screen.getByText(/LAN · 0\.0\.0\.0:7338 \(MCP local-only\)/i)).toBeInTheDocument();
+    expect(screen.getByText('LAN · 0.0.0.0:7338')).toBeInTheDocument();
+    expect(screen.queryByText(/MCP local-only/i)).not.toBeInTheDocument();
     const reconnectBtn = screen.getByRole('button', { name: /reconnect/i });
     fireEvent.click(reconnectBtn);
     expect(onReconnect).toHaveBeenCalledTimes(1);

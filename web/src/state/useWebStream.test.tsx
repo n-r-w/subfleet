@@ -96,6 +96,7 @@ function makeSession(overrides: Partial<WebSessionDetail> = {}): WebSessionDetai
     updated_at: '2026-12-17T08:01:00Z',
     latest_activity_at: '2026-12-17T08:01:00Z',
     orchestrator_id: 'orch-1',
+    root_orchestrator_id: 'orch-1',
     backend: 'codex',
     driver: 'codex-cli',
     last_event_seq: 5,

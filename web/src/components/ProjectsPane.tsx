@@ -1,4 +1,6 @@
-import { Alert, Empty, Spin, Tag } from 'antd';
+import { SearchOutlined } from '@ant-design/icons';
+import { Alert, Button, Empty, Input, Spin, Tag } from 'antd';
+import { useMemo, useState } from 'react';
 import type { ProjectSummary } from '../api/types';
 import { formatShortTime, formatTimestamp } from '../utils/format';
 
@@ -19,13 +21,38 @@ export function ProjectsPane({
   refreshErrorMessage,
   onSelectProject,
 }: ProjectsPaneProps) {
+  const [filterQuery, setFilterQuery] = useState('');
+  const normalizedQuery = filterQuery.trim().toLowerCase();
+
+  const filteredProjects = useMemo(() => {
+    if (!normalizedQuery) {
+      return projects;
+    }
+    return projects.filter(
+      (project) =>
+        project.name.toLowerCase().includes(normalizedQuery) ||
+        project.path.toLowerCase().includes(normalizedQuery),
+    );
+  }, [projects, normalizedQuery]);
+
   return (
     <section className="sf-pane" aria-label="Projects">
       <div className="sf-pane-head">
         <div className="sf-pane-title-row">
           <span className="sf-pane-title">Projects</span>
-          <Tag>{projects.length}</Tag>
+          <Tag>
+            {normalizedQuery ? `${filteredProjects.length} / ${projects.length}` : projects.length}
+          </Tag>
         </div>
+        <Input
+          size="small"
+          allowClear
+          prefix={<SearchOutlined />}
+          placeholder="Filter projects..."
+          value={filterQuery}
+          onChange={(event) => setFilterQuery(event.target.value)}
+          aria-label="Filter projects"
+        />
       </div>
 
       <div className="sf-scroll">
@@ -58,9 +85,17 @@ export function ProjectsPane({
               description="No projects or sessions recorded yet."
             />
           </div>
+        ) : filteredProjects.length === 0 ? (
+          <div className="sf-empty-pad">
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No matching projects.">
+              <Button size="small" onClick={() => setFilterQuery('')}>
+                Clear filter
+              </Button>
+            </Empty>
+          </div>
         ) : (
           <ul className="sf-list">
-            {projects.map((project) => {
+            {filteredProjects.map((project) => {
               const isSelected = project.key === selectedProjectKey;
               return (
                 <li key={project.key}>

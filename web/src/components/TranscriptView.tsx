@@ -1,4 +1,9 @@
-import { ArrowDownOutlined, ExpandAltOutlined, ShrinkOutlined } from '@ant-design/icons';
+import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  ExpandAltOutlined,
+  ShrinkOutlined,
+} from '@ant-design/icons';
 import type { CollapseProps } from 'antd';
 import { Button, Collapse, Empty, Space, Tag } from 'antd';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -8,10 +13,11 @@ import {
   entryKindLabel,
   entryStatusColor,
   formatShortTime,
+  hasExpandableTranscriptBody,
 } from '../utils/format';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 
-const BOTTOM_THRESHOLD_PX = 20;
+const SCROLL_THRESHOLD_PX = 20;
 
 export interface TranscriptViewProps {
   sessionId: string;
@@ -29,12 +35,14 @@ export function TranscriptView({
   const [prevSessionId, setPrevSessionId] = useState(sessionId);
   const [activeKeys, setActiveKeys] = useState<string[]>([]);
   const [autoFollow, setAutoFollow] = useState<boolean>(true);
+  const [isScrolledFromTop, setIsScrolledFromTop] = useState<boolean>(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   if (prevSessionId !== sessionId) {
     setPrevSessionId(sessionId);
     setActiveKeys([]);
     setAutoFollow(true);
+    setIsScrolledFromTop(false);
   }
 
   useLayoutEffect(() => {
@@ -47,6 +55,8 @@ export function TranscriptView({
     const container = scrollRef.current;
     if (container) {
       container.scrollTop = container.scrollHeight;
+      const canScroll = container.scrollHeight - container.clientHeight > SCROLL_THRESHOLD_PX;
+      setIsScrolledFromTop(canScroll && container.scrollTop > SCROLL_THRESHOLD_PX);
     }
   }, [autoFollow, sessionId, lastEventSeq, entries]);
 
@@ -57,27 +67,44 @@ export function TranscriptView({
     }
     const distanceFromBottom =
       container.scrollHeight - container.scrollTop - container.clientHeight;
-    setAutoFollow(distanceFromBottom <= BOTTOM_THRESHOLD_PX);
+    setAutoFollow(distanceFromBottom <= SCROLL_THRESHOLD_PX);
+    setIsScrolledFromTop(container.scrollTop > SCROLL_THRESHOLD_PX);
+  }, []);
+
+  const handleJumpToTop = useCallback(() => {
+    const container = scrollRef.current;
+    if (container) {
+      container.scrollTop = 0;
+    }
+    setAutoFollow(false);
+    setIsScrolledFromTop(false);
   }, []);
 
   const handleJumpToLiveTail = useCallback(() => {
     const container = scrollRef.current;
     if (container) {
       container.scrollTop = container.scrollHeight;
+      setIsScrolledFromTop(container.scrollTop > SCROLL_THRESHOLD_PX);
     }
     setAutoFollow(true);
   }, []);
 
-  const allEntryKeys = useMemo(() => entries.map((entry) => String(entry.index)), [entries]);
+  const expandableEntryKeys = useMemo(
+    () =>
+      entries
+        .filter((entry) => hasExpandableTranscriptBody(entry))
+        .map((entry) => String(entry.index)),
+    [entries],
+  );
 
   const allExpanded =
-    allEntryKeys.length > 0 && allEntryKeys.every((key) => activeKeys.includes(key));
+    expandableEntryKeys.length > 0 && expandableEntryKeys.every((key) => activeKeys.includes(key));
 
   const handleToggleAll = () => {
     if (allExpanded) {
       setActiveKeys([]);
     } else {
-      setActiveKeys(allEntryKeys);
+      setActiveKeys(expandableEntryKeys);
     }
   };
 
@@ -96,9 +123,12 @@ export function TranscriptView({
       entries.map((entry) => {
         const key = String(entry.index);
         const preview = buildEntryPreview(entry, subagentRoles);
+        const expandable = hasExpandableTranscriptBody(entry);
         return {
           key,
-          className: `sf-entry-panel sf-entry-${entry.kind} sf-status-${entry.status}`,
+          collapsible: expandable ? undefined : 'disabled',
+          showArrow: expandable,
+          className: `sf-entry-panel sf-entry-${entry.kind} sf-status-${entry.status}${expandable ? '' : ' sf-entry-static'}`,
           label: (
             <div className="sf-entry-header">
               <div className="sf-entry-header-left">
@@ -117,7 +147,9 @@ export function TranscriptView({
               <span className="sf-entry-time">{formatShortTime(entry.created_at)}</span>
             </div>
           ),
-          children: <TranscriptEntryBody entry={entry} subagentRoles={subagentRoles} />,
+          children: expandable ? (
+            <TranscriptEntryBody entry={entry} subagentRoles={subagentRoles} />
+          ) : null,
         };
       }),
     [entries, subagentRoles],
@@ -130,6 +162,11 @@ export function TranscriptView({
           Transcript ({entries.length} {entries.length === 1 ? 'entry' : 'entries'})
         </span>
         <Space size={8}>
+          {isScrolledFromTop ? (
+            <Button size="small" icon={<ArrowUpOutlined />} onClick={handleJumpToTop}>
+              Jump to top
+            </Button>
+          ) : null}
           {!autoFollow ? (
             <Button
               size="small"
@@ -140,7 +177,7 @@ export function TranscriptView({
               Jump to live tail
             </Button>
           ) : null}
-          {entries.length > 0 ? (
+          {expandableEntryKeys.length > 0 ? (
             <Button
               size="small"
               icon={allExpanded ? <ShrinkOutlined /> : <ExpandAltOutlined />}

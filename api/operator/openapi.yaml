@@ -136,7 +136,7 @@ paths:
   /api/v1/projects/{projectKey}/sessions:
     get:
       operationId: GetProjectSessions
-      description: List paginated active and historical sessions strictly for the selected project with optional filters.
+      description: List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.
       parameters:
         - name: projectKey
           in: path
@@ -164,6 +164,7 @@ paths:
         - name: limit
           in: query
           required: false
+          description: Maximum number of root orchestrator groups returned in this page.
           schema:
             type: integer
             minimum: 1
@@ -172,6 +173,7 @@ paths:
         - name: offset
           in: query
           required: false
+          description: Number of root orchestrator groups to skip before this page.
           schema:
             type: integer
             minimum: 0
@@ -981,6 +983,7 @@ components:
         - available_roles
         - sessions
         - total_matching
+        - total_groups
         - has_more
       properties:
         project:
@@ -998,9 +1001,12 @@ components:
         total_matching:
           type: integer
           format: int64
+        total_groups:
+          type: integer
+          format: int64
         has_more:
           type: boolean
-      description: Paginated sessions, summary counters, and unfiltered available roles for one project.
+      description: Paginated root-orchestrator session trees, summary counters, and unfiltered available roles for one project.
     ProjectSessionsSummary:
       type: object
       required:
@@ -1549,6 +1555,8 @@ components:
       required:
         - id
         - local_id
+        - orchestrator_id
+        - root_orchestrator_id
         - agent
         - initiator
         - cwd
@@ -1559,7 +1567,6 @@ components:
         - created_at
         - updated_at
         - latest_activity_at
-        - orchestrator_id
         - backend
         - driver
         - last_event_seq
@@ -1568,6 +1575,12 @@ components:
         id:
           type: string
         local_id:
+          type: string
+        orchestrator_id:
+          type: string
+        root_orchestrator_id:
+          type: string
+        parent_session_id:
           type: string
         agent:
           type: string
@@ -1604,8 +1617,8 @@ components:
         latest_activity_at:
           type: string
           format: date-time
-        orchestrator_id:
-          type: string
+        context_only:
+          type: boolean
         backend:
           type: string
         driver:
@@ -1658,6 +1671,8 @@ components:
       required:
         - id
         - local_id
+        - orchestrator_id
+        - root_orchestrator_id
         - agent
         - initiator
         - cwd
@@ -1672,6 +1687,12 @@ components:
         id:
           type: string
         local_id:
+          type: string
+        orchestrator_id:
+          type: string
+        root_orchestrator_id:
+          type: string
+        parent_session_id:
           type: string
         agent:
           type: string
@@ -1708,6 +1729,8 @@ components:
         latest_activity_at:
           type: string
           format: date-time
+        context_only:
+          type: boolean
       description: Session summary row displayed in the selected project's session list.
     WebStreamFleetChanged:
       type: object

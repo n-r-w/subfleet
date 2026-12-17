@@ -105,11 +105,7 @@ export function TopBar({
         : 'Connecting';
 
   const modeLabel =
-    webMode && webAddr
-      ? webMode === 'lan'
-        ? `LAN · ${webAddr} (MCP local-only)`
-        : `Local · ${webAddr}`
-      : null;
+    webMode && webAddr ? (webMode === 'lan' ? `LAN · ${webAddr}` : `Local · ${webAddr}`) : null;
 
   return (
     <div className="sf-topbar-wrap">
