@@ -28,3 +28,6 @@ Added first-class Pi CLI orchestrator support (`subfleet setup pi` and `subfleet
 
 ## RM09[implemented]: Web page for monitoring all subagent sessions
 Added an embedded browser monitoring SPA (`web/` built into `internal/controller/web/dist/`) displaying all daemon-managed projects, complete paginated and filterable per-project session history, default-collapsed pre-projected transcripts shared with `sfw` via `internal/usecase/transcript`, live updates over a unified per-tab SSE stream (`/api/v1/web/stream`), in-page daemon configuration reload (`POST /api/v1/reload`), and optional fail-closed LAN access via `server.web` without exposing `/mcp` or `/api/v1/hooks/*` beyond loopback. See [docs/specs/features/web-monitor/](specs/features/web-monitor/problem.md).
+
+## RM10[implemented]: Web Monitor transcript file viewer
+Added inline and separate-tab previews and streaming downloads for files linked in agent answers, explicit `file://` prompt references, and tool path arguments. Local and LAN viewers use expiring, transcript-scoped grants that refresh when a session is reopened after a daemon restart. See [docs/specs/features/web-monitor-file-viewer/](specs/features/web-monitor-file-viewer/problem.md).

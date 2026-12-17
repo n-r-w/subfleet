@@ -1,0 +1,489 @@
+//go:build integration
+
+package app
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+)
+
+const (
+	viewerAPI     = "/api/v1/web/files/"
+	viewerSession = "/api/v1/sessions/"
+	viewerSandbox = "default-src 'none'; sandbox"
+	viewerSVG     = "default-src 'none'; img-src 'none'; style-src 'unsafe-inline'; sandbox"
+	viewerPDF     = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; " +
+		"object-src 'self'; frame-ancestors 'none'"
+	viewerBinary = "application/octet-stream"
+	viewerLimit  = 2 << 20
+	viewerSource = "source.go#L2-L3"
+)
+
+type viewerArtifact struct {
+	target, body string
+	kind         operator.WebFilePreviewKind
+	media, csp   string
+}
+
+type viewerEndpoint struct {
+	base, host string
+	client     *http.Client
+}
+
+// TestWebFileViewer follows live transcript grants through preview, download and restart on both listeners.
+func TestWebFileViewer(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"local", "lan"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			// Arrange real artifacts, a synthetic protected tree and a durable state directory shared across starts.
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			cwd, data, outside := t.TempDir(), t.TempDir(), t.TempDir()
+			report := filepath.Join(data, "brain", "report.md")
+			secret := filepath.Join(data, "synthetic.secret")
+			require.NoError(t, os.Mkdir(filepath.Dir(report), 0o700))
+			require.NoError(t, os.WriteFile(secret, []byte("synthetic only"), 0o600))
+			require.NoError(t, os.Symlink(secret, filepath.Join(cwd, "alias.txt")))
+			require.NoError(t, os.Mkdir(filepath.Join(cwd, "folder"), 0o700))
+			for _, name := range []string{"deleted.txt", "private.txt"} {
+				require.NoError(t, os.WriteFile(filepath.Join(cwd, name), []byte("temporary"), 0o600))
+			}
+			promptURI := "file://" + filepath.Join(outside, "input.md") + "#L1"
+			require.NoError(t, os.WriteFile(filepath.Join(outside, "input.md"), []byte("input"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(cwd, "tool.txt"), []byte("tool"), 0o600))
+			artifacts := []viewerArtifact{
+				{
+					viewerSource,
+					"package main\n// example\nfunc main() {}",
+					operator.WebFilePreviewText,
+					viewerBinary,
+					viewerSandbox,
+				},
+				{"file://" + report, "# Report", operator.WebFilePreviewMarkdown, viewerBinary, viewerSandbox},
+				{
+					filepath.Join(outside, "active.html"),
+					"<script>alert(1)</script>",
+					operator.WebFilePreviewText,
+					viewerBinary,
+					viewerSandbox,
+				},
+				{"empty.txt", "", operator.WebFilePreviewText, viewerBinary, viewerSandbox},
+				{"image.png", "\x89PNG\r\n\x1a\n", operator.WebFilePreviewImage, "image/png", viewerSandbox},
+				{
+					"image.svg",
+					`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
+					operator.WebFilePreviewImage,
+					"image/svg+xml",
+					viewerSVG,
+				},
+				{"report.pdf", "%PDF-1.7\n%%EOF", operator.WebFilePreviewPDF, "application/pdf", viewerPDF},
+				{
+					"large.txt",
+					strings.Repeat("a", viewerLimit+1),
+					operator.WebFilePreviewOversized,
+					viewerBinary,
+					viewerSandbox,
+				},
+				{"archive.docx", "PK\x03\x04\x00\xff", operator.WebFilePreviewBinary, viewerBinary, viewerSandbox},
+			}
+			targets := []string{"deleted.txt", "private.txt", "folder", "alias.txt"}
+			for _, a := range artifacts {
+				require.NoError(t, os.WriteFile(viewerPath(cwd, a.target), []byte(a.body), 0o600))
+				targets = append(targets, a.target)
+			}
+			var answer strings.Builder
+			for _, target := range append(targets, secret, "https://example.com", "#summary") {
+				fmt.Fprintf(&answer, "[artifact](%s)\n", target)
+			}
+			bin := writeViewerPi(t, answer.String())
+			web := ""
+			if mode == "lan" {
+				web = "  web: {host: 0.0.0.0, port: 0}\n"
+			}
+			yaml := fmt.Sprintf(`server:
+  port: 0
+  state_dir: %q
+%sbackends:
+  fake: {type: pi, bin: %q}
+  protected: {type: tmux, profile: antigravity, data_dir: %q}
+agents:
+  worker: {backend: fake, description: Test worker}
+`, t.TempDir(), web, bin, data)
+			var id, old string
+			// Act on the running daemon, closing all clients before stopping it.
+			func() {
+				daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
+				defer stop()
+				endpoint := viewerAddress(t, daemon, mode)
+				var links map[string]string
+				id, links = liveViewerLinks(t, ctx, daemon, endpoint, cwd, promptURI, targets)
+				old = links[viewerSource]
+				// Assert the standalone tab resolves and the LAN listener still excludes privileged routes.
+				headers, _ := viewerRequest(t, endpoint, http.MethodGet, "/files/"+old, nil, http.StatusOK)
+				require.Contains(t, headers.Get("Content-Type"), "text/html")
+				if mode == "lan" {
+					for _, route := range []string{mcpwire.Path, "/api/v1/hooks/session-start", "/api/v1/hooks/restore"} {
+						viewerRequest(t, endpoint, http.MethodPost, route, nil, http.StatusNotFound)
+					}
+				}
+				// Act and assert each authorized preview and raw byte representation.
+				for _, a := range artifacts {
+					t.Run(
+						filepath.Base(a.target),
+						func(t *testing.T) { checkViewerArtifact(t, endpoint, id, cwd, links[a.target], a) },
+					)
+				}
+				// Act after the grants were issued, changing the backing files on disk.
+				require.NoError(t, os.Remove(filepath.Join(cwd, "deleted.txt")))
+				require.NoError(t, os.Chmod(filepath.Join(cwd, "private.txt"), 0))
+				// Assert only legitimate grants disclose the originating path and session.
+				for _, failure := range []struct {
+					name   string
+					status int
+					code   string
+				}{
+					{"deleted.txt", http.StatusNotFound, "file_not_found"},
+					{"folder", http.StatusUnprocessableEntity, "non_regular_file"},
+					{"private.txt", http.StatusForbidden, "permission_denied"},
+				} {
+					if failure.name == "private.txt" && os.Geteuid() == 0 {
+						continue
+					}
+					path := filepath.Join(cwd, failure.name)
+					checkViewerError(t, endpoint, links[failure.name], failure.status, failure.code, id, path)
+				}
+				tampered := "A" + old[1:]
+				if tampered == old {
+					tampered = "B" + old[1:]
+				}
+				for _, invalid := range []string{strings.Repeat("A", len(old)), tampered, "not!valid", links["alias.txt"]} {
+					checkViewerError(t, endpoint, invalid, 404, "grant_invalid", "", "")
+				}
+			}()
+			// Act by restarting against the same SQLite history without replaying the agent.
+			daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
+			defer stop()
+			endpoint := viewerAddress(t, daemon, mode)
+			// Assert the old capability fails and a fresh snapshot restores access.
+			checkViewerError(t, endpoint, old, 404, "grant_invalid", "", "")
+			detail := viewerSnapshot(t, endpoint, id)
+			fresh := viewerLinks(t, detail.Entries, promptURI, targets)[viewerSource]
+			require.NotEqual(t, old, fresh)
+			checkViewerArtifact(t, endpoint, id, cwd, fresh, artifacts[0])
+		})
+	}
+}
+
+func viewerPath(cwd, target string) string {
+	path, _, _ := strings.Cut(strings.TrimPrefix(target, "file://"), "#")
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(cwd, path)
+}
+
+func viewerAddress(t *testing.T, daemon *Service, mode string) viewerEndpoint {
+	t.Helper()
+	if mode == "local" {
+		return viewerEndpoint{
+			base:   "http://" + daemon.Addr(),
+			host:   "",
+			client: newTestHTTPClient(t),
+		}
+	}
+	require.Equal(t, config.WebModeLAN, daemon.WebMode())
+	_, port, err := net.SplitHostPort(daemon.WebAddr())
+	require.NoError(t, err)
+	return viewerEndpoint{
+		base:   "http://" + net.JoinHostPort(config.Loopback, port),
+		host:   net.JoinHostPort("192.168.1.42", port),
+		client: newTestHTTPClient(t),
+	}
+}
+
+func viewerRequest(
+	t *testing.T,
+	e viewerEndpoint,
+	method, path string,
+	headers http.Header,
+	status int,
+) (http.Header, []byte) {
+	t.Helper()
+	resp := doHTTPRequest(t, t.Context(), e.client, method, e.base+path, e.host, headers)
+	defer closeBody(t, resp)
+	require.Equal(t, status, resp.StatusCode, "%s %s", method, path)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.Header, body
+}
+
+func viewerSnapshot(t *testing.T, e viewerEndpoint, id string) operator.SessionDetailResponse {
+	t.Helper()
+	_, body := viewerRequest(t, e, http.MethodGet, viewerSession+id, nil, 200)
+	var detail operator.SessionDetailResponse
+	require.NoError(t, json.Unmarshal(body, &detail))
+	require.Equal(t, id, detail.Session.Id)
+	return detail
+}
+
+func liveViewerLinks(
+	t *testing.T,
+	ctx context.Context,
+	daemon *Service,
+	e viewerEndpoint,
+	cwd, promptURI string,
+	targets []string,
+) (string, map[string]string) {
+	t.Helper()
+	// Arrange an idle session and subscribe before the turn that references the files.
+	session := connectTestMCP(t, ctx, "http://"+daemon.Addr()+mcpwire.Path)
+	defer func() { _ = session.Close() }()
+	owner := callMCPTool(t, ctx, session, "init", map[string]any{})["orchestrator_token"]
+	started := callMCPTool(t, ctx, session, "subagent_start", map[string]any{
+		"orchestrator_token": owner, "subagent": "worker", "cwd": cwd, "prompt": "ready", "description": "Viewer test",
+	})
+	id, ok := started["session_id"].(string)
+	require.True(t, ok)
+	wait := func() {
+		callMCPTool(
+			t,
+			ctx,
+			session,
+			"subagent_wait",
+			map[string]any{"orchestrator_token": owner, "session_ids": []string{id}},
+		)
+	}
+	wait()
+	before := viewerSnapshot(t, e, id)
+	url := fmt.Sprintf("%s/api/v1/web/stream?session=%s&after_seq=%d", e.base, id, before.LastEventSeq)
+	resp, reader := openSSEStream(t, ctx, url, e.host, nil)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	requireSSEConnected(t, reader)
+	// Act by sending the file-bearing turn while SSE is open.
+	callMCPTool(
+		t,
+		ctx,
+		session,
+		"subagent_send",
+		map[string]any{"orchestrator_token": owner, "session_id": id, "message": "inspect " + promptURI + " bare.txt"},
+	)
+	wait()
+	var live []operator.TranscriptEntry
+	answered := false
+	for !answered {
+		frame := readSSEFrame(t, reader)
+		if frame.event != "transcript_patches" {
+			continue
+		}
+		require.Greater(t, parsePatchSeq(t, frame), before.LastEventSeq)
+		var update operator.WebStreamTranscriptPatches
+		require.NoError(t, json.Unmarshal([]byte(frame.data), &update))
+		for _, patch := range update.Patches {
+			live = append(live, patch.Entry)
+			if patch.Entry.Kind == operator.TranscriptEntryAnswer {
+				answered = true
+			}
+		}
+	}
+	// Assert live grants work before any snapshot can issue them, including prompt and tool references.
+	links := viewerLinks(t, live, promptURI, targets)
+	for target, expected := range map[string]string{promptURI: "input", "tool.txt": "tool", viewerSource: "package main"} {
+		_, body := viewerRequest(t, e, http.MethodGet, viewerAPI+links[target], nil, 200)
+		var preview operator.WebFileResponse
+		require.NoError(t, json.Unmarshal(body, &preview))
+		require.Equal(t, id, preview.SessionId)
+		require.Equal(t, viewerPath(cwd, target), preview.Path)
+		require.NotNil(t, preview.Text)
+		require.Contains(t, *preview.Text, expected)
+	}
+	// Act and assert the session snapshot exposes the same deduplicated capabilities.
+	detail := viewerSnapshot(t, e, id)
+	require.Equal(t, links, viewerLinks(t, detail.Entries, promptURI, targets))
+	return id, links
+}
+
+func viewerLinks(
+	t *testing.T,
+	entries []operator.TranscriptEntry,
+	promptURI string,
+	targets []string,
+) map[string]string {
+	t.Helper()
+	tokens := map[string]string{}
+	for _, entry := range entries {
+		if entry.TurnNumber != 2 {
+			continue
+		}
+		switch {
+		case entry.Kind == operator.TranscriptEntryPrompt:
+			require.NotNil(t, entry.FileLinks)
+			require.Len(t, *entry.FileLinks, 1)
+			link := (*entry.FileLinks)[0]
+			require.Equal(t, promptURI, link.RawTarget)
+			require.Equal(t, new(1), link.LineStart)
+			tokens[promptURI] = link.Token
+		case entry.Kind == operator.TranscriptEntryTool:
+			require.NotNil(t, entry.ToolArgs)
+			args := map[string]string{}
+			for _, arg := range *entry.ToolArgs {
+				args[arg.Key] = arg.Value
+				if arg.Key != "path" {
+					require.Nil(t, arg.FileLinks)
+					continue
+				}
+				require.NotNil(t, arg.FileLinks)
+				require.Len(t, *arg.FileLinks, 1)
+				link := (*arg.FileLinks)[0]
+				require.Equal(t, "tool.txt", link.RawTarget)
+				tokens[link.RawTarget] = link.Token
+			}
+			require.Equal(
+				t,
+				map[string]string{"path": "tool.txt", "Query": "foo/bar", "CommandLine": "git diff source.go"},
+				args,
+			)
+		case entry.Kind == operator.TranscriptEntryAnswer:
+			require.NotNil(t, entry.FileLinks)
+			var got []string
+			for _, link := range *entry.FileLinks {
+				got = append(got, link.RawTarget)
+				tokens[link.RawTarget] = link.Token
+				if link.RawTarget == viewerSource {
+					require.Equal(t, new(2), link.LineStart)
+					require.Equal(t, new(3), link.LineEnd)
+				}
+			}
+			// The direct synthetic secret, external URL and in-document anchor must have no grants.
+			require.ElementsMatch(t, targets, got)
+		}
+	}
+	for _, target := range append(targets, promptURI, "tool.txt") {
+		require.NotEmpty(t, tokens[target], target)
+	}
+	return tokens
+}
+
+func checkViewerArtifact(t *testing.T, e viewerEndpoint, id, cwd, token string, a viewerArtifact) {
+	t.Helper()
+	// Act and assert preview metadata, including presence of empty text versus omitted binary data.
+	path := viewerAPI + token
+	_, body := viewerRequest(t, e, http.MethodGet, path, nil, 200)
+	var preview operator.WebFileResponse
+	require.NoError(t, json.Unmarshal(body, &preview))
+	require.Equal(t, id, preview.SessionId)
+	require.Equal(t, viewerPath(cwd, a.target), preview.Path)
+	require.Equal(t, int64(len(a.body)), preview.Size)
+	require.Equal(t, a.kind, preview.PreviewKind)
+	if a.kind == operator.WebFilePreviewText || a.kind == operator.WebFilePreviewMarkdown {
+		require.Equal(t, &a.body, preview.Text)
+	} else {
+		require.Nil(t, preview.Text)
+	}
+	if a.kind == operator.WebFilePreviewOversized {
+		require.Equal(t, new(int64(viewerLimit)), preview.PreviewLimitBytes)
+	}
+	if a.target == viewerSource {
+		require.Equal(t, new("go"), preview.Language)
+	}
+	// Act and assert full, header-only and partial reads use the same isolation policy.
+	for _, download := range []bool{false, true} {
+		url := path + "/content?download=" + strconv.FormatBool(download)
+		media, csp, disposition := a.media, a.csp, "inline"
+		if download || media == viewerBinary {
+			media, csp, disposition = viewerBinary, viewerSandbox, "attachment"
+		}
+		check := func(h http.Header) {
+			require.Equal(t, media, h.Get("Content-Type"))
+			require.Equal(t, csp, h.Get("Content-Security-Policy"))
+			require.True(t, strings.HasPrefix(h.Get("Content-Disposition"), disposition+";"))
+			require.Equal(t, "nosniff", h.Get("X-Content-Type-Options"))
+			require.Equal(t, "no-store", h.Get("Cache-Control"))
+		}
+		h, data := viewerRequest(t, e, http.MethodGet, url, nil, 200)
+		check(h)
+		require.Equal(t, a.body, string(data))
+		h, data = viewerRequest(t, e, http.MethodHead, url, nil, 200)
+		check(h)
+		require.Empty(t, data)
+		require.Equal(t, strconv.Itoa(len(a.body)), h.Get("Content-Length"))
+		if len(a.body) >= 4 {
+			h, data = viewerRequest(t, e, http.MethodGet, url, http.Header{"Range": {"bytes=1-3"}}, 206)
+			check(h)
+			require.Equal(t, a.body[1:4], string(data))
+			require.Equal(t, fmt.Sprintf("bytes 1-3/%d", len(a.body)), h.Get("Content-Range"))
+		}
+	}
+}
+
+func checkViewerError(t *testing.T, e viewerEndpoint, token string, status int, code, id, path string) {
+	t.Helper()
+	for _, suffix := range []string{"", "/content"} {
+		_, body := viewerRequest(t, e, http.MethodGet, viewerAPI+token+suffix, nil, status)
+		var detail map[string]any
+		require.NoError(t, json.Unmarshal(body, &detail))
+		require.Equal(t, code, detail["code"])
+		if code == "grant_invalid" {
+			require.NotContains(t, detail, "path")
+			require.NotContains(t, detail, "session_id")
+		} else {
+			require.Equal(t, id, detail["session_id"])
+			require.Equal(t, path, detail["path"])
+		}
+	}
+}
+
+func writeViewerPi(t *testing.T, answer string) string {
+	t.Helper()
+	const script = `#!/bin/sh
+if [ "$1" = "--version" ]; then
+  printf '1.7.0\n'
+  exit 0
+fi
+while IFS= read -r line; do
+  case "$line" in
+    *'"type":"prompt"'*)
+      id=$(printf '%%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+      printf '{"type":"response","id":"%%s","command":"prompt","success":true}\n' "$id"
+      case "$line" in
+        *'inspect file://'*)
+          printf '%%s%%s%%s\n' \
+            '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[' \
+            '{"type":"toolCall","id":"read1","name":"read","arguments":{"path":"tool.txt","Query":"foo/bar",' \
+            '"CommandLine":"git diff source.go","orchestrator_token":"synthetic-owner"}}]}}'
+          cat <<'EVENTS'
+{"type":"message_end","message":{"role":"toolResult","toolCallId":"read1","isError":false}}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":%s}],"stopReason":"stop"}}
+EVENTS
+          ;;
+        *) printf '%%s%%s\n' '{"type":"message_end","message":{"role":"assistant",' \
+             '"content":[{"type":"text","text":"ready"}],"stopReason":"stop"}}' ;;
+      esac
+      echo '{"type":"agent_settled"}'
+      ;;
+  esac
+done
+`
+	encoded, err := json.Marshal(answer)
+	require.NoError(t, err)
+	bin := filepath.Join(t.TempDir(), "fake-pi")
+	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, script, encoded), 0o700))
+	return bin
+}
