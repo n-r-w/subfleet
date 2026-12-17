@@ -50,7 +50,7 @@ Instead of handing an agent an entire playbook upfront, a workflow guides it **o
 - **Full live observability (Web UI and `sfw`):** monitor all projects, full searchable/filterable session history, collapsible Markdown transcripts, and live auto-follow updates in the built-in browser page (with in-page config reload and optional LAN access while keeping MCP and hooks local-only), or use `sfw` in your terminal to inspect sessions, workflow runs, stage transitions, and recent errors across Git worktrees.
 
 <p align="center">
-  <img src="docs/assets/sfw.png" alt="sfw terminal monitor showing active sessions, tool calls, and workflow transitions" width="760" />
+  <img src="docs/assets/web-monitor.png" alt="Subfleet Web Monitor showing projects, grouped sessions, and a collapsible session transcript" width="900" />
 </p>
 
 ## Install
@@ -279,15 +279,15 @@ To assign the same workflow to new delegated tasks, set `initial_workflow: revie
 
 With the daemon running, open `http://127.0.0.1:7337/` in a browser for a fleet-wide view of all projects, complete per-project session history, collapsible Markdown transcripts, live auto-follow updates, and in-page configuration reload (with optional LAN access via `server.web`; MCP and hook endpoints always stay local-only).
 
-<p align="center">
-  <img src="docs/assets/web-monitor.png" alt="Subfleet Web Monitor showing projects, grouped sessions, and a collapsible session transcript" width="900" />
-</p>
-
 For terminal-based monitoring, open a terminal in your project directory and run:
 
 ```sh
 sfw
 ```
+
+<p align="center">
+  <img src="docs/assets/sfw.png" alt="sfw terminal monitor showing active sessions, tool calls, and workflow transitions" width="760" />
+</p>
 
 `sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. Press `w` for active and recently closed workflows or `e` for recent workflow errors, even before a session starts. If Subfleet cannot save a session update, a red storage error appears above the selected journal. In a Git repository, `sfw` shows work across all worktrees of that repository (requires Git 2.31 or later on `PATH`).
 

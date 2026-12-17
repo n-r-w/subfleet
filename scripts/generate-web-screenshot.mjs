@@ -618,8 +618,13 @@ function startMockServer(fixtures, theme) {
 
     if (filePath.endsWith('index.html')) {
       let html = fs.readFileSync(filePath, 'utf8');
+      const borderColor = theme === 'light' ? '#c9d1d9' : '#3b4452';
+      const frameStyle = `<style>
+html, body { background: transparent !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; }
+#root { box-sizing: border-box !important; width: 100vw !important; height: 100vh !important; border: 2px solid ${borderColor} !important; border-radius: 10px !important; overflow: hidden !important; }
+</style>`;
       const themeScript = `<script>try{localStorage.setItem('subfleet.web.theme',${JSON.stringify(theme)});}catch(e){}</script>`;
-      html = html.replace('</head>', `${themeScript}</head>`);
+      html = html.replace('</head>', `${themeScript}${frameStyle}</head>`);
       res.writeHead(200, { 'Content-Type': contentType });
       res.end(html);
       return;
@@ -790,7 +795,7 @@ async function captureWithChrome(chromeBin, targetUrl, opts) {
 
       const { data } = await cdp.send(
         'Page.captureScreenshot',
-        { format: 'png' },
+        { format: 'png', omitBackground: true },
         sessionId,
       );
 
