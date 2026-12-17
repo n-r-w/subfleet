@@ -1,0 +1,283 @@
+//go:build !integration
+
+package transcript
+
+import (
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/session"
+)
+
+func makeToolEvent(
+	seq, prompt int64,
+	outKind session.OutputKind,
+	tool, toolID, subject, text string,
+	args map[string]any,
+	failed mo.Option[bool],
+) session.HistoryEvent {
+	f := emptyFacts()
+	f.OutputKind = mo.Some(outKind)
+	f.ToolName = mo.Some(tool)
+	f.ToolCallID = mo.Some(toolID)
+	f.ToolSubject = mo.Some(subject)
+	f.Text = mo.Some(text)
+	f.ToolArgs = args
+	f.Failed = failed
+	return makeEvent(seq, prompt, session.Output, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), f)
+}
+
+// TestSubagentInitLeavesRawResultEmptyAndParsesLists checks init populates lists while keeping RawResult empty.
+func TestSubagentInitLeavesRawResultEmptyAndParsesLists(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an init call and a rich result containing orchestrator_token, subagents, and workflows.
+	var p Projector
+	call := makeToolEvent(1, 1, session.ToolCall, "mcp_subfleet_init", "c-init", "", "", nil, mo.None[bool]())
+	resEv := makeToolEvent(
+		2, 1, session.ToolResult, "mcp_subfleet_init", "c-init", "",
+		`{"orchestrator_token":"sfo_opaque_secret",`+
+			`"subagents":[{"name":"coder","description":"Writes code"}],`+
+			`"workflows":[{"id":"coding","description":"Coding flow"}]}`,
+		nil, mo.Some(false),
+	)
+
+	// Act by applying the call and its result.
+	cRes := p.Apply(call)
+	require.Len(t, cRes.Patches, 1)
+	require.Equal(t, PatchAppend, cRes.Patches[0].Op)
+	require.Equal(t, Subagent, cRes.Patches[0].Entry.Kind)
+
+	rRes := p.Apply(resEv)
+
+	// Assert RawResult stays empty on SubagentOpInit while structured lists are populated.
+	require.Len(t, rRes.Patches, 1)
+	require.Equal(t, PatchUpdate, rRes.Patches[0].Op)
+	sub, ok := rRes.Patches[0].Entry.Subagent.Get()
+	require.True(t, ok)
+	require.Equal(t, SubagentOpInit, sub.Op)
+	require.Equal(t, SubagentSucceeded, sub.State)
+	require.Empty(t, sub.RawResult)
+	require.Equal(t, []SubagentListItem{{Name: "coder", Description: "Writes code"}}, sub.InitSubagents)
+	require.Equal(t, []SubagentWorkflowItem{{ID: "coding", Description: "Coding flow"}}, sub.AvailableWorkflows)
+	require.Equal(t, StatusSuccess, rRes.Patches[0].Entry.Status)
+
+	// Arrange and Act on a failed init call.
+	failCall := makeToolEvent(3, 1, session.ToolCall, "init", "c-init-fail", "", "", nil, mo.None[bool]())
+	failRes := makeToolEvent(
+		4, 1, session.ToolResult, "init", "c-init-fail", "",
+		`{"error":"delegation disabled"}`,
+		nil, mo.Some(true),
+	)
+	p.Apply(failCall)
+	out := p.Apply(failRes)
+
+	// Assert failed init keeps RawResult empty and preserves unwrapped ErrorText.
+	failedSub, ok := out.Patches[0].Entry.Subagent.Get()
+	require.True(t, ok)
+	require.Equal(t, SubagentFailed, failedSub.State)
+	require.Empty(t, failedSub.RawResult)
+	require.Equal(t, "delegation disabled", failedSub.ErrorText)
+	require.Equal(t, StatusFailure, out.Patches[0].Entry.Status)
+}
+
+// TestSubagentAll24FieldsAndRoleLearning verifies every SubagentCall field, role learning, and revision bumps.
+func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
+	t.Parallel()
+
+	var p Projector
+
+	// Act 1: subagent_list.
+	p.Apply(makeToolEvent(1, 1, session.ToolCall, "mcp_subfleet_subagent_list", "c-list", "", "", nil, mo.None[bool]()))
+	listOut := p.Apply(makeToolEvent(
+		2, 1, session.ToolResult, "mcp_subfleet_subagent_list", "c-list", "",
+		`{"subagents":[{"name":"reviewer","description":"Reviews diffs"}]}`,
+		nil, mo.Some(false),
+	))
+	listCall, ok := listOut.Patches[0].Entry.Subagent.Get()
+	require.True(t, ok)
+	require.Equal(t, SubagentOpList, listCall.Op)
+	require.True(t, listCall.ListParsed)
+	require.Equal(t, []SubagentListItem{{Name: "reviewer", Description: "Reviews diffs"}}, listCall.ListItems)
+	require.NotEmpty(t, listCall.RawResult)
+	require.False(t, listOut.RolesChanged)
+
+	// Act 2: subagent_start with nested Arguments envelope teaches session_id -> role and bumps revisions.
+	startArgs := map[string]any{
+		"ServerName": "subfleet",
+		"ToolName":   "subagent_start",
+		"Arguments": map[string]any{
+			"orchestrator_token": "sfo_hidden",
+			"subagent":           "coder",
+			"cwd":                "/repo/work",
+			"description":        "Implement step 1",
+			"prompt":             "Build projector\r\nnow",
+		},
+	}
+	p.Apply(
+		makeToolEvent(
+			3,
+			1,
+			session.ToolCall,
+			"execute",
+			"c-start",
+			"MCP Tool subagent_start",
+			"",
+			startArgs,
+			mo.None[bool](),
+		),
+	)
+	revBeforeRole := p.Revision()
+	reflowBeforeRole := p.ReflowRevision()
+	startOut := p.Apply(makeToolEvent(
+		4, 1, session.ToolResult, "execute", "c-start", "",
+		`{"session_id":"sf-child-1"}`,
+		nil, mo.Some(false),
+	))
+
+	// Assert start fields, learned role, RolesChanged, and Revision/ReflowRevision bumps.
+	require.True(t, startOut.RolesChanged)
+	require.Greater(t, p.Revision(), revBeforeRole+1)
+	require.Greater(t, p.ReflowRevision(), reflowBeforeRole+1)
+	require.Equal(t, map[string]string{"sf-child-1": "coder"}, p.SubagentRoles())
+
+	startCall, ok := startOut.Patches[0].Entry.Subagent.Get()
+	require.True(t, ok)
+	require.Equal(t, SubagentOpStart, startCall.Op)
+	require.Equal(t, "coder", startCall.TargetRole)
+	require.Equal(t, "/repo/work", startCall.CWD)
+	require.Equal(t, "Implement step 1", startCall.Description)
+	require.Equal(t, "Build projector\nnow", startCall.Prompt)
+	require.Equal(t, "sf-child-1", startCall.StartedID)
+
+	// Act 3: subagent_send.
+	sendOut := p.Apply(makeToolEvent(
+		5, 1, session.ToolCall, "subagent_send", "c-send", "", "",
+		map[string]any{"session_id": "sf-child-1", "message": "Continue\r\nplease"},
+		mo.None[bool](),
+	))
+	sendCall, ok := sendOut.Patches[0].Entry.Subagent.Get()
+	require.True(t, ok)
+	require.Equal(t, SubagentOpSend, sendCall.Op)
+	require.Equal(t, "sf-child-1", sendCall.TargetSessionID)
+	require.Equal(t, "Continue\nplease", sendCall.Message)
+
+	// Act 4: subagent_wait with timeout and response (including explicit empty response).
+	p.Apply(makeToolEvent(
+		6, 1, session.ToolCall, "subagent_wait", "c-wait", "", "",
+		map[string]any{
+			"session_ids":     []any{"sf-child-1", "sf-child-2"},
+			"mode":            "any",
+			"timeout_seconds": float64(45),
+		},
+		mo.None[bool](),
+	))
+	waitOut := p.Apply(makeToolEvent(
+		7, 1, session.ToolResult, "subagent_wait", "c-wait", "",
+		`{"timed_out":true,"results":[{"session_id":"sf-child-1","outcome":"completed","response":""}]}`,
+		nil, mo.Some(false),
+	))
+	waitCall, ok := waitOut.Patches[0].Entry.Subagent.Get()
+	require.True(t, ok)
+	require.Equal(t, SubagentOpWait, waitCall.Op)
+	require.Equal(t, []string{"sf-child-1", "sf-child-2"}, waitCall.SessionIDs)
+	require.Equal(t, "any", waitCall.Mode)
+	require.Equal(t, mo.Some(float64(45)), waitCall.TimeoutSeconds)
+	require.True(t, waitCall.WaitParsed)
+	require.True(t, waitCall.WaitTimeout)
+	require.Equal(t, StatusWarning, waitOut.Patches[0].Entry.Status)
+	require.Equal(t, []SubagentWaitResult{{
+		ID:       "sf-child-1",
+		Outcome:  "completed",
+		Response: mo.Some(""),
+	}}, waitCall.WaitResults)
+
+	// Act 5: subagent_status teaches a second role and bumps revisions.
+	p.Apply(makeToolEvent(8, 1, session.ToolCall, "subagent_status", "c-status", "", "", nil, mo.None[bool]()))
+	statusOut := p.Apply(makeToolEvent(
+		9,
+		1,
+		session.ToolResult,
+		"subagent_status",
+		"c-status",
+		"",
+		`{"sessions":[{"session_id":"sf-child-2","subagent":"reviewer",`+
+			`"description":"Review","status":"idle","outcome":"completed"}]}`,
+		nil,
+		mo.Some(false),
+	))
+	require.True(t, statusOut.RolesChanged)
+	require.Equal(t, map[string]string{
+		"sf-child-1": "coder",
+		"sf-child-2": "reviewer",
+	}, p.SubagentRoles())
+	statusCall, ok := statusOut.Patches[0].Entry.Subagent.Get()
+	require.True(t, ok)
+	require.True(t, statusCall.StatusParsed)
+	require.Equal(t, []SubagentStatusSession{{
+		ID:          "sf-child-2",
+		Subagent:    "reviewer",
+		Description: "Review",
+		Status:      "idle",
+		Outcome:     "completed",
+	}}, statusCall.Sessions)
+
+	// Act 6: subagent_stop.
+	p.Apply(makeToolEvent(
+		10, 1, session.ToolCall, "subagent_stop", "c-stop", "", "",
+		map[string]any{"session_id": "sf-child-1"},
+		mo.None[bool](),
+	))
+	stopOut := p.Apply(makeToolEvent(
+		11, 1, session.ToolResult, "subagent_stop", "c-stop", "",
+		`{"outcome":"stopped"}`,
+		nil, mo.Some(false),
+	))
+	stopCall, ok := stopOut.Patches[0].Entry.Subagent.Get()
+	require.True(t, ok)
+	require.Equal(t, SubagentOpStop, stopCall.Op)
+	require.Equal(t, "sf-child-1", stopCall.TargetSessionID)
+	require.Equal(t, "stopped", stopCall.StopOutcome)
+}
+
+// TestSubagentOrphanResultAndInitServerFilter verifies orphan role learning and ServerName init filtering.
+func TestSubagentOrphanResultAndInitServerFilter(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a projector with an orphan subagent_start result and non-subfleet init tool call.
+	var p Projector
+
+	// Act 1: apply an orphan subagent_start result carrying role in args and session_id in result.
+	orphanOut := p.Apply(makeToolEvent(
+		1, 1, session.ToolResult, "subagent_start", "orphan-start", "",
+		`{"session_id":"sf-orphan"}`,
+		map[string]any{"agent": "analyst"},
+		mo.Some(false),
+	))
+
+	// Assert orphan subagent result emits one PatchAppend and learns the role.
+	require.True(t, orphanOut.RolesChanged)
+	require.Len(t, orphanOut.Patches, 1)
+	require.Equal(t, PatchAppend, orphanOut.Patches[0].Op)
+	require.Equal(t, Subagent, orphanOut.Patches[0].Entry.Kind)
+	require.Equal(t, map[string]string{"sf-orphan": "analyst"}, p.SubagentRoles())
+
+	// Act 2: apply an execute call targeting another MCP server's init tool vs subfleet's init tool.
+	otherOut := p.Apply(makeToolEvent(
+		2, 1, session.ToolCall, "execute", "c-other", "", "",
+		map[string]any{"ServerName": "other", "ToolName": "init"},
+		mo.None[bool](),
+	))
+	subfleetOut := p.Apply(makeToolEvent(
+		3, 1, session.ToolCall, "execute", "c-sf", "", "",
+		map[string]any{"ServerName": "subfleet", "ToolName": "init"},
+		mo.None[bool](),
+	))
+
+	// Assert only subfleet's init matches Subagent entry; other server's init stays generic Tool.
+	require.Equal(t, Tool, otherOut.Patches[0].Entry.Kind)
+	require.Equal(t, Subagent, subfleetOut.Patches[0].Entry.Kind)
+}

@@ -8,56 +8,42 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
 const (
-	promptHeading        = "▸  Prompt · Turn %d" // promptHeading labels the recorded prompt and its turn.
-	answerHeading        = "●  Assistant"        // answerHeading labels Markdown output.
-	thinkingHeading      = "∴  Thinking"         // thinkingHeading labels backend reasoning.
-	toolWaiting          = "○  %s"               // toolWaiting marks a tool without a recorded result.
-	toolSucceeded        = "✓  %s"               // toolSucceeded marks a completed tool call.
-	toolFailed           = "×  %s failed"        // toolFailed marks a failed tool call.
-	toolFallback         = "Tool"                // toolFallback labels an unnamed tool.
-	stopDetail           = "stop"                // stopDetail is the journal reason for an ordinary explicit release.
-	idleTTLDetail        = "idle_ttl"            // idleTTLDetail is the journal reason for an idle-timeout release.
-	daemonShutdownDetail = "daemon_shutdown"     // daemonShutdownDetail is the journal reason for daemon shutdown.
+	promptHeading         = "▸  Prompt · Turn %d"               // promptHeading labels the recorded prompt and its turn.
+	answerHeading         = "●  Assistant"                      // answerHeading labels Markdown output.
+	thinkingHeading       = "∴  Thinking"                       // thinkingHeading labels backend reasoning.
+	diagnosticHeading     = "×  Error"                          // diagnosticHeading labels backend diagnostic errors.
+	toolWaiting           = "○  %s"                             // toolWaiting marks a tool without a recorded result.
+	toolSucceeded         = "✓  %s"                             // toolSucceeded marks a completed tool call.
+	toolFailed            = "×  %s failed"                      // toolFailed marks a failed tool call.
+	sessionStartedHeading = "•  Session started"                // sessionStartedHeading marks session creation.
+	sessionSuspendHeading = "■  Session suspended"              // sessionSuspendHeading marks handle suspension.
+	turnFailedHeading     = "×  Turn %d failed"                 // turnFailedHeading labels a failed turn settlement.
+	turnFinishedHeading   = "■  Turn %d %s"                     // turnFinishedHeading labels other turn settlements.
+	finishedFallback      = "finished"                          // finishedFallback labels an empty turn outcome.
+	interruptDiagHeading  = "×  Interrupt diagnostic · Turn %d" // interruptDiagHeading labels an interrupt fault.
+	lifecycleFailHeading  = "×  %s"                             // lifecycleFailHeading labels lifecycle failure events.
+	unknownEventHeading   = "•  Event: %s"                      // unknownEventHeading labels unrecognized event kinds.
 )
 
-// entryMeta holds internal projection bookkeeping paired by index with history.entries.
-type entryMeta struct {
-	prompt     int64
-	workflowOp string
-	hideToken  bool
-	matched    bool
-}
-
-// toolCallKey identifies a pending row by the recorded prompt and native call ID.
-type toolCallKey struct {
-	prompt int64
-	id     string
-}
-
-// history projects committed Operator events into ordered semantic entries and tracks mutations via revisions.
+// history delegates transcript projection to transcript.Projector and adapts semantic entries to viewdata.
 type history struct {
-	entries        []viewdata.Entry
-	meta           []entryMeta
-	revision       uint64
-	reflowRevision uint64
-	answerPrompt   int64
-	answer         []string
-	promptRows     map[int64]int
-	queued         map[int64]string
-	calls          map[toolCallKey]int
-	subagentRoles  map[string]string
+	projector transcript.Projector
+	entries   []viewdata.Entry
 }
 
 // Snapshot returns the current projected transcript entries, learned roles, and mutation counters.
 func (h *history) Snapshot() viewdata.HistorySnapshot {
 	return viewdata.HistorySnapshot{
 		Entries:        h.entries,
-		SubagentRoles:  h.subagentRoles,
-		Revision:       h.revision,
-		ReflowRevision: h.reflowRevision,
+		SubagentRoles:  h.projector.SubagentRoles(),
+		Revision:       h.projector.Revision(),
+		ReflowRevision: h.projector.ReflowRevision(),
 	}
 }
 
@@ -65,369 +51,382 @@ func (h *history) Snapshot() viewdata.HistorySnapshot {
 func (h *history) Entries() []viewdata.Entry { return h.entries }
 
 // SubagentRoles returns the session_id -> role mappings learned from projected subagent tool calls.
-func (h *history) SubagentRoles() map[string]string { return h.subagentRoles }
+func (h *history) SubagentRoles() map[string]string { return h.projector.SubagentRoles() }
 
 // Revision increments whenever entries are added or mutated, or when learned subagent roles change.
-func (h *history) Revision() uint64 { return h.revision }
+func (h *history) Revision() uint64 { return h.projector.Revision() }
 
 // ReflowRevision increments whenever an existing entry or learned subagent role is mutated in place.
-func (h *history) ReflowRevision() uint64 { return h.reflowRevision }
+func (h *history) ReflowRevision() uint64 { return h.projector.ReflowRevision() }
 
-// Apply projects one committed event without using historical outcomes as current session status.
+// Apply projects one committed Operator event through transcript.Projector and applies its patches locally.
 func (h *history) Apply(event *HistoryEvent) {
-	payload := &event.Payload
-	prompt := event.PromptNumber
-	switch event.Kind {
-	case EventTurnAccepted, EventTurnSteered:
-		h.acceptPrompt(prompt, payload.Prompt.OrEmpty())
-	case EventInputQueued:
-		if h.queued == nil {
-			h.queued = make(map[int64]string)
-		}
-		h.queued[prompt] = payload.Prompt.OrEmpty()
-	case EventOutput:
-		h.output(prompt, payload)
-	case EventWorkflow:
-		if wf, ok := payload.Workflow.Get(); ok {
-			h.workflowEvent(prompt, &wf)
-		}
-	case EventTurnFinished:
-		h.finish(prompt, payload)
-	case EventSessionCreated:
-		const label = "•  Session started"
-		h.append(viewdata.PlainEntry, label, "", viewdata.StatusNeutral)
-	case EventSessionSuspended:
-		const label = "■  Session suspended"
-		h.append(
-			viewdata.PlainEntry,
-			label,
-			formatSuspendedDetail(payload.Detail.OrEmpty()),
-			viewdata.StatusNeutral,
-		)
-	case EventSubmissionFailed, EventObservationLost, EventSteeringFailed,
-		EventRuntimeCleanupBlocked, EventRuntimeReleaseFailed, EventProcessExit:
-		const label = "×  %s"
-		if event.Kind == EventSteeringFailed {
-			delete(h.queued, prompt)
-		}
-		h.append(
-			viewdata.PlainEntry,
-			fmt.Sprintf(label, eventLabel(event.Kind)),
-			diagnostic(payload),
-			viewdata.StatusFailure,
-		)
-	case EventBackendSessionBound,
-		EventInputSent,
-		EventLaunchBound,
-		EventRuntimeBound,
-		EventRuntimeReleased,
-		EventCheckpointSaved,
-		EventInterruptIntent:
-		// These records are internal lifecycle markers, not transcript content.
-	default:
-		const label = "•  Event: %s"
-		h.append(
-			viewdata.PlainEntry,
-			fmt.Sprintf(label, collapseWhitespace(string(event.Kind))),
-			payload.Detail.OrEmpty(),
-			viewdata.StatusNeutral,
-		)
-	}
-}
-
-// acceptPrompt adds an acknowledged prompt and transfers answer ownership to it.
-func (h *history) acceptPrompt(prompt int64, text string) {
-	delete(h.queued, prompt)
-	h.answerPrompt, h.answer = prompt, nil
-	if h.promptRows == nil {
-		h.promptRows = make(map[int64]int)
-	}
-	h.promptRows[prompt] = len(h.entries)
-	h.append(viewdata.PromptEntry, fmt.Sprintf(promptHeading, prompt), text, viewdata.StatusInfo)
-}
-
-// output groups the observed tool results with their calls and retains recorded text.
-func (h *history) output(prompt int64, p *HistoryPayload) {
-	text := p.Text.OrEmpty()
-	switch p.Kind.OrEmpty() {
-	case OutputText:
-		if prompt == h.answerPrompt {
-			h.answer = append(h.answer, text)
-		}
-		h.append(viewdata.AnswerEntry, answerHeading, text, viewdata.StatusAssistant)
-	case OutputThinking:
-		h.append(viewdata.PlainEntry, thinkingHeading, text, viewdata.StatusNeutral)
-	case OutputDiagnostic:
-		const label = "×  Error"
-		h.append(viewdata.PlainEntry, label, text, viewdata.StatusFailure)
-	case OutputToolCall:
-		if id := p.ToolID.OrEmpty(); id != "" {
-			if h.calls == nil {
-				h.calls = make(map[toolCallKey]int)
-			}
-			h.calls[toolCallKey{
-				prompt: prompt,
-				id:     id,
-			}] = len(h.entries)
-		}
-		name := cmp.Or(collapseWhitespace(p.Tool.OrEmpty()), toolFallback)
-		detail := collapseWhitespace(p.Subject.OrEmpty())
-		if op := subagentToolOp(name, detail, p.Args); op != "" {
-			sub := newSubagentCall(op, p.Args)
-			h.appendEntry(viewdata.Entry{
-				Kind:       viewdata.SubagentEntry,
-				Title:      "",
-				Settlement: "",
-				Detail:     "",
-				Result:     "",
-				Args:       nil,
-				Workflow:   mo.None[viewdata.WorkflowEvent](),
-				Subagent:   mo.Some(sub),
-				Hidden:     false,
-				Status:     subagentEntryStatus(&sub),
-			}, entryMeta{
-				prompt:     prompt,
-				workflowOp: "",
-				hideToken:  false,
-				matched:    false,
-			})
-			return
-		}
-		hideToken := isWorkflowMCPTool(name, detail, p.Args)
-		args := readToolArgs(p.Args, hideToken)
-		wfOp := workflowToolOp(name, detail)
-		if detail == "" {
-			detail = cmp.Or(summarizeToolArgs(args), text)
-		}
-		h.appendEntry(viewdata.Entry{
-			Kind:       viewdata.ToolEntry,
-			Title:      fmt.Sprintf(toolWaiting, name),
-			Settlement: "",
-			Detail:     normalizeNewlines(detail),
-			Result:     "",
-			Args:       args,
-			Workflow:   mo.None[viewdata.WorkflowEvent](),
-			Subagent:   mo.None[viewdata.SubagentCall](),
-			Hidden:     false,
-			Status:     viewdata.StatusInfo,
-		}, entryMeta{
-			prompt:     prompt,
-			workflowOp: wfOp,
-			hideToken:  hideToken,
-			matched:    false,
-		})
-	case OutputToolResult:
-		h.setToolResult(prompt, p, text)
-	}
-}
-
-// setToolResult updates the original row when its prompt and call ID match the result.
-func (h *history) setToolResult(prompt int64, p *HistoryPayload, text string) {
-	failed := p.IsError.OrEmpty()
-	format, status := toolSucceeded, viewdata.StatusSuccess
-	if failed {
-		format, status = toolFailed, viewdata.StatusFailure
-	}
-	key := toolCallKey{
-		prompt: prompt,
-		id:     p.ToolID.OrEmpty(),
-	}
-	i, found := h.calls[key]
-	if !found {
-		name := cmp.Or(collapseWhitespace(p.Tool.OrEmpty()), toolFallback)
-		subject := collapseWhitespace(p.Subject.OrEmpty())
-		if op := subagentToolOp(name, subject, p.Args); op != "" {
-			sub := newSubagentCall(op, p.Args)
-			applySubagentResult(&sub, text, failed)
-			h.recordSubagentRoles(&sub)
-			h.appendEntry(viewdata.Entry{
-				Kind:       viewdata.SubagentEntry,
-				Title:      "",
-				Settlement: "",
-				Detail:     "",
-				Result:     "",
-				Args:       nil,
-				Workflow:   mo.None[viewdata.WorkflowEvent](),
-				Subagent:   mo.Some(sub),
-				Hidden:     false,
-				Status:     subagentEntryStatus(&sub),
-			}, entryMeta{
-				prompt:     prompt,
-				workflowOp: "",
-				hideToken:  false,
-				matched:    false,
-			})
-			return
-		}
-		h.append(viewdata.ToolEntry, fmt.Sprintf(format, name), "", status)
-		idx := len(h.entries) - 1
-		h.meta[idx].prompt = prompt
-		h.meta[idx].workflowOp = workflowToolOp(name, subject)
-		setToolEntryResult(&h.entries[idx], h.meta[idx].hideToken, p, text, failed)
-		if !failed {
-			h.suppressMatchingTool(idx)
-		}
+	if event == nil {
 		return
 	}
-	delete(h.calls, key)
-	call := &h.entries[i]
-	if call.Kind == viewdata.SubagentEntry {
-		if sub, ok := call.Subagent.Get(); ok {
-			if p.Args != nil {
-				applySubagentArgs(&sub, p.Args)
-			}
-			applySubagentResult(&sub, text, failed)
-			h.recordSubagentRoles(&sub)
-			call.Subagent = mo.Some(sub)
-			call.Status = subagentEntryStatus(&sub)
-			h.markMutated()
-			return
+	res := h.projector.Apply(toDomainHistoryEvent(event))
+	for i := range res.Patches {
+		patch := &res.Patches[i]
+		mapped := mapTranscriptEntry(&patch.Entry)
+		switch patch.Op {
+		case transcript.PatchAppend:
+			h.entries = append(h.entries, mapped)
+		case transcript.PatchUpdate:
+			h.entries[patch.Entry.Index] = mapped
 		}
 	}
-	label := strings.TrimPrefix(call.Title, "○  ")
-	call.Title, call.Status = fmt.Sprintf(format, label), status
-	setToolEntryResult(call, h.meta[i].hideToken, p, text, failed)
-	if failed {
-		call.Hidden = false
-	} else {
-		h.suppressMatchingTool(i)
-	}
-	h.markMutated()
 }
 
-// setToolEntryResult applies final call facts and keeps failure text in the wrapped result body.
-func setToolEntryResult(e *viewdata.Entry, hideToken bool, p *HistoryPayload, text string, failed bool) {
-	subject := p.Subject.OrEmpty()
-	preview := collapseWhitespace(subject)
-	if p.Args != nil {
-		e.Args = readToolArgs(p.Args, hideToken)
-		e.Detail = normalizeNewlines(cmp.Or(preview, summarizeToolArgs(e.Args)))
-	} else if e.Detail == "" {
-		e.Detail = preview
-	}
-	e.Result = normalizeNewlines(text)
-	if failed {
-		return
-	}
-	if e.Detail == "" {
-		e.Detail, e.Result = e.Result, ""
-	} else if text == subject && e.Detail == preview {
-		// The subject already displays this result, including as a typed argument when supplied.
-		e.Result = ""
-	}
-}
-
-// finish preserves settlement errors and shows a final answer only when it was not already observed.
-func (h *history) finish(prompt int64, p *HistoryPayload) {
-	const (
-		failedHeading   = "×  Turn %d failed"
-		finishedHeading = "■  Turn %d %s"
-	)
-	outcome := p.Outcome.OrEmpty()
-	if outcome == OutcomeFailed {
-		h.append(viewdata.PlainEntry, fmt.Sprintf(failedHeading, prompt), diagnostic(p), viewdata.StatusFailure)
-		return
-	}
-	var observed string
-	if prompt == h.answerPrompt {
-		observed = strings.Join(h.answer, "\n")
-	}
-	if response := p.Response.OrEmpty(); response != "" && response != observed &&
-		!strings.HasSuffix(observed, "\n"+response) {
-		h.append(viewdata.AnswerEntry, answerHeading, response, viewdata.StatusAssistant)
-	}
-	if outcome == OutcomeStopped {
-		h.stopPrompt(prompt, diagnostic(p))
-	} else if outcome != OutcomeCompleted {
-		h.append(
-			viewdata.PlainEntry,
-			fmt.Sprintf(finishedHeading, prompt, cmp.Or(collapseWhitespace(string(outcome)), "finished")),
-			"",
-			viewdata.StatusWarning,
-		)
+func toDomainHistoryEvent(event *HistoryEvent) session.HistoryEvent {
+	p := &event.Payload
+	return session.HistoryEvent{
+		SessionID:    event.SessionID,
+		Seq:          event.Seq,
+		PromptNumber: event.PromptNumber,
+		Kind:         session.EventKind(event.Kind),
+		CreatedAt:    event.CreatedAt,
+		Facts: session.HistoryFacts{
+			BackendID:        mo.None[string](),
+			Prompt:           p.Prompt,
+			OutputKind:       toDomainOutputKind(p.Kind),
+			Text:             p.Text,
+			ToolName:         p.Tool,
+			ToolCallID:       p.ToolID,
+			ToolSubject:      p.Subject,
+			ToolArgs:         p.Args,
+			Failed:           p.IsError,
+			Outcome:          toDomainOutcome(p.Outcome),
+			Response:         p.Response,
+			Failure:          toDomainFailure(p.Failure),
+			Detail:           p.Detail,
+			PaneScreen:       mo.None[string](),
+			HandlerID:        mo.None[string](),
+			InstalledVersion: mo.None[string](),
+			Workflow:         toDomainWorkflowEvent(p.Workflow),
+		},
 	}
 }
 
-// stopPrompt annotates an accepted prompt or displays the queued prompt that never started.
-func (h *history) stopPrompt(prompt int64, detail string) {
-	const (
-		interrupted = "interrupted"
-		canceled    = "canceled before start"
-		fault       = "×  Interrupt diagnostic · Turn %d"
-	)
-	if row, ok := h.promptRows[prompt]; ok {
-		h.entries[row].Settlement = interrupted
-		h.markMutated()
-	} else if text, queued := h.queued[prompt]; queued {
-		h.append(viewdata.PromptEntry, fmt.Sprintf(promptHeading, prompt), text, viewdata.StatusWarning)
-		h.entries[len(h.entries)-1].Settlement = canceled
-	}
-	delete(h.queued, prompt)
-	if detail != "" {
-		h.append(viewdata.PlainEntry, fmt.Sprintf(fault, prompt), detail, viewdata.StatusFailure)
-	}
+func toDomainOutputKind(src mo.Option[HistoryOutputKind]) mo.Option[session.OutputKind] {
+	v, ok := src.Get()
+	return mo.TupleToOption(session.OutputKind(v), ok)
 }
 
-// formatSuspendedDetail hides routine release reasons while keeping faulted detachments and close errors.
-func formatSuspendedDetail(detail string) string {
-	switch detail {
-	case stopDetail, idleTTLDetail, daemonShutdownDetail:
-		return ""
-	default:
-		return detail
-	}
+func toDomainOutcome(src mo.Option[HistoryOutcome]) mo.Option[session.Outcome] {
+	v, ok := src.Get()
+	return mo.TupleToOption(session.Outcome(v), ok)
 }
 
-// diagnostic retains the failure message when present without displaying the separate saved pane.
-func diagnostic(p *HistoryPayload) string {
-	if failure, ok := p.Failure.Get(); ok && failure.Message != "" {
-		return failure.Message
+func toDomainFailure(src mo.Option[Failure]) mo.Option[session.HistoryFailure] {
+	f, ok := src.Get()
+	if !ok {
+		return mo.None[session.HistoryFailure]()
 	}
-	return p.Detail.OrEmpty()
-}
-
-// append adds one entry with normalized line endings while preserving raw content for terminal sanitization on render.
-func (h *history) append(kind viewdata.EntryKind, title, detail string, status viewdata.EntryStatus) {
-	h.appendEntry(viewdata.Entry{
-		Kind:       kind,
-		Title:      title,
-		Settlement: "",
-		Detail:     normalizeNewlines(detail),
-		Result:     "",
-		Args:       nil,
-		Workflow:   mo.None[viewdata.WorkflowEvent](),
-		Subagent:   mo.None[viewdata.SubagentCall](),
-		Hidden:     false,
-		Status:     status,
-	}, entryMeta{
-		prompt:     0,
-		workflowOp: "",
-		hideToken:  false,
-		matched:    false,
+	return mo.Some(session.HistoryFailure{
+		Code:           f.Code,
+		Message:        f.Message,
+		Uncertain:      f.Uncertain,
+		MayHaveEffects: f.MayHaveEffects,
 	})
 }
 
-func (h *history) appendEntry(entry viewdata.Entry, meta entryMeta) {
-	h.entries = append(h.entries, entry)
-	h.meta = append(h.meta, meta)
-	h.revision++
+func toDomainWorkflowEvent(src mo.Option[WorkflowEvent]) mo.Option[workflow.Event] {
+	wf, ok := src.Get()
+	if !ok {
+		return mo.None[workflow.Event]()
+	}
+	return mo.Some(workflow.Event{
+		RunID:             wf.RunID,
+		WorkflowID:        wf.WorkflowID,
+		Revision:          wf.Revision,
+		Kind:              workflow.EventKind(wf.Kind),
+		From:              toDomainStageRef(wf.From),
+		To:                toDomainStageRef(wf.To),
+		Ground:            wf.Ground,
+		Basis:             wf.Basis,
+		Reason:            wf.Reason,
+		SuccessorID:       wf.SuccessorID,
+		SuccessorWorkflow: wf.SuccessorWorkflowID,
+		SuccessorStage:    toDomainStageRef(wf.SuccessorStage),
+		CreatedAt:         wf.CreatedAt,
+	})
 }
 
-// markMutated bumps both revisions when an existing entry or learned subagent role changes in place.
-func (h *history) markMutated() {
-	h.revision++
-	h.reflowRevision++
+func toDomainStageRef(src mo.Option[WorkflowStage]) mo.Option[workflow.StageRef] {
+	st, ok := src.Get()
+	if !ok {
+		return mo.None[workflow.StageRef]()
+	}
+	return mo.Some(workflow.StageRef{
+		ID:      st.ID,
+		Summary: st.Summary,
+	})
+}
+
+func mapTranscriptEntry(e *transcript.Entry) viewdata.Entry {
+	out := viewdata.Entry{
+		Kind:       viewdata.PlainEntry,
+		Title:      "",
+		Settlement: e.Settlement,
+		Detail:     e.Detail,
+		Result:     e.Result,
+		Args:       nil,
+		Workflow:   mo.None[viewdata.WorkflowEvent](),
+		Subagent:   mo.None[viewdata.SubagentCall](),
+		Hidden:     e.Hidden,
+		Status:     mapEntryStatus(e.Status),
+	}
+	switch e.Kind {
+	case transcript.Prompt:
+		out.Kind = viewdata.PromptEntry
+		out.Title = fmt.Sprintf(promptHeading, e.TurnNumber)
+		out.Detail = e.Text
+	case transcript.Answer:
+		out.Kind = viewdata.AnswerEntry
+		out.Title = answerHeading
+		out.Detail = e.Text
+	case transcript.Tool:
+		out.Kind = viewdata.ToolEntry
+		out.Title = formatToolTitle(e)
+		out.Args = mapToolArgs(e.ToolArgs)
+	case transcript.Subagent:
+		out.Kind = viewdata.SubagentEntry
+		out.Subagent = mapSubagentCallOption(e.Subagent)
+	case transcript.Workflow:
+		out.Kind = viewdata.WorkflowEntry
+		out.Workflow = mapDomainWorkflowOption(e.Workflow)
+	case transcript.Thinking,
+		transcript.Diagnostic,
+		transcript.SessionStarted,
+		transcript.SessionSuspended,
+		transcript.TurnFailed,
+		transcript.TurnFinishedOther,
+		transcript.InterruptDiagnostic,
+		transcript.LifecycleFailure,
+		transcript.UnknownEvent:
+		out.Title, out.Detail = mapPlainEntryContent(e)
+	}
+	return out
+}
+
+func mapPlainEntryContent(e *transcript.Entry) (title, detail string) {
+	switch e.Kind {
+	case transcript.Thinking:
+		return thinkingHeading, e.Text
+	case transcript.Diagnostic:
+		return diagnosticHeading, e.Text
+	case transcript.SessionStarted:
+		return sessionStartedHeading, ""
+	case transcript.SessionSuspended:
+		return sessionSuspendHeading, e.Detail
+	case transcript.TurnFailed:
+		return fmt.Sprintf(turnFailedHeading, e.TurnNumber), e.Detail
+	case transcript.TurnFinishedOther:
+		outcome := cmp.Or(collapseWhitespace(string(e.Outcome)), finishedFallback)
+		return fmt.Sprintf(turnFinishedHeading, e.TurnNumber, outcome), ""
+	case transcript.InterruptDiagnostic:
+		return fmt.Sprintf(interruptDiagHeading, e.TurnNumber), e.Detail
+	case transcript.LifecycleFailure:
+		return fmt.Sprintf(lifecycleFailHeading, eventLabel(e.EventKind)), e.Detail
+	case transcript.UnknownEvent:
+		return fmt.Sprintf(unknownEventHeading, collapseWhitespace(string(e.EventKind))), e.Detail
+	case transcript.Prompt, transcript.Answer, transcript.Tool, transcript.Subagent, transcript.Workflow:
+		return "", e.Detail
+	default:
+		return "", e.Detail
+	}
+}
+
+func formatToolTitle(e *transcript.Entry) string {
+	switch e.ToolState {
+	case transcript.ToolSucceeded:
+		return fmt.Sprintf(toolSucceeded, e.ToolName)
+	case transcript.ToolFailed:
+		return fmt.Sprintf(toolFailed, e.ToolName)
+	case transcript.ToolPending:
+		return fmt.Sprintf(toolWaiting, e.ToolName)
+	default:
+		return fmt.Sprintf(toolWaiting, e.ToolName)
+	}
+}
+
+func mapEntryStatus(status transcript.EntryStatus) viewdata.EntryStatus {
+	switch status {
+	case transcript.StatusNeutral:
+		return viewdata.StatusNeutral
+	case transcript.StatusInfo:
+		return viewdata.StatusInfo
+	case transcript.StatusAssistant:
+		return viewdata.StatusAssistant
+	case transcript.StatusSuccess:
+		return viewdata.StatusSuccess
+	case transcript.StatusWarning:
+		return viewdata.StatusWarning
+	case transcript.StatusFailure:
+		return viewdata.StatusFailure
+	default:
+		return viewdata.StatusNeutral
+	}
+}
+
+func mapToolArgs(args []transcript.ToolArgument) []viewdata.ToolArgument {
+	if args == nil {
+		return nil
+	}
+	out := make([]viewdata.ToolArgument, len(args))
+	for i, arg := range args {
+		out[i] = viewdata.ToolArgument{
+			Key:   arg.Key,
+			Value: arg.Value,
+		}
+	}
+	return out
+}
+
+func mapDomainWorkflowOption(src mo.Option[workflow.Event]) mo.Option[viewdata.WorkflowEvent] {
+	ev, ok := src.Get()
+	if !ok {
+		return mo.None[viewdata.WorkflowEvent]()
+	}
+	return mo.Some(viewdata.WorkflowEvent{
+		RunID:               ev.RunID,
+		WorkflowID:          ev.WorkflowID,
+		Revision:            ev.Revision,
+		Kind:                viewdata.WorkflowEventKind(ev.Kind),
+		From:                mapDomainStageRef(ev.From),
+		To:                  mapDomainStageRef(ev.To),
+		Ground:              ev.Ground,
+		Basis:               ev.Basis,
+		Reason:              ev.Reason,
+		SuccessorID:         ev.SuccessorID,
+		SuccessorWorkflowID: ev.SuccessorWorkflow,
+		SuccessorStage:      mapDomainStageRef(ev.SuccessorStage),
+		CreatedAt:           ev.CreatedAt,
+	})
+}
+
+func mapDomainStageRef(src mo.Option[workflow.StageRef]) mo.Option[viewdata.WorkflowStage] {
+	st, ok := src.Get()
+	if !ok {
+		return mo.None[viewdata.WorkflowStage]()
+	}
+	return mo.Some(viewdata.WorkflowStage{
+		ID:      st.ID,
+		Summary: st.Summary,
+	})
+}
+
+func mapSubagentCallOption(src mo.Option[transcript.SubagentCall]) mo.Option[viewdata.SubagentCall] {
+	c, ok := src.Get()
+	if !ok {
+		return mo.None[viewdata.SubagentCall]()
+	}
+	return mo.Some(viewdata.SubagentCall{
+		Op:             viewdata.SubagentOp(c.Op),
+		State:          mapSubagentCallState(c.State),
+		Subagent:       c.TargetRole,
+		SessionID:      c.TargetSessionID,
+		SessionIDs:     c.SessionIDs,
+		Description:    c.Description,
+		CWD:            c.CWD,
+		Prompt:         c.Prompt,
+		Message:        c.Message,
+		Mode:           c.Mode,
+		TimeoutSeconds: c.TimeoutSeconds,
+		RawResult:      c.RawResult,
+		ErrorText:      c.ErrorText,
+		InitSubagents:  mapSubagentListItems(c.InitSubagents),
+		InitWorkflows:  mapSubagentWorkflowItems(c.AvailableWorkflows),
+		ListParsed:     c.ListParsed,
+		ListItems:      mapSubagentListItems(c.ListItems),
+		StartedID:      c.StartedID,
+		WaitParsed:     c.WaitParsed,
+		WaitTimeout:    c.WaitTimeout,
+		WaitResults:    mapSubagentWaitResults(c.WaitResults),
+		StatusParsed:   c.StatusParsed,
+		Sessions:       mapSubagentStatusSessions(c.Sessions),
+		StopOutcome:    c.StopOutcome,
+	})
+}
+
+func mapSubagentCallState(state transcript.SubagentCallState) viewdata.SubagentCallState {
+	switch state {
+	case transcript.SubagentPending:
+		return viewdata.SubagentPending
+	case transcript.SubagentSucceeded:
+		return viewdata.SubagentSucceeded
+	case transcript.SubagentFailed:
+		return viewdata.SubagentFailed
+	default:
+		return viewdata.SubagentPending
+	}
+}
+
+func mapSubagentListItems(items []transcript.SubagentListItem) []viewdata.SubagentListItem {
+	if items == nil {
+		return nil
+	}
+	out := make([]viewdata.SubagentListItem, len(items))
+	for i, item := range items {
+		out[i] = viewdata.SubagentListItem{
+			Name:        item.Name,
+			Description: item.Description,
+		}
+	}
+	return out
+}
+
+func mapSubagentWorkflowItems(items []transcript.SubagentWorkflowItem) []viewdata.SubagentWorkflowItem {
+	if items == nil {
+		return nil
+	}
+	out := make([]viewdata.SubagentWorkflowItem, len(items))
+	for i, item := range items {
+		out[i] = viewdata.SubagentWorkflowItem{
+			ID:          item.ID,
+			Description: item.Description,
+		}
+	}
+	return out
+}
+
+func mapSubagentWaitResults(items []transcript.SubagentWaitResult) []viewdata.SubagentWaitResult {
+	if items == nil {
+		return nil
+	}
+	out := make([]viewdata.SubagentWaitResult, len(items))
+	for i, item := range items {
+		out[i] = viewdata.SubagentWaitResult{
+			ID:       item.ID,
+			Outcome:  item.Outcome,
+			Response: item.Response,
+		}
+	}
+	return out
+}
+
+func mapSubagentStatusSessions(items []transcript.SubagentStatusSession) []viewdata.SubagentStatusSession {
+	if items == nil {
+		return nil
+	}
+	out := make([]viewdata.SubagentStatusSession, len(items))
+	for i, item := range items {
+		out[i] = viewdata.SubagentStatusSession{
+			ID:          item.ID,
+			Subagent:    item.Subagent,
+			Description: item.Description,
+			Status:      item.Status,
+			Outcome:     item.Outcome,
+		}
+	}
+	return out
 }
 
 // eventLabel turns an Operator event name into a readable diagnostic heading.
-func eventLabel(kind HistoryEventKind) string {
+func eventLabel(kind session.EventKind) string {
 	return collapseWhitespace(strings.ReplaceAll(string(kind), "_", " "))
 }
 
-func normalizeNewlines(text string) string {
-	return strings.ReplaceAll(text, "\r\n", "\n")
-}
-
 func collapseWhitespace(text string) string {
-	return strings.Join(strings.Fields(normalizeNewlines(text)), " ")
+	return strings.Join(strings.Fields(strings.ReplaceAll(text, "\r\n", "\n")), " ")
 }

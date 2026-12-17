@@ -1,0 +1,413 @@
+//go:build !integration
+
+package transcript
+
+import (
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+)
+
+func emptyFacts() session.HistoryFacts {
+	return session.HistoryFacts{
+		BackendID:        mo.None[string](),
+		Prompt:           mo.None[string](),
+		OutputKind:       mo.None[session.OutputKind](),
+		Text:             mo.None[string](),
+		ToolName:         mo.None[string](),
+		ToolCallID:       mo.None[string](),
+		ToolSubject:      mo.None[string](),
+		ToolArgs:         nil,
+		Failed:           mo.None[bool](),
+		Outcome:          mo.None[session.Outcome](),
+		Response:         mo.None[string](),
+		Failure:          mo.None[session.HistoryFailure](),
+		Detail:           mo.None[string](),
+		PaneScreen:       mo.None[string](),
+		HandlerID:        mo.None[string](),
+		InstalledVersion: mo.None[string](),
+		Workflow:         mo.None[workflow.Event](),
+	}
+}
+
+func makeEvent(
+	seq, prompt int64,
+	kind session.EventKind,
+	createdAt time.Time,
+	facts session.HistoryFacts,
+) session.HistoryEvent {
+	return session.HistoryEvent{
+		SessionID:    "sf-1",
+		Seq:          seq,
+		PromptNumber: prompt,
+		Kind:         kind,
+		CreatedAt:    createdAt,
+		Facts:        facts,
+	}
+}
+
+// TestProjectorAll21EventKinds verifies projection of every domain session.EventKind plus unknown kinds.
+func TestProjectorAll21EventKinds(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a zero-value projector and a sequence covering all 21 EventKinds and an unknown kind.
+	var p Projector
+	ts := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+
+	// Act & Assert: internal lifecycle markers emit zero patches and do not bump revisions.
+	silentKinds := []session.EventKind{
+		session.BackendBound,
+		session.InputSent,
+		session.LaunchBound,
+		session.RuntimeBound,
+		session.RuntimeReleased,
+		session.CheckpointSaved,
+		session.InterruptIntent,
+	}
+	for i, kind := range silentKinds {
+		res := p.Apply(makeEvent(int64(i+1), 1, kind, ts, emptyFacts()))
+		require.Empty(t, res.Patches)
+		require.False(t, res.RolesChanged)
+	}
+	require.Equal(t, uint64(0), p.Revision())
+	require.Equal(t, uint64(0), p.ReflowRevision())
+	require.Empty(t, p.Entries())
+
+	// Act & Assert: SessionCreated emits SessionStarted.
+	res := p.Apply(makeEvent(10, 0, session.SessionCreated, ts, emptyFacts()))
+	require.Len(t, res.Patches, 1)
+	require.Equal(t, PatchAppend, res.Patches[0].Op)
+	require.Equal(t, SessionStarted, res.Patches[0].Entry.Kind)
+	require.Equal(t, StatusNeutral, res.Patches[0].Entry.Status)
+	require.Equal(t, session.SessionCreated, res.Patches[0].Entry.EventKind)
+	require.Equal(t, ts, res.Patches[0].Entry.CreatedAt)
+
+	// Act & Assert: TurnAccepted emits Prompt with normalized line endings.
+	f := emptyFacts()
+	f.Prompt = mo.Some("hello\r\nworld")
+	res = p.Apply(makeEvent(11, 1, session.TurnAccepted, ts, f))
+	require.Len(t, res.Patches, 1)
+	require.Equal(t, Prompt, res.Patches[0].Entry.Kind)
+	require.Equal(t, int64(1), res.Patches[0].Entry.TurnNumber)
+	require.Equal(t, "hello\nworld", res.Patches[0].Entry.Text)
+	require.Equal(t, StatusInfo, res.Patches[0].Entry.Status)
+
+	// Act & Assert: Output (text, thinking, diagnostic) emits Answer, Thinking, Diagnostic.
+	for _, tc := range []struct {
+		outKind session.OutputKind
+		want    EntryKind
+		status  EntryStatus
+		text    string
+	}{
+		{outKind: session.Text, want: Answer, status: StatusAssistant, text: "answer\r\nline"},
+		{outKind: session.Thinking, want: Thinking, status: StatusNeutral, text: "reason\r\nstep"},
+		{outKind: session.Diagnostic, want: Diagnostic, status: StatusFailure, text: "stderr\r\nmsg"},
+	} {
+		of := emptyFacts()
+		of.OutputKind = mo.Some(tc.outKind)
+		of.Text = mo.Some(tc.text)
+		outRes := p.Apply(makeEvent(12, 1, session.Output, ts, of))
+		require.Len(t, outRes.Patches, 1)
+		require.Equal(t, PatchAppend, outRes.Patches[0].Op)
+		require.Equal(t, tc.want, outRes.Patches[0].Entry.Kind)
+		require.Equal(t, tc.status, outRes.Patches[0].Entry.Status)
+		require.NotContains(t, outRes.Patches[0].Entry.Text, "\r")
+	}
+
+	// Act & Assert: InputQueued stores queued prompt silently, then TurnSteered accepts it.
+	qf := emptyFacts()
+	qf.Prompt = mo.Some("steered prompt")
+	res = p.Apply(makeEvent(15, 2, session.InputQueued, ts, qf))
+	require.Empty(t, res.Patches)
+	res = p.Apply(makeEvent(16, 2, session.TurnSteered, ts, qf))
+	require.Len(t, res.Patches, 1)
+	require.Equal(t, Prompt, res.Patches[0].Entry.Kind)
+	require.Equal(t, int64(2), res.Patches[0].Entry.TurnNumber)
+	require.Equal(t, "steered prompt", res.Patches[0].Entry.Text)
+
+	// Act & Assert: WorkflowEvent emits Workflow entry.
+	wf := emptyFacts()
+	wf.Workflow = mo.Some(workflow.Event{
+		RunID:      "run-1",
+		WorkflowID: "coding",
+		Revision:   1,
+		Kind:       workflow.EventInitialWorkflow,
+		From:       mo.None[workflow.StageRef](),
+		To: mo.Some(workflow.StageRef{
+			ID:      "prepare",
+			Summary: "Prepare",
+		}),
+		Ground:            mo.None[string](),
+		Basis:             mo.None[string](),
+		Reason:            mo.None[string](),
+		SuccessorID:       mo.None[string](),
+		SuccessorWorkflow: mo.None[string](),
+		SuccessorStage:    mo.None[workflow.StageRef](),
+		CreatedAt:         ts,
+	})
+	res = p.Apply(makeEvent(17, 2, session.WorkflowEvent, ts, wf))
+	require.Len(t, res.Patches, 1)
+	require.Equal(t, Workflow, res.Patches[0].Entry.Kind)
+	require.Equal(t, StatusInfo, res.Patches[0].Entry.Status)
+	wfVal, ok := res.Patches[0].Entry.Workflow.Get()
+	require.True(t, ok)
+	require.Equal(t, "coding", wfVal.WorkflowID)
+
+	// Act & Assert: SessionSuspended hides routine details and preserves fault details.
+	for _, tc := range []struct {
+		detail string
+		want   string
+	}{
+		{detail: "stop", want: ""},
+		{detail: "idle_ttl", want: ""},
+		{detail: "daemon_shutdown", want: ""},
+		{detail: "backend_detached", want: "backend_detached"},
+	} {
+		sf := emptyFacts()
+		sf.Detail = mo.Some(tc.detail)
+		sRes := p.Apply(makeEvent(18, 2, session.SessionSuspended, ts, sf))
+		require.Len(t, sRes.Patches, 1)
+		require.Equal(t, SessionSuspended, sRes.Patches[0].Entry.Kind)
+		require.Equal(t, tc.want, sRes.Patches[0].Entry.Detail)
+		require.Equal(t, StatusNeutral, sRes.Patches[0].Entry.Status)
+	}
+
+	// Act & Assert: all 6 lifecycle failure EventKinds emit LifecycleFailure preferring Failure.Message over Detail.
+	lifecycleFailures := []session.EventKind{
+		session.SubmissionFailed,
+		session.ObservationLost,
+		session.SteeringFailed,
+		session.RuntimeCleanupBlocked,
+		session.RuntimeReleaseFailed,
+		session.ProcessExited,
+	}
+	for idx, kind := range lifecycleFailures {
+		lf := emptyFacts()
+		lf.Detail = mo.Some("fallback detail")
+		if idx == 0 {
+			lf.Failure = mo.Some(session.HistoryFailure{
+				Code:           "err",
+				Message:        "primary failure message",
+				Uncertain:      false,
+				MayHaveEffects: mo.None[bool](),
+			})
+		}
+		lRes := p.Apply(makeEvent(int64(25+idx), 2, kind, ts, lf))
+		require.Len(t, lRes.Patches, 1)
+		require.Equal(t, LifecycleFailure, lRes.Patches[0].Entry.Kind)
+		require.Equal(t, kind, lRes.Patches[0].Entry.EventKind)
+		require.Equal(t, StatusFailure, lRes.Patches[0].Entry.Status)
+		if idx == 0 {
+			require.Equal(t, "primary failure message", lRes.Patches[0].Entry.Detail)
+		} else {
+			require.Equal(t, "fallback detail", lRes.Patches[0].Entry.Detail)
+		}
+	}
+
+	// Act & Assert: TurnFinished with Completed, Failed, and unknown outcome.
+	ff := emptyFacts()
+	ff.Outcome = mo.Some(session.Failed)
+	ff.Detail = mo.Some("provider timeout")
+	res = p.Apply(makeEvent(40, 2, session.TurnFinished, ts, ff))
+	require.Len(t, res.Patches, 1)
+	require.Equal(t, TurnFailed, res.Patches[0].Entry.Kind)
+	require.Equal(t, session.Failed, res.Patches[0].Entry.Outcome)
+	require.Equal(t, "provider timeout", res.Patches[0].Entry.Detail)
+	require.Equal(t, StatusFailure, res.Patches[0].Entry.Status)
+
+	of := emptyFacts()
+	of.Outcome = mo.Some(session.Outcome("custom_state"))
+	res = p.Apply(makeEvent(41, 2, session.TurnFinished, ts, of))
+	require.Len(t, res.Patches, 1)
+	require.Equal(t, TurnFinishedOther, res.Patches[0].Entry.Kind)
+	require.Equal(t, session.Outcome("custom_state"), res.Patches[0].Entry.Outcome)
+	require.Equal(t, StatusWarning, res.Patches[0].Entry.Status)
+
+	// Act & Assert: unrecognized EventKind emits UnknownEvent.
+	uf := emptyFacts()
+	uf.Detail = mo.Some("future payload")
+	res = p.Apply(makeEvent(42, 2, session.EventKind("future_kind"), ts, uf))
+	require.Len(t, res.Patches, 1)
+	require.Equal(t, UnknownEvent, res.Patches[0].Entry.Kind)
+	require.Equal(t, session.EventKind("future_kind"), res.Patches[0].Entry.EventKind)
+	require.Equal(t, "future payload", res.Patches[0].Entry.Detail)
+	require.Equal(t, StatusNeutral, res.Patches[0].Entry.Status)
+
+	// Assert indices are sequential across all stored entries.
+	entries := p.Entries()
+	for i, e := range entries {
+		require.Equal(t, i, e.Index)
+	}
+}
+
+// TestProjectorMultiPatchOutcomeStopped verifies answer append, prompt settlement, and interrupt diagnostic.
+func TestProjectorMultiPatchOutcomeStopped(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an accepted prompt with partial streamed output.
+	var p Projector
+	ts := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)
+	pf := emptyFacts()
+	pf.Prompt = mo.Some("Investigate bug")
+	p.Apply(makeEvent(1, 1, session.TurnAccepted, ts, pf))
+
+	tf := emptyFacts()
+	tf.OutputKind = mo.Some(session.Text)
+	tf.Text = mo.Some("First chunk")
+	p.Apply(makeEvent(2, 1, session.Output, ts, tf))
+
+	revBefore := p.Revision()
+	reflowBefore := p.ReflowRevision()
+
+	// Act by finishing with OutcomeStopped carrying a distinct final response and an interrupt diagnostic.
+	ff := emptyFacts()
+	ff.Outcome = mo.Some(session.Stopped)
+	ff.Response = mo.Some("Unobserved tail answer")
+	ff.Detail = mo.Some("interrupt timed out")
+	res := p.Apply(makeEvent(3, 1, session.TurnFinished, ts, ff))
+
+	// Assert three atomic patches: Append Answer, Update Prompt settlement, Append InterruptDiagnostic.
+	require.False(t, res.RolesChanged)
+	require.Len(t, res.Patches, 3)
+
+	require.Equal(t, PatchAppend, res.Patches[0].Op)
+	require.Equal(t, Answer, res.Patches[0].Entry.Kind)
+	require.Equal(t, 2, res.Patches[0].Entry.Index)
+	require.Equal(t, "Unobserved tail answer", res.Patches[0].Entry.Text)
+
+	require.Equal(t, PatchUpdate, res.Patches[1].Op)
+	require.Equal(t, Prompt, res.Patches[1].Entry.Kind)
+	require.Equal(t, 0, res.Patches[1].Entry.Index)
+	require.Equal(t, SettlementInterrupted, res.Patches[1].Entry.Settlement)
+	require.Equal(t, StatusInfo, res.Patches[1].Entry.Status)
+
+	require.Equal(t, PatchAppend, res.Patches[2].Op)
+	require.Equal(t, InterruptDiagnostic, res.Patches[2].Entry.Kind)
+	require.Equal(t, 3, res.Patches[2].Entry.Index)
+	require.Equal(t, "interrupt timed out", res.Patches[2].Entry.Detail)
+	require.Equal(t, StatusFailure, res.Patches[2].Entry.Status)
+
+	require.Greater(t, p.Revision(), revBefore)
+	require.Greater(t, p.ReflowRevision(), reflowBefore)
+}
+
+// TestProjectorCanceledQueuedPrompt verifies a queued prompt stopped before acceptance emits one canceled Prompt patch.
+func TestProjectorCanceledQueuedPrompt(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an input queued for turn 2 without TurnAccepted or TurnSteered.
+	var p Projector
+	ts := time.Date(2026, 12, 15, 11, 5, 0, 0, time.UTC)
+	qf := emptyFacts()
+	qf.Prompt = mo.Some("Queued follow-up")
+	require.Empty(t, p.Apply(makeEvent(1, 2, session.InputQueued, ts, qf)).Patches)
+
+	// Act by stopping turn 2 before start.
+	ff := emptyFacts()
+	ff.Outcome = mo.Some(session.Stopped)
+	res := p.Apply(makeEvent(2, 2, session.TurnFinished, ts, ff))
+
+	// Assert one PatchAppend with SettlementCanceled and StatusWarning.
+	require.Len(t, res.Patches, 1)
+	require.Equal(t, PatchAppend, res.Patches[0].Op)
+	require.Equal(t, Prompt, res.Patches[0].Entry.Kind)
+	require.Equal(t, int64(2), res.Patches[0].Entry.TurnNumber)
+	require.Equal(t, "Queued follow-up", res.Patches[0].Entry.Text)
+	require.Equal(t, SettlementCanceled, res.Patches[0].Entry.Settlement)
+	require.Equal(t, StatusWarning, res.Patches[0].Entry.Status)
+}
+
+// TestProjectorDeduplicatesObservedAnswerOnCompletion verifies completed turns do not duplicate streamed answers.
+func TestProjectorDeduplicatesObservedAnswerOnCompletion(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an accepted prompt with two streamed text chunks.
+	var p Projector
+	ts := time.Date(2026, 12, 15, 11, 10, 0, 0, time.UTC)
+	pf := emptyFacts()
+	pf.Prompt = mo.Some("Summarize")
+	p.Apply(makeEvent(1, 1, session.TurnAccepted, ts, pf))
+
+	t1 := emptyFacts()
+	t1.OutputKind = mo.Some(session.Text)
+	t1.Text = mo.Some("Part 1")
+	p.Apply(makeEvent(2, 1, session.Output, ts, t1))
+
+	t2 := emptyFacts()
+	t2.OutputKind = mo.Some(session.Text)
+	t2.Text = mo.Some("Part 2")
+	p.Apply(makeEvent(3, 1, session.Output, ts, t2))
+
+	// Act by completing with the already-observed final chunk.
+	ff := emptyFacts()
+	ff.Outcome = mo.Some(session.Completed)
+	ff.Response = mo.Some("Part 2")
+	res := p.Apply(makeEvent(4, 1, session.TurnFinished, ts, ff))
+
+	// Assert zero patches are emitted because the answer was already observed.
+	require.Empty(t, res.Patches)
+	require.Len(t, p.Entries(), 3)
+}
+
+// TestProjectorToolCorrelationAndResultDeduplication checks tool call/result pairing and detail promotion.
+func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
+	t.Parallel()
+
+	// Arrange two turns reusing the same native tool call ID.
+	var p Projector
+	ts := time.Date(2026, 12, 15, 11, 20, 0, 0, time.UTC)
+
+	c1 := emptyFacts()
+	c1.OutputKind = mo.Some(session.ToolCall)
+	c1.ToolName = mo.Some("first")
+	c1.ToolCallID = mo.Some("shared-id")
+	c1.ToolSubject = mo.Some("cmd-1")
+	r1 := p.Apply(makeEvent(1, 1, session.Output, ts, c1))
+	require.Len(t, r1.Patches, 1)
+	require.Equal(t, ToolPending, r1.Patches[0].Entry.ToolState)
+	require.Equal(t, "first", r1.Patches[0].Entry.ToolName)
+
+	c2 := emptyFacts()
+	c2.OutputKind = mo.Some(session.ToolCall)
+	c2.ToolName = mo.Some("second")
+	c2.ToolCallID = mo.Some("shared-id")
+	p.Apply(makeEvent(2, 2, session.Output, ts, c2))
+
+	// Act by settling turn 1 as failed and turn 2 as succeeded without ToolName on results.
+	res1 := emptyFacts()
+	res1.OutputKind = mo.Some(session.ToolResult)
+	res1.ToolCallID = mo.Some("shared-id")
+	res1.Failed = mo.Some(true)
+	res1.Text = mo.Some("boom")
+	out1 := p.Apply(makeEvent(3, 1, session.Output, ts, res1))
+
+	res2 := emptyFacts()
+	res2.OutputKind = mo.Some(session.ToolResult)
+	res2.ToolCallID = mo.Some("shared-id")
+	res2.Failed = mo.Some(false)
+	res2.Text = mo.Some("ok output")
+	out2 := p.Apply(makeEvent(4, 2, session.Output, ts, res2))
+
+	// Assert each result updated its matching turn's entry in place and preserved original ToolName.
+	require.Len(t, out1.Patches, 1)
+	require.Equal(t, PatchUpdate, out1.Patches[0].Op)
+	require.Equal(t, 0, out1.Patches[0].Entry.Index)
+	require.Equal(t, "first", out1.Patches[0].Entry.ToolName)
+	require.Equal(t, ToolFailed, out1.Patches[0].Entry.ToolState)
+	require.Equal(t, StatusFailure, out1.Patches[0].Entry.Status)
+	require.Equal(t, "boom", out1.Patches[0].Entry.Result)
+
+	require.Len(t, out2.Patches, 1)
+	require.Equal(t, PatchUpdate, out2.Patches[0].Op)
+	require.Equal(t, 1, out2.Patches[0].Entry.Index)
+	require.Equal(t, "second", out2.Patches[0].Entry.ToolName)
+	require.Equal(t, ToolSucceeded, out2.Patches[0].Entry.ToolState)
+	require.Equal(t, StatusSuccess, out2.Patches[0].Entry.Status)
+	require.Equal(t, "ok output", out2.Patches[0].Entry.Detail)
+	require.Empty(t, out2.Patches[0].Entry.Result)
+}

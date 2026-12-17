@@ -1,4 +1,4 @@
-package watch
+package transcript
 
 import (
 	"cmp"
@@ -6,8 +6,6 @@ import (
 	"strings"
 
 	"github.com/samber/mo"
-
-	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
 const (
@@ -41,23 +39,23 @@ const (
 )
 
 // subagentToolOp identifies init and the six subagent_* MCP tools across backends and MCP modes.
-func subagentToolOp(tool, subject string, args map[string]any) viewdata.SubagentOp {
+func subagentToolOp(tool, subject string, args map[string]any) SubagentOp {
 	ops := []string{
-		string(viewdata.SubagentOpList),
-		string(viewdata.SubagentOpStart),
-		string(viewdata.SubagentOpSend),
-		string(viewdata.SubagentOpWait),
-		string(viewdata.SubagentOpStatus),
-		string(viewdata.SubagentOpStop),
+		string(SubagentOpList),
+		string(SubagentOpStart),
+		string(SubagentOpSend),
+		string(SubagentOpWait),
+		string(SubagentOpStatus),
+		string(SubagentOpStop),
 	}
 	if op := matchMCPToolOp(tool, subject, ops); op != "" {
-		return viewdata.SubagentOp(op)
+		return SubagentOp(op)
 	}
 	if matchesInitTool(tool, subject, args) {
-		return viewdata.SubagentOpInit
+		return SubagentOpInit
 	}
 	if name := stringArg(args, subagentArgToolName); name != "" {
-		return viewdata.SubagentOp(matchMCPToolOp(name, "", ops))
+		return SubagentOp(matchMCPToolOp(name, "", ops))
 	}
 	return ""
 }
@@ -79,7 +77,7 @@ func matchesInitTool(tool, subject string, args map[string]any) bool {
 }
 
 func matchesInitName(name string) bool {
-	const initName = string(viewdata.SubagentOpInit)
+	const initName = string(SubagentOpInit)
 	if name == initName {
 		return true
 	}
@@ -92,50 +90,50 @@ func matchesInitName(name string) bool {
 }
 
 // newSubagentCall initializes a pending structured subagent tool call from recorded arguments.
-func newSubagentCall(op viewdata.SubagentOp, args map[string]any) viewdata.SubagentCall {
-	call := viewdata.SubagentCall{
-		Op:             op,
-		State:          viewdata.SubagentPending,
-		Subagent:       "",
-		SessionID:      "",
-		SessionIDs:     nil,
-		Description:    "",
-		CWD:            "",
-		Prompt:         "",
-		Message:        "",
-		Mode:           "",
-		TimeoutSeconds: mo.None[float64](),
-		RawResult:      "",
-		ErrorText:      "",
-		InitSubagents:  nil,
-		InitWorkflows:  nil,
-		ListParsed:     false,
-		ListItems:      nil,
-		StartedID:      "",
-		WaitParsed:     false,
-		WaitTimeout:    false,
-		WaitResults:    nil,
-		StatusParsed:   false,
-		Sessions:       nil,
-		StopOutcome:    "",
+func newSubagentCall(op SubagentOp, args map[string]any) SubagentCall {
+	call := SubagentCall{
+		Op:                 op,
+		State:              SubagentPending,
+		TargetRole:         "",
+		TargetSessionID:    "",
+		SessionIDs:         nil,
+		CWD:                "",
+		Description:        "",
+		Prompt:             "",
+		Message:            "",
+		Mode:               "",
+		TimeoutSeconds:     mo.None[float64](),
+		RawResult:          "",
+		ErrorText:          "",
+		ListParsed:         false,
+		StartedID:          "",
+		WaitParsed:         false,
+		WaitTimeout:        false,
+		StatusParsed:       false,
+		StopOutcome:        "",
+		WaitResults:        nil,
+		Sessions:           nil,
+		InitSubagents:      nil,
+		ListItems:          nil,
+		AvailableWorkflows: nil,
 	}
 	applySubagentArgs(&call, args)
 	return call
 }
 
-// applySubagentArgs extracts typed tool arguments while ignoring credentials such as orchestrator_token.
-func applySubagentArgs(c *viewdata.SubagentCall, args map[string]any) {
+// applySubagentArgs extracts typed tool arguments while omitting opaque fields such as orchestrator_token.
+func applySubagentArgs(c *SubagentCall, args map[string]any) {
 	if len(args) == 0 {
 		return
 	}
 	if nested, ok := args[subagentArgArguments].(map[string]any); ok {
 		args = nested
 	}
-	c.Subagent = cmp.Or(
+	c.TargetRole = cmp.Or(
 		collapseWhitespace(stringArg(args, subagentArgSubagent)),
 		collapseWhitespace(stringArg(args, subagentArgAgent)),
 	)
-	c.SessionID = collapseWhitespace(stringArg(args, subagentArgSessionID))
+	c.TargetSessionID = collapseWhitespace(stringArg(args, subagentArgSessionID))
 	c.SessionIDs = stringSliceArg(args, subagentArgSessionIDs)
 	c.Description = normalizeNewlines(stringArg(args, subagentArgDescription))
 	c.CWD = cmp.Or(
@@ -149,14 +147,17 @@ func applySubagentArgs(c *viewdata.SubagentCall, args map[string]any) {
 }
 
 // applySubagentResult records the settled state and parses structured MCP output for the call.
-func applySubagentResult(c *viewdata.SubagentCall, text string, failed bool) {
-	c.RawResult = normalizeNewlines(text)
+// For SubagentOpInit, RawResult stays empty so opaque orchestrator_token strings do not clutter UI cards.
+func applySubagentResult(c *SubagentCall, text string, failed bool) {
+	if c.Op != SubagentOpInit {
+		c.RawResult = normalizeNewlines(text)
+	}
 	if failed {
-		c.State = viewdata.SubagentFailed
+		c.State = SubagentFailed
 		c.ErrorText = extractSubagentError(text)
 		return
 	}
-	c.State = viewdata.SubagentSucceeded
+	c.State = SubagentSucceeded
 	c.ErrorText = ""
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
@@ -167,24 +168,24 @@ func applySubagentResult(c *viewdata.SubagentCall, text string, failed bool) {
 		return
 	}
 	switch c.Op {
-	case viewdata.SubagentOpInit:
+	case SubagentOpInit:
 		c.InitSubagents = parseSubagentListItems(obj, subagentFieldSubagents)
-		c.InitWorkflows = parseSubagentWorkflowItems(obj, subagentFieldWorkflows)
-	case viewdata.SubagentOpList:
+		c.AvailableWorkflows = parseSubagentWorkflowItems(obj, subagentFieldWorkflows)
+	case SubagentOpList:
 		c.ListParsed = true
 		c.ListItems = parseSubagentListItems(obj, subagentFieldSubagents)
-	case viewdata.SubagentOpStart:
+	case SubagentOpStart:
 		c.StartedID = collapseWhitespace(stringArg(obj, subagentArgSessionID))
-	case viewdata.SubagentOpWait:
+	case SubagentOpWait:
 		c.WaitParsed = true
 		c.WaitTimeout = boolArg(obj, subagentFieldTimedOut)
 		c.WaitResults = parseSubagentWaitResults(obj, subagentFieldResults)
-	case viewdata.SubagentOpStatus:
+	case SubagentOpStatus:
 		c.StatusParsed = true
 		c.Sessions = parseSubagentStatusSessions(obj, subagentFieldSessions)
-	case viewdata.SubagentOpStop:
+	case SubagentOpStop:
 		c.StopOutcome = collapseWhitespace(stringArg(obj, subagentFieldOutcome))
-	case viewdata.SubagentOpSend:
+	case SubagentOpSend:
 	}
 }
 
@@ -196,14 +197,14 @@ func decodeJSONObject(raw []byte) (map[string]any, bool) {
 	return obj, true
 }
 
-func parseSubagentListItems(obj map[string]any, key string) []viewdata.SubagentListItem {
+func parseSubagentListItems(obj map[string]any, key string) []SubagentListItem {
 	rawItems := objectSliceArg(obj, key)
 	if len(rawItems) == 0 {
 		return nil
 	}
-	items := make([]viewdata.SubagentListItem, 0, len(rawItems))
+	items := make([]SubagentListItem, 0, len(rawItems))
 	for _, item := range rawItems {
-		items = append(items, viewdata.SubagentListItem{
+		items = append(items, SubagentListItem{
 			Name:        stringArg(item, subagentFieldName),
 			Description: stringArg(item, subagentArgDescription),
 		})
@@ -211,14 +212,14 @@ func parseSubagentListItems(obj map[string]any, key string) []viewdata.SubagentL
 	return items
 }
 
-func parseSubagentWorkflowItems(obj map[string]any, key string) []viewdata.SubagentWorkflowItem {
+func parseSubagentWorkflowItems(obj map[string]any, key string) []SubagentWorkflowItem {
 	rawItems := objectSliceArg(obj, key)
 	if len(rawItems) == 0 {
 		return nil
 	}
-	items := make([]viewdata.SubagentWorkflowItem, 0, len(rawItems))
+	items := make([]SubagentWorkflowItem, 0, len(rawItems))
 	for _, item := range rawItems {
-		items = append(items, viewdata.SubagentWorkflowItem{
+		items = append(items, SubagentWorkflowItem{
 			ID:          stringArg(item, subagentFieldID),
 			Description: stringArg(item, subagentArgDescription),
 		})
@@ -226,14 +227,14 @@ func parseSubagentWorkflowItems(obj map[string]any, key string) []viewdata.Subag
 	return items
 }
 
-func parseSubagentWaitResults(obj map[string]any, key string) []viewdata.SubagentWaitResult {
+func parseSubagentWaitResults(obj map[string]any, key string) []SubagentWaitResult {
 	rawItems := objectSliceArg(obj, key)
 	if len(rawItems) == 0 {
 		return nil
 	}
-	items := make([]viewdata.SubagentWaitResult, 0, len(rawItems))
+	items := make([]SubagentWaitResult, 0, len(rawItems))
 	for _, item := range rawItems {
-		items = append(items, viewdata.SubagentWaitResult{
+		items = append(items, SubagentWaitResult{
 			ID:       stringArg(item, subagentArgSessionID),
 			Outcome:  stringArg(item, subagentFieldOutcome),
 			Response: optionalStringArg(item, subagentFieldResponse),
@@ -242,14 +243,14 @@ func parseSubagentWaitResults(obj map[string]any, key string) []viewdata.Subagen
 	return items
 }
 
-func parseSubagentStatusSessions(obj map[string]any, key string) []viewdata.SubagentStatusSession {
+func parseSubagentStatusSessions(obj map[string]any, key string) []SubagentStatusSession {
 	rawItems := objectSliceArg(obj, key)
 	if len(rawItems) == 0 {
 		return nil
 	}
-	items := make([]viewdata.SubagentStatusSession, 0, len(rawItems))
+	items := make([]SubagentStatusSession, 0, len(rawItems))
 	for _, item := range rawItems {
-		items = append(items, viewdata.SubagentStatusSession{
+		items = append(items, SubagentStatusSession{
 			ID:          stringArg(item, subagentArgSessionID),
 			Subagent:    stringArg(item, subagentArgSubagent),
 			Description: stringArg(item, subagentArgDescription),
@@ -261,11 +262,11 @@ func parseSubagentStatusSessions(obj map[string]any, key string) []viewdata.Suba
 }
 
 // collectSubagentRoles invokes visit for every session_id -> role mapping revealed by this call.
-func collectSubagentRoles(c *viewdata.SubagentCall, visit func(sessionID, role string)) {
-	if c.Op == viewdata.SubagentOpStart && c.StartedID != "" && c.Subagent != "" {
-		visit(c.StartedID, c.Subagent)
+func collectSubagentRoles(c *SubagentCall, visit func(sessionID, role string)) {
+	if c.Op == SubagentOpStart && c.StartedID != "" && c.TargetRole != "" {
+		visit(c.StartedID, c.TargetRole)
 	}
-	if c.Op == viewdata.SubagentOpStatus {
+	if c.Op == SubagentOpStatus {
 		for _, item := range c.Sessions {
 			id := collapseWhitespace(item.ID)
 			role := collapseWhitespace(item.Subagent)
@@ -377,33 +378,36 @@ func floatArg(args map[string]any, key string) mo.Option[float64] {
 }
 
 // recordSubagentRoles remembers session_id -> role mappings learned from subagent_start and subagent_status calls.
-func (h *history) recordSubagentRoles(call *viewdata.SubagentCall) {
+func (p *Projector) recordSubagentRoles(call *SubagentCall) bool {
 	if call == nil {
-		return
+		return false
 	}
+	changed := false
 	collectSubagentRoles(call, func(sessionID, role string) {
-		if h.subagentRoles == nil {
-			h.subagentRoles = make(map[string]string)
+		if p.subagentRoles == nil {
+			p.subagentRoles = make(map[string]string)
 		}
-		if h.subagentRoles[sessionID] != role {
-			h.subagentRoles[sessionID] = role
-			h.markMutated()
+		if p.subagentRoles[sessionID] != role {
+			p.subagentRoles[sessionID] = role
+			p.markMutated()
+			changed = true
 		}
 	})
+	return changed
 }
 
-func subagentEntryStatus(call *viewdata.SubagentCall) viewdata.EntryStatus {
+func subagentEntryStatus(call *SubagentCall) EntryStatus {
 	switch call.State {
-	case viewdata.SubagentFailed:
-		return viewdata.StatusFailure
-	case viewdata.SubagentSucceeded:
-		if call.Op == viewdata.SubagentOpWait && call.WaitTimeout {
-			return viewdata.StatusWarning
+	case SubagentFailed:
+		return StatusFailure
+	case SubagentSucceeded:
+		if call.Op == SubagentOpWait && call.WaitTimeout {
+			return StatusWarning
 		}
-		return viewdata.StatusSuccess
-	case viewdata.SubagentPending:
-		return viewdata.StatusInfo
+		return StatusSuccess
+	case SubagentPending:
+		return StatusInfo
 	default:
-		return viewdata.StatusInfo
+		return StatusInfo
 	}
 }

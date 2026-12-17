@@ -1,22 +1,17 @@
-package watch
+package transcript
 
 import (
 	"strings"
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 const (
-	// workflowOpList identifies the workflow_list MCP tool.
-	workflowOpList = "workflow_list"
 	// workflowOpActivate identifies the workflow_activate MCP tool.
 	workflowOpActivate = "workflow_activate"
-	// workflowOpFind identifies the workflow_find MCP tool.
-	workflowOpFind = "workflow_find"
-	// workflowOpInspect identifies the workflow_inspect MCP tool.
-	workflowOpInspect = "workflow_inspect"
 	// workflowOpTransition identifies the workflow_transition MCP tool.
 	workflowOpTransition = "workflow_transition"
 	// workflowOpExit identifies the workflow_exit MCP tool.
@@ -28,15 +23,15 @@ const (
 )
 
 // workflowEventOp maps a server workflow event kind to the MCP tool that triggered it, if any.
-func workflowEventOp(kind WorkflowEventKind) string {
+func workflowEventOp(kind workflow.EventKind) string {
 	switch kind {
-	case WorkflowActivate, WorkflowReplace:
+	case workflow.EventActivate, workflow.EventReplace:
 		return workflowOpActivate
-	case WorkflowTransition:
+	case workflow.EventTransition:
 		return workflowOpTransition
-	case WorkflowExit:
+	case workflow.EventExit:
 		return workflowOpExit
-	case WorkflowInitial:
+	case workflow.EventInitialWorkflow:
 		return ""
 	default:
 		return ""
@@ -46,25 +41,6 @@ func workflowEventOp(kind WorkflowEventKind) string {
 // workflowToolOp identifies mutating subfleet workflow MCP tool calls across backends and MCP modes.
 func workflowToolOp(tool, subject string) string {
 	return matchMCPToolOp(tool, subject, []string{workflowOpActivate, workflowOpTransition, workflowOpExit})
-}
-
-// isWorkflowMCPTool reports whether a tool call targets any Subfleet workflow_* MCP tool.
-func isWorkflowMCPTool(tool, subject string, args map[string]any) bool {
-	ops := []string{
-		workflowOpList,
-		workflowOpActivate,
-		workflowOpFind,
-		workflowOpInspect,
-		workflowOpTransition,
-		workflowOpExit,
-	}
-	if matchMCPToolOp(tool, subject, ops) != "" {
-		return true
-	}
-	if name := stringArg(args, subagentArgToolName); name != "" {
-		return matchMCPToolOp(name, "", ops) != ""
-	}
-	return false
 }
 
 // canonicalMCPToolName strips backend execution prefixes from a recorded MCP tool name.
@@ -102,75 +78,90 @@ func matchesToolOp(name, op string) bool {
 }
 
 // workflowEvent appends a structured workflow lifecycle entry and hides any matching raw MCP workflow tool call.
-func (h *history) workflowEvent(prompt int64, ev *WorkflowEvent) {
-	if ev == nil {
-		return
+func (p *Projector) workflowEvent(ev *session.HistoryEvent, wf *workflow.Event) ApplyResult {
+	if wf == nil {
+		return ApplyResult{}
 	}
-	op := workflowEventOp(ev.Kind)
-	mapped := mapWorkflowEvent(ev)
+	prompt := ev.PromptNumber
+	op := workflowEventOp(wf.Kind)
+	var patches []Patch
 	matched := false
 	if op != "" {
-		for i := len(h.entries) - 1; i >= 0; i-- {
-			candidate := &h.entries[i]
-			meta := &h.meta[i]
+		for i := len(p.entries) - 1; i >= 0; i-- {
+			candidate := &p.entries[i]
+			meta := &p.meta[i]
 			if meta.prompt != prompt {
 				continue
 			}
-			if candidate.Kind == viewdata.ToolEntry && meta.workflowOp == op &&
-				candidate.Status != viewdata.StatusFailure && !meta.matched {
+			if candidate.Kind == Tool && meta.workflowOp == op &&
+				candidate.Status != StatusFailure && !meta.matched {
 				candidate.Hidden = true
 				meta.matched = true
 				matched = true
-				h.markMutated()
+				p.markMutated()
+				patches = append(patches, Patch{
+					Op:    PatchUpdate,
+					Entry: *candidate,
+				})
 				break
 			}
 		}
 	}
-	h.appendEntry(viewdata.Entry{
-		Kind:       viewdata.WorkflowEntry,
-		Title:      "",
+	patches = append(patches, p.appendEntry(Entry{
+		Index:      0,
+		Kind:       Workflow,
+		Hidden:     false,
+		TurnNumber: prompt,
+		CreatedAt:  ev.CreatedAt,
 		Settlement: "",
+		EventKind:  ev.Kind,
+		Outcome:    "",
+		ToolName:   "",
+		ToolState:  "",
+		Text:       "",
 		Detail:     "",
 		Result:     "",
-		Args:       nil,
-		Workflow:   mo.Some(mapped),
-		Subagent:   mo.None[viewdata.SubagentCall](),
-		Hidden:     false,
-		Status:     workflowEntryStatus(ev.Kind),
+		ToolArgs:   nil,
+		Workflow:   mo.Some(*wf),
+		Subagent:   mo.None[SubagentCall](),
+		Status:     workflowEntryStatus(wf.Kind),
 	}, entryMeta{
 		prompt:     prompt,
 		workflowOp: op,
-		hideToken:  false,
 		matched:    matched,
-	})
+	}))
+	return ApplyResult{
+		Patches:      patches,
+		RolesChanged: false,
+	}
 }
 
 // suppressMatchingTool hides a completed workflow MCP tool call when an unmatched workflow card already exists.
-func (h *history) suppressMatchingTool(index int) {
-	call := &h.entries[index]
-	callMeta := &h.meta[index]
+func (p *Projector) suppressMatchingTool(index int) {
+	call := &p.entries[index]
+	callMeta := &p.meta[index]
 	if callMeta.workflowOp == "" || call.Hidden || callMeta.matched {
 		return
 	}
-	for i := len(h.entries) - 1; i >= 0; i-- {
-		candidate := &h.entries[i]
-		meta := &h.meta[i]
+	for i := len(p.entries) - 1; i >= 0; i-- {
+		candidate := &p.entries[i]
+		meta := &p.meta[i]
 		if meta.prompt != callMeta.prompt {
 			continue
 		}
-		if candidate.Kind == viewdata.WorkflowEntry && meta.workflowOp == callMeta.workflowOp && !meta.matched {
+		if candidate.Kind == Workflow && meta.workflowOp == callMeta.workflowOp && !meta.matched {
 			call.Hidden = true
 			callMeta.matched = true
 			meta.matched = true
-			h.markMutated()
+			p.markMutated()
 			return
 		}
 	}
 }
 
-func workflowEntryStatus(kind WorkflowEventKind) viewdata.EntryStatus {
-	if kind == WorkflowExit {
-		return viewdata.StatusSuccess
+func workflowEntryStatus(kind workflow.EventKind) EntryStatus {
+	if kind == workflow.EventExit {
+		return StatusSuccess
 	}
-	return viewdata.StatusInfo
+	return StatusInfo
 }

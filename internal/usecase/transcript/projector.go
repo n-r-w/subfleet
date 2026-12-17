@@ -1,0 +1,304 @@
+package transcript
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+)
+
+const (
+	defaultToolName      = "Tool"            // defaultToolName labels an unnamed tool call.
+	stopDetail           = "stop"            // stopDetail is the journal reason for an ordinary explicit release.
+	idleTTLDetail        = "idle_ttl"        // idleTTLDetail is the journal reason for an idle-timeout release.
+	daemonShutdownDetail = "daemon_shutdown" // daemonShutdownDetail is the journal reason for daemon shutdown.
+)
+
+// entryMeta holds internal projection bookkeeping paired by index with Projector.entries.
+type entryMeta struct {
+	prompt     int64
+	workflowOp string
+	matched    bool
+}
+
+// toolCallKey identifies a pending tool entry by the recorded prompt and native call ID.
+type toolCallKey struct {
+	prompt int64
+	id     string
+}
+
+// Projector projects committed session history events into semantic entries and incremental patches.
+// The zero value is ready for use.
+type Projector struct {
+	entries        []Entry
+	meta           []entryMeta
+	revision       uint64
+	reflowRevision uint64
+	answerPrompt   int64
+	answer         []string
+	promptRows     map[int64]int
+	queued         map[int64]string
+	calls          map[toolCallKey]int
+	subagentRoles  map[string]string
+}
+
+// Entries returns a copy of all projected entries in arrival order.
+func (p *Projector) Entries() []Entry {
+	return slices.Clone(p.entries)
+}
+
+// SubagentRoles returns a copy of the session_id -> role mappings learned from projected subagent calls.
+func (p *Projector) SubagentRoles() map[string]string {
+	return maps.Clone(p.subagentRoles)
+}
+
+// Revision increments whenever entries are added or mutated, or when learned subagent roles change.
+func (p *Projector) Revision() uint64 { return p.revision }
+
+// ReflowRevision increments whenever an existing entry or learned subagent role is mutated in place.
+func (p *Projector) ReflowRevision() uint64 { return p.reflowRevision }
+
+// Apply projects one committed session history event and returns the resulting incremental patches.
+func (p *Projector) Apply(ev session.HistoryEvent) ApplyResult {
+	facts := &ev.Facts
+	prompt := ev.PromptNumber
+	switch ev.Kind {
+	case session.TurnAccepted, session.TurnSteered:
+		return singlePatch(p.acceptPrompt(&ev, facts.Prompt.OrEmpty()))
+	case session.InputQueued:
+		if p.queued == nil {
+			p.queued = make(map[int64]string)
+		}
+		p.queued[prompt] = facts.Prompt.OrEmpty()
+		return ApplyResult{}
+	case session.Output:
+		return p.output(&ev)
+	case session.WorkflowEvent:
+		if wf, ok := facts.Workflow.Get(); ok {
+			return p.workflowEvent(&ev, &wf)
+		}
+		return ApplyResult{}
+	case session.TurnFinished:
+		return p.finish(&ev)
+	case session.SessionCreated:
+		return singlePatch(p.appendEntry(newEntry(
+			SessionStarted, prompt, ev.CreatedAt, ev.Kind, "", "", StatusNeutral,
+		), entryMeta{}))
+	case session.SessionSuspended:
+		return singlePatch(p.appendEntry(newEntry(
+			SessionSuspended, prompt, ev.CreatedAt, ev.Kind,
+			"", formatSuspendedDetail(facts.Detail.OrEmpty()), StatusNeutral,
+		), entryMeta{}))
+	case session.SubmissionFailed, session.ObservationLost, session.SteeringFailed,
+		session.RuntimeCleanupBlocked, session.RuntimeReleaseFailed, session.ProcessExited:
+		if ev.Kind == session.SteeringFailed {
+			delete(p.queued, prompt)
+		}
+		return singlePatch(p.appendEntry(newEntry(
+			LifecycleFailure, prompt, ev.CreatedAt, ev.Kind, "", diagnostic(facts), StatusFailure,
+		), entryMeta{}))
+	case session.BackendBound,
+		session.InputSent,
+		session.LaunchBound,
+		session.RuntimeBound,
+		session.RuntimeReleased,
+		session.CheckpointSaved,
+		session.InterruptIntent:
+		// These records are internal lifecycle markers, not transcript content.
+		return ApplyResult{}
+	default:
+		return singlePatch(p.appendEntry(newEntry(
+			UnknownEvent, prompt, ev.CreatedAt, ev.Kind, "", facts.Detail.OrEmpty(), StatusNeutral,
+		), entryMeta{}))
+	}
+}
+
+// acceptPrompt adds an acknowledged prompt and transfers answer ownership to it.
+func (p *Projector) acceptPrompt(ev *session.HistoryEvent, text string) Patch {
+	prompt := ev.PromptNumber
+	delete(p.queued, prompt)
+	p.answerPrompt, p.answer = prompt, nil
+	if p.promptRows == nil {
+		p.promptRows = make(map[int64]int)
+	}
+	p.promptRows[prompt] = len(p.entries)
+	return p.appendEntry(newEntry(Prompt, prompt, ev.CreatedAt, ev.Kind, text, "", StatusInfo), entryMeta{})
+}
+
+// output groups observed tool results with their calls and retains recorded text.
+func (p *Projector) output(ev *session.HistoryEvent) ApplyResult {
+	facts := &ev.Facts
+	prompt := ev.PromptNumber
+	text := facts.Text.OrEmpty()
+	switch facts.OutputKind.OrEmpty() {
+	case session.Text:
+		if prompt == p.answerPrompt {
+			p.answer = append(p.answer, text)
+		}
+		return singlePatch(p.appendEntry(
+			newEntry(Answer, prompt, ev.CreatedAt, ev.Kind, text, "", StatusAssistant),
+			entryMeta{},
+		))
+	case session.Thinking:
+		return singlePatch(p.appendEntry(
+			newEntry(Thinking, prompt, ev.CreatedAt, ev.Kind, text, "", StatusNeutral),
+			entryMeta{},
+		))
+	case session.Diagnostic:
+		return singlePatch(p.appendEntry(
+			newEntry(Diagnostic, prompt, ev.CreatedAt, ev.Kind, text, "", StatusFailure),
+			entryMeta{},
+		))
+	case session.ToolCall:
+		return singlePatch(p.appendToolCall(ev, text))
+	case session.ToolResult:
+		return p.setToolResult(ev, text)
+	default:
+		return ApplyResult{}
+	}
+}
+
+// finish preserves settlement errors and shows a final answer only when it was not already observed.
+func (p *Projector) finish(ev *session.HistoryEvent) ApplyResult {
+	facts := &ev.Facts
+	prompt := ev.PromptNumber
+	outcome := facts.Outcome.OrEmpty()
+	if outcome == session.Failed {
+		entry := newEntry(TurnFailed, prompt, ev.CreatedAt, ev.Kind, "", diagnostic(facts), StatusFailure)
+		entry.Outcome = outcome
+		return singlePatch(p.appendEntry(entry, entryMeta{}))
+	}
+	var patches []Patch
+	var observed string
+	if prompt == p.answerPrompt {
+		observed = strings.Join(p.answer, "\n")
+	}
+	if response := facts.Response.OrEmpty(); response != "" && response != observed &&
+		!strings.HasSuffix(observed, "\n"+response) {
+		patches = append(patches, p.appendEntry(
+			newEntry(Answer, prompt, ev.CreatedAt, ev.Kind, response, "", StatusAssistant),
+			entryMeta{},
+		))
+	}
+	if outcome == session.Stopped {
+		patches = append(patches, p.stopPrompt(ev, diagnostic(facts))...)
+	} else if outcome != session.Completed {
+		entry := newEntry(TurnFinishedOther, prompt, ev.CreatedAt, ev.Kind, "", "", StatusWarning)
+		entry.Outcome = outcome
+		patches = append(patches, p.appendEntry(entry, entryMeta{}))
+	}
+	return ApplyResult{
+		Patches:      patches,
+		RolesChanged: false,
+	}
+}
+
+// stopPrompt annotates an accepted prompt or displays the queued prompt that never started.
+func (p *Projector) stopPrompt(ev *session.HistoryEvent, detail string) []Patch {
+	prompt := ev.PromptNumber
+	var patches []Patch
+	if row, ok := p.promptRows[prompt]; ok {
+		p.entries[row].Settlement = SettlementInterrupted
+		p.markMutated()
+		patches = append(patches, Patch{
+			Op:    PatchUpdate,
+			Entry: p.entries[row],
+		})
+	} else if text, queued := p.queued[prompt]; queued {
+		entry := newEntry(Prompt, prompt, ev.CreatedAt, ev.Kind, text, "", StatusWarning)
+		entry.Settlement = SettlementCanceled
+		patches = append(patches, p.appendEntry(entry, entryMeta{}))
+	}
+	delete(p.queued, prompt)
+	if detail != "" {
+		patches = append(patches, p.appendEntry(
+			newEntry(InterruptDiagnostic, prompt, ev.CreatedAt, ev.Kind, "", detail, StatusFailure),
+			entryMeta{},
+		))
+	}
+	return patches
+}
+
+// formatSuspendedDetail hides routine release reasons while keeping faulted detachments and close errors.
+func formatSuspendedDetail(detail string) string {
+	switch detail {
+	case stopDetail, idleTTLDetail, daemonShutdownDetail:
+		return ""
+	default:
+		return detail
+	}
+}
+
+// diagnostic retains the failure message when present without displaying a separate saved pane.
+func diagnostic(facts *session.HistoryFacts) string {
+	if failure, ok := facts.Failure.Get(); ok && failure.Message != "" {
+		return failure.Message
+	}
+	return facts.Detail.OrEmpty()
+}
+
+func newEntry(
+	kind EntryKind,
+	turnNumber int64,
+	createdAt time.Time,
+	eventKind session.EventKind,
+	text, detail string,
+	status EntryStatus,
+) Entry {
+	return Entry{
+		Index:      0,
+		Kind:       kind,
+		Hidden:     false,
+		TurnNumber: turnNumber,
+		CreatedAt:  createdAt,
+		Settlement: "",
+		EventKind:  eventKind,
+		Outcome:    "",
+		ToolName:   "",
+		ToolState:  "",
+		Text:       normalizeNewlines(text),
+		Detail:     normalizeNewlines(detail),
+		Result:     "",
+		ToolArgs:   nil,
+		Workflow:   mo.None[workflow.Event](),
+		Subagent:   mo.None[SubagentCall](),
+		Status:     status,
+	}
+}
+
+func (p *Projector) appendEntry(entry Entry, meta entryMeta) Patch {
+	entry.Index = len(p.entries)
+	p.entries = append(p.entries, entry)
+	p.meta = append(p.meta, meta)
+	p.revision++
+	return Patch{
+		Op:    PatchAppend,
+		Entry: entry,
+	}
+}
+
+// markMutated bumps both revisions when an existing entry or learned subagent role changes in place.
+func (p *Projector) markMutated() {
+	p.revision++
+	p.reflowRevision++
+}
+
+func singlePatch(patch Patch) ApplyResult {
+	return ApplyResult{
+		Patches:      []Patch{patch},
+		RolesChanged: false,
+	}
+}
+
+func normalizeNewlines(text string) string {
+	return strings.ReplaceAll(text, "\r\n", "\n")
+}
+
+func collapseWhitespace(text string) string {
+	return strings.Join(strings.Fields(normalizeNewlines(text)), " ")
+}
