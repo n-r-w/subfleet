@@ -3,6 +3,7 @@ package antigravity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/cenkalti/backoff/v7"
@@ -15,18 +16,28 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
+const (
+	continuePromptText       = "Continue from where you stopped."
+	verificationRetryDiagFmt = "retrying after transient Verification Required (attempt %d/%d in %s)"
+)
+
 // launchSession owns per-launch Antigravity diagnostic log state, startup retry, and turn classification context.
 type launchSession struct {
-	ctx        acp.LaunchContext
-	logPath    string
-	logCleanup func() error
-	logOffset  int64
-	rawTexts   []string
+	ctx                       acp.LaunchContext
+	logPath                   string
+	logCleanup                func() error
+	logOffset                 int64
+	rawTexts                  []string
+	keptTexts                 []string
+	hasBlockFilter            bool
+	verificationRetry         verificationRetrySettings
+	lastTransientVerification bool
 }
 
 var (
 	_ acp.Session       = (*launchSession)(nil)
 	_ acp.SessionOpener = (*launchSession)(nil)
+	_ acp.TurnRetrier   = (*launchSession)(nil)
 )
 
 // LaunchArgs builds the agy acp CLI arguments including its private diagnostic log file and optional --agent flag.
@@ -101,6 +112,7 @@ func (s *launchSession) openSessionBeforePrompt(
 
 // BeforeTurn snapshots the private diagnostic log byte offset before dispatching a prompt.
 func (s *launchSession) BeforeTurn() {
+	s.lastTransientVerification = false
 	if s.logPath != "" {
 		s.logOffset = common.LogOffset(s.logPath)
 	}
@@ -109,22 +121,59 @@ func (s *launchSession) BeforeTurn() {
 // NewBlockFilter constructs a turn-scoped filter that suppresses Antigravity notices while retaining raw text locally.
 func (s *launchSession) NewBlockFilter() updates.BlockFilter {
 	s.rawTexts = nil
+	s.keptTexts = nil
+	s.hasBlockFilter = true
+	s.lastTransientVerification = false
 	inner := newBlockFilter()
 	return func(kind state.OutputKind, text string) (string, bool) {
 		if kind == state.Text {
 			s.rawTexts = append(s.rawTexts, text)
 		}
-		return inner(kind, text)
+		filtered, keep := inner(kind, text)
+		if kind == state.Text && keep {
+			s.keptTexts = append(s.keptTexts, filtered)
+		}
+		return filtered, keep
 	}
 }
 
 // ClassifyTurn classifies an Antigravity turn using captured raw assistant text and the private diagnostic log tail.
 func (s *launchSession) ClassifyTurn(in submission.TurnInput) submission.TurnOutcome {
 	rawText := strings.Join(s.rawTexts, "\n")
-	if rawText == "" {
-		rawText = in.AccumulatedText
+	attemptText := strings.Join(s.keptTexts, "\n")
+	if !s.hasBlockFilter {
+		if rawText == "" {
+			rawText = in.AccumulatedText
+		}
+		attemptText = in.AccumulatedText
 	}
-	return classifyTurn(in, rawText, s.logPath, s.logOffset)
+	result := classifyTurn(in, rawText, attemptText, s.logPath, s.logOffset)
+	s.lastTransientVerification = result.transientVerification
+	return result.outcome
+}
+
+// PlanTurnRetry schedules an in-turn retry when the previous attempt failed with transient Verification Required.
+func (s *launchSession) PlanTurnRetry(req submission.TurnRetryRequest) submission.TurnRetryDecision {
+	if !s.lastTransientVerification ||
+		req.Outcome.Failure == nil ||
+		req.Outcome.Stopped ||
+		req.Outcome.NonResumable ||
+		req.Attempt < 1 ||
+		req.Attempt >= s.verificationRetry.MaxAttempts {
+		return submission.TurnRetryDecision{}
+	}
+	delay := s.verificationRetry.delay(req.Attempt)
+	maxRetries := s.verificationRetry.MaxAttempts - 1
+	prompt := ""
+	if req.HasProgress && !req.IsCommand {
+		prompt = continuePromptText
+	}
+	return submission.TurnRetryDecision{
+		Retry:      true,
+		Delay:      delay,
+		Prompt:     prompt,
+		Diagnostic: fmt.Sprintf(verificationRetryDiagFmt, req.Attempt, maxRetries, delay),
+	}
 }
 
 // Close removes the per-launch private diagnostic log file.

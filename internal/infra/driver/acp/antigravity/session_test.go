@@ -13,8 +13,10 @@ import (
 	"github.com/cenkalti/backoff/v7"
 	"github.com/stretchr/testify/require"
 
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 )
 
 // TestStartupRetrySettingsValidate verifies bounds checking for retry attempts, multiplier, and float64 durations.
@@ -262,6 +264,7 @@ func TestLoadStartupRetry(t *testing.T) {
 			Multiplier:          1.5,
 			TimeoutSeconds:      12.5,
 		},
+		VerificationRetry: defaultVerificationRetry(),
 	})
 	require.NoError(t, err)
 
@@ -285,11 +288,15 @@ func TestOpenSessionBeforePromptBehavior(t *testing.T) {
 
 		// Arrange a launchSession whose open() fails immediately.
 		sess := &launchSession{
-			ctx:        acp.LaunchContext{},
-			logPath:    "",
-			logCleanup: nil,
-			logOffset:  0,
-			rawTexts:   nil,
+			ctx:                       acp.LaunchContext{},
+			logPath:                   "",
+			logCleanup:                nil,
+			logOffset:                 0,
+			rawTexts:                  nil,
+			keptTexts:                 nil,
+			hasBlockFilter:            false,
+			verificationRetry:         defaultVerificationRetry(),
+			lastTransientVerification: false,
 		}
 		sentinel := errors.New("rpc transport failed")
 		calls := 0
@@ -316,11 +323,15 @@ func TestOpenSessionBeforePromptBehavior(t *testing.T) {
 
 		// Arrange a launchSession without a catalog timeout log line.
 		sess := &launchSession{
-			ctx:        acp.LaunchContext{},
-			logPath:    "",
-			logCleanup: nil,
-			logOffset:  0,
-			rawTexts:   nil,
+			ctx:                       acp.LaunchContext{},
+			logPath:                   "",
+			logCleanup:                nil,
+			logOffset:                 0,
+			rawTexts:                  nil,
+			keptTexts:                 nil,
+			hasBlockFilter:            false,
+			verificationRetry:         defaultVerificationRetry(),
+			lastTransientVerification: false,
 		}
 		calls := 0
 
@@ -344,5 +355,233 @@ func TestOpenSessionBeforePromptBehavior(t *testing.T) {
 		require.Equal(t, 1, calls)
 		require.Equal(t, "s1", res.SessionID)
 		require.False(t, offersModelSelection(res.ConfigOptions))
+	})
+}
+
+// TestVerificationRetrySettingsAndPlanner verifies verification retry validation, decoding, delays, and decisions.
+func TestVerificationRetrySettingsAndPlanner(t *testing.T) {
+	t.Parallel()
+
+	t.Run("validate accepts valid bounds and rejects invalid values", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange valid and invalid verificationRetrySettings values.
+		require.NoError(t, defaultVerificationRetry().validate())
+		require.NoError(t, (verificationRetrySettings{
+			MaxAttempts:         1,
+			InitialDelaySeconds: 0.05,
+			Multiplier:          1,
+		}).validate())
+
+		invalid := []struct {
+			name    string
+			cfg     verificationRetrySettings
+			wantKey string
+		}{
+			{
+				name: "max_attempts_zero",
+				cfg: verificationRetrySettings{
+					MaxAttempts:         0,
+					InitialDelaySeconds: 5,
+					Multiplier:          2,
+				},
+				wantKey: verificationRetryMaxAttemptsKey,
+			},
+			{
+				name: "initial_delay_zero",
+				cfg: verificationRetrySettings{
+					MaxAttempts:         3,
+					InitialDelaySeconds: 0,
+					Multiplier:          2,
+				},
+				wantKey: verificationRetryInitialDelayKey,
+			},
+			{
+				name: "multiplier_below_one",
+				cfg: verificationRetrySettings{
+					MaxAttempts:         3,
+					InitialDelaySeconds: 5,
+					Multiplier:          0.5,
+				},
+				wantKey: verificationRetryMultiplierKey,
+			},
+		}
+		for _, tc := range invalid {
+			err := tc.cfg.validate()
+			require.Error(t, err, tc.name)
+			require.Contains(t, err.Error(), tc.wantKey)
+		}
+	})
+
+	t.Run("loadVerificationRetry defaults on empty or omitted and rejects malformed or invalid", func(t *testing.T) {
+		t.Parallel()
+
+		// Act and assert empty/omitted inputs resolve to defaults while malformed/invalid fail.
+		gotEmpty, err := loadVerificationRetry(nil)
+		require.NoError(t, err)
+		require.Equal(t, defaultVerificationRetry(), gotEmpty)
+
+		gotOmitted, err := loadVerificationRetry([]byte(`{"agents_dir":"/tmp/agents"}`))
+		require.NoError(t, err)
+		require.Equal(t, defaultVerificationRetry(), gotOmitted)
+
+		_, err = loadVerificationRetry([]byte(`not-json`))
+		require.Error(t, err)
+
+		_, err = loadVerificationRetry(
+			[]byte(`{"verification_retry":{"max_attempts":0,"initial_delay_seconds":5,"multiplier":2}}`),
+		)
+		require.Error(t, err)
+
+		raw, err := json.Marshal(backendSettings{
+			AgentsDir:    "/tmp/agents",
+			StartupRetry: defaultStartupRetry(),
+			VerificationRetry: verificationRetrySettings{
+				MaxAttempts:         4,
+				InitialDelaySeconds: 2.5,
+				Multiplier:          2,
+			},
+		})
+		require.NoError(t, err)
+		gotCustom, err := loadVerificationRetry(raw)
+		require.NoError(t, err)
+		require.Equal(t, verificationRetrySettings{
+			MaxAttempts:         4,
+			InitialDelaySeconds: 2.5,
+			Multiplier:          2,
+		}, gotCustom)
+	})
+
+	t.Run("PlanTurnRetry applies backoff, prompt selection, and attempt bounds", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a launchSession classified with a transient Verification Required failure.
+		sess := &launchSession{
+			ctx:                       acp.LaunchContext{},
+			logPath:                   "",
+			logCleanup:                nil,
+			logOffset:                 0,
+			rawTexts:                  []string{verificationRequiredNotice},
+			keptTexts:                 nil,
+			hasBlockFilter:            false,
+			verificationRetry:         defaultVerificationRetry(),
+			lastTransientVerification: false,
+		}
+		outcome := sess.ClassifyTurn(submission.TurnInput{
+			StopReason:      submission.StopReasonEndTurn,
+			RPCError:        nil,
+			AccumulatedText: "",
+		})
+		require.Error(t, outcome.Failure)
+
+		// Act and assert attempt 1 without progress resends original prompt after 5s.
+		d1 := sess.PlanTurnRetry(submission.TurnRetryRequest{
+			Outcome:     outcome,
+			Attempt:     1,
+			HasProgress: false,
+			IsCommand:   false,
+		})
+		require.True(t, d1.Retry)
+		require.Equal(t, 5*time.Second, d1.Delay)
+		require.Empty(t, d1.Prompt)
+		require.Equal(t, "retrying after transient Verification Required (attempt 1/2 in 5s)", d1.Diagnostic)
+
+		// Act and assert attempt 2 with progress sends continuation prompt after 10s.
+		d2 := sess.PlanTurnRetry(submission.TurnRetryRequest{
+			Outcome:     outcome,
+			Attempt:     2,
+			HasProgress: true,
+			IsCommand:   false,
+		})
+		require.True(t, d2.Retry)
+		require.Equal(t, 10*time.Second, d2.Delay)
+		require.Equal(t, continuePromptText, d2.Prompt)
+		require.Equal(t, "retrying after transient Verification Required (attempt 2/2 in 10s)", d2.Diagnostic)
+
+		// Act and assert command turns never switch to continuation prose even if progress was noted.
+		dCmd := sess.PlanTurnRetry(submission.TurnRetryRequest{
+			Outcome:     outcome,
+			Attempt:     1,
+			HasProgress: true,
+			IsCommand:   true,
+		})
+		require.True(t, dCmd.Retry)
+		require.Empty(t, dCmd.Prompt)
+
+		// Act and assert attempt 3 exhausts MaxAttempts == 3, and MaxAttempts == 1 disables retrying.
+		d3 := sess.PlanTurnRetry(submission.TurnRetryRequest{
+			Outcome:     outcome,
+			Attempt:     3,
+			HasProgress: true,
+			IsCommand:   false,
+		})
+		require.False(t, d3.Retry)
+
+		sess.verificationRetry.MaxAttempts = 1
+		require.False(t, sess.PlanTurnRetry(submission.TurnRetryRequest{
+			Outcome:     outcome,
+			Attempt:     1,
+			HasProgress: false,
+			IsCommand:   false,
+		}).Retry)
+	})
+
+	t.Run("delay clamps overflow safely and refusal ignores prior attempt text", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange extreme multiplier to trigger duration overflow clamp.
+		huge := verificationRetrySettings{
+			MaxAttempts:         100,
+			InitialDelaySeconds: 1e10,
+			Multiplier:          1e10,
+		}
+		// Act and assert delay clamps to MaxInt64 instead of overflowing negative.
+		require.Equal(t, time.Duration(math.MaxInt64), huge.delay(10))
+
+		// Arrange a launchSession after Attempt 1 text where Attempt 2 resets its block filter and produces zero text.
+		sess := &launchSession{
+			ctx:                       acp.LaunchContext{},
+			logPath:                   "",
+			logCleanup:                nil,
+			logOffset:                 0,
+			rawTexts:                  nil,
+			keptTexts:                 nil,
+			hasBlockFilter:            false,
+			verificationRetry:         defaultVerificationRetry(),
+			lastTransientVerification: false,
+		}
+		filter1 := sess.NewBlockFilter()
+		_, kept1 := filter1(state.Text, "verification required example prose from attempt 1")
+		require.True(t, kept1)
+
+		// Act: reset filter for Attempt 2 (empty output) and classify a textless StopReasonRefusal.
+		_ = sess.NewBlockFilter()
+		out := sess.ClassifyTurn(submission.TurnInput{
+			StopReason:      submission.StopReasonRefusal,
+			RPCError:        nil,
+			AccumulatedText: "verification required example prose from attempt 1",
+		})
+
+		// Assert Attempt 2 refusal uses the default refusal message and is not misclassified as transient verification.
+		require.Error(t, out.Failure)
+		require.Equal(t, "Antigravity ACP peer refused turn", out.Failure.Error())
+		require.False(t, sess.lastTransientVerification)
+
+		// Act: leave an unclosed Markdown fence in Attempt 1, reset filter for Attempt 2, and emit Verification Required.
+		filterFence1 := sess.NewBlockFilter()
+		_, keptFence := filterFence1(state.Text, "```text\npartial code")
+		require.True(t, keptFence)
+		filterFence2 := sess.NewBlockFilter()
+		_, keptNotice := filterFence2(state.Text, verificationRequiredNotice)
+
+		// Assert Attempt 2's fresh fence tracker filtered and classified the verification notice.
+		require.False(t, keptNotice)
+		outFence := sess.ClassifyTurn(submission.TurnInput{
+			StopReason:      submission.StopReasonEndTurn,
+			RPCError:        nil,
+			AccumulatedText: "```text\npartial code",
+		})
+		require.Error(t, outFence.Failure)
+		require.True(t, sess.lastTransientVerification)
 	})
 }

@@ -206,3 +206,47 @@ func TestCoalescerToolResultNormalizer(t *testing.T) {
 	require.Len(t, ev3.Outputs, 2)
 	require.Equal(t, "plain text", ev3.Outputs[1].Text)
 }
+
+// TestCoalescerPrepareRetryPreservesAnswersAndResetsFilter verifies retry preparation keeps text and resets filters.
+func TestCoalescerPrepareRetryPreservesAnswersAndResetsFilter(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a coalescer whose block filter counts instantiations and suppresses "DROP".
+	filterCreations := 0
+	newFilter := func() updates.BlockFilter {
+		filterCreations++
+		return func(kind state.OutputKind, text string) (string, bool) {
+			if kind == state.Text && text == "DROP" {
+				return "", false
+			}
+			return text, true
+		}
+	}
+	c := updates.NewCoalescer(nil, nil, newFilter, nil)
+	c.Reset()
+	require.Equal(t, 2, filterCreations)
+
+	// Act: emit first answer chunk, flush it, buffer an un-flushed chunk, then prepare a retry and emit second answer.
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"part 1"}}}`,
+	), true)
+	flushed1 := c.Flush()
+	require.Len(t, flushed1, 1)
+	require.Equal(t, "part 1", flushed1[0].Text)
+
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"DROP"}}}`,
+	), true)
+	c.PrepareRetry()
+
+	c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"part 2"}}}`,
+	), true)
+	flushed2 := c.Flush()
+
+	// Assert a fresh block filter was created, pending buffer was cleared, and both parts remain in AccumulatedText.
+	require.Equal(t, 3, filterCreations)
+	require.Len(t, flushed2, 1)
+	require.Equal(t, "part 2", flushed2[0].Text)
+	require.Equal(t, "part 1\npart 2", c.AccumulatedText())
+}

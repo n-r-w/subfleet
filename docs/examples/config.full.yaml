@@ -82,6 +82,11 @@ backends:
     startup_retry_multiplier: 2
     # Total time in seconds for opening the session, retry waits, and applying options (excluding initialize).
     startup_retry_timeout_seconds: 60
+    # Optional Antigravity ACP in-turn retry bounds for transient Verification Required failures
+    # without a validation_url in the diagnostic log. Defaults are shown. Set max attempts to 1 to disable retrying.
+    verification_retry_max_attempts: 3
+    verification_retry_initial_delay_seconds: 5
+    verification_retry_multiplier: 2
     extra_args: []
     # Subfleet sets AGY_CLI_DISABLE_AUTO_UPDATE=true by default on ACP Antigravity; override here if needed.
     env: {}

@@ -52,6 +52,9 @@ backends:
     startup_retry_initial_delay_seconds: 0.25
     startup_retry_multiplier: 1.5
     startup_retry_timeout_seconds: 12.5
+    verification_retry_max_attempts: 4
+    verification_retry_initial_delay_seconds: 2.5
+    verification_retry_multiplier: 1.5
 agents:
   instructed:
     backend: agy_default
@@ -86,6 +89,13 @@ agents:
 	customAgentsDir, err := mdp.AgentsDir(cfg.Backends["agy_custom_retry"].Settings)
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(dir, "agents"), customAgentsDir)
+	customVerifyRetry, err := loadVerificationRetry(cfg.Backends["agy_custom_retry"].Settings)
+	require.NoError(t, err)
+	require.Equal(t, verificationRetrySettings{
+		MaxAttempts:         4,
+		InitialDelaySeconds: 2.5,
+		Multiplier:          1.5,
+	}, customVerifyRetry)
 
 	// Act and assert invalid configurations are rejected cleanly.
 	invalidCases := []struct {
@@ -224,6 +234,39 @@ agents:
   w: {backend: agy, description: w}
 `,
 			wantErr: "startup_retry_timeout_seconds",
+		},
+		{
+			name: "rejects verification_retry_max_attempts below 1",
+			yaml: `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  agy: {type: acp, profile: antigravity, verification_retry_max_attempts: 0}
+agents:
+  w: {backend: agy, description: w}
+`,
+			wantErr: "verification_retry_max_attempts",
+		},
+		{
+			name: "rejects non-positive verification_retry_initial_delay_seconds",
+			yaml: `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  agy: {type: acp, profile: antigravity, verification_retry_initial_delay_seconds: 0}
+agents:
+  w: {backend: agy, description: w}
+`,
+			wantErr: "verification_retry_initial_delay_seconds",
+		},
+		{
+			name: "rejects verification_retry_multiplier below 1",
+			yaml: `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  agy: {type: acp, profile: antigravity, verification_retry_multiplier: 0.5}
+agents:
+  w: {backend: agy, description: w}
+`,
+			wantErr: "verification_retry_multiplier",
 		},
 	}
 

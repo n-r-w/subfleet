@@ -90,8 +90,9 @@ done
 	encodeBackendSettings := func(t *testing.T, retry startupRetrySettings) []byte {
 		t.Helper()
 		raw, err := json.Marshal(backendSettings{
-			AgentsDir:    filepath.Join(dir, "agents"),
-			StartupRetry: retry,
+			AgentsDir:         filepath.Join(dir, "agents"),
+			StartupRetry:      retry,
+			VerificationRetry: defaultVerificationRetry(),
 		})
 		require.NoError(t, err)
 		return raw
@@ -382,6 +383,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 		FirstPromptSent:  false,
 		Coalescer:        coalescer,
 		Classify:         sess.ClassifyTurn,
+		PlanRetry:        nil,
 		BeforeTurn:       sess.BeforeTurn,
 		NextID: func() int64 {
 			nextID++
@@ -421,7 +423,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
 			`"content":{"type":"text","text":"clean steered answer"}}}`,
 	), st.Active())
-	_, err = st.HandleResponse(t.Context(), framing.Envelope{
+	_, _, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("2"),
 		Method:  "",
@@ -473,8 +475,9 @@ done
 	require.NoError(t, testfs.WriteExecutable(bin, []byte(script)))
 
 	backendRaw, err := json.Marshal(backendSettings{
-		AgentsDir:    filepath.Join(dir, "agents"),
-		StartupRetry: defaultStartupRetry(),
+		AgentsDir:         filepath.Join(dir, "agents"),
+		StartupRetry:      defaultStartupRetry(),
+		VerificationRetry: defaultVerificationRetry(),
 	})
 	require.NoError(t, err)
 	snapBytes, err := json.Marshal(acp.LaunchSnapshot{

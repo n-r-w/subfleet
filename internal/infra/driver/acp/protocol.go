@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
@@ -34,6 +35,8 @@ type protocol struct {
 	loss           error
 	draining       bool
 	drained        []session.DriverEvent
+	retryTimer     *time.Timer
+	pendingRetry   *submission.TurnRetryDecision
 }
 
 // run executes the serialized protocol-owner loop until handle context cancellation or stream loss.
@@ -47,13 +50,18 @@ func (h *handle) run(
 ) {
 	defer close(h.done)
 	p := newProtocol(h, snapshot, profile, sess, limits, clientVersion)
+	defer p.cancelRetryTimer()
 	for p.loss == nil && ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
+		case <-p.retryChan():
+			p.fireRetry(ctx)
+			p.reportLoss(ctx)
 		case frame, open := <-h.frames:
 			if open {
 				p.dispatchFrame(ctx, frame)
 			} else {
+				p.cancelRetryTimer()
 				p.loss = h.process.ExitCause(ctx, h.scanErr)
 			}
 			p.reportLoss(ctx)
@@ -110,6 +118,17 @@ func newProtocol(
 		loss:           nil,
 		draining:       false,
 		drained:        nil,
+		retryTimer:     nil,
+		pendingRetry:   nil,
+	}
+	var planRetry submission.TurnRetryPlanner
+	if retrier, ok := sess.(TurnRetrier); ok {
+		planRetry = func(req submission.TurnRetryRequest) submission.TurnRetryDecision {
+			if p.draining {
+				return submission.TurnRetryDecision{}
+			}
+			return retrier.PlanTurnRetry(req)
+		}
 	}
 	p.sub = submission.State{
 		Epoch:            h.request.Epoch,
@@ -119,6 +138,7 @@ func newProtocol(
 		FirstPromptSent:  false,
 		Coalescer:        coalescer,
 		Classify:         sess.ClassifyTurn,
+		PlanRetry:        planRetry,
 		BeforeTurn:       sess.BeforeTurn,
 		NextID:           p.allocID,
 		Write:            h.process.Input,
@@ -203,7 +223,11 @@ func (p *protocol) submit(cmdCtx context.Context, input session.Input) error {
 	profile, ok := p.profile.(CommandProfile)
 	command := (ok && profile.IsCommand(input.Text)) || p.coalescer.IsCommand(p.sessionID, input.Text)
 	err := p.sub.Submit(writeCtx, p.sessionID, input, command)
+	if !p.sub.RetryPending() {
+		p.cancelRetryTimer()
+	}
 	if err != nil && !isNonTransportRefusal(err) && p.loss == nil {
+		p.cancelRetryTimer()
 		p.loss = p.withStderr(err)
 	}
 	return err
@@ -304,7 +328,11 @@ func (p *protocol) initialize(cmdCtx context.Context) error {
 
 // interrupt sends session/cancel and drains frames up to the bounded cancellation deadline.
 func (p *protocol) interrupt(cmdCtx context.Context) error {
-	if !p.sub.Active() || p.sessionID == "" {
+	if p.sub.RetryPending() {
+		p.cancelRetryTimer()
+		return p.sub.CancelPendingRetry(cmdCtx)
+	}
+	if !p.sub.InFlight() || p.sessionID == "" {
 		return nil
 	}
 	cancelCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Cancel)
@@ -314,7 +342,7 @@ func (p *protocol) interrupt(cmdCtx context.Context) error {
 		p.loss = p.withStderr(err)
 		return p.loss
 	}
-	for p.sub.Active() && p.loss == nil {
+	for p.sub.InFlight() && p.loss == nil {
 		select {
 		case <-cancelCtx.Done():
 			p.flushPending(cancelCtx)
@@ -389,28 +417,34 @@ func (p *protocol) dispatchFrame(ctx context.Context, frame framing.Envelope) {
 		return
 	}
 	if frame.IsNotification() {
-		if frame.Method != framing.MethodSessionUpdate {
-			return
-		}
-		ev := p.coalescer.Handle(frame.Params, !p.suppressReplay && p.sub.Active())
-		for _, out := range ev.Outputs {
-			if err := p.emit(ctx, session.NewOutputEvent(p.handle.request.Epoch, out)); err != nil {
-				return
-			}
-		}
-		if ev.StepBoundary {
-			_ = p.sub.HandleStepBoundary(ctx)
-		}
+		p.dispatchNotification(ctx, frame)
 		return
 	}
 	if frame.IsResponse() {
-		_, _ = p.sub.HandleResponse(ctx, frame)
+		p.dispatchResponse(ctx, frame)
+	}
+}
+
+// dispatchNotification routes one incoming ACP session/update notification through the coalescer.
+func (p *protocol) dispatchNotification(ctx context.Context, frame framing.Envelope) {
+	if frame.Method != framing.MethodSessionUpdate {
+		return
+	}
+	ev := p.coalescer.Handle(frame.Params, !p.suppressReplay && p.sub.InFlight())
+	p.sub.NoteOutputs(ev.Outputs)
+	for _, out := range ev.Outputs {
+		if err := p.emit(ctx, session.NewOutputEvent(p.handle.request.Epoch, out)); err != nil {
+			return
+		}
+	}
+	if ev.StepBoundary {
+		_ = p.sub.HandleStepBoundary(ctx)
 	}
 }
 
 // flushPending emits any buffered text or thinking chunks before terminal loss or cancel drain return.
 func (p *protocol) flushPending(ctx context.Context) {
-	if !p.sub.Active() {
+	if !p.sub.InFlight() {
 		return
 	}
 	for _, out := range p.coalescer.Flush() {

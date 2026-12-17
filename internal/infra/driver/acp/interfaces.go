@@ -131,6 +131,11 @@ type SessionOpener interface {
 	) (res handshake.SessionResult, handled bool, err error)
 }
 
+// TurnRetrier is an optional capability on Session that decides whether a failed turn should retry in place.
+type TurnRetrier interface {
+	PlanTurnRetry(req submission.TurnRetryRequest) submission.TurnRetryDecision
+}
+
 // ManagedDefinitionProfile is an optional capability implemented by ACP profiles that
 // materialize managed agent definition files on disk.
 type ManagedDefinitionProfile interface {

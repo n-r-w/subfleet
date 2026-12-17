@@ -140,6 +140,27 @@ backends:
 agents:
   w: {backend: std, description: d }
 `,
+		"verification_retry_max_attempts_rejected": `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  std: { type: acp, profile: generic, bin: /bin/true, verification_retry_max_attempts: 2 }
+agents:
+  w: {backend: std, description: d }
+`,
+		"verification_retry_initial_delay_rejected": `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  std: { type: acp, profile: generic, bin: /bin/true, verification_retry_initial_delay_seconds: 1 }
+agents:
+  w: {backend: std, description: d }
+`,
+		"verification_retry_multiplier_rejected": `
+server: {port: 0, state_dir: state, max_depth: 2}
+backends:
+  std: { type: acp, profile: generic, bin: /bin/true, verification_retry_multiplier: 2 }
+agents:
+  w: {backend: std, description: d }
+`,
 	}
 
 	for name, body := range invalidCases {

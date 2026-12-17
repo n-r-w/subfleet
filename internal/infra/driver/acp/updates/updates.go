@@ -108,9 +108,14 @@ func NewCoalescer(
 
 // Reset clears turn-scoped buffers, filter state, and accumulated response text for a new turn.
 func (c *Coalescer) Reset() {
+	c.answers = nil
+	c.PrepareRetry()
+}
+
+// PrepareRetry resets active chunk buffers, tool tracking, and block filter while preserving accumulated turn text.
+func (c *Coalescer) PrepareRetry() {
 	c.bufKind = ""
 	c.buf.Reset()
-	c.answers = nil
 	clear(c.tools)
 	if c.newFilter != nil {
 		c.filter = c.newFilter()

@@ -51,7 +51,7 @@ func TestFilterBlockAndRetryNotice(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: keptRetry,
-	}, withRetry, "", 0)
+	}, withRetry, keptRetry, "", 0).outcome
 	require.NoError(t, resIndented.Failure)
 	require.Equal(t, indented, resIndented.Response)
 
@@ -60,7 +60,7 @@ func TestFilterBlockAndRetryNotice(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: "Final answer.",
-	}, "⚠ Model produced invalid output.\nFinal answer.", "", 0)
+	}, "⚠ Model produced invalid output.\nFinal answer.", "Final answer.", "", 0).outcome
 
 	// Assert the turn settles as completed with the filtered response and no failure.
 	require.NoError(t, res.Failure)
@@ -96,17 +96,19 @@ func TestClassifyUpstreamFailurePrefixes(t *testing.T) {
 			require.False(t, keep)
 			require.Empty(t, filtered)
 
-			res := classifyTurn(submission.TurnInput{
+			classified := classifyTurn(submission.TurnInput{
 				StopReason:      submission.StopReasonEndTurn,
 				RPCError:        nil,
 				AccumulatedText: "",
-			}, notice, "", 0)
+			}, notice, "", "", 0)
+			res := classified.outcome
 			require.Error(t, res.Failure)
 			require.Contains(t, res.Failure.Error(), notice)
 			require.Empty(t, res.Response)
 			require.False(t, res.Stopped)
 			require.Len(t, res.Diagnostics, 1)
 			require.Contains(t, res.Diagnostics[0], notice)
+			require.Equal(t, notice == verificationRequiredNotice, classified.transientVerification)
 		})
 	}
 }
@@ -190,9 +192,11 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := classifyTurn(tc.input, tc.rawText, "", 0)
+			classified := classifyTurn(tc.input, tc.rawText, tc.input.AccumulatedText, "", 0)
+			res := classified.outcome
 			require.Error(t, res.Failure)
 			require.True(t, res.NonResumable)
+			require.False(t, classified.transientVerification)
 			require.Empty(t, res.Response)
 			require.Len(t, res.Diagnostics, 1)
 			require.Contains(t, res.Diagnostics[0], "poisoned")
@@ -208,7 +212,7 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: prose,
-	}, prose, "", 0)
+	}, prose, prose, "", 0).outcome
 	require.NoError(t, normalRes.Failure)
 	require.False(t, normalRes.NonResumable)
 	require.Equal(t, prose, normalRes.Response)
@@ -260,7 +264,7 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: "",
-	}, standalone, "", 0)
+	}, standalone, "", "", 0).outcome
 	require.Error(t, standaloneRes.Failure)
 	require.True(t, standaloneRes.NonResumable)
 
@@ -280,7 +284,7 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: combined,
-	}, combined, "", 0)
+	}, combined, combined, "", 0).outcome
 	require.NoError(t, fencedRes.Failure)
 	require.False(t, fencedRes.NonResumable)
 	require.Equal(t, combined, fencedRes.Response)
@@ -294,7 +298,7 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 		StopReason:      submission.StopReasonEndTurn,
 		RPCError:        nil,
 		AccumulatedText: tildeBlock,
-	}, tildeBlock, "", 0)
+	}, tildeBlock, tildeBlock, "", 0).outcome
 	require.NoError(t, tildeRes.Failure)
 }
 
@@ -304,14 +308,51 @@ func TestRPCErrorIgnoresExplanatoryAssistantProse(t *testing.T) {
 
 	// Arrange an RPC timeout after assistant prose mentioning INVALID_THINKING_SIGNATURE and verification required.
 	prose := "If you see INVALID_THINKING_SIGNATURE or verification required, start a fresh session."
-	res := classifyTurn(submission.TurnInput{
+	classified := classifyTurn(submission.TurnInput{
 		StopReason:      "",
 		RPCError:        errors.New("request timed out"),
 		AccumulatedText: prose,
-	}, prose, "", 0)
+	}, prose, prose, "", 0)
+	res := classified.outcome
 
-	// Assert the timeout fails without NonResumable or verification URL enrichment.
+	// Assert the timeout fails without NonResumable, transientVerification, or verification URL enrichment.
 	require.Error(t, res.Failure)
 	require.Equal(t, "request timed out", res.Failure.Error())
 	require.False(t, res.NonResumable)
+	require.False(t, classified.transientVerification)
+}
+
+// TestClassifyTransientVerificationConditions verifies transientVerification needs no validation_url and resumability.
+func TestClassifyTransientVerificationConditions(t *testing.T) {
+	t.Parallel()
+
+	// Arrange and act: classify verification failures with validation_url, with poison marker, and without either.
+	withURL := classifyTurn(submission.TurnInput{
+		StopReason:      "",
+		RPCError:        errors.New(`VALIDATION_REQUIRED: {"validation_url":"https://accounts.google.com/v/1"}`),
+		AccumulatedText: "",
+	}, verificationRequiredNotice, "", "", 0)
+	poisoned := classifyTurn(submission.TurnInput{
+		StopReason:      "",
+		RPCError:        errors.New("Verification Required: INVALID_THINKING_SIGNATURE"),
+		AccumulatedText: "",
+	}, verificationRequiredNotice, "", "", 0)
+	transient := classifyTurn(submission.TurnInput{
+		StopReason:      submission.StopReasonEndTurn,
+		RPCError:        nil,
+		AccumulatedText: "",
+	}, verificationRequiredNotice, "", "", 0)
+
+	// Assert only resumable verification failure without validation_url is marked transientVerification.
+	require.Error(t, withURL.outcome.Failure)
+	require.False(t, withURL.transientVerification)
+	require.Contains(t, withURL.outcome.Failure.Error(), "https://accounts.google.com/v/1")
+
+	require.Error(t, poisoned.outcome.Failure)
+	require.True(t, poisoned.outcome.NonResumable)
+	require.False(t, poisoned.transientVerification)
+
+	require.Error(t, transient.outcome.Failure)
+	require.False(t, transient.outcome.NonResumable)
+	require.True(t, transient.transientVerification)
 }

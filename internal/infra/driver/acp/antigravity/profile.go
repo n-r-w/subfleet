@@ -124,16 +124,24 @@ func (*profile) ValidateBinding(handlerID, installedVersion string, extraArgs []
 
 // PrepareSession allocates Antigravity's per-launch private diagnostic log and session hooks.
 func (p *profile) PrepareSession(ctx acp.LaunchContext) (acp.Session, error) {
+	verificationRetry, err := loadVerificationRetry(ctx.Snapshot.BackendSettings)
+	if err != nil {
+		return nil, err
+	}
 	logPath, cleanup, err := prepareLogFile(p.logsDir, ctx.SessionID)
 	if err != nil {
 		return nil, err
 	}
 	return &launchSession{
-		ctx:        ctx,
-		logPath:    logPath,
-		logCleanup: cleanup,
-		logOffset:  0,
-		rawTexts:   nil,
+		ctx:                       ctx,
+		logPath:                   logPath,
+		logCleanup:                cleanup,
+		logOffset:                 0,
+		rawTexts:                  nil,
+		keptTexts:                 nil,
+		hasBlockFilter:            false,
+		verificationRetry:         verificationRetry,
+		lastTransientVerification: false,
 	}, nil
 }
 

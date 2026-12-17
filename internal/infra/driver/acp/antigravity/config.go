@@ -24,13 +24,16 @@ const (
 	defaultConfigDir  = "config"
 	defaultAgentsName = "agents"
 
-	agentsDirKey                = "agents_dir"
-	useAgentKey                 = "use_agent"
-	modeKey                     = "mode"
-	startupRetryMaxAttemptsKey  = "startup_retry_max_attempts"
-	startupRetryInitialDelayKey = "startup_retry_initial_delay_seconds"
-	startupRetryMultiplierKey   = "startup_retry_multiplier"
-	startupRetryTimeoutKey      = "startup_retry_timeout_seconds"
+	agentsDirKey                     = "agents_dir"
+	useAgentKey                      = "use_agent"
+	modeKey                          = "mode"
+	startupRetryMaxAttemptsKey       = "startup_retry_max_attempts"
+	startupRetryInitialDelayKey      = "startup_retry_initial_delay_seconds"
+	startupRetryMultiplierKey        = "startup_retry_multiplier"
+	startupRetryTimeoutKey           = "startup_retry_timeout_seconds"
+	verificationRetryMaxAttemptsKey  = "verification_retry_max_attempts"
+	verificationRetryInitialDelayKey = "verification_retry_initial_delay_seconds"
+	verificationRetryMultiplierKey   = "verification_retry_multiplier"
 
 	agentFlag    = "--agent"
 	endOptionsOp = "--"
@@ -155,10 +158,94 @@ func loadStartupRetry(raw []byte) (startupRetrySettings, error) {
 	return settings.StartupRetry, nil
 }
 
+// verificationRetrySettings limits in-turn retries after transient Verification Required failures.
+type verificationRetrySettings struct {
+	MaxAttempts         int     `json:"max_attempts"`
+	InitialDelaySeconds float64 `json:"initial_delay_seconds"`
+	Multiplier          float64 `json:"multiplier"`
+}
+
+// defaultVerificationRetry returns default in-turn retry bounds for transient Verification Required failures.
+func defaultVerificationRetry() verificationRetrySettings {
+	const (
+		attempts            = 3
+		initialDelaySeconds = 5
+		multiplier          = 2
+	)
+	return verificationRetrySettings{
+		MaxAttempts:         attempts,
+		InitialDelaySeconds: initialDelaySeconds,
+		Multiplier:          multiplier,
+	}
+}
+
+// validate checks that verification retry attempt count, initial delay, and multiplier are valid.
+func (s verificationRetrySettings) validate() error {
+	switch {
+	case s.MaxAttempts < 1:
+		return fmt.Errorf("%s must be at least 1", verificationRetryMaxAttemptsKey)
+	case !validPositiveDuration(s.InitialDelaySeconds):
+		return fmt.Errorf("%s must be finite, positive, and within duration limits", verificationRetryInitialDelayKey)
+	case math.IsNaN(s.Multiplier) || math.IsInf(s.Multiplier, 0) || s.Multiplier < 1:
+		return fmt.Errorf("%s must be finite and at least 1", verificationRetryMultiplierKey)
+	default:
+		return nil
+	}
+}
+
+// delay computes the backoff duration before retrying after the 1-based failed attempt.
+func (s verificationRetrySettings) delay(attempt int) time.Duration {
+	const maxDuration = float64(math.MaxInt64) / float64(time.Second)
+	exponent := max(attempt-1, 0)
+	scaled := s.InitialDelaySeconds * math.Pow(s.Multiplier, float64(exponent))
+	if math.IsNaN(scaled) || math.IsInf(scaled, 0) || scaled >= maxDuration {
+		return time.Duration(math.MaxInt64)
+	}
+	if d := seconds(scaled); d > 0 {
+		return d
+	}
+	return time.Duration(math.MaxInt64)
+}
+
+// decodeVerificationRetry consumes Antigravity's verification retry backend keys and validates their values.
+func decodeVerificationRetry(fields configfields.Fields) (verificationRetrySettings, error) {
+	opts := defaultVerificationRetry()
+	if err := errors.Join(
+		fields.Read(verificationRetryMaxAttemptsKey, &opts.MaxAttempts),
+		fields.Read(verificationRetryInitialDelayKey, &opts.InitialDelaySeconds),
+		fields.Read(verificationRetryMultiplierKey, &opts.Multiplier),
+	); err != nil {
+		return verificationRetrySettings{}, err
+	}
+	if err := opts.validate(); err != nil {
+		return verificationRetrySettings{}, err
+	}
+	return opts, nil
+}
+
+// loadVerificationRetry reads and validates verification retry settings from saved Antigravity backend settings.
+func loadVerificationRetry(raw []byte) (verificationRetrySettings, error) {
+	if len(raw) == 0 {
+		return defaultVerificationRetry(), nil
+	}
+	var settings backendSettings
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		return verificationRetrySettings{}, fmt.Errorf("decode Antigravity ACP verification retry settings: %w", err)
+	}
+	if settings.VerificationRetry == (verificationRetrySettings{}) {
+		return defaultVerificationRetry(), nil
+	}
+	if err := settings.VerificationRetry.validate(); err != nil {
+		return verificationRetrySettings{}, fmt.Errorf("invalid Antigravity ACP verification retry settings: %w", err)
+	}
+	return settings.VerificationRetry, nil
+}
+
 // backendSettings stores decoded Antigravity ACP backend configuration in LaunchSnapshot.
 type backendSettings struct {
-	AgentsDir    string               `json:"agents_dir"`
-	StartupRetry startupRetrySettings `json:"startup_retry"`
+	AgentsDir         string                    `json:"agents_dir"`
+	StartupRetry      startupRetrySettings      `json:"startup_retry"`
+	VerificationRetry verificationRetrySettings `json:"verification_retry"`
 }
 
 // roleSettings stores decoded Antigravity ACP role configuration in LaunchSnapshot.
@@ -170,8 +257,10 @@ type roleSettings struct {
 func (*profile) DecodeBackend(fields configfields.Fields, backend policy.Backend) (acp.BackendConfig, error) {
 	var agentsDir string
 	retry, retryErr := decodeStartupRetry(fields)
+	verificationRetry, verificationRetryErr := decodeVerificationRetry(fields)
 	if err := errors.Join(
 		retryErr,
+		verificationRetryErr,
 		fields.ReadPath(agentsDirKey, &agentsDir),
 		fields.CheckEmpty(),
 	); err != nil {
@@ -192,8 +281,9 @@ func (*profile) DecodeBackend(fields configfields.Fields, backend policy.Backend
 		bin = defaultBin
 	}
 	encoded, err := json.Marshal(backendSettings{
-		AgentsDir:    agentsDir,
-		StartupRetry: retry,
+		AgentsDir:         agentsDir,
+		StartupRetry:      retry,
+		VerificationRetry: verificationRetry,
 	})
 	if err != nil {
 		return acp.BackendConfig{}, fmt.Errorf("encode Antigravity ACP backend settings: %w", err)

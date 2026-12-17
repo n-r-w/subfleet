@@ -149,25 +149,39 @@ func newBlockFilter() updates.BlockFilter {
 	}
 }
 
-// classifyTurn inspects Antigravity ACP turn signals and optional private log tail to produce a TurnOutcome.
-func classifyTurn(in submission.TurnInput, rawAssistantText, logPath string, logOffset int64) submission.TurnOutcome {
+// classifiedTurn pairs a classified TurnOutcome with profile-internal transient verification metadata.
+type classifiedTurn struct {
+	outcome               submission.TurnOutcome
+	transientVerification bool
+}
+
+// classifyTurn inspects Antigravity ACP turn signals and optional private log tail to produce a classifiedTurn.
+// rawAssistantText holds raw text from the current attempt; attemptText holds filtered text from the current attempt.
+func classifyTurn(
+	in submission.TurnInput,
+	rawAssistantText, attemptText, logPath string,
+	logOffset int64,
+) classifiedTurn {
 	notice := extractFailureNotice(rawAssistantText)
 	if in.RPCError != nil {
 		return buildFailureOutcome(in.RPCError.Error(), notice, logPath, logOffset)
 	}
 	if in.StopReason == submission.StopReasonCancelled {
-		return submission.TurnOutcome{
-			Response:     "",
-			Failure:      nil,
-			Stopped:      true,
-			NonResumable: false,
-			Diagnostics:  nil,
+		return classifiedTurn{
+			outcome: submission.TurnOutcome{
+				Response:     "",
+				Failure:      nil,
+				Stopped:      true,
+				NonResumable: false,
+				Diagnostics:  nil,
+			},
+			transientVerification: false,
 		}
 	}
 	if in.StopReason == submission.StopReasonRefusal {
 		primary := notice
 		if primary == "" {
-			primary = strings.TrimSpace(in.AccumulatedText)
+			primary = strings.TrimSpace(attemptText)
 		}
 		if primary == "" {
 			primary = "Antigravity ACP peer refused turn"
@@ -177,33 +191,39 @@ func classifyTurn(in submission.TurnInput, rawAssistantText, logPath string, log
 	if notice != "" {
 		return buildFailureOutcome(notice, notice, logPath, logOffset)
 	}
-	if strings.TrimSpace(in.AccumulatedText) == "" && logPath != "" {
+	if strings.TrimSpace(attemptText) == "" && logPath != "" {
 		if logTail := common.ReadLogTail(logPath, logOffset, 0); hasExplicitPoisonMarker(logTail) {
 			primary := firstPoisonedLogLine(logTail)
 			if primary == "" {
 				primary = poisonedSessionNotice
 			}
 			diagnostic := formatFailureDiagnostic(primary, "", logTail, true)
-			return submission.TurnOutcome{
-				Response:     "",
-				Failure:      errors.New(diagnostic),
-				Stopped:      false,
-				NonResumable: true,
-				Diagnostics:  []string{diagnostic},
+			return classifiedTurn{
+				outcome: submission.TurnOutcome{
+					Response:     "",
+					Failure:      errors.New(diagnostic),
+					Stopped:      false,
+					NonResumable: true,
+					Diagnostics:  []string{diagnostic},
+				},
+				transientVerification: false,
 			}
 		}
 	}
-	return submission.TurnOutcome{
-		Response:     in.AccumulatedText,
-		Failure:      nil,
-		Stopped:      false,
-		NonResumable: false,
-		Diagnostics:  nil,
+	return classifiedTurn{
+		outcome: submission.TurnOutcome{
+			Response:     in.AccumulatedText,
+			Failure:      nil,
+			Stopped:      false,
+			NonResumable: false,
+			Diagnostics:  nil,
+		},
+		transientVerification: false,
 	}
 }
 
 // buildFailureOutcome enriches a detected upstream failure with private log details and poisoned-session detection.
-func buildFailureOutcome(primary, notice, logPath string, logOffset int64) submission.TurnOutcome {
+func buildFailureOutcome(primary, notice, logPath string, logOffset int64) classifiedTurn {
 	primary = strings.TrimSpace(primary)
 	sources := []string{primary}
 	if trimmed := strings.TrimSpace(notice); trimmed != "" && trimmed != primary {
@@ -221,12 +241,15 @@ func buildFailureOutcome(primary, notice, logPath string, logOffset int64) submi
 	)
 
 	diagnostic := formatFailureDiagnostic(primary, validationURL, logTail, nonResumable)
-	return submission.TurnOutcome{
-		Response:     "",
-		Failure:      errors.New(diagnostic),
-		Stopped:      false,
-		NonResumable: nonResumable,
-		Diagnostics:  []string{diagnostic},
+	return classifiedTurn{
+		outcome: submission.TurnOutcome{
+			Response:     "",
+			Failure:      errors.New(diagnostic),
+			Stopped:      false,
+			NonResumable: nonResumable,
+			Diagnostics:  []string{diagnostic},
+		},
+		transientVerification: needsVerification && !nonResumable && validationURL == "",
 	}
 }
 

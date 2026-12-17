@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
@@ -42,6 +43,25 @@ type TurnOutcome struct {
 
 // TurnClassifier maps ACP completion signals into a Subfleet TurnOutcome.
 type TurnClassifier func(TurnInput) TurnOutcome
+
+// TurnRetryRequest describes a failed turn attempt eligible for profile-owned retry planning.
+type TurnRetryRequest struct {
+	Outcome     TurnOutcome
+	Attempt     int
+	HasProgress bool
+	IsCommand   bool
+}
+
+// TurnRetryDecision instructs the ACP driver whether to retry the active turn after a delay.
+type TurnRetryDecision struct {
+	Retry      bool
+	Delay      time.Duration
+	Prompt     string
+	Diagnostic string
+}
+
+// TurnRetryPlanner decides whether a failed turn attempt should be retried in place.
+type TurnRetryPlanner func(TurnRetryRequest) TurnRetryDecision
 
 // StandardClassify implements baseline standard ACP turn classification.
 func StandardClassify(in TurnInput) TurnOutcome {
@@ -103,7 +123,7 @@ type promptResult struct {
 	StopReason string `json:"stopReason"`
 }
 
-// State owns active turn, concurrent steering, and first-prompt instruction tracking.
+// State owns active turn, concurrent steering, in-turn retries, and first-prompt instruction tracking.
 type State struct {
 	Epoch            uint64
 	SupportsSteering bool
@@ -112,26 +132,57 @@ type State struct {
 	FirstPromptSent  bool
 	Coalescer        *updates.Coalescer
 	Classify         TurnClassifier
+	PlanRetry        TurnRetryPlanner
 	BeforeTurn       func()
 	NextID           func() int64
 	Write            io.Writer
 	Emit             func(context.Context, session.DriverEvent) error
 
-	activeID       int64
-	pendingSteerID int64
-	supersededID   int64
+	activeID              int64
+	pendingSteerID        int64
+	supersededID          int64
+	retryPending          bool
+	retryAttempt          int
+	hasProgress           bool
+	activeIsCommand       bool
+	activePromptBlocks    []promptBlock
+	pendingSteerIsCommand bool
+	pendingSteerBlocks    []promptBlock
 }
 
-// Active reports whether a turn is currently in flight on this session.
+// Active reports whether a turn is currently open (either in flight or awaiting a scheduled retry).
 func (s *State) Active() bool {
+	return s.activeID != 0 || s.retryPending
+}
+
+// InFlight reports whether a session/prompt JSON-RPC request is currently awaiting a response.
+func (s *State) InFlight() bool {
 	return s.activeID != 0
+}
+
+// RetryPending reports whether the active turn is waiting on a scheduled retry timer.
+func (s *State) RetryPending() bool {
+	return s.retryPending
+}
+
+// NoteOutputs records concrete turn progress when emitted outputs include text or tool activity.
+func (s *State) NoteOutputs(outputs []state.Progress) {
+	for _, out := range outputs {
+		if out.Kind == state.Text || out.Kind == state.ToolCall || out.Kind == state.ToolResult {
+			s.hasProgress = true
+			return
+		}
+	}
 }
 
 // Submit dispatches a prompt non-blockingly when idle or as a concurrent steer when active.
 func (s *State) Submit(ctx context.Context, sessionID string, input session.Input, command bool) error {
 	prompt, barrier := input.Message(command)
+	if s.retryPending {
+		return s.submitSteerDuringRetry(ctx, sessionID, prompt, barrier, command)
+	}
 	if s.activeID != 0 {
-		return s.submitSteer(ctx, sessionID, prompt, barrier)
+		return s.submitSteer(ctx, sessionID, prompt, barrier, command)
 	}
 	if err := s.Emit(ctx, session.NewBarrierEvent(barrier, s.Epoch)); err != nil {
 		return err
@@ -149,6 +200,11 @@ func (s *State) Submit(ctx context.Context, sessionID string, input session.Inpu
 		return err
 	}
 	s.activeID = id
+	s.retryPending = false
+	s.retryAttempt = 0
+	s.hasProgress = false
+	s.activeIsCommand = command
+	s.activePromptBlocks = blocks
 	if !command {
 		s.FirstPromptSent = true
 	}
@@ -157,7 +213,9 @@ func (s *State) Submit(ctx context.Context, sessionID string, input session.Inpu
 }
 
 // submitSteer handles a Submit arriving while a turn is already in flight.
-func (s *State) submitSteer(ctx context.Context, sessionID, prompt string, barrier session.DriverEventKind) error {
+func (s *State) submitSteer(
+	ctx context.Context, sessionID, prompt string, barrier session.DriverEventKind, command bool,
+) error {
 	if !s.SupportsSteering {
 		refusal := session.RefusalError{
 			Cause: errors.New("active ACP session does not support concurrent steering"),
@@ -175,19 +233,22 @@ func (s *State) submitSteer(ctx context.Context, sessionID, prompt string, barri
 	if err := s.Emit(ctx, session.NewBarrierEvent(barrier, s.Epoch)); err != nil {
 		return err
 	}
+	blocks := []promptBlock{{
+		Type: contentTypeText,
+		Text: prompt,
+	}}
 	id := s.NextID()
 	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, promptParams{
 		SessionID: sessionID,
-		Prompt: []promptBlock{{
-			Type: contentTypeText,
-			Text: prompt,
-		}},
+		Prompt:    blocks,
 	}); err != nil {
 		refusal := session.RefusalError{Cause: err}
 		_ = s.emitRejected(ctx, refusal)
 		return refusal
 	}
 	s.pendingSteerID = id
+	s.pendingSteerIsCommand = command
+	s.pendingSteerBlocks = blocks
 	return s.Emit(ctx, session.NewBarrierEvent(session.SteeringQueued, s.Epoch))
 }
 
@@ -199,46 +260,52 @@ func (s *State) HandleStepBoundary(ctx context.Context) error {
 	if err := s.Emit(ctx, session.NewBarrierEvent(session.SteeringDelivered, s.Epoch)); err != nil {
 		return err
 	}
+	if s.BeforeTurn != nil {
+		s.BeforeTurn()
+	}
 	s.supersededID = s.activeID
 	s.activeID = s.pendingSteerID
 	s.pendingSteerID = 0
+	s.retryPending = false
+	s.retryAttempt = 0
+	s.hasProgress = false
+	s.activeIsCommand = s.pendingSteerIsCommand
+	s.activePromptBlocks = s.pendingSteerBlocks
+	s.pendingSteerIsCommand = false
+	s.pendingSteerBlocks = nil
 	s.Coalescer.Reset()
 	return nil
 }
 
 // HandleResponse matches an incoming JSON-RPC response against tracked prompt requests.
-func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (bool, error) {
+func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (bool, TurnRetryDecision, error) {
 	if s.supersededID != 0 && framing.IDMatches(frame.ID, s.supersededID) {
 		s.supersededID = 0
-		return true, nil
+		return true, TurnRetryDecision{}, nil
 	}
 	if s.pendingSteerID != 0 && framing.IDMatches(frame.ID, s.pendingSteerID) {
 		s.pendingSteerID = 0
+		s.pendingSteerIsCommand = false
+		s.pendingSteerBlocks = nil
 		if _, rpcErr := frame.Response(framing.MethodSessionPrompt); rpcErr != nil {
-			diag := state.Progress{
-				Kind:    state.Diagnostic,
-				Text:    rpcErr.Error(),
-				Tool:    "",
-				ToolID:  "",
-				Subject: "",
-				Args:    nil,
-				Failed:  false,
-			}
-			return true, s.Emit(ctx, session.NewOutputEvent(s.Epoch, diag))
+			return true, TurnRetryDecision{}, s.emitDiagnostic(ctx, rpcErr.Error())
 		}
-		return true, nil
+		return true, TurnRetryDecision{}, nil
 	}
 	if s.activeID == 0 || !framing.IDMatches(frame.ID, s.activeID) {
-		return false, nil
+		return false, TurnRetryDecision{}, nil
 	}
-	return true, s.settleActive(ctx, frame)
+	retry, err := s.settleActive(ctx, frame)
+	return true, retry, err
 }
 
-// settleActive flushes remaining output, classifies the turn, and publishes TurnSettled.
-func (s *State) settleActive(ctx context.Context, frame framing.Envelope) error {
-	for _, progress := range s.Coalescer.Flush() {
+// settleActive flushes remaining output, classifies the turn, and either schedules a retry or publishes TurnSettled.
+func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnRetryDecision, error) {
+	flushed := s.Coalescer.Flush()
+	s.NoteOutputs(flushed)
+	for _, progress := range flushed {
 		if err := s.Emit(ctx, session.NewOutputEvent(s.Epoch, progress)); err != nil {
-			return err
+			return TurnRetryDecision{}, err
 		}
 	}
 	raw, rpcErr := frame.Response(framing.MethodSessionPrompt)
@@ -255,27 +322,19 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) error 
 		RPCError:        rpcErr,
 		AccumulatedText: s.Coalescer.AccumulatedText(),
 	})
+	if decision, scheduled, err := s.tryPlanRetry(ctx, outcome); scheduled || err != nil {
+		return decision, err
+	}
 	for _, msg := range outcome.Diagnostics {
 		if msg == "" {
 			continue
 		}
-		diag := state.Progress{
-			Kind:    state.Diagnostic,
-			Text:    msg,
-			Tool:    "",
-			ToolID:  "",
-			Subject: "",
-			Args:    nil,
-			Failed:  false,
-		}
-		if err := s.Emit(ctx, session.NewOutputEvent(s.Epoch, diag)); err != nil {
-			return err
+		if err := s.emitDiagnostic(ctx, msg); err != nil {
+			return TurnRetryDecision{}, err
 		}
 	}
-	s.activeID = 0
-	s.pendingSteerID = 0
-	s.supersededID = 0
-	return s.Emit(ctx, session.NewSettlementEvent(s.Epoch, session.Settlement{
+	s.clearTurnState()
+	return TurnRetryDecision{}, s.Emit(ctx, session.NewSettlementEvent(s.Epoch, session.Settlement{
 		Response:     outcome.Response,
 		Failure:      outcome.Failure,
 		Stopped:      outcome.Stopped,

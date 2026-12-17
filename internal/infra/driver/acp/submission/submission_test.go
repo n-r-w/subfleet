@@ -34,6 +34,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 		FirstPromptSent:  false,
 		Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
 		Classify:         submission.StandardClassify,
+		PlanRetry:        nil,
 		BeforeTurn:       nil,
 		NextID:           func() int64 { nextID++; return nextID },
 		Write:            &buf,
@@ -86,6 +87,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		FirstPromptSent:  false,
 		Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
 		Classify:         submission.StandardClassify,
+		PlanRetry:        nil,
 		BeforeTurn:       nil,
 		NextID:           func() int64 { nextID++; return nextID },
 		Write:            &buf,
@@ -106,7 +108,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 	}, false))
 	require.NoError(t, st.HandleStepBoundary(t.Context()))
 
-	handled, err := st.HandleResponse(t.Context(), framing.Envelope{
+	handled, retry, err := st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("1"),
 		Method:  "",
@@ -116,9 +118,10 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, handled)
+	require.False(t, retry.Retry)
 	require.True(t, st.Active(), "superseded pre-steer RPC must not settle the steered turn")
 
-	handled, err = st.HandleResponse(t.Context(), framing.Envelope{
+	handled, retry, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("2"),
 		Method:  "",
@@ -128,6 +131,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, handled)
+	require.False(t, retry.Retry)
 	require.False(t, st.Active())
 
 	// Assert exact event sequence.
@@ -165,6 +169,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 			out.Diagnostics = []string{"turn1-diag"}
 			return out
 		},
+		PlanRetry:  nil,
 		BeforeTurn: nil,
 		NextID:     func() int64 { nextID++; return nextID },
 		Write:      &buf,
@@ -184,7 +189,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	}, false))
 
 	// Act: steer RPC (id=2) fails asynchronously before SteeringDelivered.
-	handled, err := st.HandleResponse(t.Context(), framing.Envelope{
+	handled, retry, err := st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("2"),
 		Method:  "",
@@ -194,11 +199,12 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, handled)
+	require.False(t, retry.Retry)
 	require.True(t, st.Active(), "original turn must remain active")
 
 	// Act: step boundary after cleared steer does not emit SteeringDelivered, then Turn 1 completes.
 	require.NoError(t, st.HandleStepBoundary(t.Context()))
-	handled, err = st.HandleResponse(t.Context(), framing.Envelope{
+	handled, retry, err = st.HandleResponse(t.Context(), framing.Envelope{
 		Version: framing.RPCVersion,
 		ID:      jsontext.Value("1"),
 		Method:  "",
@@ -208,6 +214,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, handled)
+	require.False(t, retry.Retry)
 	require.False(t, st.Active())
 
 	// Assert Diagnostic for steer error was emitted, Turn 1 pre-settlement Diagnostic was emitted before TurnSettled.
