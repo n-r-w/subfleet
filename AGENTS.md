@@ -108,6 +108,7 @@ Prefer the Go standard library, existing project dependencies, or an established
 7. Unused parameter such as `_ name` is allowed only in these cases:
     1) Current stage is an intermediate compile state and parameter will be used by a later approved stage
     2) Function implements a shared interface whose parameter is used by another implementation
+8. `internal/controller/web/dist/` is a gitignored build output embedded via `//go:embed dist`. Run `task build-web` after changing files under `web/` or before invoking `go build` or `go test` on a fresh checkout; `task build`, `task lint`, `task test`, `task itest`, and `task check` populate it automatically.
 
 ## Code structure
 1. Avoid large files. More than 500 lines of code is a reason to consider splitting.

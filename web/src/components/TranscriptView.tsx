@@ -97,8 +97,10 @@ export function TranscriptView({
     [entries],
   );
 
+  const activeKeySet = useMemo(() => new Set(activeKeys), [activeKeys]);
+
   const allExpanded =
-    expandableEntryKeys.length > 0 && expandableEntryKeys.every((key) => activeKeys.includes(key));
+    expandableEntryKeys.length > 0 && expandableEntryKeys.every((key) => activeKeySet.has(key));
 
   const handleToggleAll = () => {
     if (allExpanded) {

@@ -24,6 +24,7 @@ tasks:
   lint:
     desc: "Run code linters and vulnerability checks"
     cmds:
+      - task: ensure-web-dist
       - go tool nilness ./...
       - go tool golangci-lint run --config ./.golangci.yml
       - go tool golangci-lint run --config ./.golangci.yml --build-tags=integration
@@ -38,11 +39,13 @@ tasks:
   test:
     desc: "Run unit tests"
     cmds:
+      - task: ensure-web-dist
       - go test -race ./...
 
   itest:
     desc: "Run end-to-end tests with itestkit"
     cmds:
+      - task: ensure-web-dist
       - go test -race -tags=integration ./tests/...
 
   fix:
@@ -70,13 +73,24 @@ tasks:
   vet:
     desc: "Run go vet"
     cmds:
+      - task: ensure-web-dist
       - go vet ./...
+
+  ensure-web-dist:
+    internal: true
+    status:
+      - test -f internal/controller/web/dist/index.html
+    cmds:
+      - task: build-web
 
   build-web:
     desc: "Generate TypeScript API types, typecheck, and build the embedded Web Monitor bundle"
     dir: web
     cmds:
-      - npm ci --ignore-scripts --no-audit --no-fund
+      - |
+        if [ ! -x node_modules/.bin/vite ]; then
+          npm ci --ignore-scripts --no-audit --no-fund
+        fi
       - npm run generate:api
       - npm run typecheck
       - npm run build
@@ -96,6 +110,7 @@ tasks:
   build:
     desc: "Build subfleet and install the sfw launcher alongside it"
     cmds:
+      - task: build-web
       - mkdir -p '{{default "bin" .BUILD_ROOT}}'
       - |
         version="$(git describe --tags --exact-match 2>/dev/null || true)"
@@ -118,6 +133,7 @@ tasks:
     vars:
       COVERAGE_MIN: '{{default "88" .COVERAGE_MIN}}'
     cmds:
+      - task: ensure-web-dist
       - |
         set -euo pipefail
 

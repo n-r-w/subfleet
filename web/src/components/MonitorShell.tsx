@@ -405,7 +405,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         onReloadConfig={postReload}
         isNarrow={isNarrow}
         onOpenProjects={() => setProjectsDrawerOpen(true)}
-        onOpenSessions={() => setSessionsDrawerOpen(true)}
+        onOpenSessions={sessionId ? () => setSessionsDrawerOpen(true) : undefined}
         onReconnect={reconnectNow}
         selectedProjectName={selectedProject?.name}
       />
@@ -434,19 +434,21 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             {projectsPaneNode}
           </Drawer>
 
-          <Drawer
-            title={selectedProject ? `Sessions · ${selectedProject.name}` : 'Sessions'}
-            placement="left"
-            open={sessionsDrawerOpen}
-            onClose={() => setSessionsDrawerOpen(false)}
-            size="default"
-            styles={{
-              wrapper: { maxWidth: '88vw' },
-              body: { padding: 0, display: 'flex', flexDirection: 'column' },
-            }}
-          >
-            {sessionsPaneNode}
-          </Drawer>
+          {sessionId ? (
+            <Drawer
+              title={selectedProject ? `Sessions · ${selectedProject.name}` : 'Sessions'}
+              placement="left"
+              open={sessionsDrawerOpen}
+              onClose={() => setSessionsDrawerOpen(false)}
+              size="default"
+              styles={{
+                wrapper: { maxWidth: '88vw' },
+                body: { padding: 0, display: 'flex', flexDirection: 'column' },
+              }}
+            >
+              {sessionsPaneNode}
+            </Drawer>
+          ) : null}
         </main>
       ) : (
         <main className="sf-desktop-grid">

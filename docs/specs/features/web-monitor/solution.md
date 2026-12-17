@@ -10,7 +10,7 @@ Subfleet currently provides only a workspace-locked, read-only terminal monitor 
 
 ### Overview
 
-Subfleet will serve an embedded static Single-Page Application (React 19, TypeScript, Ant Design 6, Vite 8, React Router 8 in library mode, TanStack Query 5, and safe client-side Markdown rendering via `marked` + `DOMPurify`) built into committed assets under `internal/controller/web/dist/` and embedded into the Go binary via `//go:embed dist`. All backend JSON and SSE endpoints consumed by the SPA are specified in TypeSpec (`api/operator/main.tsp`) and generated with `oapi-codegen` (for Go) and `openapi-typescript` (for TypeScript). Transcript projection is extracted once in Go (`internal/usecase/transcript`) and shared between `sfw` and the Web UI so the frontend renders pre-projected entries without duplicating backend projection rules.
+Subfleet will serve an embedded static Single-Page Application (React 19, TypeScript, Ant Design 6, Vite 8, React Router 8 in library mode, TanStack Query 5, and safe client-side Markdown rendering via `marked` + `DOMPurify`) built on demand into gitignored assets under `internal/controller/web/dist/` and embedded into the Go binary via `//go:embed dist`. All backend JSON and SSE endpoints consumed by the SPA are specified in TypeSpec (`api/operator/main.tsp`) and generated with `oapi-codegen` (for Go) and `openapi-typescript` (for TypeScript). Transcript projection is extracted once in Go (`internal/usecase/transcript`) and shared between `sfw` and the Web UI so the frontend renders pre-projected entries without duplicating backend projection rules.
 
 In default local-only mode, the Web UI and its API routes are served through the existing loopback daemon listener (`127.0.0.1:<server.port>`). When local-network access (or a distinct web listener address/port) is configured via `server.web`, the daemon starts a second, dedicated fail-closed TCP listener whose handler exposes **only** the Web UI static bundle, its monitoring JSON/SSE endpoints, and `POST /api/v1/reload`, leaving `/mcp`, `/api/v1/hooks/*`, and all other Operator API endpoints strictly on `127.0.0.1:<server.port>`.
 
@@ -28,11 +28,11 @@ In default local-only mode, the Web UI and its API routes are served through the
   - **`openapi-typescript`** (dev dependency) to generate `web/src/api/schema.gen.ts` directly from `api/operator/openapi.yaml`.
   - **`@biomejs/biome`** (dev dependency, `web/biome.json`) for TypeScript/TSX/CSS formatting and static linting (`npm run format` / `npm run lint`), wired into `task fmt` and `task lint` alongside `npm run typecheck`.
   - **`uPlot` excluded:** No time-series charts or metrics exist in approved requirements; adding a charting library now would be unused complexity.
-- **Asset build and commit workflow:**
-  - Add `/web/node_modules/` to `.gitignore`.
-  - `task build-web` runs `npm ci --ignore-scripts --no-audit --no-fund`, generates `web/src/api/schema.gen.ts` from `api/operator/openapi.yaml`, runs `npm run typecheck`, and builds the production Vite bundle into `internal/controller/web/dist/`.
+- **Asset build workflow:**
+  - Add `/web/node_modules/` and `/internal/controller/web/dist/` to `.gitignore`.
+  - `task build-web` installs dependencies when absent (`npm ci --ignore-scripts --no-audit --no-fund`), generates `web/src/api/schema.gen.ts` from `api/operator/openapi.yaml`, runs `npm run typecheck`, and builds the production Vite bundle into `internal/controller/web/dist/`.
   - `task generate` runs `go generate ./...` (TypeSpec -> OpenAPI -> Go codegen + mocks) followed by `task build-web`.
-  - Built assets in `internal/controller/web/dist/` are committed to Git (matching `api/operator/openapi.yaml` and `*.gen.go`), embedded via `//go:embed dist` (avoiding `all:dist` so dotfiles are never embedded), so `go build ./...`, `go test ./...`, and `task check` work directly without requiring `npm` during ordinary Go workflows.
+  - Built assets in `internal/controller/web/dist/` are gitignored (keeping large minified bundles out of Git history) and embedded via `//go:embed dist` (avoiding `all:dist` so dotfiles are never embedded). `task build`, CI, and release workflows run `task build-web` before `go build`, while `task lint`, `task vet`, `task test`, `task itest`, and `task check` bootstrap `internal/controller/web/dist/` automatically when absent.
   - Node 24.11+ and `npm` are already required by `task generate` for TypeSpec (`api/operator/package.json`), so no new system runtime prerequisite is introduced.
 
 #### 2. Network Binding and Fail-Closed LAN Isolation (`FRQ.08`, `NRQ.01`, `NRQ.06`)
@@ -311,7 +311,7 @@ Each browser tab opens **one** `EventSource` to `GET /api/v1/web/stream` (stayin
   - *Single unified SSE stream per tab with atomic `transcript_patches` and trailing-edge throttle:* Prevents HTTP/1.1 6-connection-per-origin exhaustion (`OCCURS` with multiple tabs), preserves `Last-Event-ID` atomicity on multi-entry events (`EventWorkflow`, `OutcomeStopped`), avoids debounce starvation under continuous streaming, and provides one disconnect/reconnect signal (`FRQ.10`).
   - *SQL-level `FaultOverride` evaluation:* Prevents `status=error` / `status=running` filtering and pagination bugs when live storage faults occur (`OCCURS` on write faults).
   - *Stdlib `http.NewCrossOriginProtection()` on LAN listener:* Single-line standard-library defense against cross-site browser POSTs on unauthenticated LAN setups (`RARE` with `HIGH` impact).
-  - *Selected frontend stack (React 19, TypeScript `^5.x`, Ant Design 6, Vite 8, React Router 8 library mode, TanStack Query 5):* Chosen for polished built-in UI components and future UI extensibility, with built assets committed under `internal/controller/web/dist/` to match existing codegen workflow; `uPlot` was omitted as unjustified by current requirements.
+  - *Selected frontend stack (React 19, TypeScript `^5.x`, Ant Design 6, Vite 8, React Router 8 library mode, TanStack Query 5):* Chosen for polished built-in UI components and future UI extensibility, with built assets generated on demand into gitignored `internal/controller/web/dist/` during `task build`, CI, and release workflows; `uPlot` was omitted as unjustified by current requirements.
 - **Accepted debt and explicit limits:**
   - Retaining `watch.HistoryEvent` in `internal/usecase/watch` with a small converter to `domain/session.HistoryEvent` avoids modifying `internal/infra/operatorclient` out of scope.
   - Leaving pre-existing `internal/repository/session/operator.go` `last_turn_at_ms` ordering untouched preserves exact `sfw` behavior (`NRQ.06`).

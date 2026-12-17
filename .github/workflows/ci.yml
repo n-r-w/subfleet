@@ -43,6 +43,9 @@ jobs:
             sudo apt-get install -y tmux
           fi
 
+      - name: Build web bundle
+        run: task build-web
+
       - name: Run linters
         run: task lint
 

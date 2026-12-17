@@ -28,7 +28,7 @@ export interface TopBarProps {
   onReloadConfig: () => Promise<ReloadResult>;
   isNarrow: boolean;
   onOpenProjects: () => void;
-  onOpenSessions: () => void;
+  onOpenSessions?: () => void;
   onReconnect: () => void;
   selectedProjectName?: string;
 }
@@ -131,9 +131,11 @@ export function TopBar({
               <Button size="small" icon={<FolderOutlined />} onClick={onOpenProjects}>
                 {selectedProjectName ? `Projects (${selectedProjectName})` : 'Projects'}
               </Button>
-              <Button size="small" icon={<UnorderedListOutlined />} onClick={onOpenSessions}>
-                Sessions
-              </Button>
+              {onOpenSessions ? (
+                <Button size="small" icon={<UnorderedListOutlined />} onClick={onOpenSessions}>
+                  Sessions
+                </Button>
+              ) : null}
             </Space>
           ) : null}
         </div>

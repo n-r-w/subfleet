@@ -36,3 +36,4 @@ go.work.sum
 tmp/
 /api/operator/node_modules/
 /web/node_modules/
+/internal/controller/web/dist/

@@ -66,11 +66,13 @@ Download a prebuilt archive from [GitHub Releases](https://github.com/n-r-w/subf
 tar -xzf subfleet_<version>_<os>_<arch>.tar.gz -C ~/.local/bin
 ```
 
-Or build from source (requires [Go](https://go.dev/dl/) 1.27.5 or newer):
+Or build from source (requires [Go](https://go.dev/dl/) 1.27.5 or newer and [Node.js](https://nodejs.org/) 24+):
 
 ```sh
 git clone https://github.com/n-r-w/subfleet.git &&
   cd subfleet &&
+  npm --prefix web ci --ignore-scripts &&
+  npm --prefix web run build &&
   go build -o ./bin/subfleet ./cmd/subfleet &&
   install -m 755 ./scripts/sfw ./bin/sfw
 ```
