@@ -293,13 +293,17 @@ func hasOwnershipMarker(content []byte) bool {
 	return strings.TrimSuffix(firstLine, "\r") == profileOwnershipMarker
 }
 
-// buildInstallEdits constructs the minimal config/batchWrite edit set for install.
-func buildInstallEdits(
+// buildInstallEdits constructs the minimal collision-free config/batchWrite edit set for install.
+func (s *Service) buildInstallEdits(
 	cfgSnap ConfigSnapshot,
 	desiredMCP MCPServerSpec,
-	preSubfleetKeys map[string]struct{},
-	postSubfleetHooks []HookEntry,
-) []ConfigEdit {
+	preHooks, postHooks []HookEntry,
+) ([]ConfigEdit, error) {
+	stateEdits, err := s.buildInstallHooksStateEdits(cfgSnap, preHooks, postHooks, false)
+	if err != nil {
+		return nil, err
+	}
+
 	var edits []ConfigEdit
 	if !cfgSnap.MatchesDesiredMCP {
 		edits = append(edits, ConfigEdit{
@@ -310,65 +314,91 @@ func buildInstallEdits(
 			HookState:   HookStateEntry{},
 		})
 	}
-	postKeySet := make(map[string]struct{}, len(postSubfleetHooks))
+	return append(edits, stateEdits...), nil
+}
+
+// buildInstallHooksStateEdits computes collision-free trust writes, stale deletes, and shifted third-party re-keys.
+func (s *Service) buildInstallHooksStateEdits(
+	cfgSnap ConfigSnapshot,
+	preHooks, postHooks []HookEntry,
+	dryRun bool,
+) ([]ConfigEdit, error) {
+	preSubfleetKeys, shifts, err := s.collectHookKeyShifts(preHooks, postHooks)
+	if err != nil {
+		return nil, err
+	}
+
+	desired := make(map[string]ConfigEdit)
+	for key := range preSubfleetKeys {
+		if _, persisted := cfgSnap.HooksState[key]; persisted {
+			desired[key] = deleteHookStateEdit(key)
+		}
+	}
+
+	shiftedOldKeys := make(map[string]struct{}, len(shifts))
+	for _, shift := range shifts {
+		shiftedOldKeys[shift.oldKey] = struct{}{}
+		if _, persisted := cfgSnap.HooksState[shift.oldKey]; persisted {
+			desired[shift.oldKey] = deleteHookStateEdit(shift.oldKey)
+		}
+	}
+	for _, shift := range shifts {
+		if entry, persisted := cfgSnap.HooksState[shift.oldKey]; persisted {
+			desired[shift.newKey] = setHookStateEdit(shift.newKey, entry)
+		}
+	}
+
+	postSubfleetHooks := s.filterSubfleetHooks(postHooks)
 	for i := range postSubfleetHooks {
 		h := &postSubfleetHooks[i]
-		postKeySet[h.Key] = struct{}{}
-		if h.Trusted && h.Enabled {
+		_, shiftedOut := shiftedOldKeys[h.Key]
+		alreadyTrusted := h.Trusted && h.Enabled
+		if dryRun {
+			alreadyTrusted = cfgSnap.IsHookTrusted(h.Key, h.CurrentHash)
+		}
+		if !shiftedOut && alreadyTrusted {
+			delete(desired, h.Key)
 			continue
 		}
-		edits = append(edits, ConfigEdit{
+		desired[h.Key] = ConfigEdit{
 			Kind:        ConfigEditSetHookTrust,
 			HookKey:     h.Key,
 			MCP:         mo.None[MCPServerSpec](),
 			TrustedHash: h.CurrentHash,
 			HookState:   HookStateEntry{},
-		})
-	}
-	for _, oldKey := range slices.Sorted(maps.Keys(preSubfleetKeys)) {
-		if _, stillPresent := postKeySet[oldKey]; stillPresent {
-			continue
 		}
-		if _, persisted := cfgSnap.HooksState[oldKey]; !persisted {
-			continue
-		}
-		edits = append(edits, ConfigEdit{
-			Kind:        ConfigEditDeleteHookState,
-			HookKey:     oldKey,
-			MCP:         mo.None[MCPServerSpec](),
-			TrustedHash: "",
-			HookState:   HookStateEntry{},
-		})
 	}
-	return edits
+
+	if len(desired) == 0 {
+		return nil, nil
+	}
+	edits := make([]ConfigEdit, 0, len(desired))
+	for _, key := range slices.Sorted(maps.Keys(desired)) {
+		edits = append(edits, desired[key])
+	}
+	return edits, nil
 }
 
-// dryRunConfigWillChange compares local config.toml against dry-run desired MCP and Subfleet hook trust state.
-func dryRunConfigWillChange(
-	cfgSnap ConfigSnapshot,
-	preSubfleetKeys map[string]struct{},
-	postSubfleetHooks []HookEntry,
-) bool {
-	if !cfgSnap.MatchesDesiredMCP {
-		return true
+// setHookStateEdit returns a ConfigEdit writing a preserved third-party hooks.state entry under key.
+func setHookStateEdit(key string, entry HookStateEntry) ConfigEdit {
+	return ConfigEdit{
+		Kind:        ConfigEditSetHookState,
+		HookKey:     key,
+		MCP:         mo.None[MCPServerSpec](),
+		TrustedHash: "",
+		HookState:   entry,
 	}
-	postKeySet := make(map[string]struct{}, len(postSubfleetHooks))
-	for i := range postSubfleetHooks {
-		h := &postSubfleetHooks[i]
-		postKeySet[h.Key] = struct{}{}
-		if !cfgSnap.IsHookTrusted(h.Key, h.CurrentHash) {
-			return true
-		}
+}
+
+// deleteHookStateEdit returns a ConfigEdit removing key from [hooks.state].
+func deleteHookStateEdit(key string) ConfigEdit {
+	return ConfigEdit{
+		Kind:        ConfigEditDeleteHookState,
+		HookKey:     key,
+		MCP:         mo.None[MCPServerSpec](),
+		TrustedHash: "",
+		HookState:   HookStateEntry{},
 	}
-	for oldKey := range preSubfleetKeys {
-		if _, stillPresent := postKeySet[oldKey]; stillPresent {
-			continue
-		}
-		if _, persisted := cfgSnap.HooksState[oldKey]; persisted {
-			return true
-		}
-	}
-	return false
 }
 
 // computeUninstallConfigEdits builds config/batchWrite edits for MCP removal and hooks.state cleanup/re-keying.
@@ -437,22 +467,10 @@ func (s *Service) buildUninstallHooksStateEdits(
 	edits := make([]ConfigEdit, 0, len(desired))
 	for _, key := range slices.Sorted(maps.Keys(desired)) {
 		if entry, hasEntry := desired[key].Get(); hasEntry {
-			edits = append(edits, ConfigEdit{
-				Kind:        ConfigEditSetHookState,
-				HookKey:     key,
-				MCP:         mo.None[MCPServerSpec](),
-				TrustedHash: "",
-				HookState:   entry,
-			})
+			edits = append(edits, setHookStateEdit(key, entry))
 			continue
 		}
-		edits = append(edits, ConfigEdit{
-			Kind:        ConfigEditDeleteHookState,
-			HookKey:     key,
-			MCP:         mo.None[MCPServerSpec](),
-			TrustedHash: "",
-			HookState:   HookStateEntry{},
-		})
+		edits = append(edits, deleteHookStateEdit(key))
 	}
 	return edits, nil
 }
@@ -501,17 +519,6 @@ func (s *Service) collectHookKeyShifts(before, after []HookEntry) (
 		}
 	}
 	return removedSubfleet, shifts, nil
-}
-
-// collectSubfleetKeys returns the set of hook keys whose commands belong to Subfleet.
-func (s *Service) collectSubfleetKeys(hooks []HookEntry) map[string]struct{} {
-	keys := make(map[string]struct{})
-	for i := range hooks {
-		if s.isSubfleetCommand(hooks[i].Command) {
-			keys[hooks[i].Key] = struct{}{}
-		}
-	}
-	return keys
 }
 
 // filterSubfleetHooks returns hook entries whose commands belong to Subfleet.

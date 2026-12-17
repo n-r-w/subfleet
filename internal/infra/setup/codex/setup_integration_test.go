@@ -680,6 +680,194 @@ trusted_hash = %q
 		},
 	)
 
+	t.Run(
+		"install re-keys shifted third-party hooks.state entries across mixed and duplicate groups and survives uninstall",
+		func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange duplicate SessionStart Subfleet groups ahead of a trusted third-party hook
+			// and a mixed PreToolUse group [Subfleet, disabled third-party].
+			cfgDir := t.TempDir()
+			canonHooks := filepath.Join(evalSymlinksOrClean(cfgDir), testHooksConfigFileName)
+			binPath := "/usr/local/bin/subfleet"
+			initialHooks := fmt.Sprintf(`{
+  "hooks": {
+    "SessionStart": [
+      {"hooks": [{
+        "type": "command",
+        "command": "%s hook codex session-start --managed-by-hooks",
+        "timeout": 10,
+        "additionalContextLimit": 0
+      }]},
+      {"hooks": [{
+        "type": "command",
+        "command": "/old/subfleet hook codex session-start --managed-by-hooks",
+        "timeout": 10
+      }]},
+      {"hooks": [{"type": "command", "command": "echo third-party-ss", "timeout": 5}]}
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__subfleet__",
+        "hooks": [{"type": "command", "command": "%s hook codex post-tool", "timeout": 10}]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {"type": "command", "command": "%s hook codex pre-tool", "timeout": 10},
+          {"type": "command", "command": "echo third-party-pre", "timeout": 5}
+        ]
+      }
+    ]
+  }
+}
+`, binPath, binPath, binPath)
+			require.NoError(
+				t,
+				os.WriteFile(filepath.Join(cfgDir, testHooksConfigFileName), []byte(initialHooks), 0o600),
+			)
+
+			kSS0 := canonHooks + ":session_start:0:0"
+			kSS1 := canonHooks + ":session_start:1:0"
+			kSS2 := canonHooks + ":session_start:2:0"
+			kPT0 := canonHooks + ":post_tool_use:0:0"
+			kPre00 := canonHooks + ":pre_tool_use:0:0"
+			kPre01 := canonHooks + ":pre_tool_use:0:1"
+			kPre10 := canonHooks + ":pre_tool_use:1:0"
+
+			hSS0 := fakeHookHash("session_start", "", binPath+" hook codex session-start --managed-by-hooks")
+			hSS1 := fakeHookHash("session_start", "", "/old/subfleet hook codex session-start --managed-by-hooks")
+			hSSOther := fakeHookHash("session_start", "", "echo third-party-ss")
+			hPT0 := fakeHookHash("post_tool_use", "^mcp__subfleet__", binPath+" hook codex post-tool")
+			hPreSubOld := fakeHookHash("pre_tool_use", "Bash", binPath+" hook codex pre-tool")
+			hPreOther := fakeHookHash("pre_tool_use", "Bash", "echo third-party-pre")
+
+			cfgTOML := fmt.Sprintf(`[mcp_servers.subfleet]
+command = %q
+args = ["mcp", "--managed-by-hooks"]
+env_vars = ["SUBFLEET_SESSION_ID"]
+tool_timeout_sec = 3600
+
+[hooks.state.%q]
+enabled = true
+trusted_hash = %q
+
+[hooks.state.%q]
+enabled = true
+trusted_hash = %q
+
+[hooks.state.%q]
+enabled = true
+trusted_hash = %q
+
+[hooks.state.%q]
+enabled = true
+trusted_hash = %q
+
+[hooks.state.%q]
+enabled = true
+trusted_hash = %q
+
+[hooks.state.%q]
+enabled = false
+trusted_hash = %q
+`, binPath, kSS0, hSS0, kSS1, hSS1, kSS2, hSSOther, kPT0, hPT0, kPre00, hPreSubOld, kPre01, hPreOther)
+			require.NoError(t, os.WriteFile(filepath.Join(cfgDir, configFileName), []byte(cfgTOML), 0o600))
+
+			// Act: dry-run detects config.toml update without mutating configDir.
+			dryShim := makeFakeCodexShim(t, fakeCodexOpts{
+				rpcLogPath:    "",
+				forbiddenHome: cfgDir,
+				failWrite:     false,
+			})
+			var dryOut bytes.Buffer
+			require.NoError(t, newTestCodexController(dryShim).Run(t.Context(), setupctrl.Request{
+				Client:            client.Codex,
+				BinaryPath:        binPath,
+				ConfigDir:         cfgDir,
+				DryRun:            true,
+				Uninstall:         false,
+				OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
+			}, &dryOut))
+			require.Contains(t, dryOut.String(), "update: "+filepath.Join(cfgDir, configFileName)+" (dry-run)\n")
+
+			// Act: live install compacts both groups and re-keys shifted third-party state.
+			ctrl := newTestCodexController(makeFakeCodexShim(t, fakeCodexOpts{}))
+			require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+				Client:            client.Codex,
+				BinaryPath:        binPath,
+				ConfigDir:         cfgDir,
+				DryRun:            false,
+				Uninstall:         false,
+				OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
+			}, &bytes.Buffer{}))
+
+			// Assert third-party SessionStart moved 2:0 -> 1:0, third-party PreToolUse moved 0:1 -> 0:0 (disabled),
+			// Subfleet PreToolUse is trusted at 1:0, and stale keys kSS2 and kPre01 are gone.
+			snap, err := NewStore("").ReadConfigSnapshot(
+				filepath.Join(cfgDir, configFileName),
+				mo.None[codexuc.MCPServerSpec](),
+			)
+			require.NoError(t, err)
+			require.Len(t, snap.HooksState, 5)
+			require.True(t, snap.HooksState[kSS0].Enabled)
+			require.Equal(t, hSS0, snap.HooksState[kSS0].TrustedHash)
+			require.True(t, snap.HooksState[kSS1].Enabled)
+			require.Equal(t, hSSOther, snap.HooksState[kSS1].TrustedHash)
+			require.NotContains(t, snap.HooksState, kSS2)
+			require.True(t, snap.HooksState[kPT0].Enabled)
+			require.False(t, snap.HooksState[kPre00].Enabled)
+			require.Equal(t, hPreOther, snap.HooksState[kPre00].TrustedHash)
+			require.NotContains(t, snap.HooksState, kPre01)
+			require.True(t, snap.HooksState[kPre10].Enabled)
+			require.Equal(
+				t,
+				fakeHookHash(
+					"pre_tool_use",
+					"^(send_message_to_user_async|request_user_input_async)$",
+					binPath+" hook codex pre-tool",
+				),
+				snap.HooksState[kPre10].TrustedHash,
+			)
+
+			// Act & Assert second install is a no-op across all targets.
+			var rerunOut bytes.Buffer
+			require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+				Client:            client.Codex,
+				BinaryPath:        binPath,
+				ConfigDir:         cfgDir,
+				DryRun:            false,
+				Uninstall:         false,
+				OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
+			}, &rerunOut))
+			require.Contains(t, rerunOut.String(), "unchanged: "+filepath.Join(cfgDir, configFileName)+"\n")
+			require.Contains(t, rerunOut.String(), "unchanged: "+filepath.Join(cfgDir, testHooksConfigFileName)+"\n")
+
+			// Act & Assert uninstall removes Subfleet hooks and preserves both third-party states cleanly.
+			require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+				Client:            client.Codex,
+				BinaryPath:        "",
+				ConfigDir:         cfgDir,
+				DryRun:            false,
+				Uninstall:         true,
+				OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
+			}, &bytes.Buffer{}))
+
+			afterUninstall, err := NewStore("").ReadConfigSnapshot(
+				filepath.Join(cfgDir, configFileName),
+				mo.None[codexuc.MCPServerSpec](),
+			)
+			require.NoError(t, err)
+			require.Len(t, afterUninstall.HooksState, 2)
+			require.True(t, afterUninstall.HooksState[kSS0].Enabled)
+			require.Equal(t, hSSOther, afterUninstall.HooksState[kSS0].TrustedHash)
+			require.False(t, afterUninstall.HooksState[kPre00].Enabled)
+			require.Equal(t, hPreOther, afterUninstall.HooksState[kPre00].TrustedHash)
+		},
+	)
+
 	t.Run("uninstall dry-run checks hooks.state when mcp_servers.subfleet is absent", func(t *testing.T) {
 		t.Parallel()
 

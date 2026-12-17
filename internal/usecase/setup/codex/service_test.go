@@ -183,7 +183,7 @@ func TestBuildUninstallHooksStateEdits(t *testing.T) {
 		require.True(t, svc.isSubfleetCommand("/bin/subfleet hook codex pre-tool"))
 		require.Equal(t, "unmatched:key", extractHookKeySuffix("unmatched:key", "/other/path"))
 
-		staleChanged := dryRunConfigWillChange(
+		staleEdits, staleErr := svc.buildInstallHooksStateEdits(
 			ConfigSnapshot{
 				Existed:           true,
 				HasMCP:            true,
@@ -193,10 +193,178 @@ func TestBuildUninstallHooksStateEdits(t *testing.T) {
 					"k1": {Enabled: true, TrustedHash: "sha256:stale", Raw: nil},
 				},
 			},
-			map[string]struct{}{"k0": {}, "k1": {}},
-			[]HookEntry{makeTestHookEntry("k0", "sessionStart", "", "sha256:cur")},
+			[]HookEntry{
+				makeTestHookEntry("k0", "sessionStart", "/bin/subfleet hook codex session-start", "sha256:cur"),
+				makeTestHookEntry("k1", "sessionStart", "/old/subfleet hook codex session-start", "sha256:stale"),
+			},
+			[]HookEntry{
+				makeTestHookEntry("k0", "sessionStart", "/bin/subfleet hook codex session-start", "sha256:cur"),
+			},
+			true,
 		)
-		require.True(t, staleChanged)
+		require.NoError(t, staleErr)
+		require.Equal(t, []ConfigEdit{deleteHookStateEdit("k1")}, staleEdits)
+	})
+}
+
+// TestBuildInstallHooksStateEdits verifies collision-free re-keying of third-party state when install compacts groups.
+func TestBuildInstallHooksStateEdits(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"re-keys disabled third-party handler from mixed PreToolUse group without key collisions",
+		func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange mixed PreToolUse group [Subfleet@0:0, third-party@0:1 (disabled)]
+			// turning into [third-party@0:0] and [Subfleet@1:0].
+			const (
+				k00 = "/codex/hooks.json:pre_tool_use:0:0"
+				k01 = "/codex/hooks.json:pre_tool_use:0:1"
+				k10 = "/codex/hooks.json:pre_tool_use:1:0"
+			)
+			preHooks := []HookEntry{
+				makeTestHookEntry(k00, "preToolUse", "/bin/subfleet hook codex pre-tool", "sha256:sub"),
+				makeTestHookEntry(k01, "preToolUse", "echo third-party", "sha256:other"),
+			}
+			postHooks := []HookEntry{
+				makeTestHookEntry(k00, "preToolUse", "echo third-party", "sha256:other"),
+				makeTestHookEntry(k10, "preToolUse", "/bin/subfleet hook codex pre-tool", "sha256:sub"),
+			}
+			thirdPartyState := HookStateEntry{
+				Enabled:     false,
+				TrustedHash: "sha256:other",
+				Raw:         map[string]any{"enabled": false, "trusted_hash": "sha256:other"},
+			}
+			snap := ConfigSnapshot{
+				Existed:           true,
+				HasMCP:            true,
+				MatchesDesiredMCP: true,
+				HooksState: map[string]HookStateEntry{
+					k00: {Enabled: true, TrustedHash: "sha256:sub", Raw: nil},
+					k01: thirdPartyState,
+				},
+			}
+
+			// Act: compute install edits for both live and dry-run modes.
+			svc := New(nil, nil, testSessionIDEnv)
+			liveEdits, err := svc.buildInstallHooksStateEdits(snap, preHooks, postHooks, false)
+			require.NoError(t, err)
+			dryEdits, err := svc.buildInstallHooksStateEdits(snap, preHooks, postHooks, true)
+			require.NoError(t, err)
+
+			// Assert exact edits: k00<-thirdParty(disabled), k01<-delete, k10<-subfleet trust.
+			want := []ConfigEdit{
+				setHookStateEdit(k00, thirdPartyState),
+				deleteHookStateEdit(k01),
+				{
+					Kind:        ConfigEditSetHookTrust,
+					HookKey:     k10,
+					MCP:         mo.None[MCPServerSpec](),
+					TrustedHash: "sha256:sub",
+					HookState:   HookStateEntry{},
+				},
+			}
+			require.Equal(t, want, liveEdits)
+			require.Equal(t, want, dryEdits)
+		},
+	)
+
+	t.Run("deletes old subfleet slot when untrusted third-party shifts into it", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange mixed group where the shifting third-party handler has no persisted hooks.state entry.
+		const (
+			k00 = "/codex/hooks.json:pre_tool_use:0:0"
+			k01 = "/codex/hooks.json:pre_tool_use:0:1"
+			k10 = "/codex/hooks.json:pre_tool_use:1:0"
+		)
+		preHooks := []HookEntry{
+			makeTestHookEntry(k00, "preToolUse", "/bin/subfleet hook codex pre-tool", "sha256:sub"),
+			makeTestHookEntry(k01, "preToolUse", "echo untrusted", "sha256:untrusted"),
+		}
+		postHooks := []HookEntry{
+			makeTestHookEntry(k00, "preToolUse", "echo untrusted", "sha256:untrusted"),
+			makeTestHookEntry(k10, "preToolUse", "/bin/subfleet hook codex pre-tool", "sha256:sub"),
+		}
+		snap := ConfigSnapshot{
+			Existed:           true,
+			HasMCP:            true,
+			MatchesDesiredMCP: true,
+			HooksState: map[string]HookStateEntry{
+				k00: {Enabled: true, TrustedHash: "sha256:sub", Raw: nil},
+			},
+		}
+
+		// Act: compute install edits.
+		svc := New(nil, nil, testSessionIDEnv)
+		edits, err := svc.buildInstallHooksStateEdits(snap, preHooks, postHooks, false)
+		require.NoError(t, err)
+
+		// Assert k00 is deleted so the untrusted handler cannot inherit Subfleet trust, and k10 is trusted.
+		require.Equal(t, []ConfigEdit{
+			deleteHookStateEdit(k00),
+			{
+				Kind:        ConfigEditSetHookTrust,
+				HookKey:     k10,
+				MCP:         mo.None[MCPServerSpec](),
+				TrustedHash: "sha256:sub",
+				HookState:   HookStateEntry{},
+			},
+		}, edits)
+	})
+
+	t.Run("re-keys trusted third-party group shifted by duplicate subfleet collapse", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange duplicate Subfleet groups [0:0, 1:0] ahead of a trusted third-party group at 2:0.
+		const (
+			k0 = "/codex/hooks.json:session_start:0:0"
+			k1 = "/codex/hooks.json:session_start:1:0"
+			k2 = "/codex/hooks.json:session_start:2:0"
+		)
+		sub0 := makeTestHookEntry(
+			k0,
+			"sessionStart",
+			"/bin/subfleet hook codex session-start --managed-by-hooks",
+			"sha256:s0",
+		)
+		sub0.Trusted = true
+		preHooks := []HookEntry{
+			sub0,
+			makeTestHookEntry(k1, "sessionStart", "/old/subfleet hook codex session-start", "sha256:s1"),
+			makeTestHookEntry(k2, "sessionStart", "echo third-party", "sha256:tp"),
+		}
+		postHooks := []HookEntry{
+			sub0,
+			makeTestHookEntry(k1, "sessionStart", "echo third-party", "sha256:tp"),
+		}
+		tpState := HookStateEntry{
+			Enabled:     true,
+			TrustedHash: "sha256:tp",
+			Raw:         map[string]any{"enabled": true, "trusted_hash": "sha256:tp"},
+		}
+		snap := ConfigSnapshot{
+			Existed:           true,
+			HasMCP:            true,
+			MatchesDesiredMCP: true,
+			HooksState: map[string]HookStateEntry{
+				k0: {Enabled: true, TrustedHash: "sha256:s0", Raw: nil},
+				k1: {Enabled: true, TrustedHash: "sha256:s1", Raw: nil},
+				k2: tpState,
+			},
+		}
+
+		// Act: compute install edits.
+		svc := New(nil, nil, testSessionIDEnv)
+		edits, err := svc.buildInstallHooksStateEdits(snap, preHooks, postHooks, false)
+		require.NoError(t, err)
+
+		// Assert k0 stays untouched, k1 receives third-party state, and vacated k2 is deleted.
+		require.Equal(t, []ConfigEdit{
+			setHookStateEdit(k1, tpState),
+			deleteHookStateEdit(k2),
+		}, edits)
 	})
 }
 

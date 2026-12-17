@@ -155,7 +155,6 @@ func (s *Service) applyInstallRPCAndHooks(
 	if err != nil {
 		return false, err
 	}
-	preSubfleetKeys := s.collectSubfleetKeys(preHooks)
 
 	if hooksPlan.Changed {
 		if writeErr := s.store.WriteFile(hooksPlan.Path, hooksPlan.Updated); writeErr != nil {
@@ -167,12 +166,14 @@ func (s *Service) applyInstallRPCAndHooks(
 	if err != nil {
 		return false, err
 	}
-	postSubfleetHooks := s.filterSubfleetHooks(postHooks)
-	if len(postSubfleetHooks) == 0 {
+	if len(s.filterSubfleetHooks(postHooks)) == 0 {
 		return false, fmt.Errorf("codex app-server returned no Subfleet user hooks after writing %s", hooksPlan.Path)
 	}
 
-	edits := buildInstallEdits(cfgSnap, desiredMCP, preSubfleetKeys, postSubfleetHooks)
+	edits, err := s.buildInstallEdits(cfgSnap, desiredMCP, preHooks, postHooks)
+	if err != nil {
+		return false, err
+	}
 	if len(edits) > 0 {
 		if writeErr := session.ConfigBatchWrite(ctx, edits); writeErr != nil {
 			return false, writeErr
@@ -205,32 +206,39 @@ func (s *Service) runInstallDryRun(
 	}
 	defer session.Close()
 
-	var preSubfleetKeys map[string]struct{}
+	var preHooks []HookEntry
 	if hooksPlan.Existed && hooksPlan.Changed {
 		if writeErr := s.store.WriteFile(tmpHooksPath, hooksPlan.Original); writeErr != nil {
 			return nil, writeErr
 		}
-		preHooks, listErr := session.HooksList(ctx, tmpDir)
+		listedPre, listErr := session.HooksList(ctx, tmpDir)
 		if listErr != nil {
 			return nil, listErr
 		}
-		preSubfleetKeys = s.collectSubfleetKeys(remapHookEntries(preHooks, tmpDir, canonTmpDir, canonHooksPath))
+		preHooks = remapHookEntries(listedPre, tmpDir, canonTmpDir, canonHooksPath)
 	}
 
 	if writeErr := s.store.WriteFile(tmpHooksPath, hooksPlan.Updated); writeErr != nil {
 		return nil, writeErr
 	}
-	postHooks, err := session.HooksList(ctx, tmpDir)
+	listedPost, err := session.HooksList(ctx, tmpDir)
 	if err != nil {
 		return nil, err
 	}
-	postSubfleetHooks := s.filterSubfleetHooks(remapHookEntries(postHooks, tmpDir, canonTmpDir, canonHooksPath))
-	if len(postSubfleetHooks) == 0 {
+	postHooks := remapHookEntries(listedPost, tmpDir, canonTmpDir, canonHooksPath)
+	if len(s.filterSubfleetHooks(postHooks)) == 0 {
 		return nil, errors.New("codex app-server returned no Subfleet user hooks during dry-run")
+	}
+	if hooksPlan.Existed && !hooksPlan.Changed {
+		preHooks = postHooks
 	}
 	session.Close()
 
-	configChanged := dryRunConfigWillChange(cfgSnap, preSubfleetKeys, postSubfleetHooks)
+	stateEdits, err := s.buildInstallHooksStateEdits(cfgSnap, preHooks, postHooks, true)
+	if err != nil {
+		return nil, err
+	}
+	configChanged := !cfgSnap.MatchesDesiredMCP || len(stateEdits) > 0
 	return []setupuc.Action{
 		{Kind: installAction(cfgSnap.Existed, configChanged), Path: configPath},
 		{Kind: installAction(hooksPlan.Existed, hooksPlan.Changed), Path: hooksPlan.Path},
