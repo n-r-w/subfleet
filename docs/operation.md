@@ -376,7 +376,7 @@ Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
 
 ### Logs and saved state
 
-Keep logs, saved state and native transcripts private. Subfleet preserves original errors and recorded tool data, including nested `orchestrator_token` values. Sharing logs, journal exports or screenshots can give someone a usable token.
+Subfleet preserves original errors, native transcripts, and recorded tool data (including nested `orchestrator_token` values) in logs and durable state; monitoring UIs omit `orchestrator_token` from rendered tool arguments solely to keep tool cards readable without opaque internal identifiers.
 
 - Foreground `subfleet serve` writes readable diagnostics to stderr. Check the client's `subfleet mcp` stderr for connection and protocol failures.
 - Rotating JSON logs are written to `<state_dir>/subfleet.log` (default: `~/.local/state/subfleet/subfleet.log`).
