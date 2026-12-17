@@ -15,6 +15,40 @@ const (
 	defaultLogMaxArchives = 3      // defaultLogMaxArchives bounds the number of retained logs.
 )
 
+// runtimeSettings holds validated numeric runtime limits decoded from the server block.
+type runtimeSettings struct {
+	maxDepth       uint64
+	idleTTLSeconds int
+	logMaxSizeMiB  int
+	logMaxArchives int
+}
+
+// decodeRuntime validates and resolves numeric runtime limits from server settings.
+func (s server) decodeRuntime() (runtimeSettings, error) {
+	depth, err := serverInteger(s.MaxDepth, "max_depth", uint64(defaultMaxDepth))
+	if err != nil {
+		return runtimeSettings{}, err
+	}
+	ttl, err := positiveServerInt(s.IdleTTLSeconds, "idle_ttl_seconds", defaultIdleTTL)
+	if err != nil {
+		return runtimeSettings{}, err
+	}
+	size, err := positiveServerInt(s.LogMaxSizeMiB, "log_max_size_mib", defaultLogMaxSizeMiB)
+	if err != nil {
+		return runtimeSettings{}, err
+	}
+	archives, err := positiveServerInt(s.LogMaxArchives, "log_max_archives", defaultLogMaxArchives)
+	if err != nil {
+		return runtimeSettings{}, err
+	}
+	return runtimeSettings{
+		maxDepth:       depth,
+		idleTTLSeconds: ttl,
+		logMaxSizeMiB:  size,
+		logMaxArchives: archives,
+	}, nil
+}
+
 // validateLogLevel checks that startup can use the configured log threshold.
 func validateLogLevel(name string) error {
 	var level slog.Level

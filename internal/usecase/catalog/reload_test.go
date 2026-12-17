@@ -147,6 +147,7 @@ func TestInitCatalogKeepsOneSnapshotAcrossPublication(t *testing.T) {
 func discoveryConfig(installation string) config.Config {
 	return config.Config{
 		Port:                 0,
+		Web:                  config.WebConfig{},
 		StateDir:             "",
 		MaxDepth:             3,
 		IdleTTLSeconds:       100,

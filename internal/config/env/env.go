@@ -26,6 +26,9 @@ const (
 	// DefaultPort is the local daemon port when the YAML omits it.
 	DefaultPort = 7337
 
+	// DefaultWebPort is the dedicated web monitor port when the YAML omits server.web.port.
+	DefaultWebPort = 7338
+
 	// SessionIDEnv names the environment variable that binds a delegated bridge to its global session.
 	SessionIDEnv = "SUBFLEET_SESSION_ID"
 

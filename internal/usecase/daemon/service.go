@@ -35,6 +35,7 @@ var _ httpcontroller.ReloadUsecase = (*Service)(nil)
 // startupSettings are bound to resources the daemon does not recreate on reload.
 type startupSettings struct {
 	port, logSize, logArchives int
+	web                        config.WebConfig
 	stateDir                   string
 }
 
@@ -56,6 +57,7 @@ func New(
 		level:   level,
 		fixed: startupSettings{
 			port:        initial.Port,
+			web:         initial.Web,
 			logSize:     initial.LogMaxSizeMiB,
 			logArchives: initial.LogMaxArchives,
 			stateDir:    initial.StateDir,
@@ -76,7 +78,7 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 	s.admit.Lock()
 	if s.closing {
 		s.admit.Unlock()
-		return nil, httpcontroller.ErrReloadClosed
+		return nil, config.ErrReloadClosed
 	}
 	s.reloads.Add(1)
 	s.admit.Unlock()
@@ -95,7 +97,7 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 		slog.ErrorContext(ctx, reloadFailed, "error", err)
 		return nil, err
 	}
-	cfg.Port, cfg.StateDir = s.fixed.port, s.fixed.stateDir
+	cfg.Port, cfg.Web, cfg.StateDir = s.fixed.port, s.fixed.web, s.fixed.stateDir
 	cfg.LogMaxSizeMiB, cfg.LogMaxArchives = s.fixed.logSize, s.fixed.logArchives
 	if applyErr := s.apply(ctx, &cfg); applyErr != nil {
 		slog.ErrorContext(ctx, reloadFailed, "error", applyErr)

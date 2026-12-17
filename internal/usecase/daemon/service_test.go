@@ -13,10 +13,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
@@ -55,7 +55,11 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 // startupConfig provides fixed settings and an initial threshold distinct from reload candidates.
 func startupConfig() config.Config {
 	return config.Config{
-		Port:           0,
+		Port: 0,
+		Web: config.WebConfig{
+			Host: config.Loopback,
+			Port: mo.Some(7338),
+		},
 		StateDir:       "startup-state",
 		LogMaxSizeMiB:  10,
 		LogMaxArchives: 3,
@@ -107,6 +111,10 @@ func TestReloadPublishesBeforeSweep(t *testing.T) {
 	initial := startupConfig()
 	candidate := initial
 	candidate.Port, candidate.StateDir = 1, "different-state"
+	candidate.Web = config.WebConfig{
+		Host: "0.0.0.0",
+		Port: mo.Some(9090),
+	}
 	candidate.LogMaxSizeMiB, candidate.LogMaxArchives = 1, 1
 	candidate.LogLevel, candidate.MaxDepth = "info", 1
 	fixed := initial
@@ -273,7 +281,7 @@ func TestReloadDrainsAfterAdmissionCloses(t *testing.T) {
 		select {
 		case denied := <-late:
 			require.NoError(t, denied.warning)
-			require.ErrorIs(t, denied.err, httpcontroller.ErrReloadClosed)
+			require.ErrorIs(t, denied.err, config.ErrReloadClosed)
 		case <-timedOut:
 			t.Fatal("late reload did not return while the admitted reload was held")
 		}

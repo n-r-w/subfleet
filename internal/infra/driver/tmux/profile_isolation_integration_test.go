@@ -75,6 +75,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 
 	cfg := policy.Config{
 		Port:           0,
+		Web:            policy.WebConfig{},
 		MaxDepth:       0,
 		IdleTTLSeconds: 0,
 		LogLevel:       "",
@@ -275,6 +276,7 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 	// Act: Materialize and retainNative skip profiles without ManagedDefinitionProfile.
 	cfg := policy.Config{
 		Port:           0,
+		Web:            policy.WebConfig{},
 		MaxDepth:       0,
 		IdleTTLSeconds: 0,
 		LogLevel:       "",

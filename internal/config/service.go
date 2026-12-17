@@ -31,6 +31,7 @@ type document struct {
 type server struct {
 	Host     string    `yaml:"host"`
 	Port     yaml.Node `yaml:"port"`
+	Web      yaml.Node `yaml:"web"`
 	StateDir string    `yaml:"state_dir"`
 
 	MaxDepth       yaml.Node            `yaml:"max_depth"`
@@ -73,6 +74,7 @@ func defaultDocument() document {
 		Server: server{
 			Host:     policy.Loopback,
 			Port:     yaml.Node{},
+			Web:      yaml.Node{},
 			StateDir: env.DefaultStateDirPath,
 
 			MaxDepth:       yaml.Node{},
@@ -110,6 +112,10 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	if err != nil {
 		return policy.Config{}, err
 	}
+	webCfg, err := d.Server.webConfig(port)
+	if err != nil {
+		return policy.Config{}, err
+	}
 	if strings.TrimSpace(d.Server.StateDir) == "" {
 		return policy.Config{}, errors.New("server.state_dir must not be empty")
 	}
@@ -128,19 +134,7 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	if settingsErr := d.Server.validateRuntime(); settingsErr != nil {
 		return policy.Config{}, settingsErr
 	}
-	depth, err := serverInteger(d.Server.MaxDepth, "max_depth", uint64(defaultMaxDepth))
-	if err != nil {
-		return policy.Config{}, err
-	}
-	ttl, err := positiveServerInt(d.Server.IdleTTLSeconds, "idle_ttl_seconds", defaultIdleTTL)
-	if err != nil {
-		return policy.Config{}, err
-	}
-	size, err := positiveServerInt(d.Server.LogMaxSizeMiB, "log_max_size_mib", defaultLogMaxSizeMiB)
-	if err != nil {
-		return policy.Config{}, err
-	}
-	archives, err := positiveServerInt(d.Server.LogMaxArchives, "log_max_archives", defaultLogMaxArchives)
+	runtimeCfg, err := d.Server.decodeRuntime()
 	if err != nil {
 		return policy.Config{}, err
 	}
@@ -155,6 +149,7 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 
 	return policy.Config{
 		Port:                 port,
+		Web:                  webCfg,
 		StateDir:             stateDir,
 		Backends:             backends,
 		Agents:               catalog.Agents,
@@ -162,11 +157,11 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		Workflows:            catalog.Definitions,
 		ManagedAgents:        nil,
 		ServerDriverSettings: driverSettings,
-		MaxDepth:             depth,
-		IdleTTLSeconds:       ttl,
+		MaxDepth:             runtimeCfg.maxDepth,
+		IdleTTLSeconds:       runtimeCfg.idleTTLSeconds,
 		LogLevel:             d.Server.LogLevel,
-		LogMaxSizeMiB:        size,
-		LogMaxArchives:       archives,
+		LogMaxSizeMiB:        runtimeCfg.logMaxSizeMiB,
+		LogMaxArchives:       runtimeCfg.logMaxArchives,
 	}, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 // ReloadPath is the operator route whose admitted replies drain independently of ordinary requests.
@@ -16,7 +17,7 @@ func (s *Service) PostReload(
 	_ operator.PostReloadRequestObject,
 ) (operator.PostReloadResponseObject, error) {
 	warning, err := s.reloader.Reload(ctx)
-	if errors.Is(err, ErrReloadClosed) {
+	if errors.Is(err, policy.ErrReloadClosed) {
 		return operator.PostReload503JSONResponse{Error: err.Error()}, nil
 	}
 	if err != nil {

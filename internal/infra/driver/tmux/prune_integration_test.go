@@ -78,6 +78,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 	require.NoError(t, err)
 	cfg := policy.Config{
 		Port:           0,
+		Web:            policy.WebConfig{},
 		MaxDepth:       0,
 		IdleTTLSeconds: 0,
 		LogLevel:       "",

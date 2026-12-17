@@ -26,6 +26,7 @@ func TestForegroundDiagnostics(t *testing.T) {
 	stateDir := t.TempDir()
 	level, closeLogging, err := ConfigureLogging(config.Config{
 		Port:           0,
+		Web:            config.WebConfig{},
 		MaxDepth:       0,
 		IdleTTLSeconds: 0,
 		LogLevel:       "info",

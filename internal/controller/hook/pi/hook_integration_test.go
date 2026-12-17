@@ -152,6 +152,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 	}
 	cfg := config.Config{
 		Port:           7337,
+		Web:            config.WebConfig{},
 		StateDir:       stateDir,
 		MaxDepth:       2,
 		IdleTTLSeconds: 0,

@@ -44,6 +44,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 
 	cfg := policy.Config{
 		Port:           0,
+		Web:            policy.WebConfig{},
 		MaxDepth:       0,
 		IdleTTLSeconds: 0,
 		LogLevel:       "",
@@ -111,6 +112,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 	}}
 	emptyCfg := policy.Config{
 		Port:           0,
+		Web:            policy.WebConfig{},
 		MaxDepth:       0,
 		IdleTTLSeconds: 0,
 		LogLevel:       "",

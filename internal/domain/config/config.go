@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -68,9 +69,13 @@ func (p Permissions) Validate(roles map[string]Agent, definitions map[string]wor
 // Loopback is the only address on which the daemon listens.
 const Loopback = "127.0.0.1"
 
+// ErrReloadClosed reports that the daemon stopped admitting reloads.
+var ErrReloadClosed = errors.New("configuration reload admission is closed")
+
 // Config contains validated startup settings and the active catalog.
 type Config struct {
 	Port           int
+	Web            WebConfig
 	MaxDepth       uint64
 	IdleTTLSeconds int
 	LogLevel       string
