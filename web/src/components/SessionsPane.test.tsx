@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
 import { SessionsPane } from './SessionsPane';
 
@@ -24,15 +24,20 @@ function makeSession(overrides: Partial<WebSessionSummary> & { id: string }): We
 }
 
 describe('SessionsPane hierarchical tree', () => {
-  // Verifies default expand/collapse state for root orchestrators and nested subagent trees, plus manual toggling.
-  it('expands active or first root orchestrator by default and toggles nested children', () => {
-    // Arrange two root orchestrators where orch-1 has a nested child and orch-2 is older and idle.
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  // Verifies all groups and nested subtrees start collapsed by default and user expansions persist across project switches.
+  it('starts fully collapsed by default, toggles nested children, and remembers expanded state per project', () => {
+    // Arrange two root orchestrators where orch-1 has an active session and nested child, and orch-2 is idle.
     const sessions: WebSessionSummary[] = [
       makeSession({
         id: 'sf-10',
         orchestrator_id: 'orch-1',
         root_orchestrator_id: 'orch-1',
-        status: 'suspended',
+        status: 'running',
+        outcome: undefined,
         latest_activity_at: '2026-12-17T12:00:00Z',
       }),
       makeSession({
@@ -54,50 +59,75 @@ describe('SessionsPane hierarchical tree', () => {
 
     const onSelectSession = vi.fn();
 
-    render(
-      <SessionsPane
-        projectKey="p_1"
-        projectName="subfleet-go"
-        summary={{ total: 3, active: 0, errored: 0, faulted: 0 }}
-        sessions={sessions}
-        totalMatching={3}
-        totalGroups={2}
-        hasMore={false}
-        isLoading={false}
-        isFetchingNextPage={false}
-        isNotFound={false}
-        availableRoles={['analyst', 'coder']}
-        selectedSessionId={undefined}
-        searchInput=""
-        statusFilter={undefined}
-        roleFilter={undefined}
-        onSearchChange={vi.fn()}
-        onStatusChange={vi.fn()}
-        onRoleChange={vi.fn()}
-        onResetFilters={vi.fn()}
-        onSelectSession={onSelectSession}
-        onLoadMore={vi.fn()}
-      />,
-    );
+    const baseProps = {
+      projectKey: 'p_1',
+      projectName: 'subfleet-go',
+      summary: { total: 3, active: 1, errored: 0, faulted: 0 },
+      sessions,
+      totalMatching: 3,
+      totalGroups: 2,
+      hasMore: false,
+      isLoading: false,
+      isFetchingNextPage: false,
+      isNotFound: false,
+      availableRoles: ['analyst', 'coder'],
+      selectedSessionId: undefined as string | undefined,
+      searchInput: '',
+      appliedSearchQuery: '',
+      statusFilter: undefined,
+      roleFilter: undefined,
+      onSearchChange: vi.fn(),
+      onStatusChange: vi.fn(),
+      onRoleChange: vi.fn(),
+      onResetFilters: vi.fn(),
+      onSelectSession,
+      onLoadMore: vi.fn(),
+    };
 
-    // Assert first group orch-1 is expanded showing sf-10, nested child sf-11 starts collapsed, and second group orch-2 starts collapsed.
-    expect(screen.getByText('sf-10')).toBeInTheDocument();
+    const { rerender } = render(<SessionsPane {...baseProps} />);
+
+    // Assert every root orchestrator group starts collapsed by default (even active/first ones).
+    expect(screen.queryByText('sf-10')).not.toBeInTheDocument();
     expect(screen.queryByText('sf-11')).not.toBeInTheDocument();
     expect(screen.queryByText('sf-20')).not.toBeInTheDocument();
 
-    // Act expand nested children of sf-10 and select sf-11.
+    // Act expand orch-1 and nested children of sf-10, then select sf-11.
+    fireEvent.click(screen.getByRole('button', { name: /orch-1/i }));
+    expect(screen.getByText('sf-10')).toBeInTheDocument();
+    expect(screen.queryByText('sf-11')).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: /expand 1 child session of sf-10/i }));
     expect(screen.getByText('sf-11')).toBeInTheDocument();
     fireEvent.click(screen.getByText('sf-11'));
     expect(onSelectSession).toHaveBeenCalledWith('sf-11');
 
-    // Act expand second root orchestrator group orch-2.
-    fireEvent.click(screen.getByRole('button', { name: /orch-2/i }));
-    expect(screen.getByText('sf-20')).toBeInTheDocument();
+    // Act switch away to another project and return to p_1.
+    rerender(
+      <SessionsPane
+        {...baseProps}
+        projectKey="p_2"
+        projectName="other"
+        sessions={[
+          makeSession({
+            id: 'sf-other',
+            orchestrator_id: 'orch-other',
+            root_orchestrator_id: 'orch-other',
+          }),
+        ]}
+      />,
+    );
+    expect(screen.queryByText('sf-other')).not.toBeInTheDocument();
+
+    rerender(<SessionsPane {...baseProps} projectKey="p_1" />);
+
+    // Assert previously expanded orch-1 and sf-10 remain expanded while orch-2 stays collapsed.
+    expect(screen.getByText('sf-10')).toBeInTheDocument();
+    expect(screen.getByText('sf-11')).toBeInTheDocument();
+    expect(screen.queryByText('sf-20')).not.toBeInTheDocument();
   });
 
-  // Verifies stale manual collapse overrides reset on filter change and selectedSessionId navigation, and un-debounced input does not prematurely expand trees.
-  it('resets stale collapse overrides on filter/selection changes and waits for appliedSearchQuery', () => {
+  // Verifies un-debounced input does not prematurely expand trees, selectedSessionId reveals its path, and filters stay isolated from saved state.
+  it('waits for appliedSearchQuery, reveals selectedSessionId path, and keeps filter overrides separate from saved state', () => {
     const sessions: WebSessionSummary[] = [
       makeSession({
         id: 'sf-10',
@@ -148,19 +178,15 @@ describe('SessionsPane hierarchical tree', () => {
 
     const { rerender } = render(<SessionsPane {...baseProps} />);
 
-    // Act manually collapse orch-1.
-    fireEvent.click(screen.getByRole('button', { name: /orch-1/i }));
-    expect(screen.queryByText('sf-10')).not.toBeInTheDocument();
-
     // Act type into searchInput before debounce applies (appliedSearchQuery still empty).
     rerender(<SessionsPane {...baseProps} searchInput="anal" appliedSearchQuery="" />);
 
-    // Assert Clear filters appears, but unfiltered groups/subtrees do NOT expand or switch to "matches" yet.
+    // Assert Clear filters appears, but unfiltered groups/subtrees do NOT expand yet.
     expect(screen.getByRole('button', { name: /clear filters/i })).toBeInTheDocument();
     expect(screen.queryByText('sf-10')).not.toBeInTheDocument();
     expect(screen.queryByText('sf-20')).not.toBeInTheDocument();
 
-    // Act navigate directly to nested session sf-11 (e.g. via Parent link or Browser Back) while orch-1 was collapsed.
+    // Act navigate directly to nested session sf-11 (e.g. via direct URL or Parent link).
     rerender(
       <SessionsPane
         {...baseProps}
@@ -170,18 +196,23 @@ describe('SessionsPane hierarchical tree', () => {
       />,
     );
 
-    // Assert stale collapse override was cleared for the newly selected session's ancestor chain.
+    // Assert selected session ancestor chain auto-expanded.
     expect(screen.getByText('sf-10')).toBeInTheDocument();
     expect(screen.getByText('sf-11')).toBeInTheDocument();
 
-    // Act collapse orch-1 again, then apply a role filter.
+    // Act manually collapse orch-1 while sf-11 stays selected, then apply a role filter.
     fireEvent.click(screen.getByRole('button', { name: /orch-1/i }));
     expect(screen.queryByText('sf-11')).not.toBeInTheDocument();
 
     rerender(<SessionsPane {...baseProps} selectedSessionId="sf-11" roleFilter="analyst" />);
 
-    // Assert applying a filter cleared stale collapse override and revealed matching branch.
+    // Assert applying a filter reveals matching branch.
     expect(screen.getByText('sf-11')).toBeInTheDocument();
+
+    // Act clear filter without selectedSessionId -> returns to saved (collapsed) state.
+    rerender(<SessionsPane {...baseProps} selectedSessionId={undefined} roleFilter={undefined} />);
+    expect(screen.queryByText('sf-10')).not.toBeInTheDocument();
+    expect(screen.queryByText('sf-11')).not.toBeInTheDocument();
   });
 
   // Verifies active filters auto-expand matching branches and render context-only ancestors with a parent badge.

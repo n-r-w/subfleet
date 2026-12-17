@@ -182,7 +182,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Arrange wait for initial Projects and Sessions lists to render.
     await waitFor(() => {
       expect(screen.getByText('alpha-repo')).toBeInTheDocument();
-      expect(screen.getByText('sf-cached-1')).toBeInTheDocument();
+      expect(screen.getByText('orch-alpha')).toBeInTheDocument();
     });
 
     // Assert timestamp spans attach full formatted timestamp tooltips (Finding #8).
@@ -202,9 +202,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       expect(queryClient.getQueryState(['projects'])?.status).toBe('error');
     });
 
-    // Assert cached project and session rows remain rendered instead of being replaced by error alerts.
+    // Assert cached project and session group rows remain rendered instead of being replaced by error alerts.
     expect(screen.getByText('alpha-repo')).toBeInTheDocument();
-    expect(screen.getByText('sf-cached-1')).toBeInTheDocument();
+    expect(screen.getByText('orch-alpha')).toBeInTheDocument();
     expect(screen.queryByText('Failed to load projects')).not.toBeInTheDocument();
     expect(screen.queryByText('Failed to load sessions')).not.toBeInTheDocument();
   });

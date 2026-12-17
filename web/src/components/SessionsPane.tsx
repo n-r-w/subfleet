@@ -29,6 +29,79 @@ const STATUS_OPTIONS: { value: WebSessionStatus; label: string }[] = [
 ];
 
 const MAX_VISUAL_TREE_DEPTH = 4;
+const EXPANDED_TREE_STORAGE_KEY = 'subfleet:expanded-tree:v1';
+
+interface StoredProjectExpansion {
+  groups: string[];
+  nodes: string[];
+}
+
+interface ProjectExpansionState {
+  groups: Record<string, true>;
+  nodes: Record<string, true>;
+}
+
+function toLookup(ids: unknown): Record<string, true> {
+  const result: Record<string, true> = {};
+  if (!Array.isArray(ids)) {
+    return result;
+  }
+  for (const item of ids) {
+    if (typeof item === 'string' && item) {
+      result[item] = true;
+    }
+  }
+  return result;
+}
+
+function readAllStoredExpansions(): Record<string, StoredProjectExpansion> {
+  try {
+    const raw = window.localStorage.getItem(EXPANDED_TREE_STORAGE_KEY);
+    if (!raw) {
+      return {};
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    return parsed as Record<string, StoredProjectExpansion>;
+  } catch {
+    return {};
+  }
+}
+
+function readProjectExpansion(projectKey?: string): ProjectExpansionState {
+  if (!projectKey) {
+    return { groups: {}, nodes: {} };
+  }
+  const entry = readAllStoredExpansions()[projectKey];
+  if (!entry || typeof entry !== 'object') {
+    return { groups: {}, nodes: {} };
+  }
+  return {
+    groups: toLookup(entry.groups),
+    nodes: toLookup(entry.nodes),
+  };
+}
+
+function saveProjectExpansion(projectKey: string | undefined, state: ProjectExpansionState): void {
+  if (!projectKey) {
+    return;
+  }
+  try {
+    const all = readAllStoredExpansions();
+    const groups = Object.keys(state.groups);
+    const nodes = Object.keys(state.nodes);
+    if (groups.length === 0 && nodes.length === 0) {
+      delete all[projectKey];
+    } else {
+      all[projectKey] = { groups, nodes };
+    }
+    window.localStorage.setItem(EXPANDED_TREE_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore unavailable or quota-limited localStorage.
+  }
+}
 
 export interface SessionsPaneProps {
   projectKey?: string;
@@ -89,8 +162,13 @@ export function SessionsPane({
   const [prevProjectKey, setPrevProjectKey] = useState(projectKey);
   const [prevAppliedFilterKey, setPrevAppliedFilterKey] = useState(appliedFilterKey);
   const [prevSelectedSessionId, setPrevSelectedSessionId] = useState(selectedSessionId);
-  const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({});
-  const [nodeOverrides, setNodeOverrides] = useState<Record<string, boolean>>({});
+  const [savedExpansion, setSavedExpansion] = useState<ProjectExpansionState>(() =>
+    readProjectExpansion(projectKey),
+  );
+  const [collapsedSelectedGroups, setCollapsedSelectedGroups] = useState<Record<string, true>>({});
+  const [collapsedSelectedNodes, setCollapsedSelectedNodes] = useState<Record<string, true>>({});
+  const [filterGroupOverrides, setFilterGroupOverrides] = useState<Record<string, boolean>>({});
+  const [filterNodeOverrides, setFilterNodeOverrides] = useState<Record<string, boolean>>({});
 
   const hasFilterInputs = Boolean(searchInput.trim() || statusFilter || roleFilter);
   const hasAppliedFilters = Boolean(effectiveAppliedQuery || statusFilter || roleFilter);
@@ -101,73 +179,104 @@ export function SessionsPane({
     () => findSessionAncestorPath(groups, selectedSessionId),
     [groups, selectedSessionId],
   );
-  const anyActiveGroup = useMemo(() => groups.some((group) => group.activeCount > 0), [groups]);
 
-  if (prevProjectKey !== projectKey || prevAppliedFilterKey !== appliedFilterKey) {
+  if (prevProjectKey !== projectKey) {
     setPrevProjectKey(projectKey);
     setPrevAppliedFilterKey(appliedFilterKey);
     setPrevSelectedSessionId(selectedSessionId);
-    setGroupOverrides({});
-    setNodeOverrides({});
+    setSavedExpansion(readProjectExpansion(projectKey));
+    setCollapsedSelectedGroups({});
+    setCollapsedSelectedNodes({});
+    setFilterGroupOverrides({});
+    setFilterNodeOverrides({});
+  } else if (prevAppliedFilterKey !== appliedFilterKey) {
+    setPrevAppliedFilterKey(appliedFilterKey);
+    setPrevSelectedSessionId(selectedSessionId);
+    setFilterGroupOverrides({});
+    setFilterNodeOverrides({});
   } else if (prevSelectedSessionId !== selectedSessionId) {
     setPrevSelectedSessionId(selectedSessionId);
-    if (
-      selectedPath.rootOrchestratorId &&
-      groupOverrides[selectedPath.rootOrchestratorId] === false
-    ) {
-      const nextGroups = { ...groupOverrides };
-      delete nextGroups[selectedPath.rootOrchestratorId];
-      setGroupOverrides(nextGroups);
-    }
-    const staleAncestors = [...selectedPath.ancestorSessionIds].filter(
-      (id) => nodeOverrides[id] === false,
-    );
-    if (staleAncestors.length > 0) {
-      const nextNodes = { ...nodeOverrides };
-      for (const id of staleAncestors) {
-        delete nextNodes[id];
-      }
-      setNodeOverrides(nextNodes);
-    }
+    setCollapsedSelectedGroups({});
+    setCollapsedSelectedNodes({});
   }
 
-  const isGroupExpanded = (groupId: string, index: number, activeCount: number): boolean => {
-    const override = groupOverrides[groupId];
-    if (override !== undefined) {
-      return override;
-    }
+  const isGroupExpanded = (groupId: string): boolean => {
     if (hasAppliedFilters) {
+      return filterGroupOverrides[groupId] ?? true;
+    }
+    if (savedExpansion.groups[groupId]) {
       return true;
     }
-    if (selectedPath.rootOrchestratorId === groupId) {
-      return true;
-    }
-    if (activeCount > 0) {
-      return true;
-    }
-    return !anyActiveGroup && index === 0;
+    return selectedPath.rootOrchestratorId === groupId && !collapsedSelectedGroups[groupId];
   };
 
   const isNodeExpanded = (node: SessionTreeNode): boolean => {
-    const override = nodeOverrides[node.session.id];
-    if (override !== undefined) {
-      return override;
+    const id = node.session.id;
+    if (hasAppliedFilters) {
+      return filterNodeOverrides[id] ?? node.hasMatchingDescendant;
     }
-    if (selectedPath.ancestorSessionIds.has(node.session.id)) {
+    if (savedExpansion.nodes[id]) {
       return true;
     }
-    if (hasAppliedFilters && node.hasMatchingDescendant) {
-      return true;
-    }
-    return false;
+    return selectedPath.ancestorSessionIds.has(id) && !collapsedSelectedNodes[id];
   };
 
   const toggleGroup = (groupId: string, currentlyExpanded: boolean) => {
-    setGroupOverrides((prev) => ({ ...prev, [groupId]: !currentlyExpanded }));
+    if (hasAppliedFilters) {
+      setFilterGroupOverrides((prev) => ({ ...prev, [groupId]: !currentlyExpanded }));
+      return;
+    }
+    setSavedExpansion((prev) => {
+      const nextGroups = { ...prev.groups };
+      if (currentlyExpanded) {
+        delete nextGroups[groupId];
+      } else {
+        nextGroups[groupId] = true;
+      }
+      const next: ProjectExpansionState = { groups: nextGroups, nodes: prev.nodes };
+      saveProjectExpansion(projectKey, next);
+      return next;
+    });
+    if (selectedPath.rootOrchestratorId === groupId) {
+      setCollapsedSelectedGroups((prev) => {
+        const next = { ...prev };
+        if (currentlyExpanded) {
+          next[groupId] = true;
+        } else {
+          delete next[groupId];
+        }
+        return next;
+      });
+    }
   };
 
   const toggleNode = (sessionId: string, currentlyExpanded: boolean) => {
-    setNodeOverrides((prev) => ({ ...prev, [sessionId]: !currentlyExpanded }));
+    if (hasAppliedFilters) {
+      setFilterNodeOverrides((prev) => ({ ...prev, [sessionId]: !currentlyExpanded }));
+      return;
+    }
+    setSavedExpansion((prev) => {
+      const nextNodes = { ...prev.nodes };
+      if (currentlyExpanded) {
+        delete nextNodes[sessionId];
+      } else {
+        nextNodes[sessionId] = true;
+      }
+      const next: ProjectExpansionState = { groups: prev.groups, nodes: nextNodes };
+      saveProjectExpansion(projectKey, next);
+      return next;
+    });
+    if (selectedPath.ancestorSessionIds.has(sessionId)) {
+      setCollapsedSelectedNodes((prev) => {
+        const next = { ...prev };
+        if (currentlyExpanded) {
+          next[sessionId] = true;
+        } else {
+          delete next[sessionId];
+        }
+        return next;
+      });
+    }
   };
 
   const renderTreeNode = (node: SessionTreeNode, depth: number) => {
@@ -391,12 +500,8 @@ export function SessionsPane({
         ) : (
           <>
             <ul className="sf-orch-list">
-              {groups.map((group, index) => {
-                const expanded = isGroupExpanded(
-                  group.rootOrchestratorId,
-                  index,
-                  group.activeCount,
-                );
+              {groups.map((group) => {
+                const expanded = isGroupExpanded(group.rootOrchestratorId);
                 const countLabel = hasAppliedFilters
                   ? `${group.matchCount} match${group.matchCount === 1 ? '' : 'es'}`
                   : `${group.totalCount} session${group.totalCount === 1 ? '' : 's'}`;
