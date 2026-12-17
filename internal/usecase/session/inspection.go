@@ -88,6 +88,7 @@ func (s *Service) RecordWorkflowEvent(ctx context.Context, sessionID string, eve
 		return
 	}
 	s.mu.Lock()
+	s.broadcastLocked()
 	s.signalHistoryLocked(sessionID)
 	s.mu.Unlock()
 }

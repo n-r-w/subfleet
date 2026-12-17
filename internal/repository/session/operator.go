@@ -20,18 +20,19 @@ const (
  coalesce(s.backend_session_id,''),s.handler_id,s.installed_version,s.prompt_number,
  s.created_at_ms,s.updated_at_ms,s.last_turn_at_ms,s.driver_launch_json,coalesce(s.managed_agent_json,'')<>''`
 	activeStatuses   = `('` + string(state.Starting) + `','` + string(state.Running) + `')`
-	listOrder        = ` ORDER BY s.last_turn_at_ms DESC,s.updated_at_ms DESC,s.rowid DESC`
+	listOrder        = ` ORDER BY COALESCE(s.last_turn_at_ms,s.updated_at_ms) DESC,s.updated_at_ms DESC,s.rowid DESC`
 	projectSelection = `WITH visible AS (
-    SELECT s.rowid,s.status,s.last_turn_at_ms,s.updated_at_ms FROM sessions s WHERE %s
+    SELECT s.rowid,s.status,COALESCE(s.last_turn_at_ms,s.updated_at_ms) AS activity_at_ms,s.updated_at_ms
+    FROM sessions s WHERE %s
  ), selected AS (
     SELECT rowid FROM visible WHERE status IN ` + activeStatuses + `
     UNION ALL SELECT rowid FROM (
-        SELECT rowid FROM visible WHERE status NOT IN ` + activeStatuses + ` AND last_turn_at_ms >= ?
-        ORDER BY last_turn_at_ms DESC,updated_at_ms DESC,rowid DESC LIMIT ?
+        SELECT rowid FROM visible WHERE status NOT IN ` + activeStatuses + ` AND activity_at_ms >= ?
+        ORDER BY activity_at_ms DESC,updated_at_ms DESC,rowid DESC LIMIT ?
     )
  ) SELECT ` + operatorColumns + currentResult + `JOIN selected ON selected.rowid=s.rowid
  ORDER BY (s.status IN ` + activeStatuses + `) DESC,` +
-		`s.last_turn_at_ms DESC,s.updated_at_ms DESC,s.rowid DESC`
+		`COALESCE(s.last_turn_at_ms,s.updated_at_ms) DESC,s.updated_at_ms DESC,s.rowid DESC`
 	selectBoundary = `SELECT s.last_event_seq FROM sessions s WHERE s.id=? AND `
 	selectEvents   = `SELECT seq,prompt_number,kind,created_at_ms,payload_json FROM session_events
  WHERE session_id=? AND seq>? AND seq<=? ORDER BY seq LIMIT ?`

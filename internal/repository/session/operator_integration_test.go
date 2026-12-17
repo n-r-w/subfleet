@@ -91,6 +91,53 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 	require.True(t, hidden.IsNone())
 }
 
+// TestOperatorListOrdersAndWindowsNullLastTurnByUpdatedAt verifies that sessions with NULL last_turn_at_ms
+// fall back to updated_at_ms for ordering and inactive windowing.
+func TestOperatorListOrdersAndWindowsNullLastTurnByUpdatedAt(t *testing.T) {
+	t.Parallel()
+	// Arrange settled sessions alongside SubmissionFailed-style sessions whose last_turn_at_ms is NULL.
+	repo, writer := openOperatorRepo(t)
+	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	seedOperatorSession(t, writer, "settled-newest", "selected", "/project", state.Idle, now.Add(-5*time.Minute))
+	seedOperatorSessionNullLastTurn(
+		t,
+		writer,
+		"null-recent",
+		"selected",
+		"/project",
+		state.Error,
+		now.Add(-10*time.Minute),
+	)
+	seedOperatorSession(t, writer, "settled-older", "selected", "/project", state.Idle, now.Add(-20*time.Minute))
+	seedOperatorSessionNullLastTurn(t, writer, "null-old", "selected", "/project", state.Error, now.Add(-48*time.Hour))
+
+	// Act by querying both the unfiltered Operator listing and the workspace-scoped 24-hour inactive window.
+	all, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{})
+	require.NoError(t, err)
+	windowed, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{
+		Scope: operator.Scope{
+			Root:         mo.Some("/project"),
+			Initiator:    mo.Some("selected"),
+			GitCommonDir: mo.None[string](),
+		},
+		InactiveSince: now.Add(-24 * time.Hour),
+		InactiveLimit: 20,
+	})
+	require.NoError(t, err)
+
+	// Assert NULL last_turn_at_ms rows sort by updated_at_ms in both queries and respect the inactive window.
+	require.Len(t, all, 4)
+	require.Equal(t, "settled-newest", all[0].View.ID)
+	require.Equal(t, "null-recent", all[1].View.ID)
+	require.Equal(t, "settled-older", all[2].View.ID)
+	require.Equal(t, "null-old", all[3].View.ID)
+
+	require.Len(t, windowed, 3)
+	require.Equal(t, "settled-newest", windowed[0].View.ID)
+	require.Equal(t, "null-recent", windowed[1].View.ID)
+	require.Equal(t, "settled-older", windowed[2].View.ID)
+}
+
 // TestOperatorListAndHistoryFilterByGitCommonDir checks Git repository and initiator filtering before inactive limits.
 func TestOperatorListAndHistoryFilterByGitCommonDir(t *testing.T) {
 	t.Parallel()
@@ -279,6 +326,27 @@ func seedOperatorSessionWithGit(
 	ms := last.UnixMilli()
 	_, err := writer.ExecContext(
 		t.Context(), insert, id, id, initiator, directory, gitCommonDir.ToPointer(), status, ms, ms, ms,
+	)
+	require.NoError(t, err)
+}
+
+// seedOperatorSessionNullLastTurn inserts a session whose last_turn_at_ms is NULL and updated_at_ms is controlled.
+func seedOperatorSessionNullLastTurn(
+	t *testing.T,
+	writer *sql.DB,
+	id, initiator, directory string,
+	status state.Status,
+	updatedAt time.Time,
+) {
+	t.Helper()
+	const insert = `INSERT INTO sessions(
+ id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,git_common_dir,description,
+ status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
+ last_turn_at_ms,launch_settings_json,driver_launch_json)
+ VALUES(?,'orch-1',?,'reviewer','local','pi_rpc',?,'/authored',?,NULL,'',?,0,0,'h','1',1,?,?,NULL,'{}','{}')`
+	ms := updatedAt.UnixMilli()
+	_, err := writer.ExecContext(
+		t.Context(), insert, id, id, initiator, directory, status, ms, ms,
 	)
 	require.NoError(t, err)
 }
