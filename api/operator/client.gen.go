@@ -149,6 +149,16 @@ type ClientInterface interface {
 	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
 	GetSessionEvents(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetWebFile performs a GET /api/v1/web/files/{token} (the `GetWebFile` operationId) request.
+	//
+	// Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant.
+	GetWebFile(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWebFileContent performs a GET /api/v1/web/files/{token}/content (the `GetWebFileContent` operationId) request.
+	//
+	// Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file.
+	GetWebFileContent(ctx context.Context, token string, params *GetWebFileContentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
 	// Unified per-tab SSE stream delivering fleet_changed, session_updated, session_missing, and atomic transcript_patches events.
@@ -329,6 +339,36 @@ func (c *Client) GetSessionDetail(ctx context.Context, id string, reqEditors ...
 // Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
 func (c *Client) GetSessionEvents(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSessionEventsRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWebFile performs a GET /api/v1/web/files/{token} (the `GetWebFile` operationId) request.
+//
+// Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant.
+func (c *Client) GetWebFile(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWebFileRequest(c.Server, token)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWebFileContent performs a GET /api/v1/web/files/{token}/content (the `GetWebFileContent` operationId) request.
+//
+// Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file.
+func (c *Client) GetWebFileContent(ctx context.Context, token string, params *GetWebFileContentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWebFileContentRequest(c.Server, token, params)
 	if err != nil {
 		return nil, err
 	}
@@ -891,6 +931,101 @@ func NewGetSessionEventsRequest(server string, id string, params *GetSessionEven
 	return req, nil
 }
 
+// NewGetWebFileRequest constructs an http.Request for the GetWebFile method
+func NewGetWebFileRequest(server string, token string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "token", token, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/files/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetWebFileContentRequest constructs an http.Request for the GetWebFileContent method
+func NewGetWebFileContentRequest(server string, token string, params *GetWebFileContentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "token", token, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/files/" + pathParam0 + "/content"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Download != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "download", *params.Download, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetWebStreamRequest constructs an http.Request for the GetWebStream method
 func NewGetWebStreamRequest(server string, params *GetWebStreamParams) (*http.Request, error) {
 	var err error
@@ -1277,6 +1412,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetSessionEventsWithResponse(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*GetSessionEventsResponse, error)
+
+	// GetWebFileWithResponse performs a GET /api/v1/web/files/{token} (the `GetWebFile` operationId) request.
+	//
+	// Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWebFileWithResponse(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*GetWebFileResponse, error)
+
+	// GetWebFileContentWithResponse performs a GET /api/v1/web/files/{token}/content (the `GetWebFileContent` operationId) request.
+	//
+	// Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWebFileContentWithResponse(ctx context.Context, token string, params *GetWebFileContentParams, reqEditors ...RequestEditorFn) (*GetWebFileContentResponse, error)
 
 	// GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
@@ -1835,6 +1984,151 @@ func (r GetSessionEventsResponse) ContentType() string {
 	return ""
 }
 
+type GetWebFileResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebFileResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebFileErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebFileErrorDetail
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebFileErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWebFileResponse) GetJSON200() *WebFileResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWebFileResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetWebFileResponse) GetJSON403() *WebFileErrorDetail {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWebFileResponse) GetJSON404() *WebFileErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetWebFileResponse) GetJSON422() *WebFileErrorDetail {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetWebFileResponse) GetJSON500() *WebFileErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWebFileResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWebFileResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWebFileResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWebFileResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWebFileContentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebFileErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebFileErrorDetail
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebFileErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileErrorDetail
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWebFileContentResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetWebFileContentResponse) GetJSON403() *WebFileErrorDetail {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWebFileContentResponse) GetJSON404() *WebFileErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetWebFileContentResponse) GetJSON422() *WebFileErrorDetail {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetWebFileContentResponse) GetJSON500() *WebFileErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWebFileContentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWebFileContentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWebFileContentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWebFileContentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetWebStreamResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2191,6 +2485,32 @@ func (c *ClientWithResponses) GetSessionEventsWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseGetSessionEventsResponse(rsp)
+}
+
+// GetWebFileWithResponse performs a GET /api/v1/web/files/{token} (the `GetWebFile` operationId) request.
+//
+// Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWebFileWithResponse(ctx context.Context, token string, reqEditors ...RequestEditorFn) (*GetWebFileResponse, error) {
+	rsp, err := c.GetWebFile(ctx, token, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWebFileResponse(rsp)
+}
+
+// GetWebFileContentWithResponse performs a GET /api/v1/web/files/{token}/content (the `GetWebFileContent` operationId) request.
+//
+// Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWebFileContentWithResponse(ctx context.Context, token string, params *GetWebFileContentParams, reqEditors ...RequestEditorFn) (*GetWebFileContentResponse, error) {
+	rsp, err := c.GetWebFileContent(ctx, token, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWebFileContentResponse(rsp)
 }
 
 // GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
@@ -2628,6 +2948,121 @@ func ParseGetSessionEventsResponse(rsp *http.Response) (*GetSessionEventsRespons
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWebFileResponse parses an HTTP response from a GetWebFileWithResponse call
+func ParseGetWebFileResponse(rsp *http.Response) (*GetWebFileResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWebFileResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebFileResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWebFileContentResponse parses an HTTP response from a GetWebFileContentWithResponse call
+func ParseGetWebFileContentResponse(rsp *http.Response) (*GetWebFileContentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWebFileContentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

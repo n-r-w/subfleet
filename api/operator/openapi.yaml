@@ -398,6 +398,112 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - streaming
+  /api/v1/web/files/{token}:
+    get:
+      operationId: GetWebFile
+      description: Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+      tags:
+        - web
+  /api/v1/web/files/{token}/content:
+    get:
+      operationId: GetWebFileContent
+      description: Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: download
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+      tags:
+        - web
+        - streaming
   /api/v1/web/stream:
     get:
       operationId: GetWebStream
@@ -1246,6 +1352,10 @@ components:
         - created_at
         - status
       properties:
+        file_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptFileLink'
         index:
           type: integer
           minimum: 0
@@ -1336,6 +1446,27 @@ components:
         - TranscriptStatusSuccess
         - TranscriptStatusWarning
         - TranscriptStatusFailure
+    TranscriptFileLink:
+      type: object
+      required:
+        - raw_target
+        - token
+      properties:
+        raw_target:
+          type: string
+          description: Exact target text as written in the transcript (Markdown href, file:// URI, or tool arg value).
+        token:
+          type: string
+          description: Opaque bounded-lifetime grant token issued by the daemon.
+        line_start:
+          type: integer
+          minimum: 1
+          description: 'Optional 1-based start line parsed from the reference locator (#L10, #L10-L20, :10).'
+        line_end:
+          type: integer
+          minimum: 1
+          description: Optional 1-based end line parsed from the reference locator.
+      description: One daemon-authorized file reference extracted from a transcript entry or tool argument.
     TranscriptPatch:
       type: object
       required:
@@ -1529,6 +1660,10 @@ components:
         - key
         - value
       properties:
+        file_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptFileLink'
         key:
           type: string
         value:
@@ -1545,6 +1680,96 @@ components:
         - TranscriptToolPending
         - TranscriptToolSucceeded
         - TranscriptToolFailed
+    WebFileErrorCode:
+      type: string
+      enum:
+        - grant_invalid
+        - file_not_found
+        - permission_denied
+        - non_regular_file
+        - internal_error
+      description: Machine-readable error code for Web Monitor file viewer failures.
+      x-enum-varnames:
+        - WebFileErrorGrantInvalid
+        - WebFileErrorFileNotFound
+        - WebFileErrorPermissionDenied
+        - WebFileErrorNonRegularFile
+        - WebFileErrorInternalError
+    WebFileErrorDetail:
+      type: object
+      required:
+        - code
+        - error
+      properties:
+        code:
+          $ref: '#/components/schemas/WebFileErrorCode'
+        error:
+          type: string
+        path:
+          type: string
+          description: Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid.
+        session_id:
+          type: string
+          description: Originating session ID when the grant is valid so standalone tabs can link back to the session. Omitted on grant_invalid.
+      description: Structured error payload returned by Web Monitor file endpoints.
+    WebFilePreviewKind:
+      type: string
+      enum:
+        - markdown
+        - text
+        - image
+        - pdf
+        - oversized
+        - binary
+      description: Rendering category selected by the daemon for a transcript-authorized file.
+      x-enum-varnames:
+        - WebFilePreviewMarkdown
+        - WebFilePreviewText
+        - WebFilePreviewImage
+        - WebFilePreviewPDF
+        - WebFilePreviewOversized
+        - WebFilePreviewBinary
+    WebFileResponse:
+      type: object
+      required:
+        - token
+        - session_id
+        - name
+        - path
+        - size
+        - media_type
+        - preview_kind
+      properties:
+        token:
+          type: string
+        session_id:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+        media_type:
+          type: string
+        preview_kind:
+          $ref: '#/components/schemas/WebFilePreviewKind'
+        language:
+          type: string
+          description: Optional language hint for offline frontend syntax highlighting when preview_kind is text.
+        text:
+          type: string
+          description: UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files).
+          x-omitzero: true
+          x-omitempty: false
+        preview_limit_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Preview byte cap reported when preview_kind is oversized.
+      description: Metadata and optional inline text payload for one transcript-authorized file.
     WebMode:
       type: string
       enum:

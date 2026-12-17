@@ -75,10 +75,16 @@ type profile struct {
 var (
 	_ acp.CommandProfile           = (*profile)(nil)
 	_ acp.Profile                  = (*profile)(nil)
+	_ acp.ProtectedPathsProfile    = (*profile)(nil)
 	_ acp.ManagedDefinitionProfile = (*profile)(nil)
 	_ acp.OptionFallbackProfile    = (*profile)(nil)
 	_ acp.StartupCleaner           = (*profile)(nil)
 )
+
+// ProtectedRoots reports environment and flag overrides; ACP has no separate data directory setting.
+func (*profile) ProtectedRoots(_ []byte, env map[string]string, args []string) []string {
+	return infraag.ProtectedEnvAndFlagRoots(env, args)
+}
 
 // CheckAvailability probes agy --version against the Antigravity ACP compatibility table.
 func (*profile) CheckAvailability(ctx context.Context, bin string, env map[string]string) catalog.Availability {

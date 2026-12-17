@@ -406,6 +406,63 @@ func (e TranscriptToolState) Valid() bool {
 	}
 }
 
+// Defines values for WebFileErrorCode.
+const (
+	WebFileErrorFileNotFound     WebFileErrorCode = "file_not_found"
+	WebFileErrorGrantInvalid     WebFileErrorCode = "grant_invalid"
+	WebFileErrorInternalError    WebFileErrorCode = "internal_error"
+	WebFileErrorNonRegularFile   WebFileErrorCode = "non_regular_file"
+	WebFileErrorPermissionDenied WebFileErrorCode = "permission_denied"
+)
+
+// Valid indicates whether the value is a known member of the WebFileErrorCode enum.
+func (e WebFileErrorCode) Valid() bool {
+	switch e {
+	case WebFileErrorFileNotFound:
+		return true
+	case WebFileErrorGrantInvalid:
+		return true
+	case WebFileErrorInternalError:
+		return true
+	case WebFileErrorNonRegularFile:
+		return true
+	case WebFileErrorPermissionDenied:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebFilePreviewKind.
+const (
+	WebFilePreviewBinary    WebFilePreviewKind = "binary"
+	WebFilePreviewImage     WebFilePreviewKind = "image"
+	WebFilePreviewMarkdown  WebFilePreviewKind = "markdown"
+	WebFilePreviewOversized WebFilePreviewKind = "oversized"
+	WebFilePreviewPDF       WebFilePreviewKind = "pdf"
+	WebFilePreviewText      WebFilePreviewKind = "text"
+)
+
+// Valid indicates whether the value is a known member of the WebFilePreviewKind enum.
+func (e WebFilePreviewKind) Valid() bool {
+	switch e {
+	case WebFilePreviewBinary:
+		return true
+	case WebFilePreviewImage:
+		return true
+	case WebFilePreviewMarkdown:
+		return true
+	case WebFilePreviewOversized:
+		return true
+	case WebFilePreviewPDF:
+		return true
+	case WebFilePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebMode.
 const (
 	WebModeLAN   WebMode = "lan"
@@ -863,11 +920,12 @@ type Sessions struct {
 
 // TranscriptEntry One projected semantic transcript entry.
 type TranscriptEntry struct {
-	CreatedAt time.Time `json:"created_at"`
-	Detail    *string   `json:"detail,omitempty"`
-	EventKind *string   `json:"event_kind,omitempty"`
-	Hidden    bool      `json:"hidden"`
-	Index     int       `json:"index"`
+	CreatedAt time.Time             `json:"created_at"`
+	Detail    *string               `json:"detail,omitempty"`
+	EventKind *string               `json:"event_kind,omitempty"`
+	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
+	Hidden    bool                  `json:"hidden"`
+	Index     int                   `json:"index"`
 
 	// Kind Semantic category of a projected transcript entry.
 	Kind    TranscriptEntryKind `json:"kind"`
@@ -899,6 +957,21 @@ type TranscriptEntryKind string
 
 // TranscriptEntryStatus Semantic severity or actor role of a projected transcript entry.
 type TranscriptEntryStatus string
+
+// TranscriptFileLink One daemon-authorized file reference extracted from a transcript entry or tool argument.
+type TranscriptFileLink struct {
+	// LineEnd Optional 1-based end line parsed from the reference locator.
+	LineEnd *int `json:"line_end,omitempty"`
+
+	// LineStart Optional 1-based start line parsed from the reference locator (#L10, #L10-L20, :10).
+	LineStart *int `json:"line_start,omitempty"`
+
+	// RawTarget Exact target text as written in the transcript (Markdown href, file:// URI, or tool arg value).
+	RawTarget string `json:"raw_target"`
+
+	// Token Opaque bounded-lifetime grant token issued by the daemon.
+	Token string `json:"token"`
+}
 
 // TranscriptPatch One atomic append or in-place update inside a transcript_patches SSE frame.
 type TranscriptPatch struct {
@@ -983,12 +1056,53 @@ type TranscriptSubagentWorkflowItem struct {
 
 // TranscriptToolArgument One formatted structured tool argument.
 type TranscriptToolArgument struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
+	Key       string                `json:"key"`
+	Value     string                `json:"value"`
 }
 
 // TranscriptToolState Execution lifecycle state of a projected generic tool entry.
 type TranscriptToolState string
+
+// WebFileErrorCode Machine-readable error code for Web Monitor file viewer failures.
+type WebFileErrorCode string
+
+// WebFileErrorDetail Structured error payload returned by Web Monitor file endpoints.
+type WebFileErrorDetail struct {
+	// Code Machine-readable error code for Web Monitor file viewer failures.
+	Code  WebFileErrorCode `json:"code"`
+	Error string           `json:"error"`
+
+	// Path Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid.
+	Path *string `json:"path,omitempty"`
+
+	// SessionId Originating session ID when the grant is valid so standalone tabs can link back to the session. Omitted on grant_invalid.
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// WebFilePreviewKind Rendering category selected by the daemon for a transcript-authorized file.
+type WebFilePreviewKind string
+
+// WebFileResponse Metadata and optional inline text payload for one transcript-authorized file.
+type WebFileResponse struct {
+	// Language Optional language hint for offline frontend syntax highlighting when preview_kind is text.
+	Language  *string `json:"language,omitempty"`
+	MediaType string  `json:"media_type"`
+	Name      string  `json:"name"`
+	Path      string  `json:"path"`
+
+	// PreviewKind Rendering category selected by the daemon for a transcript-authorized file.
+	PreviewKind WebFilePreviewKind `json:"preview_kind"`
+
+	// PreviewLimitBytes Preview byte cap reported when preview_kind is oversized.
+	PreviewLimitBytes *int64 `json:"preview_limit_bytes,omitempty"`
+	SessionId         string `json:"session_id"`
+	Size              int64  `json:"size"`
+
+	// Text UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files).
+	Text  *string `json:"text,omitzero"`
+	Token string  `json:"token"`
+}
 
 // WebMode Active web monitoring access mode reported by the listener.
 type WebMode string
@@ -1223,6 +1337,11 @@ type GetSessionEventsParams struct {
 	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`
 	AfterSeq     *int64  `form:"after_seq,omitempty" json:"after_seq,omitempty"`
 	LastEventID  *string `json:"Last-Event-ID,omitempty"`
+}
+
+// GetWebFileContentParams defines parameters for GetWebFileContent.
+type GetWebFileContentParams struct {
+	Download *bool `form:"download,omitempty" json:"download,omitempty"`
 }
 
 // GetWebStreamParams defines parameters for GetWebStream.

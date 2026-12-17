@@ -1,0 +1,118 @@
+package webfile
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/samber/mo"
+
+	web "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+)
+
+// Service owns the bounded grant set for this daemon.
+type Service struct {
+	reader HostFileReader
+	grants *grantStore
+}
+
+var (
+	_ web.FileUsecase            = (*Service)(nil)
+	_ webmonitor.FileGrantIssuer = (*Service)(nil)
+)
+
+// New creates an empty grant set.
+func New(reader HostFileReader, now func() time.Time) *Service {
+	return &Service{
+		reader: reader,
+		grants: newGrantStore(now),
+	}
+}
+
+// IssueGrant does not probe the host during transcript projection.
+func (s *Service) IssueGrant(sessionID, resolvedPath string) string {
+	if resolvedPath == "" || s.reader.IsDenied(resolvedPath) {
+		return ""
+	}
+	return s.grants.issue(grantKey{
+		sessionID: sessionID,
+		path:      resolvedPath,
+	})
+}
+
+// InspectFile reads at most the preview limit plus one byte.
+func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspectView, error) {
+	key, file, err := s.open(ctx, token)
+	if err != nil {
+		return web.FileInspectView{}, err
+	}
+	format := classify(key.path, file.Path)
+	view := web.FileInspectView{
+		Token:             token,
+		SessionID:         key.sessionID,
+		Name:              filepath.Base(key.path),
+		Path:              key.path,
+		Size:              file.Size,
+		MediaType:         format.media,
+		PreviewKind:       format.kind,
+		Language:          mo.EmptyableToOption(format.language),
+		Text:              mo.None[string](),
+		PreviewLimitBytes: mo.None[int64](),
+	}
+	if err = errors.Join(preview(file, &view), file.Content.Close()); err != nil {
+		return web.FileInspectView{}, key.hostError(err)
+	}
+	return view, nil
+}
+
+// OpenFile transfers an unread descriptor; even binary and oversized files can stream.
+func (s *Service) OpenFile(ctx context.Context, token string) (web.OpenedFile, error) {
+	key, file, err := s.open(ctx, token)
+	if err != nil {
+		return web.OpenedFile{}, err
+	}
+	format := classify(key.path, file.Path)
+	return web.OpenedFile{
+		Name:       filepath.Base(key.path),
+		Path:       key.path,
+		SessionID:  key.sessionID,
+		Size:       file.Size,
+		MediaType:  format.media,
+		InlineKind: format.inline,
+		Content:    file.Content,
+	}, nil
+}
+
+func (s *Service) open(ctx context.Context, token string) (grantKey, HostFile, error) {
+	key, ok := s.grants.lookup(token)
+	if !ok {
+		return grantKey{}, HostFile{}, web.ErrFileGrantInvalid
+	}
+	file, err := s.reader.Open(ctx, key.path)
+	if err != nil {
+		return grantKey{}, HostFile{}, key.hostError(err)
+	}
+	return key, file, nil
+}
+
+func (k grantKey) hostError(err error) error {
+	const grantFailure = "%w: %w"
+	switch {
+	case errors.Is(err, ErrDenied):
+		return web.ErrFileGrantInvalid
+	case errors.Is(err, ErrNotFound):
+		err = fmt.Errorf(grantFailure, web.ErrFileNotFound, err)
+	case errors.Is(err, ErrPermission):
+		err = fmt.Errorf(grantFailure, web.ErrFilePermissionDenied, err)
+	case errors.Is(err, ErrNonRegular):
+		err = fmt.Errorf(grantFailure, web.ErrFileNonRegular, err)
+	}
+	return &web.FileGrantError{
+		Path:      k.path,
+		SessionID: k.sessionID,
+		Err:       err,
+	}
+}

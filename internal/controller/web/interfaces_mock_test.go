@@ -18,6 +18,60 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// MockFileUsecase is a mock of FileUsecase interface.
+type MockFileUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockFileUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockFileUsecaseMockRecorder is the mock recorder for MockFileUsecase.
+type MockFileUsecaseMockRecorder struct {
+	mock *MockFileUsecase
+}
+
+// NewMockFileUsecase creates a new mock instance.
+func NewMockFileUsecase(ctrl *gomock.Controller) *MockFileUsecase {
+	mock := &MockFileUsecase{ctrl: ctrl}
+	mock.recorder = &MockFileUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockFileUsecase) EXPECT() *MockFileUsecaseMockRecorder {
+	return m.recorder
+}
+
+// InspectFile mocks base method.
+func (m *MockFileUsecase) InspectFile(ctx context.Context, token string) (FileInspectView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InspectFile", ctx, token)
+	ret0, _ := ret[0].(FileInspectView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InspectFile indicates an expected call of InspectFile.
+func (mr *MockFileUsecaseMockRecorder) InspectFile(ctx, token any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectFile", reflect.TypeOf((*MockFileUsecase)(nil).InspectFile), ctx, token)
+}
+
+// OpenFile mocks base method.
+func (m *MockFileUsecase) OpenFile(ctx context.Context, token string) (OpenedFile, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OpenFile", ctx, token)
+	ret0, _ := ret[0].(OpenedFile)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// OpenFile indicates an expected call of OpenFile.
+func (mr *MockFileUsecaseMockRecorder) OpenFile(ctx, token any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenFile", reflect.TypeOf((*MockFileUsecase)(nil).OpenFile), ctx, token)
+}
+
 // MockMonitorUsecase is a mock of MonitorUsecase interface.
 type MockMonitorUsecase struct {
 	ctrl     *gomock.Controller

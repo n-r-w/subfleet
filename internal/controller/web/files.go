@@ -1,0 +1,201 @@
+package web
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+)
+
+const (
+	filePrefix         = "/api/v1/web/files/"
+	tokenParam         = "token"
+	fileContentSuffix  = "/content"
+	fileContentPattern = "GET " + filePrefix + "{" + tokenParam + "}" + fileContentSuffix
+	downloadParam      = "download"
+	dispositionHeader  = "Content-Disposition"
+	attachment         = "attachment"
+	inline             = "inline"
+	filenameParam      = "filename"
+	defaultFilename    = "file"
+	binaryMedia        = "application/octet-stream"
+	sandboxCSP         = "default-src 'none'; sandbox"
+	svgCSP             = "default-src 'none'; img-src 'none'; style-src 'unsafe-inline'; sandbox"
+	pdfCSP             = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; " +
+		"object-src 'self'; frame-ancestors 'none'"
+)
+
+var errMissingToken = errors.New("missing file token")
+
+// fileWriter preserves no-store even when ServeContent drops it on range errors,
+// and suppresses generated JSON bodies on HEAD.
+type fileWriter struct {
+	http.ResponseWriter
+	head bool
+}
+
+var _ http.ResponseWriter = fileWriter{}
+
+func (w fileWriter) WriteHeader(status int) {
+	w.Header().Set(cacheControlHeader, cacheNoStore)
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w fileWriter) Write(data []byte) (int, error) {
+	if w.head {
+		return len(data), nil
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+// GetWebFile returns metadata and any bounded preview for a transcript grant.
+func (s *Service) GetWebFile(
+	ctx context.Context,
+	req webapi.GetWebFileRequestObject,
+) (webapi.GetWebFileResponseObject, error) {
+	if req.Token == "" {
+		return webapi.GetWebFile400JSONResponse{Error: errMissingToken.Error()}, nil
+	}
+	view, err := s.files.InspectFile(ctx, req.Token)
+	if err != nil {
+		status, detail := fileError(err)
+		switch status {
+		case http.StatusNotFound:
+			return webapi.GetWebFile404JSONResponse(detail), nil
+		case http.StatusForbidden:
+			return webapi.GetWebFile403JSONResponse(detail), nil
+		case http.StatusUnprocessableEntity:
+			return webapi.GetWebFile422JSONResponse(detail), nil
+		default:
+			return webapi.GetWebFile500JSONResponse(detail), nil
+		}
+	}
+	return webapi.GetWebFile200JSONResponse{
+		Token:             view.Token,
+		SessionId:         view.SessionID,
+		Name:              view.Name,
+		Path:              view.Path,
+		Size:              view.Size,
+		MediaType:         view.MediaType,
+		PreviewKind:       webapi.WebFilePreviewKind(view.PreviewKind),
+		Language:          view.Language.ToPointer(),
+		Text:              view.Text.ToPointer(),
+		PreviewLimitBytes: view.PreviewLimitBytes.ToPointer(),
+	}, nil
+}
+
+func fileError(err error) (int, webapi.WebFileErrorDetail) {
+	if errors.Is(err, ErrFileGrantInvalid) {
+		return http.StatusNotFound, webapi.WebFileErrorDetail{
+			Code:      webapi.WebFileErrorGrantInvalid,
+			Error:     ErrFileGrantInvalid.Error(),
+			Path:      nil,
+			SessionId: nil,
+		}
+	}
+	status := http.StatusInternalServerError
+	detail := webapi.WebFileErrorDetail{
+		Code:      webapi.WebFileErrorInternalError,
+		Error:     err.Error(),
+		Path:      nil,
+		SessionId: nil,
+	}
+	if failure, ok := errors.AsType[*FileGrantError](err); ok {
+		detail.Path = &failure.Path
+		detail.SessionId = &failure.SessionID
+	}
+	switch {
+	case errors.Is(err, ErrFileNotFound):
+		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorFileNotFound
+	case errors.Is(err, ErrFilePermissionDenied):
+		status, detail.Code = http.StatusForbidden, webapi.WebFileErrorPermissionDenied
+	case errors.Is(err, ErrFileNonRegular):
+		status, detail.Code = http.StatusUnprocessableEntity, webapi.WebFileErrorNonRegularFile
+	}
+	return status, detail
+}
+
+func parseDownload(r *http.Request) (bool, error) {
+	v, err := singleParam(r.URL.Query()[downloadParam], downloadParam)
+	if err != nil {
+		return false, err
+	}
+	const yes, no, one, zero = "true", "false", "1", "0"
+	switch v.OrElse(no) {
+	case yes, one:
+		return true, nil
+	case no, zero:
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid %s parameter", downloadParam)
+	}
+}
+
+func (s *Service) serveWebFileContent(w http.ResponseWriter, r *http.Request) {
+	download, err := parseDownload(r)
+	if err != nil {
+		writeWebError(r.Context(), w, http.StatusBadRequest, err)
+		return
+	}
+	opened, err := s.files.OpenFile(r.Context(), r.PathValue(tokenParam))
+	if err != nil {
+		writeFileError(w, r, err)
+		return
+	}
+	defer func() {
+		if closeErr := opened.Content.Close(); closeErr != nil {
+			const msg = "close streamed file"
+			slog.ErrorContext(r.Context(), msg, "error", closeErr)
+		}
+	}()
+	media, disposition, csp := binaryMedia, attachment, sandboxCSP
+	if !download {
+		switch opened.InlineKind {
+		case FileInlineRasterImage:
+			media, disposition = opened.MediaType, inline
+		case FileInlineSVG:
+			media, disposition, csp = opened.MediaType, inline, svgCSP
+		case FileInlinePDF:
+			media, disposition, csp = opened.MediaType, inline, pdfCSP
+		case FileInlineNone: // Other formats always download.
+		}
+	}
+	w.Header().Set(contentTypeHeader, media)
+	w.Header().Set(cspHeader, csp)
+	w.Header().Set(dispositionHeader, contentDisposition(disposition, opened.Name))
+	http.ServeContent(w, r, "", time.Time{}, opened.Content)
+}
+
+func writeFileError(w http.ResponseWriter, r *http.Request, err error) {
+	status, detail := fileError(err)
+	w.Header().Set(contentTypeHeader, jsonMedia)
+	w.WriteHeader(status)
+	if r.Method != http.MethodHead {
+		if writeErr := json.MarshalWrite(w, detail); writeErr != nil {
+			const msg = "write file error"
+			slog.ErrorContext(r.Context(), msg, "error", writeErr)
+		}
+	}
+}
+
+func contentDisposition(disposition, name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '/' || r == '\\' {
+			return '_'
+		}
+		return r
+	}, name)
+	value := mime.FormatMediaType(disposition, map[string]string{filenameParam: name})
+	if value == "" || name == "" {
+		return mime.FormatMediaType(disposition, map[string]string{filenameParam: defaultFilename})
+	}
+	return value
+}

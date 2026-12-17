@@ -171,3 +171,41 @@ func (mr *MockSessionSourceMockRecorder) SubscribeHistory(id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubscribeHistory", reflect.TypeOf((*MockSessionSource)(nil).SubscribeHistory), id)
 }
+
+// MockFileGrantIssuer is a mock of FileGrantIssuer interface.
+type MockFileGrantIssuer struct {
+	ctrl     *gomock.Controller
+	recorder *MockFileGrantIssuerMockRecorder
+	isgomock struct{}
+}
+
+// MockFileGrantIssuerMockRecorder is the mock recorder for MockFileGrantIssuer.
+type MockFileGrantIssuerMockRecorder struct {
+	mock *MockFileGrantIssuer
+}
+
+// NewMockFileGrantIssuer creates a new mock instance.
+func NewMockFileGrantIssuer(ctrl *gomock.Controller) *MockFileGrantIssuer {
+	mock := &MockFileGrantIssuer{ctrl: ctrl}
+	mock.recorder = &MockFileGrantIssuerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockFileGrantIssuer) EXPECT() *MockFileGrantIssuerMockRecorder {
+	return m.recorder
+}
+
+// IssueGrant mocks base method.
+func (m *MockFileGrantIssuer) IssueGrant(sessionID, resolvedPath string) string {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IssueGrant", sessionID, resolvedPath)
+	ret0, _ := ret[0].(string)
+	return ret0
+}
+
+// IssueGrant indicates an expected call of IssueGrant.
+func (mr *MockFileGrantIssuerMockRecorder) IssueGrant(sessionID, resolvedPath any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IssueGrant", reflect.TypeOf((*MockFileGrantIssuer)(nil).IssueGrant), sessionID, resolvedPath)
+}

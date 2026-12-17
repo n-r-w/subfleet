@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	infraag "github.com/n-r-w/subfleet/internal/infra/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/agents"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/control"
@@ -61,8 +62,18 @@ type profile struct {
 
 var (
 	_ tmux.Profile                  = profile{}
+	_ tmux.ProtectedPathsProfile    = profile{}
 	_ tmux.ManagedDefinitionProfile = profile{}
 )
+
+// ProtectedRoots protects configured data in addition to environment and flag overrides.
+func (profile) ProtectedRoots(settings []byte, env map[string]string, args []string) []string {
+	roots := infraag.ProtectedEnvAndFlagRoots(env, args)
+	if opts, err := decodeBackendSettings(settings); err == nil && opts.DataDir != "" {
+		roots = append(roots, opts.DataDir)
+	}
+	return roots
+}
 
 // defaultProfile returns the production Antigravity operation set.
 func defaultProfile(logsDir string) profile {

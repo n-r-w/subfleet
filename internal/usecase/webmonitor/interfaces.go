@@ -103,3 +103,8 @@ type SessionSource interface {
 
 // LaunchReader extracts saved model and thinking selections without performing I/O.
 type LaunchReader func(driver.SavedLaunch) (driver.LaunchSelection, error)
+
+// FileGrantIssuer returns an opaque grant or an empty string for denied paths.
+type FileGrantIssuer interface {
+	IssueGrant(sessionID, resolvedPath string) string
+}

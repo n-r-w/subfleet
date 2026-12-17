@@ -67,6 +67,17 @@ func TestRegistrationAndDefinitionRendering(t *testing.T) {
 	require.NotContains(t, rendered, "schedule")
 	require.Contains(t, rendered, "Do work.")
 
+	// Act on a configured installation's custom data directory, environment and flags.
+	protected, ok := prof.(tmux.ProtectedPathsProfile)
+	require.True(t, ok)
+	roots := protected.ProtectedRoots(
+		[]byte(`{"data_dir":"/custom"}`),
+		map[string]string{"GEMINI_CLI_HOME": "/env"},
+		[]string{"--gemini-dir=/flags"},
+	)
+	// Assert every override is forwarded for protection.
+	require.ElementsMatch(t, []string{"/custom", "/env", "/flags"}, roots)
+
 	// Arrange a two-route compatibility table where v2 tightens --legacy-ag and relaxes --headless.
 	v1 := defaultProfile("/tmp/tmux-logs")
 	v2 := defaultProfile("/tmp/tmux-logs")

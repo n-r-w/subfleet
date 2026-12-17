@@ -11,14 +11,23 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
-func mapTranscriptEntry(entry *transcript.Entry) webcontroller.TranscriptEntry {
+func mapTranscriptEntry(
+	entry *transcript.Entry,
+	sessionID, sessionCWD string,
+	grants FileGrantIssuer,
+) webcontroller.TranscriptEntry {
 	var args []webcontroller.TranscriptToolArgument
 	if len(entry.ToolArgs) > 0 {
 		args = make([]webcontroller.TranscriptToolArgument, 0, len(entry.ToolArgs))
 		for _, arg := range entry.ToolArgs {
+			var links []webcontroller.TranscriptFileLink
+			if entry.Kind == transcript.Tool {
+				links = fileLinks(toolTargets(arg.Key, arg.Value), sessionID, sessionCWD, grants, parseToolArgFileRef)
+			}
 			args = append(args, webcontroller.TranscriptToolArgument{
-				Key:   arg.Key,
-				Value: arg.Value,
+				FileLinks: links,
+				Key:       arg.Key,
+				Value:     arg.Value,
 			})
 		}
 	}
@@ -26,7 +35,19 @@ func mapTranscriptEntry(entry *transcript.Entry) webcontroller.TranscriptEntry {
 	if call, ok := entry.Subagent.Get(); ok {
 		subagent = mo.Some(mapSubagentCall(&call))
 	}
+	var targets []string
+	switch entry.Kind {
+	case transcript.Answer:
+		targets = answerTargets(entry.Text)
+	case transcript.Prompt:
+		targets = promptTargets(entry.Text)
+	case transcript.Thinking, transcript.Tool, transcript.Subagent, transcript.Workflow, transcript.Diagnostic,
+		transcript.SessionStarted, transcript.SessionSuspended, transcript.TurnFailed, transcript.TurnFinishedOther,
+		transcript.InterruptDiagnostic, transcript.LifecycleFailure, transcript.UnknownEvent:
+		// Tool links belong only to individual arguments; other entry text is not scanned.
+	}
 	return webcontroller.TranscriptEntry{
+		FileLinks:  fileLinks(targets, sessionID, sessionCWD, grants, parseMarkdownFileRef),
 		Index:      entry.Index,
 		Kind:       string(entry.Kind),
 		Hidden:     entry.Hidden,
@@ -128,12 +149,16 @@ func mapSubagentWorkflowItems(items []transcript.SubagentWorkflowItem) []webcont
 	return out
 }
 
-func mapTranscriptPatches(patches []transcript.Patch) []webcontroller.TranscriptPatch {
+func mapTranscriptPatches(
+	patches []transcript.Patch,
+	sessionID, sessionCWD string,
+	grants FileGrantIssuer,
+) []webcontroller.TranscriptPatch {
 	out := make([]webcontroller.TranscriptPatch, 0, len(patches))
 	for i := range patches {
 		out = append(out, webcontroller.TranscriptPatch{
 			Op:    string(patches[i].Op),
-			Entry: mapTranscriptEntry(&patches[i].Entry),
+			Entry: mapTranscriptEntry(&patches[i].Entry, sessionID, sessionCWD, grants),
 		})
 	}
 	return out

@@ -45,6 +45,7 @@ type Service struct {
 	webAddr           string
 	apiMux            *http.ServeMux
 	monitor           MonitorUsecase
+	files             FileUsecase
 	reloader          ReloadUsecase
 	assets            fs.FS
 	indexHTML         []byte
@@ -58,18 +59,19 @@ var (
 )
 
 // New builds the Web Monitor HTTP controller using the embedded SPA bundle.
-func New(webMode, webAddr string, monitor MonitorUsecase, reloader ReloadUsecase) *Service {
+func New(webMode, webAddr string, monitor MonitorUsecase, files FileUsecase, reloader ReloadUsecase) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
 		// Embedded dist/ directory is verified at compile time via //go:embed dist.
 		panic(err)
 	}
-	return newWithAssets(webMode, webAddr, monitor, reloader, sub)
+	return newWithAssets(webMode, webAddr, monitor, files, reloader, sub)
 }
 
 func newWithAssets(
 	webMode, webAddr string,
 	monitor MonitorUsecase,
+	files FileUsecase,
 	reloader ReloadUsecase,
 	assets fs.FS,
 ) *Service {
@@ -83,12 +85,14 @@ func newWithAssets(
 		webAddr:           webAddr,
 		apiMux:            apiMux,
 		monitor:           monitor,
+		files:             files,
 		reloader:          reloader,
 		assets:            assets,
 		indexHTML:         indexHTML,
 		keepAliveInterval: defaultKeepAlive,
 		writeTimeout:      defaultWriteTimeout,
 	}
+	apiMux.HandleFunc(fileContentPattern, s.serveWebFileContent)
 	apiMux.HandleFunc(streamPattern, s.serveStream)
 	webapi.HandlerWithOptions(webapi.NewStrictHandler(s, nil), webapi.StdHTTPServerOptions{
 		BaseURL:          "",
@@ -109,6 +113,21 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case cleanPath == apiPrefix || strings.HasPrefix(cleanPath, apiSlashPrefix):
 		w.Header().Set(cacheControlHeader, cacheNoStore)
+		if tail, ok := strings.CutPrefix(r.URL.EscapedPath(), filePrefix); ok {
+			w = fileWriter{
+				ResponseWriter: w,
+				head:           r.Method == http.MethodHead,
+			}
+			// ServeMux would redirect these segments before either file handler runs.
+			if token, _, _ := strings.Cut(tail, "/"); token == "." || token == ".." {
+				writeFileError(w, r, ErrFileGrantInvalid)
+				return
+			}
+			if tail == "" || tail == fileContentSuffix {
+				writeWebError(r.Context(), w, http.StatusBadRequest, errMissingToken)
+				return
+			}
+		}
 		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
 			writeWebError(r.Context(), w, http.StatusBadRequest, err)
 			return

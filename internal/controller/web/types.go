@@ -1,6 +1,7 @@
 package web
 
 import (
+	"io"
 	"time"
 
 	"github.com/samber/mo"
@@ -98,10 +99,78 @@ type SessionDetail struct {
 	TurnStartedAt mo.Option[time.Time]
 }
 
+// TranscriptFileLink associates an original transcript destination with its grant.
+type TranscriptFileLink struct {
+	RawTarget string
+	Token     string
+	LineStart mo.Option[int]
+	LineEnd   mo.Option[int]
+}
+
+// FilePreviewKind identifies the presentation offered by inspection.
+type FilePreviewKind string
+
+// Supported preview formats and metadata-only fallbacks.
+const (
+	PreviewMarkdown  FilePreviewKind = "markdown"
+	PreviewText      FilePreviewKind = "text"
+	PreviewImage     FilePreviewKind = "image"
+	PreviewPDF       FilePreviewKind = "pdf"
+	PreviewOversized FilePreviewKind = "oversized"
+	PreviewBinary    FilePreviewKind = "binary"
+)
+
+// FileInlineKind restricts the raw types permitted for inline rendering.
+type FileInlineKind int
+
+// Only these image and PDF categories may be shown inline.
+const (
+	FileInlineNone FileInlineKind = iota
+	FileInlineRasterImage
+	FileInlineSVG
+	FileInlinePDF
+)
+
+// FileInspectView contains metadata and optionally the bounded text preview.
+type FileInspectView struct {
+	Token             string
+	SessionID         string
+	Name              string
+	Path              string
+	Size              int64
+	MediaType         string
+	PreviewKind       FilePreviewKind
+	Language          mo.Option[string]
+	Text              mo.Option[string]
+	PreviewLimitBytes mo.Option[int64]
+}
+
+// OpenedFile transfers ownership of Content to the streaming handler.
+type OpenedFile struct {
+	Name       string
+	Path       string
+	SessionID  string
+	Size       int64
+	MediaType  string
+	InlineKind FileInlineKind
+	Content    io.ReadSeekCloser
+}
+
+// FileGrantError adds host context only for failures of a valid grant.
+type FileGrantError struct {
+	Path      string
+	SessionID string
+	Err       error
+}
+
+func (e *FileGrantError) Error() string { return e.Err.Error() }
+func (e *FileGrantError) Unwrap() error { return e.Err }
+
 // TranscriptToolArgument holds one formatted tool argument key-value pair.
 type TranscriptToolArgument struct {
-	Key   string
-	Value string
+	FileLinks []TranscriptFileLink
+	Key       string
+	Value     string
 }
 
 // TranscriptSubagentListItem holds one role entry returned by subagent_list or init.
@@ -162,6 +231,7 @@ type TranscriptSubagentCall struct {
 
 // TranscriptEntry holds one projected semantic transcript entry for the Web API.
 type TranscriptEntry struct {
+	FileLinks  []TranscriptFileLink
 	Index      int
 	Kind       string
 	Hidden     bool

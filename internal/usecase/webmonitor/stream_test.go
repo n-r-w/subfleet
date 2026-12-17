@@ -31,7 +31,7 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	source.EXPECT().SubscribeChanges().Return(changes1)
 	source.EXPECT().SubscribeChanges().Return(changes2)
 
-	svc := New(repo, source, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl))
 	svc.throttleInterval = 15 * time.Millisecond
 
 	// Act by opening a fleet-only stream and firing changes1.
@@ -67,7 +67,7 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 	repo.EXPECT().GetWebSession(gomock.Any(), "sf-gone").Return(SessionRecord{}, false, nil)
 	source.EXPECT().SubscribeChanges().Return(changes2)
 
-	svc := New(repo, source, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl))
 	svc.throttleInterval = 15 * time.Millisecond
 
 	// Act by opening the stream, reading session_missing, then closing changes1 to trigger fleet_changed.
@@ -113,7 +113,7 @@ func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T
 		Initiator:          "orchestrator",
 		Backend:            "local",
 		Driver:             "pi_rpc",
-		CWD:                "/repos/demo",
+		CWD:                "",
 		PhysicalCWD:        "/repos/demo",
 		ProjectGitDir:      "",
 		ProjectDir:         "/repos/demo",
@@ -172,8 +172,12 @@ func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T
 			Kind:         state.Output,
 			CreatedAt:    now.Add(time.Second),
 			Facts: makeHistoryFacts(
-				mo.None[string](), mo.Some(state.Text),
-				mo.Some("catch-up answer"), mo.None[string](), mo.None[string](), nil,
+				mo.None[string](),
+				mo.Some(state.ToolCall),
+				mo.None[string](),
+				mo.Some("read"),
+				mo.Some("tc"),
+				map[string]any{"path": "report.md", "orchestrator_token": "hidden"},
 			),
 		},
 	}, nil)
@@ -197,8 +201,8 @@ func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T
 				Kind:         state.Output,
 				CreatedAt:    now.Add(2 * time.Second),
 				Facts: makeHistoryFacts(
-					mo.None[string](), mo.Some(state.Thinking),
-					mo.Some("thinking..."), mo.None[string](), mo.None[string](), nil,
+					mo.None[string](), mo.Some(state.ToolResult),
+					mo.Some("ok"), mo.Some("read"), mo.Some("tc"), nil,
 				),
 			},
 		}, nil
@@ -242,7 +246,9 @@ func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T
 		),
 	)
 
-	svc := New(repo, source, nil)
+	grants := NewMockFileGrantIssuer(ctrl)
+	grants.EXPECT().IssueGrant("sf-live", "/repos/demo/report.md").Return("live").Times(2)
+	svc := New(repo, source, nil, grants)
 	svc.throttleInterval = 40 * time.Millisecond
 
 	// Act: open stream, verify catch-up precedes initial session_updated, test throttle survival across timeout + wake.
@@ -279,6 +285,15 @@ func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T
 	require.NoError(t, err)
 	require.Equal(t, webcontroller.StreamEventTranscriptPatches, evLivePatch.Kind)
 	require.Equal(t, int64(3), evLivePatch.TranscriptPatches.MustGet().Seq)
+
+	// Assert the append and replacement retain the same grant and omit the secret argument.
+	for op, event := range map[string]webcontroller.StreamEvent{"append": evCatchUp, "update": evLivePatch} {
+		patch := event.TranscriptPatches.MustGet().Patches[0]
+		require.Equal(t, op, patch.Op)
+		require.Len(t, patch.Entry.ToolArgs, 1)
+		require.Len(t, patch.Entry.ToolArgs[0].FileLinks, 1)
+		require.Equal(t, "live", patch.Entry.ToolArgs[0].FileLinks[0].Token)
+	}
 
 	// 4. Armed throttle timer fires and emits fleet_changed + session_updated (with uncomparable error!).
 	evFleet1, err := stream.ReadNext(t.Context())

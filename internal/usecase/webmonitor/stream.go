@@ -1,6 +1,7 @@
 package webmonitor
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
@@ -15,7 +16,8 @@ import (
 
 // transcriptStream drives one unified per-tab SSE connection with persistent trailing-edge throttling.
 type transcriptStream struct {
-	service *Service
+	service    *Service
+	sessionCWD string
 
 	sessionID             string
 	hasSession            bool
@@ -46,6 +48,7 @@ func (s *Service) OpenStream(
 	stream := &transcriptStream{
 		service:               s,
 		sessionID:             "",
+		sessionCWD:            "",
 		hasSession:            false,
 		cursor:                req.AfterSeq,
 		projector:             transcript.Projector{},
@@ -70,7 +73,7 @@ func (s *Service) OpenStream(
 	stream.sessionID = sessionID
 	stream.historyWake, stream.releaseHistory = s.source.SubscribeHistory(sessionID)
 
-	_, found, err := s.repo.GetWebSession(ctx, sessionID)
+	record, found, err := s.repo.GetWebSession(ctx, sessionID)
 	if err != nil {
 		stream.Close()
 		return nil, err
@@ -86,6 +89,7 @@ func (s *Service) OpenStream(
 		return nil, replayErr
 	}
 
+	stream.sessionCWD = cmp.Or(record.CWD, record.PhysicalCWD)
 	stream.hasSession = true
 	stream.initialSummaryPending = true
 	return stream, nil
@@ -230,7 +234,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(webcontroller.TranscriptPatchesEvent{
 				Seq:           ev.Seq,
-				Patches:       mapTranscriptPatches(applied.Patches),
+				Patches:       mapTranscriptPatches(applied.Patches, s.sessionID, s.sessionCWD, s.service.grants),
 				SubagentRoles: roles,
 			}),
 		}, true, nil

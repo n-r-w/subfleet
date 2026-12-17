@@ -12,7 +12,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet/internal/infra/driver/tmux Profile,ManagedDefinitionProfile,Session,Observer
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=tmux github.com/n-r-w/subfleet/internal/infra/driver/tmux Profile,ManagedDefinitionProfile,Session,Observer,ProtectedPathsProfile
+
+// ProtectedPathsProfile is a registered profile that reports protected installation roots.
+type ProtectedPathsProfile interface {
+	Profile
+	ProtectedRoots(profileSettings []byte, env map[string]string, extraArgs []string) []string
+}
 
 // ProfileRegistration binds a terminal profile's diagnostic label, default env, and compatibility routes.
 type ProfileRegistration struct {

@@ -226,6 +226,63 @@ func (e TranscriptToolState) Valid() bool {
 	}
 }
 
+// Defines values for WebFileErrorCode.
+const (
+	WebFileErrorFileNotFound     WebFileErrorCode = "file_not_found"
+	WebFileErrorGrantInvalid     WebFileErrorCode = "grant_invalid"
+	WebFileErrorInternalError    WebFileErrorCode = "internal_error"
+	WebFileErrorNonRegularFile   WebFileErrorCode = "non_regular_file"
+	WebFileErrorPermissionDenied WebFileErrorCode = "permission_denied"
+)
+
+// Valid indicates whether the value is a known member of the WebFileErrorCode enum.
+func (e WebFileErrorCode) Valid() bool {
+	switch e {
+	case WebFileErrorFileNotFound:
+		return true
+	case WebFileErrorGrantInvalid:
+		return true
+	case WebFileErrorInternalError:
+		return true
+	case WebFileErrorNonRegularFile:
+		return true
+	case WebFileErrorPermissionDenied:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebFilePreviewKind.
+const (
+	WebFilePreviewBinary    WebFilePreviewKind = "binary"
+	WebFilePreviewImage     WebFilePreviewKind = "image"
+	WebFilePreviewMarkdown  WebFilePreviewKind = "markdown"
+	WebFilePreviewOversized WebFilePreviewKind = "oversized"
+	WebFilePreviewPDF       WebFilePreviewKind = "pdf"
+	WebFilePreviewText      WebFilePreviewKind = "text"
+)
+
+// Valid indicates whether the value is a known member of the WebFilePreviewKind enum.
+func (e WebFilePreviewKind) Valid() bool {
+	switch e {
+	case WebFilePreviewBinary:
+		return true
+	case WebFilePreviewImage:
+		return true
+	case WebFilePreviewMarkdown:
+		return true
+	case WebFilePreviewOversized:
+		return true
+	case WebFilePreviewPDF:
+		return true
+	case WebFilePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebMode.
 const (
 	WebModeLAN   WebMode = "lan"
@@ -404,11 +461,12 @@ type SessionDetailResponse struct {
 
 // TranscriptEntry One projected semantic transcript entry.
 type TranscriptEntry struct {
-	CreatedAt time.Time `json:"created_at"`
-	Detail    *string   `json:"detail,omitempty"`
-	EventKind *string   `json:"event_kind,omitempty"`
-	Hidden    bool      `json:"hidden"`
-	Index     int       `json:"index"`
+	CreatedAt time.Time             `json:"created_at"`
+	Detail    *string               `json:"detail,omitempty"`
+	EventKind *string               `json:"event_kind,omitempty"`
+	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
+	Hidden    bool                  `json:"hidden"`
+	Index     int                   `json:"index"`
 
 	// Kind Semantic category of a projected transcript entry.
 	Kind    TranscriptEntryKind `json:"kind"`
@@ -440,6 +498,21 @@ type TranscriptEntryKind string
 
 // TranscriptEntryStatus Semantic severity or actor role of a projected transcript entry.
 type TranscriptEntryStatus string
+
+// TranscriptFileLink One daemon-authorized file reference extracted from a transcript entry or tool argument.
+type TranscriptFileLink struct {
+	// LineEnd Optional 1-based end line parsed from the reference locator.
+	LineEnd *int `json:"line_end,omitempty"`
+
+	// LineStart Optional 1-based start line parsed from the reference locator (#L10, #L10-L20, :10).
+	LineStart *int `json:"line_start,omitempty"`
+
+	// RawTarget Exact target text as written in the transcript (Markdown href, file:// URI, or tool arg value).
+	RawTarget string `json:"raw_target"`
+
+	// Token Opaque bounded-lifetime grant token issued by the daemon.
+	Token string `json:"token"`
+}
 
 // TranscriptSettlement Prompt settlement annotation attached when a turn is stopped.
 type TranscriptSettlement string
@@ -512,12 +585,53 @@ type TranscriptSubagentWorkflowItem struct {
 
 // TranscriptToolArgument One formatted structured tool argument.
 type TranscriptToolArgument struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
+	Key       string                `json:"key"`
+	Value     string                `json:"value"`
 }
 
 // TranscriptToolState Execution lifecycle state of a projected generic tool entry.
 type TranscriptToolState string
+
+// WebFileErrorCode Machine-readable error code for Web Monitor file viewer failures.
+type WebFileErrorCode string
+
+// WebFileErrorDetail Structured error payload returned by Web Monitor file endpoints.
+type WebFileErrorDetail struct {
+	// Code Machine-readable error code for Web Monitor file viewer failures.
+	Code  WebFileErrorCode `json:"code"`
+	Error string           `json:"error"`
+
+	// Path Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid.
+	Path *string `json:"path,omitempty"`
+
+	// SessionId Originating session ID when the grant is valid so standalone tabs can link back to the session. Omitted on grant_invalid.
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// WebFilePreviewKind Rendering category selected by the daemon for a transcript-authorized file.
+type WebFilePreviewKind string
+
+// WebFileResponse Metadata and optional inline text payload for one transcript-authorized file.
+type WebFileResponse struct {
+	// Language Optional language hint for offline frontend syntax highlighting when preview_kind is text.
+	Language  *string `json:"language,omitempty"`
+	MediaType string  `json:"media_type"`
+	Name      string  `json:"name"`
+	Path      string  `json:"path"`
+
+	// PreviewKind Rendering category selected by the daemon for a transcript-authorized file.
+	PreviewKind WebFilePreviewKind `json:"preview_kind"`
+
+	// PreviewLimitBytes Preview byte cap reported when preview_kind is oversized.
+	PreviewLimitBytes *int64 `json:"preview_limit_bytes,omitempty"`
+	SessionId         string `json:"session_id"`
+	Size              int64  `json:"size"`
+
+	// Text UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files).
+	Text  *string `json:"text,omitzero"`
+	Token string  `json:"token"`
+}
 
 // WebMode Active web monitoring access mode reported by the listener.
 type WebMode string
@@ -663,6 +777,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/sessions/{id})
 	GetSessionDetail(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/web/files/{token})
+	GetWebFile(w http.ResponseWriter, r *http.Request, token string)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -822,6 +939,32 @@ func (siw *ServerInterfaceWrapper) GetSessionDetail(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetWebFile operation middleware
+func (siw *ServerInterfaceWrapper) GetWebFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "token" -------------
+	var token string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "token", r.PathValue("token"), &token, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWebFile(w, r, token)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -946,6 +1089,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{projectKey}/sessions", wrapper.GetProjectSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/reload", wrapper.PostReload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}", wrapper.GetSessionDetail)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
 
 	return m
 }
@@ -1177,6 +1321,98 @@ func (response GetSessionDetail500JSONResponse) VisitGetSessionDetailResponse(w 
 	return err
 }
 
+type GetWebFileRequestObject struct {
+	Token string `json:"token"`
+}
+
+type GetWebFileResponseObject interface {
+	VisitGetWebFileResponse(w http.ResponseWriter) error
+}
+
+type GetWebFile200JSONResponse WebFileResponse
+
+func (response GetWebFile200JSONResponse) VisitGetWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebFile400JSONResponse ErrorDetail
+
+func (response GetWebFile400JSONResponse) VisitGetWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebFile403JSONResponse WebFileErrorDetail
+
+func (response GetWebFile403JSONResponse) VisitGetWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebFile404JSONResponse WebFileErrorDetail
+
+func (response GetWebFile404JSONResponse) VisitGetWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebFile422JSONResponse WebFileErrorDetail
+
+func (response GetWebFile422JSONResponse) VisitGetWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebFile500JSONResponse WebFileErrorDetail
+
+func (response GetWebFile500JSONResponse) VisitGetWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
@@ -1191,6 +1427,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/sessions/{id})
 	GetSessionDetail(ctx context.Context, request GetSessionDetailRequestObject) (GetSessionDetailResponseObject, error)
+
+	// (GET /api/v1/web/files/{token})
+	GetWebFile(ctx context.Context, request GetWebFileRequestObject) (GetWebFileResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -1329,6 +1568,32 @@ func (sh *strictHandler) GetSessionDetail(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSessionDetailResponseObject); ok {
 		if err := validResponse.VisitGetSessionDetailResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWebFile operation middleware
+func (sh *strictHandler) GetWebFile(w http.ResponseWriter, r *http.Request, token string) {
+	var request GetWebFileRequestObject
+
+	request.Token = token
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWebFile(ctx, request.(GetWebFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWebFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWebFileResponseObject); ok {
+		if err := validResponse.VisitGetWebFileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

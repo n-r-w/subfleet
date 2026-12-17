@@ -34,6 +34,31 @@ const (
 	defaultProfileLabel = "terminal" // defaultProfileLabel names an unregistered or empty profile in diagnostics.
 )
 
+// ProtectedPaths collects protected roots from the active, validated installations.
+func (s *Service) ProtectedPaths(cfg config.Config) []string {
+	var roots []string
+	for _, backend := range cfg.Backends {
+		if backend.Driver != driver.TmuxSession {
+			continue
+		}
+		reg, ok := s.profiles[backend.Profile]
+		if !ok {
+			continue
+		}
+		prof, ok := reg.Compatibility.Default()
+		if !ok {
+			continue
+		}
+		provider, ok := prof.(ProtectedPathsProfile)
+		if !ok {
+			continue
+		}
+		settings, _ := decodeProfileBackendSettings(backend.Settings)
+		roots = append(roots, provider.ProtectedRoots(settings, backend.Env, backend.ExtraArgs)...)
+	}
+	return roots
+}
+
 // New constructs the adapter without accessing any tmux server.
 func New(profiles map[driver.ProfileKind]ProfileRegistration) *Service {
 	return &Service{

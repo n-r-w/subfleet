@@ -113,6 +113,17 @@ func TestRegistrationAndCapabilities(t *testing.T) {
 		handshake.CategoryThoughtLevel: {"thinking_level"},
 	}, ofp.OptionFallbackIDs())
 
+	// Act on installation overrides through the optional profile capability.
+	protected, ok := p.(acp.ProtectedPathsProfile)
+	require.True(t, ok)
+	roots := protected.ProtectedRoots(
+		nil,
+		map[string]string{"GEMINI_CLI_HOME": "/env"},
+		[]string{"--gemini-dir", "/flag"},
+	)
+	// Assert the ACP profile forwards both override sources.
+	require.ElementsMatch(t, []string{"/env", "/flag"}, roots)
+
 	// Assert headless client capabilities, steering, resume preference, and resume option re-application.
 	caps := p.ClientCapabilities()
 	require.False(t, caps.FS.ReadTextFile)

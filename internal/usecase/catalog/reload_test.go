@@ -39,6 +39,7 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 			checker.EXPECT().CheckAvailability(gomock.Any(), candidate.Backends["new"]).Return(catalog.Availability{}),
 		)
 		service := New(initial, map[driver.Kind]AvailabilityChecker{driver.PiRPC: checker})
+		before := service.Config()
 		listed := make(chan []mcpuc.Subagent, 1)
 		failures := make(chan error, 1)
 
@@ -67,7 +68,9 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 			Depth:          0,
 		})
 
-		// Assert each discovery's description belongs to its probed installation.
+		// Assert each snapshot and discovery belongs to its own publication.
+		require.Equal(t, initial, before)
+		require.Equal(t, candidate, service.Config())
 		require.NoError(t, err)
 		require.Equal(t, []mcpuc.Subagent{{
 			Name:        "worker",

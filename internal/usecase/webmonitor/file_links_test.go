@@ -1,0 +1,134 @@
+//go:build !integration
+
+package webmonitor
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/transcript"
+)
+
+func fileEntry(kind transcript.EntryKind, body string, args []transcript.ToolArgument) transcript.Entry {
+	return transcript.Entry{
+		Index:      0,
+		Kind:       kind,
+		Hidden:     false,
+		TurnNumber: 1,
+		CreatedAt:  time.Time{},
+		Settlement: "",
+		EventKind:  "",
+		Outcome:    "",
+		ToolName:   "",
+		ToolState:  "",
+		Text:       body,
+		Detail:     "",
+		Result:     "",
+		ToolArgs:   args,
+		Workflow:   mo.None[workflow.Event](),
+		Subagent:   mo.None[transcript.SubagentCall](),
+		Status:     transcript.StatusSuccess,
+	}
+}
+
+// TestAnswerLinks extracts only real Markdown links, in order, preserving destinations and locators.
+func TestAnswerLinks(t *testing.T) {
+	t.Parallel()
+	// Arrange GFM links, duplicate destinations, unsafe schemes, and code.
+	grants := NewMockFileGrantIssuer(gomock.NewController(t))
+	entry := fileEntry(transcript.Answer, `[x](foo\(1\)&amp;x.go#L10C1-L20C5) [r](README.md:4:2) [s](/a%20b:5-8)
+<file://localhost/tmp/a%20b#l7-9> [r](README.md:4:2) [denied](/private)
+[p](50%_report.md) [doc](../notes#intro)
+[p](//host/path) [bad](file://remote/etc/passwd) [mail](mailto:a) [link](https://a) [f](#here) ![img](x)
+`+"\n`[no](code)`\n\n```\n[f](fake)\n```\n\n    [code](ignored)", nil)
+	for _, path := range []string{
+		"/cwd/foo(1)&x.go", "/cwd/README.md", "/a b", "/tmp/a b", "/cwd/50%_report.md", "/notes",
+	} {
+		grants.EXPECT().IssueGrant("s", path).Return("token")
+	}
+	grants.EXPECT().IssueGrant("s", "/private").Return("")
+	// Act through the same mapper used for snapshots and patches.
+	got := mapTranscriptEntry(&entry, "s", "/cwd", grants)
+	// Assert locator parsing never changes copyable Markdown.
+	require.Equal(t, entry.Text, got.Text)
+	require.Equal(t, []webcontroller.TranscriptFileLink{
+		{RawTarget: "foo(1)&x.go#L10C1-L20C5", Token: "token", LineStart: mo.Some(10), LineEnd: mo.Some(20)},
+		{RawTarget: "README.md:4:2", Token: "token", LineStart: mo.Some(4), LineEnd: mo.None[int]()},
+		{RawTarget: "/a%20b:5-8", Token: "token", LineStart: mo.Some(5), LineEnd: mo.Some(8)},
+		{RawTarget: "file://localhost/tmp/a%20b#l7-9", Token: "token", LineStart: mo.Some(7), LineEnd: mo.Some(9)},
+		{RawTarget: "50%_report.md", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+		{RawTarget: "../notes#intro", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+	}, got.FileLinks)
+}
+
+// TestPromptLinks ignores prose paths and punctuation outside explicit URLs.
+func TestPromptLinks(t *testing.T) {
+	t.Parallel()
+	// Arrange repeated references and a bare path.
+	grants := NewMockFileGrantIssuer(gomock.NewController(t))
+	grants.EXPECT().IssueGrant("s", "/a b").Return("one")
+	grants.EXPECT().IssueGrant("s", "/z").Return("two")
+	entry := fileEntry(
+		transcript.Prompt,
+		"foo /foo (file:///a%20b#L10-L14), file:///a%20b#L10-L14; FILE:///z:8.!?:",
+		nil,
+	)
+	// Act on the plain prompt.
+	got := mapTranscriptEntry(&entry, "s", "/cwd", grants)
+	// Assert only distinct explicit references are linked.
+	require.Equal(t, entry.Text, got.Text)
+	require.Equal(t, []webcontroller.TranscriptFileLink{
+		{RawTarget: "file:///a%20b#L10-L14", Token: "one", LineStart: mo.Some(10), LineEnd: mo.Some(14)},
+		{RawTarget: "FILE:///z:8", Token: "two", LineStart: mo.Some(8), LineEnd: mo.None[int]()},
+	}, got.FileLinks)
+}
+
+// TestToolLinks scopes grants to path arguments and explicit URIs, including formatted JSON.
+func TestToolLinks(t *testing.T) {
+	t.Parallel()
+	// Arrange scalar, structured and excluded arguments with literal and URL-encoded percent escapes.
+	grants := NewMockFileGrantIssuer(gomock.NewController(t))
+	entry := fileEntry(transcript.Tool, "", []transcript.ToolArgument{
+		{Key: "File_Path", Value: "50%20report.md:5"},
+		{Key: "target-files", Value: "[\n \"x\", \"/z\", \"x\"\n]"},
+		{Key: "changes", Value: `[{"kind":"change","path":"new.go#L2"},{"path":"*.go"}]`},
+		{Key: "Query", Value: "file:///x%20y"},
+		{Key: "CommandLine", Value: "cat /token"},
+		{Key: "working_directory", Value: "/tmp"},
+		{Key: "url", Value: "a/b"},
+		{Key: "Path", Value: "https://example.org"},
+		{Key: "file", Value: "a\nb"},
+		{Key: "path", Value: `""`},
+		{Key: "files", Value: "[bad"},
+		{Key: "path", Value: strings.Repeat("x", 4097)},
+		{Key: "path", Value: "javascript:x"},
+		{Key: "path", Value: "/trailing\n"},
+		{Key: "filepaths", Value: `["","\r","*","https://example.org"]`},
+		{Key: "changes", Value: `[{"path":false},{"kind":"edit"}]`},
+	})
+	for _, path := range []string{"/cwd/50%20report.md", "/cwd/x", "/z", "/cwd/new.go", "/x y"} {
+		grants.EXPECT().IssueGrant("s", path).Return(path)
+	}
+	// Act on the projected tool call.
+	got := mapTranscriptEntry(&entry, "s", "/cwd", grants)
+	// Assert the original argument text and individual link scope are preserved.
+	require.Empty(t, got.FileLinks)
+	require.Len(t, got.ToolArgs, len(entry.ToolArgs))
+	for i, arg := range got.ToolArgs {
+		require.Equal(t, entry.ToolArgs[i].Value, arg.Value)
+		if i >= 4 {
+			require.Empty(t, arg.FileLinks)
+		}
+	}
+	require.Equal(t, mo.Some(5), got.ToolArgs[0].FileLinks[0].LineStart)
+	require.Len(t, got.ToolArgs[1].FileLinks, 2)
+	require.Equal(t, "new.go#L2", got.ToolArgs[2].FileLinks[0].RawTarget)
+	require.Equal(t, "/x y", got.ToolArgs[3].FileLinks[0].Token)
+}

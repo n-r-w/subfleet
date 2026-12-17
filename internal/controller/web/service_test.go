@@ -66,6 +66,7 @@ func makeTranscriptEntry(index int, kind, status string, now time.Time) Transcri
 		Detail:     "",
 		Result:     "",
 		ToolArgs:   nil,
+		FileLinks:  nil,
 		Workflow:   mo.None[workflow.Event](),
 		Subagent:   mo.None[TranscriptSubagentCall](),
 		Status:     status,
@@ -128,7 +129,7 @@ func TestGetProjectsReturnsListenerMetadataAndNonNilArray(t *testing.T) {
 		monitor.EXPECT().ListProjects(gomock.Any()).Return(nil, errors.New("db offline")),
 	)
 
-	svc := New(policy.WebModeLAN, "0.0.0.0:7338", monitor, reloader)
+	svc := New(policy.WebModeLAN, "0.0.0.0:7338", monitor, NewMockFileUsecase(ctrl), reloader)
 
 	// Act & Assert 200 JSON with empty array, no-store, and CSP headers.
 	recEmpty := httptest.NewRecorder()
@@ -239,7 +240,7 @@ func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
 		HasMore:        false,
 	}, nil)
 
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, reloader)
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader)
 
 	// Act & Assert 400 on invalid bounds, invalid status, binding error, and malformed raw query.
 	for _, target := range []string{
@@ -367,7 +368,10 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	toolEntry.Settlement = "interrupted"
 	toolEntry.ToolName = "bash"
 	toolEntry.ToolState = "failed"
-	toolEntry.ToolArgs = []TranscriptToolArgument{{Key: "cmd", Value: "ls"}}
+	links := []TranscriptFileLink{{RawTarget: "x#L2", Token: "grant", LineStart: mo.Some(2), LineEnd: mo.None[int]()}}
+	toolEntry.ToolArgs = []TranscriptToolArgument{{Key: "path", Value: "x#L2", FileLinks: links}}
+	answer := makeTranscriptEntry(4, "answer", "success", now)
+	answer.FileLinks = links
 
 	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-missing").Return(SessionDetailView{}, ErrUnknownSession)
 	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-err").Return(SessionDetailView{}, errors.New("boom"))
@@ -385,11 +389,11 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 			Response:      mo.Some(""),
 			TurnStartedAt: mo.Some(now),
 		},
-		Entries:       []TranscriptEntry{initEntry, waitEntry, wfEntry, toolEntry},
+		Entries:       []TranscriptEntry{initEntry, waitEntry, wfEntry, toolEntry, answer},
 		SubagentRoles: nil,
 	}, nil)
 
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, reloader)
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader)
 
 	// Act for missing, failing, and present sessions.
 	rec404 := httptest.NewRecorder()
@@ -423,7 +427,10 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	require.Empty(t, respVal)
 
 	entries := body["entries"].([]any)
-	require.Len(t, entries, 4)
+	require.Len(t, entries, 5)
+	wantLinks := []any{map[string]any{"raw_target": "x#L2", "token": "grant", "line_start": float64(2)}}
+	require.Equal(t, wantLinks, entries[4].(map[string]any)["file_links"])
+	require.Equal(t, wantLinks, entries[3].(map[string]any)["tool_args"].([]any)[0].(map[string]any)["file_links"])
 
 	initSub := entries[0].(map[string]any)["subagent"].(map[string]any)
 	_, hasInitRaw := initSub["raw_result"]
@@ -456,7 +463,7 @@ func TestPostReloadStatusesAndCrossOriginProtection(t *testing.T) {
 		reloader.EXPECT().Reload(gomock.Any()).Return(nil, nil),
 	)
 
-	svc := New(policy.WebModeLAN, "0.0.0.0:7338", monitor, reloader)
+	svc := New(policy.WebModeLAN, "0.0.0.0:7338", monitor, NewMockFileUsecase(ctrl), reloader)
 	protected := http.NewCrossOriginProtection().Handler(svc)
 
 	// Act & Assert 200 with warning, 400 on error, 503 on ErrReloadClosed.
@@ -522,7 +529,7 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 		"favicon.ico":   {Data: []byte("ICO"), Mode: 0o644, ModTime: time.Time{}, Sys: nil},
 		"assets/app.js": {Data: []byte("console.log('ok');"), Mode: 0o644, ModTime: time.Time{}, Sys: nil},
 	}
-	svc := newWithAssets(policy.WebModeLocal, "127.0.0.1:7337", monitor, reloader, assets)
+	svc := newWithAssets(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader, assets)
 
 	// Assert API wrong methods return 405 with Allow header.
 	for _, tc := range []struct {
@@ -607,6 +614,6 @@ func TestNewWithAssetsPanicsWhenIndexMissing(t *testing.T) {
 
 	// Act / Assert constructing the controller panics instead of serving empty HTML.
 	require.Panics(t, func() {
-		newWithAssets(policy.WebModeLocal, "127.0.0.1:7337", monitor, reloader, assets)
+		newWithAssets(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader, assets)
 	})
 }

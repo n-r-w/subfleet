@@ -162,6 +162,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/files/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant. */
+        get: operations["GetWebFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/files/{token}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file. */
+        get: operations["GetWebFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/stream": {
         parameters: {
             query?: never;
@@ -532,6 +566,7 @@ export interface components {
         };
         /** @description One projected semantic transcript entry. */
         TranscriptEntry: {
+            file_links?: components["schemas"]["TranscriptFileLink"][];
             index: number;
             kind: components["schemas"]["TranscriptEntryKind"];
             hidden: boolean;
@@ -562,6 +597,17 @@ export interface components {
          * @enum {string}
          */
         TranscriptEntryStatus: "neutral" | "info" | "assistant" | "success" | "warning" | "failure";
+        /** @description One daemon-authorized file reference extracted from a transcript entry or tool argument. */
+        TranscriptFileLink: {
+            /** @description Exact target text as written in the transcript (Markdown href, file:// URI, or tool arg value). */
+            raw_target: string;
+            /** @description Opaque bounded-lifetime grant token issued by the daemon. */
+            token: string;
+            /** @description Optional 1-based start line parsed from the reference locator (#L10, #L10-L20, :10). */
+            line_start?: number;
+            /** @description Optional 1-based end line parsed from the reference locator. */
+            line_end?: number;
+        };
         /** @description One atomic append or in-place update inside a transcript_patches SSE frame. */
         TranscriptPatch: {
             op: components["schemas"]["TranscriptPatchOp"];
@@ -641,6 +687,7 @@ export interface components {
         };
         /** @description One formatted structured tool argument. */
         TranscriptToolArgument: {
+            file_links?: components["schemas"]["TranscriptFileLink"][];
             key: string;
             value: string;
         };
@@ -649,6 +696,45 @@ export interface components {
          * @enum {string}
          */
         TranscriptToolState: "pending" | "succeeded" | "failed";
+        /**
+         * @description Machine-readable error code for Web Monitor file viewer failures.
+         * @enum {string}
+         */
+        WebFileErrorCode: "grant_invalid" | "file_not_found" | "permission_denied" | "non_regular_file" | "internal_error";
+        /** @description Structured error payload returned by Web Monitor file endpoints. */
+        WebFileErrorDetail: {
+            code: components["schemas"]["WebFileErrorCode"];
+            error: string;
+            /** @description Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid. */
+            path?: string;
+            /** @description Originating session ID when the grant is valid so standalone tabs can link back to the session. Omitted on grant_invalid. */
+            session_id?: string;
+        };
+        /**
+         * @description Rendering category selected by the daemon for a transcript-authorized file.
+         * @enum {string}
+         */
+        WebFilePreviewKind: "markdown" | "text" | "image" | "pdf" | "oversized" | "binary";
+        /** @description Metadata and optional inline text payload for one transcript-authorized file. */
+        WebFileResponse: {
+            token: string;
+            session_id: string;
+            name: string;
+            path: string;
+            /** Format: int64 */
+            size: number;
+            media_type: string;
+            preview_kind: components["schemas"]["WebFilePreviewKind"];
+            /** @description Optional language hint for offline frontend syntax highlighting when preview_kind is text. */
+            language?: string;
+            /** @description UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files). */
+            text?: string;
+            /**
+             * Format: int64
+             * @description Preview byte cap reported when preview_kind is oversized.
+             */
+            preview_limit_bytes?: number;
+        };
         /**
          * @description Active web monitoring access mode reported by the listener.
          * @enum {string}
@@ -1274,6 +1360,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    GetWebFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+        };
+    };
+    GetWebFileContent: {
+        parameters: {
+            query?: {
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
                 };
             };
         };

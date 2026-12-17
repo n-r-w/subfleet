@@ -47,6 +47,9 @@ func (s *Service) Publish(cfg config.Config) {
 	s.active.Store(&cfg)
 }
 
+// Config returns the active snapshot. Callers must not mutate its maps or slices.
+func (s *Service) Config() config.Config { return *s.active.Load() }
+
 // WorkflowCatalog selects a consistent generation for discovery, activation or continuation.
 func (s *Service) WorkflowCatalog() config.WorkflowCatalog {
 	return s.active.Load().Catalog()

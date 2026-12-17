@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -19,10 +20,12 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/infra/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
@@ -36,6 +39,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
+	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
@@ -134,10 +138,16 @@ func New(
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	})
+	agDenier := antigravity.NewAuthPathDenier(func() []string {
+		active := agents.Config()
+		return slices.Concat(terminal.ProtectedPaths(active), acpDriver.ProtectedPaths(active))
+	})
+	hostFiles := hostfile.New(agDenier)
+	webFiles := webfile.New(hostFiles, time.Now)
 	monitor := webmonitor.New(repo, sessions, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
-	})
+	}, webFiles)
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, sessions,
 		map[driver.Kind]daemon.ManagedAgentManager{
 			driver.TmuxSession: terminal,
@@ -154,7 +164,7 @@ func New(
 	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, sessions, workflows)
 	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
-	webCtrl := webcontroller.New(webMode, webAddr, monitor, lifecycle)
+	webCtrl := webcontroller.New(webMode, webAddr, monitor, webFiles, lifecycle)
 	var webHandler http.Handler
 	if webListener != nil {
 		webPort := strconv.Itoa(webListener.Addr().(*net.TCPAddr).Port)

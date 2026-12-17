@@ -722,8 +722,23 @@ model WebSessionDetail {
   turn_started_at?: utcDateTime;
 }
 
+/** One daemon-authorized file reference extracted from a transcript entry or tool argument. */
+model TranscriptFileLink {
+  /** Exact target text as written in the transcript (Markdown href, file:// URI, or tool arg value). */
+  raw_target: string;
+  /** Opaque bounded-lifetime grant token issued by the daemon. */
+  token: string;
+  /** Optional 1-based start line parsed from the reference locator (#L10, #L10-L20, :10). */
+  @minValue(1)
+  line_start?: integer;
+  /** Optional 1-based end line parsed from the reference locator. */
+  @minValue(1)
+  line_end?: integer;
+}
+
 /** One formatted structured tool argument. */
 model TranscriptToolArgument {
+  file_links?: TranscriptFileLink[];
   key: string;
   value: string;
 }
@@ -788,6 +803,7 @@ model TranscriptSubagentCall {
 
 /** One projected semantic transcript entry. */
 model TranscriptEntry {
+  file_links?: TranscriptFileLink[];
   @minValue(0)
   index: integer;
   kind: TranscriptEntryKind;
@@ -896,3 +912,106 @@ op getWebStream(
 } | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 406; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+/** Rendering category selected by the daemon for a transcript-authorized file. */
+@extension(
+  "x-enum-varnames",
+  #[
+    "WebFilePreviewMarkdown",
+    "WebFilePreviewText",
+    "WebFilePreviewImage",
+    "WebFilePreviewPDF",
+    "WebFilePreviewOversized",
+    "WebFilePreviewBinary"
+  ]
+)
+enum WebFilePreviewKind {
+  markdown,
+  text,
+  image,
+  pdf,
+  oversized,
+  binary,
+}
+
+/** Machine-readable error code for Web Monitor file viewer failures. */
+@extension(
+  "x-enum-varnames",
+  #[
+    "WebFileErrorGrantInvalid",
+    "WebFileErrorFileNotFound",
+    "WebFileErrorPermissionDenied",
+    "WebFileErrorNonRegularFile",
+    "WebFileErrorInternalError"
+  ]
+)
+enum WebFileErrorCode {
+  grant_invalid,
+  file_not_found,
+  permission_denied,
+  non_regular_file,
+  internal_error,
+}
+
+/** Structured error payload returned by Web Monitor file endpoints. */
+model WebFileErrorDetail {
+  code: WebFileErrorCode;
+  error: string;
+  /** Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid. */
+  path?: string;
+  /** Originating session ID when the grant is valid so standalone tabs can link back to the session. Omitted on grant_invalid. */
+  session_id?: string;
+}
+
+/** Metadata and optional inline text payload for one transcript-authorized file. */
+model WebFileResponse {
+  token: string;
+  session_id: string;
+  name: string;
+  path: string;
+  @minValue(0)
+  size: int64;
+  media_type: string;
+  preview_kind: WebFilePreviewKind;
+  /** Optional language hint for offline frontend syntax highlighting when preview_kind is text. */
+  language?: string;
+  /** UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files). */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  text?: string;
+  /** Preview byte cap reported when preview_kind is oversized. */
+  @minValue(1)
+  preview_limit_bytes?: int64;
+}
+
+@get
+@route("/api/v1/web/files/{token}")
+@operationId("GetWebFile")
+@tag("web")
+@doc("Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant.")
+op getWebFile(
+  @path token: string,
+): WebFileResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 404; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 422; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 500; @body detail: WebFileErrorDetail; };
+
+@get
+@route("/api/v1/web/files/{token}/content")
+@operationId("GetWebFileContent")
+@tag("web")
+@tag("streaming")
+@doc("Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file.")
+op getWebFileContent(
+  @path token: string,
+  @query download?: boolean,
+): {
+  @header contentType: string;
+  @body content: bytes;
+} | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 404; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 422; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 500; @body detail: WebFileErrorDetail; };

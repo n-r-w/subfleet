@@ -112,6 +112,22 @@ func mapFailure(failure mo.Option[state.FailureError]) *webapi.Failure {
 	}
 }
 
+func mapFileLinks(links []TranscriptFileLink) *[]webapi.TranscriptFileLink {
+	if len(links) == 0 {
+		return nil
+	}
+	result := make([]webapi.TranscriptFileLink, 0, len(links))
+	for _, link := range links {
+		result = append(result, webapi.TranscriptFileLink{
+			RawTarget: link.RawTarget,
+			Token:     link.Token,
+			LineStart: link.LineStart.ToPointer(),
+			LineEnd:   link.LineEnd.ToPointer(),
+		})
+	}
+	return &result
+}
+
 func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 	var settlement *webapi.TranscriptSettlement
 	if e.Settlement != "" {
@@ -126,8 +142,9 @@ func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 		items := make([]webapi.TranscriptToolArgument, 0, len(e.ToolArgs))
 		for _, arg := range e.ToolArgs {
 			items = append(items, webapi.TranscriptToolArgument{
-				Key:   arg.Key,
-				Value: arg.Value,
+				FileLinks: mapFileLinks(arg.FileLinks),
+				Key:       arg.Key,
+				Value:     arg.Value,
 			})
 		}
 		toolArgs = &items
@@ -158,6 +175,7 @@ func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 		Detail:     optionalStringPtr(e.Detail),
 		Result:     optionalStringPtr(e.Result),
 		ToolArgs:   toolArgs,
+		FileLinks:  mapFileLinks(e.FileLinks),
 		Workflow:   wf,
 		Subagent:   sub,
 	}

@@ -3,6 +3,7 @@
 package operator
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -16,6 +17,7 @@ type webSchema struct {
 	Ref                  string               `yaml:"$ref"`
 	Required             []string             `yaml:"required"`
 	Enum                 []string             `yaml:"enum"`
+	EnumNames            []string             `yaml:"x-enum-varnames"`
 	Properties           map[string]webSchema `yaml:"properties"`
 	Items                *webSchema           `yaml:"items"`
 	AdditionalProperties *webSchema           `yaml:"additionalProperties"`
@@ -101,6 +103,51 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, "binary", streamBody.Format)
 	require.Empty(t, streamBody.Ref)
 
+	// Assert inspection is strict JSON and raw content is a streaming operation.
+	for suffix, id := range map[string]string{"": "GetWebFile", "/content": "GetWebFileContent"} {
+		op := contract.Paths["/api/v1/web/files/{token}"+suffix].Get
+		require.NotNil(t, op)
+		require.Equal(t, id, op.OperationID)
+		require.Contains(t, op.Tags, "web")
+		require.Equal(t, suffix != "", slices.Contains(op.Tags, "streaming"))
+		for _, status := range []string{"200", "400", "403", "404", "422", "500"} {
+			require.Contains(t, op.Responses, status)
+		}
+	}
+	schemas := contract.Components.Schemas
+	for _, name := range []string{"TranscriptEntry", "TranscriptToolArgument"} {
+		links := schemas[name].Properties["file_links"]
+		require.NotNil(t, links.Items)
+		require.Equal(t, "#/components/schemas/TranscriptFileLink", links.Items.Ref)
+		require.NotContains(t, schemas[name].Required, "file_links")
+	}
+	require.Equal(
+		t,
+		[]string{
+			"WebFilePreviewMarkdown",
+			"WebFilePreviewText",
+			"WebFilePreviewImage",
+			"WebFilePreviewPDF",
+			"WebFilePreviewOversized",
+			"WebFilePreviewBinary",
+		},
+		schemas["WebFilePreviewKind"].EnumNames,
+	)
+	require.Equal(
+		t,
+		[]string{
+			"WebFileErrorGrantInvalid",
+			"WebFileErrorFileNotFound",
+			"WebFileErrorPermissionDenied",
+			"WebFileErrorNonRegularFile",
+			"WebFileErrorInternalError",
+		},
+		schemas["WebFileErrorCode"].EnumNames,
+	)
+	body := schemas["WebFileResponse"].Properties["text"]
+	require.Equal(t, new(false), body.XOmitEmpty)
+	require.Equal(t, new(true), body.XOmitZero)
+
 	// Assert SSE envelope schemas are published in components.schemas.
 	fleetChanged := contract.Components.Schemas["WebStreamFleetChanged"]
 	require.Equal(t, "object", fleetChanged.Type)
@@ -167,6 +214,10 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 
 	// Assert all closed string enums carry their exact wire values.
 	for name, values := range map[string][]string{
+		"WebFilePreviewKind": {"markdown", "text", "image", "pdf", "oversized", "binary"},
+		"WebFileErrorCode": {
+			"grant_invalid", "file_not_found", "permission_denied", "non_regular_file", "internal_error",
+		},
 		"WebMode":                     {"local", "lan"},
 		"ProjectKind":                 {"git", "dir"},
 		"WebSessionStatus":            {"starting", "running", "idle", "suspended", "error"},

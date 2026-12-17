@@ -30,7 +30,7 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 		AfterSeq:  0,
 	}).Return(nil, errors.New("stream open failed"))
 
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, reloader)
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader)
 
 	// Act & Assert 406 on unsupported or q=0 Accept headers.
 	for _, accept := range []string{
@@ -114,6 +114,14 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	initCall.RawResult = "secret-should-be-omitted"
 	initEntry := makeTranscriptEntry(0, "subagent", "success", now)
 	initEntry.Subagent = mo.Some(initCall)
+	answer := makeTranscriptEntry(1, "answer", "success", now)
+	answer.FileLinks = []TranscriptFileLink{
+		{RawTarget: "x", Token: "entry-grant", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+	}
+	tool := makeTranscriptEntry(2, "tool", "success", now)
+	tool.ToolArgs = []TranscriptToolArgument{{Key: "file", Value: "x", FileLinks: []TranscriptFileLink{
+		{RawTarget: "x", Token: "arg-grant", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+	}}}
 
 	gomock.InOrder(
 		// 1. transcript_patches (ONLY event type that emits id: <seq>; omits init raw_result).
@@ -126,6 +134,8 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 				Seq: 43,
 				Patches: []TranscriptPatch{
 					{Op: "append", Entry: initEntry},
+					{Op: "append", Entry: answer},
+					{Op: "update", Entry: tool},
 				},
 				SubagentRoles: map[string]string{"sf-child": "coder"},
 			}),
@@ -174,7 +184,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	)
 	stream.EXPECT().Close()
 
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, reloader)
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader)
 	svc.keepAliveInterval = 20 * time.Millisecond
 
 	req := httptest.NewRequestWithContext(
@@ -203,6 +213,8 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 
 	require.True(t, strings.HasPrefix(frames[1], "id: 43\nevent: transcript_patches\ndata: "))
 	require.NotContains(t, frames[1], "secret-should-be-omitted")
+	require.Contains(t, frames[1], `"token":"entry-grant"`)
+	require.Contains(t, frames[1], `"token":"arg-grant"`)
 	require.Contains(t, frames[1], `"subagent_roles":{"sf-child":"coder"}`)
 
 	require.Equal(t, ": keepalive", frames[2])
