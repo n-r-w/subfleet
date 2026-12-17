@@ -304,7 +304,7 @@ export function SessionsPane({
                 <span className="sf-tree-dot sf-tree-dot-active" title="Active child session" />
               ) : null}
               {!expanded && node.errorDescendants > 0 ? (
-                <span className="sf-tree-dot sf-tree-dot-error" title="Errored child session" />
+                <span className="sf-tree-dot sf-tree-dot-error" title="Failed child session" />
               ) : null}
               {!expanded && node.faultDescendants > 0 ? (
                 <span
@@ -533,9 +533,19 @@ export function SessionsPane({
                             {group.activeCount} active
                           </Tag>
                         ) : null}
-                        {group.errorCount > 0 ? (
+                        {group.completedCount > 0 ? (
+                          <Tag color="success" className="sf-mini-tag">
+                            {group.completedCount} completed
+                          </Tag>
+                        ) : null}
+                        {group.failedCount > 0 ? (
                           <Tag color="error" className="sf-mini-tag">
-                            {group.errorCount} err
+                            {group.failedCount} failed
+                          </Tag>
+                        ) : null}
+                        {group.stoppedCount > 0 ? (
+                          <Tag color="warning" className="sf-mini-tag">
+                            {group.stoppedCount} stopped
                           </Tag>
                         ) : null}
                         {group.faultCount > 0 ? (

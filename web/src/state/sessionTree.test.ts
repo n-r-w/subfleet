@@ -69,15 +69,19 @@ describe('sessionTree builder and ancestor lookup', () => {
     const groups = buildSessionTrees(sessions);
     const path = findSessionAncestorPath(groups, 'sf-grandchild-a1');
 
-    // Assert two root orchestrator groups with rolled-up active/error/fault and descendant stats.
+    // Assert two root orchestrator groups with rolled-up active/completed/failed/fault and descendant stats.
     expect(groups).toHaveLength(2);
     expect(groups[0]?.rootOrchestratorId).toBe('orch-a');
     expect(groups[0]?.totalCount).toBe(3);
     expect(groups[0]?.matchCount).toBe(2);
     expect(groups[0]?.activeCount).toBe(1);
-    expect(groups[0]?.errorCount).toBe(1);
+    expect(groups[0]?.completedCount).toBe(0);
+    expect(groups[0]?.failedCount).toBe(1);
+    expect(groups[0]?.stoppedCount).toBe(0);
     expect(groups[0]?.faultCount).toBe(1);
     expect(groups[0]?.latestActivityAt).toBe('2026-12-17T12:05:00Z');
+    expect(groups[1]?.completedCount).toBe(1);
+    expect(groups[1]?.failedCount).toBe(0);
 
     const rootNode = groups[0]?.roots[0];
     expect(rootNode?.session.id).toBe('sf-root-a');
@@ -111,5 +115,60 @@ describe('sessionTree builder and ancestor lookup', () => {
     expect(groups).toHaveLength(1);
     expect(groups[0]?.totalCount).toBe(2);
     expect(groups[0]?.roots.length).toBeGreaterThanOrEqual(1);
+  });
+
+  // Verifies outcome counters separate completed, failed (both error status and failed outcome), stopped, and active sessions.
+  it('counts completed, failed, stopped, and active outcomes accurately across orchestrator sessions', () => {
+    // Arrange one orchestrator with suspended/failed, error, completed, stopped, and running sessions.
+    const sessions: WebSessionSummary[] = [
+      makeSummary({
+        id: 'sf-ok-1',
+        orchestrator_id: 'orch-mix',
+        root_orchestrator_id: 'orch-mix',
+        status: 'suspended',
+        outcome: 'completed',
+      }),
+      makeSummary({
+        id: 'sf-failed-suspended',
+        orchestrator_id: 'orch-mix',
+        root_orchestrator_id: 'orch-mix',
+        parent_session_id: 'sf-ok-1',
+        status: 'suspended',
+        outcome: 'failed',
+      }),
+      makeSummary({
+        id: 'sf-error-only',
+        orchestrator_id: 'orch-mix',
+        root_orchestrator_id: 'orch-mix',
+        status: 'error',
+        outcome: undefined,
+      }),
+      makeSummary({
+        id: 'sf-stopped',
+        orchestrator_id: 'orch-mix',
+        root_orchestrator_id: 'orch-mix',
+        status: 'suspended',
+        outcome: 'stopped',
+      }),
+      makeSummary({
+        id: 'sf-running-resumed',
+        orchestrator_id: 'orch-mix',
+        root_orchestrator_id: 'orch-mix',
+        status: 'running',
+        outcome: 'completed',
+      }),
+    ];
+
+    // Act build tree groups.
+    const groups = buildSessionTrees(sessions);
+
+    // Assert each session is counted in its mutually exclusive bucket and failed child marks parent errorDescendants.
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.totalCount).toBe(5);
+    expect(groups[0]?.activeCount).toBe(1);
+    expect(groups[0]?.completedCount).toBe(1);
+    expect(groups[0]?.failedCount).toBe(2);
+    expect(groups[0]?.stoppedCount).toBe(1);
+    expect(groups[0]?.roots[0]?.errorDescendants).toBe(1);
   });
 });

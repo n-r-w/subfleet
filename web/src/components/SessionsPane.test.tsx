@@ -264,4 +264,81 @@ describe('SessionsPane hierarchical tree', () => {
     expect(screen.getByText('sf-match')).toBeInTheDocument();
     expect(screen.getByText('1 match')).toBeInTheDocument();
   });
+
+  // Verifies orchestrator group headers display completed, failed, and stopped counters and omit zero counts.
+  it('renders completed, failed, and stopped counters on orchestrator group headers', () => {
+    // Arrange two orchestrators: one mixed (completed, suspended+failed, stopped) and one all-completed.
+    const sessions: WebSessionSummary[] = [
+      makeSession({
+        id: 'sf-1',
+        orchestrator_id: 'orch-170',
+        root_orchestrator_id: 'orch-170',
+        status: 'suspended',
+        outcome: 'completed',
+      }),
+      makeSession({
+        id: 'sf-2',
+        orchestrator_id: 'orch-170',
+        root_orchestrator_id: 'orch-170',
+        status: 'suspended',
+        outcome: 'completed',
+      }),
+      makeSession({
+        id: 'sf-3',
+        orchestrator_id: 'orch-170',
+        root_orchestrator_id: 'orch-170',
+        status: 'suspended',
+        outcome: 'failed',
+      }),
+      makeSession({
+        id: 'sf-4',
+        orchestrator_id: 'orch-170',
+        root_orchestrator_id: 'orch-170',
+        status: 'suspended',
+        outcome: 'stopped',
+      }),
+      makeSession({
+        id: 'sf-5',
+        orchestrator_id: 'orch-201',
+        root_orchestrator_id: 'orch-201',
+        status: 'idle',
+        outcome: 'completed',
+      }),
+    ];
+
+    // Act render sessions pane.
+    render(
+      <SessionsPane
+        projectKey="p_1"
+        projectName="subfleet-go"
+        summary={{ total: 5, active: 0, errored: 0, faulted: 0 }}
+        sessions={sessions}
+        totalMatching={5}
+        totalGroups={2}
+        hasMore={false}
+        isLoading={false}
+        isFetchingNextPage={false}
+        isNotFound={false}
+        availableRoles={['coder']}
+        selectedSessionId={undefined}
+        searchInput=""
+        statusFilter={undefined}
+        roleFilter={undefined}
+        onSearchChange={vi.fn()}
+        onStatusChange={vi.fn()}
+        onRoleChange={vi.fn()}
+        onResetFilters={vi.fn()}
+        onSelectSession={vi.fn()}
+        onLoadMore={vi.fn()}
+      />,
+    );
+
+    // Assert orch-170 shows completed, failed, and stopped counts; orch-201 shows only completed count.
+    expect(screen.getByText('4 sessions')).toBeInTheDocument();
+    expect(screen.getByText('2 completed')).toBeInTheDocument();
+    expect(screen.getByText('1 failed')).toBeInTheDocument();
+    expect(screen.getByText('1 stopped')).toBeInTheDocument();
+    expect(screen.getByText('1 session')).toBeInTheDocument();
+    expect(screen.getByText('1 completed')).toBeInTheDocument();
+  });
 });

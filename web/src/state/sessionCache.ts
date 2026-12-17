@@ -93,6 +93,52 @@ export function applyTranscriptPatches(
   };
 }
 
+export interface ActiveWorkflowState {
+  workflowId: string;
+  stageId: string;
+  stageSummary?: string;
+}
+
+export function deriveActiveWorkflow(
+  entries: readonly TranscriptEntry[],
+): ActiveWorkflowState | undefined {
+  let active: ActiveWorkflowState | undefined;
+  for (const entry of entries) {
+    if (entry.kind !== 'workflow' || !entry.workflow) {
+      continue;
+    }
+    const wf = entry.workflow;
+    switch (wf.kind) {
+      case 'initial_workflow':
+      case 'activate':
+      case 'transition':
+        if (wf.workflow_id && wf.to?.id) {
+          active = {
+            workflowId: wf.workflow_id,
+            stageId: wf.to.id,
+            stageSummary: wf.to.summary || undefined,
+          };
+        }
+        break;
+      case 'replace':
+        if (wf.successor_workflow_id && wf.successor_stage?.id) {
+          active = {
+            workflowId: wf.successor_workflow_id,
+            stageId: wf.successor_stage.id,
+            stageSummary: wf.successor_stage.summary || undefined,
+          };
+        } else {
+          active = undefined;
+        }
+        break;
+      case 'exit':
+        active = undefined;
+        break;
+    }
+  }
+  return active;
+}
+
 export function visibleTranscriptEntries(cache: SessionDetailCache | undefined): TranscriptEntry[] {
   if (!cache) {
     return [];

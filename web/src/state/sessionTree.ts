@@ -16,7 +16,9 @@ export interface OrchestratorGroup {
   totalCount: number;
   matchCount: number;
   activeCount: number;
-  errorCount: number;
+  completedCount: number;
+  failedCount: number;
+  stoppedCount: number;
   faultCount: number;
   latestActivityAt: string;
   previewDescription: string;
@@ -31,6 +33,10 @@ function isActiveStatus(status: WebSessionSummary['status']): boolean {
   return status === 'starting' || status === 'running';
 }
 
+function isFailedSession(session: WebSessionSummary): boolean {
+  return session.status === 'error' || session.outcome === 'failed';
+}
+
 function computeSubtreeStats(node: SessionTreeNode): void {
   let descendantCount = 0;
   let activeDescendants = 0;
@@ -42,7 +48,7 @@ function computeSubtreeStats(node: SessionTreeNode): void {
     computeSubtreeStats(child);
     descendantCount += 1 + child.descendantCount;
     activeDescendants += (isActiveStatus(child.session.status) ? 1 : 0) + child.activeDescendants;
-    errorDescendants += (child.session.status === 'error' ? 1 : 0) + child.errorDescendants;
+    errorDescendants += (isFailedSession(child.session) ? 1 : 0) + child.errorDescendants;
     faultDescendants += (child.session.has_write_fault ? 1 : 0) + child.faultDescendants;
     if (!child.session.context_only || child.hasMatchingDescendant) {
       hasMatchingDescendant = true;
@@ -126,29 +132,35 @@ export function buildSessionTrees(sessions: WebSessionSummary[]): OrchestratorGr
 
     let matchCount = 0;
     let activeCount = 0;
-    let errorCount = 0;
+    let completedCount = 0;
+    let failedCount = 0;
+    let stoppedCount = 0;
     let faultCount = 0;
     let latestActivityAt = items[0]?.latest_activity_at ?? '';
     let latestMs = Date.parse(latestActivityAt);
     let previewDescription = '';
 
     for (const session of items) {
-      if (!session.context_only) {
-        matchCount += 1;
-      }
-      if (isActiveStatus(session.status)) {
-        activeCount += 1;
-      }
-      if (session.status === 'error') {
-        errorCount += 1;
-      }
-      if (session.has_write_fault) {
-        faultCount += 1;
-      }
       const ts = Date.parse(session.latest_activity_at);
       if (!Number.isNaN(ts) && (Number.isNaN(latestMs) || ts > latestMs)) {
         latestMs = ts;
         latestActivityAt = session.latest_activity_at;
+      }
+      if (session.context_only) {
+        continue;
+      }
+      matchCount += 1;
+      if (isActiveStatus(session.status)) {
+        activeCount += 1;
+      } else if (isFailedSession(session)) {
+        failedCount += 1;
+      } else if (session.outcome === 'completed') {
+        completedCount += 1;
+      } else if (session.outcome === 'stopped') {
+        stoppedCount += 1;
+      }
+      if (session.has_write_fault) {
+        faultCount += 1;
       }
     }
 
@@ -165,7 +177,9 @@ export function buildSessionTrees(sessions: WebSessionSummary[]): OrchestratorGr
       totalCount: items.length,
       matchCount,
       activeCount,
-      errorCount,
+      completedCount,
+      failedCount,
+      stoppedCount,
       faultCount,
       latestActivityAt,
       previewDescription,

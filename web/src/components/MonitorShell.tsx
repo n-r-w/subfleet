@@ -10,7 +10,11 @@ import {
   postReload,
 } from '../api/client';
 import type { SessionDetailCache, WebSessionStatus, WebSessionSummary } from '../api/types';
-import { mergeSessionDetailSnapshot, visibleTranscriptEntries } from '../state/sessionCache';
+import {
+  deriveActiveWorkflow,
+  mergeSessionDetailSnapshot,
+  visibleTranscriptEntries,
+} from '../state/sessionCache';
 import type { ThemeMode } from '../state/theme';
 import {
   PROJECT_SESSIONS_QUERY_KEY,
@@ -289,6 +293,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   );
 
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
+  const activeWorkflow = useMemo(() => deriveActiveWorkflow(visibleEntries), [visibleEntries]);
 
   const handleSelectProject = useCallback(
     (key: string) => {
@@ -460,7 +465,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
     return (
       <>
-        <SessionHeader session={sessionDetail.session} onSelectSession={handleSelectSession} />
+        <SessionHeader
+          session={sessionDetail.session}
+          activeWorkflow={activeWorkflow}
+          onSelectSession={handleSelectSession}
+        />
         <TranscriptView
           sessionId={sessionDetail.session.id}
           lastEventSeq={sessionDetail.last_event_seq}

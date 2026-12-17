@@ -557,6 +557,12 @@ pre {
   margin-inline-end: 0;
 }
 
+.sf-detail-workflow-tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sf-detail-dates {
   display: flex;
   flex-wrap: wrap;

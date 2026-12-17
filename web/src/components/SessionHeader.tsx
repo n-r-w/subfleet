@@ -1,15 +1,22 @@
-import { WarningOutlined } from '@ant-design/icons';
+import { BranchesOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, Tag } from 'antd';
 import type { WebSessionDetail } from '../api/types';
+import type { ActiveWorkflowState } from '../state/sessionCache';
 import { formatTimestamp, sessionOutcomeColor, sessionStatusColor } from '../utils/format';
 
 export interface SessionHeaderProps {
   session: WebSessionDetail;
+  activeWorkflow?: ActiveWorkflowState;
   onSelectSession?: (sessionId: string) => void;
 }
 
-export function SessionHeader({ session, onSelectSession }: SessionHeaderProps) {
+export function SessionHeader({ session, activeWorkflow, onSelectSession }: SessionHeaderProps) {
   const modelDisplay = [session.model, session.thinking].filter(Boolean).join(' · ');
+  const workflowTitle = activeWorkflow
+    ? activeWorkflow.stageSummary
+      ? `Workflow ${activeWorkflow.workflowId} · stage ${activeWorkflow.stageId}: ${activeWorkflow.stageSummary}`
+      : `Workflow ${activeWorkflow.workflowId} · stage ${activeWorkflow.stageId}`
+    : undefined;
 
   return (
     <div className="sf-detail-head">
@@ -21,6 +28,16 @@ export function SessionHeader({ session, onSelectSession }: SessionHeaderProps) 
             <Tag color={sessionOutcomeColor(session.outcome)}>{session.outcome}</Tag>
           ) : null}
           <Tag color="purple">{session.agent}</Tag>
+          {activeWorkflow ? (
+            <Tag
+              color="geekblue"
+              icon={<BranchesOutlined />}
+              className="sf-detail-workflow-tag"
+              title={workflowTitle}
+            >
+              {activeWorkflow.workflowId} · {activeWorkflow.stageId}
+            </Tag>
+          ) : null}
           {session.has_write_fault ? (
             <Tag color="warning" icon={<WarningOutlined />}>
               storage fault

@@ -54,4 +54,33 @@ describe('SessionHeader compact layout', () => {
     // Assert parent session selection callback fired.
     expect(onSelectSession).toHaveBeenCalledWith('sf-179');
   });
+
+  // Verifies active workflow and current stage badge renders when active and disappears when absent.
+  it('displays the active workflow and stage with tooltip only when a workflow is active', () => {
+    // Arrange session header with an active workflow state.
+    const { rerender } = render(
+      <SessionHeader
+        session={makeDetail()}
+        activeWorkflow={{
+          workflowId: 'subagent-arch-assessment',
+          stageId: 'business_model',
+          stageSummary: 'Build independent domain model',
+        }}
+      />,
+    );
+
+    // Assert active workflow tag shows workflow ID, stage ID, and stage summary tooltip.
+    const wfBadge = screen.getByText('subagent-arch-assessment · business_model');
+    expect(wfBadge).toBeInTheDocument();
+    expect(wfBadge.closest('.sf-detail-workflow-tag')).toHaveAttribute(
+      'title',
+      'Workflow subagent-arch-assessment · stage business_model: Build independent domain model',
+    );
+
+    // Act clear active workflow (e.g. after workflow exit).
+    rerender(<SessionHeader session={makeDetail()} activeWorkflow={undefined} />);
+
+    // Assert workflow badge is no longer shown.
+    expect(screen.queryByText('subagent-arch-assessment · business_model')).not.toBeInTheDocument();
+  });
 });
