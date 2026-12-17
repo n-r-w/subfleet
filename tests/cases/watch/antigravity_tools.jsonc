@@ -25,8 +25,8 @@
     // Act by expanding the arguments before results arrive, with room for one full owner field.
     {"id":"room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":168,"rows":42}},
     {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
-    // Assert that the structured arguments retain their nested values and types.
-    {"id":"live-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["orchestrator_token","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","CommandLine","/fixture","StartLine","ToolName","lookup_record","\"enabled\": false","\"id\": 47","AGY_NESTED","null"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Assert that the structured arguments retain their nested values and types while omitting opaque orchestrator_token fields from rendered UI cards.
+    {"id":"live-expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["CommandLine","/fixture","StartLine","ToolName","lookup_record","\"enabled\": false","\"id\": 47","AGY_NESTED","null"],"absent":["orchestrator_token","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by sending terminal tool records while the expanded frame is active.
     {"id":"results","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"tool-results"}},
     // Assert that updating the original rows preserves the argument detail and original diagnostic.

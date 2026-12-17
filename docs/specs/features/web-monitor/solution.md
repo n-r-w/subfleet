@@ -26,6 +26,7 @@ In default local-only mode, the Web UI and its API routes are served through the
   - **TanStack Query 5 (`@tanstack/react-query@^5`)** for project listing, paginated session listing (`useInfiniteQuery`), session detail caching, `POST /api/v1/reload` mutation state/duplicate-click guards, and cache invalidation on live SSE signals.
   - **`marked` + `DOMPurify`** for safe client-side Markdown rendering of subagent answers (`FRQ.04`), stripping scripts, event handlers, and unsafe URI schemes (`javascript:`, `data:`).
   - **`openapi-typescript`** (dev dependency) to generate `web/src/api/schema.gen.ts` directly from `api/operator/openapi.yaml`.
+  - **`@biomejs/biome`** (dev dependency, `web/biome.json`) for TypeScript/TSX/CSS formatting and static linting (`npm run format` / `npm run lint`), wired into `task fmt` and `task lint` alongside `npm run typecheck`.
   - **`uPlot` excluded:** No time-series charts or metrics exist in approved requirements; adding a charting library now would be unused complexity.
 - **Asset build and commit workflow:**
   - Add `/web/node_modules/` to `.gitignore`.
@@ -268,15 +269,15 @@ Each browser tab opens **one** `EventSource` to `GET /api/v1/web/stream` (stayin
   - `internal/repository/session`: SQLite recursive root-session CTE (Git repo + subdirs + worktrees collapsed to one project, non-Git `git_common_dir IS NULL`, nested child subagent in another cwd, corrupted parent cycle), `COALESCE(last_turn_at_ms, updated_at_ms)` ordering for `SubmissionFailed` sessions, SQL-level `FaultOverride` counts/filters/ordering/pagination, unfiltered `available_roles`, escaped `_`/`%` case-insensitive search, pagination beyond 20 sessions and >24h.
   - `internal/app`: real in-process daemon tests verifying default local-only mode, dedicated IPv4/IPv6 loopback listener (`[::1]:0`, `127.0.0.1:0`) with bracketed IPv6 `Host` checks, opt-in LAN listener (`SCN.07`: Web UI, Web API, and `POST /api/v1/reload` work on LAN; `/mcp`, `/api/v1/hooks/*`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/workflow-runs`, `/api/v1/workflow-errors` return `404` on LAN; loopback listener continues serving MCP, hooks, Operator API, and Web UI), live SSE `session_updated` on `publishFault` and reconnect parity (`SCN.05`, `SCN.09`), and concurrent shutdown of both servers within timeout with active SSE clients.
 - **Frontend and gate verification:**
-  - `task generate` (TypeSpec + `oapi-codegen` + `openapi-typescript` + Vite 8 build), `task lint` (`golangci-lint`, `nilness`, `ifaceguard`, `govulncheck`), `task check` (race detector + combined Go coverage `>= 88%`).
-  - Focused Vitest or Playwright smoke checks during implementation covering default-collapsed prompts/answers (`SCN.04`), Markdown XSS sanitization, auto-follow pause/resume (`SCN.05`), disconnect/reconnect recovery (`SCN.09`), and zero external network requests / responsive layout (`SCN.10`).
+  - `task generate` (TypeSpec + `oapi-codegen` + `openapi-typescript` + Vite 8 build), `task fmt` (Go formatters + Biome `check --write`), `task lint` (`golangci-lint`, `nilness`, `ifaceguard`, `govulncheck`, Biome `check`, `tsc --noEmit`), `task check` (race detector + combined Go coverage `>= 88%`).
+  - Focused Vitest suites and live Playwright browser checks covering default-collapsed prompts/answers (`SCN.04`), Markdown XSS sanitization, auto-follow pause/resume (`SCN.05`), disconnect/reconnect recovery (`SCN.09`), and zero external network requests / responsive layout (`SCN.10`).
 
 ## Performance and Resource Considerations
 
 - **SQLite concurrency:** Web reads and SSE refreshes use only the existing WAL reader pool (`MaxOpenConns = 4`, `query_only=1`) and never block turn commits on the writer pool.
 - **Large session history (`NRQ.05`):** Project aggregation runs in SQLite via primary-key joins; per-project session lists paginate (`LIMIT 50` default, incremental load-more via TanStack Query `useInfiniteQuery`) so thousands of durable sessions never freeze the browser. (Accepted limitation: `LIMIT/OFFSET` can briefly shift a boundary row if a new session starts while viewing page 2+ before `fleet_changed` triggers TanStack Query's sequential page refetch; multi-column keyset cursors over live fault overlays would be disproportionate complexity for a local developer daemon.)
 - **Live event load:** One SSE connection per browser tab with a `150ms` trailing-edge arm-once throttle on `SubscribeChanges()` avoids HTTP/1.1 connection exhaustion and prevents burst starvation.
-- **Binary size:** Embedded Vite 8 production bundle (React 19 + Ant Design 6 + `marked` + `DOMPurify`) adds ~1-2 MB uncompressed (~350-600 KB gzipped) to the `subfleet` binary, which is acceptable for a local developer daemon binary.
+- **Binary size:** Embedded Vite 8 production bundle (React 19 + Ant Design 6 + `marked` + `DOMPurify`) adds ~865 KB uncompressed (~278 KB gzipped) to the `subfleet` binary, which is acceptable for a local developer daemon binary.
 
 ## Rollout and Data Migration
 

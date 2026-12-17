@@ -23,3 +23,6 @@ Added first-class Claude Code orchestrator support (`subfleet setup claude`, `su
 
 ## RM08[implemented]: Pi CLI orchestrator integration
 Added first-class Pi CLI orchestrator support (`subfleet setup pi` and `subfleet hook pi <event>`), `orchestrator.clients.pi` configuration (`tools`, `exclude_tools`, `replace_system_prompt`), an ownership-protected managed `extensions/subfleet.ts` extension (opt-in `pi --<agent_name>`, system prompt injection, tool filtering, compaction/resume restoration, and delegated subagent isolation), and `mcp.json` registration (`exposure: "direct"`, `timeout: 3600`). See [docs/specs/features/pi-orchestrator/](specs/features/pi-orchestrator/problem.md).
+
+## RM09[implemented]: Web page for monitoring all subagent sessions
+Added an embedded browser monitoring SPA (`web/` built into `internal/controller/web/dist/`) displaying all daemon-managed projects, complete paginated and filterable per-project session history, default-collapsed pre-projected transcripts shared with `sfw` via `internal/usecase/transcript`, live updates over a unified per-tab SSE stream (`/api/v1/web/stream`), in-page daemon configuration reload (`POST /api/v1/reload`), and optional fail-closed LAN access via `server.web` without exposing `/mcp` or `/api/v1/hooks/*` beyond loopback. See [docs/specs/features/web-monitor/](specs/features/web-monitor/problem.md).

@@ -29,6 +29,11 @@ tasks:
       - go tool golangci-lint run --config ./.golangci.yml --build-tags=integration
       - go tool ifaceguard --config ifaceguard.cfg
       - go tool govulncheck ./...
+      - |
+        if [ ! -x web/node_modules/.bin/biome ]; then
+          (cd web && npm ci --ignore-scripts --no-audit --no-fund)
+        fi
+        (cd web && npm run lint && npm run typecheck)
 
   test:
     desc: "Run unit tests"
@@ -56,16 +61,31 @@ tasks:
       - go fmt ./...
       - go tool structfmt --expand=struct --min-elements=2 --base-formatter=none -w .
       - go tool golangci-lint fmt --config .golangci.yml ./...
+      - |
+        if [ ! -x web/node_modules/.bin/biome ]; then
+          (cd web && npm ci --ignore-scripts --no-audit --no-fund)
+        fi
+        (cd web && npm run format)
 
   vet:
     desc: "Run go vet"
     cmds:
       - go vet ./...
 
+  build-web:
+    desc: "Generate TypeScript API types, typecheck, and build the embedded Web Monitor bundle"
+    dir: web
+    cmds:
+      - npm ci --ignore-scripts --no-audit --no-fund
+      - npm run generate:api
+      - npm run typecheck
+      - npm run build
+
   generate:
-    desc: "Generate code (Operator contract requires npm and Node 24.11+ on the Node 24 line)"
+    desc: "Generate code (Operator contract and Web Monitor require npm and Node 24.11+ on the Node 24 line)"
     cmds:
       - go generate ./...
+      - task: build-web
 
   run:
     desc: "Run subfleet"

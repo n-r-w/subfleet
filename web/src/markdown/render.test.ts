@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { renderSafeMarkdown } from './render';
+
+describe('renderSafeMarkdown', () => {
+  // Verifies script tags, inline event handlers, and javascript:/data: URIs are stripped while safe links and code blocks remain intact.
+  it('strips dangerous HTML and unsafe URI schemes while preserving safe links and fenced code blocks', () => {
+    // Arrange malicious and benign Markdown payloads.
+    const input = [
+      '# Report',
+      '',
+      '<script>window.__xss = true</script>',
+      '<img src="x" onerror="alert(1)" />',
+      '<img src="data:image/svg+xml;base64,PHN2Zy8+" alt="inline-data" />',
+      '<img src="https://example.com/ok.png" alt="safe-img" />',
+      '<img src="/local.png" alt="local-img" />',
+      '',
+      '[evil js](javascript:alert(1))',
+      '[evil data](data:text/html,<script>alert(1)</script>)',
+      '[evil proto-rel](//evil.example/phish)',
+      '[safe https](https://example.com/docs)',
+      '[safe http](http://localhost:7337/projects)',
+      '[safe mail](mailto:ops@example.com)',
+      '[safe path](/projects/p_1)',
+      '[safe anchor](#section-1)',
+      '',
+      '```ts',
+      'const value = 42;',
+      '```',
+    ].join('\n');
+
+    // Act render sanitized HTML and parse into a detached DOM container.
+    const html = renderSafeMarkdown(input);
+    const container = document.createElement('div');
+    container.innerHTML = html;
+
+    // Assert dangerous tags and attributes are absent.
+    expect(container.querySelector('script')).toBeNull();
+    expect(html.toLowerCase()).not.toContain('javascript:');
+    expect(html.toLowerCase()).not.toContain('onerror');
+    expect(html.toLowerCase()).not.toContain('data:image');
+    expect(html.toLowerCase()).not.toContain('data:text/html');
+    expect(html).not.toContain('//evil.example');
+
+    // Assert image URI allowlist stripped data: and kept safe https:/ and / URLs.
+    const images = Array.from(container.querySelectorAll('img'));
+    const imgSrcs = images.map((img) => img.getAttribute('src'));
+    expect(imgSrcs).toContain('https://example.com/ok.png');
+    expect(imgSrcs).toContain('/local.png');
+    for (const src of imgSrcs) {
+      if (src !== null) {
+        expect(src.startsWith('data:')).toBe(false);
+      }
+    }
+
+    // Assert anchor URI allowlist preserved http/https/mailto///# and stripped unsafe hrefs.
+    const linksByText = new Map(
+      Array.from(container.querySelectorAll('a')).map((a) => [
+        a.textContent,
+        a.getAttribute('href'),
+      ]),
+    );
+    expect(linksByText.get('evil js')).toBeNull();
+    expect(linksByText.get('evil data')).toBeNull();
+    expect(linksByText.get('evil proto-rel')).toBeNull();
+    expect(linksByText.get('safe https')).toBe('https://example.com/docs');
+    expect(linksByText.get('safe http')).toBe('http://localhost:7337/projects');
+    expect(linksByText.get('safe mail')).toBe('mailto:ops@example.com');
+    expect(linksByText.get('safe path')).toBe('/projects/p_1');
+    expect(linksByText.get('safe anchor')).toBe('#section-1');
+
+    // Assert fenced code block is preserved cleanly.
+    const code = container.querySelector('pre code');
+    expect(code).not.toBeNull();
+    expect(code?.textContent).toContain('const value = 42;');
+  });
+});

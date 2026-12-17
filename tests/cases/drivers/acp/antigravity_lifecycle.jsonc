@@ -77,8 +77,8 @@
     {"id":"watch-check","kind":"await","handler":"CheckWatchScreen","request":{"contains":["[agy-model-1-high]","run_command · echo agy-ok","agy: hello agy"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act: Expand the saved tool rows and verify final arguments and results together.
     {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
-    // Assert the replay retains the original values.
-    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["working_dir","/repo","sfo_acp_owner","agy-ok"],"absent":["commandLine","Cwd"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Assert the replay retains the original values while omitting opaque orchestrator_token fields from rendered UI cards.
+    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["working_dir","/repo","agy-ok"],"absent":["commandLine","Cwd","orchestrator_token","sfo_acp_owner"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"watch-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"watch-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
 

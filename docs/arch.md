@@ -58,9 +58,9 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/domain`:
   - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`client`, `config`, `session`, `catalog`, `driver`, `workflow`); `domain/client` defines shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/session`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
 - `internal/usecase/daemon`:
-  - Purpose: orchestrates serialized configuration reload, atomic managed-agent materialization and guarded pruning across registered `ManagedAgentManager` drivers, dynamic log-level updates via `*slog.LevelVar`, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
+  - Purpose: orchestrates serialized configuration reload (preserving startup `port`, `web`, `state_dir`, and log rotation limits), atomic managed-agent materialization and guarded pruning across registered `ManagedAgentManager` drivers, dynamic log-level updates via `*slog.LevelVar`, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
   - Consumes: `SessionLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
-  - Provides: `controller/http.ReloadUsecase`.
+  - Provides: `controller/http.ReloadUsecase`, `controller/web.ReloadUsecase`.
 - `internal/usecase/mcp`:
   - Purpose: application-layer orchestrator for all 16 MCP operations (discovery/init/workflow previews, delegation tools, and workflow tools), enforcing caller auth selection, single-snapshot catalog consistency, and workflow identity-failure attribution.
   - Consumes: `Catalog`, `Orchestrators`, `Sessions`, `Status`, and `Workflows` (declared in `internal/usecase/mcp/interfaces.go`).
@@ -104,12 +104,20 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: owns stdio MCP bridge handshake sequencing, `pendingCalls`, admission gating, single-flight `ErrUnknownSession` recovery, disconnect teardown, and server-frame forwarding.
   - Consumes: `Upstream` (`infra/mcpbridge`).
   - Provides: `controller/bridge.Usecase`.
+- `internal/usecase/transcript`:
+  - Purpose: pure in-memory transcript projection (`*Projector`) shared between `usecase/watch` and `usecase/webmonitor`, handling tool call/result pairing, 24-field subagent call decoding, subagent role learning, bidirectional workflow tool deduplication, multi-patch `Apply` deltas, and UI-readability `orchestrator_token` omission without TUI/HTTP/SQLite dependencies.
+- `internal/usecase/webmonitor`:
+  - Purpose: fleet-wide project grouping and per-project paginated session listing, live write-fault overlay merging, `LastSeq`-bounded transcript detail projection via `*transcript.Projector`, and unified per-tab SSE stream orchestration (`150ms` persistent trailing-edge throttle on fleet/session changes and atomic `transcript_patches`).
+  - Consumes: `SessionQueryRepository` (`repository/session`), `SessionSource` (`usecase/session`), `LaunchReader`.
+  - Provides: `controller/web.MonitorUsecase`, `controller/web.TranscriptStream`.
 - `internal/usecase/watch`:
-  - Purpose: owns `subfleet watch` data loading, SSE/polling subscriptions, and transcript `history` projection, correlation, subagent role learning, and token redaction, mapping snapshots to `controller/watch/viewdata`.
+  - Purpose: owns `subfleet watch` data loading, SSE/polling subscriptions, and mapping projected `*transcript.Projector` entries into `controller/watch/viewdata`.
   - Consumes: `ClientOpener` / `OperatorClient` (`infra/operatorclient`), `Subscription`, and `ScopeResolver` (`infra/projectdir/watch`).
   - Provides: `controller/watch.Usecase`.
 - `internal/controller/http`:
-  - Purpose: enforces loopback-only `Host`/`Origin` checks, implements `api/operator.StrictServerInterface` for JSON REST routes (`/health`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/workflow-runs`, `/api/v1/workflow-errors`, `/api/v1/reload`, `/api/v1/hooks/session-start`, and `/api/v1/hooks/restore`), reads `domain/workflow.Run` active-stage projection, serves on the HTTP context supplied and canceled by `internal/app`, while the daemon use case detaches a reload from request cancellation only after admitting it, mounts a dedicated `http.Handler` on the same `http.ServeMux` for streaming `GET /api/v1/sessions/{id}/events` (chunked JSONL snapshot by default or live SSE with keepalives, backpressure, pre-header auth errors, and disconnect handling), and mounts `/mcp` as a standard-library `http.Handler` supplied by `internal/app`.
+  - Purpose: enforces loopback-only `Host`/`Origin` checks, implements `api/operator.StrictServerInterface` for JSON REST routes (`/health`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/workflow-runs`, `/api/v1/workflow-errors`, `/api/v1/reload`, `/api/v1/hooks/session-start`, and `/api/v1/hooks/restore`), reads `domain/workflow.Run` active-stage projection, serves on the HTTP context supplied and canceled by `internal/app`, while the daemon use case detaches a reload from request cancellation only after admitting it, mounts a dedicated `http.Handler` on the same `http.ServeMux` for streaming `GET /api/v1/sessions/{id}/events` (chunked JSONL snapshot by default or live SSE with keepalives, backpressure, pre-header auth errors, and disconnect handling), mounts `/mcp` as a standard-library `http.Handler` supplied by `internal/app`, and delegates unmatched non-legacy routes to `controller/web`.
+- `internal/controller/web`:
+  - Purpose: fail-closed Web UI and Web Monitoring API HTTP controller implementing `api/operator/webapi.StrictServerInterface` (`GET /api/v1/projects`, `GET /api/v1/projects/{projectKey}/sessions`, `GET /api/v1/sessions/{id}`, `POST /api/v1/reload`), unified per-tab SSE (`GET /api/v1/web/stream`), CSP/security headers, and embedded static SPA serving (`//go:embed dist`). Mounted on loopback delegation by default, or also on a dedicated local (loopback `Host`/`Origin` guarded) / LAN (`http.NewCrossOriginProtection()` guarded) TCP listener wired by `internal/app`.
 - `internal/controller/mcp`:
   - Purpose: thin Streamable HTTP MCP transport and presentation adapter. Checks `mcpwire.BridgeMarker`, binds the SDK transport session to the external context or one global session ID, tracks admitted tool/prompt calls in cancellation and drain, validates wire-format arguments, filters `tools/list` and paginates `prompts/list`, translates domain errors (`domain/session.RejectionError`, `domain/workflow.OperationError`, `domain/workflow.ErrWorkflowsUnavailable`) into agent-safe guidance per the [MCP tool contract](mcp-contract.md), and delegates all 16 application operations to a single `controller/mcp.Usecase` interface (implemented by `usecase/mcp`).
 - `internal/controller/bridge`:
@@ -297,7 +305,8 @@ flowchart TD
 - cmd/ - new; process entry points with minimal wiring code
   - subfleet/ - CLI argument parsing, process env loading (`internal/config/env`), and dispatch to `serve`, `mcp`, `watch`, `setup`, and `hook`
 - api/ - external API specifications and generated wire code (`*.gen.go`)
-  - operator/ - TypeSpec definitions, OpenAPI spec, `types.gen.go`, `client.gen.go`, and `server.gen.go` (`exclude-tags: [streaming]`)
+  - operator/ - TypeSpec definitions, OpenAPI spec, `types.gen.go`, `client.gen.go`, `server.gen.go` (`exclude-tags: [streaming, web]`), and `webapi/server.gen.go` (`include-tags: [web, reload]`, `exclude-tags: [streaming]`)
+- web/ - React 19 + TypeScript + Ant Design 6 + Vite 8 + Biome SPA source building embedded static assets into `internal/controller/web/dist/`
 - internal/ - private application packages
   - app/ - dependency wiring, `internal/infra/logging` setup, startup and 4-phase graceful shutdown
   - config/ - daemon YAML loader, shared `orchestrator:` validation, and `DriverConfigDecoder`/`ServerConfigDecoder`/`OrchestratorClientConfigDecoder` contracts
@@ -328,9 +337,12 @@ flowchart TD
       - pi/ - Pi setup rules, `agent_name` syntax validation, ownership checks, and install/uninstall/dry-run planning
     - clienthook/ - provider-neutral client hook orchestration (`SessionStart`, `RecordToken`, `Restore`, pseudo-XML formatting)
     - bridge/ - stdio MCP bridge session lifecycle, single-flight unknown-session recovery, and disconnect teardown
-    - watch/ - `subfleet watch` data loading, SSE/polling subscriptions, and transcript `History` projection/redaction
+    - transcript/ - shared pure in-memory transcript projector (`*Projector`) used by `watch` and `webmonitor`
+    - webmonitor/ - fleet-wide project grouping, paginated per-project session queries, live overlay, and unified per-tab SSE stream
+    - watch/ - `subfleet watch` data loading, SSE/polling subscriptions, and `viewdata` adaptation of `*transcript.Projector`
   - controller/ - thin external input/output adapters and transport validation
-    - http/ - loopback HTTP server, strict `/api/v1/...` + `/health` handlers, dedicated streaming handler for `/api/v1/sessions/{id}/events`, `/mcp` handler mount
+    - http/ - loopback HTTP server, strict `/api/v1/...` + `/health` handlers, dedicated streaming handler for `/api/v1/sessions/{id}/events`, `/mcp` handler mount, and fallback delegation to `controller/web`
+    - web/ - fail-closed Web Monitoring REST/SSE/reload controller and embedded static SPA (`//go:embed dist`)
     - mcp/ - thin shared `*mcp.Server` Streamable HTTP transport and presentation adapter delegating all 16 MCP operations to `controller/mcp.Usecase`
     - bridge/ - thin stdio `mcp.IOTransport` / `mcp.Connection` framing and JSON-RPC error sanitization delegating to `usecase/bridge`
     - setup/ - thin CLI setup controller validating options and formatting `[]Action` output
@@ -541,7 +553,7 @@ Internal failures retain their causes until serialization. Operator responses an
 
 - **Process/CLI environment variables**: `SUBFLEET_CONFIG` selects the configuration file. The bridge checks `SUBFLEET_SESSION_ID` separately so that absence selects external access and an empty value fails.
 - **Daemon configuration** (loaded from reloadable YAML file via `internal/config` into `internal/domain/config`):
-  - `server`: `host` (`127.0.0.1`), `port` (default `7337`), `state_dir`, `idle_ttl_seconds`, `max_depth`, `log_level`, `log_max_size_mib` (positive integer, default `10`), `log_max_archives` (positive integer, default `3`), plus driver-owned server fields (`server.tmux_socket` validated by `infra/driver/tmux` even when no tmux backend is configured).
+  - `server`: `host` (`127.0.0.1`), `port` (default `7337`), optional `web` (`host`, `port` defaulting to `7338` when a dedicated listener is configured), `state_dir`, `idle_ttl_seconds`, `max_depth`, `log_level`, `log_max_size_mib` (positive integer, default `10`), `log_max_archives` (positive integer, default `3`), plus driver-owned server fields (`server.tmux_socket` validated by `infra/driver/tmux` even when no tmux backend is configured).
   - `backends`: driver `type`, optional `profile`, executable `bin`, `extra_args`, `env`, and driver/profile-specific backend settings validated by `DriverConfigDecoder` and carried as opaque JSON bytes.
   - `orchestrator`: optional top-level grants for roles and workflows (each defaulting to all configured targets), shared orchestrator profile settings (`agent_name`, `instructions`, `instructions_file`), and strictly validated client-specific subsections under `orchestrator.clients.<client>` (`antigravity`, `claude`, `codex`, `pi`) validated by `OrchestratorClientConfigDecoder`.
   - `agents`: launchable roles with their own grants, each defaulting to none. Roles bind a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, and driver-specific per-agent options validated against the selected backend and carried as opaque JSON bytes.

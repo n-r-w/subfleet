@@ -274,6 +274,31 @@ A client disconnect, completed delegated turn or daemon restart does not end a r
 
 ## Monitor sessions and workflows
 
+### Web monitoring page
+
+Whenever the daemon is running, open its monitoring page in a browser:
+
+```text
+http://127.0.0.1:7337/
+```
+
+Replace `7337` with your configured `server.port`. The monitoring page lists all projects managed by the daemon (grouping Git worktrees and nested delegated subagents under their root project), displays complete active and historical sessions for the selected project with status/role filters and text search, renders default-collapsed transcripts with Markdown formatting and copyable text, streams live updates with auto-follow, and provides a **Reload config** control.
+
+By default, the web page runs in **local-only mode** on `127.0.0.1:<server.port>`. To allow unauthenticated monitoring and config reload from other devices on a trusted local network (LAN), configure `server.web` in `config.yaml` and restart the daemon:
+
+```yaml
+server:
+  host: 127.0.0.1
+  port: 7337
+  web:
+    host: 0.0.0.0   # Optional. Defaults to local-only on 127.0.0.1:<server.port>.
+    port: 7338      # Optional. Defaults to 7338 when a separate web listener is configured.
+```
+
+On startup, `subfleet serve` logs `web_mode` (`local` or `lan`) and `web_addr`. In LAN mode, MCP endpoints (`/mcp`), client hooks (`/api/v1/hooks/*`), and non-web Operator endpoints stay strictly on `127.0.0.1:<server.port>` and are never exposed on the LAN listener.
+
+### Terminal monitor (`sfw`)
+
 Open a terminal in your project directory and run:
 
 ```sh
@@ -370,7 +395,7 @@ Replace `7337` if you configured a different port.
 What reloads live vs. requires a restart:
 
 - **Reloads live:** `orchestrator`, `backends`, `agents`, `workflows_dir` and its contents, `server.max_depth`, and `server.log_level`. Existing conversations keep the settings they started with.
-- **Requires a restart:** switching to a different config file, or changing `server.port`, `server.state_dir`, `server.log_max_size_mib`, or `server.log_max_archives`.
+- **Requires a restart:** switching to a different config file, or changing `server.port`, `server.web`, `server.state_dir`, `server.log_max_size_mib`, or `server.log_max_archives`.
 
 Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
 
