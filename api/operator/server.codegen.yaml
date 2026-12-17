@@ -4,4 +4,4 @@ generate:
   std-http-server: true
   strict-server: true
 output-options:
-  exclude-tags: [streaming]
+  exclude-tags: [streaming, web]

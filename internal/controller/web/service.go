@@ -1,0 +1,134 @@
+package web
+
+import (
+	"context"
+	"encoding/json/v2"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+)
+
+const (
+	cspHeader = "Content-Security-Policy"
+	cspValue  = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' data:; font-src 'self' data:; connect-src 'self'; " +
+		"object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+	contentTypeOptsHdr  = "X-Content-Type-Options"
+	contentTypeOptsVal  = "nosniff"
+	referrerPolicyHdr   = "Referrer-Policy"
+	referrerPolicyVal   = "no-referrer"
+	cacheControlHeader  = "Cache-Control"
+	cacheNoStore        = "no-store"
+	contentTypeHeader   = "Content-Type"
+	jsonMedia           = "application/json"
+	apiPrefix           = "/api"
+	apiSlashPrefix      = "/api/"
+	mcpPrefix           = "/mcp"
+	mcpSlashPrefix      = "/mcp/"
+	healthPrefix        = "/health"
+	healthSlashPrefix   = "/health/"
+	streamPattern       = "GET /api/v1/web/stream"
+	defaultKeepAlive    = 15 * time.Second
+	defaultWriteTimeout = 2 * time.Second
+)
+
+// Service serves the Web Monitor SPA, Web REST endpoints, reload endpoint, and unified SSE stream.
+type Service struct {
+	webMode           string
+	webAddr           string
+	apiMux            *http.ServeMux
+	monitor           MonitorUsecase
+	reloader          ReloadUsecase
+	assets            fs.FS
+	indexHTML         []byte
+	keepAliveInterval time.Duration
+	writeTimeout      time.Duration
+}
+
+var (
+	_ http.Handler                 = (*Service)(nil)
+	_ webapi.StrictServerInterface = (*Service)(nil)
+)
+
+// New builds the Web Monitor HTTP controller using the embedded SPA bundle.
+func New(webMode, webAddr string, monitor MonitorUsecase, reloader ReloadUsecase) *Service {
+	sub, err := fs.Sub(embeddedDist, distDirName)
+	if err != nil {
+		// Embedded dist/ directory is verified at compile time via //go:embed dist.
+		panic(err)
+	}
+	return newWithAssets(webMode, webAddr, monitor, reloader, sub)
+}
+
+func newWithAssets(
+	webMode, webAddr string,
+	monitor MonitorUsecase,
+	reloader ReloadUsecase,
+	assets fs.FS,
+) *Service {
+	indexHTML, _ := fs.ReadFile(assets, indexFileName)
+	apiMux := http.NewServeMux()
+	s := &Service{
+		webMode:           webMode,
+		webAddr:           webAddr,
+		apiMux:            apiMux,
+		monitor:           monitor,
+		reloader:          reloader,
+		assets:            assets,
+		indexHTML:         indexHTML,
+		keepAliveInterval: defaultKeepAlive,
+		writeTimeout:      defaultWriteTimeout,
+	}
+	apiMux.HandleFunc(streamPattern, s.serveStream)
+	webapi.HandlerWithOptions(webapi.NewStrictHandler(s, nil), webapi.StdHTTPServerOptions{
+		BaseURL:          "",
+		BaseRouter:       apiMux,
+		Middlewares:      nil,
+		ErrorHandlerFunc: writeBindingError,
+	})
+	return s
+}
+
+// ServeHTTP applies security headers and splits API, blocked daemon paths, and embedded static/SPA routes.
+func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set(cspHeader, cspValue)
+	w.Header().Set(contentTypeOptsHdr, contentTypeOptsVal)
+	w.Header().Set(referrerPolicyHdr, referrerPolicyVal)
+
+	cleanPath := path.Clean("/" + r.URL.Path)
+	switch {
+	case cleanPath == apiPrefix || strings.HasPrefix(cleanPath, apiSlashPrefix):
+		w.Header().Set(cacheControlHeader, cacheNoStore)
+		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+			writeWebError(r.Context(), w, http.StatusBadRequest, err)
+			return
+		}
+		s.apiMux.ServeHTTP(w, r)
+
+	case cleanPath == mcpPrefix || strings.HasPrefix(cleanPath, mcpSlashPrefix) ||
+		cleanPath == healthPrefix || strings.HasPrefix(cleanPath, healthSlashPrefix):
+		http.NotFound(w, r)
+
+	default:
+		s.serveStaticOrSPA(w, r, cleanPath)
+	}
+}
+
+func writeBindingError(w http.ResponseWriter, r *http.Request, err error) {
+	writeWebError(r.Context(), w, http.StatusBadRequest, err)
+}
+
+func writeWebError(ctx context.Context, w http.ResponseWriter, status int, err error) {
+	const writeErrMsg = "write Web Monitor HTTP error"
+	w.Header().Set(contentTypeHeader, jsonMedia)
+	w.WriteHeader(status)
+	if writeErr := json.MarshalWrite(w, webapi.ErrorDetail{Error: err.Error()}); writeErr != nil {
+		slog.ErrorContext(ctx, writeErrMsg, "error", writeErr)
+	}
+}

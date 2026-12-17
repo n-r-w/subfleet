@@ -1,0 +1,281 @@
+package web
+
+import (
+	"slices"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+)
+
+const subagentOpInit = "init"
+
+func mapProjectSummary(p *ProjectSummary) webapi.ProjectSummary {
+	return webapi.ProjectSummary{
+		Key:              p.Key,
+		Name:             p.Name,
+		Path:             p.Path,
+		Kind:             webapi.ProjectKind(p.Kind),
+		TotalCount:       p.TotalCount,
+		ActiveCount:      p.ActiveCount,
+		ErrorCount:       p.ErrorCount,
+		FaultCount:       p.FaultCount,
+		LatestActivityAt: p.LatestActivityAt,
+	}
+}
+
+func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
+	var outcome *webapi.WebSessionOutcome
+	if value, ok := s.Outcome.Get(); ok {
+		outcome = new(webapi.WebSessionOutcome(value))
+	}
+	return webapi.WebSessionSummary{
+		Id:               s.ID,
+		LocalId:          s.LocalID,
+		Agent:            s.Agent,
+		Initiator:        s.Initiator,
+		Cwd:              s.CWD,
+		PhysicalCwd:      s.PhysicalCWD,
+		Status:           webapi.WebSessionStatus(s.Status),
+		Outcome:          outcome,
+		Description:      s.Description,
+		HasWriteFault:    s.HasWriteFault,
+		WriteFault:       mapFailure(s.WriteFault),
+		Failure:          mapFailure(s.Failure),
+		CreatedAt:        s.CreatedAt,
+		UpdatedAt:        s.UpdatedAt,
+		LastTurnAt:       s.LastTurnAt.ToPointer(),
+		LastActivityAt:   s.LastActivityAt.ToPointer(),
+		LatestActivityAt: s.LatestActivityAt,
+	}
+}
+
+func mapWebSessionDetail(d *SessionDetail) webapi.WebSessionDetail {
+	s := &d.Summary
+	var outcome *webapi.WebSessionOutcome
+	if value, ok := s.Outcome.Get(); ok {
+		outcome = new(webapi.WebSessionOutcome(value))
+	}
+	return webapi.WebSessionDetail{
+		Id:               s.ID,
+		LocalId:          s.LocalID,
+		Agent:            s.Agent,
+		Initiator:        s.Initiator,
+		Cwd:              s.CWD,
+		PhysicalCwd:      s.PhysicalCWD,
+		Status:           webapi.WebSessionStatus(s.Status),
+		Outcome:          outcome,
+		Description:      s.Description,
+		HasWriteFault:    s.HasWriteFault,
+		WriteFault:       mapFailure(s.WriteFault),
+		Failure:          mapFailure(s.Failure),
+		CreatedAt:        s.CreatedAt,
+		UpdatedAt:        s.UpdatedAt,
+		LastTurnAt:       s.LastTurnAt.ToPointer(),
+		LastActivityAt:   s.LastActivityAt.ToPointer(),
+		LatestActivityAt: s.LatestActivityAt,
+		OrchestratorId:   d.OrchestratorID,
+		Backend:          d.Backend,
+		Driver:           d.Driver,
+		Model:            d.Model.ToPointer(),
+		Thinking:         d.Thinking.ToPointer(),
+		LastEventSeq:     d.LastEventSeq,
+		HasRuntime:       d.HasRuntime,
+		Response:         d.Response.ToPointer(),
+		TurnStartedAt:    d.TurnStartedAt.ToPointer(),
+	}
+}
+
+func mapFailure(failure mo.Option[state.FailureError]) *webapi.Failure {
+	val, ok := failure.Get()
+	if !ok {
+		return nil
+	}
+	return &webapi.Failure{
+		Code:           val.Code,
+		Message:        val.Error(),
+		Uncertain:      val.Uncertain,
+		MayHaveEffects: mo.EmptyableToOption(val.MayHaveEffects).ToPointer(),
+	}
+}
+
+func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
+	var settlement *webapi.TranscriptSettlement
+	if e.Settlement != "" {
+		settlement = new(webapi.TranscriptSettlement(e.Settlement))
+	}
+	var toolState *webapi.TranscriptToolState
+	if e.ToolState != "" {
+		toolState = new(webapi.TranscriptToolState(e.ToolState))
+	}
+	var toolArgs *[]webapi.TranscriptToolArgument
+	if len(e.ToolArgs) > 0 {
+		items := make([]webapi.TranscriptToolArgument, 0, len(e.ToolArgs))
+		for _, arg := range e.ToolArgs {
+			items = append(items, webapi.TranscriptToolArgument{
+				Key:   arg.Key,
+				Value: arg.Value,
+			})
+		}
+		toolArgs = &items
+	}
+	var wf *webapi.WorkflowEvent
+	if event, ok := e.Workflow.Get(); ok {
+		encoded := mapWorkflowEvent(&event)
+		wf = &encoded
+	}
+	var sub *webapi.TranscriptSubagentCall
+	if call, ok := e.Subagent.Get(); ok {
+		encoded := mapSubagentCall(&call)
+		sub = &encoded
+	}
+	return webapi.TranscriptEntry{
+		Index:      e.Index,
+		Kind:       webapi.TranscriptEntryKind(e.Kind),
+		Hidden:     e.Hidden,
+		TurnNumber: e.TurnNumber,
+		CreatedAt:  e.CreatedAt,
+		Status:     webapi.TranscriptEntryStatus(e.Status),
+		Settlement: settlement,
+		EventKind:  optionalStringPtr(e.EventKind),
+		Outcome:    optionalStringPtr(e.Outcome),
+		ToolName:   optionalStringPtr(e.ToolName),
+		ToolState:  toolState,
+		Text:       optionalStringPtr(e.Text),
+		Detail:     optionalStringPtr(e.Detail),
+		Result:     optionalStringPtr(e.Result),
+		ToolArgs:   toolArgs,
+		Workflow:   wf,
+		Subagent:   sub,
+	}
+}
+
+func mapSubagentCall(c *TranscriptSubagentCall) webapi.TranscriptSubagentCall {
+	var rawResult *string
+	if c.Op != subagentOpInit {
+		rawResult = optionalStringPtr(c.RawResult)
+	}
+	var sessionIDs *[]string
+	if len(c.SessionIDs) > 0 {
+		cloned := slices.Clone(c.SessionIDs)
+		sessionIDs = &cloned
+	}
+	var waitResults *[]webapi.TranscriptSubagentWaitResult
+	if len(c.WaitResults) > 0 {
+		items := make([]webapi.TranscriptSubagentWaitResult, 0, len(c.WaitResults))
+		for _, item := range c.WaitResults {
+			items = append(items, webapi.TranscriptSubagentWaitResult{
+				Id:       item.ID,
+				Outcome:  item.Outcome,
+				Response: item.Response.ToPointer(),
+			})
+		}
+		waitResults = &items
+	}
+	var sessions *[]webapi.TranscriptSubagentStatusSession
+	if len(c.Sessions) > 0 {
+		items := make([]webapi.TranscriptSubagentStatusSession, 0, len(c.Sessions))
+		for _, item := range c.Sessions {
+			items = append(items, webapi.TranscriptSubagentStatusSession{
+				Id:          item.ID,
+				Subagent:    item.Subagent,
+				Description: item.Description,
+				Status:      item.Status,
+				Outcome:     optionalStringPtr(item.Outcome),
+			})
+		}
+		sessions = &items
+	}
+	return webapi.TranscriptSubagentCall{
+		Op:                 webapi.TranscriptSubagentOp(c.Op),
+		State:              webapi.TranscriptSubagentCallState(c.State),
+		TargetRole:         optionalStringPtr(c.TargetRole),
+		TargetSessionId:    optionalStringPtr(c.TargetSessionID),
+		SessionIds:         sessionIDs,
+		Cwd:                optionalStringPtr(c.CWD),
+		Description:        optionalStringPtr(c.Description),
+		Prompt:             optionalStringPtr(c.Prompt),
+		Message:            optionalStringPtr(c.Message),
+		Mode:               optionalStringPtr(c.Mode),
+		TimeoutSeconds:     c.TimeoutSeconds.ToPointer(),
+		RawResult:          rawResult,
+		ErrorText:          optionalStringPtr(c.ErrorText),
+		ListParsed:         c.ListParsed,
+		StartedId:          optionalStringPtr(c.StartedID),
+		WaitParsed:         c.WaitParsed,
+		WaitTimeout:        c.WaitTimeout,
+		StatusParsed:       c.StatusParsed,
+		StopOutcome:        optionalStringPtr(c.StopOutcome),
+		WaitResults:        waitResults,
+		Sessions:           sessions,
+		InitSubagents:      mapSubagentListItems(c.InitSubagents),
+		ListItems:          mapSubagentListItems(c.ListItems),
+		AvailableWorkflows: mapSubagentWorkflowItems(c.AvailableWorkflows),
+	}
+}
+
+func mapSubagentListItems(items []TranscriptSubagentListItem) *[]webapi.TranscriptSubagentListItem {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]webapi.TranscriptSubagentListItem, 0, len(items))
+	for _, item := range items {
+		out = append(out, webapi.TranscriptSubagentListItem{
+			Name:        item.Name,
+			Description: item.Description,
+		})
+	}
+	return &out
+}
+
+func mapSubagentWorkflowItems(items []TranscriptSubagentWorkflowItem) *[]webapi.TranscriptSubagentWorkflowItem {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]webapi.TranscriptSubagentWorkflowItem, 0, len(items))
+	for _, item := range items {
+		out = append(out, webapi.TranscriptSubagentWorkflowItem{
+			Id:          item.ID,
+			Description: item.Description,
+		})
+	}
+	return &out
+}
+
+func mapWorkflowEvent(event *workflow.Event) webapi.WorkflowEvent {
+	return webapi.WorkflowEvent{
+		RunId:               event.RunID,
+		WorkflowId:          event.WorkflowID,
+		Revision:            event.Revision,
+		Kind:                webapi.WorkflowEventKind(event.Kind),
+		From:                mapWorkflowStage(event.From),
+		To:                  mapWorkflowStage(event.To),
+		Ground:              event.Ground.ToPointer(),
+		Basis:               event.Basis.ToPointer(),
+		Reason:              event.Reason.ToPointer(),
+		SuccessorId:         event.SuccessorID.ToPointer(),
+		SuccessorWorkflowId: event.SuccessorWorkflow.ToPointer(),
+		SuccessorStage:      mapWorkflowStage(event.SuccessorStage),
+		CreatedAt:           event.CreatedAt,
+	}
+}
+
+func mapWorkflowStage(stage mo.Option[workflow.StageRef]) *webapi.WorkflowStage {
+	ref, ok := stage.Get()
+	if !ok {
+		return nil
+	}
+	return &webapi.WorkflowStage{
+		Id:      ref.ID,
+		Summary: ref.Summary,
+	}
+}
+
+func optionalStringPtr(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return new(value)
+}

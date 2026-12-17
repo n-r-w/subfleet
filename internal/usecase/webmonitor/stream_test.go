@@ -1,0 +1,307 @@
+//go:build !integration
+
+package webmonitor
+
+import (
+	"context"
+	"math"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+)
+
+// TestOpenStreamFleetOnlyEmitsThrottledFleetChanged checks fleet-only streams with no watched session.
+func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
+	t.Parallel()
+	// Arrange a fleet-only stream without any session attachment.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+
+	changes1 := make(chan struct{})
+	changes2 := make(chan struct{})
+	source.EXPECT().SubscribeChanges().Return(changes1)
+	source.EXPECT().SubscribeChanges().Return(changes2)
+
+	svc := New(repo, source, nil)
+	svc.throttleInterval = 15 * time.Millisecond
+
+	// Act by opening a fleet-only stream and firing changes1.
+	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
+		SessionID: mo.None[string](),
+		AfterSeq:  0,
+	})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	close(changes1)
+	ev, err := stream.ReadNext(t.Context())
+
+	// Assert fleet_changed arrives with rev=1.
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventFleetChanged, ev.Kind)
+	require.Equal(t, int64(1), ev.FleetRev)
+}
+
+// TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive checks SCN.08 behavior on /api/v1/web/stream.
+func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
+	t.Parallel()
+	// Arrange a stream attached to a nonexistent session while fleet changes still fire.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+
+	changes1 := make(chan struct{})
+	changes2 := make(chan struct{})
+	released := false
+	source.EXPECT().SubscribeChanges().Return(changes1)
+	source.EXPECT().SubscribeHistory("sf-gone").Return(make(chan struct{}, 1), func() { released = true })
+	repo.EXPECT().GetWebSession(gomock.Any(), "sf-gone").Return(SessionRecord{}, false, nil)
+	source.EXPECT().SubscribeChanges().Return(changes2)
+
+	svc := New(repo, source, nil)
+	svc.throttleInterval = 15 * time.Millisecond
+
+	// Act by opening the stream, reading session_missing, then closing changes1 to trigger fleet_changed.
+	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
+		SessionID: mo.Some("sf-gone"),
+		AfterSeq:  0,
+	})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	ev1, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	close(changes1)
+	ev2, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+
+	// Assert history subscription was released immediately, session_missing arrived first, and fleet_changed works.
+	require.True(t, released)
+	require.Equal(t, webcontroller.StreamEventSessionMissing, ev1.Kind)
+	require.Equal(t, "sf-gone", ev1.MissingSessionID)
+	require.Equal(t, webcontroller.StreamEventFleetChanged, ev2.Kind)
+	require.Equal(t, int64(1), ev2.FleetRev)
+}
+
+// TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle verifies catch-up ordering, persistent throttle,
+// and uncomparable FailureError comparison without panic.
+func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T) {
+	t.Parallel()
+	// Arrange a valid session at after_seq=1 with a catch-up event at seq=2, followed by a live fault update.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+
+	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
+	baseRec := SessionRecord{
+		View: makeSessionView(
+			"sf-live", "loc-live", "coder", "", state.Running, 2, false,
+			mo.None[state.Outcome](), mo.None[string](), mo.None[state.FailureError](),
+		),
+		Owner:            "orch-1",
+		Initiator:        "orchestrator",
+		Backend:          "local",
+		Driver:           "pi_rpc",
+		CWD:              "/repos/demo",
+		PhysicalCWD:      "/repos/demo",
+		ProjectGitDir:    "",
+		ProjectDir:       "/repos/demo",
+		CreatedAt:        now,
+		UpdatedAt:        now,
+		LastActivityAt:   now,
+		TurnStartedAt:    mo.None[time.Time](),
+		LastTurnAt:       mo.None[time.Time](),
+		LatestActivityAt: now,
+		HasWriteFault:    false,
+		Launch:           driver.SavedLaunch{},
+	}
+
+	changes1 := make(chan struct{})
+	changes2 := make(chan struct{})
+	changes3 := make(chan struct{})
+	historyWake := make(chan struct{}, 1)
+	released := false
+
+	source.EXPECT().SubscribeChanges().Return(changes1)
+	source.EXPECT().SubscribeHistory("sf-live").Return(historyWake, func() { released = true })
+	repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(baseRec, true, nil)
+
+	// Silent replay of 1..1.
+	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
+		ID:    "sf-live",
+		After: 0,
+		Upper: 1,
+		Limit: historyPageSize,
+	}).Return([]state.HistoryEvent{
+		{
+			SessionID:    "sf-live",
+			Seq:          1,
+			PromptNumber: 1,
+			Kind:         state.TurnAccepted,
+			CreatedAt:    now,
+			Facts: makeHistoryFacts(
+				mo.Some("initial prompt"), mo.None[state.OutputKind](),
+				mo.None[string](), mo.None[string](), mo.None[string](), nil,
+			),
+		},
+	}, nil)
+
+	// Catch-up read > 1 returns seq 2.
+	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
+		ID:    "sf-live",
+		After: 1,
+		Upper: math.MaxInt64,
+		Limit: historyPageSize,
+	}).Return([]state.HistoryEvent{
+		{
+			SessionID:    "sf-live",
+			Seq:          2,
+			PromptNumber: 1,
+			Kind:         state.Output,
+			CreatedAt:    now.Add(time.Second),
+			Facts: makeHistoryFacts(
+				mo.None[string](), mo.Some(state.Text),
+				mo.Some("catch-up answer"), mo.None[string](), mo.None[string](), nil,
+			),
+		},
+	}, nil)
+
+	// Subsequent reads > 2 return empty until seq 3 is committed, then deliver seq 3.
+	var seq3Committed atomic.Bool
+	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
+		ID:    "sf-live",
+		After: 2,
+		Upper: math.MaxInt64,
+		Limit: historyPageSize,
+	}).DoAndReturn(func(_ context.Context, _ WebEventQuery) ([]state.HistoryEvent, error) {
+		if !seq3Committed.Load() {
+			return nil, nil
+		}
+		return []state.HistoryEvent{
+			{
+				SessionID:    "sf-live",
+				Seq:          3,
+				PromptNumber: 1,
+				Kind:         state.Output,
+				CreatedAt:    now.Add(2 * time.Second),
+				Facts: makeHistoryFacts(
+					mo.None[string](), mo.Some(state.Thinking),
+					mo.Some("thinking..."), mo.None[string](), mo.None[string](), nil,
+				),
+			},
+		}, nil
+	}).AnyTimes()
+	repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(baseRec, true, nil)
+	source.EXPECT().InspectLiveSessions().Return(map[string]state.View{}, map[string]state.AttachHint{})
+
+	// After seq 3, ReadNext reads empty page before waiting for throttle timer.
+	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
+		ID:    "sf-live",
+		After: 3,
+		Upper: math.MaxInt64,
+		Limit: historyPageSize,
+	}).Return(nil, nil).AnyTimes()
+
+	// Throttle fires #1: re-subscribes changes2 BEFORE reading state, detects uncomparable fault -> session_updated.
+	faultRec := baseRec
+	faultRec.View.LastSeq = 3
+	faultView := makeSessionView(
+		"sf-live", "", "", "", state.Error, 3, false,
+		mo.Some(state.Failed), mo.None[string](), mo.Some(state.FailureError{
+			Code:           "storage_error",
+			Cause:          uncomparableError{tags: []string{"disk"}},
+			Uncertain:      true,
+			MayHaveEffects: false,
+		}),
+	)
+	gomock.InOrder(
+		source.EXPECT().SubscribeChanges().Return(changes2),
+		repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(faultRec, true, nil),
+		source.EXPECT().InspectLiveSessions().Return(
+			map[string]state.View{"sf-live": faultView},
+			map[string]state.AttachHint{},
+		),
+		// Throttle fires #2: state unchanged -> fleet_changed ONLY, no duplicate session_updated!
+		source.EXPECT().SubscribeChanges().Return(changes3),
+		repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(faultRec, true, nil),
+		source.EXPECT().InspectLiveSessions().Return(
+			map[string]state.View{"sf-live": faultView},
+			map[string]state.AttachHint{},
+		),
+	)
+
+	svc := New(repo, source, nil)
+	svc.throttleInterval = 40 * time.Millisecond
+
+	// Act: open stream, verify catch-up precedes initial session_updated, test throttle survival across timeout + wake.
+	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
+		SessionID: mo.Some("sf-live"),
+		AfterSeq:  1,
+	})
+	require.NoError(t, err)
+
+	// 1. Catch-up transcript_patches (seq 2) MUST precede initial session_updated.
+	evCatchUp, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventTranscriptPatches, evCatchUp.Kind)
+	require.Equal(t, int64(2), evCatchUp.TranscriptPatches.MustGet().Seq)
+	require.Len(t, evCatchUp.TranscriptPatches.MustGet().Patches, 1)
+	require.Equal(t, 1, evCatchUp.TranscriptPatches.MustGet().Patches[0].Entry.Index)
+
+	// 2. Initial session_updated.
+	evInitSummary, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventSessionUpdated, evInitSummary.Kind)
+	require.Equal(t, state.Running, evInitSummary.Session.MustGet().Summary.Status)
+
+	// 3. Close changes1 to arm throttle timer, then trigger an intervening keepalive timeout AND historyWake!
+	close(changes1)
+	timeoutCtx, cancelTimeout := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	_, timeoutErr := stream.ReadNext(timeoutCtx)
+	cancelTimeout()
+	require.ErrorIs(t, timeoutErr, context.DeadlineExceeded)
+
+	seq3Committed.Store(true)
+	historyWake <- struct{}{}
+	evLivePatch, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventTranscriptPatches, evLivePatch.Kind)
+	require.Equal(t, int64(3), evLivePatch.TranscriptPatches.MustGet().Seq)
+
+	// 4. Armed throttle timer fires and emits fleet_changed + session_updated (with uncomparable error!).
+	evFleet1, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventFleetChanged, evFleet1.Kind)
+	require.Equal(t, int64(1), evFleet1.FleetRev)
+
+	evFaultSummary, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventSessionUpdated, evFaultSummary.Kind)
+	require.True(t, evFaultSummary.Session.MustGet().Summary.HasWriteFault)
+	require.Equal(t, state.Error, evFaultSummary.Session.MustGet().Summary.Status)
+
+	// 5. Close changes2 with identical state: emits fleet_changed (rev 2) and does NOT emit duplicate session_updated.
+	close(changes2)
+	evFleet2, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventFleetChanged, evFleet2.Kind)
+	require.Equal(t, int64(2), evFleet2.FleetRev)
+
+	noDupCtx, cancelNoDup := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	_, noDupErr := stream.ReadNext(noDupCtx)
+	cancelNoDup()
+	require.ErrorIs(t, noDupErr, context.DeadlineExceeded)
+
+	// Assert Close releases history subscription cleanly.
+	stream.Close()
+	require.True(t, released)
+}

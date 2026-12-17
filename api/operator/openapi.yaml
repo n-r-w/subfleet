@@ -3,8 +3,10 @@ info:
   title: Subfleet Operator API
   version: 0.0.0
 tags:
+  - name: reload
   - name: streaming
   - name: hooks
+  - name: web
 paths:
   /api/v1/agents:
     get:
@@ -105,6 +107,102 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/HookSessionStartRequest'
+  /api/v1/projects:
+    get:
+      operationId: GetProjects
+      description: List all projects discovered across durable sessions, ordered active-first then newest activity.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectsResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+  /api/v1/projects/{projectKey}/sessions:
+    get:
+      operationId: GetProjectSessions
+      description: List paginated active and historical sessions strictly for the selected project with optional filters.
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/WebSessionStatus'
+          explode: false
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+          explode: false
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectSessionsResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
   /api/v1/reload:
     post:
       operationId: PostReload
@@ -129,6 +227,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - reload
   /api/v1/sessions:
     get:
       operationId: GetSessions
@@ -173,6 +273,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
+  /api/v1/sessions/{id}:
+    get:
+      operationId: GetSessionDetail
+      description: Return full session metadata and projected chronological transcript bounded at last_event_seq.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionDetailResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
   /api/v1/sessions/{id}/events:
     get:
       operationId: GetSessionEvents
@@ -258,6 +395,59 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
+        - streaming
+  /api/v1/web/stream:
+    get:
+      operationId: GetWebStream
+      description: Unified per-tab SSE stream delivering fleet_changed, session_updated, session_missing, and atomic transcript_patches events.
+      parameters:
+        - name: session
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: after_seq
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+          explode: false
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '406':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
         - streaming
   /api/v1/workflow-errors:
     get:
@@ -774,6 +964,117 @@ components:
           items:
             $ref: '#/components/schemas/HookWorkflowEdge'
       description: Current stage details of a restored active workflow run (workflow_inspect level).
+    ProjectKind:
+      type: string
+      enum:
+        - git
+        - dir
+      description: Canonical project identity classification.
+      x-enum-varnames:
+        - ProjectKindGit
+        - ProjectKindDir
+    ProjectSessionsResponse:
+      type: object
+      required:
+        - project
+        - summary
+        - available_roles
+        - sessions
+        - total_matching
+        - has_more
+      properties:
+        project:
+          $ref: '#/components/schemas/ProjectSummary'
+        summary:
+          $ref: '#/components/schemas/ProjectSessionsSummary'
+        available_roles:
+          type: array
+          items:
+            type: string
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSessionSummary'
+        total_matching:
+          type: integer
+          format: int64
+        has_more:
+          type: boolean
+      description: Paginated sessions, summary counters, and unfiltered available roles for one project.
+    ProjectSessionsSummary:
+      type: object
+      required:
+        - total
+        - active
+        - errored
+        - faulted
+      properties:
+        total:
+          type: integer
+          format: int64
+        active:
+          type: integer
+          format: int64
+        errored:
+          type: integer
+          format: int64
+        faulted:
+          type: integer
+          format: int64
+      description: Unfiltered status counts for the selected project.
+    ProjectSummary:
+      type: object
+      required:
+        - key
+        - name
+        - path
+        - kind
+        - total_count
+        - active_count
+        - error_count
+        - fault_count
+        - latest_activity_at
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+        kind:
+          $ref: '#/components/schemas/ProjectKind'
+        total_count:
+          type: integer
+          format: int64
+        active_count:
+          type: integer
+          format: int64
+        error_count:
+          type: integer
+          format: int64
+        fault_count:
+          type: integer
+          format: int64
+        latest_activity_at:
+          type: string
+          format: date-time
+      description: Aggregated project entry discovered from durable sessions.
+    ProjectsResponse:
+      type: object
+      required:
+        - web_mode
+        - web_addr
+        - projects
+      properties:
+        web_mode:
+          $ref: '#/components/schemas/WebMode'
+        web_addr:
+          type: string
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectSummary'
+      description: Listener metadata and all discovered projects ordered active-first then newest activity.
     ReloadResult:
       type: object
       required:
@@ -887,6 +1188,31 @@ components:
           type: string
           format: date-time
       description: The latest session state and result, including unsaved write faults while the daemon is running.
+    SessionDetailResponse:
+      type: object
+      required:
+        - project_key
+        - session
+        - last_event_seq
+        - entries
+        - subagent_roles
+      properties:
+        project_key:
+          type: string
+        session:
+          $ref: '#/components/schemas/WebSessionDetail'
+        last_event_seq:
+          type: integer
+          format: int64
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptEntry'
+        subagent_roles:
+          type: object
+          additionalProperties:
+            type: string
+      description: Full session detail together with its projected transcript snapshot at last_event_seq.
     Sessions:
       type: object
       required:
@@ -900,6 +1226,524 @@ components:
           items:
             $ref: '#/components/schemas/Session'
       description: Sessions visible under the requested workspace and initiator filters.
+    TranscriptEntry:
+      type: object
+      required:
+        - index
+        - kind
+        - hidden
+        - turn_number
+        - created_at
+        - status
+      properties:
+        index:
+          type: integer
+          minimum: 0
+        kind:
+          $ref: '#/components/schemas/TranscriptEntryKind'
+        hidden:
+          type: boolean
+        turn_number:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/TranscriptEntryStatus'
+        settlement:
+          $ref: '#/components/schemas/TranscriptSettlement'
+        event_kind:
+          type: string
+        outcome:
+          type: string
+        tool_name:
+          type: string
+        tool_state:
+          $ref: '#/components/schemas/TranscriptToolState'
+        text:
+          type: string
+        detail:
+          type: string
+        result:
+          type: string
+        tool_args:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptToolArgument'
+        workflow:
+          $ref: '#/components/schemas/WorkflowEvent'
+        subagent:
+          $ref: '#/components/schemas/TranscriptSubagentCall'
+      description: One projected semantic transcript entry.
+    TranscriptEntryKind:
+      type: string
+      enum:
+        - prompt
+        - answer
+        - thinking
+        - tool
+        - subagent
+        - workflow
+        - diagnostic
+        - session_started
+        - session_suspended
+        - turn_failed
+        - turn_finished_other
+        - interrupt_diagnostic
+        - lifecycle_failure
+        - unknown_event
+      description: Semantic category of a projected transcript entry.
+      x-enum-varnames:
+        - TranscriptEntryPrompt
+        - TranscriptEntryAnswer
+        - TranscriptEntryThinking
+        - TranscriptEntryTool
+        - TranscriptEntrySubagent
+        - TranscriptEntryWorkflow
+        - TranscriptEntryDiagnostic
+        - TranscriptEntrySessionStarted
+        - TranscriptEntrySessionSuspended
+        - TranscriptEntryTurnFailed
+        - TranscriptEntryTurnFinishedOther
+        - TranscriptEntryInterruptDiagnostic
+        - TranscriptEntryLifecycleFailure
+        - TranscriptEntryUnknownEvent
+    TranscriptEntryStatus:
+      type: string
+      enum:
+        - neutral
+        - info
+        - assistant
+        - success
+        - warning
+        - failure
+      description: Semantic severity or actor role of a projected transcript entry.
+      x-enum-varnames:
+        - TranscriptStatusNeutral
+        - TranscriptStatusInfo
+        - TranscriptStatusAssistant
+        - TranscriptStatusSuccess
+        - TranscriptStatusWarning
+        - TranscriptStatusFailure
+    TranscriptPatch:
+      type: object
+      required:
+        - op
+        - entry
+      properties:
+        op:
+          $ref: '#/components/schemas/TranscriptPatchOp'
+        entry:
+          $ref: '#/components/schemas/TranscriptEntry'
+      description: One atomic append or in-place update inside a transcript_patches SSE frame.
+    TranscriptPatchOp:
+      type: string
+      enum:
+        - append
+        - update
+      description: Incremental transcript patch operation.
+      x-enum-varnames:
+        - TranscriptPatchAppend
+        - TranscriptPatchUpdate
+    TranscriptSettlement:
+      type: string
+      enum:
+        - interrupted
+        - canceled before start
+      description: Prompt settlement annotation attached when a turn is stopped.
+      x-enum-varnames:
+        - TranscriptSettlementInterrupted
+        - TranscriptSettlementCanceledBeforeStart
+    TranscriptSubagentCall:
+      type: object
+      required:
+        - op
+        - state
+        - list_parsed
+        - wait_parsed
+        - wait_timeout
+        - status_parsed
+      properties:
+        op:
+          $ref: '#/components/schemas/TranscriptSubagentOp'
+        state:
+          $ref: '#/components/schemas/TranscriptSubagentCallState'
+        target_role:
+          type: string
+        target_session_id:
+          type: string
+        session_ids:
+          type: array
+          items:
+            type: string
+        cwd:
+          type: string
+        description:
+          type: string
+        prompt:
+          type: string
+        message:
+          type: string
+        mode:
+          type: string
+        timeout_seconds:
+          type: number
+          format: double
+        raw_result:
+          type: string
+        error_text:
+          type: string
+        list_parsed:
+          type: boolean
+        started_id:
+          type: string
+        wait_parsed:
+          type: boolean
+        wait_timeout:
+          type: boolean
+        status_parsed:
+          type: boolean
+        stop_outcome:
+          type: string
+        wait_results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptSubagentWaitResult'
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptSubagentStatusSession'
+        init_subagents:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptSubagentListItem'
+        list_items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptSubagentListItem'
+        available_workflows:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptSubagentWorkflowItem'
+      description: Structured arguments and parsed results for one subagent_* or init MCP tool call.
+    TranscriptSubagentCallState:
+      type: string
+      enum:
+        - pending
+        - succeeded
+        - failed
+      description: Execution lifecycle state of a structured subagent MCP tool call.
+      x-enum-varnames:
+        - TranscriptSubagentPending
+        - TranscriptSubagentSucceeded
+        - TranscriptSubagentFailed
+    TranscriptSubagentListItem:
+      type: object
+      required:
+        - name
+        - description
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+      description: One subagent role entry returned by subagent_list or init.
+    TranscriptSubagentOp:
+      type: string
+      enum:
+        - init
+        - subagent_list
+        - subagent_start
+        - subagent_send
+        - subagent_wait
+        - subagent_status
+        - subagent_stop
+      description: Subfleet init or subagent_* MCP tool operation name.
+      x-enum-varnames:
+        - TranscriptSubagentOpInit
+        - TranscriptSubagentOpList
+        - TranscriptSubagentOpStart
+        - TranscriptSubagentOpSend
+        - TranscriptSubagentOpWait
+        - TranscriptSubagentOpStatus
+        - TranscriptSubagentOpStop
+    TranscriptSubagentStatusSession:
+      type: object
+      required:
+        - id
+        - subagent
+        - description
+        - status
+      properties:
+        id:
+          type: string
+        subagent:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+        outcome:
+          type: string
+      description: One session status row returned by subagent_status.
+    TranscriptSubagentWaitResult:
+      type: object
+      required:
+        - id
+        - outcome
+      properties:
+        id:
+          type: string
+        outcome:
+          type: string
+        response:
+          type: string
+          x-omitzero: true
+          x-omitempty: false
+      description: One settled session entry returned by subagent_wait.
+    TranscriptSubagentWorkflowItem:
+      type: object
+      required:
+        - id
+        - description
+      properties:
+        id:
+          type: string
+        description:
+          type: string
+      description: One workflow entry returned by init.
+    TranscriptToolArgument:
+      type: object
+      required:
+        - key
+        - value
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+      description: One formatted structured tool argument.
+    TranscriptToolState:
+      type: string
+      enum:
+        - pending
+        - succeeded
+        - failed
+      description: Execution lifecycle state of a projected generic tool entry.
+      x-enum-varnames:
+        - TranscriptToolPending
+        - TranscriptToolSucceeded
+        - TranscriptToolFailed
+    WebMode:
+      type: string
+      enum:
+        - local
+        - lan
+      description: Active web monitoring access mode reported by the listener.
+      x-enum-varnames:
+        - WebModeLocal
+        - WebModeLAN
+    WebSessionDetail:
+      type: object
+      required:
+        - id
+        - local_id
+        - agent
+        - initiator
+        - cwd
+        - physical_cwd
+        - status
+        - description
+        - has_write_fault
+        - created_at
+        - updated_at
+        - latest_activity_at
+        - orchestrator_id
+        - backend
+        - driver
+        - last_event_seq
+        - has_runtime
+      properties:
+        id:
+          type: string
+        local_id:
+          type: string
+        agent:
+          type: string
+        initiator:
+          type: string
+        cwd:
+          type: string
+        physical_cwd:
+          type: string
+        status:
+          $ref: '#/components/schemas/WebSessionStatus'
+        outcome:
+          $ref: '#/components/schemas/WebSessionOutcome'
+        description:
+          type: string
+        has_write_fault:
+          type: boolean
+        write_fault:
+          $ref: '#/components/schemas/Failure'
+        failure:
+          $ref: '#/components/schemas/Failure'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_turn_at:
+          type: string
+          format: date-time
+        last_activity_at:
+          type: string
+          format: date-time
+        latest_activity_at:
+          type: string
+          format: date-time
+        orchestrator_id:
+          type: string
+        backend:
+          type: string
+        driver:
+          type: string
+        model:
+          type: string
+        thinking:
+          type: string
+        last_event_seq:
+          type: integer
+          format: int64
+        has_runtime:
+          type: boolean
+        response:
+          type: string
+          x-omitzero: true
+          x-omitempty: false
+        turn_started_at:
+          type: string
+          format: date-time
+      description: Full metadata for a selected session, including live storage fault overlay.
+    WebSessionOutcome:
+      type: string
+      enum:
+        - completed
+        - failed
+        - stopped
+      description: Terminal turn outcome exposed by the Web Monitoring API.
+      x-enum-varnames:
+        - WebSessionOutcomeCompleted
+        - WebSessionOutcomeFailed
+        - WebSessionOutcomeStopped
+    WebSessionStatus:
+      type: string
+      enum:
+        - starting
+        - running
+        - idle
+        - suspended
+        - error
+      description: Session lifecycle status exposed by the Web Monitoring API.
+      x-enum-varnames:
+        - WebSessionStatusStarting
+        - WebSessionStatusRunning
+        - WebSessionStatusIdle
+        - WebSessionStatusSuspended
+        - WebSessionStatusError
+    WebSessionSummary:
+      type: object
+      required:
+        - id
+        - local_id
+        - agent
+        - initiator
+        - cwd
+        - physical_cwd
+        - status
+        - description
+        - has_write_fault
+        - created_at
+        - updated_at
+        - latest_activity_at
+      properties:
+        id:
+          type: string
+        local_id:
+          type: string
+        agent:
+          type: string
+        initiator:
+          type: string
+        cwd:
+          type: string
+        physical_cwd:
+          type: string
+        status:
+          $ref: '#/components/schemas/WebSessionStatus'
+        outcome:
+          $ref: '#/components/schemas/WebSessionOutcome'
+        description:
+          type: string
+        has_write_fault:
+          type: boolean
+        write_fault:
+          $ref: '#/components/schemas/Failure'
+        failure:
+          $ref: '#/components/schemas/Failure'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_turn_at:
+          type: string
+          format: date-time
+        last_activity_at:
+          type: string
+          format: date-time
+        latest_activity_at:
+          type: string
+          format: date-time
+      description: Session summary row displayed in the selected project's session list.
+    WebStreamFleetChanged:
+      type: object
+      required:
+        - rev
+      properties:
+        rev:
+          type: integer
+          format: int64
+      description: SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
+    WebStreamSessionMissing:
+      type: object
+      required:
+        - session_id
+      properties:
+        session_id:
+          type: string
+      description: SSE payload for session_missing events when the watched session does not exist.
+    WebStreamTranscriptPatches:
+      type: object
+      required:
+        - seq
+        - patches
+      properties:
+        seq:
+          type: integer
+          format: int64
+        patches:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptPatch'
+        subagent_roles:
+          type: object
+          additionalProperties:
+            type: string
+      description: SSE payload for transcript_patches events emitted atomically per committed HistoryEvent.
     WorkflowError:
       type: object
       required:

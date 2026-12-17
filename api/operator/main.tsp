@@ -374,6 +374,7 @@ model ReloadUnavailable {
 @post
 @route("/api/v1/reload")
 @operationId("PostReload")
+@tag("reload")
 @doc("Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.")
 op reload(): ReloadPublished | ReloadRejected | ReloadUnavailable;
 
@@ -504,4 +505,386 @@ op hookSessionStart(@body body: HookSessionStartRequest): HookSessionStartRespon
 op hookRestore(@body body: HookRestoreRequest): HookRestoreResponse
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 403; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+/** Active web monitoring access mode reported by the listener. */
+@extension("x-enum-varnames", #["WebModeLocal", "WebModeLAN"])
+enum WebMode {
+  local,
+  lan,
+}
+
+/** Canonical project identity classification. */
+@extension("x-enum-varnames", #["ProjectKindGit", "ProjectKindDir"])
+enum ProjectKind {
+  git,
+  dir,
+}
+
+/** Session lifecycle status exposed by the Web Monitoring API. */
+@extension("x-enum-varnames", #["WebSessionStatusStarting", "WebSessionStatusRunning", "WebSessionStatusIdle", "WebSessionStatusSuspended", "WebSessionStatusError"])
+enum WebSessionStatus {
+  starting,
+  running,
+  idle,
+  suspended,
+  error,
+}
+
+/** Terminal turn outcome exposed by the Web Monitoring API. */
+@extension("x-enum-varnames", #["WebSessionOutcomeCompleted", "WebSessionOutcomeFailed", "WebSessionOutcomeStopped"])
+enum WebSessionOutcome {
+  completed,
+  failed,
+  stopped,
+}
+
+/** Semantic category of a projected transcript entry. */
+@extension("x-enum-varnames", #[
+  "TranscriptEntryPrompt",
+  "TranscriptEntryAnswer",
+  "TranscriptEntryThinking",
+  "TranscriptEntryTool",
+  "TranscriptEntrySubagent",
+  "TranscriptEntryWorkflow",
+  "TranscriptEntryDiagnostic",
+  "TranscriptEntrySessionStarted",
+  "TranscriptEntrySessionSuspended",
+  "TranscriptEntryTurnFailed",
+  "TranscriptEntryTurnFinishedOther",
+  "TranscriptEntryInterruptDiagnostic",
+  "TranscriptEntryLifecycleFailure",
+  "TranscriptEntryUnknownEvent",
+])
+enum TranscriptEntryKind {
+  prompt,
+  answer,
+  thinking,
+  tool,
+  subagent,
+  workflow,
+  diagnostic,
+  session_started,
+  session_suspended,
+  turn_failed,
+  turn_finished_other,
+  interrupt_diagnostic,
+  lifecycle_failure,
+  unknown_event,
+}
+
+/** Semantic severity or actor role of a projected transcript entry. */
+@extension("x-enum-varnames", #[
+  "TranscriptStatusNeutral",
+  "TranscriptStatusInfo",
+  "TranscriptStatusAssistant",
+  "TranscriptStatusSuccess",
+  "TranscriptStatusWarning",
+  "TranscriptStatusFailure",
+])
+enum TranscriptEntryStatus {
+  neutral,
+  info,
+  assistant,
+  success,
+  warning,
+  failure,
+}
+
+/** Execution lifecycle state of a projected generic tool entry. */
+@extension("x-enum-varnames", #["TranscriptToolPending", "TranscriptToolSucceeded", "TranscriptToolFailed"])
+enum TranscriptToolState {
+  pending,
+  succeeded,
+  failed,
+}
+
+/** Subfleet init or subagent_* MCP tool operation name. */
+@extension("x-enum-varnames", #[
+  "TranscriptSubagentOpInit",
+  "TranscriptSubagentOpList",
+  "TranscriptSubagentOpStart",
+  "TranscriptSubagentOpSend",
+  "TranscriptSubagentOpWait",
+  "TranscriptSubagentOpStatus",
+  "TranscriptSubagentOpStop",
+])
+enum TranscriptSubagentOp {
+  `init`: "init",
+  subagent_list,
+  subagent_start,
+  subagent_send,
+  subagent_wait,
+  subagent_status,
+  subagent_stop,
+}
+
+/** Execution lifecycle state of a structured subagent MCP tool call. */
+@extension("x-enum-varnames", #["TranscriptSubagentPending", "TranscriptSubagentSucceeded", "TranscriptSubagentFailed"])
+enum TranscriptSubagentCallState {
+  pending,
+  succeeded,
+  failed,
+}
+
+/** Prompt settlement annotation attached when a turn is stopped. */
+@extension("x-enum-varnames", #["TranscriptSettlementInterrupted", "TranscriptSettlementCanceledBeforeStart"])
+enum TranscriptSettlement {
+  interrupted: "interrupted",
+  canceled_before_start: "canceled before start",
+}
+
+/** Incremental transcript patch operation. */
+@extension("x-enum-varnames", #["TranscriptPatchAppend", "TranscriptPatchUpdate"])
+enum TranscriptPatchOp {
+  append,
+  update,
+}
+
+/** Aggregated project entry discovered from durable sessions. */
+model ProjectSummary {
+  key: string;
+  name: string;
+  path: string;
+  kind: ProjectKind;
+  total_count: int64;
+  active_count: int64;
+  error_count: int64;
+  fault_count: int64;
+  latest_activity_at: utcDateTime;
+}
+
+/** Listener metadata and all discovered projects ordered active-first then newest activity. */
+model ProjectsResponse {
+  web_mode: WebMode;
+  web_addr: string;
+  projects: ProjectSummary[];
+}
+
+/** Unfiltered status counts for the selected project. */
+model ProjectSessionsSummary {
+  total: int64;
+  active: int64;
+  errored: int64;
+  faulted: int64;
+}
+
+/** Session summary row displayed in the selected project's session list. */
+model WebSessionSummary {
+  id: string;
+  local_id: string;
+  agent: string;
+  initiator: string;
+  cwd: string;
+  physical_cwd: string;
+  status: WebSessionStatus;
+  outcome?: WebSessionOutcome;
+  description: string;
+  has_write_fault: boolean;
+  write_fault?: Failure;
+  failure?: Failure;
+  created_at: utcDateTime;
+  updated_at: utcDateTime;
+  last_turn_at?: utcDateTime;
+  last_activity_at?: utcDateTime;
+  latest_activity_at: utcDateTime;
+}
+
+/** Paginated sessions, summary counters, and unfiltered available roles for one project. */
+model ProjectSessionsResponse {
+  project: ProjectSummary;
+  summary: ProjectSessionsSummary;
+  available_roles: string[];
+  sessions: WebSessionSummary[];
+  total_matching: int64;
+  has_more: boolean;
+}
+
+/** Full metadata for a selected session, including live storage fault overlay. */
+model WebSessionDetail {
+  ...WebSessionSummary;
+  orchestrator_id: string;
+  backend: string;
+  driver: string;
+  `model`?: string;
+  thinking?: string;
+  last_event_seq: int64;
+  has_runtime: boolean;
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  response?: string;
+  turn_started_at?: utcDateTime;
+}
+
+/** One formatted structured tool argument. */
+model TranscriptToolArgument {
+  key: string;
+  value: string;
+}
+
+/** One subagent role entry returned by subagent_list or init. */
+model TranscriptSubagentListItem {
+  name: string;
+  description: string;
+}
+
+/** One workflow entry returned by init. */
+model TranscriptSubagentWorkflowItem {
+  id: string;
+  description: string;
+}
+
+/** One settled session entry returned by subagent_wait. */
+model TranscriptSubagentWaitResult {
+  id: string;
+  outcome: string;
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  response?: string;
+}
+
+/** One session status row returned by subagent_status. */
+model TranscriptSubagentStatusSession {
+  id: string;
+  subagent: string;
+  description: string;
+  status: string;
+  outcome?: string;
+}
+
+/** Structured arguments and parsed results for one subagent_* or init MCP tool call. */
+model TranscriptSubagentCall {
+  `op`: TranscriptSubagentOp;
+  state: TranscriptSubagentCallState;
+  target_role?: string;
+  target_session_id?: string;
+  session_ids?: string[];
+  cwd?: string;
+  description?: string;
+  prompt?: string;
+  message?: string;
+  mode?: string;
+  timeout_seconds?: float64;
+  raw_result?: string;
+  error_text?: string;
+  list_parsed: boolean;
+  started_id?: string;
+  wait_parsed: boolean;
+  wait_timeout: boolean;
+  status_parsed: boolean;
+  stop_outcome?: string;
+  wait_results?: TranscriptSubagentWaitResult[];
+  sessions?: TranscriptSubagentStatusSession[];
+  init_subagents?: TranscriptSubagentListItem[];
+  list_items?: TranscriptSubagentListItem[];
+  available_workflows?: TranscriptSubagentWorkflowItem[];
+}
+
+/** One projected semantic transcript entry. */
+model TranscriptEntry {
+  @minValue(0)
+  index: integer;
+  kind: TranscriptEntryKind;
+  hidden: boolean;
+  turn_number: int64;
+  created_at: utcDateTime;
+  status: TranscriptEntryStatus;
+  settlement?: TranscriptSettlement;
+  event_kind?: string;
+  outcome?: string;
+  tool_name?: string;
+  tool_state?: TranscriptToolState;
+  text?: string;
+  detail?: string;
+  result?: string;
+  tool_args?: TranscriptToolArgument[];
+  workflow?: WorkflowEvent;
+  subagent?: TranscriptSubagentCall;
+}
+
+/** Full session detail together with its projected transcript snapshot at last_event_seq. */
+model SessionDetailResponse {
+  project_key: string;
+  session: WebSessionDetail;
+  last_event_seq: int64;
+  entries: TranscriptEntry[];
+  subagent_roles: Record<string>;
+}
+
+/** One atomic append or in-place update inside a transcript_patches SSE frame. */
+model TranscriptPatch {
+  `op`: TranscriptPatchOp;
+  entry: TranscriptEntry;
+}
+
+/** SSE payload for fleet_changed events notifying the browser to refresh project and session summaries. */
+model WebStreamFleetChanged {
+  rev: int64;
+}
+
+/** SSE payload for session_missing events when the watched session does not exist. */
+model WebStreamSessionMissing {
+  session_id: string;
+}
+
+/** SSE payload for transcript_patches events emitted atomically per committed HistoryEvent. */
+model WebStreamTranscriptPatches {
+  seq: int64;
+  patches: TranscriptPatch[];
+  subagent_roles?: Record<string>;
+}
+
+@get
+@route("/api/v1/projects")
+@operationId("GetProjects")
+@tag("web")
+@doc("List all projects discovered across durable sessions, ordered active-first then newest activity.")
+op getProjects(): ProjectsResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/projects/{projectKey}/sessions")
+@operationId("GetProjectSessions")
+@tag("web")
+@doc("List paginated active and historical sessions strictly for the selected project with optional filters.")
+op getProjectSessions(
+  @path projectKey: string,
+  @query status?: WebSessionStatus,
+  @query role?: string,
+  @query q?: string,
+  @query @minValue(1) @maxValue(200) limit?: integer,
+  @query @minValue(0) offset?: integer,
+): ProjectSessionsResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/sessions/{id}")
+@operationId("GetSessionDetail")
+@tag("web")
+@doc("Return full session metadata and projected chronological transcript bounded at last_event_seq.")
+op getSessionDetail(
+  @path id: string,
+): SessionDetailResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/stream")
+@operationId("GetWebStream")
+@tag("web")
+@tag("streaming")
+@doc("Unified per-tab SSE stream delivering fleet_changed, session_updated, session_missing, and atomic transcript_patches events.")
+op getWebStream(
+  @query session?: string,
+  @query @minValue(0) after_seq?: int64,
+  @header("Last-Event-ID") lastEventId?: string,
+): {
+  @header contentType: "text/event-stream";
+  @body framed: bytes;
+} | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 406; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };

@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
+	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
@@ -30,7 +31,10 @@ type Service struct {
 	reloads sync.WaitGroup
 }
 
-var _ httpcontroller.ReloadUsecase = (*Service)(nil)
+var (
+	_ httpcontroller.ReloadUsecase = (*Service)(nil)
+	_ webcontroller.ReloadUsecase  = (*Service)(nil)
+)
 
 // startupSettings are bound to resources the daemon does not recreate on reload.
 type startupSettings struct {

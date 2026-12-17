@@ -1,0 +1,351 @@
+package webmonitor
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"maps"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/samber/mo"
+
+	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/transcript"
+)
+
+const (
+	// historyPageSize bounds each durable event read transaction.
+	historyPageSize = 64
+
+	// defaultThrottleInterval coalesces rapid fleet-change broadcasts on the unified SSE stream.
+	defaultThrottleInterval = 150 * time.Millisecond
+
+	projectKeyPrefix = "p_"
+	projectKeyHexLen = 16
+	gitDirSuffix     = ".git"
+	gitHashPrefix    = "git:"
+	dirHashPrefix    = "dir:"
+)
+
+// Service orchestrates project-scoped monitoring queries and live SSE streams.
+type Service struct {
+	repo             SessionQueryRepository
+	source           SessionSource
+	launches         map[driver.Kind]LaunchReader
+	throttleInterval time.Duration
+}
+
+var _ webcontroller.MonitorUsecase = (*Service)(nil)
+
+// New constructs the web monitoring use case.
+func New(
+	repo SessionQueryRepository,
+	source SessionSource,
+	launches map[driver.Kind]LaunchReader,
+) *Service {
+	return &Service{
+		repo:             repo,
+		source:           source,
+		launches:         launches,
+		throttleInterval: defaultThrottleInterval,
+	}
+}
+
+// ListProjects returns all canonical projects ordered active-first, then newest activity, then key ascending.
+func (s *Service) ListProjects(ctx context.Context) ([]webcontroller.ProjectSummary, error) {
+	faults, _ := s.source.InspectLiveSessions()
+	rows, err := s.repo.ListProjects(ctx, buildFaultOverrides(faults))
+	if err != nil {
+		return nil, err
+	}
+	projects := make([]webcontroller.ProjectSummary, 0, len(rows))
+	for i := range rows {
+		projects = append(projects, projectSummaryFromRow(&rows[i]))
+	}
+	slices.SortFunc(projects, compareProjectSummaries)
+	return projects, nil
+}
+
+// ListProjectSessions resolves the opaque project key and returns one consistent filtered/paginated snapshot.
+func (s *Service) ListProjectSessions(
+	ctx context.Context,
+	query webcontroller.ProjectSessionsQuery,
+) (webcontroller.ProjectSessionsPage, error) {
+	faults, _ := s.source.InspectLiveSessions()
+	overrides := buildFaultOverrides(faults)
+
+	rows, err := s.repo.ListProjects(ctx, overrides)
+	if err != nil {
+		return webcontroller.ProjectSessionsPage{}, err
+	}
+	target, found := findProjectByKey(rows, query.ProjectKey)
+	if !found {
+		return webcontroller.ProjectSessionsPage{}, fmt.Errorf(
+			"%w: %q", webcontroller.ErrUnknownProject, query.ProjectKey,
+		)
+	}
+
+	result, err := s.repo.ListProjectSessions(ctx, ProjectSessionsQuery{
+		ProjectGitDir: target.ProjectGitDir,
+		ProjectDir:    target.ProjectDir,
+		Status:        query.Status,
+		Role:          query.Role,
+		Query:         query.Query,
+		Limit:         query.Limit,
+		Offset:        query.Offset,
+		Faults:        overrides,
+	})
+	if err != nil {
+		return webcontroller.ProjectSessionsPage{}, err
+	}
+	if !result.Found {
+		return webcontroller.ProjectSessionsPage{}, fmt.Errorf(
+			"%w: %q", webcontroller.ErrUnknownProject, query.ProjectKey,
+		)
+	}
+
+	sessions := make([]webcontroller.SessionSummary, 0, len(result.Sessions))
+	for i := range result.Sessions {
+		sessions = append(sessions, buildSessionSummary(&result.Sessions[i], faults))
+	}
+
+	project := projectSummaryFromRow(&result.Project)
+	return webcontroller.ProjectSessionsPage{
+		Project: project,
+		Summary: webcontroller.ProjectSessionsSummary{
+			Total:   project.TotalCount,
+			Active:  project.ActiveCount,
+			Errored: project.ErrorCount,
+			Faulted: project.FaultCount,
+		},
+		AvailableRoles: result.AvailableRoles,
+		Sessions:       sessions,
+		TotalMatching:  result.TotalMatching,
+		HasMore:        result.HasMore,
+	}, nil
+}
+
+// GetSessionDetail loads one session with live fault overlay and projects durable events bounded at LastSeq.
+func (s *Service) GetSessionDetail(
+	ctx context.Context,
+	sessionID string,
+) (webcontroller.SessionDetailView, error) {
+	detail, key, found, err := s.loadSessionDetail(ctx, sessionID)
+	if err != nil {
+		return webcontroller.SessionDetailView{}, err
+	}
+	if !found {
+		return webcontroller.SessionDetailView{}, fmt.Errorf(
+			"%w: %q", webcontroller.ErrUnknownSession, sessionID,
+		)
+	}
+
+	var projector transcript.Projector
+	after := int64(0)
+	upper := detail.LastEventSeq
+	for after < upper {
+		page, pageErr := s.repo.ReadWebEventPage(ctx, WebEventQuery{
+			ID:    sessionID,
+			After: after,
+			Upper: upper,
+			Limit: historyPageSize,
+		})
+		if pageErr != nil {
+			return webcontroller.SessionDetailView{}, pageErr
+		}
+		if len(page) == 0 {
+			break
+		}
+		for i := range page {
+			projector.Apply(page[i])
+			after = page[i].Seq
+		}
+	}
+
+	projected := projector.Entries()
+	entries := make([]webcontroller.TranscriptEntry, 0, len(projected))
+	for i := range projected {
+		entries = append(entries, mapTranscriptEntry(&projected[i]))
+	}
+	roles := maps.Clone(projector.SubagentRoles())
+	if roles == nil {
+		roles = make(map[string]string)
+	}
+
+	return webcontroller.SessionDetailView{
+		ProjectKey:    key,
+		Session:       detail,
+		LastEventSeq:  detail.LastEventSeq,
+		Entries:       entries,
+		SubagentRoles: roles,
+	}, nil
+}
+
+func (s *Service) loadSessionDetail(
+	ctx context.Context,
+	sessionID string,
+) (detail webcontroller.SessionDetail, key string, found bool, err error) {
+	record, found, err := s.repo.GetWebSession(ctx, sessionID)
+	if err != nil {
+		return webcontroller.SessionDetail{}, "", false, err
+	}
+	if !found {
+		return webcontroller.SessionDetail{}, "", false, nil
+	}
+	faults, _ := s.source.InspectLiveSessions()
+	summary := buildSessionSummary(&record, faults)
+	launch := s.inspectLaunch(ctx, &record)
+	key = projectKey(record.ProjectGitDir, record.ProjectDir)
+
+	return webcontroller.SessionDetail{
+		Summary:        summary,
+		OrchestratorID: record.Owner,
+		Backend:        record.Backend,
+		Driver:         record.Driver,
+		Model:          mo.EmptyableToOption(launch.Model),
+		Thinking:       mo.EmptyableToOption(launch.Thinking),
+		LastEventSeq:   record.View.LastSeq,
+		HasRuntime:     record.View.HasRuntime,
+		Response:       record.View.Response,
+		TurnStartedAt:  record.TurnStartedAt,
+	}, key, true, nil
+}
+
+func (s *Service) inspectLaunch(ctx context.Context, record *SessionRecord) driver.LaunchSelection {
+	read, ok := s.launches[driver.Kind(record.Driver)]
+	if !ok {
+		return driver.LaunchSelection{}
+	}
+	launch, err := read(record.Launch)
+	if err != nil {
+		slog.WarnContext(ctx, "cannot inspect saved launch selections", "session_id", record.View.ID, "error", err)
+		return driver.LaunchSelection{}
+	}
+	return launch
+}
+
+func buildFaultOverrides(faults map[string]state.View) []FaultOverride {
+	if len(faults) == 0 {
+		return nil
+	}
+	overrides := make([]FaultOverride, 0, len(faults))
+	for id := range faults {
+		overrides = append(overrides, FaultOverride{
+			SessionID:       id,
+			ExpectedLastSeq: faults[id].LastSeq,
+			Status:          faults[id].Status,
+		})
+	}
+	slices.SortFunc(overrides, func(a, b FaultOverride) int {
+		return cmp.Compare(a.SessionID, b.SessionID)
+	})
+	return overrides
+}
+
+func buildSessionSummary(record *SessionRecord, faults map[string]state.View) webcontroller.SessionSummary {
+	view := record.View
+	hasWriteFault := record.HasWriteFault
+	var writeFault mo.Option[state.FailureError]
+	if fault, found := faults[view.ID]; found && fault.LastSeq == view.LastSeq {
+		// Mirror operator/service.go: overlay live fault status/outcome without replacing committed Failure.
+		view.Status = fault.Status
+		if view.Outcome.IsNone() {
+			view.Outcome = fault.Outcome
+		}
+		writeFault = fault.Failure
+		hasWriteFault = true
+	}
+
+	var lastActivity mo.Option[time.Time]
+	if !record.LastActivityAt.IsZero() {
+		lastActivity = mo.Some(record.LastActivityAt)
+	}
+
+	return webcontroller.SessionSummary{
+		ID:               view.ID,
+		LocalID:          view.LocalID,
+		Agent:            view.Agent,
+		Initiator:        record.Initiator,
+		CWD:              record.CWD,
+		PhysicalCWD:      record.PhysicalCWD,
+		Status:           view.Status,
+		Outcome:          view.Outcome,
+		Description:      view.Description,
+		HasWriteFault:    hasWriteFault,
+		WriteFault:       writeFault,
+		Failure:          view.Failure,
+		CreatedAt:        record.CreatedAt,
+		UpdatedAt:        record.UpdatedAt,
+		LastTurnAt:       record.LastTurnAt,
+		LastActivityAt:   lastActivity,
+		LatestActivityAt: record.LatestActivityAt,
+	}
+}
+
+func projectSummaryFromRow(row *ProjectRow) webcontroller.ProjectSummary {
+	kind, name, path := projectIdentity(row.ProjectGitDir, row.ProjectDir)
+	return webcontroller.ProjectSummary{
+		Key:              projectKey(row.ProjectGitDir, row.ProjectDir),
+		Name:             name,
+		Path:             path,
+		Kind:             kind,
+		TotalCount:       row.TotalCount,
+		ActiveCount:      row.ActiveCount,
+		ErrorCount:       row.ErrorCount,
+		FaultCount:       row.FaultCount,
+		LatestActivityAt: row.LatestActivityAt,
+	}
+}
+
+func projectIdentity(projectGitDir, projectDir string) (kind webcontroller.ProjectKind, name, path string) {
+	if projectGitDir != "" {
+		if filepath.Base(projectGitDir) == gitDirSuffix {
+			repoPath := filepath.Dir(projectGitDir)
+			return webcontroller.ProjectKindGit, filepath.Base(repoPath), repoPath
+		}
+		return webcontroller.ProjectKindGit, filepath.Base(projectGitDir), projectGitDir
+	}
+	return webcontroller.ProjectKindDir, filepath.Base(projectDir), projectDir
+}
+
+func projectKey(projectGitDir, projectDir string) string {
+	var raw string
+	if projectGitDir != "" {
+		raw = gitHashPrefix + projectGitDir
+	} else {
+		raw = dirHashPrefix + projectDir
+	}
+	sum := sha256.Sum256([]byte(raw))
+	return projectKeyPrefix + hex.EncodeToString(sum[:])[:projectKeyHexLen]
+}
+
+func findProjectByKey(rows []ProjectRow, key string) (ProjectRow, bool) {
+	for i := range rows {
+		if projectKey(rows[i].ProjectGitDir, rows[i].ProjectDir) == key {
+			return rows[i], true
+		}
+	}
+	return ProjectRow{}, false
+}
+
+func compareProjectSummaries(a, b webcontroller.ProjectSummary) int {
+	aActive := a.ActiveCount > 0
+	bActive := b.ActiveCount > 0
+	if aActive != bActive {
+		if aActive {
+			return -1
+		}
+		return 1
+	}
+	if diff := cmp.Compare(b.LatestActivityAt.UnixMilli(), a.LatestActivityAt.UnixMilli()); diff != 0 {
+		return diff
+	}
+	return cmp.Compare(a.Key, b.Key)
+}

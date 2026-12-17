@@ -1,0 +1,195 @@
+//go:build !integration
+
+package operator
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
+)
+
+// webSchema captures OpenAPI schema fields inspected by the Web Monitor contract test.
+type webSchema struct {
+	Type                 string               `yaml:"type"`
+	Format               string               `yaml:"format"`
+	Ref                  string               `yaml:"$ref"`
+	Required             []string             `yaml:"required"`
+	Enum                 []string             `yaml:"enum"`
+	Properties           map[string]webSchema `yaml:"properties"`
+	Items                *webSchema           `yaml:"items"`
+	AdditionalProperties *webSchema           `yaml:"additionalProperties"`
+	XOmitEmpty           *bool                `yaml:"x-omitempty"`
+	XOmitZero            *bool                `yaml:"x-omitzero"`
+}
+
+// webOperation captures path operation metadata from the emitted OpenAPI document.
+type webOperation struct {
+	OperationID string   `yaml:"operationId"`
+	Tags        []string `yaml:"tags"`
+	Parameters  []struct {
+		Name     string `yaml:"name"`
+		In       string `yaml:"in"`
+		Required bool   `yaml:"required"`
+	} `yaml:"parameters"`
+	Responses map[string]struct {
+		Content map[string]struct {
+			Schema webSchema `yaml:"schema"`
+		} `yaml:"content"`
+	} `yaml:"responses"`
+}
+
+// TestWebMonitorOpenAPIContract checks Web REST paths, SSE framing, enums, and transcript/subagent schemas.
+func TestWebMonitorOpenAPIContract(t *testing.T) {
+	t.Parallel()
+	// Arrange the emitted OpenAPI contract parsed from openapi.yaml.
+	var contract struct {
+		Paths map[string]struct {
+			Get  *webOperation `yaml:"get"`
+			Post *webOperation `yaml:"post"`
+		} `yaml:"paths"`
+		Components struct {
+			Schemas map[string]webSchema `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+
+	// Act by decoding the embedded OpenAPI specification.
+	require.NoError(t, yaml.Unmarshal(historySpec, &contract))
+
+	// Assert reload tag and all Web Monitoring endpoints exist with expected tags and status codes.
+	reloadOp := contract.Paths["/api/v1/reload"].Post
+	require.NotNil(t, reloadOp)
+	require.Equal(t, "PostReload", reloadOp.OperationID)
+	require.Contains(t, reloadOp.Tags, "reload")
+
+	projectsOp := contract.Paths["/api/v1/projects"].Get
+	require.NotNil(t, projectsOp)
+	require.Equal(t, "GetProjects", projectsOp.OperationID)
+	require.Contains(t, projectsOp.Tags, "web")
+	require.Contains(t, projectsOp.Responses, "200")
+	require.Contains(t, projectsOp.Responses, "400")
+	require.Contains(t, projectsOp.Responses, "500")
+
+	projectSessionsOp := contract.Paths["/api/v1/projects/{projectKey}/sessions"].Get
+	require.NotNil(t, projectSessionsOp)
+	require.Equal(t, "GetProjectSessions", projectSessionsOp.OperationID)
+	require.Contains(t, projectSessionsOp.Tags, "web")
+	require.Contains(t, projectSessionsOp.Responses, "200")
+	require.Contains(t, projectSessionsOp.Responses, "400")
+	require.Contains(t, projectSessionsOp.Responses, "404")
+	require.Contains(t, projectSessionsOp.Responses, "500")
+
+	sessionDetailOp := contract.Paths["/api/v1/sessions/{id}"].Get
+	require.NotNil(t, sessionDetailOp)
+	require.Equal(t, "GetSessionDetail", sessionDetailOp.OperationID)
+	require.Contains(t, sessionDetailOp.Tags, "web")
+	require.Contains(t, sessionDetailOp.Responses, "200")
+	require.Contains(t, sessionDetailOp.Responses, "400")
+	require.Contains(t, sessionDetailOp.Responses, "404")
+	require.Contains(t, sessionDetailOp.Responses, "500")
+
+	streamOp := contract.Paths["/api/v1/web/stream"].Get
+	require.NotNil(t, streamOp)
+	require.Equal(t, "GetWebStream", streamOp.OperationID)
+	require.ElementsMatch(t, []string{"web", "streaming"}, streamOp.Tags)
+	require.Contains(t, streamOp.Responses, "200")
+	require.Contains(t, streamOp.Responses, "400")
+	require.Contains(t, streamOp.Responses, "406")
+	require.Contains(t, streamOp.Responses, "500")
+	streamBody := streamOp.Responses["200"].Content["text/event-stream"].Schema
+	require.Equal(t, "string", streamBody.Type)
+	require.Equal(t, "binary", streamBody.Format)
+	require.Empty(t, streamBody.Ref)
+
+	// Assert SSE envelope schemas are published in components.schemas.
+	fleetChanged := contract.Components.Schemas["WebStreamFleetChanged"]
+	require.Equal(t, "object", fleetChanged.Type)
+	require.ElementsMatch(t, []string{"rev"}, fleetChanged.Required)
+	require.Equal(t, "integer", fleetChanged.Properties["rev"].Type)
+	require.Equal(t, "int64", fleetChanged.Properties["rev"].Format)
+
+	sessionMissing := contract.Components.Schemas["WebStreamSessionMissing"]
+	require.Equal(t, "object", sessionMissing.Type)
+	require.ElementsMatch(t, []string{"session_id"}, sessionMissing.Required)
+	require.Equal(t, "string", sessionMissing.Properties["session_id"].Type)
+
+	patchesEnvelope := contract.Components.Schemas["WebStreamTranscriptPatches"]
+	require.Equal(t, "object", patchesEnvelope.Type)
+	require.ElementsMatch(t, []string{"seq", "patches"}, patchesEnvelope.Required)
+	require.Equal(t, "integer", patchesEnvelope.Properties["seq"].Type)
+	require.Equal(t, "int64", patchesEnvelope.Properties["seq"].Format)
+	require.Equal(t, "array", patchesEnvelope.Properties["patches"].Type)
+	require.NotNil(t, patchesEnvelope.Properties["patches"].Items)
+	require.Equal(t, "#/components/schemas/TranscriptPatch", patchesEnvelope.Properties["patches"].Items.Ref)
+	require.Equal(t, "object", patchesEnvelope.Properties["subagent_roles"].Type)
+
+	patchSchema := contract.Components.Schemas["TranscriptPatch"]
+	require.Equal(t, "object", patchSchema.Type)
+	require.ElementsMatch(t, []string{"op", "entry"}, patchSchema.Required)
+	require.Equal(t, "#/components/schemas/TranscriptPatchOp", patchSchema.Properties["op"].Ref)
+	require.Equal(t, "#/components/schemas/TranscriptEntry", patchSchema.Properties["entry"].Ref)
+
+	// Assert TranscriptEntry keeps event_kind and outcome as free strings for forward-compatible unknown values.
+	entrySchema := contract.Components.Schemas["TranscriptEntry"]
+	require.Equal(t, "object", entrySchema.Type)
+	require.Equal(t, "string", entrySchema.Properties["event_kind"].Type)
+	require.Empty(t, entrySchema.Properties["event_kind"].Ref)
+	require.Equal(t, "string", entrySchema.Properties["outcome"].Type)
+	require.Empty(t, entrySchema.Properties["outcome"].Ref)
+
+	// Assert all 24 fields of TranscriptSubagentCall are published.
+	subagentCall := contract.Components.Schemas["TranscriptSubagentCall"]
+	require.Equal(t, "object", subagentCall.Type)
+	require.Len(t, subagentCall.Properties, 24)
+	for _, field := range []string{
+		"op", "state", "target_role", "target_session_id", "session_ids", "cwd", "description",
+		"prompt", "message", "mode", "timeout_seconds", "raw_result", "error_text", "list_parsed",
+		"started_id", "wait_parsed", "wait_timeout", "status_parsed", "stop_outcome", "wait_results",
+		"sessions", "init_subagents", "list_items", "available_workflows",
+	} {
+		require.Contains(t, subagentCall.Properties, field)
+	}
+
+	// Assert explicit-empty optional string fields carry x-omitempty=false and x-omitzero=true.
+	detailSchema := contract.Components.Schemas["WebSessionDetail"]
+	detailResp := detailSchema.Properties["response"]
+	require.NotNil(t, detailResp.XOmitEmpty)
+	require.False(t, *detailResp.XOmitEmpty)
+	require.NotNil(t, detailResp.XOmitZero)
+	require.True(t, *detailResp.XOmitZero)
+
+	waitResultSchema := contract.Components.Schemas["TranscriptSubagentWaitResult"]
+	waitResp := waitResultSchema.Properties["response"]
+	require.NotNil(t, waitResp.XOmitEmpty)
+	require.False(t, *waitResp.XOmitEmpty)
+	require.NotNil(t, waitResp.XOmitZero)
+	require.True(t, *waitResp.XOmitZero)
+
+	// Assert all closed string enums carry their exact wire values.
+	for name, values := range map[string][]string{
+		"WebMode":                     {"local", "lan"},
+		"ProjectKind":                 {"git", "dir"},
+		"WebSessionStatus":            {"starting", "running", "idle", "suspended", "error"},
+		"WebSessionOutcome":           {"completed", "failed", "stopped"},
+		"TranscriptPatchOp":           {"append", "update"},
+		"TranscriptToolState":         {"pending", "succeeded", "failed"},
+		"TranscriptSubagentCallState": {"pending", "succeeded", "failed"},
+		"TranscriptSubagentOp": {
+			"init", "subagent_list", "subagent_start", "subagent_send",
+			"subagent_wait", "subagent_status", "subagent_stop",
+		},
+		"TranscriptEntryStatus": {
+			"neutral", "info", "assistant", "success", "warning", "failure",
+		},
+		"TranscriptEntryKind": {
+			"prompt", "answer", "thinking", "tool", "subagent", "workflow", "diagnostic",
+			"session_started", "session_suspended", "turn_failed", "turn_finished_other",
+			"interrupt_diagnostic", "lifecycle_failure", "unknown_event",
+		},
+		"TranscriptSettlement": {"interrupted", "canceled before start"},
+	} {
+		enum := contract.Components.Schemas[name]
+		require.Equal(t, "string", enum.Type, name)
+		require.ElementsMatch(t, values, enum.Enum, name)
+	}
+}

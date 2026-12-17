@@ -130,6 +130,24 @@ func (e HistoryOutputKind) Valid() bool {
 	}
 }
 
+// Defines values for ProjectKind.
+const (
+	ProjectKindDir ProjectKind = "dir"
+	ProjectKindGit ProjectKind = "git"
+)
+
+// Valid indicates whether the value is a known member of the ProjectKind enum.
+func (e ProjectKind) Valid() bool {
+	switch e {
+	case ProjectKindDir:
+		return true
+	case ProjectKindGit:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ReloadResultApplied.
 const (
 	True ReloadResultApplied = true
@@ -187,6 +205,267 @@ func (e SessionStatus) Valid() bool {
 	case Starting:
 		return true
 	case Suspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TranscriptEntryKind.
+const (
+	TranscriptEntryAnswer              TranscriptEntryKind = "answer"
+	TranscriptEntryDiagnostic          TranscriptEntryKind = "diagnostic"
+	TranscriptEntryInterruptDiagnostic TranscriptEntryKind = "interrupt_diagnostic"
+	TranscriptEntryLifecycleFailure    TranscriptEntryKind = "lifecycle_failure"
+	TranscriptEntryPrompt              TranscriptEntryKind = "prompt"
+	TranscriptEntrySessionStarted      TranscriptEntryKind = "session_started"
+	TranscriptEntrySessionSuspended    TranscriptEntryKind = "session_suspended"
+	TranscriptEntrySubagent            TranscriptEntryKind = "subagent"
+	TranscriptEntryThinking            TranscriptEntryKind = "thinking"
+	TranscriptEntryTool                TranscriptEntryKind = "tool"
+	TranscriptEntryTurnFailed          TranscriptEntryKind = "turn_failed"
+	TranscriptEntryTurnFinishedOther   TranscriptEntryKind = "turn_finished_other"
+	TranscriptEntryUnknownEvent        TranscriptEntryKind = "unknown_event"
+	TranscriptEntryWorkflow            TranscriptEntryKind = "workflow"
+)
+
+// Valid indicates whether the value is a known member of the TranscriptEntryKind enum.
+func (e TranscriptEntryKind) Valid() bool {
+	switch e {
+	case TranscriptEntryAnswer:
+		return true
+	case TranscriptEntryDiagnostic:
+		return true
+	case TranscriptEntryInterruptDiagnostic:
+		return true
+	case TranscriptEntryLifecycleFailure:
+		return true
+	case TranscriptEntryPrompt:
+		return true
+	case TranscriptEntrySessionStarted:
+		return true
+	case TranscriptEntrySessionSuspended:
+		return true
+	case TranscriptEntrySubagent:
+		return true
+	case TranscriptEntryThinking:
+		return true
+	case TranscriptEntryTool:
+		return true
+	case TranscriptEntryTurnFailed:
+		return true
+	case TranscriptEntryTurnFinishedOther:
+		return true
+	case TranscriptEntryUnknownEvent:
+		return true
+	case TranscriptEntryWorkflow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TranscriptEntryStatus.
+const (
+	TranscriptStatusAssistant TranscriptEntryStatus = "assistant"
+	TranscriptStatusFailure   TranscriptEntryStatus = "failure"
+	TranscriptStatusInfo      TranscriptEntryStatus = "info"
+	TranscriptStatusNeutral   TranscriptEntryStatus = "neutral"
+	TranscriptStatusSuccess   TranscriptEntryStatus = "success"
+	TranscriptStatusWarning   TranscriptEntryStatus = "warning"
+)
+
+// Valid indicates whether the value is a known member of the TranscriptEntryStatus enum.
+func (e TranscriptEntryStatus) Valid() bool {
+	switch e {
+	case TranscriptStatusAssistant:
+		return true
+	case TranscriptStatusFailure:
+		return true
+	case TranscriptStatusInfo:
+		return true
+	case TranscriptStatusNeutral:
+		return true
+	case TranscriptStatusSuccess:
+		return true
+	case TranscriptStatusWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TranscriptPatchOp.
+const (
+	TranscriptPatchAppend TranscriptPatchOp = "append"
+	TranscriptPatchUpdate TranscriptPatchOp = "update"
+)
+
+// Valid indicates whether the value is a known member of the TranscriptPatchOp enum.
+func (e TranscriptPatchOp) Valid() bool {
+	switch e {
+	case TranscriptPatchAppend:
+		return true
+	case TranscriptPatchUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TranscriptSettlement.
+const (
+	TranscriptSettlementCanceledBeforeStart TranscriptSettlement = "canceled before start"
+	TranscriptSettlementInterrupted         TranscriptSettlement = "interrupted"
+)
+
+// Valid indicates whether the value is a known member of the TranscriptSettlement enum.
+func (e TranscriptSettlement) Valid() bool {
+	switch e {
+	case TranscriptSettlementCanceledBeforeStart:
+		return true
+	case TranscriptSettlementInterrupted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TranscriptSubagentCallState.
+const (
+	TranscriptSubagentFailed    TranscriptSubagentCallState = "failed"
+	TranscriptSubagentPending   TranscriptSubagentCallState = "pending"
+	TranscriptSubagentSucceeded TranscriptSubagentCallState = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the TranscriptSubagentCallState enum.
+func (e TranscriptSubagentCallState) Valid() bool {
+	switch e {
+	case TranscriptSubagentFailed:
+		return true
+	case TranscriptSubagentPending:
+		return true
+	case TranscriptSubagentSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TranscriptSubagentOp.
+const (
+	TranscriptSubagentOpInit   TranscriptSubagentOp = "init"
+	TranscriptSubagentOpList   TranscriptSubagentOp = "subagent_list"
+	TranscriptSubagentOpSend   TranscriptSubagentOp = "subagent_send"
+	TranscriptSubagentOpStart  TranscriptSubagentOp = "subagent_start"
+	TranscriptSubagentOpStatus TranscriptSubagentOp = "subagent_status"
+	TranscriptSubagentOpStop   TranscriptSubagentOp = "subagent_stop"
+	TranscriptSubagentOpWait   TranscriptSubagentOp = "subagent_wait"
+)
+
+// Valid indicates whether the value is a known member of the TranscriptSubagentOp enum.
+func (e TranscriptSubagentOp) Valid() bool {
+	switch e {
+	case TranscriptSubagentOpInit:
+		return true
+	case TranscriptSubagentOpList:
+		return true
+	case TranscriptSubagentOpSend:
+		return true
+	case TranscriptSubagentOpStart:
+		return true
+	case TranscriptSubagentOpStatus:
+		return true
+	case TranscriptSubagentOpStop:
+		return true
+	case TranscriptSubagentOpWait:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TranscriptToolState.
+const (
+	TranscriptToolFailed    TranscriptToolState = "failed"
+	TranscriptToolPending   TranscriptToolState = "pending"
+	TranscriptToolSucceeded TranscriptToolState = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the TranscriptToolState enum.
+func (e TranscriptToolState) Valid() bool {
+	switch e {
+	case TranscriptToolFailed:
+		return true
+	case TranscriptToolPending:
+		return true
+	case TranscriptToolSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMode.
+const (
+	WebModeLAN   WebMode = "lan"
+	WebModeLocal WebMode = "local"
+)
+
+// Valid indicates whether the value is a known member of the WebMode enum.
+func (e WebMode) Valid() bool {
+	switch e {
+	case WebModeLAN:
+		return true
+	case WebModeLocal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSessionOutcome.
+const (
+	WebSessionOutcomeCompleted WebSessionOutcome = "completed"
+	WebSessionOutcomeFailed    WebSessionOutcome = "failed"
+	WebSessionOutcomeStopped   WebSessionOutcome = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the WebSessionOutcome enum.
+func (e WebSessionOutcome) Valid() bool {
+	switch e {
+	case WebSessionOutcomeCompleted:
+		return true
+	case WebSessionOutcomeFailed:
+		return true
+	case WebSessionOutcomeStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSessionStatus.
+const (
+	WebSessionStatusError     WebSessionStatus = "error"
+	WebSessionStatusIdle      WebSessionStatus = "idle"
+	WebSessionStatusRunning   WebSessionStatus = "running"
+	WebSessionStatusStarting  WebSessionStatus = "starting"
+	WebSessionStatusSuspended WebSessionStatus = "suspended"
+)
+
+// Valid indicates whether the value is a known member of the WebSessionStatus enum.
+func (e WebSessionStatus) Valid() bool {
+	switch e {
+	case WebSessionStatusError:
+		return true
+	case WebSessionStatusIdle:
+		return true
+	case WebSessionStatusRunning:
+		return true
+	case WebSessionStatusStarting:
+		return true
+	case WebSessionStatusSuspended:
 		return true
 	default:
 		return false
@@ -446,6 +725,55 @@ type HookWorkflowStage struct {
 	Transitions []HookWorkflowEdge `json:"transitions"`
 }
 
+// ProjectKind Canonical project identity classification.
+type ProjectKind string
+
+// ProjectSessionsResponse Paginated sessions, summary counters, and unfiltered available roles for one project.
+type ProjectSessionsResponse struct {
+	AvailableRoles []string `json:"available_roles"`
+	HasMore        bool     `json:"has_more"`
+
+	// Project Aggregated project entry discovered from durable sessions.
+	Project  ProjectSummary      `json:"project"`
+	Sessions []WebSessionSummary `json:"sessions"`
+
+	// Summary Unfiltered status counts for the selected project.
+	Summary       ProjectSessionsSummary `json:"summary"`
+	TotalMatching int64                  `json:"total_matching"`
+}
+
+// ProjectSessionsSummary Unfiltered status counts for the selected project.
+type ProjectSessionsSummary struct {
+	Active  int64 `json:"active"`
+	Errored int64 `json:"errored"`
+	Faulted int64 `json:"faulted"`
+	Total   int64 `json:"total"`
+}
+
+// ProjectSummary Aggregated project entry discovered from durable sessions.
+type ProjectSummary struct {
+	ActiveCount int64  `json:"active_count"`
+	ErrorCount  int64  `json:"error_count"`
+	FaultCount  int64  `json:"fault_count"`
+	Key         string `json:"key"`
+
+	// Kind Canonical project identity classification.
+	Kind             ProjectKind `json:"kind"`
+	LatestActivityAt time.Time   `json:"latest_activity_at"`
+	Name             string      `json:"name"`
+	Path             string      `json:"path"`
+	TotalCount       int64       `json:"total_count"`
+}
+
+// ProjectsResponse Listener metadata and all discovered projects ordered active-first then newest activity.
+type ProjectsResponse struct {
+	Projects []ProjectSummary `json:"projects"`
+	WebAddr  string           `json:"web_addr"`
+
+	// WebMode Active web monitoring access mode reported by the listener.
+	WebMode WebMode `json:"web_mode"`
+}
+
 // ReloadResult Publication result with an optional cleanup warning.
 type ReloadResult struct {
 	Applied ReloadResultApplied `json:"applied"`
@@ -512,11 +840,244 @@ type SessionOutcome string
 // SessionStatus defines model for Session.Status.
 type SessionStatus string
 
+// SessionDetailResponse Full session detail together with its projected transcript snapshot at last_event_seq.
+type SessionDetailResponse struct {
+	Entries      []TranscriptEntry `json:"entries"`
+	LastEventSeq int64             `json:"last_event_seq"`
+	ProjectKey   string            `json:"project_key"`
+
+	// Session Full metadata for a selected session, including live storage fault overlay.
+	Session       WebSessionDetail  `json:"session"`
+	SubagentRoles map[string]string `json:"subagent_roles"`
+}
+
 // Sessions Sessions visible under the requested workspace and initiator filters.
 type Sessions struct {
 	// Agent Requested initiator, absent for an unfiltered listing.
 	Agent    *string   `json:"agent,omitempty"`
 	Sessions []Session `json:"sessions"`
+}
+
+// TranscriptEntry One projected semantic transcript entry.
+type TranscriptEntry struct {
+	CreatedAt time.Time `json:"created_at"`
+	Detail    *string   `json:"detail,omitempty"`
+	EventKind *string   `json:"event_kind,omitempty"`
+	Hidden    bool      `json:"hidden"`
+	Index     int       `json:"index"`
+
+	// Kind Semantic category of a projected transcript entry.
+	Kind    TranscriptEntryKind `json:"kind"`
+	Outcome *string             `json:"outcome,omitempty"`
+	Result  *string             `json:"result,omitempty"`
+
+	// Settlement Prompt settlement annotation attached when a turn is stopped.
+	Settlement *TranscriptSettlement `json:"settlement,omitempty"`
+
+	// Status Semantic severity or actor role of a projected transcript entry.
+	Status TranscriptEntryStatus `json:"status"`
+
+	// Subagent Structured arguments and parsed results for one subagent_* or init MCP tool call.
+	Subagent *TranscriptSubagentCall   `json:"subagent,omitempty"`
+	Text     *string                   `json:"text,omitempty"`
+	ToolArgs *[]TranscriptToolArgument `json:"tool_args,omitempty"`
+	ToolName *string                   `json:"tool_name,omitempty"`
+
+	// ToolState Execution lifecycle state of a projected generic tool entry.
+	ToolState  *TranscriptToolState `json:"tool_state,omitempty"`
+	TurnNumber int64                `json:"turn_number"`
+
+	// Workflow Structured facts for one workflow lifecycle change.
+	Workflow *WorkflowEvent `json:"workflow,omitempty"`
+}
+
+// TranscriptEntryKind Semantic category of a projected transcript entry.
+type TranscriptEntryKind string
+
+// TranscriptEntryStatus Semantic severity or actor role of a projected transcript entry.
+type TranscriptEntryStatus string
+
+// TranscriptPatch One atomic append or in-place update inside a transcript_patches SSE frame.
+type TranscriptPatch struct {
+	// Entry One projected semantic transcript entry.
+	Entry TranscriptEntry `json:"entry"`
+
+	// Op Incremental transcript patch operation.
+	Op TranscriptPatchOp `json:"op"`
+}
+
+// TranscriptPatchOp Incremental transcript patch operation.
+type TranscriptPatchOp string
+
+// TranscriptSettlement Prompt settlement annotation attached when a turn is stopped.
+type TranscriptSettlement string
+
+// TranscriptSubagentCall Structured arguments and parsed results for one subagent_* or init MCP tool call.
+type TranscriptSubagentCall struct {
+	AvailableWorkflows *[]TranscriptSubagentWorkflowItem `json:"available_workflows,omitempty"`
+	Cwd                *string                           `json:"cwd,omitempty"`
+	Description        *string                           `json:"description,omitempty"`
+	ErrorText          *string                           `json:"error_text,omitempty"`
+	InitSubagents      *[]TranscriptSubagentListItem     `json:"init_subagents,omitempty"`
+	ListItems          *[]TranscriptSubagentListItem     `json:"list_items,omitempty"`
+	ListParsed         bool                              `json:"list_parsed"`
+	Message            *string                           `json:"message,omitempty"`
+	Mode               *string                           `json:"mode,omitempty"`
+
+	// Op Subfleet init or subagent_* MCP tool operation name.
+	Op         TranscriptSubagentOp               `json:"op"`
+	Prompt     *string                            `json:"prompt,omitempty"`
+	RawResult  *string                            `json:"raw_result,omitempty"`
+	SessionIds *[]string                          `json:"session_ids,omitempty"`
+	Sessions   *[]TranscriptSubagentStatusSession `json:"sessions,omitempty"`
+	StartedId  *string                            `json:"started_id,omitempty"`
+
+	// State Execution lifecycle state of a structured subagent MCP tool call.
+	State           TranscriptSubagentCallState     `json:"state"`
+	StatusParsed    bool                            `json:"status_parsed"`
+	StopOutcome     *string                         `json:"stop_outcome,omitempty"`
+	TargetRole      *string                         `json:"target_role,omitempty"`
+	TargetSessionId *string                         `json:"target_session_id,omitempty"`
+	TimeoutSeconds  *float64                        `json:"timeout_seconds,omitempty"`
+	WaitParsed      bool                            `json:"wait_parsed"`
+	WaitResults     *[]TranscriptSubagentWaitResult `json:"wait_results,omitempty"`
+	WaitTimeout     bool                            `json:"wait_timeout"`
+}
+
+// TranscriptSubagentCallState Execution lifecycle state of a structured subagent MCP tool call.
+type TranscriptSubagentCallState string
+
+// TranscriptSubagentListItem One subagent role entry returned by subagent_list or init.
+type TranscriptSubagentListItem struct {
+	Description string `json:"description"`
+	Name        string `json:"name"`
+}
+
+// TranscriptSubagentOp Subfleet init or subagent_* MCP tool operation name.
+type TranscriptSubagentOp string
+
+// TranscriptSubagentStatusSession One session status row returned by subagent_status.
+type TranscriptSubagentStatusSession struct {
+	Description string  `json:"description"`
+	Id          string  `json:"id"`
+	Outcome     *string `json:"outcome,omitempty"`
+	Status      string  `json:"status"`
+	Subagent    string  `json:"subagent"`
+}
+
+// TranscriptSubagentWaitResult One settled session entry returned by subagent_wait.
+type TranscriptSubagentWaitResult struct {
+	Id       string  `json:"id"`
+	Outcome  string  `json:"outcome"`
+	Response *string `json:"response,omitzero"`
+}
+
+// TranscriptSubagentWorkflowItem One workflow entry returned by init.
+type TranscriptSubagentWorkflowItem struct {
+	Description string `json:"description"`
+	Id          string `json:"id"`
+}
+
+// TranscriptToolArgument One formatted structured tool argument.
+type TranscriptToolArgument struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// TranscriptToolState Execution lifecycle state of a projected generic tool entry.
+type TranscriptToolState string
+
+// WebMode Active web monitoring access mode reported by the listener.
+type WebMode string
+
+// WebSessionDetail Full metadata for a selected session, including live storage fault overlay.
+type WebSessionDetail struct {
+	Agent       string    `json:"agent"`
+	Backend     string    `json:"backend"`
+	CreatedAt   time.Time `json:"created_at"`
+	Cwd         string    `json:"cwd"`
+	Description string    `json:"description"`
+	Driver      string    `json:"driver"`
+
+	// Failure The original failure and its delivery classification.
+	Failure          *Failure   `json:"failure,omitempty"`
+	HasRuntime       bool       `json:"has_runtime"`
+	HasWriteFault    bool       `json:"has_write_fault"`
+	Id               string     `json:"id"`
+	Initiator        string     `json:"initiator"`
+	LastActivityAt   *time.Time `json:"last_activity_at,omitempty"`
+	LastEventSeq     int64      `json:"last_event_seq"`
+	LastTurnAt       *time.Time `json:"last_turn_at,omitempty"`
+	LatestActivityAt time.Time  `json:"latest_activity_at"`
+	LocalId          string     `json:"local_id"`
+	Model            *string    `json:"model,omitempty"`
+	OrchestratorId   string     `json:"orchestrator_id"`
+
+	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
+	Outcome     *WebSessionOutcome `json:"outcome,omitempty"`
+	PhysicalCwd string             `json:"physical_cwd"`
+	Response    *string            `json:"response,omitzero"`
+
+	// Status Session lifecycle status exposed by the Web Monitoring API.
+	Status        WebSessionStatus `json:"status"`
+	Thinking      *string          `json:"thinking,omitempty"`
+	TurnStartedAt *time.Time       `json:"turn_started_at,omitempty"`
+	UpdatedAt     time.Time        `json:"updated_at"`
+
+	// WriteFault The original failure and its delivery classification.
+	WriteFault *Failure `json:"write_fault,omitempty"`
+}
+
+// WebSessionOutcome Terminal turn outcome exposed by the Web Monitoring API.
+type WebSessionOutcome string
+
+// WebSessionStatus Session lifecycle status exposed by the Web Monitoring API.
+type WebSessionStatus string
+
+// WebSessionSummary Session summary row displayed in the selected project's session list.
+type WebSessionSummary struct {
+	Agent       string    `json:"agent"`
+	CreatedAt   time.Time `json:"created_at"`
+	Cwd         string    `json:"cwd"`
+	Description string    `json:"description"`
+
+	// Failure The original failure and its delivery classification.
+	Failure          *Failure   `json:"failure,omitempty"`
+	HasWriteFault    bool       `json:"has_write_fault"`
+	Id               string     `json:"id"`
+	Initiator        string     `json:"initiator"`
+	LastActivityAt   *time.Time `json:"last_activity_at,omitempty"`
+	LastTurnAt       *time.Time `json:"last_turn_at,omitempty"`
+	LatestActivityAt time.Time  `json:"latest_activity_at"`
+	LocalId          string     `json:"local_id"`
+
+	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
+	Outcome     *WebSessionOutcome `json:"outcome,omitempty"`
+	PhysicalCwd string             `json:"physical_cwd"`
+
+	// Status Session lifecycle status exposed by the Web Monitoring API.
+	Status    WebSessionStatus `json:"status"`
+	UpdatedAt time.Time        `json:"updated_at"`
+
+	// WriteFault The original failure and its delivery classification.
+	WriteFault *Failure `json:"write_fault,omitempty"`
+}
+
+// WebStreamFleetChanged SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
+type WebStreamFleetChanged struct {
+	Rev int64 `json:"rev"`
+}
+
+// WebStreamSessionMissing SSE payload for session_missing events when the watched session does not exist.
+type WebStreamSessionMissing struct {
+	SessionId string `json:"session_id"`
+}
+
+// WebStreamTranscriptPatches SSE payload for transcript_patches events emitted atomically per committed HistoryEvent.
+type WebStreamTranscriptPatches struct {
+	Patches       []TranscriptPatch  `json:"patches"`
+	Seq           int64              `json:"seq"`
+	SubagentRoles *map[string]string `json:"subagent_roles,omitempty"`
 }
 
 // WorkflowError A workflow operation that failed, with its known ownership and original diagnostic.
@@ -619,6 +1180,15 @@ type WorkflowStage struct {
 	Summary string `json:"summary"`
 }
 
+// GetProjectSessionsParams defines parameters for GetProjectSessions.
+type GetProjectSessionsParams struct {
+	Status *WebSessionStatus `form:"status,omitempty" json:"status,omitempty"`
+	Role   *string           `form:"role,omitempty" json:"role,omitempty"`
+	Q      *string           `form:"q,omitempty" json:"q,omitempty"`
+	Limit  *int              `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int              `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // GetSessionsParams defines parameters for GetSessions.
 type GetSessionsParams struct {
 	// Agent Match the recorded initiator exactly, including case. Use orchestrator for first-level delegations.
@@ -639,6 +1209,13 @@ type GetSessionEventsParams struct {
 	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`
 	AfterSeq     *int64  `form:"after_seq,omitempty" json:"after_seq,omitempty"`
 	LastEventID  *string `json:"Last-Event-ID,omitempty"`
+}
+
+// GetWebStreamParams defines parameters for GetWebStream.
+type GetWebStreamParams struct {
+	Session     *string `form:"session,omitempty" json:"session,omitempty"`
+	AfterSeq    *int64  `form:"after_seq,omitempty" json:"after_seq,omitempty"`
+	LastEventID *string `json:"Last-Event-ID,omitempty"`
 }
 
 // GetWorkflowErrorsParams defines parameters for GetWorkflowErrors.

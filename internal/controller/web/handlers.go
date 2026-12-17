@@ -1,0 +1,196 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+)
+
+const (
+	defaultSessionsLimit = 50
+	minSessionsLimit     = 1
+	maxSessionsLimit     = 200
+)
+
+// GetProjects returns listener metadata and all discovered projects.
+func (s *Service) GetProjects(
+	ctx context.Context,
+	_ webapi.GetProjectsRequestObject,
+) (webapi.GetProjectsResponseObject, error) {
+	projects, err := s.monitor.ListProjects(ctx)
+	if err != nil {
+		//nolint:nilerr // A typed HTTP error response is returned instead of a transport failure.
+		return webapi.GetProjects500JSONResponse{Error: err.Error()}, nil
+	}
+	items := make([]webapi.ProjectSummary, 0, len(projects))
+	for i := range projects {
+		items = append(items, mapProjectSummary(&projects[i]))
+	}
+	return webapi.GetProjects200JSONResponse{
+		WebMode:  webapi.WebMode(s.webMode),
+		WebAddr:  s.webAddr,
+		Projects: items,
+	}, nil
+}
+
+// GetProjectSessions validates filter/pagination bounds and returns one paginated project snapshot.
+func (s *Service) GetProjectSessions(
+	ctx context.Context,
+	req webapi.GetProjectSessionsRequestObject,
+) (webapi.GetProjectSessionsResponseObject, error) {
+	query, validationErr := buildProjectSessionsQuery(req)
+	if validationErr != nil {
+		//nolint:nilerr // A typed HTTP 400 response is returned instead of a handler failure.
+		return webapi.GetProjectSessions400JSONResponse{Error: validationErr.Error()}, nil
+	}
+	page, err := s.monitor.ListProjectSessions(ctx, query)
+	if err != nil {
+		if errors.Is(err, ErrUnknownProject) {
+			return webapi.GetProjectSessions404JSONResponse{Error: err.Error()}, nil
+		}
+		return webapi.GetProjectSessions500JSONResponse{Error: err.Error()}, nil
+	}
+	roles := page.AvailableRoles
+	if roles == nil {
+		roles = make([]string, 0)
+	}
+	sessions := make([]webapi.WebSessionSummary, 0, len(page.Sessions))
+	for i := range page.Sessions {
+		sessions = append(sessions, mapWebSessionSummary(&page.Sessions[i]))
+	}
+	return webapi.GetProjectSessions200JSONResponse{
+		Project: mapProjectSummary(&page.Project),
+		Summary: webapi.ProjectSessionsSummary{
+			Total:   page.Summary.Total,
+			Active:  page.Summary.Active,
+			Errored: page.Summary.Errored,
+			Faulted: page.Summary.Faulted,
+		},
+		AvailableRoles: roles,
+		Sessions:       sessions,
+		TotalMatching:  page.TotalMatching,
+		HasMore:        page.HasMore,
+	}, nil
+}
+
+// GetSessionDetail returns full session metadata and its projected transcript snapshot.
+func (s *Service) GetSessionDetail(
+	ctx context.Context,
+	req webapi.GetSessionDetailRequestObject,
+) (webapi.GetSessionDetailResponseObject, error) {
+	if req.Id == "" {
+		return webapi.GetSessionDetail400JSONResponse{Error: "session id is required"}, nil
+	}
+	detail, err := s.monitor.GetSessionDetail(ctx, req.Id)
+	if err != nil {
+		if errors.Is(err, ErrUnknownSession) {
+			return webapi.GetSessionDetail404JSONResponse{Error: err.Error()}, nil
+		}
+		return webapi.GetSessionDetail500JSONResponse{Error: err.Error()}, nil
+	}
+	entries := make([]webapi.TranscriptEntry, 0, len(detail.Entries))
+	for i := range detail.Entries {
+		entries = append(entries, mapTranscriptEntry(&detail.Entries[i]))
+	}
+	roles := detail.SubagentRoles
+	if roles == nil {
+		roles = make(map[string]string)
+	}
+	return webapi.GetSessionDetail200JSONResponse{
+		ProjectKey:    detail.ProjectKey,
+		Session:       mapWebSessionDetail(&detail.Session),
+		LastEventSeq:  detail.LastEventSeq,
+		Entries:       entries,
+		SubagentRoles: roles,
+	}, nil
+}
+
+// PostReload triggers daemon configuration reload and maps shutdown/rejection errors.
+func (s *Service) PostReload(
+	ctx context.Context,
+	_ webapi.PostReloadRequestObject,
+) (webapi.PostReloadResponseObject, error) {
+	warning, err := s.reloader.Reload(ctx)
+	if errors.Is(err, policy.ErrReloadClosed) {
+		return webapi.PostReload503JSONResponse{Error: err.Error()}, nil
+	}
+	if err != nil {
+		//nolint:nilerr // A typed HTTP error response is returned instead of a transport failure.
+		return webapi.PostReload400JSONResponse{Error: err.Error()}, nil
+	}
+	var message *string
+	if warning != nil {
+		message = new(warning.Error())
+	}
+	return webapi.PostReload200JSONResponse{
+		Applied: true,
+		Warning: message,
+	}, nil
+}
+
+func buildProjectSessionsQuery(req webapi.GetProjectSessionsRequestObject) (ProjectSessionsQuery, error) {
+	if req.ProjectKey == "" {
+		return ProjectSessionsQuery{}, errors.New("project key is required")
+	}
+
+	limit := defaultSessionsLimit
+	if req.Params.Limit != nil {
+		limit = *req.Params.Limit
+		if limit < minSessionsLimit || limit > maxSessionsLimit {
+			return ProjectSessionsQuery{}, fmt.Errorf(
+				"limit must be between %d and %d", minSessionsLimit, maxSessionsLimit,
+			)
+		}
+	}
+
+	offset := 0
+	if req.Params.Offset != nil {
+		offset = *req.Params.Offset
+		if offset < 0 {
+			return ProjectSessionsQuery{}, errors.New("offset must be non-negative")
+		}
+	}
+
+	var status mo.Option[state.Status]
+	if req.Params.Status != nil {
+		parsed, ok := parseSessionStatus(string(*req.Params.Status))
+		if !ok {
+			return ProjectSessionsQuery{}, fmt.Errorf("invalid status filter %q", *req.Params.Status)
+		}
+		status = mo.Some(parsed)
+	}
+
+	var role mo.Option[string]
+	if req.Params.Role != nil && *req.Params.Role != "" {
+		role = mo.Some(*req.Params.Role)
+	}
+
+	var textQuery mo.Option[string]
+	if req.Params.Q != nil && *req.Params.Q != "" {
+		textQuery = mo.Some(*req.Params.Q)
+	}
+
+	return ProjectSessionsQuery{
+		ProjectKey: req.ProjectKey,
+		Status:     status,
+		Role:       role,
+		Query:      textQuery,
+		Limit:      limit,
+		Offset:     offset,
+	}, nil
+}
+
+func parseSessionStatus(raw string) (state.Status, bool) {
+	switch state.Status(raw) {
+	case state.Starting, state.Running, state.Idle, state.Suspended, state.Error:
+		return state.Status(raw), true
+	default:
+		return "", false
+	}
+}

@@ -1,0 +1,217 @@
+//go:build !integration
+
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	policy "github.com/n-r-w/subfleet/internal/domain/config"
+)
+
+// TestWebStreamHeadAcceptAndQueryValidation checks HEAD fast path, 406 Accept negotiation, and parameter errors.
+func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
+	t.Parallel()
+	// Arrange controller with a mock monitor that only handles the OpenStream error case.
+	ctrl := gomock.NewController(t)
+	monitor := NewMockMonitorUsecase(ctrl)
+	reloader := NewMockReloadUsecase(ctrl)
+	monitor.EXPECT().OpenStream(gomock.Any(), StreamRequest{
+		SessionID: mo.None[string](),
+		AfterSeq:  0,
+	}).Return(nil, errors.New("stream open failed"))
+
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, reloader)
+
+	// Act & Assert 406 on unsupported or q=0 Accept headers.
+	for _, accept := range []string{
+		"application/json",
+		"text/event-stream;q=0, */*;q=1",
+		"text/event-stream;q=invalid",
+	} {
+		req406 := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/web/stream", http.NoBody)
+		req406.Header.Set("Accept", accept)
+		rec406 := httptest.NewRecorder()
+		svc.ServeHTTP(rec406, req406)
+		require.Equal(t, http.StatusNotAcceptable, rec406.Code, accept)
+	}
+
+	// Act & Assert 400 on negative/invalid/duplicate after_seq, session, and Last-Event-ID.
+	for _, tc := range []struct {
+		url         string
+		lastEventID string
+	}{
+		{url: "/api/v1/web/stream?after_seq=-1", lastEventID: ""},
+		{url: "/api/v1/web/stream?after_seq=abc", lastEventID: ""},
+		{url: "/api/v1/web/stream?after_seq=1&after_seq=2", lastEventID: ""},
+		{url: "/api/v1/web/stream?session=", lastEventID: ""},
+		{url: "/api/v1/web/stream?session=a&session=b", lastEventID: ""},
+		{url: "/api/v1/web/stream", lastEventID: "not-a-number"},
+		{url: "/api/v1/web/stream", lastEventID: "-5"},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.url, http.NoBody)
+		req.Header.Set("Accept", "text/event-stream")
+		if tc.lastEventID != "" {
+			req.Header.Set("Last-Event-ID", tc.lastEventID)
+		}
+		rec := httptest.NewRecorder()
+		svc.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusBadRequest, rec.Code, tc.url+" "+tc.lastEventID)
+	}
+
+	// Act & Assert HEAD /api/v1/web/stream returns 200 + SSE headers immediately for wildcard/category/empty Accept.
+	for _, accept := range []string{"", "*/*", "text/*;q=0.8", "text/event-stream"} {
+		reqHead := httptest.NewRequestWithContext(t.Context(), http.MethodHead, "/api/v1/web/stream", http.NoBody)
+		if accept != "" {
+			reqHead.Header.Set("Accept", accept)
+		}
+		recHead := httptest.NewRecorder()
+		svc.ServeHTTP(recHead, reqHead)
+		require.Equal(t, http.StatusOK, recHead.Code, accept)
+		require.Equal(t, "text/event-stream", recHead.Header().Get("Content-Type"), accept)
+		require.Equal(t, "no-store", recHead.Header().Get("Cache-Control"), accept)
+		require.Empty(t, recHead.Body.String(), accept)
+	}
+
+	// Act & Assert 500 when OpenStream returns an error.
+	req500 := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/web/stream", http.NoBody)
+	req500.Header.Set("Accept", "text/event-stream")
+	rec500 := httptest.NewRecorder()
+	svc.ServeHTTP(rec500, req500)
+	require.Equal(t, http.StatusInternalServerError, rec500.Code)
+}
+
+// TestWebStreamFramingKeepaliveAndIDExclusivity verifies immediate : connected flush, id: only on transcript_patches,
+// keepalive comments, init raw_result omission, empty-string JSON parity, and Last-Event-ID resume.
+func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
+	t.Parallel()
+	// Arrange a stream emitting transcript_patches, keepalive timeout, session_updated, fleet_changed, session_missing.
+	ctrl := gomock.NewController(t)
+	monitor := NewMockMonitorUsecase(ctrl)
+	reloader := NewMockReloadUsecase(ctrl)
+	stream := NewMockTranscriptStream(ctrl)
+
+	now := time.Date(2026, 12, 1, 16, 0, 0, 0, time.UTC)
+
+	monitor.EXPECT().OpenStream(gomock.Any(), StreamRequest{
+		SessionID: mo.Some("sf-1"),
+		AfterSeq:  42, // Last-Event-ID takes precedence over after_seq=5.
+	}).Return(stream, nil)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	initCall := makeSubagentCall("init", "succeeded")
+	initCall.RawResult = "secret-should-be-omitted"
+	initEntry := makeTranscriptEntry(0, "subagent", "success", now)
+	initEntry.Subagent = mo.Some(initCall)
+
+	gomock.InOrder(
+		// 1. transcript_patches (ONLY event type that emits id: <seq>; omits init raw_result).
+		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Kind:             StreamEventTranscriptPatches,
+			FleetRev:         0,
+			Session:          mo.None[SessionDetail](),
+			MissingSessionID: "",
+			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
+				Seq: 43,
+				Patches: []TranscriptPatch{
+					{Op: "append", Entry: initEntry},
+				},
+				SubagentRoles: map[string]string{"sf-child": "coder"},
+			}),
+		}, nil),
+		// 2. Per-call timeout triggers : keepalive comment while request ctx is still live.
+		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{}, context.DeadlineExceeded),
+		// 3. session_updated (NO id:, preserves explicit empty response: "").
+		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Kind:     StreamEventSessionUpdated,
+			FleetRev: 0,
+			Session: mo.Some(SessionDetail{
+				Summary:        makeSessionSummary("sf-1", now),
+				OrchestratorID: "orch-1",
+				Backend:        "local",
+				Driver:         "pi_rpc",
+				Model:          mo.None[string](),
+				Thinking:       mo.None[string](),
+				LastEventSeq:   43,
+				HasRuntime:     false,
+				Response:       mo.Some(""),
+				TurnStartedAt:  mo.None[time.Time](),
+			}),
+			MissingSessionID:  "",
+			TranscriptPatches: mo.None[TranscriptPatchesEvent](),
+		}, nil),
+		// 4. fleet_changed (NO id:).
+		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Kind:              StreamEventFleetChanged,
+			FleetRev:          7,
+			Session:           mo.None[SessionDetail](),
+			MissingSessionID:  "",
+			TranscriptPatches: mo.None[TranscriptPatchesEvent](),
+		}, nil),
+		// 5. session_missing (NO id:).
+		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Kind:              StreamEventSessionMissing,
+			FleetRev:          0,
+			Session:           mo.None[SessionDetail](),
+			MissingSessionID:  "sf-1",
+			TranscriptPatches: mo.None[TranscriptPatchesEvent](),
+		}, nil),
+		// 6. Client disconnects cleanly.
+		stream.EXPECT().ReadNext(gomock.Any()).DoAndReturn(func(_ context.Context) (StreamEvent, error) {
+			cancel()
+			return StreamEvent{}, context.Canceled
+		}),
+	)
+	stream.EXPECT().Close()
+
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, reloader)
+	svc.keepAliveInterval = 20 * time.Millisecond
+
+	req := httptest.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		"/api/v1/web/stream?session=sf-1&after_seq=5",
+		http.NoBody,
+	)
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Last-Event-ID", "42")
+	rec := httptest.NewRecorder()
+
+	// Act by serving the SSE request to completion.
+	svc.ServeHTTP(rec, req)
+
+	// Assert immediate : connected flush, exact SSE frame structure, id: exclusivity, keepalive, and JSON parity.
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "text/event-stream", rec.Header().Get("Content-Type"))
+	require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	require.Equal(t, "Accept", rec.Header().Get("Vary"))
+
+	frames := strings.Split(strings.TrimSuffix(rec.Body.String(), "\n\n"), "\n\n")
+	require.Len(t, frames, 6)
+
+	require.Equal(t, ": connected", frames[0])
+
+	require.True(t, strings.HasPrefix(frames[1], "id: 43\nevent: transcript_patches\ndata: "))
+	require.NotContains(t, frames[1], "secret-should-be-omitted")
+	require.Contains(t, frames[1], `"subagent_roles":{"sf-child":"coder"}`)
+
+	require.Equal(t, ": keepalive", frames[2])
+
+	require.True(t, strings.HasPrefix(frames[3], "event: session_updated\ndata: "))
+	require.NotContains(t, frames[3], "\nid:")
+	require.Contains(t, frames[3], `"response":""`)
+
+	require.Equal(t, "event: fleet_changed\ndata: {\"rev\":7}", frames[4])
+	require.Equal(t, "event: session_missing\ndata: {\"session_id\":\"sf-1\"}", frames[5])
+}

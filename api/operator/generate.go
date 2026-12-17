@@ -6,3 +6,4 @@ package operator
 //go:generate go tool oapi-codegen -config types.codegen.yaml openapi.yaml
 //go:generate go tool oapi-codegen -config client.codegen.yaml openapi.yaml
 //go:generate go tool oapi-codegen -config server.codegen.yaml openapi.yaml
+//go:generate go tool oapi-codegen -config webapi/server.codegen.yaml openapi.yaml

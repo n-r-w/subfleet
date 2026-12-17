@@ -1,0 +1,361 @@
+package web
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"log/slog"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+)
+
+const (
+	acceptHeader       = "Accept"
+	varyHeader         = "Vary"
+	lastEventIDHeader  = "Last-Event-ID"
+	sseMedia           = "text/event-stream"
+	sseNotAcceptable   = "request text/event-stream"
+	sseConnectedFrame  = ": connected\n\n"
+	sseKeepAliveFrame  = ": keepalive\n\n"
+	sseIDPrefix        = "id: "
+	sseEventPrefix     = "event: "
+	sseDataPrefix      = "\ndata: "
+	sseFrameEnd        = "\n\n"
+	webStreamFailedMsg = "Web Monitor SSE stream ended"
+)
+
+// Minimal SSE wire frame structs matching api/operator/main.tsp envelope models.
+type sseFleetChangedFrame struct {
+	Rev int64 `json:"rev"`
+}
+
+type sseSessionMissingFrame struct {
+	SessionID string `json:"session_id"`
+}
+
+type sseTranscriptPatch struct {
+	Op    string                 `json:"op"`
+	Entry webapi.TranscriptEntry `json:"entry"`
+}
+
+type sseTranscriptPatchesFrame struct {
+	Seq           int64                `json:"seq"`
+	Patches       []sseTranscriptPatch `json:"patches"`
+	SubagentRoles map[string]string    `json:"subagent_roles,omitempty"`
+}
+
+func (s *Service) serveStream(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set(varyHeader, acceptHeader)
+	if !acceptsEventStream(r.Header.Values(acceptHeader)) {
+		writeWebError(r.Context(), w, http.StatusNotAcceptable, errors.New(sseNotAcceptable))
+		return
+	}
+
+	req, err := parseStreamRequest(r)
+	if err != nil {
+		writeWebError(r.Context(), w, http.StatusBadRequest, err)
+		return
+	}
+
+	w.Header().Set(contentTypeHeader, sseMedia)
+	w.Header().Set(cacheControlHeader, cacheNoStore)
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	stream, err := s.monitor.OpenStream(r.Context(), req)
+	if err != nil {
+		writeWebError(r.Context(), w, http.StatusInternalServerError, err)
+		return
+	}
+	defer stream.Close()
+
+	writer := sseWriter{
+		writer:       w,
+		controller:   http.NewResponseController(w),
+		keepAlive:    s.keepAliveInterval,
+		writeTimeout: s.writeTimeout,
+	}
+	if streamErr := writer.serve(r.Context(), stream); streamErr != nil {
+		_ = writer.controller.SetWriteDeadline(time.Now())
+		if r.Context().Err() == nil && !errors.Is(streamErr, os.ErrDeadlineExceeded) &&
+			!errors.Is(streamErr, net.ErrClosed) {
+			slog.WarnContext(r.Context(), webStreamFailedMsg, "error", streamErr)
+		}
+	}
+}
+
+type sseWriter struct {
+	writer       http.ResponseWriter
+	controller   *http.ResponseController
+	keepAlive    time.Duration
+	writeTimeout time.Duration
+}
+
+func (w sseWriter) serve(ctx context.Context, stream TranscriptStream) error {
+	canceled := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(canceled)
+		_ = w.controller.SetWriteDeadline(time.Now())
+	})
+	defer func() {
+		if !stop() {
+			<-canceled
+		}
+	}()
+
+	// Immediately flush headers + : connected comment so EventSource.onopen fires right away.
+	if err := w.flush(ctx, []byte(sseConnectedFrame)); err != nil {
+		return err
+	}
+
+	for {
+		frame, err := w.nextFrame(ctx, stream)
+		if err != nil {
+			return err
+		}
+		if writeErr := w.flush(ctx, frame); writeErr != nil {
+			return writeErr
+		}
+	}
+}
+
+func (w sseWriter) nextFrame(ctx context.Context, stream TranscriptStream) ([]byte, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, w.keepAlive)
+	defer cancel()
+
+	event, err := stream.ReadNext(waitCtx)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return []byte(sseKeepAliveFrame), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return encodeStreamEvent(&event)
+}
+
+func (w sseWriter) flush(ctx context.Context, data []byte) error {
+	if err := w.controller.SetWriteDeadline(time.Now().Add(w.writeTimeout)); err != nil &&
+		!errors.Is(err, http.ErrNotSupported) {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(data) != 0 {
+		//nolint:gosec // G705: SSE text/event-stream frames carry JSON payloads, not HTML.
+		if _, err := w.writer.Write(data); err != nil {
+			return err
+		}
+	}
+	if err := w.controller.Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return err
+	}
+	if err := w.controller.SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return err
+	}
+	return nil
+}
+
+func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
+	switch event.Kind {
+	case StreamEventFleetChanged:
+		return formatSSEFrame("", string(StreamEventFleetChanged), sseFleetChangedFrame{
+			Rev: event.FleetRev,
+		})
+
+	case StreamEventSessionMissing:
+		return formatSSEFrame("", string(StreamEventSessionMissing), sseSessionMissingFrame{
+			SessionID: event.MissingSessionID,
+		})
+
+	case StreamEventSessionUpdated:
+		detail, ok := event.Session.Get()
+		if !ok {
+			return nil, errors.New("session_updated event missing session detail")
+		}
+		return formatSSEFrame("", string(StreamEventSessionUpdated), mapWebSessionDetail(&detail))
+
+	case StreamEventTranscriptPatches:
+		payload, ok := event.TranscriptPatches.Get()
+		if !ok {
+			return nil, errors.New("transcript_patches event missing payload")
+		}
+		patches := make([]sseTranscriptPatch, 0, len(payload.Patches))
+		for i := range payload.Patches {
+			patches = append(patches, sseTranscriptPatch{
+				Op:    payload.Patches[i].Op,
+				Entry: mapTranscriptEntry(&payload.Patches[i].Entry),
+			})
+		}
+		return formatSSEFrame(
+			strconv.FormatInt(payload.Seq, 10),
+			string(StreamEventTranscriptPatches),
+			sseTranscriptPatchesFrame{
+				Seq:           payload.Seq,
+				Patches:       patches,
+				SubagentRoles: payload.SubagentRoles,
+			},
+		)
+
+	default:
+		return nil, fmt.Errorf("unsupported web stream event kind %q", event.Kind)
+	}
+}
+
+func formatSSEFrame(id, eventName string, body any) ([]byte, error) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("encode SSE %s frame: %w", eventName, err)
+	}
+	var frame []byte
+	if id != "" {
+		frame = append(frame, sseIDPrefix...)
+		frame = append(frame, id...)
+		frame = append(frame, '\n')
+	}
+	frame = append(frame, sseEventPrefix...)
+	frame = append(frame, eventName...)
+	frame = append(frame, sseDataPrefix...)
+	frame = append(frame, data...)
+	return append(frame, sseFrameEnd...), nil
+}
+
+func parseStreamRequest(r *http.Request) (StreamRequest, error) {
+	const sessionKey, afterKey = "session", "after_seq"
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return StreamRequest{}, err
+	}
+
+	sessionParam, err := singleParam(query[sessionKey], sessionKey)
+	if err != nil {
+		return StreamRequest{}, err
+	}
+	if val, ok := sessionParam.Get(); ok && val == "" {
+		return StreamRequest{}, errors.New("session must not be empty")
+	}
+
+	afterParam, err := singleParam(query[afterKey], afterKey)
+	if err != nil {
+		return StreamRequest{}, err
+	}
+	cursor := int64(0)
+	if val, ok := afterParam.Get(); ok {
+		cursor, err = parseNonNegativeSeq(val, afterKey)
+		if err != nil {
+			return StreamRequest{}, err
+		}
+	}
+
+	lastIDHeader, err := singleParam(r.Header.Values(lastEventIDHeader), lastEventIDHeader)
+	if err != nil {
+		return StreamRequest{}, err
+	}
+	if val := lastIDHeader.OrEmpty(); val != "" {
+		cursor, err = parseNonNegativeSeq(val, lastEventIDHeader)
+		if err != nil {
+			return StreamRequest{}, err
+		}
+	}
+
+	return StreamRequest{
+		SessionID: sessionParam,
+		AfterSeq:  cursor,
+	}, nil
+}
+
+func singleParam(values []string, name string) (mo.Option[string], error) {
+	switch len(values) {
+	case 0:
+		return mo.None[string](), nil
+	case 1:
+		return mo.Some(values[0]), nil
+	default:
+		return mo.None[string](), fmt.Errorf("expected one value for %s", name)
+	}
+}
+
+func parseNonNegativeSeq(raw, name string) (int64, error) {
+	const seqErr = "%s must be a non-negative event sequence"
+	seq, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf(seqErr+": %w", name, err)
+	}
+	if seq < 0 {
+		return 0, fmt.Errorf(seqErr, name)
+	}
+	return seq, nil
+}
+
+type acceptPreference struct {
+	quality     float64
+	specificity int
+}
+
+func acceptsEventStream(values []string) bool {
+	if len(values) == 0 || strings.TrimSpace(strings.Join(values, "")) == "" {
+		return true
+	}
+	var best acceptPreference
+	for _, value := range values {
+		for part := range strings.SplitSeq(value, ",") {
+			media, quality := parseAcceptRange(part)
+			best.consider(media, quality)
+		}
+	}
+	return best.quality > 0
+}
+
+func parseAcceptRange(raw string) (media string, weight float64) {
+	const qualityKey = "q"
+	media, params, err := mime.ParseMediaType(raw)
+	if err != nil {
+		return "", 0
+	}
+	if qRaw, ok := params[qualityKey]; ok {
+		q, parseErr := strconv.ParseFloat(qRaw, 64)
+		if parseErr != nil || q < 0 || q > 1 {
+			return "", 0
+		}
+		return media, q
+	}
+	return media, 1
+}
+
+func (p *acceptPreference) consider(media string, quality float64) {
+	const (
+		exactSpec    = 3
+		categorySpec = 2
+		wildcardSpec = 1
+	)
+	var spec int
+	switch media {
+	case sseMedia:
+		spec = exactSpec
+	case "text/*":
+		spec = categorySpec
+	case "*/*":
+		spec = wildcardSpec
+	default:
+		return
+	}
+	if spec > p.specificity || (spec == p.specificity && quality > p.quality) {
+		*p = acceptPreference{
+			quality:     quality,
+			specificity: spec,
+		}
+	}
+}

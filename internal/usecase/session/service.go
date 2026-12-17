@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
 // Service owns active actors, write-fault snapshots and committed-state notifications.
@@ -44,6 +45,7 @@ var (
 	_ daemon.SessionLifecycle       = (*Service)(nil)
 	_ orchestrator.WriteFaultReader = (*Service)(nil)
 	_ status.LiveObserver           = (*Service)(nil)
+	_ webmonitor.SessionSource      = (*Service)(nil)
 )
 
 // New constructs the service for owner-scoped delegation.

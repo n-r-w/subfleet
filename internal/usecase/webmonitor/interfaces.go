@@ -1,0 +1,101 @@
+// Package webmonitor provides project-scoped monitoring queries and unified live SSE streams.
+package webmonitor
+
+import (
+	"context"
+	"time"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+)
+
+//go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=webmonitor -build_constraint=!integration
+
+// FaultOverride injects an in-memory live write fault into SQLite project and session queries.
+type FaultOverride struct {
+	SessionID       string
+	ExpectedLastSeq int64
+	Status          state.Status
+}
+
+// ProjectRow aggregates durable session counts for one canonical root project.
+type ProjectRow struct {
+	ProjectGitDir    string
+	ProjectDir       string
+	TotalCount       int64
+	ActiveCount      int64
+	ErrorCount       int64
+	FaultCount       int64
+	LatestActivityAt time.Time
+}
+
+// ProjectSessionsQuery filters and paginates sessions belonging to one canonical project.
+type ProjectSessionsQuery struct {
+	ProjectGitDir string
+	ProjectDir    string
+	Status        mo.Option[state.Status]
+	Role          mo.Option[string]
+	Query         mo.Option[string]
+	Limit         int
+	Offset        int
+	Faults        []FaultOverride
+}
+
+// SessionRecord holds durable session metadata together with its resolved root project identity.
+type SessionRecord struct {
+	View             state.View
+	Owner            string
+	Initiator        string
+	Backend          string
+	Driver           string
+	CWD              string
+	PhysicalCWD      string
+	ProjectGitDir    string
+	ProjectDir       string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	LastActivityAt   time.Time
+	TurnStartedAt    mo.Option[time.Time]
+	LastTurnAt       mo.Option[time.Time]
+	LatestActivityAt time.Time
+	HasWriteFault    bool
+	Launch           driver.SavedLaunch
+}
+
+// ProjectSessionsResult holds one consistent transaction snapshot of project counters, roles, and sessions.
+type ProjectSessionsResult struct {
+	Found          bool
+	Project        ProjectRow
+	AvailableRoles []string
+	Sessions       []SessionRecord
+	TotalMatching  int64
+	HasMore        bool
+}
+
+// WebEventQuery selects one bounded page of durable session history events.
+type WebEventQuery struct {
+	ID    string
+	After int64
+	Upper int64
+	Limit int
+}
+
+// SessionQueryRepository queries canonical project summaries, paginated sessions, session detail, and history pages.
+type SessionQueryRepository interface {
+	ListProjects(ctx context.Context, faults []FaultOverride) ([]ProjectRow, error)
+	ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsResult, error)
+	GetWebSession(ctx context.Context, sessionID string) (SessionRecord, bool, error)
+	ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]state.HistoryEvent, error)
+}
+
+// SessionSource exposes live write faults and fleet/session notification subscriptions.
+type SessionSource interface {
+	InspectLiveSessions() (map[string]state.View, map[string]state.AttachHint)
+	SubscribeChanges() <-chan struct{}
+	SubscribeHistory(id string) (<-chan struct{}, func())
+}
+
+// LaunchReader extracts saved model and thinking selections without performing I/O.
+type LaunchReader func(driver.SavedLaunch) (driver.LaunchSelection, error)

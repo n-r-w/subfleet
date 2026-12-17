@@ -1,0 +1,9 @@
+package: webapi
+output: webapi/server.gen.go
+generate:
+  models: true
+  strict-server: true
+  std-http-server: true
+output-options:
+  include-tags: [web, reload]
+  exclude-tags: [streaming]
