@@ -688,6 +688,38 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 		reply := h.runHook(t, client.EventSessionStart, payload, mo.None[string](), downDaemon)
 		require.Equal(t, hook.EmptyHookReply, reply)
 	}
+
+	// Act & Assert PreToolUse denies async user-messaging tools for delegated leaf and orchestrating sessions
+	// without needing daemon reachability, while allowing top-level sessions and other tools.
+	for _, toolName := range []string{"send_message_to_user_async", "request_user_input_async"} {
+		payload := fmt.Sprintf(`{"session_id":"delegated","tool_name":%q,"tool_input":{}}`, toolName)
+
+		topLevelReply := h.runHook(t, client.EventPreTool, payload, mo.None[string](), downDaemon)
+		require.Equal(t, hook.EmptyHookReply, topLevelReply)
+
+		for _, sessID := range []string{leaf.ID, analyst.ID} {
+			reply := h.runHook(t, client.EventPreTool, payload, mo.Some(sessID), downDaemon)
+			var decoded struct {
+				HookSpecificOutput struct {
+					HookEventName            string `json:"hookEventName"`
+					PermissionDecision       string `json:"permissionDecision"`
+					PermissionDecisionReason string `json:"permissionDecisionReason"`
+				} `json:"hookSpecificOutput"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(reply), &decoded))
+			require.Equal(t, "PreToolUse", decoded.HookSpecificOutput.HookEventName)
+			require.Equal(t, "deny", decoded.HookSpecificOutput.PermissionDecision)
+			require.NotEmpty(t, decoded.HookSpecificOutput.PermissionDecisionReason)
+		}
+	}
+	otherToolReply := h.runHook(
+		t,
+		client.EventPreTool,
+		`{"session_id":"delegated","tool_name":"exec_command","tool_input":{"cmd":"pwd"}}`,
+		mo.Some(leaf.ID),
+		downDaemon,
+	)
+	require.Equal(t, hook.EmptyHookReply, otherToolReply)
 }
 
 // TestResumeReload verifies instruction delivery without any tool grants or orchestrator token.

@@ -179,6 +179,8 @@ func TestBuildUninstallHooksStateEdits(t *testing.T) {
 				svc.postToolSubcmd(),
 			),
 		)
+		require.False(t, commandHasSubcommand("echo hook codex pre-tool-extra", svc.preToolSubcmd()))
+		require.True(t, svc.isSubfleetCommand("/bin/subfleet hook codex pre-tool"))
 		require.Equal(t, "unmatched:key", extractHookKeySuffix("unmatched:key", "/other/path"))
 
 		staleChanged := dryRunConfigWillChange(
@@ -247,7 +249,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 		require.Equal(t, client.Codex, svc.Name())
 
 		wantHooksSpec := svc.buildHooksInstallSpec("/bin/subfleet")
-		require.Len(t, wantHooksSpec.Events, 2)
+		require.Len(t, wantHooksSpec.Events, 3)
 		require.Equal(t, "SessionStart", wantHooksSpec.Events[0].EventKey)
 		require.Equal(t, " hook codex session-start", wantHooksSpec.Events[0].MatchSubcmd)
 		require.Equal(
@@ -260,6 +262,15 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 		require.Equal(t, " hook codex post-tool", wantHooksSpec.Events[1].MatchSubcmd)
 		require.Equal(t, "^mcp__subfleet__", wantHooksSpec.Events[1].Group.Matcher)
 		require.Equal(t, []string{"hook", "codex", "post-tool"}, wantHooksSpec.Events[1].Group.Hooks[0].Args)
+		require.Equal(t, "PreToolUse", wantHooksSpec.Events[2].EventKey)
+		require.Equal(t, " hook codex pre-tool", wantHooksSpec.Events[2].MatchSubcmd)
+		require.Equal(
+			t,
+			"^(send_message_to_user_async|request_user_input_async)$",
+			wantHooksSpec.Events[2].Group.Matcher,
+		)
+		require.Equal(t, []string{"hook", "codex", "pre-tool"}, wantHooksSpec.Events[2].Group.Hooks[0].Args)
+		require.True(t, wantHooksSpec.Events[2].Group.Hooks[0].AdditionalContextLimit.IsAbsent())
 
 		store.EXPECT().PlanHooksInstall(hooksPath, wantHooksSpec).Return(HooksPlan{
 			Path:     hooksPath,

@@ -26,6 +26,9 @@ const (
 	// EventPostTool captures orchestrator_token from Subfleet MCP tool calls as a fallback.
 	EventPostTool = "post-tool"
 
+	// EventPreTool evaluates Subfleet lifecycle policies before a client tool executes.
+	EventPreTool = "pre-tool"
+
 	// EventPreInvocation restores Subfleet context after conversation checkpoints.
 	EventPreInvocation = "pre-invocation"
 )

@@ -31,6 +31,8 @@ func (*Adapter) Hook(ctx context.Context, event string, runner hook.Runner, env 
 		return handleSessionStart(ctx, runner, env)
 	case client.EventPostTool:
 		return handlePostTool(runner, env)
+	case client.EventPreTool:
+		return handlePreTool(env)
 	default:
 		return nil, fmt.Errorf("unsupported codex hook event %q", event)
 	}

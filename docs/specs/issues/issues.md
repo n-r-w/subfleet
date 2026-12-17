@@ -5,3 +5,4 @@
 | ISS.01 | Fixed | [An open stdio bridge stops working after a daemon restart](stdio-bridge-daemon-restart/problem.md) |
 | ISS.02 | Open | [Antigravity `tmux_session` runtime defects: backgrounded tool-call desync, detached child process teardown, and shared state-directory contention](antigravity-background-tool-call-desync/problem.md) |
 | ISS.03 | Fixed | [Codex `app-server` orchestrator sessions do not receive Subfleet orchestrator instructions](codex-app-server-orchestrator-instructions/problem.md) |
+| ISS.04 | Fixed | [Codex async user-messaging tools break non-interactive Subfleet subagent delegation](codex-subagent-async-user-messaging/problem.md) |

@@ -29,6 +29,22 @@ const (
 	// hookEventSessionStart is Codex's hookEventName value for SessionStart hookSpecificOutput replies.
 	hookEventSessionStart = "SessionStart"
 
+	// hookEventPreToolUse is Codex's hookEventName value for PreToolUse hookSpecificOutput replies.
+	hookEventPreToolUse = "PreToolUse"
+
+	// permissionDecisionDeny instructs Codex to block a tool call before execution.
+	permissionDecisionDeny = "deny"
+
+	// toolSendMessageToUserAsync is Codex's async user-messaging tool blocked in delegated sessions.
+	toolSendMessageToUserAsync = "send_message_to_user_async"
+
+	// toolRequestUserInputAsync is Codex's async user-input tool blocked in delegated sessions.
+	toolRequestUserInputAsync = "request_user_input_async"
+
+	// asyncUserToolDenyReason explains to delegated Codex subagents why async user-messaging tools are denied.
+	asyncUserToolDenyReason = "Async user-messaging tools are unsupported in non-interactive Subfleet sessions. " +
+		"Return questions, blockers, or findings in your final response to the caller."
+
 	// subfleetToolPrefix identifies Codex MCP tool names belonging to the subfleet server.
 	subfleetToolPrefix = "mcp__subfleet__"
 
@@ -51,6 +67,11 @@ type postToolInput struct {
 	ToolResponse jsontext.Value `json:"tool_response"`
 }
 
+// preToolInput decodes Codex's PreToolUse stdin JSON payload.
+type preToolInput struct {
+	ToolName string `json:"tool_name"`
+}
+
 // sessionStartReply is Codex's SessionStart hook response envelope.
 type sessionStartReply struct {
 	HookSpecificOutput sessionStartOutput `json:"hookSpecificOutput"`
@@ -60,6 +81,18 @@ type sessionStartReply struct {
 type sessionStartOutput struct {
 	HookEventName     string `json:"hookEventName"`
 	AdditionalContext string `json:"additionalContext"`
+}
+
+// preToolReply is Codex's PreToolUse hook response envelope.
+type preToolReply struct {
+	HookSpecificOutput preToolOutput `json:"hookSpecificOutput"`
+}
+
+// preToolOutput carries a PreToolUse permission decision and reason.
+type preToolOutput struct {
+	HookEventName            string `json:"hookEventName"`
+	PermissionDecision       string `json:"permissionDecision"`
+	PermissionDecisionReason string `json:"permissionDecisionReason"`
 }
 
 // handleSessionStart dispatches startup/clear/fork and compact/resume events for Codex SessionStart hooks.
@@ -122,6 +155,27 @@ func handlePostTool(runner hook.Runner, env hook.Env) ([]byte, error) {
 	return nil, nil
 }
 
+// handlePreTool denies Codex async user-messaging tools inside delegated Subfleet sessions.
+func handlePreTool(env hook.Env) ([]byte, error) {
+	input, err := readHookJSON[preToolInput](env.Stdin)
+	if err != nil {
+		return nil, err
+	}
+	sessionID, hasSession := env.BoundSession.Get()
+	if !hasSession || strings.TrimSpace(sessionID) == "" {
+		return nil, nil
+	}
+	if !isBlockedDelegatedTool(input.ToolName) {
+		return nil, nil
+	}
+	return marshalPreToolDenyReply(asyncUserToolDenyReason)
+}
+
+// isBlockedDelegatedTool reports whether toolName is a Codex async user-messaging tool blocked in delegated sessions.
+func isBlockedDelegatedTool(toolName string) bool {
+	return toolName == toolSendMessageToUserAsync || toolName == toolRequestUserInputAsync
+}
+
 // extractPostToolPayloads returns ordered candidate JSON payloads for Subfleet MCP tool calls.
 func extractPostToolPayloads(input postToolInput) [][]byte {
 	if !strings.HasPrefix(input.ToolName, subfleetToolPrefix) {
@@ -159,6 +213,17 @@ func marshalSessionStartReply(msg string) ([]byte, error) {
 		HookSpecificOutput: sessionStartOutput{
 			HookEventName:     hookEventSessionStart,
 			AdditionalContext: msg,
+		},
+	})
+}
+
+// marshalPreToolDenyReply encodes Codex's PreToolUse deny hookSpecificOutput response envelope.
+func marshalPreToolDenyReply(reason string) ([]byte, error) {
+	return json.Marshal(preToolReply{
+		HookSpecificOutput: preToolOutput{
+			HookEventName:            hookEventPreToolUse,
+			PermissionDecision:       permissionDecisionDeny,
+			PermissionDecisionReason: reason,
 		},
 	})
 }

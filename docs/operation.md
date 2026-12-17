@@ -177,7 +177,7 @@ Supported flags:
 Setup is idempotent and non-destructive:
 
 - **Global MCP registration** (`$CODEX_HOME/config.toml`): registers `[mcp_servers.subfleet]` with the resolved `subfleet` binary path, `args = ["mcp", "--managed-by-hooks"]`, `env_vars = ["SUBFLEET_SESSION_ID"]`, and `tool_timeout_sec = 3600`, preserving unrelated TOML sections and comments. Placing this in global `config.toml` ensures delegated Codex subagents also inherit `SUBFLEET_SESSION_ID` forwarding.
-- **Global lifecycle hooks** (`$CODEX_HOME/hooks.json`): registers Subfleet `SessionStart` (`timeout: 10`, `additionalContextLimit: 0`) and `PostToolUse` (`matcher: "^mcp__subfleet__"`, `timeout: 10`) entries while preserving all third-party hook entries.
+- **Global lifecycle hooks** (`$CODEX_HOME/hooks.json`): registers Subfleet `SessionStart` (`timeout: 10`, `additionalContextLimit: 0`), `PostToolUse` (`matcher: "^mcp__subfleet__"`, `timeout: 10`), and `PreToolUse` (`matcher: "^(send_message_to_user_async|request_user_input_async)$"`, `timeout: 10`) entries while preserving all third-party hook entries.
 - **Automatic hook trust** (`$CODEX_HOME/config.toml`): registers `[hooks.state."<key>"]` with `enabled = true` and Codex's canonical `trusted_hash` via `codex app-server --stdio` so Codex executes Subfleet hooks without manual approval prompts.
 - **Managed orchestrator profile** (`$CODEX_HOME/<agent_name>.config.toml`, default `subfleet.config.toml`): always created or updated with the ownership marker `# managed by subfleet setup; do not edit manually`, `[agents] enabled = false` (disabling Codex's competing built-in subagents in this profile without affecting plain `codex`), and any settings from `orchestrator.clients.codex` (`sandbox_mode`, `approval_policy`, `web_search`, `[features] shell_tool`). `agent_name` must match Codex's `--profile` identifier rule (`[A-Za-z0-9_-]+`); setup refuses to overwrite or delete any file lacking the ownership marker. Launch Codex with:
 
@@ -189,10 +189,11 @@ The trusted `SessionStart` hook supplies `orchestrator.instructions` and `orches
 
 [Reload the daemon configuration](#reload-configuration-and-logs) after editing either source. Startup, clear and compaction deliver the current instructions. A fork inherits instructions from its parent and receives a fresh Subfleet token and catalog. Resume reuses the previous developer message when the instructions are unchanged. Updated instructions are appended to retained conversation history. Start a fresh session to discard old rules. When the daemon is unavailable, the hook cannot supply instructions.
 
-The registered hooks run fail-open (returning `{}` with exit code `0` if the daemon is stopped, unreachable, or times out):
+The registered hooks fail open on invalid input or runtime errors (and hooks that query the daemon return `{}` with exit code `0` if the daemon is stopped, unreachable, or times out):
 
 - **`SessionStart`** (`subfleet hook codex session-start --managed-by-hooks`): on `startup`, `clear`, or `fork`, initializes an orchestrator with the daemon, saves the token, and injects `<subfleet>` via `hookSpecificOutput.additionalContext`. On `compact` or `resume`, restores active workflow and child-session state via `<subfleet_restored>` (falling back to fresh initialization for top-level sessions if no token was saved or restore returns empty). Delegated Codex subagents (`SUBFLEET_SESSION_ID` set) bind to their delegated session so leaf subagents receive `{}` and orchestrating subagents receive only their permitted catalogs and child token.
 - **`PostToolUse`** (`subfleet hook codex post-tool`): matches `mcp__subfleet__*` calls and persists `orchestrator_token` from `tool_input` (or from `tool_response` on `mcp__subfleet__init`) as a fallback if the daemon was unavailable during `SessionStart`.
+- **`PreToolUse`** (`subfleet hook codex pre-tool`): evaluates locally without contacting the daemon, matching `send_message_to_user_async` and `request_user_input_async` and denying them only inside delegated Subfleet sessions (`SUBFLEET_SESSION_ID` set) so the subagent returns questions, blockers, or findings in its final response while top-level Codex sessions remain unaffected.
 
 #### Pi setup and hooks
 

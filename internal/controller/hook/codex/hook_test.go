@@ -36,12 +36,12 @@ func TestAdapterMetadataAndFailOpenGuards(t *testing.T) {
 	require.NoError(t, svc.RunHook(t.Context(), client.Codex, "unknown-event", hook.Env{}, &out))
 	require.Equal(t, hook.EmptyHookReply, out.String())
 
-	// Act & Assert malformed JSON fails open on both session-start and post-tool.
-	for _, event := range []string{client.EventSessionStart, client.EventPostTool} {
+	// Act & Assert malformed JSON fails open on session-start, post-tool, and pre-tool.
+	for _, event := range []string{client.EventSessionStart, client.EventPostTool, client.EventPreTool} {
 		out.Reset()
 		env := hook.Env{
 			Stdin:           strings.NewReader(`{not-json`),
-			BoundSession:    mo.None[string](),
+			BoundSession:    mo.Some("sf-1"),
 			BoundSessionErr: nil,
 			ManagedByHooks:  true,
 		}
@@ -171,4 +171,94 @@ func TestMarshalSessionStartReply(t *testing.T) {
 		"<subfleet><orchestrator_token>sfo_abc</orchestrator_token></subfleet>",
 		decoded.HookSpecificOutput.AdditionalContext,
 	)
+}
+
+// TestHandlePreTool verifies PreToolUse denies async user-messaging tools only in bound delegated sessions.
+func TestHandlePreTool(t *testing.T) {
+	t.Parallel()
+
+	adapter := New()
+
+	// Arrange delegated, top-level, and non-blocked PreToolUse invocations.
+	tests := []struct {
+		name       string
+		payload    string
+		bound      mo.Option[string]
+		expectDeny bool
+	}{
+		{
+			name:       "denies send_message_to_user_async in delegated session",
+			payload:    `{"session_id":"sess-1","tool_name":"send_message_to_user_async","tool_input":{"message":"hi"}}`,
+			bound:      mo.Some("sf-42"),
+			expectDeny: true,
+		},
+		{
+			name:       "denies request_user_input_async in delegated session",
+			payload:    `{"session_id":"sess-1","tool_name":"request_user_input_async","tool_input":{"prompt":"ok?"}}`,
+			bound:      mo.Some("sf-42"),
+			expectDeny: true,
+		},
+		{
+			name:       "allows send_message_to_user_async in top-level session",
+			payload:    `{"session_id":"sess-1","tool_name":"send_message_to_user_async","tool_input":{"message":"hi"}}`,
+			bound:      mo.None[string](),
+			expectDeny: false,
+		},
+		{
+			name:       "allows request_user_input_async in top-level session",
+			payload:    `{"session_id":"sess-1","tool_name":"request_user_input_async","tool_input":{"prompt":"ok?"}}`,
+			bound:      mo.None[string](),
+			expectDeny: false,
+		},
+		{
+			name:       "allows other tools in delegated session",
+			payload:    `{"session_id":"sess-1","tool_name":"exec_command","tool_input":{"cmd":"ls"}}`,
+			bound:      mo.Some("sf-42"),
+			expectDeny: false,
+		},
+		{
+			name:       "allows whitespace-only bound session",
+			payload:    `{"session_id":"sess-1","tool_name":"send_message_to_user_async"}`,
+			bound:      mo.Some("   "),
+			expectDeny: false,
+		},
+		{
+			name:       "allows empty stdin in delegated session",
+			payload:    "",
+			bound:      mo.Some("sf-42"),
+			expectDeny: false,
+		},
+	}
+
+	// Act & Assert each invocation returns either a PreToolUse deny envelope or an empty allow reply.
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			reply, err := adapter.Hook(t.Context(), client.EventPreTool, nil, hook.Env{
+				Stdin:           strings.NewReader(tc.payload),
+				BoundSession:    tc.bound,
+				BoundSessionErr: nil,
+				ManagedByHooks:  false,
+			})
+			require.NoError(t, err)
+
+			if !tc.expectDeny {
+				require.Empty(t, reply)
+				return
+			}
+
+			var decoded struct {
+				HookSpecificOutput struct {
+					HookEventName            string `json:"hookEventName"`
+					PermissionDecision       string `json:"permissionDecision"`
+					PermissionDecisionReason string `json:"permissionDecisionReason"`
+				} `json:"hookSpecificOutput"`
+			}
+			require.NoError(t, json.Unmarshal(reply, &decoded))
+			require.Equal(t, hookEventPreToolUse, decoded.HookSpecificOutput.HookEventName)
+			require.Equal(t, permissionDecisionDeny, decoded.HookSpecificOutput.PermissionDecision)
+			require.NotEmpty(t, decoded.HookSpecificOutput.PermissionDecisionReason)
+		})
+	}
 }

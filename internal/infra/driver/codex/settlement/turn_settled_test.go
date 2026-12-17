@@ -182,6 +182,7 @@ func TestAnswerSelectionPrefersExplicitFinal(t *testing.T) {
 	turn := ObservedTurn{
 		id: "turn",
 		text: answerText{
+			async:    nil,
 			final:    " explicit ",
 			unphased: "observed legacy",
 		},
@@ -213,4 +214,219 @@ func TestAnswerSelectionPrefersExplicitFinal(t *testing.T) {
 	require.Equal(t, " explicit ", withFinal)
 	require.Equal(t, "legacy snapshot", withLegacySnapshot)
 	require.Equal(t, "observed legacy", withUnloaded)
+}
+
+// TestAsyncDeliverySettlementPreservation verifies async agentMessage preservation and replay deduplication.
+func TestAsyncDeliverySettlementPreservation(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"preserves live async message when summary terminal omits it and adds later final_answer",
+		func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange a live turn emitting an async caveat followed by a short final_answer,
+			// with a summary turn/completed snapshot containing only the later final_answer.
+			var turn ObservedTurn
+			turn.StartTurn("turn-1")
+
+			asyncNotif := framing.Notification{
+				ThreadID:  "thread",
+				TurnID:    "turn-1",
+				Turn:      framing.NativeTurn{},
+				Error:     framing.TurnError{},
+				WillRetry: false,
+				Item: jsontext.Value(
+					`{"type":"agentMessage","id":"msg-async","phase":"final_answer",` +
+						`"delivery":"async","text":"Caveat: head mismatch"}`,
+				),
+			}
+			finalNotif := framing.Notification{
+				ThreadID:  "thread",
+				TurnID:    "turn-1",
+				Turn:      framing.NativeTurn{},
+				Error:     framing.TurnError{},
+				WillRetry: false,
+				Item: jsontext.Value(
+					`{"type":"agentMessage","id":"msg-final","phase":"final_answer","delivery":null,"text":"Done."}`,
+				),
+			}
+			terminal := framing.NativeTurn{
+				ID:        "turn-1",
+				Status:    completed,
+				Error:     framing.TurnError{},
+				ItemsView: "summary",
+				Items: []jsontext.Value{
+					finalNotif.Item,
+				},
+			}
+
+			// Act: observe both live item completions and settle from the summary snapshot.
+			_, _ = turn.progress(asyncNotif, framing.ItemCompleted)
+			_, _ = turn.progress(finalNotif, framing.ItemCompleted)
+			got := turn.answer(terminal)
+
+			// Assert async text precedes the final answer without loss.
+			require.Equal(t, "Caveat: head mismatch\n\nDone.", got)
+		},
+	)
+
+	t.Run("deduplicates async messages across live completion and full or summary terminal replay", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange multiple live async messages followed by a full replay containing duplicates and a final answer.
+		var turn ObservedTurn
+		turn.StartTurn("turn-2")
+
+		async1 := jsontext.Value(
+			`{"type":"agentMessage","id":"a1","phase":"final_answer","delivery":"async","text":"Blocker 1"}`,
+		)
+		async2 := jsontext.Value(
+			`{"type":"agentMessage","id":"a2","phase":"final_answer","delivery":"async","text":"Blocker 2"}`,
+		)
+		async3 := jsontext.Value(
+			`{"type":"agentMessage","id":"a3","phase":"final_answer","delivery":"async","text":"Blocker 3"}`,
+		)
+		finalItem := jsontext.Value(
+			`{"type":"agentMessage","id":"f1","phase":"final_answer","text":"Final summary"}`,
+		)
+		for _, raw := range []jsontext.Value{async1, async2} {
+			_, _ = turn.progress(framing.Notification{
+				ThreadID:  "thread",
+				TurnID:    "turn-2",
+				Turn:      framing.NativeTurn{},
+				Error:     framing.TurnError{},
+				WillRetry: false,
+				Item:      raw,
+			}, framing.ItemCompleted)
+		}
+
+		fullTerminal := framing.NativeTurn{
+			ID:        "turn-2",
+			Status:    completed,
+			Error:     framing.TurnError{},
+			ItemsView: "full",
+			Items:     []jsontext.Value{async1, async2, async3, finalItem},
+		}
+
+		// Act: settle with a snapshot appending an unseen async item, then settle again without it.
+		gotFirst := turn.answer(fullTerminal)
+		gotSecond := turn.answer(framing.NativeTurn{
+			ID:        "turn-2",
+			Status:    completed,
+			Error:     framing.TurnError{},
+			ItemsView: "summary",
+			Items:     []jsontext.Value{async1},
+		})
+
+		// Assert chronological deduplication and that snapshot-appended async items do not mutate live state.
+		require.Equal(t, "Blocker 1\n\nBlocker 2\n\nBlocker 3\n\nFinal summary", gotFirst)
+		require.Equal(t, "Blocker 1\n\nBlocker 2", gotSecond)
+	})
+
+	t.Run("handles async-only turns from live replay, snapshot-only, and ID-less items", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a turn with an ID-less live async message replayed in summary turn/completed.
+		var liveTurn ObservedTurn
+		liveTurn.StartTurn("turn-3")
+		idlessAsync := jsontext.Value(
+			`{"type":"agentMessage","phase":"final_answer","delivery":"async","text":"Need approval"}`,
+		)
+		// Act: observe the live ID-less async item and settle with its summary replay.
+		_, _ = liveTurn.progress(framing.Notification{
+			ThreadID:  "thread",
+			TurnID:    "turn-3",
+			Turn:      framing.NativeTurn{},
+			Error:     framing.TurnError{},
+			WillRetry: false,
+			Item:      idlessAsync,
+		}, framing.ItemCompleted)
+
+		gotLive := liveTurn.answer(framing.NativeTurn{
+			ID:        "turn-3",
+			Status:    completed,
+			Error:     framing.TurnError{},
+			ItemsView: "summary",
+			Items:     []jsontext.Value{idlessAsync},
+		})
+
+		// Assert the replayed ID-less async message appears once.
+		require.Equal(t, "Need approval", gotLive)
+
+		// Arrange a turn with no live items and an async message delivered only in turn/completed,
+		// alongside ignored blank and commentary items.
+		var snapTurn ObservedTurn
+		snapTurn.StartTurn("turn-4")
+
+		// Act: settle directly from the terminal snapshot.
+		gotSnap := snapTurn.answer(framing.NativeTurn{
+			ID:        "turn-4",
+			Status:    completed,
+			Error:     framing.TurnError{},
+			ItemsView: "summary",
+			Items: []jsontext.Value{
+				jsontext.Value(
+					`{"type":"agentMessage","id":"c1","phase":"commentary","delivery":"async","text":"skip commentary"}`,
+				),
+				jsontext.Value(
+					`{"type":"agentMessage","id":"b1","phase":"final_answer","delivery":"async","text":"   "}`,
+				),
+				jsontext.Value(
+					`{"type":"agentMessage","id":"a1","phase":"final_answer","delivery":"async","text":"Snapshot async"}`,
+				),
+			},
+		})
+
+		// Assert only the eligible nonblank async message is returned.
+		require.Equal(t, "Snapshot async", gotSnap)
+	})
+
+	t.Run("clears async messages across steered segment boundaries", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange an async item in segment 0 followed by steering to segment 1 with a new final answer.
+		var turn ObservedTurn
+		turn.StartTurn("turn-5")
+		_, _ = turn.progress(framing.Notification{
+			ThreadID:  "thread",
+			TurnID:    "turn-5",
+			Turn:      framing.NativeTurn{},
+			Error:     framing.TurnError{},
+			WillRetry: false,
+			Item: jsontext.Value(
+				`{"type":"agentMessage","id":"a0","phase":"final_answer","delivery":"async","text":"Old segment async"}`,
+			),
+		}, framing.ItemCompleted)
+
+		turn.MarkPartitioned()
+		turn.AdvanceSegment()
+		seg1Final := framing.Notification{
+			ThreadID:  "thread",
+			TurnID:    "turn-5",
+			Turn:      framing.NativeTurn{},
+			Error:     framing.TurnError{},
+			WillRetry: false,
+			Item: jsontext.Value(
+				`{"type":"agentMessage","id":"f1","phase":"final_answer","text":"Segment 1 answer"}`,
+			),
+		}
+		_, _ = turn.progress(seg1Final, framing.ItemStarted)
+		_, _ = turn.progress(seg1Final, framing.ItemCompleted)
+
+		// Act & Assert settlement contains only segment 1 text.
+		got := turn.answer(framing.NativeTurn{
+			ID:        "turn-5",
+			Status:    completed,
+			Error:     framing.TurnError{},
+			ItemsView: "full",
+			Items: []jsontext.Value{
+				jsontext.Value(
+					`{"type":"agentMessage","id":"a0","phase":"final_answer","delivery":"async","text":"Old segment async"}`,
+				),
+				seg1Final.Item,
+			},
+		})
+		require.Equal(t, "Segment 1 answer", got)
+	})
 }

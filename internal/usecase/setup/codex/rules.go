@@ -66,6 +66,11 @@ func (*Service) postToolSubcmd() string {
 	return " " + hookSubcommand + " " + client.Codex + " " + client.EventPostTool
 }
 
+// preToolSubcmd returns the token-bounded subcommand prefix matching Subfleet Codex PreToolUse hooks.
+func (*Service) preToolSubcmd() string {
+	return " " + hookSubcommand + " " + client.Codex + " " + client.EventPreTool
+}
+
 // buildHooksInstallSpec returns the desired Subfleet hook definitions for Codex hooks.json.
 func (s *Service) buildHooksInstallSpec(binaryPath string) HooksSpec {
 	return HooksSpec{
@@ -109,6 +114,25 @@ func (s *Service) buildHooksInstallSpec(binaryPath string) HooksSpec {
 					},
 				},
 			},
+			{
+				EventKey:    eventKeyPreToolUse,
+				MatchSubcmd: s.preToolSubcmd(),
+				Group: HookGroupSpec{
+					Matcher: preToolMatcher,
+					Hooks: []HookCommandSpec{
+						{
+							BinaryPath: binaryPath,
+							Args: []string{
+								hookSubcommand,
+								client.Codex,
+								client.EventPreTool,
+							},
+							Timeout:                hookTimeoutSeconds,
+							AdditionalContextLimit: mo.None[int](),
+						},
+					},
+				},
+			},
 		},
 	}
 }
@@ -125,6 +149,11 @@ func (s *Service) buildHooksUninstallSpec() HooksSpec {
 			{
 				EventKey:    eventKeyPostToolUse,
 				MatchSubcmd: s.postToolSubcmd(),
+				Group:       HookGroupSpec{},
+			},
+			{
+				EventKey:    eventKeyPreToolUse,
+				MatchSubcmd: s.preToolSubcmd(),
 				Group:       HookGroupSpec{},
 			},
 		},
@@ -524,7 +553,8 @@ func extractHookKeySuffix(key string, prefixes ...string) string {
 // isSubfleetCommand reports whether command invokes a Subfleet Codex hook subcommand.
 func (s *Service) isSubfleetCommand(command string) bool {
 	return commandHasSubcommand(command, s.sessionStartSubcmd()) ||
-		commandHasSubcommand(command, s.postToolSubcmd())
+		commandHasSubcommand(command, s.postToolSubcmd()) ||
+		commandHasSubcommand(command, s.preToolSubcmd())
 }
 
 // commandHasSubcommand reports whether command contains subcmd as a token-bounded subcommand.

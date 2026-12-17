@@ -119,6 +119,21 @@ func testHooksInstallSpec(binaryPath string) codexuc.HooksSpec {
 					},
 				},
 			},
+			{
+				EventKey:    "PreToolUse",
+				MatchSubcmd: " hook codex pre-tool",
+				Group: codexuc.HookGroupSpec{
+					Matcher: "^(send_message_to_user_async|request_user_input_async)$",
+					Hooks: []codexuc.HookCommandSpec{
+						{
+							BinaryPath:             binaryPath,
+							Args:                   []string{"hook", "codex", "pre-tool"},
+							Timeout:                10,
+							AdditionalContextLimit: mo.None[int](),
+						},
+					},
+				},
+			},
 		},
 	}
 }
@@ -128,6 +143,7 @@ func testHooksUninstallSpec() codexuc.HooksSpec {
 		Events: []codexuc.HookEventSpec{
 			{EventKey: "SessionStart", MatchSubcmd: " hook codex session-start", Group: codexuc.HookGroupSpec{}},
 			{EventKey: "PostToolUse", MatchSubcmd: " hook codex post-tool", Group: codexuc.HookGroupSpec{}},
+			{EventKey: "PreToolUse", MatchSubcmd: " hook codex pre-tool", Group: codexuc.HookGroupSpec{}},
 		},
 	}
 }
@@ -179,6 +195,15 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
 		require.Equal(t, 10, pt.Hooks[0].Timeout)
 		require.Nil(t, pt.Hooks[0].AdditionalContextLimit)
 
+		require.Len(t, doc.Hooks["PreToolUse"], 1)
+		pre := doc.Hooks["PreToolUse"][0]
+		require.Equal(t, "^(send_message_to_user_async|request_user_input_async)$", pre.Matcher)
+		require.Len(t, pre.Hooks, 1)
+		require.Equal(t, "command", pre.Hooks[0].Type)
+		require.Equal(t, "'/opt/my tools/subfleet' hook codex pre-tool", pre.Hooks[0].Command)
+		require.Equal(t, 10, pre.Hooks[0].Timeout)
+		require.Nil(t, pre.Hooks[0].AdditionalContextLimit)
+
 		// Act & Assert re-planning on the rendered bytes reports unchanged and byte-identical output.
 		plan2, err := planHooksInstall("hooks.json", plan.Updated, true, testHooksInstallSpec(binPath))
 		require.NoError(t, err)
@@ -195,6 +220,7 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
 			existing := []byte(`{
   "extraTop": "keep-me",
   "hooks": {
+    "Stop": [{"hooks": [{"type": "command", "command": "echo stop", "timeout": 5}]}],
     "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre", "timeout": 5}]}],
     "SessionStart": [
       {"hooks": [{
@@ -217,12 +243,12 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
 			require.True(t, plan.Changed)
 
 			// Assert Subfleet SessionStart updated in-place at index 0, duplicate dropped, third-party stayed at index 1,
-			// PostToolUse appended at index 1, and unrelated keys/events preserved.
+			// PostToolUse and PreToolUse appended after third-party entries, and unrelated keys/events preserved.
 			var parsed map[string]any
 			require.NoError(t, json.Unmarshal(plan.Updated, &parsed))
 			require.Equal(t, "keep-me", parsed["extraTop"])
 			hooksMap := parsed["hooks"].(map[string]any)
-			require.Contains(t, hooksMap, "PreToolUse")
+			require.Contains(t, hooksMap, "Stop")
 
 			ssGroups := hooksMap["SessionStart"].([]any)
 			require.Len(t, ssGroups, 2)
@@ -239,6 +265,15 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
 			require.Len(t, ptGroups, 2)
 			require.Equal(t, "Bash", ptGroups[0].(map[string]any)["matcher"])
 			require.Equal(t, "^mcp__subfleet__", ptGroups[1].(map[string]any)["matcher"])
+
+			preGroups := hooksMap["PreToolUse"].([]any)
+			require.Len(t, preGroups, 2)
+			require.Equal(t, "Bash", preGroups[0].(map[string]any)["matcher"])
+			require.Equal(
+				t,
+				"^(send_message_to_user_async|request_user_input_async)$",
+				preGroups[1].(map[string]any)["matcher"],
+			)
 		},
 	)
 
@@ -262,6 +297,12 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
       {
         "matcher": "^mcp__subfleet__",
         "hooks": [{"type": "command", "command": "/bin/subfleet hook codex post-tool", "timeout": 10}]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(send_message_to_user_async|request_user_input_async)$",
+        "hooks": [{"type": "command", "command": "/bin/subfleet hook codex pre-tool", "timeout": 10}]
       }
     ]
   }

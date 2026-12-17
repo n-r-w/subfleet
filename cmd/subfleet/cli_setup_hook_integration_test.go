@@ -486,12 +486,63 @@ func TestHookCodexCLICommands(t *testing.T) {
 	require.Equal(t, hook.EmptyHookReply, stdout.String())
 }
 
-// TestHookCodexCLIBoundSession verifies SUBFLEET_SESSION_ID binding is forwarded by subfleet hook codex.
+// TestHookCodexCLIBoundSession verifies SUBFLEET_SESSION_ID binding and PreToolUse policy in subfleet hook codex.
 func TestHookCodexCLIBoundSession(t *testing.T) {
+	// Arrange an explicitly absent SUBFLEET_SESSION_ID so top-level PreToolUse checks stay isolated from parent env.
+	t.Setenv(env.SessionIDEnv, "")
+	require.NoError(t, os.Unsetenv(env.SessionIDEnv))
+
+	// Act & Assert pre-tool allows async user-messaging tools when SUBFLEET_SESSION_ID is unset.
+	for _, toolName := range []string{"send_message_to_user_async", "request_user_input_async"} {
+		var stdout, stderr bytes.Buffer
+		require.NoError(t, runWithStdin(
+			t.Context(),
+			[]string{"hook", "codex", "pre-tool", "-u", "http://127.0.0.1:1"},
+			strings.NewReader(fmt.Sprintf(`{"session_id":"codex-top","tool_name":%q,"tool_input":{}}`, toolName)),
+			&stdout,
+			&stderr,
+		))
+		require.Equal(t, hook.EmptyHookReply, stdout.String())
+	}
+
 	// Arrange, Act & Assert delegated session binding for Codex hooks.
 	const boundID = "sf-42"
 	t.Setenv(env.SessionIDEnv, boundID)
 	assertHookCLIBoundSession(t, "codex", "codex-leaf", boundID)
+
+	// Act & Assert pre-tool denies async user-messaging tools when SUBFLEET_SESSION_ID is set.
+	for _, toolName := range []string{"send_message_to_user_async", "request_user_input_async"} {
+		var stdout, stderr bytes.Buffer
+		require.NoError(t, runWithStdin(
+			t.Context(),
+			[]string{"hook", "codex", "pre-tool"},
+			strings.NewReader(fmt.Sprintf(`{"session_id":"codex-leaf","tool_name":%q,"tool_input":{}}`, toolName)),
+			&stdout,
+			&stderr,
+		))
+		var denyReply struct {
+			HookSpecificOutput struct {
+				HookEventName            string `json:"hookEventName"`
+				PermissionDecision       string `json:"permissionDecision"`
+				PermissionDecisionReason string `json:"permissionDecisionReason"`
+			} `json:"hookSpecificOutput"`
+		}
+		require.NoError(t, json.Unmarshal(stdout.Bytes(), &denyReply))
+		require.Equal(t, "PreToolUse", denyReply.HookSpecificOutput.HookEventName)
+		require.Equal(t, "deny", denyReply.HookSpecificOutput.PermissionDecision)
+		require.NotEmpty(t, denyReply.HookSpecificOutput.PermissionDecisionReason)
+	}
+
+	// Act & Assert pre-tool fails open on malformed stdin even when SUBFLEET_SESSION_ID is set.
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, runWithStdin(
+		t.Context(),
+		[]string{"hook", "codex", "pre-tool"},
+		strings.NewReader(`{bad-json`),
+		&stdout,
+		&stderr,
+	))
+	require.Equal(t, hook.EmptyHookReply, stdout.String())
 }
 
 // TestHookClaudeCLICommands verifies subfleet hook claude session-start, post-tool, agent_id filtering,
@@ -712,6 +763,12 @@ orchestrator:
 	require.Equal(t, false, parsedProfile["agents"].(map[string]any)["enabled"])
 	require.Equal(t, false, parsedProfile["features"].(map[string]any)["shell_tool"])
 
+	hooksBytes, err := os.ReadFile(hooksJSONPath)
+	require.NoError(t, err)
+	require.Contains(t, string(hooksBytes), `"PreToolUse"`)
+	require.Contains(t, string(hooksBytes), `"^(send_message_to_user_async|request_user_input_async)$"`)
+	require.Contains(t, string(hooksBytes), `hook codex pre-tool`)
+
 	// Act & Assert idempotent re-run reports unchanged for all files.
 	stdout.Reset()
 	require.NoError(t, run(
@@ -859,6 +916,7 @@ func fakeCLIHooksList(codexHome, canonHome string) []map[string]any {
 	for _, ev := range []struct{ jsonKey, evName, snake string }{
 		{"SessionStart", "sessionStart", "session_start"},
 		{"PostToolUse", "postToolUse", "post_tool_use"},
+		{"PreToolUse", "preToolUse", "pre_tool_use"},
 	} {
 		for gIdx, g := range hooksDoc.Hooks[ev.jsonKey] {
 			for hIdx, h := range g.Hooks {

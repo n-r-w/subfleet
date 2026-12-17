@@ -103,7 +103,7 @@ shell_tool: false
 	snap, err := NewStore("").ReadConfigSnapshot(cfgPath, mo.Some(desiredMCP))
 	require.NoError(t, err)
 	require.True(t, snap.MatchesDesiredMCP)
-	require.Len(t, snap.HooksState, 2)
+	require.Len(t, snap.HooksState, 3)
 	for key, st := range snap.HooksState {
 		require.NotContains(t, key, "/some/project/.codex/hooks.json", "project hook noise must be filtered out")
 		require.True(t, st.Enabled)
@@ -116,6 +116,8 @@ shell_tool: false
 	require.Contains(t, string(hooksBytes1), `"echo existing-session"`)
 	require.Contains(t, string(hooksBytes1), `"additionalContextLimit": 0`)
 	require.Contains(t, string(hooksBytes1), `"matcher": "^mcp__subfleet__"`)
+	require.Contains(t, string(hooksBytes1), `"matcher": "^(send_message_to_user_async|request_user_input_async)$"`)
+	require.Contains(t, string(hooksBytes1), `hook codex pre-tool`)
 
 	profBytes1, err := os.ReadFile(profPath)
 	require.NoError(t, err)
@@ -262,21 +264,39 @@ func TestCodexSetupUninstallReKeyCollisionAndShortCircuit(t *testing.T) {
         "matcher": "^mcp__subfleet__",
         "hooks": [{"type": "command", "command": "%s hook codex post-tool", "timeout": 10}]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(send_message_to_user_async|request_user_input_async)$",
+        "hooks": [{"type": "command", "command": "%s hook codex pre-tool", "timeout": 10}]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": "echo third-party-pre", "timeout": 5}]
+      }
     ]
   }
 }
-`, binPath, binPath)
+`, binPath, binPath, binPath)
 	require.NoError(t, os.WriteFile(filepath.Join(cfgDir, testHooksConfigFileName), []byte(hooksJSON), 0o600))
 
 	hashSubSS := fakeHookHash("session_start", "", binPath+" hook codex session-start --managed-by-hooks")
 	hashA := fakeHookHash("session_start", "", "echo third-party-A")
 	hashB := fakeHookHash("session_start", "", "echo third-party-B")
 	hashSubPT := fakeHookHash("post_tool_use", "^mcp__subfleet__", binPath+" hook codex post-tool")
+	hashSubPre := fakeHookHash(
+		"pre_tool_use",
+		"^(send_message_to_user_async|request_user_input_async)$",
+		binPath+" hook codex pre-tool",
+	)
+	hashPreOther := fakeHookHash("pre_tool_use", "Bash", "echo third-party-pre")
 
 	k0 := canonHooks + ":session_start:0:0"
 	k1 := canonHooks + ":session_start:1:0"
 	k2 := canonHooks + ":session_start:2:0"
 	kPT := canonHooks + ":post_tool_use:0:0"
+	kPre0 := canonHooks + ":pre_tool_use:0:0"
+	kPre1 := canonHooks + ":pre_tool_use:1:0"
 
 	configTOML := fmt.Sprintf(`# Keep this comment
 model = "gpt-5"
@@ -302,7 +322,15 @@ trusted_hash = %q
 [hooks.state.%q]
 enabled = true
 trusted_hash = %q
-`, binPath, k0, hashSubSS, k1, hashA, k2, hashB, kPT, hashSubPT)
+
+[hooks.state.%q]
+enabled = true
+trusted_hash = %q
+
+[hooks.state.%q]
+enabled = true
+trusted_hash = %q
+`, binPath, k0, hashSubSS, k1, hashA, k2, hashB, kPT, hashSubPT, kPre0, hashSubPre, kPre1, hashPreOther)
 	require.NoError(t, os.WriteFile(filepath.Join(cfgDir, configFileName), []byte(configTOML), 0o600))
 
 	managed1 := filepath.Join(cfgDir, "subfleet.config.toml")
@@ -382,13 +410,16 @@ trusted_hash = %q
 	)
 	require.NoError(t, err)
 	require.False(t, snap.HasMCP)
-	require.Len(t, snap.HooksState, 2)
+	require.Len(t, snap.HooksState, 3)
 	require.True(t, snap.HooksState[k0].Enabled)
 	require.Equal(t, hashA, snap.HooksState[k0].TrustedHash)
 	require.False(t, snap.HooksState[k1].Enabled)
 	require.Equal(t, hashB, snap.HooksState[k1].TrustedHash)
+	require.True(t, snap.HooksState[kPre0].Enabled)
+	require.Equal(t, hashPreOther, snap.HooksState[kPre0].TrustedHash)
 	require.NotContains(t, snap.HooksState, k2)
 	require.NotContains(t, snap.HooksState, kPT)
+	require.NotContains(t, snap.HooksState, kPre1)
 
 	// Assert managed profiles were removed and foreign profile was preserved.
 	_, err = os.Stat(managed1)
@@ -644,6 +675,7 @@ trusted_hash = %q
 			require.NoError(t, err)
 			require.Contains(t, snap.HooksState, k0)
 			require.Contains(t, snap.HooksState, kPT)
+			require.Contains(t, snap.HooksState, canonHooks+":pre_tool_use:0:0")
 			require.NotContains(t, snap.HooksState, kDup)
 		},
 	)

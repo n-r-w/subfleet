@@ -20,13 +20,15 @@ import (
 )
 
 const (
-	completed     = "completed"    // completed identifies native completion.
-	interrupted   = "interrupted"  // interrupted identifies native cancellation.
-	failed        = "failed"       // failed identifies native failure.
-	declined      = "declined"     // declined identifies a rejected tool operation.
-	agentMessage  = "agentMessage" // agentMessage identifies assistant text items.
-	finalAnswer   = "final_answer" // finalAnswer identifies the explicit terminal assistant answer.
-	itemsUnloaded = "notLoaded"    // itemsUnloaded identifies a terminal without loaded items.
+	completed        = "completed"    // completed identifies native completion.
+	interrupted      = "interrupted"  // interrupted identifies native cancellation.
+	failed           = "failed"       // failed identifies native failure.
+	declined         = "declined"     // declined identifies a rejected tool operation.
+	agentMessage     = "agentMessage" // agentMessage identifies assistant text items.
+	finalAnswer      = "final_answer" // finalAnswer identifies the explicit terminal assistant answer.
+	asyncDelivery    = "async"        // asyncDelivery identifies async user-messaging assistant items.
+	answerPartJoiner = "\n\n"         // answerPartJoiner separates preserved async items and regular answer text.
+	itemsUnloaded    = "notLoaded"    // itemsUnloaded identifies a terminal without loaded items.
 )
 
 // ObservedTurn tracks observations across local prompts that share one native turn.
@@ -45,8 +47,15 @@ type itemObservation struct {
 	completed bool
 }
 
+// asyncMessage records one async agentMessage item for deduplicated chronological settlement.
+type asyncMessage struct {
+	id   string
+	text string
+}
+
 // answerText retains eligible messages without letting fallback text replace an explicit answer.
 type answerText struct {
+	async    []asyncMessage
 	final    string
 	unphased string
 }
@@ -218,9 +227,29 @@ func (t *ObservedTurn) settle(
 	return emit(ctx, event)
 }
 
-// record retains the most recent nonblank assistant text of an eligible phase.
+// clone returns an independent copy of answerText so snapshot replay does not alias live slices.
+func (a answerText) clone() answerText {
+	return answerText{
+		async:    slices.Clone(a.async),
+		final:    a.final,
+		unphased: a.unphased,
+	}
+}
+
+// record retains eligible assistant messages, tracking async deliveries separately from regular answers.
 func (a *answerText) record(item nativeItem) {
 	if item.Type != agentMessage || strings.TrimSpace(item.Text) == "" {
+		return
+	}
+	if item.Delivery == asyncDelivery {
+		if item.Phase == finalAnswer || item.Phase == "" {
+			if !a.hasAsync(item.ID, item.Text) {
+				a.async = append(a.async, asyncMessage{
+					id:   item.ID,
+					text: item.Text,
+				})
+			}
+		}
 		return
 	}
 	switch item.Phase {
@@ -231,17 +260,44 @@ func (a *answerText) record(item nativeItem) {
 	}
 }
 
-// response selects an explicit final answer before the unphased fallback.
-func (a answerText) response() string {
-	if a.final != "" {
-		return a.final
+// hasAsync reports whether an async item with the same identity (or text when ID is absent) was already recorded.
+func (a answerText) hasAsync(id, text string) bool {
+	for _, existing := range a.async {
+		if id != "" && existing.id != "" {
+			if existing.id == id {
+				return true
+			}
+			continue
+		}
+		if existing.text == text {
+			return true
+		}
 	}
-	return a.unphased
+	return false
+}
+
+// response joins any preserved async messages before the regular final answer (or unphased fallback).
+func (a answerText) response() string {
+	regular := a.final
+	if regular == "" {
+		regular = a.unphased
+	}
+	if len(a.async) == 0 {
+		return regular
+	}
+	parts := make([]string, 0, len(a.async)+1)
+	for _, msg := range a.async {
+		parts = append(parts, msg.text)
+	}
+	if regular != "" {
+		parts = append(parts, regular)
+	}
+	return strings.Join(parts, answerPartJoiner)
 }
 
 // answer chooses from live items and, for an unpartitioned turn, a loaded terminal snapshot.
 func (t ObservedTurn) answer(terminal framing.NativeTurn) string {
-	answer := t.text
+	answer := t.text.clone()
 	if !t.partitioned && terminal.ItemsView != itemsUnloaded {
 		for _, raw := range terminal.Items {
 			var item nativeItem
@@ -266,6 +322,7 @@ type nativeItem struct {
 	ID        string            `json:"id"`
 	Text      string            `json:"text"`
 	Phase     string            `json:"phase"`
+	Delivery  string            `json:"delivery"`
 	Summary   []string          `json:"summary"`
 	Content   []string          `json:"content"`
 	Command   string            `json:"command"`
