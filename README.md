@@ -279,6 +279,10 @@ To assign the same workflow to new delegated tasks, set `initial_workflow: revie
 
 With the daemon running, open `http://127.0.0.1:7337/` in a browser for a fleet-wide view of all projects, complete per-project session history, collapsible Markdown transcripts, live auto-follow updates, and in-page configuration reload (with optional LAN access via `server.web`; MCP and hook endpoints always stay local-only).
 
+<p align="center">
+  <img src="docs/assets/web-monitor.png" alt="Subfleet Web Monitor showing projects, grouped sessions, and a collapsible session transcript" width="900" />
+</p>
+
 For terminal-based monitoring, open a terminal in your project directory and run:
 
 ```sh
