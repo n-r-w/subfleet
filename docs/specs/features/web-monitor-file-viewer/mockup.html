@@ -1,0 +1,1304 @@
+<!DOCTYPE html>
+<!--
+  Conceptual UI Mockup (technology-agnostic wireframe).
+  Defines overall visual structure, information hierarchy, and core interaction
+  flows and states (inline viewer overlay, separate browser tab, narrow LAN
+  viewport, preview formats, fallbacks, and error states).
+  Not a literal specification of visual styling, concrete UI widgets, CSS,
+  DOM markup, or frontend implementation technologies.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Web Monitor File Viewer - Conceptual UI Mockup</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, #0e1116);
+    color: var(--foreground, #e6edf3);
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .sf-mockup {
+    --sf-ok: #16a34a;
+    --sf-ok-bg: rgba(22, 163, 74, 0.14);
+    --sf-info: #2563eb;
+    --sf-info-bg: rgba(37, 99, 235, 0.14);
+    --sf-warn: #d97706;
+    --sf-warn-bg: rgba(217, 119, 6, 0.16);
+    --sf-err: #dc2626;
+    --sf-err-bg: rgba(220, 38, 38, 0.14);
+    --sf-hl-bg: rgba(234, 179, 8, 0.18);
+    --sf-hl-border: #eab308;
+    --sf-syn-kw: #c084fc;
+    --sf-syn-str: #4ade80;
+    --sf-syn-fn: #60a5fa;
+    --sf-syn-cmt: #8b949e;
+    --sf-syn-type: #fbbf24;
+    --sf-syn-num: #fb923c;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .sf-notice {
+    padding: 10px 14px;
+    border-radius: var(--radius, 10px);
+    background: var(--muted, #1b222c);
+    color: var(--muted-foreground, #9aa4b2);
+    border: 1px dashed var(--border, #303947);
+    font-size: 12px;
+  }
+  .sf-notice strong {
+    color: var(--foreground, #e6edf3);
+  }
+
+  .sf-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-radius: var(--radius, 10px);
+    background: var(--card, #161b22);
+    color: var(--card-foreground, #e6edf3);
+    border: 1px solid var(--border, #2b3441);
+  }
+
+  .sf-control-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .sf-control-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted-foreground, #9aa4b2);
+    margin-right: 4px;
+  }
+
+  .sf-btn {
+    appearance: none;
+    border: 1px solid var(--border, #303947);
+    background: var(--secondary, #1f2630);
+    color: var(--secondary-foreground, #e6edf3);
+    border-radius: calc(var(--radius, 10px) - 4px);
+    padding: 4px 10px;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    text-decoration: none;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .sf-btn:hover {
+    background: var(--accent, #273244);
+    color: var(--accent-foreground, #ffffff);
+  }
+  .sf-btn.is-active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+  }
+  .sf-btn-primary {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+    font-weight: 500;
+  }
+  .sf-btn-primary:hover {
+    opacity: 0.92;
+  }
+
+  .sf-stage-wrap {
+    display: flex;
+    justify-content: flex-start;
+  }
+
+  .sf-browser {
+    width: 100%;
+    border-radius: var(--radius, 10px);
+    background: var(--card, #161b22);
+    color: var(--card-foreground, #e6edf3);
+    border: 1px solid var(--border, #2b3441);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: max-width 0.2s ease;
+  }
+  .sf-browser.is-narrow {
+    max-width: 400px;
+  }
+
+  .sf-browser-chrome {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--muted, #1b222c);
+    border-bottom: 1px solid var(--border, #2b3441);
+    font-size: 11.5px;
+  }
+  .sf-dots {
+    display: inline-flex;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .sf-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--border, #3c4656);
+  }
+  .sf-tabs {
+    display: flex;
+    gap: 6px;
+    overflow: hidden;
+    flex: 1;
+    min-width: 0;
+  }
+  .sf-tab {
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    background: transparent;
+    color: var(--muted-foreground, #9aa4b2);
+    border: 1px solid transparent;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .sf-tab.is-active {
+    background: var(--card, #161b22);
+    color: var(--foreground, #e6edf3);
+    border-color: var(--border, #303947);
+    font-weight: 500;
+  }
+  .sf-url-bar {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--background, #0e1116);
+    color: var(--muted-foreground, #9aa4b2);
+    border: 1px solid var(--border, #2b3441);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 340px;
+  }
+  .sf-browser.is-narrow .sf-url-bar {
+    display: none;
+  }
+
+  /* Monitor viewport inside browser */
+  .sf-viewport {
+    position: relative;
+    height: 600px;
+    display: flex;
+    overflow: hidden;
+    background: var(--background, #0e1116);
+  }
+
+  /* Mini left sidebar on desktop to anchor Web Monitor context */
+  .sf-mini-nav {
+    width: 175px;
+    flex-shrink: 0;
+    border-right: 1px solid var(--border, #2b3441);
+    background: var(--card, #161b22);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .sf-browser.is-narrow .sf-mini-nav {
+    display: none;
+  }
+  .sf-nav-title {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted-foreground, #9aa4b2);
+  }
+  .sf-nav-item {
+    padding: 6px 8px;
+    border-radius: 6px;
+    color: var(--muted-foreground, #9aa4b2);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .sf-nav-item.is-selected {
+    background: var(--sf-info-bg);
+    color: var(--foreground, #e6edf3);
+    font-weight: 500;
+  }
+  .sf-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    border: 1px solid transparent;
+  }
+  .sf-pill-info { background: var(--sf-info-bg); color: var(--sf-info); }
+  .sf-pill-ok { background: var(--sf-ok-bg); color: var(--sf-ok); }
+  .sf-pill-warn { background: var(--sf-warn-bg); color: var(--sf-warn); }
+  .sf-pill-err { background: var(--sf-err-bg); color: var(--sf-err); }
+  .sf-pill-muted {
+    background: var(--muted, #1f2630);
+    color: var(--muted-foreground, #9aa4b2);
+    border-color: var(--border, #2b3441);
+  }
+
+  /* Transcript pane */
+  .sf-transcript-pane {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sf-session-header {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border, #2b3441);
+    background: var(--card, #161b22);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sf-session-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sf-mono {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  }
+  .sf-cwd {
+    font-size: 11.5px;
+    color: var(--muted-foreground, #9aa4b2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-transcript-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sf-entry {
+    border: 1px solid var(--border, #2b3441);
+    border-radius: calc(var(--radius, 10px) - 2px);
+    background: var(--card, #161b22);
+    overflow: hidden;
+  }
+  .sf-entry-head {
+    padding: 6px 10px;
+    background: var(--muted, #1b222c);
+    border-bottom: 1px solid var(--border, #2b3441);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+  }
+  .sf-entry-body {
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12.5px;
+  }
+  .sf-plain-text {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: inherit;
+    font-size: 12.5px;
+  }
+
+  .sf-args {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+  }
+  .sf-arg-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--background, #0e1116);
+    border: 1px solid var(--border, #2b3441);
+    font-size: 12px;
+  }
+  .sf-arg-key {
+    font-weight: 600;
+    color: var(--muted-foreground, #9aa4b2);
+    min-width: 78px;
+  }
+  .sf-arg-val {
+    word-break: break-all;
+  }
+
+  /* Clickable transcript file link */
+  .sf-file-link {
+    color: var(--primary, #3b82f6);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 4px;
+    padding: 0 2px;
+  }
+  .sf-file-link:hover {
+    background: var(--sf-info-bg);
+  }
+  .sf-file-link.is-current {
+    background: var(--sf-info-bg);
+    font-weight: 600;
+  }
+  .sf-ext-link {
+    color: var(--muted-foreground, #9aa4b2);
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    cursor: default;
+  }
+  .sf-link-hint {
+    font-size: 11px;
+    color: var(--muted-foreground, #9aa4b2);
+    margin-top: 2px;
+  }
+
+  /* Inline viewer overlay panel */
+  .sf-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.42);
+    display: flex;
+    justify-content: flex-end;
+    z-index: 10;
+  }
+  .sf-backdrop.is-hidden {
+    display: none;
+  }
+  .sf-drawer {
+    width: 64%;
+    min-width: 360px;
+    max-width: 760px;
+    height: 100%;
+    background: var(--card, #161b22);
+    color: var(--card-foreground, #e6edf3);
+    border-left: 1px solid var(--border, #2b3441);
+    display: flex;
+    flex-direction: column;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
+  }
+  .sf-browser.is-narrow .sf-drawer {
+    width: 100%;
+    min-width: 0;
+    border-left: none;
+  }
+
+  /* Dedicated separate tab layout */
+  .sf-standalone-tab {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--card, #161b22);
+  }
+  .sf-standalone-tab.is-hidden {
+    display: none;
+  }
+
+  /* Shared viewer header & body */
+  .sf-viewer-header {
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--border, #2b3441);
+    background: var(--muted, #1b222c);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .sf-viewer-row1 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+  .sf-viewer-ident {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+  }
+  .sf-viewer-filename {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sf-viewer-size {
+    font-size: 11px;
+    color: var(--muted-foreground, #9aa4b2);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .sf-pill-btn {
+    border: none;
+    cursor: pointer;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    flex-shrink: 0;
+  }
+  .sf-pill-btn:hover {
+    filter: brightness(1.12);
+  }
+  .sf-viewer-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .sf-btn-compact {
+    padding: 2px 7px;
+    font-size: 11.5px;
+    line-height: 1.35;
+  }
+  .sf-btn-icon {
+    padding: 2px 6px;
+    font-size: 12px;
+    line-height: 1.35;
+    min-width: 24px;
+    justify-content: center;
+  }
+  .sf-viewer-path-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sf-viewer-path {
+    font-size: 11px;
+    color: var(--muted-foreground, #9aa4b2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    flex: 1;
+    cursor: pointer;
+  }
+  .sf-viewer-path:hover {
+    color: var(--foreground, #e6edf3);
+  }
+  .sf-browser.is-narrow .sf-hide-narrow {
+    display: none;
+  }
+  .sf-segmented {
+    display: inline-flex;
+    border: 1px solid var(--border, #303947);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .sf-segmented button {
+    border: none;
+    background: transparent;
+    color: var(--muted-foreground, #9aa4b2);
+    padding: 2px 7px;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .sf-segmented button.is-active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+  }
+
+  .sf-viewer-body {
+    flex: 1;
+    overflow: auto;
+    padding: 10px 12px;
+    background: var(--background, #0e1116);
+  }
+
+  /* Code table with line numbers and highlight */
+  .sf-code-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .sf-code-row td {
+    padding: 1px 8px;
+    vertical-align: top;
+  }
+  .sf-line-no {
+    width: 42px;
+    text-align: right;
+    color: var(--muted-foreground, #6e7681);
+    user-select: none;
+    border-right: 1px solid var(--border, #2b3441);
+  }
+  .sf-line-code {
+    white-space: pre;
+  }
+  .sf-code-row.is-hl {
+    background: var(--sf-hl-bg);
+  }
+  .sf-code-row.is-hl .sf-line-no {
+    border-left: 3px solid var(--sf-hl-border);
+    color: var(--foreground, #e6edf3);
+    font-weight: 600;
+  }
+  .syn-kw { color: var(--sf-syn-kw); }
+  .syn-str { color: var(--sf-syn-str); }
+  .syn-fn { color: var(--sf-syn-fn); }
+  .syn-cmt { color: var(--sf-syn-cmt); font-style: italic; }
+  .syn-type { color: var(--sf-syn-type); }
+  .syn-num { color: var(--sf-syn-num); }
+
+  /* Rendered Markdown preview */
+  .sf-md-preview {
+    max-width: 680px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sf-md-preview h2 {
+    margin: 0;
+    font-size: 17px;
+    border-bottom: 1px solid var(--border, #2b3441);
+    padding-bottom: 6px;
+  }
+  .sf-md-preview h3 {
+    margin: 6px 0 0;
+    font-size: 14px;
+  }
+  .sf-md-preview p, .sf-md-preview ul {
+    margin: 0;
+  }
+  .sf-md-preview ul {
+    padding-left: 18px;
+  }
+  .sf-md-callout {
+    padding: 8px 12px;
+    border-left: 3px solid var(--sf-info);
+    background: var(--sf-info-bg);
+    border-radius: 4px;
+    font-size: 12px;
+  }
+
+  /* Image preview frame */
+  .sf-img-canvas {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 20px;
+    border-radius: var(--radius, 10px);
+    background: var(--card, #161b22);
+    border: 1px solid var(--border, #2b3441);
+  }
+  .sf-img-caption {
+    font-size: 11.5px;
+    color: var(--muted-foreground, #9aa4b2);
+  }
+
+  /* Metadata / Fallback / Error card */
+  .sf-state-card {
+    max-width: 500px;
+    margin: 24px auto;
+    padding: 20px;
+    border-radius: var(--radius, 10px);
+    background: var(--card, #161b22);
+    border: 1px solid var(--border, #2b3441);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sf-state-card.is-error {
+    border-color: var(--sf-err);
+  }
+  .sf-state-card.is-warn {
+    border-color: var(--sf-warn);
+  }
+  .sf-state-title {
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sf-meta-grid {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    gap: 6px 10px;
+    font-size: 12px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--background, #0e1116);
+    border: 1px solid var(--border, #2b3441);
+  }
+  .sf-meta-k { color: var(--muted-foreground, #9aa4b2); }
+  .sf-meta-v { word-break: break-all; }
+
+  /* Native PDF tab conceptual frame */
+  .sf-pdf-native {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+  }
+  .sf-pdf-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: var(--muted, #1b222c);
+    border: 1px solid var(--border, #2b3441);
+    font-size: 11.5px;
+    color: var(--muted-foreground, #9aa4b2);
+  }
+  .sf-pdf-sheet {
+    flex: 1;
+    max-width: 540px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 24px 28px;
+    border-radius: 6px;
+    background: var(--card, #161b22);
+    border: 1px solid var(--border, #303947);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sf-pdf-bar {
+    height: 10px;
+    border-radius: 4px;
+    background: var(--muted, #263040);
+  }
+
+  .sf-toast {
+    position: absolute;
+    bottom: 12px;
+    left: 16px;
+    z-index: 20;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: var(--foreground, #e6edf3);
+    color: var(--background, #0e1116);
+    font-size: 11.5px;
+    font-weight: 500;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+  .sf-toast.is-shown {
+    opacity: 1;
+  }
+</style>
+</head>
+<body>
+<div class="sf-mockup">
+  <div class="sf-notice">
+    <strong>Conceptual UI Mockup (non-literal wireframe):</strong> Defines overall visual structure, information hierarchy, and core interaction ideas and states (inline viewer overlay preserving transcript position, separate browser tab, narrow LAN viewport, preview formats, fallbacks, and error states). Specific widgets, styling, markup, and frontend implementation details remain up to the implementation stack.
+  </div>
+
+  <div class="sf-controls" aria-label="Mockup view and state switcher">
+    <div class="sf-control-group">
+      <span class="sf-control-label">Surface</span>
+      <button class="sf-btn is-active" data-surface="inline">Desktop: Inline Panel</button>
+      <button class="sf-btn" data-surface="tab">Separate Browser Tab</button>
+      <button class="sf-btn" data-surface="narrow">Narrow / Mobile (LAN)</button>
+      <button class="sf-btn" data-surface="closed">Panel Closed (Transcript)</button>
+    </div>
+
+    <div class="sf-control-group">
+      <span class="sf-control-label">File / State</span>
+      <button class="sf-btn is-active" data-file="code">Code (#L18-L24)</button>
+      <button class="sf-btn" data-file="markdown">Markdown (outside cwd)</button>
+      <button class="sf-btn" data-file="image">Image (PNG)</button>
+      <button class="sf-btn" data-file="pdf">PDF</button>
+      <button class="sf-btn" data-file="binary">Binary (.docx)</button>
+      <button class="sf-btn" data-file="oversized">Oversized Log</button>
+      <button class="sf-btn" data-file="err-missing">Error: Missing</button>
+      <button class="sf-btn" data-file="err-expired">Error: Expired Link</button>
+    </div>
+  </div>
+
+  <div class="sf-stage-wrap">
+    <div class="sf-browser" id="browserFrame">
+      <div class="sf-browser-chrome">
+        <span class="sf-dots" aria-hidden="true">
+          <span class="sf-dot"></span><span class="sf-dot"></span><span class="sf-dot"></span>
+        </span>
+        <div class="sf-tabs">
+          <div class="sf-tab is-active" id="tabMonitor">Subfleet Monitor - sf-42</div>
+          <div class="sf-tab" id="tabFile" style="display:none;">service.go - Subfleet File</div>
+        </div>
+        <div class="sf-url-bar" id="urlBar">http://192.168.1.40:7338/projects/subfleet-go/sessions/sf-42</div>
+      </div>
+
+      <div class="sf-viewport">
+        <!-- Main Web Monitor context (shown when surface != 'tab') -->
+        <aside class="sf-mini-nav" id="miniNav" aria-label="Projects and sessions context">
+          <div class="sf-nav-title">Project</div>
+          <div class="sf-nav-item is-selected">
+            <span>subfleet-go</span>
+            <span class="sf-pill sf-pill-ok">1 active</span>
+          </div>
+          <div class="sf-nav-title">Sessions</div>
+          <div class="sf-nav-item is-selected">
+            <span class="sf-mono">sf-42</span>
+            <span class="sf-pill sf-pill-info">running</span>
+          </div>
+          <div class="sf-nav-item">
+            <span class="sf-mono">sf-41</span>
+            <span class="sf-pill sf-pill-muted">idle</span>
+          </div>
+          <div class="sf-nav-item">
+            <span class="sf-mono">sf-39</span>
+            <span class="sf-pill sf-pill-err">error</span>
+          </div>
+        </aside>
+
+        <section class="sf-transcript-pane" id="transcriptPane" aria-label="Session transcript">
+          <div class="sf-session-header">
+            <div class="sf-session-meta">
+              <strong class="sf-mono">sf-42</strong>
+              <span class="sf-pill sf-pill-info">coder</span>
+              <span class="sf-pill sf-pill-ok">running</span>
+              <span class="sf-cwd sf-mono">/home/dev/subfleet-go</span>
+            </div>
+            <span class="sf-pill sf-pill-muted">LAN mode</span>
+          </div>
+
+          <div class="sf-transcript-scroll">
+            <!-- Prompt entry with explicit file:// URI -->
+            <article class="sf-entry">
+              <div class="sf-entry-head">
+                <div><span class="sf-pill sf-pill-info">prompt</span> <span>Turn 1</span></div>
+                <button class="sf-btn" data-toast="Copied raw prompt text">Copy</button>
+              </div>
+              <div class="sf-entry-body">
+                <pre class="sf-plain-text">Review the design notes in <a class="sf-file-link" data-open="markdown" href="#file-markdown">file:///home/dev/.config/scratch/analysis-report.md</a> and update token TTL handling in internal/service.go.</pre>
+              </div>
+            </article>
+
+            <!-- Tool entry with path argument clickable vs non-path plain -->
+            <article class="sf-entry">
+              <div class="sf-entry-head">
+                <div><span class="sf-pill sf-pill-ok">tool</span> <code class="sf-mono">edit_file</code> <span class="sf-pill sf-pill-ok">succeeded</span></div>
+                <span class="sf-pill sf-pill-muted">Arguments</span>
+              </div>
+              <div class="sf-entry-body">
+                <div class="sf-args">
+                  <div class="sf-arg-row">
+                    <span class="sf-arg-key sf-mono">Path</span>
+                    <span class="sf-arg-val sf-mono"><a class="sf-file-link is-current" data-open="code" href="#file-code">/home/dev/subfleet-go/internal/service.go</a></span>
+                  </div>
+                  <div class="sf-arg-row">
+                    <span class="sf-arg-key sf-mono">Summary</span>
+                    <span class="sf-arg-val">Refresh grant expiration on session detail read (plain non-path argument)</span>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- Answer entry with Markdown file links and external link -->
+            <article class="sf-entry">
+              <div class="sf-entry-head">
+                <div><span class="sf-pill sf-pill-info">answer</span> <span>Markdown response</span></div>
+                <button class="sf-btn" data-toast="Copied original unrewritten Markdown">Copy Markdown</button>
+              </div>
+              <div class="sf-entry-body">
+                <div>Updated grant resolution in <a class="sf-file-link is-current" data-open="code" href="#file-code">internal/service.go#L18-L24</a> and captured details in <a class="sf-file-link" data-open="markdown" href="#file-markdown">analysis-report.md</a>.</div>
+                <div>Generated artifacts:
+                  <a class="sf-file-link" data-open="image" href="#file-image">architecture-flow.png</a>,
+                  <a class="sf-file-link" data-open="pdf" href="#file-pdf">quarterly-spec.pdf</a>,
+                  <a class="sf-file-link" data-open="binary" href="#file-binary">benchmark-results.docx</a>,
+                  <a class="sf-file-link" data-open="oversized" href="#file-oversized">huge-trace.log</a>.
+                </div>
+                <div>Removed draft: <a class="sf-file-link" data-open="err-missing" href="#file-missing">deleted-draft.md</a> · External reference: <span class="sf-ext-link">https://example.com/spec &#8599;</span></div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Inline Viewer Panel Overlay -->
+        <div class="sf-backdrop" id="inlineBackdrop">
+          <aside class="sf-drawer" aria-label="Inline file viewer">
+            <div class="sf-viewer-header" id="inlineHeader"></div>
+            <div class="sf-viewer-body" id="inlineBody"></div>
+          </aside>
+        </div>
+
+        <!-- Dedicated Separate Browser Tab View -->
+        <main class="sf-standalone-tab is-hidden" id="standaloneTab" aria-label="Standalone file viewer tab">
+          <div class="sf-viewer-header" id="tabHeader"></div>
+          <div class="sf-viewer-body" id="tabBody"></div>
+        </main>
+
+        <div class="sf-toast" id="toast" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var state = {
+    surface: 'inline',
+    file: 'code',
+    mdMode: 'preview'
+  };
+
+  var files = {
+    code: {
+      name: 'service.go',
+      path: '/home/dev/subfleet-go/internal/service.go',
+      size: '4.2 KB',
+      type: 'Go source',
+      lines: 'Lines 18-24',
+      url: 'http://192.168.1.40:7338/files/tk_9f3a8c...#L18-L24',
+      kind: 'code'
+    },
+    markdown: {
+      name: 'analysis-report.md',
+      path: '/home/dev/.config/scratch/analysis-report.md',
+      size: '6.8 KB',
+      type: 'Markdown (outside cwd)',
+      lines: '',
+      url: 'http://192.168.1.40:7338/files/tk_4b2e19...',
+      kind: 'markdown'
+    },
+    image: {
+      name: 'architecture-flow.png',
+      path: '/home/dev/.config/scratch/architecture-flow.png',
+      size: '148 KB',
+      type: 'PNG image · 1280 x 720',
+      lines: '',
+      url: 'http://192.168.1.40:7338/files/tk_7d110a...',
+      kind: 'image'
+    },
+    pdf: {
+      name: 'quarterly-spec.pdf',
+      path: '/home/dev/docs/quarterly-spec.pdf',
+      size: '1.9 MB',
+      type: 'PDF document',
+      lines: '',
+      url: 'http://192.168.1.40:7338/files/tk_2c8e44.../quarterly-spec.pdf',
+      kind: 'pdf'
+    },
+    binary: {
+      name: 'benchmark-results.docx',
+      path: '/home/dev/reports/benchmark-results.docx',
+      size: '842 KB',
+      type: 'Microsoft Word (.docx)',
+      lines: '',
+      url: 'http://192.168.1.40:7338/files/tk_88aa01...',
+      kind: 'binary'
+    },
+    oversized: {
+      name: 'huge-trace.log',
+      path: '/tmp/subfleet-runs/huge-trace.log',
+      size: '48.6 MB',
+      type: 'Plain text log (exceeds inline preview limit)',
+      lines: '',
+      url: 'http://192.168.1.40:7338/files/tk_51cc7b...',
+      kind: 'oversized'
+    },
+    'err-missing': {
+      name: 'deleted-draft.md',
+      path: '/home/dev/subfleet-go/docs/deleted-draft.md',
+      size: '--',
+      type: 'Unavailable',
+      lines: '',
+      url: 'http://192.168.1.40:7338/files/tk_09fe21...',
+      kind: 'err-missing'
+    },
+    'err-expired': {
+      name: 'old-report.md',
+      path: 'Link grant expired',
+      size: '--',
+      type: 'Expired grant',
+      lines: '',
+      url: 'http://192.168.1.40:7338/files/tk_expired00',
+      kind: 'err-expired'
+    }
+  };
+
+  var codeLines = [
+    [15, '<span class="syn-cmt">// ResolveGrant verifies a transcript-issued file link before reading.</span>'],
+    [16, '<span class="syn-kw">func</span> (s *<span class="syn-type">Service</span>) <span class="syn-fn">ResolveGrant</span>(ctx <span class="syn-type">context.Context</span>, id <span class="syn-type">string</span>) (<span class="syn-type">Grant</span>, <span class="syn-type">error</span>) {'],
+    [17, '    grant, ok := s.grants.<span class="syn-fn">Get</span>(id)'],
+    [18, '    <span class="syn-kw">if</span> !ok || grant.<span class="syn-fn">Expired</span>(s.clock.<span class="syn-fn">Now</span>()) {'],
+    [19, '        <span class="syn-kw">return</span> <span class="syn-type">Grant</span>{}, <span class="syn-type">ErrGrantExpired</span>'],
+    [20, '    }'],
+    [21, '    info, err := os.<span class="syn-fn">Stat</span>(grant.Path)'],
+    [22, '    <span class="syn-kw">if</span> err != <span class="syn-kw">nil</span> {'],
+    [23, '        <span class="syn-kw">return</span> <span class="syn-type">Grant</span>{}, <span class="syn-fn">classifyFileError</span>(err)'],
+    [24, '    }'],
+    [25, '    <span class="syn-kw">if</span> !info.<span class="syn-fn">Mode</span>().<span class="syn-fn">IsRegular</span>() {'],
+    [26, '        <span class="syn-kw">return</span> <span class="syn-type">Grant</span>{}, <span class="syn-type">ErrNonRegularFile</span>'],
+    [27, '    }'],
+    [28, '    <span class="syn-kw">return</span> grant, <span class="syn-kw">nil</span>'],
+    [29, '}']
+  ];
+
+  var mdRawLines = [
+    [1, '# Grant Lifetime Analysis'],
+    [2, ''],
+    [3, 'Transcript-authorized file grants let operators open files outside `cwd`'],
+    [4, 'while blocking unreferenced host paths in both local and LAN modes.'],
+    [5, ''],
+    [6, '## Key Observations'],
+    [7, '- Opening a session refreshes valid grants for all transcript references.'],
+    [8, '- Unreferenced paths return a uniform rejection without disclosing existence.'],
+    [9, '- Downloads stream directly without full-file buffering in memory.']
+  ];
+
+  var toastTimer = null;
+  function showToast(msg) {
+    var el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('is-shown');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove('is-shown');
+    }, 1800);
+  }
+
+  function renderHeader(f, isTab) {
+    var lineChip = f.lines
+      ? '<button class="sf-pill sf-pill-warn sf-pill-btn" title="Jump to ' + f.lines + '" data-toast="Scrolled to ' + f.lines + '">L18-24</button>'
+      : '';
+    var sizeSpan = f.size && f.size !== '--'
+      ? '<span class="sf-viewer-size">' + f.size + '</span>'
+      : '';
+
+    var actions = '';
+    if (f.kind === 'markdown') {
+      actions +=
+        '<div class="sf-segmented" role="tablist" aria-label="Markdown view mode">' +
+          '<button class="' + (state.mdMode === 'preview' ? 'is-active' : '') + '" data-md-mode="preview">Preview</button>' +
+          '<button class="' + (state.mdMode === 'raw' ? 'is-active' : '') + '" data-md-mode="raw">Raw</button>' +
+        '</div>';
+    }
+    if (f.kind === 'code' || (f.kind === 'markdown' && state.mdMode === 'raw')) {
+      actions += '<button class="sf-btn sf-btn-compact" title="Copy file content" data-toast="Copied file content">Copy</button>';
+    }
+    if (f.kind !== 'err-missing' && f.kind !== 'err-expired') {
+      actions += '<button class="sf-btn sf-btn-compact sf-btn-primary" title="Download ' + f.name + '" data-toast="Downloading ' + f.name + '">&#8595;<span class="sf-hide-narrow"> Download</span></button>';
+    }
+    if (!isTab && f.kind !== 'err-expired') {
+      var tabTitle = f.kind === 'pdf' ? 'Open PDF in new tab' : 'Open in new tab';
+      actions += '<button class="sf-btn sf-btn-icon" title="' + tabTitle + '" aria-label="' + tabTitle + '" data-action="open-tab">&#8599;</button>';
+    }
+    if (!isTab) {
+      actions += '<button class="sf-btn sf-btn-icon" title="Close" aria-label="Close" data-action="close-panel">&#215;</button>';
+    } else {
+      actions += '<button class="sf-btn sf-btn-compact" data-action="back-session">&#8592; sf-42</button>';
+    }
+
+    return (
+      '<div class="sf-viewer-row1">' +
+        '<div class="sf-viewer-ident">' +
+          '<span class="sf-viewer-filename sf-mono" title="' + f.name + '">' + f.name + '</span>' +
+          lineChip +
+          sizeSpan +
+        '</div>' +
+        '<div class="sf-viewer-actions">' + actions + '</div>' +
+      '</div>' +
+      '<div class="sf-viewer-path-row">' +
+        '<span class="sf-viewer-path sf-mono" title="' + f.path + ' (click to copy path)" data-toast="Copied path: ' + f.path + '">' + f.path + '</span>' +
+      '</div>'
+    );
+  }
+
+  function renderBody(f, isTab) {
+    if (f.kind === 'code') {
+      var rows = codeLines.map(function (item) {
+        var hl = item[0] >= 18 && item[0] <= 24 ? ' is-hl' : '';
+        return '<tr class="sf-code-row' + hl + '"><td class="sf-line-no">' + item[0] + '</td><td class="sf-line-code">' + item[1] + '</td></tr>';
+      }).join('');
+      return '<table class="sf-code-table"><tbody>' + rows + '</tbody></table>';
+    }
+
+    if (f.kind === 'markdown') {
+      if (state.mdMode === 'raw') {
+        var mdRows = mdRawLines.map(function (item) {
+          return '<tr class="sf-code-row"><td class="sf-line-no">' + item[0] + '</td><td class="sf-line-code">' + item[1] + '</td></tr>';
+        }).join('');
+        return '<table class="sf-code-table"><tbody>' + mdRows + '</tbody></table>';
+      }
+      return (
+        '<div class="sf-md-preview">' +
+          '<h2>Grant Lifetime Analysis</h2>' +
+          '<p>Transcript-authorized file grants let operators open files outside <code class="sf-mono">cwd</code> while blocking unreferenced host paths in both local and LAN modes.</p>' +
+          '<div class="sf-md-callout">Note: Relative paths resolve against the session working directory, while absolute paths and file:// links work across directories.</div>' +
+          '<h3>Key Observations</h3>' +
+          '<ul>' +
+            '<li>Opening a session refreshes valid grants for all transcript references.</li>' +
+            '<li>Unreferenced paths return a uniform rejection without disclosing existence.</li>' +
+            '<li>Downloads stream directly without full-file buffering in memory.</li>' +
+          '</ul>' +
+        '</div>'
+      );
+    }
+
+    if (f.kind === 'image') {
+      return (
+        '<div class="sf-img-canvas">' +
+          '<svg width="360" height="170" viewBox="0 0 360 170" role="img" aria-label="Sample previewed architecture image">' +
+            '<rect x="8" y="20" width="96" height="46" rx="8" fill="rgba(37,99,235,0.18)" stroke="#3b82f6" stroke-width="1.5"/>' +
+            '<text x="56" y="47" text-anchor="middle" fill="currentColor" font-size="12" font-family="sans-serif">Transcript</text>' +
+            '<line x1="104" y1="43" x2="132" y2="43" stroke="#64748b" stroke-width="1.5"/>' +
+            '<rect x="132" y="20" width="96" height="46" rx="8" fill="rgba(22,163,74,0.18)" stroke="#22c55e" stroke-width="1.5"/>' +
+            '<text x="180" y="47" text-anchor="middle" fill="currentColor" font-size="12" font-family="sans-serif">Grant Check</text>' +
+            '<line x1="228" y1="43" x2="256" y2="43" stroke="#64748b" stroke-width="1.5"/>' +
+            '<rect x="256" y="20" width="96" height="46" rx="8" fill="rgba(217,119,6,0.18)" stroke="#f59e0b" stroke-width="1.5"/>' +
+            '<text x="304" y="47" text-anchor="middle" fill="currentColor" font-size="12" font-family="sans-serif">Host File</text>' +
+            '<rect x="76" y="102" width="208" height="42" rx="8" fill="rgba(124,58,237,0.16)" stroke="#a855f7" stroke-width="1.5"/>' +
+            '<text x="180" y="127" text-anchor="middle" fill="currentColor" font-size="12" font-family="sans-serif">Inline Preview / Stream Download</text>' +
+          '</svg>' +
+          '<div class="sf-img-caption">1280 x 720 · Fit to view</div>' +
+        '</div>'
+      );
+    }
+
+    if (f.kind === 'pdf') {
+      if (isTab) {
+        return (
+          '<div class="sf-pdf-native">' +
+            '<div class="sf-pdf-toolbar">' +
+              '<span>Browser Native PDF Viewer (separate tab)</span>' +
+              '<span>Page 1 / 12 · 100%</span>' +
+            '</div>' +
+            '<div class="sf-pdf-sheet">' +
+              '<strong>Quarterly Specification (PDF)</strong>' +
+              '<div class="sf-pdf-bar" style="width:92%;"></div>' +
+              '<div class="sf-pdf-bar" style="width:85%;"></div>' +
+              '<div class="sf-pdf-bar" style="width:78%;"></div>' +
+              '<div class="sf-pdf-bar" style="width:64%; margin-top:12px;"></div>' +
+              '<div class="sf-pdf-bar" style="width:88%;"></div>' +
+              '<div class="sf-pdf-bar" style="width:72%;"></div>' +
+            '</div>' +
+          '</div>'
+        );
+      }
+      return (
+        '<div class="sf-state-card">' +
+          '<div class="sf-state-title">PDF Document</div>' +
+          '<p style="margin:0;">Open this PDF in a new browser tab to view it, or download it locally.</p>' +
+          '<div class="sf-meta-grid">' +
+            '<div class="sf-meta-k">File</div><div class="sf-meta-v sf-mono">' + f.name + '</div>' +
+            '<div class="sf-meta-k">Host path</div><div class="sf-meta-v sf-mono">' + f.path + '</div>' +
+            '<div class="sf-meta-k">Size</div><div class="sf-meta-v">' + f.size + '</div>' +
+            '<div class="sf-meta-k">Detected type</div><div class="sf-meta-v">' + f.type + '</div>' +
+          '</div>' +
+          '<div class="sf-viewer-actions">' +
+            '<button class="sf-btn sf-btn-primary" data-action="open-tab">Open PDF in new tab &#8599;</button>' +
+            '<button class="sf-btn" data-toast="Downloading quarterly-spec.pdf">Download PDF</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (f.kind === 'binary') {
+      return (
+        '<div class="sf-state-card">' +
+          '<div class="sf-state-title">Preview Not Available for This Format</div>' +
+          '<p style="margin:0;">This file format is not rendered inline in the browser. Download it to open with a local application.</p>' +
+          '<div class="sf-meta-grid">' +
+            '<div class="sf-meta-k">File</div><div class="sf-meta-v sf-mono">' + f.name + '</div>' +
+            '<div class="sf-meta-k">Host path</div><div class="sf-meta-v sf-mono">' + f.path + '</div>' +
+            '<div class="sf-meta-k">Size</div><div class="sf-meta-v">' + f.size + '</div>' +
+            '<div class="sf-meta-k">Detected type</div><div class="sf-meta-v">' + f.type + '</div>' +
+          '</div>' +
+          '<div class="sf-viewer-actions">' +
+            '<button class="sf-btn sf-btn-primary" data-toast="Downloading benchmark-results.docx">Download file</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (f.kind === 'oversized') {
+      return (
+        '<div class="sf-state-card is-warn">' +
+          '<div class="sf-state-title"><span class="sf-pill sf-pill-warn">Too Large for Preview</span></div>' +
+          '<p style="margin:0;">This file exceeds the inline text preview size limit so the browser stays responsive. Download the file directly to inspect the full contents.</p>' +
+          '<div class="sf-meta-grid">' +
+            '<div class="sf-meta-k">File</div><div class="sf-meta-v sf-mono">' + f.name + '</div>' +
+            '<div class="sf-meta-k">Host path</div><div class="sf-meta-v sf-mono">' + f.path + '</div>' +
+            '<div class="sf-meta-k">File size</div><div class="sf-meta-v">' + f.size + '</div>' +
+            '<div class="sf-meta-k">Preview limit</div><div class="sf-meta-v">Too large for inline preview</div>' +
+          '</div>' +
+          '<div class="sf-viewer-actions">' +
+            '<button class="sf-btn sf-btn-primary" data-toast="Streaming download of huge-trace.log (48.6 MB)">Download full file (48.6 MB)</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (f.kind === 'err-missing') {
+      return (
+        '<div class="sf-state-card is-error">' +
+          '<div class="sf-state-title"><span class="sf-pill sf-pill-err">File Not Found</span></div>' +
+          '<p style="margin:0;">The referenced file no longer exists on the host machine (it may have been moved or deleted after the transcript entry was recorded).</p>' +
+          '<div class="sf-meta-grid">' +
+            '<div class="sf-meta-k">Host path</div><div class="sf-meta-v sf-mono">' + f.path + '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    return (
+      '<div class="sf-state-card is-warn">' +
+        '<div class="sf-state-title"><span class="sf-pill sf-pill-warn">File Link Expired</span></div>' +
+        '<p style="margin:0;">This file link is no longer valid (its grant expired or the Subfleet daemon was restarted). Return to the session transcript and open the file link again to re-establish access.</p>' +
+        '<div class="sf-viewer-actions">' +
+          '<button class="sf-btn sf-btn-primary" data-action="back-session">Return to session transcript</button>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function render() {
+    var f = files[state.file];
+    var browser = document.getElementById('browserFrame');
+    var miniNav = document.getElementById('miniNav');
+    var transcriptPane = document.getElementById('transcriptPane');
+    var backdrop = document.getElementById('inlineBackdrop');
+    var standalone = document.getElementById('standaloneTab');
+    var tabMonitor = document.getElementById('tabMonitor');
+    var tabFile = document.getElementById('tabFile');
+    var urlBar = document.getElementById('urlBar');
+
+    browser.classList.toggle('is-narrow', state.surface === 'narrow');
+
+    var isTab = state.surface === 'tab';
+    miniNav.style.display = isTab ? 'none' : '';
+    transcriptPane.style.display = isTab ? 'none' : '';
+    standalone.classList.toggle('is-hidden', !isTab);
+    backdrop.classList.toggle('is-hidden', isTab || state.surface === 'closed');
+
+    tabMonitor.classList.toggle('is-active', !isTab);
+    tabFile.style.display = isTab ? '' : 'none';
+    tabFile.classList.toggle('is-active', isTab);
+    tabFile.textContent = f.name + ' - Subfleet File';
+
+    urlBar.textContent = isTab
+      ? f.url
+      : 'http://192.168.1.40:7338/projects/subfleet-go/sessions/sf-42';
+
+    document.getElementById('inlineHeader').innerHTML = renderHeader(f, false);
+    document.getElementById('inlineBody').innerHTML = renderBody(f, false);
+    document.getElementById('tabHeader').innerHTML = renderHeader(f, true);
+    document.getElementById('tabBody').innerHTML = renderBody(f, true);
+
+    document.querySelectorAll('[data-surface]').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-surface') === state.surface);
+    });
+    document.querySelectorAll('[data-file]').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-file') === state.file);
+    });
+    document.querySelectorAll('.sf-file-link').forEach(function (link) {
+      link.classList.toggle('is-current', link.getAttribute('data-open') === state.file && state.surface !== 'closed');
+    });
+  }
+
+  document.addEventListener('click', function (ev) {
+    var target = ev.target.closest('[data-surface], [data-file], [data-open], [data-action], [data-md-mode], [data-toast], #tabMonitor');
+    if (!target) return;
+
+    if (target.hasAttribute('data-surface')) {
+      state.surface = target.getAttribute('data-surface');
+      render();
+      return;
+    }
+    if (target.hasAttribute('data-file')) {
+      state.file = target.getAttribute('data-file');
+      if (state.surface === 'closed') state.surface = 'inline';
+      render();
+      return;
+    }
+    if (target.hasAttribute('data-open')) {
+      ev.preventDefault();
+      state.file = target.getAttribute('data-open');
+      state.surface = (ev.ctrlKey || ev.metaKey) ? 'tab' : (state.surface === 'narrow' ? 'narrow' : 'inline');
+      render();
+      return;
+    }
+    if (target.hasAttribute('data-md-mode')) {
+      state.mdMode = target.getAttribute('data-md-mode');
+      render();
+      return;
+    }
+    if (target.hasAttribute('data-action')) {
+      var act = target.getAttribute('data-action');
+      if (act === 'open-tab') {
+        state.surface = 'tab';
+        render();
+      } else if (act === 'close-panel') {
+        state.surface = 'closed';
+        render();
+      } else if (act === 'back-session') {
+        state.surface = 'inline';
+        render();
+      }
+      return;
+    }
+    if (target.id === 'tabMonitor') {
+      state.surface = 'inline';
+      render();
+      return;
+    }
+    if (target.hasAttribute('data-toast')) {
+      showToast(target.getAttribute('data-toast'));
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
