@@ -24,6 +24,13 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
       - name: Set up Task
         uses: arduino/setup-task@v3
         with:
@@ -38,6 +45,9 @@ jobs:
 
       - name: Run linters
         run: task lint
+
+      - name: Run web tests
+        run: npm --prefix web test
 
       - name: Run tests and coverage check
         run: task check
