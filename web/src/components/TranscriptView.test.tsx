@@ -185,4 +185,84 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(screen.getByText('subagent-coding')).toBeInTheDocument();
     expect(screen.queryByText('SECRET_RAW_TOKEN_PAYLOAD')).not.toBeInTheDocument();
   });
+
+  // Verifies Finding #7: auto-follow re-scrolls to scrollHeight on in-place subagent_wait updates and earlier entry detail growth.
+  it('re-scrolls to bottom on in-place subagent_wait result growth and earlier entry updates while auto-follow is active', () => {
+    const earlierTool = makeEntry(0, {
+      kind: 'tool',
+      tool_name: 'run_command',
+      tool_state: 'pending',
+      detail: 'initial',
+    });
+    const waitEntry = makeEntry(1, {
+      kind: 'subagent',
+      status: 'info',
+      subagent: {
+        op: 'subagent_wait',
+        state: 'pending',
+        session_ids: ['child-1'],
+        list_parsed: false,
+        wait_parsed: false,
+        wait_timeout: false,
+        status_parsed: false,
+      },
+    });
+
+    const { rerender } = render(
+      <TranscriptView
+        sessionId="sf-inplace"
+        lastEventSeq={2}
+        entries={[earlierTool, waitEntry]}
+        subagentRoles={{}}
+      />,
+    );
+
+    const scroller = screen.getByTestId('transcript-scroll-container');
+    mockScrollMetrics(scroller, { scrollHeight: 800, clientHeight: 400, scrollTop: 400 });
+
+    // Act update expanded subagent_wait entry in place with wait_results (same entry count, same text/result fields).
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1150 });
+    const updatedWait: TranscriptEntry = {
+      ...waitEntry,
+      status: 'success',
+      subagent: {
+        op: 'subagent_wait',
+        state: 'succeeded',
+        session_ids: ['child-1'],
+        list_parsed: false,
+        wait_parsed: true,
+        wait_timeout: false,
+        status_parsed: false,
+        wait_results: [{ id: 'child-1', outcome: 'completed', response: 'Detailed report body' }],
+      },
+    };
+    rerender(
+      <TranscriptView
+        sessionId="sf-inplace"
+        lastEventSeq={3}
+        entries={[earlierTool, updatedWait]}
+        subagentRoles={{ 'child-1': 'investigator' }}
+      />,
+    );
+
+    // Assert scrollTop tracked the grown scrollHeight.
+    expect(scroller.scrollTop).toBe(1150);
+
+    // Act update an earlier non-final entry's detail in place.
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1400 });
+    rerender(
+      <TranscriptView
+        sessionId="sf-inplace"
+        lastEventSeq={4}
+        entries={[
+          { ...earlierTool, tool_state: 'succeeded', detail: 'expanded output' },
+          updatedWait,
+        ]}
+        subagentRoles={{ 'child-1': 'investigator' }}
+      />,
+    );
+
+    // Assert scrollTop again followed the grown scrollHeight.
+    expect(scroller.scrollTop).toBe(1400);
+  });
 });

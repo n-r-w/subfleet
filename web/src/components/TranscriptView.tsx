@@ -15,11 +15,17 @@ const BOTTOM_THRESHOLD_PX = 20;
 
 export interface TranscriptViewProps {
   sessionId: string;
+  lastEventSeq?: number;
   entries: TranscriptEntry[];
   subagentRoles: Record<string, string>;
 }
 
-export function TranscriptView({ sessionId, entries, subagentRoles }: TranscriptViewProps) {
+export function TranscriptView({
+  sessionId,
+  lastEventSeq,
+  entries,
+  subagentRoles,
+}: TranscriptViewProps) {
   const [prevSessionId, setPrevSessionId] = useState(sessionId);
   const [activeKeys, setActiveKeys] = useState<string[]>([]);
   const [autoFollow, setAutoFollow] = useState<boolean>(true);
@@ -31,18 +37,18 @@ export function TranscriptView({ sessionId, entries, subagentRoles }: Transcript
     setAutoFollow(true);
   }
 
-  const lastEntry = entries[entries.length - 1];
-  const tailSignature = `${sessionId}:${entries.length}:${lastEntry?.index ?? -1}:${lastEntry?.text?.length ?? 0}:${lastEntry?.result?.length ?? 0}`;
-
   useLayoutEffect(() => {
-    if (!autoFollow || tailSignature.length === 0) {
+    if (!autoFollow) {
+      return;
+    }
+    if (sessionId.length === 0 && lastEventSeq === undefined && entries.length === 0) {
       return;
     }
     const container = scrollRef.current;
     if (container) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [autoFollow, tailSignature]);
+  }, [autoFollow, sessionId, lastEventSeq, entries]);
 
   const handleScroll = useCallback(() => {
     const container = scrollRef.current;

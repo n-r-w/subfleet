@@ -1,7 +1,12 @@
 import { ClearOutlined, SearchOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Input, Select, Spin, Tag } from 'antd';
 import type { ProjectSessionsSummary, WebSessionStatus, WebSessionSummary } from '../api/types';
-import { formatShortTime, sessionOutcomeColor, sessionStatusColor } from '../utils/format';
+import {
+  formatShortTime,
+  formatTimestamp,
+  sessionOutcomeColor,
+  sessionStatusColor,
+} from '../utils/format';
 
 const STATUS_OPTIONS: { value: WebSessionStatus; label: string }[] = [
   { value: 'starting', label: 'starting' },
@@ -22,6 +27,7 @@ export interface SessionsPaneProps {
   isFetchingNextPage: boolean;
   isNotFound: boolean;
   errorMessage?: string;
+  refreshErrorMessage?: string;
   selectedSessionId?: string;
   searchInput: string;
   statusFilter?: WebSessionStatus;
@@ -45,6 +51,7 @@ export function SessionsPane({
   isFetchingNextPage,
   isNotFound,
   errorMessage,
+  refreshErrorMessage,
   selectedSessionId,
   searchInput,
   statusFilter,
@@ -128,6 +135,15 @@ export function SessionsPane({
       </div>
 
       <div className="sf-scroll">
+        {!isNotFound && !errorMessage && refreshErrorMessage ? (
+          <Alert
+            type="warning"
+            banner
+            showIcon
+            title="Refresh failed — showing cached sessions"
+            description={refreshErrorMessage}
+          />
+        ) : null}
         {isNotFound ? (
           <div className="sf-empty-pad">
             <Alert
@@ -185,7 +201,10 @@ export function SessionsPane({
                     >
                       <div className="sf-item-top">
                         <span className="sf-sess-id">{session.id}</span>
-                        <span className="sf-item-time">
+                        <span
+                          className="sf-item-time"
+                          title={formatTimestamp(session.latest_activity_at)}
+                        >
                           {formatShortTime(session.latest_activity_at)}
                         </span>
                       </div>

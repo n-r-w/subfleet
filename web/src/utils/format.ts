@@ -26,7 +26,7 @@ export function formatTimestamp(iso?: string): string {
   });
 }
 
-export function formatShortTime(iso?: string): string {
+export function formatShortTime(iso?: string, now: Date = new Date()): string {
   if (!iso) {
     return '';
   }
@@ -34,10 +34,25 @@ export function formatShortTime(iso?: string): string {
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
-  return date.toLocaleTimeString(undefined, {
+  const sameLocalDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameLocalDay) {
+    return date.toLocaleTimeString(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+  }
+  const sameLocalYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleString(undefined, {
+    ...(sameLocalYear ? {} : { year: 'numeric' }),
+    month: 'short',
+    day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
     hour12: false,
   });
 }

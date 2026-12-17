@@ -2,12 +2,12 @@
 
 ## Architectural Goals and Constraints
 
-- Provide a single local Go binary (`subfleet`) supporting three modes: loopback daemon (`serve`), MCP stdio-to-HTTP bridge (`mcp`), and interactive terminal monitor (`watch`).
+- Provide a single local Go binary (`subfleet`) supporting three primary modes: daemon with embedded Web Monitor (`serve`), MCP stdio-to-HTTP bridge (`mcp`), and interactive terminal monitor (`watch`), alongside host setup and lifecycle hook helpers (`setup`, `hook`).
 - Decouple business rules from transports (HTTP, MCP, TUI), storage (SQLite), logging infrastructure, and backend CLIs (`pi_rpc`, `codex_app_server`, `acp` with `generic`/`antigravity` profiles, `tmux_session` with `antigravity` profile) using Clean Architecture.
 - Enforce strict consumer-owned interfaces and compile-time implementation assertions (`ifaceguard`) with zero import cycles. Go interfaces are strictly behavioral ports (Dependency Inversion); multi-variant data structures use concrete discriminated structs, never sealed interfaces.
 - Keep session and workflow updates atomic in one local SQLite database. Recovery uses the same binary version and state directory.
-- Support future expansion of the Operator HTTP API (for example, a Web UI and richer management endpoints) through a versioned (`/api/v1/...`) strict OpenAPI contract while keeping streaming endpoints clean and unbuffered.
-- Keep the design focused on a trusted local developer environment: loopback-only binding (`127.0.0.1`), no remote multi-tenant authentication, and no overengineering.
+- Support the Operator HTTP API and embedded Web Monitoring API through a versioned (`/api/v1/...`) strict TypeSpec/OpenAPI contract while keeping streaming endpoints clean and unbuffered.
+- Keep the design focused on a trusted local developer environment: loopback-only binding (`127.0.0.1`) for MCP, hooks, and Operator APIs, optional fail-closed LAN listener (`server.web`) limited strictly to the Web UI, Web Monitoring API, and `POST /api/v1/reload`, no multi-tenant authentication, and no overengineering.
 - Preserve original error text and root causes for operators. For orchestrators, use the [MCP tool contract](mcp-contract.md).
 
 ## Key definitions and abbreviations
@@ -24,7 +24,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - **System boundary**: `subfleet` runs on the developer's local machine as one daemon process (`subfleet serve`) plus short-lived CLI clients (`subfleet mcp`, `subfleet watch`).
 - **External consumers**:
   - Local host agents (IDEs, CLI coding agents) connecting through the `subfleet mcp` stdio bridge.
-  - Human operators inspecting sessions and workflows, reloading configuration, or running `subfleet watch` over the loopback Operator HTTP API (`/health`, `/api/v1/...`).
+  - Human operators inspecting sessions and workflows via the embedded Web Monitoring SPA (on `127.0.0.1:<port>` by default or an optional dedicated `server.web` local/LAN listener), reloading configuration, or running `subfleet watch` over the loopback Operator HTTP API (`/health`, `/api/v1/...`).
 - **Neighbor systems**:
   - Backend CLI executables (`pi`, `codex`, ACP CLIs such as `agy` or standard ACP binaries, and `antigravity` via `tmux`) launched as detached POSIX process groups.
   - Local filesystem for YAML configuration, rotating structured logs, managed agent definition files, and the SQLite database file in `state_dir`.
@@ -182,8 +182,8 @@ config:
 flowchart TD
     Host["`**Host Agents**
     MCP clients`"]
-    Operator["`**Operator / Watch**
-    HTTP and TUI`"]
+    Operator["`**Operator / Browser / Watch**
+    Web UI, HTTP and TUI`"]
     CLIs["`**Backend CLIs**
     pi, codex, acp, tmux/antigravity`"]
     DB[("`**SQLite WAL**
@@ -198,7 +198,9 @@ flowchart TD
         MCP["`**controller/mcp**
         Streamable HTTP handler`"]
         HTTP["`**controller/http**
-        Strict REST + SSE + /mcp mount`"]
+        Strict REST + SSE + /mcp + web fallback`"]
+        Web["`**controller/web**
+        Web API + SSE + embedded SPA`"]
         Watch["`**controller/watch**
         bubbletea/v2 TUI`"]
     end
@@ -221,6 +223,10 @@ flowchart TD
         run operations`"]
         OperatorUC["`**usecase/operator**
         views + history`"]
+        WebMonitorUC["`**usecase/webmonitor**
+        projects + pagination + SSE`"]
+        TranscriptUC["`**usecase/transcript**
+        shared pure projector`"]
     end
 
     subgraph infra["Repositories, Infra, Config, and Drivers"]
@@ -241,7 +247,16 @@ flowchart TD
     Bridge -->|MCP HTTP| HTTP
     Operator -->|TUI| Watch
     Watch -->|Operator HTTP and SSE| HTTP
+    Operator -->|Web UI local or LAN| Web
     Operator -->|Operator HTTP and SSE| HTTP
+
+    HTTP -->|fallback web handler| Web
+    Web -->|MonitorUsecase| WebMonitorUC
+    Web -->|ReloadUsecase| DaemonUC
+    WebMonitorUC -->|SessionQueryRepository| Repo
+    WebMonitorUC -->|SessionSource| SessionUC
+    WebMonitorUC -->|Projector| TranscriptUC
+    Watch -->|Projector via usecase/watch| TranscriptUC
 
     HTTP -->|http.Handler wired by app| MCP
     HTTP -->|Reload use case| DaemonUC
@@ -497,7 +512,12 @@ Interfaces and their command/response types are owned by the consuming package a
   - Streaming endpoint (dedicated `http.Handler` in `controller/http`; raw `Client` from `client.gen.go` in `infra/operatorclient`): `GET /api/v1/sessions/{id}/events` (`Accept: application/x-ndjson` or omitted/`*/*` bounded chunked JSONL snapshot, or `Accept: text/event-stream` live SSE stream).
   - Session, run, history and workflow error queries intersect workspace filters with the exact, case-sensitive recorded initiator. This is the external label `orchestrator` or the role that launched the session. A role's current grants and catalog membership do not affect inspection. The monitor sends the same filter when it reconnects to a journal.
   - Each JSONL line or SSE data field carries the generated `HistoryEvent` with a typed `HistoryPayload`. The repository decodes committed rows to history facts, retaining recorded empty or false values. The HTTP publisher maps those facts to public fields for both formats; `watch` reads the generated record, not SQLite JSON. An event with no facts has payload `{}`. Failure text and any saved pane screen are separate members.
-  - Location: `api/operator/` (TypeSpec -> OpenAPI -> `oapi-codegen` `types.gen.go`, `client.gen.go`, `server.gen.go`).
+  - Location: `api/operator/` (TypeSpec -> OpenAPI -> `oapi-codegen` `types.gen.go`, `client.gen.go`, `server.gen.go`, and `webapi/server.gen.go`).
+- **Web Monitoring API and Embedded SPA**:
+  - Type: REST (strict `oapi-codegen` `webapi.StrictServerInterface` with `include-tags: [web, reload]`, `exclude-tags: [streaming]`) + unified per-tab SSE (`GET /api/v1/web/stream`) + embedded static SPA (`//go:embed dist` from `web/`).
+  - Endpoints: `GET /api/v1/projects`, `GET /api/v1/projects/{projectKey}/sessions`, `GET /api/v1/sessions/{id}`, `GET /api/v1/web/stream` (`fleet_changed`, `session_updated`, `session_missing`, atomic `transcript_patches` with SSE `id:`), and `POST /api/v1/reload`.
+  - Served via loopback fallback delegation on `controller/http` in default local-only mode, or also on a dedicated fail-closed TCP listener (`server.web`) that never mounts `/mcp`, `/api/v1/hooks/*`, or unrelated Operator routes.
+  - Location: `api/operator/webapi/`, `internal/controller/web/`, `web/`.
 - **Driver Event Stream**:
   - Type: in-process unidirectional session-scoped channel (`chan<- DriverEvent`) carrying concrete discriminated `usecase/session.DriverEvent` structs (`Kind DriverEventKind` checked by `exhaustive`, `HandleEpoch uint64`, `mo.Option[...]` payloads, constructed via variant constructors such as `NewTurnAcceptedEvent` for `exhaustruct_v5` ergonomics).
   - The driver distinguishes a confirmed process exit (`ProcessExit`) from loss of the observation stream (`ObservationLost`). The event types are defined in `internal/usecase/session/driver_event.go`.
@@ -566,7 +586,7 @@ Internal failures retain their causes until serialization. Operator responses an
 
 - **Reliability**: Dual-pool SQLite WAL with per-connection `foreign_keys = 1` and `busy_timeout = 5000`; detached POSIX process groups (`Setpgid`) with escalating `SIGTERM` -> `SIGKILL` termination; explicit crash recovery and adoption.
 - **Scaling and performance**: Local single-machine workload (tens of concurrent subagent sessions). Dedicated writer and reader pools allow unblocked operator/SSE reads during active session writes; SQLite indexes on `physical_cwd`, `last_turn_at_ms`, and `(session_id, seq)` serve project watch queries and incremental history reads without archive scans.
-- **Security**: Loopback-only listener (`127.0.0.1`) with strict `Host` and `Origin` header validation; owner verification by SHA-256 digest and connection context; the public bridge marker and global session IDs do not authenticate local processes; `HOME` environment variable never overwritten. Logs and history are local operator data preserving original errors and recorded tool inputs/outputs.
+- **Security**: Loopback-only primary listener (`127.0.0.1`) with strict `Host` and `Origin` header validation for MCP, hooks, and Operator APIs; optional dedicated `server.web` listener is fail-closed (never mounting `/mcp`, `/api/v1/hooks/*`, or non-web Operator routes), enforces loopback IPv4/IPv6 authority checks in `local` mode and Go stdlib `http.NewCrossOriginProtection()` in `lan` mode, and serves all Web UI responses with strict CSP (`script-src 'self'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and DOMPurify Markdown sanitization; owner verification by SHA-256 digest and connection context; the public bridge marker and global session IDs do not authenticate local processes; `HOME` environment variable never overwritten. Logs and history are local operator data preserving original errors and recorded tool inputs/outputs.
 - **Observability**: Global `log/slog` with context (`slog.InfoContext`, `slog.WarnContext`, `slog.ErrorContext`), constant log messages with structured attributes, rotating JSONL log file in `state_dir` via `internal/infra/logging` (omitting raw terminal screen snapshots), optional foreground stderr output, and hot-reloadable log severity via `*slog.LevelVar`.
 
 ## Architectural Decisions

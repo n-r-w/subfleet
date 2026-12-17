@@ -2,7 +2,10 @@ package transcript
 
 import (
 	"cmp"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/samber/mo"
@@ -25,17 +28,24 @@ const (
 	subagentArgMode           = "mode"
 	subagentArgTimeoutSeconds = "timeout_seconds"
 
-	subagentFieldSubagents = "subagents"
-	subagentFieldWorkflows = "workflows"
-	subagentFieldName      = "name"
-	subagentFieldID        = "id"
-	subagentFieldTimedOut  = "timed_out"
-	subagentFieldResults   = "results"
-	subagentFieldOutcome   = "outcome"
-	subagentFieldResponse  = "response"
-	subagentFieldSessions  = "sessions"
-	subagentFieldStatus    = "status"
-	subagentFieldError     = "error"
+	subagentFieldSubagents         = "subagents"
+	subagentFieldWorkflows         = "workflows"
+	subagentFieldName              = "name"
+	subagentFieldID                = "id"
+	subagentFieldTimedOut          = "timed_out"
+	subagentFieldResults           = "results"
+	subagentFieldOutcome           = "outcome"
+	subagentFieldResponse          = "response"
+	subagentFieldSessions          = "sessions"
+	subagentFieldStatus            = "status"
+	subagentFieldError             = "error"
+	subagentFieldStructuredContent = "structuredContent"
+	subagentFieldDetails           = "details"
+	subagentFieldContent           = "content"
+	subagentFieldType              = "type"
+	subagentFieldText              = "text"
+	subagentFieldIsError           = "isError"
+	subagentBlockTypeText          = "text"
 )
 
 // subagentToolOp identifies init and the six subagent_* MCP tools across backends and MCP modes.
@@ -81,7 +91,7 @@ func matchesInitName(name string) bool {
 	if name == initName {
 		return true
 	}
-	for _, sep := range []string{"_", "/", ":", "."} {
+	for _, sep := range []string{"__", "_", "/", ":", "."} {
 		if strings.HasSuffix(name, subagentServerName+sep+initName) {
 			return true
 		}
@@ -163,29 +173,111 @@ func applySubagentResult(c *SubagentCall, text string, failed bool) {
 	if trimmed == "" {
 		return
 	}
-	obj, ok := decodeJSONObject([]byte(trimmed))
+	outer, ok := decodeJSONObject([]byte(trimmed))
 	if !ok {
 		return
 	}
+	if boolArg(outer, subagentFieldIsError) {
+		c.State = SubagentFailed
+		c.ErrorText = extractSubagentError(text)
+		return
+	}
+	obj := unwrapSubagentPayload(outer, c.Op)
+	applySubagentPayload(c, obj)
+}
+
+func applySubagentPayload(c *SubagentCall, obj map[string]any) {
 	switch c.Op {
 	case SubagentOpInit:
 		c.InitSubagents = parseSubagentListItems(obj, subagentFieldSubagents)
 		c.AvailableWorkflows = parseSubagentWorkflowItems(obj, subagentFieldWorkflows)
 	case SubagentOpList:
-		c.ListParsed = true
-		c.ListItems = parseSubagentListItems(obj, subagentFieldSubagents)
+		if _, hasKey := obj[subagentFieldSubagents]; hasKey {
+			c.ListParsed = true
+			c.ListItems = parseSubagentListItems(obj, subagentFieldSubagents)
+		}
 	case SubagentOpStart:
 		c.StartedID = collapseWhitespace(stringArg(obj, subagentArgSessionID))
 	case SubagentOpWait:
-		c.WaitParsed = true
-		c.WaitTimeout = boolArg(obj, subagentFieldTimedOut)
-		c.WaitResults = parseSubagentWaitResults(obj, subagentFieldResults)
+		if _, hasKey := obj[subagentFieldResults]; hasKey {
+			c.WaitParsed = true
+			c.WaitTimeout = boolArg(obj, subagentFieldTimedOut)
+			c.WaitResults = parseSubagentWaitResults(obj, subagentFieldResults)
+		}
 	case SubagentOpStatus:
-		c.StatusParsed = true
-		c.Sessions = parseSubagentStatusSessions(obj, subagentFieldSessions)
+		if _, hasKey := obj[subagentFieldSessions]; hasKey {
+			c.StatusParsed = true
+			c.Sessions = parseSubagentStatusSessions(obj, subagentFieldSessions)
+		}
 	case SubagentOpStop:
 		c.StopOutcome = collapseWhitespace(stringArg(obj, subagentFieldOutcome))
 	case SubagentOpSend:
+	}
+}
+
+// unwrapSubagentPayload extracts the structured Subfleet payload from a direct JSON object
+// or native MCP response envelope (structuredContent, details, or content text blocks).
+func unwrapSubagentPayload(obj map[string]any, op SubagentOp) map[string]any {
+	if hasExpectedSubagentPayloadKey(obj, op) {
+		return obj
+	}
+	if sc, ok := obj[subagentFieldStructuredContent].(map[string]any); ok {
+		if hasExpectedSubagentPayloadKey(sc, op) {
+			return sc
+		}
+	}
+	if details, ok := obj[subagentFieldDetails].(map[string]any); ok {
+		if hasExpectedSubagentPayloadKey(details, op) {
+			return details
+		}
+		if sc, hasSC := details[subagentFieldStructuredContent].(map[string]any); hasSC {
+			if hasExpectedSubagentPayloadKey(sc, op) {
+				return sc
+			}
+		}
+	}
+	for _, block := range objectSliceArg(obj, subagentFieldContent) {
+		if stringArg(block, subagentFieldType) != subagentBlockTypeText {
+			continue
+		}
+		blockText := strings.TrimSpace(stringArg(block, subagentFieldText))
+		if blockText == "" {
+			continue
+		}
+		if inner, ok := decodeJSONObject([]byte(blockText)); ok {
+			if hasExpectedSubagentPayloadKey(inner, op) {
+				return inner
+			}
+		}
+	}
+	return obj
+}
+
+func hasExpectedSubagentPayloadKey(obj map[string]any, op SubagentOp) bool {
+	switch op {
+	case SubagentOpInit:
+		_, hasSubagents := obj[subagentFieldSubagents]
+		_, hasWorkflows := obj[subagentFieldWorkflows]
+		return hasSubagents || hasWorkflows
+	case SubagentOpList:
+		_, ok := obj[subagentFieldSubagents]
+		return ok
+	case SubagentOpStart:
+		_, ok := obj[subagentArgSessionID]
+		return ok
+	case SubagentOpWait:
+		_, ok := obj[subagentFieldResults]
+		return ok
+	case SubagentOpStatus:
+		_, ok := obj[subagentFieldSessions]
+		return ok
+	case SubagentOpStop:
+		_, ok := obj[subagentFieldOutcome]
+		return ok
+	case SubagentOpSend:
+		return false
+	default:
+		return false
 	}
 }
 
@@ -277,17 +369,53 @@ func collectSubagentRoles(c *SubagentCall, visit func(sessionID, role string)) {
 	}
 }
 
-// extractSubagentError unwraps Subfleet's {"error": "..."} envelope when present.
+// extractSubagentError unwraps Subfleet's {"error": "..."} envelope or MCP error content blocks when present.
 func extractSubagentError(text string) string {
 	trimmed := strings.TrimSpace(text)
 	if trimmed != "" {
 		if obj, ok := decodeJSONObject([]byte(trimmed)); ok {
-			if errText := stringArg(obj, subagentFieldError); strings.TrimSpace(errText) != "" {
+			if errText := extractErrorFieldFromEnvelope(obj); errText != "" {
 				return normalizeNewlines(errText)
 			}
 		}
 	}
 	return normalizeNewlines(text)
+}
+
+func extractErrorFieldFromEnvelope(obj map[string]any) string {
+	if errText := stringArg(obj, subagentFieldError); strings.TrimSpace(errText) != "" {
+		return errText
+	}
+	if sc, ok := obj[subagentFieldStructuredContent].(map[string]any); ok {
+		if errText := stringArg(sc, subagentFieldError); strings.TrimSpace(errText) != "" {
+			return errText
+		}
+	}
+	if details, ok := obj[subagentFieldDetails].(map[string]any); ok {
+		if errText := stringArg(details, subagentFieldError); strings.TrimSpace(errText) != "" {
+			return errText
+		}
+	}
+	var plainParts []string
+	for _, block := range objectSliceArg(obj, subagentFieldContent) {
+		if stringArg(block, subagentFieldType) != subagentBlockTypeText {
+			continue
+		}
+		blockText := strings.TrimSpace(stringArg(block, subagentFieldText))
+		if blockText == "" {
+			continue
+		}
+		if inner, ok := decodeJSONObject([]byte(blockText)); ok {
+			if errText := stringArg(inner, subagentFieldError); strings.TrimSpace(errText) != "" {
+				return errText
+			}
+		}
+		plainParts = append(plainParts, blockText)
+	}
+	if len(plainParts) > 0 {
+		return strings.Join(plainParts, "\n")
+	}
+	return ""
 }
 
 func stringArg(args map[string]any, key string) string {
@@ -372,6 +500,12 @@ func floatArg(args map[string]any, key string) mo.Option[float64] {
 		return mo.Some(float64(v))
 	case int64:
 		return mo.Some(float64(v))
+	case jsontext.Value:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(string(v)), 64)
+		if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+			return mo.None[float64]()
+		}
+		return mo.Some(parsed)
 	default:
 		return mo.None[float64]()
 	}

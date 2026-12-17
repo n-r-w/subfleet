@@ -9,6 +9,16 @@ server:
   # TCP port (0-65535); 7337 by default. With 0, read the assigned address in the info startup message.
   # Keep log_level at info or lower to see that message. Restart to change the port.
   port: 7337
+  # Optional dedicated listener for the browser monitoring page and in-page config reload.
+  # When omitted, the web monitoring page is served locally on 127.0.0.1:<server.port>.
+  # Set a non-loopback IP (such as 0.0.0.0 or ::) to enable unauthenticated LAN monitoring while
+  # keeping /mcp, /api/v1/hooks/*, and other Operator endpoints strictly on 127.0.0.1:<server.port>.
+  # Restart to change web listener settings.
+  # web:
+  #   # Optional IP literal (IPv4 or IPv6, no hostnames or zone IDs). Default: local-only on primary listener.
+  #   host: 0.0.0.0
+  #   # Optional TCP port (0-65535); defaults to 7338 when a separate web listener is configured.
+  #   port: 7338
   # Database and operator log directory. Default: ~/.local/state/subfleet. Restart to change it.
   state_dir: ~/.local/state/subfleet
   # Named tmux server for terminal agents. Default: subfleet. Use a name, not a path.

@@ -1,12 +1,13 @@
 import { Alert, Empty, Spin, Tag } from 'antd';
 import type { ProjectSummary } from '../api/types';
-import { formatShortTime } from '../utils/format';
+import { formatShortTime, formatTimestamp } from '../utils/format';
 
 export interface ProjectsPaneProps {
   projects: ProjectSummary[];
   selectedProjectKey?: string;
   isLoading: boolean;
   errorMessage?: string;
+  refreshErrorMessage?: string;
   onSelectProject: (projectKey: string) => void;
 }
 
@@ -15,6 +16,7 @@ export function ProjectsPane({
   selectedProjectKey,
   isLoading,
   errorMessage,
+  refreshErrorMessage,
   onSelectProject,
 }: ProjectsPaneProps) {
   return (
@@ -27,6 +29,15 @@ export function ProjectsPane({
       </div>
 
       <div className="sf-scroll">
+        {!errorMessage && refreshErrorMessage ? (
+          <Alert
+            type="warning"
+            banner
+            showIcon
+            title="Refresh failed — showing cached projects"
+            description={refreshErrorMessage}
+          />
+        ) : null}
         {isLoading ? (
           <div className="sf-center-pad">
             <Spin />
@@ -87,7 +98,10 @@ export function ProjectsPane({
                           {project.fault_count} fault
                         </Tag>
                       ) : null}
-                      <span className="sf-item-time">
+                      <span
+                        className="sf-item-time"
+                        title={formatTimestamp(project.latest_activity_at)}
+                      >
                         {formatShortTime(project.latest_activity_at)}
                       </span>
                     </div>

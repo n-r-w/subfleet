@@ -2,7 +2,7 @@
 
 ![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
 
-**Configure your coding subagents and multi-stage workflows once, then use them from any MCP-compatible agent.** Subfleet is a local daemon that gives your primary coding assistant (Claude Code, Codex CLI, Antigravity, VS Code, or any stdio MCP client) two core capabilities: a shared fleet of specialized CLI subagents (Pi, Codex, Antigravity, or any ACP-compatible CLI) and stateful, stage-by-stage [workflows](docs/operation.md#workflows), all visible live in the `sfw` terminal monitor.
+**Configure your coding subagents and multi-stage workflows once, then use them from any MCP-compatible agent.** Subfleet is a local daemon that gives your primary coding assistant (Claude Code, Codex CLI, Antigravity, VS Code, or any stdio MCP client) two core capabilities: a shared fleet of specialized CLI subagents (Pi, Codex, Antigravity, or any ACP-compatible CLI) and stateful, stage-by-stage [workflows](docs/operation.md#workflows), all visible live in the built-in Web monitoring page and the `sfw` terminal monitor.
 
 > [!WARNING]
 > Subfleet is in early alpha. Configuration, APIs, and CLI behavior are under active development and may change in breaking ways between releases.
@@ -27,7 +27,7 @@ A typical session looks like this:
 1. **Start in your preferred client** (Claude Code, Codex, Antigravity, or VS Code) and activate a workflow or ask your agent to tackle a task.
 2. **Delegate in parallel:** your agent starts specialized roles (for example, a read-only `analyst` on Pi and a `coder` on Codex) in isolated background sessions without filling up its own context window.
 3. **Move through structured stages:** each workflow feeds the agent one stage at a time, validates transitions, and routes failed checks back for rework instead of letting steps be skipped.
-4. **Follow live in `sfw`:** open `sfw` in a terminal to watch active sessions, tool calls, reasoning, and workflow stage transitions as they happen, and resume any session or run later by ID.
+4. **Follow live in the Web UI or `sfw`:** open `http://127.0.0.1:7337/` in a browser to monitor every project and complete session history (locally or on a trusted LAN) and reload configuration in-page, or run `sfw` in a terminal to watch active sessions, tool calls, reasoning, and workflow stage transitions, and resume any session or run later by ID.
 
 ## Workflows: stage-by-stage execution
 
@@ -47,7 +47,7 @@ Instead of handing an agent an entire playbook upfront, a workflow guides it **o
 - **Async parallel execution:** launch multiple subagents concurrently, wait for one or all results, send follow-ups, or stop sessions on demand.
 - **Durable and resumable:** sessions and workflow runs persist locally across daemon restarts and client context compaction.
 - **Controlled delegation:** decide which roles external clients or subagents can start, and enforce read-only or sandboxed modes per role.
-- **Full live observability (`sfw`):** inspect session history, live output, workflow runs, stage transitions, and recent errors across all Git worktrees in one terminal UI.
+- **Full live observability (Web UI and `sfw`):** monitor all projects, full searchable/filterable session history, collapsible Markdown transcripts, and live auto-follow updates in the built-in browser page (with in-page config reload and optional LAN access while keeping MCP and hooks local-only), or use `sfw` in your terminal to inspect sessions, workflow runs, stage transitions, and recent errors across Git worktrees.
 
 <p align="center">
   <img src="docs/assets/sfw.png" alt="sfw terminal monitor showing active sessions, tool calls, and workflow transitions" width="760" />
@@ -114,7 +114,7 @@ Start Subfleet in the foreground:
 subfleet serve
 ```
 
-To use a different config file, pass `--config /absolute/path/to/config.yaml` or set `SUBFLEET_CONFIG` (the flag takes precedence). Subfleet listens only on `127.0.0.1` (port `7337` by default) for trusted local clients.
+To use a different config file, pass `--config /absolute/path/to/config.yaml` or set `SUBFLEET_CONFIG` (the flag takes precedence). Subfleet binds MCP, hooks, and the default web monitoring page (`http://127.0.0.1:7337/`) to `127.0.0.1` (port `7337` by default) for trusted local clients; to expose only the web monitoring page and config reload on a trusted LAN, configure `server.web` in [Monitor sessions and workflows](docs/operation.md#web-monitoring-page).
 
 In another terminal, verify that the daemon is running and your role is available:
 
@@ -290,7 +290,7 @@ Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--age
 ## Next steps
 
 - [Configuration](docs/operation.md#configuration) - set up Pi, Antigravity, Codex, and ACP roles, read-only modes, and delegation grants
-- [Monitor sessions and workflows](docs/operation.md#monitor-sessions-and-workflows) - navigation controls and color themes
+- [Monitor sessions and workflows](docs/operation.md#monitor-sessions-and-workflows) - Web monitoring page (local & LAN), `sfw` controls, and color themes
 - [Reload configuration and logs](docs/operation.md#reload-configuration-and-logs) - apply config changes live and inspect logs
 - [Run as a background service](docs/operation.md#run-as-a-background-service) - autostart with `systemd` (Linux) or `launchd` (macOS)
 - [Troubleshooting](docs/operation.md#troubleshooting) - diagnose connection, role, and task issues

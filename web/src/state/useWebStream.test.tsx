@@ -1,5 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook } from '@testing-library/react';
+import {
+  QueryClient,
+  QueryClientProvider,
+  useInfiniteQuery,
+  useQuery,
+} from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -291,8 +296,14 @@ describe('useWebStream hook', () => {
       FakeEventSource.instances[3]?.emitOpen();
     });
     expect(result.current.connectionState).toBe('live');
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['projects'] });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['projectSessions'] });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      { queryKey: ['projects'] },
+      { cancelRefetch: false },
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      { queryKey: ['projectSessions'] },
+      { cancelRefetch: false },
+    );
     expect(refetchSpy).not.toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: sessionDetailQueryKey('sf-1') }),
     );
@@ -330,8 +341,14 @@ describe('useWebStream hook', () => {
     });
 
     // Assert project and session lists invalidated.
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['projects'] });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['projectSessions'] });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      { queryKey: ['projects'] },
+      { cancelRefetch: false },
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      { queryKey: ['projectSessions'] },
+      { cancelRefetch: false },
+    );
   });
 
   // Verifies reconnect refetches sessionDetail only when its query is currently in error state.
@@ -365,5 +382,207 @@ describe('useWebStream hook', () => {
       queryKey: sessionDetailQueryKey('sf-err'),
       exact: true,
     });
+  });
+
+  // Verifies Finding #1: fleet_changed during fetchNextPage() does not abort next-page fetch and triggers one trailing refresh after settlement.
+  it('coalesces fleet_changed during fetchNextPage without aborting pagination and runs one trailing refresh', async () => {
+    vi.useRealTimers();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    interface PageData {
+      offset: number;
+      items: string[];
+      hasMore: boolean;
+    }
+
+    const requestedOffsets: number[] = [];
+    const abortedOffsets: number[] = [];
+    let resolvePage1!: (data: PageData) => void;
+    let page1Calls = 0;
+
+    const { result } = renderHook(
+      () => {
+        const stream = useWebStream({ sessionId: undefined, sessionDetailReady: false });
+        const sessions = useInfiniteQuery<
+          PageData,
+          Error,
+          { pages: PageData[] },
+          readonly string[],
+          number
+        >({
+          queryKey: ['projectSessions', 'p_abc'],
+          initialPageParam: 0,
+          queryFn: ({ pageParam, signal }) => {
+            requestedOffsets.push(pageParam);
+            signal.addEventListener('abort', () => {
+              abortedOffsets.push(pageParam);
+            });
+            if (pageParam === 1 && page1Calls === 0) {
+              page1Calls += 1;
+              return new Promise<PageData>((resolve) => {
+                resolvePage1 = resolve;
+              });
+            }
+            return Promise.resolve({
+              offset: pageParam,
+              items: [`page-${pageParam}`],
+              hasMore: pageParam === 0,
+            });
+          },
+          getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.offset + 1 : undefined),
+        });
+        return { stream, sessions };
+      },
+      {
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+        ),
+      },
+    );
+
+    // Arrange wait for initial page 0 to resolve and open SSE stream.
+    await waitFor(() => {
+      expect(result.current.sessions.data?.pages).toHaveLength(1);
+    });
+    act(() => {
+      FakeEventSource.instances[0]?.emitOpen();
+    });
+
+    // Act start fetchNextPage (page 1) and emit multiple fleet_changed events while page 1 is in flight.
+    let nextPagePromise!: Promise<unknown>;
+    act(() => {
+      nextPagePromise = result.current.sessions.fetchNextPage();
+    });
+    await waitFor(() => {
+      expect(requestedOffsets).toEqual([0, 1]);
+    });
+
+    act(() => {
+      FakeEventSource.instances[0]?.emitEvent('fleet_changed', { rev: 2 });
+      FakeEventSource.instances[0]?.emitEvent('fleet_changed', { rev: 3 });
+    });
+
+    // Assert page 1 fetch was NOT aborted by fleet_changed.
+    expect(abortedOffsets).toEqual([]);
+
+    // Act settle page 1 fetch.
+    await act(async () => {
+      resolvePage1({ offset: 1, items: ['page-1'], hasMore: false });
+      await nextPagePromise;
+    });
+
+    // Assert page 1 appended and exactly one coalesced trailing refresh ran across both pages [0, 1].
+    await waitFor(() => {
+      expect(requestedOffsets).toEqual([0, 1, 0, 1]);
+      expect(result.current.sessions.data?.pages).toHaveLength(2);
+    });
+    expect(abortedOffsets).toEqual([]);
+  });
+
+  // Verifies Finding #4 Path A: fleet_changed arriving while initial projects fetch (data === undefined) is pending triggers one trailing refresh after settlement.
+  it('triggers one trailing refresh when fleet_changed arrives during initial projects fetch', async () => {
+    vi.useRealTimers();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    let resolveInitial!: (value: string[]) => void;
+    let callCount = 0;
+
+    const { result } = renderHook(
+      () => {
+        const stream = useWebStream({ sessionId: undefined, sessionDetailReady: false });
+        const projects = useQuery<string[]>({
+          queryKey: ['projects'],
+          queryFn: () => {
+            callCount += 1;
+            if (callCount === 1) {
+              return new Promise<string[]>((resolve) => {
+                resolveInitial = resolve;
+              });
+            }
+            return Promise.resolve(['p_new']);
+          },
+        });
+        return { stream, projects };
+      },
+      {
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+        ),
+      },
+    );
+
+    // Arrange initial projects fetch is pending with data === undefined.
+    expect(callCount).toBe(1);
+    expect(result.current.projects.data).toBeUndefined();
+
+    // Act SSE opens and delivers fleet_changed before initial GET resolves.
+    act(() => {
+      FakeEventSource.instances[0]?.emitOpen();
+      FakeEventSource.instances[0]?.emitEvent('fleet_changed', { rev: 1 });
+    });
+
+    // Act initial GET resolves with stale empty list [].
+    act(() => {
+      resolveInitial([]);
+    });
+
+    // Assert a trailing refresh runs automatically and loads ['p_new'].
+    await waitFor(() => {
+      expect(result.current.projects.data).toEqual(['p_new']);
+    });
+    expect(callCount).toBe(2);
+  });
+
+  // Verifies Finding #4 Path B: intentional stream replacement on attachedSessionId change reconciles fleet on replacement onopen without refetching healthy sessionDetail.
+  it('reconciles fleet lists when a replacement EventSource opens after switching attachedSessionId', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(
+      sessionDetailQueryKey('sf-1'),
+      createSessionDetailCache(makeDetailResponse('sf-1', 4, [makeEntry(0)])),
+    );
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+    const refetchSpy = vi.spyOn(queryClient, 'refetchQueries');
+
+    // Arrange mount initial stream without attached session and open it.
+    const { rerender } = renderHook(
+      ({ sessionId, ready }: { sessionId?: string; ready: boolean }) =>
+        useWebStream({ sessionId, sessionDetailReady: ready }),
+      {
+        initialProps: { sessionId: undefined as string | undefined, ready: false },
+        wrapper: ({ children }) => (
+          <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+        ),
+      },
+    );
+    act(() => {
+      FakeEventSource.instances[0]?.emitOpen();
+    });
+    expect(invalidateSpy).not.toHaveBeenCalled();
+
+    // Act attach sf-1, replacing the EventSource, and emit open on the replacement stream.
+    rerender({ sessionId: 'sf-1', ready: true });
+    expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => {
+      FakeEventSource.instances[1]?.emitOpen();
+    });
+
+    // Assert replacement onopen triggered non-canceling fleet refresh without refetching healthy sessionDetail.
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      { queryKey: ['projects'] },
+      { cancelRefetch: false },
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      { queryKey: ['projectSessions'] },
+      { cancelRefetch: false },
+    );
+    expect(refetchSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: sessionDetailQueryKey('sf-1') }),
+    );
   });
 });

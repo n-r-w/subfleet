@@ -242,12 +242,24 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     setRoleFilter(undefined);
   }, []);
 
+  const hasProjectsData = Boolean(projectsQuery.data);
   const projectsErrorMessage =
     projectsQuery.error instanceof Error ? projectsQuery.error.message : undefined;
+  const projectsBlockingError = hasProjectsData ? undefined : projectsErrorMessage;
+  const projectsRefreshError =
+    hasProjectsData && connectionState !== 'disconnected' ? projectsErrorMessage : undefined;
+
+  const hasSessionsData = Boolean(sessionsQuery.data);
   const sessionsIsNotFound =
     sessionsQuery.error instanceof ApiError && sessionsQuery.error.status === 404;
   const sessionsErrorMessage =
     sessionsQuery.error instanceof Error ? sessionsQuery.error.message : undefined;
+  const sessionsBlockingError = hasSessionsData ? undefined : sessionsErrorMessage;
+  const sessionsRefreshError =
+    hasSessionsData && !sessionsIsNotFound && connectionState !== 'disconnected'
+      ? sessionsErrorMessage
+      : undefined;
+
   const sessionIsNotFound =
     isSessionMissing ||
     (sessionDetailQuery.error instanceof ApiError && sessionDetailQuery.error.status === 404);
@@ -259,7 +271,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       projects={projects}
       selectedProjectKey={activeProjectKey}
       isLoading={projectsQuery.isLoading}
-      errorMessage={projectsErrorMessage}
+      errorMessage={projectsBlockingError}
+      refreshErrorMessage={projectsRefreshError}
       onSelectProject={handleSelectProject}
     />
   );
@@ -275,7 +288,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       isLoading={sessionsQuery.isLoading}
       isFetchingNextPage={sessionsQuery.isFetchingNextPage}
       isNotFound={sessionsIsNotFound}
-      errorMessage={sessionsErrorMessage}
+      errorMessage={sessionsBlockingError}
+      refreshErrorMessage={sessionsRefreshError}
       selectedSessionId={sessionId}
       searchInput={searchInput}
       statusFilter={statusFilter}
@@ -369,6 +383,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         <SessionHeader session={sessionDetail.session} />
         <TranscriptView
           sessionId={sessionDetail.session.id}
+          lastEventSeq={sessionDetail.last_event_seq}
           entries={visibleEntries}
           subagentRoles={sessionDetail.subagent_roles}
         />

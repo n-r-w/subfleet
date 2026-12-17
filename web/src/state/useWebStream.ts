@@ -7,6 +7,7 @@ import type {
   WebStreamSessionMissing,
   WebStreamTranscriptPatches,
 } from '../api/types';
+import { createFleetRefreshCoalescer, type FleetRefreshCoalescer } from './fleetRefresh';
 import { applySessionUpdated, applyTranscriptPatches } from './sessionCache';
 
 export type StreamConnectionState = 'connecting' | 'live' | 'disconnected';
@@ -50,10 +51,24 @@ export function useWebStream({
   const lastEventSeqRef = useRef<number>(0);
   const trackedSessionRef = useRef<string | null>(null);
   const wasDisconnectedRef = useRef<boolean>(false);
+  const hadPriorStreamRef = useRef<boolean>(false);
+  const needsReplacementFleetSyncRef = useRef<boolean>(false);
+  const fleetRefreshRef = useRef<FleetRefreshCoalescer | null>(null);
   const backoffAttemptRef = useRef<number>(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeSessionRef = useRef<string | undefined>(sessionId);
   activeSessionRef.current = sessionId;
+
+  useEffect(() => {
+    const coalescer = createFleetRefreshCoalescer(queryClient);
+    fleetRefreshRef.current = coalescer;
+    return () => {
+      coalescer.dispose();
+      if (fleetRefreshRef.current === coalescer) {
+        fleetRefreshRef.current = null;
+      }
+    };
+  }, [queryClient]);
 
   const isSessionMissing = Boolean(sessionId && missingSessionId === sessionId);
   const attachedSessionId = sessionId && sessionDetailReady && !isSessionMissing ? sessionId : null;
@@ -77,6 +92,10 @@ export function useWebStream({
       return;
     }
     clearReconnectTimer();
+
+    if (hadPriorStreamRef.current) {
+      needsReplacementFleetSyncRef.current = true;
+    }
 
     if (trackedSessionRef.current !== attachedSessionId) {
       trackedSessionRef.current = attachedSessionId;
@@ -121,8 +140,8 @@ export function useWebStream({
 
       if (wasDisconnectedRef.current) {
         wasDisconnectedRef.current = false;
-        void queryClient.invalidateQueries({ queryKey: [...PROJECTS_QUERY_KEY] });
-        void queryClient.invalidateQueries({ queryKey: [...PROJECT_SESSIONS_QUERY_KEY] });
+        needsReplacementFleetSyncRef.current = false;
+        fleetRefreshRef.current?.requestAll();
 
         const currentSession = activeSessionRef.current;
         if (currentSession) {
@@ -132,6 +151,9 @@ export function useWebStream({
             void queryClient.refetchQueries({ queryKey: detailKey, exact: true });
           }
         }
+      } else if (needsReplacementFleetSyncRef.current) {
+        needsReplacementFleetSyncRef.current = false;
+        fleetRefreshRef.current?.requestAll();
       }
     };
 
@@ -152,8 +174,7 @@ export function useWebStream({
       if (disposed) {
         return;
       }
-      void queryClient.invalidateQueries({ queryKey: [...PROJECTS_QUERY_KEY] });
-      void queryClient.invalidateQueries({ queryKey: [...PROJECT_SESSIONS_QUERY_KEY] });
+      fleetRefreshRef.current?.requestAll();
     };
 
     const onSessionUpdated = (event: Event) => {
@@ -222,6 +243,7 @@ export function useWebStream({
 
     return () => {
       disposed = true;
+      hadPriorStreamRef.current = true;
       clearReconnectTimer();
       eventSource.removeEventListener('fleet_changed', onFleetChanged);
       eventSource.removeEventListener('session_updated', onSessionUpdated);
