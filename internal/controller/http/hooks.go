@@ -122,9 +122,10 @@ func toHookSessionStartResponse(res HookSessionStartResult) operator.HookSession
 		token = &res.OrchestratorToken
 	}
 	return operator.HookSessionStartResponse{
-		OrchestratorToken: token,
-		Subagents:         toHookSubagents(res.Subagents),
-		Workflows:         toHookWorkflows(res.Workflows),
+		OrchestratorInstructions: mo.EmptyableToOption(res.OrchestratorInstructions).ToPointer(),
+		OrchestratorToken:        token,
+		Subagents:                toHookSubagents(res.Subagents),
+		Workflows:                toHookWorkflows(res.Workflows),
 	}
 }
 
@@ -158,11 +159,12 @@ func toHookRestoreResponse(res HookRestoreResult) operator.HookRestoreResponse {
 		sessions = &items
 	}
 	return operator.HookRestoreResponse{
-		OrchestratorToken: token,
-		Workflows:         toHookWorkflows(res.Workflows),
-		Subagents:         toHookSubagents(res.Subagents),
-		WorkflowRun:       runOut,
-		Sessions:          sessions,
+		OrchestratorInstructions: mo.EmptyableToOption(res.OrchestratorInstructions).ToPointer(),
+		OrchestratorToken:        token,
+		Workflows:                toHookWorkflows(res.Workflows),
+		Subagents:                toHookSubagents(res.Subagents),
+		WorkflowRun:              runOut,
+		Sessions:                 sessions,
 	}
 }
 

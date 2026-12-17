@@ -49,6 +49,7 @@ import (
 )
 
 type hookHarness struct {
+	cfg           config.Config
 	server        *httptest.Server
 	requests      *atomic.Int64
 	store         *hookstate.Store
@@ -59,6 +60,8 @@ type hookHarness struct {
 	catalog       *cataloguc.Service
 	workDir       string
 }
+
+func testInstructions() string { return strings.Repeat("α<&>\n", 3000) + "END" }
 
 func newHookHarness(t *testing.T) *hookHarness {
 	t.Helper()
@@ -222,7 +225,8 @@ func newHookHarness(t *testing.T) *hookHarness {
 			"analysis": wfAnalysis,
 			"extra-wf": wfExtra,
 		},
-		ServerDriverSettings: nil,
+		OrchestratorInstructions: testInstructions(),
+		ServerDriverSettings:     nil,
 	}
 
 	db, err := sqlite.New(t.Context(), stateDir)
@@ -265,6 +269,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 	t.Cleanup(srv.Close)
 
 	return &hookHarness{
+		cfg:           cfg,
 		server:        srv,
 		requests:      &reqCount,
 		store:         hookstate.New(filepath.Join(stateDir, "client-hooks")),
@@ -364,6 +369,7 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 	saved, err := h.store.Load("codex-main")
 	require.NoError(t, err)
 	require.NotEmpty(t, saved.OrchestratorToken)
+	require.Equal(t, 1, strings.Count(startupMsg, testInstructions()))
 	require.Contains(t, startupMsg, "<subfleet>")
 	require.Contains(t, startupMsg, "<orchestrator_token>"+saved.OrchestratorToken+"</orchestrator_token>")
 	require.Contains(t, startupMsg, `<workflow id="feature"`)
@@ -379,8 +385,29 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 		require.NoError(t, loadErr)
 		require.NotEmpty(t, st.OrchestratorToken)
 		require.NotEqual(t, saved.OrchestratorToken, st.OrchestratorToken)
+		require.Contains(t, msg, `<workflow id="feature"`)
+		require.Contains(t, msg, `<subagent name="analyst"`)
+		if src == "fork" {
+			require.NotContains(t, msg, testInstructions())
+		} else {
+			require.Equal(t, 1, strings.Count(msg, testInstructions()))
+		}
 		require.Contains(t, msg, "<orchestrator_token>"+st.OrchestratorToken+"</orchestrator_token>")
 	}
+
+	// Act resume the fork with the same configured instructions.
+	forkResume := h.runHook(
+		t,
+		client.EventSessionStart,
+		`{"session_id":"codex-fork","source":"resume"}`,
+		mo.None[string](),
+		h.daemon,
+	)
+	forkMsg := decodeAdditionalContext(t, forkResume)
+
+	// Assert the fork retains its inherited instructions without another copy.
+	require.Contains(t, forkMsg, "<subfleet_restored")
+	require.NotContains(t, forkMsg, testInstructions())
 
 	// Arrange active workflow and child session under codex-main orchestrator.
 	mainActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), state.Credentials{
@@ -409,6 +436,8 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 		payload := fmt.Sprintf(`{"session_id":"codex-main","cwd":%q,"source":%q}`, h.workDir, src)
 		reply := h.runHook(t, client.EventSessionStart, payload, mo.None[string](), h.daemon)
 		msg := decodeAdditionalContext(t, reply)
+		// Codex retains the previous developer message on resume.
+		require.Equal(t, src == "compact", strings.Contains(msg, testInstructions()))
 		require.Contains(t, msg, "<subfleet_restored")
 		require.Contains(t, msg, "<orchestrator_token>"+saved.OrchestratorToken+"</orchestrator_token>")
 		require.Contains(t, msg, `<active_workflow run_id="`+runState.ID+`"`)
@@ -422,11 +451,12 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 	missingState, err := h.store.Load("codex-untracked")
 	require.NoError(t, err)
 	require.NotEmpty(t, missingState.OrchestratorToken)
+	require.Equal(t, 1, strings.Count(missingMsg, testInstructions()))
 	require.Contains(t, missingMsg, "<subfleet>")
 	require.Contains(t, missingMsg, "<orchestrator_token>"+missingState.OrchestratorToken+"</orchestrator_token>")
 
 	// Act & Assert top-level compact with stale token falls back to Daemon.SessionStart and replaces saved token.
-	require.NoError(t, h.store.SaveSessionStart("codex-stale", "sfo_stale_unknown_token"))
+	require.NoError(t, h.store.SaveSessionStart("codex-stale", "sfo_stale_unknown_token", ""))
 	stalePayload := fmt.Sprintf(`{"session_id":"codex-stale","cwd":%q,"source":"compact"}`, h.workDir)
 	staleReply := h.runHook(t, client.EventSessionStart, stalePayload, mo.None[string](), h.daemon)
 	staleMsg := decodeAdditionalContext(t, staleReply)
@@ -434,6 +464,7 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, staleState.OrchestratorToken)
 	require.NotEqual(t, "sfo_stale_unknown_token", staleState.OrchestratorToken)
+	require.Equal(t, 1, strings.Count(staleMsg, testInstructions()))
 	require.Contains(t, staleMsg, "<subfleet>")
 	require.Contains(t, staleMsg, "<orchestrator_token>"+staleState.OrchestratorToken+"</orchestrator_token>")
 
@@ -596,6 +627,7 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	analystState, err := h.store.Load("analyst-sess")
 	require.NoError(t, err)
 	require.NotEmpty(t, analystState.OrchestratorToken)
+	require.Equal(t, 0, strings.Count(analystMsg, testInstructions()))
 	require.Contains(t, analystMsg, "<subfleet>")
 	require.Contains(t, analystMsg, `<subagent name="extractor"`)
 	require.Contains(t, analystMsg, `<workflow id="extra-wf"`)
@@ -640,6 +672,7 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	analystCompact := fmt.Sprintf(`{"session_id":"analyst-sess","cwd":%q,"source":"compact"}`, h.workDir)
 	analystCompactReply := h.runHook(t, client.EventSessionStart, analystCompact, mo.Some(analyst.ID), h.daemon)
 	analystCompactMsg := decodeAdditionalContext(t, analystCompactReply)
+	require.Equal(t, 0, strings.Count(analystCompactMsg, testInstructions()))
 	require.Contains(t, analystCompactMsg, "<subfleet_restored")
 	require.Contains(t, analystCompactMsg, `<active_workflow run_id="`+delegatedRun.ID+`"`)
 	require.Contains(
@@ -655,4 +688,75 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 		reply := h.runHook(t, client.EventSessionStart, payload, mo.None[string](), downDaemon)
 		require.Equal(t, hook.EmptyHookReply, reply)
 	}
+}
+
+// TestResumeReload verifies instruction delivery without any tool grants or orchestrator token.
+func TestResumeReload(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a top-level conversation with instructions as its only context.
+	h := newHookHarness(t)
+	cfg := h.cfg
+	cfg.Orchestrator = config.Permissions{}
+	cfg.OrchestratorInstructions = "first-payload"
+	h.catalog.Publish(cfg)
+	const resume = `{"session_id":"no-tools","source":"resume"}`
+	run := func() string {
+		return h.runHook(t, client.EventSessionStart, resume, mo.None[string](), h.daemon)
+	}
+
+	// Act and assert the initial fallback supplies instructions only once.
+	require.Equal(t, cfg.OrchestratorInstructions, decodeAdditionalContext(t, run()))
+	require.Equal(t, hook.EmptyHookReply, run())
+
+	// Act publish a replacement before the next resume.
+	cfg.OrchestratorInstructions = "updated-payload"
+	h.catalog.Publish(cfg)
+
+	// Assert the changed payload reaches the conversation exactly once.
+	require.Equal(t, cfg.OrchestratorInstructions, decodeAdditionalContext(t, run()))
+	require.Equal(t, hook.EmptyHookReply, run())
+
+	// Act compact while the instructions are removed, then restore the previous text.
+	cfg.OrchestratorInstructions = ""
+	h.catalog.Publish(cfg)
+	compact := h.runHook(
+		t,
+		client.EventSessionStart,
+		`{"session_id":"no-tools","source":"compact"}`,
+		mo.None[string](),
+		h.daemon,
+	)
+	require.Equal(t, hook.EmptyHookReply, compact)
+	cfg.OrchestratorInstructions = "updated-payload"
+	h.catalog.Publish(cfg)
+
+	// Assert the old digest cannot suppress the restored text.
+	require.Equal(t, cfg.OrchestratorInstructions, decodeAdditionalContext(t, run()))
+}
+
+// TestResumeAfterFailedCompact verifies that recovery preserves the token and replaces lost instructions.
+func TestResumeAfterFailedCompact(t *testing.T) {
+	t.Parallel()
+	// Arrange a conversation that received instructions before the daemon became unavailable.
+	h := newHookHarness(t)
+	run := func(source string, daemon *hookclient.Client) string {
+		payload := fmt.Sprintf(`{"session_id":"recover","source":%q}`, source)
+		return h.runHook(t, client.EventSessionStart, payload, mo.None[string](), daemon)
+	}
+	require.Contains(t, decodeAdditionalContext(t, run("startup", h.daemon)), testInstructions())
+	saved, err := h.store.Load("recover")
+	require.NoError(t, err)
+	require.NotEmpty(t, saved.OrchestratorToken)
+
+	// Act and assert compaction fails open while the daemon is unavailable.
+	require.Equal(t, hook.EmptyHookReply, run("compact", hookclient.New("http://127.0.0.1:1", 200*time.Millisecond)))
+
+	// Act resume after the daemon recovers.
+	msg := decodeAdditionalContext(t, run("resume", h.daemon))
+
+	// Assert the original binding survives and instructions are delivered again.
+	require.Contains(t, msg, saved.OrchestratorToken)
+	require.Contains(t, msg, testInstructions())
+	require.NotContains(t, decodeAdditionalContext(t, run("resume", h.daemon)), testInstructions())
 }

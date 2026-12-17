@@ -3,7 +3,6 @@ package codex
 import (
 	"bytes"
 	"fmt"
-	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -17,12 +16,11 @@ const (
 
 // profileTOML is the TOML layout for a managed $CODEX_HOME/<agent_name>.config.toml profile.
 type profileTOML struct {
-	SandboxMode           string               `toml:"sandbox_mode,omitempty"`
-	ApprovalPolicy        string               `toml:"approval_policy,omitempty"`
-	WebSearch             string               `toml:"web_search,omitempty"`
-	DeveloperInstructions string               `toml:"developer_instructions,omitempty"`
-	Agents                profileAgentsTOML    `toml:"agents"`
-	Features              *profileFeaturesTOML `toml:"features,omitempty"`
+	SandboxMode    string               `toml:"sandbox_mode,omitempty"`
+	ApprovalPolicy string               `toml:"approval_policy,omitempty"`
+	WebSearch      string               `toml:"web_search,omitempty"`
+	Agents         profileAgentsTOML    `toml:"agents"`
+	Features       *profileFeaturesTOML `toml:"features,omitempty"`
 }
 
 // profileAgentsTOML disables Codex's built-in multi-agent tools inside the orchestrator profile.
@@ -38,12 +36,11 @@ type profileFeaturesTOML struct {
 // RenderProfile generates valid TOML bytes for $CODEX_HOME/<agent_name>.config.toml.
 func (*Store) RenderProfile(spec codexuc.ProfileSpec) ([]byte, error) {
 	doc := profileTOML{
-		SandboxMode:           spec.Settings.SandboxMode.OrEmpty(),
-		ApprovalPolicy:        spec.Settings.ApprovalPolicy.OrEmpty(),
-		WebSearch:             spec.Settings.WebSearch.OrEmpty(),
-		DeveloperInstructions: strings.TrimSpace(spec.Body),
-		Agents:                profileAgentsTOML{Enabled: false},
-		Features:              nil,
+		SandboxMode:    spec.Settings.SandboxMode.OrEmpty(),
+		ApprovalPolicy: spec.Settings.ApprovalPolicy.OrEmpty(),
+		WebSearch:      spec.Settings.WebSearch.OrEmpty(),
+		Agents:         profileAgentsTOML{Enabled: false},
+		Features:       nil,
 	}
 	if shellTool, ok := spec.Settings.ShellTool.Get(); ok {
 		doc.Features = &profileFeaturesTOML{ShellTool: shellTool}

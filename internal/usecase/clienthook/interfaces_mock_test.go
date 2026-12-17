@@ -112,17 +112,17 @@ func (mr *MockStateStoreMockRecorder) Load(conversationID any) *gomock.Call {
 }
 
 // SaveSessionStart mocks base method.
-func (m *MockStateStore) SaveSessionStart(conversationID, token string) error {
+func (m *MockStateStore) SaveSessionStart(conversationID, token, digest string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SaveSessionStart", conversationID, token)
+	ret := m.ctrl.Call(m, "SaveSessionStart", conversationID, token, digest)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // SaveSessionStart indicates an expected call of SaveSessionStart.
-func (mr *MockStateStoreMockRecorder) SaveSessionStart(conversationID, token any) *gomock.Call {
+func (mr *MockStateStoreMockRecorder) SaveSessionStart(conversationID, token, digest any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveSessionStart", reflect.TypeOf((*MockStateStore)(nil).SaveSessionStart), conversationID, token)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveSessionStart", reflect.TypeOf((*MockStateStore)(nil).SaveSessionStart), conversationID, token, digest)
 }
 
 // SetCheckpoint mocks base method.

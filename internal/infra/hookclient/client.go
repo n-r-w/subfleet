@@ -138,9 +138,10 @@ func (c *Client) Restore(
 
 func mapSessionStartResponse(resp operator.HookSessionStartResponse) clienthook.SessionStartResponse {
 	return clienthook.SessionStartResponse{
-		OrchestratorToken: lo.FromPtr(resp.OrchestratorToken),
-		Subagents:         mapSubagents(lo.FromPtr(resp.Subagents)),
-		Workflows:         mapWorkflows(lo.FromPtr(resp.Workflows)),
+		OrchestratorInstructions: lo.FromPtr(resp.OrchestratorInstructions),
+		OrchestratorToken:        lo.FromPtr(resp.OrchestratorToken),
+		Subagents:                mapSubagents(lo.FromPtr(resp.Subagents)),
+		Workflows:                mapWorkflows(lo.FromPtr(resp.Workflows)),
 	}
 }
 
@@ -150,11 +151,12 @@ func mapRestoreResponse(resp operator.HookRestoreResponse) clienthook.RestoreRes
 		run = mo.Some(mapWorkflowRun(*resp.WorkflowRun))
 	}
 	return clienthook.RestoreResponse{
-		OrchestratorToken: lo.FromPtr(resp.OrchestratorToken),
-		Sessions:          mapSessions(lo.FromPtr(resp.Sessions)),
-		Subagents:         mapSubagents(lo.FromPtr(resp.Subagents)),
-		WorkflowRun:       run,
-		Workflows:         mapWorkflows(lo.FromPtr(resp.Workflows)),
+		OrchestratorInstructions: lo.FromPtr(resp.OrchestratorInstructions),
+		OrchestratorToken:        lo.FromPtr(resp.OrchestratorToken),
+		Sessions:                 mapSessions(lo.FromPtr(resp.Sessions)),
+		Subagents:                mapSubagents(lo.FromPtr(resp.Subagents)),
+		WorkflowRun:              run,
+		Workflows:                mapWorkflows(lo.FromPtr(resp.Workflows)),
 	}
 }
 

@@ -268,7 +268,8 @@ func newHookCLITestServer(t *testing.T, tokStart string) (*httptest.Server, func
 				return
 			}
 			resp := operator.HookSessionStartResponse{
-				OrchestratorToken: &tokStart,
+				OrchestratorInstructions: nil,
+				OrchestratorToken:        &tokStart,
 				Subagents: &[]operator.HookSubagent{
 					{Name: "extractor", Description: "Collects facts"},
 				},
@@ -285,7 +286,8 @@ func newHookCLITestServer(t *testing.T, tokStart string) (*httptest.Server, func
 			lastRestoreReq = req
 			mu.Unlock()
 			resp := operator.HookRestoreResponse{
-				OrchestratorToken: req.OrchestratorToken,
+				OrchestratorInstructions: nil,
+				OrchestratorToken:        req.OrchestratorToken,
 				Subagents: &[]operator.HookSubagent{
 					{Name: "extractor", Description: "Collects facts"},
 				},
@@ -330,9 +332,10 @@ func assertHookCLIBoundSession(t *testing.T, client, sessionID, boundID string) 
 			}
 			mu.Unlock()
 			_ = json.MarshalWrite(w, operator.HookSessionStartResponse{
-				OrchestratorToken: nil,
-				Subagents:         nil,
-				Workflows:         nil,
+				OrchestratorInstructions: nil,
+				OrchestratorToken:        nil,
+				Subagents:                nil,
+				Workflows:                nil,
 			})
 		case "/api/v1/hooks/restore":
 			var req operator.HookRestoreRequest
@@ -346,11 +349,12 @@ func assertHookCLIBoundSession(t *testing.T, client, sessionID, boundID string) 
 			}
 			mu.Unlock()
 			_ = json.MarshalWrite(w, operator.HookRestoreResponse{
-				OrchestratorToken: nil,
-				Subagents:         nil,
-				Workflows:         nil,
-				WorkflowRun:       nil,
-				Sessions:          nil,
+				OrchestratorInstructions: nil,
+				OrchestratorToken:        nil,
+				Subagents:                nil,
+				Workflows:                nil,
+				WorkflowRun:              nil,
+				Sessions:                 nil,
 			})
 		default:
 			http.NotFound(w, r)
@@ -704,7 +708,7 @@ orchestrator:
 	require.Equal(t, "workspace-write", parsedProfile["sandbox_mode"])
 	require.Equal(t, "on-request", parsedProfile["approval_policy"])
 	require.Equal(t, "cached", parsedProfile["web_search"])
-	require.Equal(t, "Coordinate via Subfleet.", parsedProfile["developer_instructions"])
+	require.NotContains(t, parsedProfile, "developer_instructions")
 	require.Equal(t, false, parsedProfile["agents"].(map[string]any)["enabled"])
 	require.Equal(t, false, parsedProfile["features"].(map[string]any)["shell_tool"])
 

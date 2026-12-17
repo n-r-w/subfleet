@@ -344,6 +344,7 @@ export interface components {
         };
         /** @description Live orchestrator state and permitted catalogs returned to a client hook after compaction. */
         HookRestoreResponse: {
+            orchestrator_instructions?: string;
             orchestrator_token?: string;
             workflows?: components["schemas"]["HookWorkflow"][];
             subagents?: components["schemas"]["HookSubagent"][];
@@ -357,6 +358,7 @@ export interface components {
         };
         /** @description Startup credentials and permitted catalogs returned to a client SessionStart hook. */
         HookSessionStartResponse: {
+            orchestrator_instructions?: string;
             orchestrator_token?: string;
             subagents?: components["schemas"]["HookSubagent"][];
             workflows?: components["schemas"]["HookWorkflow"][];

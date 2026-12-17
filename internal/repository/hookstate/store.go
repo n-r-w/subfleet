@@ -32,6 +32,7 @@ const (
 
 // conversationRecord is the on-disk JSON representation of one client conversation's hook state.
 type conversationRecord struct {
+	InstructionDigest  string    `json:"instruction_digest,omitempty"`
 	OrchestratorToken  string    `json:"orchestrator_token,omitempty"`
 	LastCheckpointStep int64     `json:"last_checkpoint_step"`
 	UpdatedAt          time.Time `json:"updated_at"`
@@ -67,6 +68,7 @@ func (s *Store) Load(conversationID string) (clienthook.ConversationState, error
 			return false, nil
 		}
 		result = clienthook.ConversationState{
+			InstructionDigest:  entry.InstructionDigest,
 			OrchestratorToken:  entry.OrchestratorToken,
 			LastCheckpointStep: entry.LastCheckpointStep,
 			UpdatedAt:          entry.UpdatedAt,
@@ -77,12 +79,18 @@ func (s *Store) Load(conversationID string) (clienthook.ConversationState, error
 }
 
 // SaveSessionStart binds conversationID to token and resets LastCheckpointStep to NoCheckpoint.
-func (s *Store) SaveSessionStart(conversationID, token string) error {
-	if s == nil || s.dir == "" || conversationID == "" || token == "" {
+func (s *Store) SaveSessionStart(conversationID, token, digest string) error {
+	if s == nil || s.dir == "" || conversationID == "" {
 		return nil
 	}
 	return s.withLock(true, func(doc *stateDocument) (bool, error) {
+		if token == "" && digest == "" {
+			_, exists := doc.Conversations[conversationID]
+			delete(doc.Conversations, conversationID)
+			return exists, nil
+		}
 		doc.Conversations[conversationID] = conversationRecord{
+			InstructionDigest:  digest,
 			OrchestratorToken:  token,
 			LastCheckpointStep: clienthook.NoCheckpoint,
 			UpdatedAt:          time.Now().UTC(),
@@ -131,6 +139,7 @@ func (s *Store) SetCheckpoint(conversationID string, step int64) error {
 // defaultConversationState returns an empty conversation entry with no processed checkpoint.
 func defaultConversationState() clienthook.ConversationState {
 	return clienthook.ConversationState{
+		InstructionDigest:  "",
 		OrchestratorToken:  "",
 		LastCheckpointStep: clienthook.NoCheckpoint,
 		UpdatedAt:          time.Time{},
@@ -140,6 +149,7 @@ func defaultConversationState() clienthook.ConversationState {
 // defaultConversationRecord returns an empty on-disk conversation record with no processed checkpoint.
 func defaultConversationRecord() conversationRecord {
 	return conversationRecord{
+		InstructionDigest:  "",
 		OrchestratorToken:  "",
 		LastCheckpointStep: clienthook.NoCheckpoint,
 		UpdatedAt:          time.Time{},

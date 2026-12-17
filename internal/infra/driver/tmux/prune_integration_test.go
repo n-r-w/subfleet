@@ -113,10 +113,11 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 				Settings:         nil,
 			},
 		},
-		ManagedAgents:        nil,
-		ServerDriverSettings: nil,
-		Workflows:            nil,
-		Orchestrator:         policy.Permissions{},
+		ManagedAgents:            nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
+		Workflows:                nil,
+		Orchestrator:             policy.Permissions{},
 	}
 
 	_, err = svc.Materialize(t.Context(), cfg)

@@ -148,21 +148,27 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	}
 
 	return policy.Config{
-		Port:                 port,
-		Web:                  webCfg,
-		StateDir:             stateDir,
-		Backends:             backends,
-		Agents:               catalog.Agents,
-		Orchestrator:         catalog.Orchestrator,
-		Workflows:            catalog.Definitions,
-		ManagedAgents:        nil,
-		ServerDriverSettings: driverSettings,
-		MaxDepth:             runtimeCfg.maxDepth,
-		IdleTTLSeconds:       runtimeCfg.idleTTLSeconds,
-		LogLevel:             d.Server.LogLevel,
-		LogMaxSizeMiB:        runtimeCfg.logMaxSizeMiB,
-		LogMaxArchives:       runtimeCfg.logMaxArchives,
+		Port:                     port,
+		Web:                      webCfg,
+		StateDir:                 stateDir,
+		Backends:                 backends,
+		Agents:                   catalog.workflows.Agents,
+		Orchestrator:             catalog.workflows.Orchestrator,
+		OrchestratorInstructions: catalog.instructions,
+		Workflows:                catalog.workflows.Definitions,
+		ManagedAgents:            nil,
+		ServerDriverSettings:     driverSettings,
+		MaxDepth:                 runtimeCfg.maxDepth,
+		IdleTTLSeconds:           runtimeCfg.idleTTLSeconds,
+		LogLevel:                 d.Server.LogLevel,
+		LogMaxSizeMiB:            runtimeCfg.logMaxSizeMiB,
+		LogMaxArchives:           runtimeCfg.logMaxArchives,
 	}, nil
+}
+
+type resolvedCatalog struct {
+	workflows    policy.WorkflowCatalog
+	instructions string
 }
 
 // resolveCatalog checks all named grants and selections against the candidate definitions.
@@ -170,46 +176,54 @@ func (d document) resolveCatalog(
 	base string,
 	backends map[string]policy.Backend,
 	adapters decoders,
-) (policy.WorkflowCatalog, error) {
+) (resolvedCatalog, error) {
 	root := fields.New(base, d.Extra)
 	var dir string
 	if err := root.ReadPath(workflowsDirKey, &dir); err != nil {
-		return policy.WorkflowCatalog{}, err
+		return resolvedCatalog{}, err
 	}
 	var defs map[string]workflow.Definition
 	if dir != "" {
 		definitions, err := readWorkflows(dir)
 		if err != nil {
-			return policy.WorkflowCatalog{}, err
+			return resolvedCatalog{}, err
 		}
 		defs = definitions
 	}
 	agents, err := d.resolveAgents(base, backends, adapters, defs)
 	if err != nil {
-		return policy.WorkflowCatalog{}, err
+		return resolvedCatalog{}, err
 	}
 	var nodes map[string]yaml.Node
 	if readErr := root.Read(policy.Orchestrator, &nodes); readErr != nil {
-		return policy.WorkflowCatalog{}, readErr
+		return resolvedCatalog{}, readErr
 	}
 	top := fields.New(base, nodes)
 	grants, err := readPermissions(top, true)
 	if err != nil {
-		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
+		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
-	if _, err = readOrchestratorAgent(top, adapters.orchestratorClients, true); err != nil {
-		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
+	agent, err := readOrchestratorAgent(top, adapters.orchestratorClients, true)
+	if err != nil {
+		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
+	}
+	instructions, err := agent.ResolvedBody()
+	if err != nil {
+		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
 	if err = top.CheckEmpty(); err != nil {
-		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator: %w", err)
+		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
 	if err = grants.Validate(agents, defs); err != nil {
-		return policy.WorkflowCatalog{}, fmt.Errorf("orchestrator.%w", err)
+		return resolvedCatalog{}, fmt.Errorf("orchestrator.%w", err)
 	}
-	return policy.WorkflowCatalog{
-		Orchestrator: grants,
-		Definitions:  defs,
-		Agents:       agents,
+	return resolvedCatalog{
+		instructions: instructions,
+		workflows: policy.WorkflowCatalog{
+			Orchestrator: grants,
+			Definitions:  defs,
+			Agents:       agents,
+		},
 	}, nil
 }
 

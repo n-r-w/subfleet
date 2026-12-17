@@ -26,15 +26,19 @@ type Env struct {
 
 // SessionStartInput describes a provider-neutral client hook SessionStart invocation.
 type SessionStartInput struct {
-	ConversationID   string
-	CWD              string
-	BoundSession     mo.Option[string]
-	ManagedByHooks   bool
-	CheckpointSource string
+	InheritsInstructions bool
+	IncludeInstructions  bool
+	ConversationID       string
+	CWD                  string
+	BoundSession         mo.Option[string]
+	ManagedByHooks       bool
+	CheckpointSource     string
 }
 
 // RestoreInput describes a provider-neutral client hook Restore invocation.
 type RestoreInput struct {
+	RetainsInstructions    bool
+	IncludeInstructions    bool
 	ConversationID         string
 	CWD                    string
 	BoundSession           mo.Option[string]

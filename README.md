@@ -173,7 +173,9 @@ subfleet setup codex
 
 This idempotently registers `[mcp_servers.subfleet]` in `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`, with `--managed-by-hooks`, `env_vars = ["SUBFLEET_SESSION_ID"]`, and `tool_timeout_sec = 3600`), registers and trusts Subfleet's `SessionStart` and `PostToolUse` hooks in `$CODEX_HOME/hooks.json` and `[hooks.state]`, and creates an ownership-marked Codex profile at `$CODEX_HOME/<agent_name>.config.toml` (default `subfleet.config.toml`) that disables Codex's competing built-in subagents (`[agents] enabled = false`) while leaving other config entries and third-party hooks untouched. Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, `--config-dir <path>` to override `$CODEX_HOME`, or `--uninstall` to remove Subfleet's entries and managed profile files.
 
-Launch Codex with the managed Subfleet profile:
+With the daemon running, the trusted `SessionStart` hook supplies orchestrator instructions to every top-level Codex session, including plain `codex` and IDEs using `codex app-server`. Delegated Subfleet sessions are excluded. After upgrading, rerun `subfleet setup codex` once to remove any old instruction copy from the managed profile.
+
+To apply the profile's other settings, launch Codex with
 
 ```sh
 codex -p subfleet
@@ -238,7 +240,7 @@ orchestrator:
 ```
 
 - `subfleet setup claude` always creates or updates `~/.claude/agents/<agent_name>.md` (or `<config-dir>/agents/<agent_name>.md`, with `Agent` always in `disallowedTools`, optional instructions from `instructions` / `instructions_file`, and any settings under `orchestrator.clients.claude`) using an ownership marker so user-authored files are never overwritten or deleted.
-- `subfleet setup codex` always creates or updates `$CODEX_HOME/<agent_name>.config.toml` (with `[agents] enabled = false`, optional `developer_instructions` from `instructions` / `instructions_file`, and any settings under `orchestrator.clients.codex`) using an ownership marker so user-authored files are never overwritten or deleted.
+- `subfleet setup codex` always creates or updates `$CODEX_HOME/<agent_name>.config.toml` (with `[agents] enabled = false`, and any settings under `orchestrator.clients.codex`) using an ownership marker so user-authored files are never overwritten or deleted.
 - `subfleet setup antigravity` creates or updates `~/.gemini/config/agents/<agent_name>.md` (also ownership-marked) when `instructions`, `instructions_file`, or `orchestrator.clients.antigravity.tools` is configured. Launch Antigravity with that agent selected:
 
 ```sh

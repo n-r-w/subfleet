@@ -648,9 +648,10 @@ type HookRestoreRequest struct {
 
 // HookRestoreResponse Live orchestrator state and permitted catalogs returned to a client hook after compaction.
 type HookRestoreResponse struct {
-	OrchestratorToken *string               `json:"orchestrator_token,omitempty"`
-	Sessions          *[]HookSubagentStatus `json:"sessions,omitempty"`
-	Subagents         *[]HookSubagent       `json:"subagents,omitempty"`
+	OrchestratorInstructions *string               `json:"orchestrator_instructions,omitempty"`
+	OrchestratorToken        *string               `json:"orchestrator_token,omitempty"`
+	Sessions                 *[]HookSubagentStatus `json:"sessions,omitempty"`
+	Subagents                *[]HookSubagent       `json:"subagents,omitempty"`
 
 	// WorkflowRun Full workflow_inspect view of an active run restored after compaction.
 	WorkflowRun *HookWorkflowRun `json:"workflow_run,omitempty"`
@@ -665,9 +666,10 @@ type HookSessionStartRequest struct {
 
 // HookSessionStartResponse Startup credentials and permitted catalogs returned to a client SessionStart hook.
 type HookSessionStartResponse struct {
-	OrchestratorToken *string         `json:"orchestrator_token,omitempty"`
-	Subagents         *[]HookSubagent `json:"subagents,omitempty"`
-	Workflows         *[]HookWorkflow `json:"workflows,omitempty"`
+	OrchestratorInstructions *string         `json:"orchestrator_instructions,omitempty"`
+	OrchestratorToken        *string         `json:"orchestrator_token,omitempty"`
+	Subagents                *[]HookSubagent `json:"subagents,omitempty"`
+	Workflows                *[]HookWorkflow `json:"workflows,omitempty"`
 }
 
 // HookSubagent One launchable subagent role advertised to a client hook.

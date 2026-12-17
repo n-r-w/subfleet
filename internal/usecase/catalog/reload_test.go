@@ -146,17 +146,18 @@ func TestInitCatalogKeepsOneSnapshotAcrossPublication(t *testing.T) {
 // discoveryConfig uses one role and a separately named installation in each policy.
 func discoveryConfig(installation string) config.Config {
 	return config.Config{
-		Port:                 0,
-		Web:                  config.WebConfig{},
-		StateDir:             "",
-		MaxDepth:             3,
-		IdleTTLSeconds:       100,
-		LogLevel:             "",
-		LogMaxSizeMiB:        0,
-		LogMaxArchives:       0,
-		ManagedAgents:        nil,
-		ServerDriverSettings: nil,
-		Workflows:            nil,
+		Port:                     0,
+		Web:                      config.WebConfig{},
+		StateDir:                 "",
+		MaxDepth:                 3,
+		IdleTTLSeconds:           100,
+		LogLevel:                 "",
+		LogMaxSizeMiB:            0,
+		LogMaxArchives:           0,
+		ManagedAgents:            nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
+		Workflows:                nil,
 		Orchestrator: config.Permissions{
 			Agents: config.Grants{
 				All:   true,

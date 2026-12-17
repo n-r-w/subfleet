@@ -426,6 +426,7 @@ model HookWorkflow {
 
 /** Startup credentials and permitted catalogs returned to a client SessionStart hook. */
 model HookSessionStartResponse {
+  orchestrator_instructions?: string;
   orchestrator_token?: string;
   subagents?: HookSubagent[];
   workflows?: HookWorkflow[];
@@ -480,6 +481,7 @@ model HookSubagentStatus {
 
 /** Live orchestrator state and permitted catalogs returned to a client hook after compaction. */
 model HookRestoreResponse {
+  orchestrator_instructions?: string;
   orchestrator_token?: string;
   workflows?: HookWorkflow[];
   subagents?: HookSubagent[];

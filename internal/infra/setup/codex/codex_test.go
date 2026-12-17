@@ -29,7 +29,6 @@ func TestRenderProfile(t *testing.T) {
 		// Act render a profile with no body and no optional client settings.
 		rendered, err := store.RenderProfile(codexuc.ProfileSpec{
 			OwnershipMarker: testProfileOwnershipMarker,
-			Body:            "",
 			Settings: codexuc.Settings{
 				SandboxMode:    mo.None[string](),
 				ApprovalPolicy: mo.None[string](),
@@ -55,16 +54,12 @@ func TestRenderProfile(t *testing.T) {
 		require.NotContains(t, parsed, "features")
 	})
 
-	t.Run("renders full profile with multiline escaped instructions and shell_tool false", func(t *testing.T) {
+	t.Run("renders full profile with shell_tool false", func(t *testing.T) {
 		t.Parallel()
-
-		// Arrange multiline instructions containing quotes, triple quotes, and backslashes.
-		body := "Line 1 with \"double\" and 'single' quotes.\nPath: C:\\Users\\dev\\file\nTriple: \"\"\"end\"\"\"\n"
 
 		// Act render and parse back with go-toml/v2.
 		rendered, err := store.RenderProfile(codexuc.ProfileSpec{
 			OwnershipMarker: testProfileOwnershipMarker,
-			Body:            body,
 			Settings: codexuc.Settings{
 				SandboxMode:    mo.Some("read-only"),
 				ApprovalPolicy: mo.Some("on-request"),
@@ -78,7 +73,7 @@ func TestRenderProfile(t *testing.T) {
 		require.NoError(t, toml.Unmarshal(rendered, &parsed))
 
 		// Assert all fields round-trip identically.
-		require.Equal(t, strings.TrimSpace(body), parsed["developer_instructions"])
+		require.NotContains(t, parsed, "developer_instructions")
 		require.Equal(t, "read-only", parsed["sandbox_mode"])
 		require.Equal(t, "on-request", parsed["approval_policy"])
 		require.Equal(t, "cached", parsed["web_search"])

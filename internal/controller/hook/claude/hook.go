@@ -81,14 +81,18 @@ func handleSessionStart(ctx context.Context, runner hook.Runner, env hook.Env) (
 	switch source {
 	case sourceStartup, sourceClear, sourceFork:
 		msg, err = runner.SessionStart(ctx, hook.SessionStartInput{
-			ConversationID:   sessionID,
-			CWD:              cwd,
-			BoundSession:     env.BoundSession,
-			ManagedByHooks:   env.ManagedByHooks,
-			CheckpointSource: "",
+			InheritsInstructions: false,
+			IncludeInstructions:  false,
+			ConversationID:       sessionID,
+			CWD:                  cwd,
+			BoundSession:         env.BoundSession,
+			ManagedByHooks:       env.ManagedByHooks,
+			CheckpointSource:     "",
 		})
 	case sourceCompact, sourceResume:
 		msg, err = runner.Restore(ctx, hook.RestoreInput{
+			RetainsInstructions:    false,
+			IncludeInstructions:    false,
 			ConversationID:         sessionID,
 			CWD:                    cwd,
 			BoundSession:           env.BoundSession,

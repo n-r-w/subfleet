@@ -30,11 +30,12 @@ func TestServiceSessionStart(t *testing.T) {
 			CWD:       "/workspace/project",
 		}).
 		Return(SessionStartResponse{
-			OrchestratorToken: "sfo_start_tok",
-			Subagents:         []Subagent{{Name: "extractor", Description: "Fast collector"}},
-			Workflows:         nil,
+			OrchestratorInstructions: "",
+			OrchestratorToken:        "sfo_start_tok",
+			Subagents:                []Subagent{{Name: "extractor", Description: "Fast collector"}},
+			Workflows:                nil,
 		}, nil)
-	store.EXPECT().SaveSessionStart("conv-1", "sfo_start_tok").Return(nil)
+	store.EXPECT().SaveSessionStart("conv-1", "sfo_start_tok", "").Return(nil)
 	checkpoints.EXPECT().LatestCheckpointStep("/tmp/transcript.jsonl").Return(int64(7), true, nil)
 	store.EXPECT().SetCheckpoint("conv-1", int64(7)).Return(nil)
 
@@ -42,11 +43,13 @@ func TestServiceSessionStart(t *testing.T) {
 
 	// Act: invoke SessionStart with a checkpoint source.
 	msg, err := svc.SessionStart(t.Context(), hook.SessionStartInput{
-		ConversationID:   "conv-1",
-		CWD:              "  /workspace/project  ",
-		BoundSession:     mo.None[string](),
-		ManagedByHooks:   true,
-		CheckpointSource: "/tmp/transcript.jsonl",
+		InheritsInstructions: false,
+		IncludeInstructions:  false,
+		ConversationID:       "conv-1",
+		CWD:                  "  /workspace/project  ",
+		BoundSession:         mo.None[string](),
+		ManagedByHooks:       true,
+		CheckpointSource:     "/tmp/transcript.jsonl",
 	})
 
 	// Assert formatted startup XML contains the orchestrator token and subagent catalog.
@@ -88,6 +91,8 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 
 		// Act: restore with RequireCheckpoint=true and empty CheckpointSource.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
+			RetainsInstructions:    false,
+			IncludeInstructions:    false,
 			ConversationID:         "conv-a",
 			CWD:                    "",
 			BoundSession:           mo.None[string](),
@@ -115,6 +120,7 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 		checkpoints.EXPECT().LatestCheckpointStep("/tmp/stale-cp.jsonl").Return(int64(5), true, nil)
 		store.EXPECT().Load("conv-b").Return(ConversationState{
 			OrchestratorToken:  "sfo_tok",
+			InstructionDigest:  "",
 			LastCheckpointStep: 5,
 			UpdatedAt:          time.Time{},
 		}, nil)
@@ -123,6 +129,8 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 
 		// Act & Assert !found skips daemon restore.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
+			RetainsInstructions:    false,
+			IncludeInstructions:    false,
 			ConversationID:         "conv-b",
 			CWD:                    "",
 			BoundSession:           mo.None[string](),
@@ -136,6 +144,8 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 
 		// Act & Assert stale step skips daemon restore.
 		msg, err = svc.Restore(t.Context(), hook.RestoreInput{
+			RetainsInstructions:    false,
+			IncludeInstructions:    false,
 			ConversationID:         "conv-b",
 			CWD:                    "",
 			BoundSession:           mo.None[string](),
@@ -160,6 +170,7 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 		checkpoints.EXPECT().LatestCheckpointStep("/tmp/new-cp.jsonl").Return(int64(12), true, nil)
 		store.EXPECT().Load("conv-c").Return(ConversationState{
 			OrchestratorToken:  "sfo_empty_restore",
+			InstructionDigest:  "",
 			LastCheckpointStep: 5,
 			UpdatedAt:          time.Time{},
 		}, nil)
@@ -175,6 +186,8 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 
 		// Act: restore with a newer checkpoint whose daemon reply formats to "".
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
+			RetainsInstructions:    false,
+			IncludeInstructions:    false,
 			ConversationID:         "conv-c",
 			CWD:                    "",
 			BoundSession:           mo.None[string](),
@@ -205,6 +218,8 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 
 		// Act & Assert error is propagated.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
+			RetainsInstructions:    false,
+			IncludeInstructions:    false,
 			ConversationID:         "conv-err",
 			CWD:                    "",
 			BoundSession:           mo.None[string](),
@@ -232,6 +247,7 @@ func TestServiceRestoreFallbackBranch(t *testing.T) {
 
 		store.EXPECT().Load("sess-1").Return(ConversationState{
 			OrchestratorToken:  "",
+			InstructionDigest:  "",
 			LastCheckpointStep: NoCheckpoint,
 			UpdatedAt:          time.Time{},
 		}, nil)
@@ -241,16 +257,19 @@ func TestServiceRestoreFallbackBranch(t *testing.T) {
 				CWD:       "/repo",
 			}).
 			Return(SessionStartResponse{
-				OrchestratorToken: "sfo_fallback_new",
-				Subagents:         nil,
-				Workflows:         nil,
+				OrchestratorInstructions: "",
+				OrchestratorToken:        "sfo_fallback_new",
+				Subagents:                nil,
+				Workflows:                nil,
 			}, nil)
-		store.EXPECT().SaveSessionStart("sess-1", "sfo_fallback_new").Return(nil)
+		store.EXPECT().SaveSessionStart("sess-1", "sfo_fallback_new", "").Return(nil)
 
 		svc := New(daemon, store, nil)
 
 		// Act: restore without bound session or stored token.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
+			RetainsInstructions:    false,
+			IncludeInstructions:    false,
 			ConversationID:         "sess-1",
 			CWD:                    "/repo",
 			BoundSession:           mo.None[string](),
@@ -276,6 +295,7 @@ func TestServiceRestoreFallbackBranch(t *testing.T) {
 
 		store.EXPECT().Load("sess-2").Return(ConversationState{
 			OrchestratorToken:  "sfo_stale",
+			InstructionDigest:  "",
 			LastCheckpointStep: NoCheckpoint,
 			UpdatedAt:          time.Time{},
 		}, nil)
@@ -291,16 +311,19 @@ func TestServiceRestoreFallbackBranch(t *testing.T) {
 				CWD:       "/repo",
 			}).
 			Return(SessionStartResponse{
-				OrchestratorToken: "sfo_restarted",
-				Subagents:         nil,
-				Workflows:         nil,
+				OrchestratorInstructions: "",
+				OrchestratorToken:        "sfo_restarted",
+				Subagents:                nil,
+				Workflows:                nil,
 			}, nil)
-		store.EXPECT().SaveSessionStart("sess-2", "sfo_restarted").Return(nil)
+		store.EXPECT().SaveSessionStart("sess-2", "sfo_restarted", "").Return(nil)
 
 		svc := New(daemon, store, nil)
 
 		// Act: restore with stale token and no bound session.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
+			RetainsInstructions:    false,
+			IncludeInstructions:    false,
 			ConversationID:         "sess-2",
 			CWD:                    "/repo",
 			BoundSession:           mo.None[string](),
@@ -325,6 +348,7 @@ func TestServiceRestoreFallbackBranch(t *testing.T) {
 
 		store.EXPECT().Load("sess-bound").Return(ConversationState{
 			OrchestratorToken:  "",
+			InstructionDigest:  "",
 			LastCheckpointStep: NoCheckpoint,
 			UpdatedAt:          time.Time{},
 		}, nil)
@@ -339,6 +363,8 @@ func TestServiceRestoreFallbackBranch(t *testing.T) {
 
 		// Act: restore for a bound delegated session.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
+			RetainsInstructions:    false,
+			IncludeInstructions:    false,
 			ConversationID:         "sess-bound",
 			CWD:                    "/repo",
 			BoundSession:           mo.Some("sf-bound-1"),

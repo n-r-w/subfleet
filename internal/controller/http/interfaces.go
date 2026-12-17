@@ -45,9 +45,10 @@ type HookUsecase interface {
 
 // HookSessionStartResult holds startup credentials and permitted catalogs for a client hook.
 type HookSessionStartResult struct {
-	OrchestratorToken string
-	Subagents         []HookSubagent
-	Workflows         []HookWorkflow
+	OrchestratorInstructions string
+	OrchestratorToken        string
+	Subagents                []HookSubagent
+	Workflows                []HookWorkflow
 }
 
 // HookSubagent describes one launchable subagent role for a client hook.
@@ -64,11 +65,12 @@ type HookWorkflow struct {
 
 // HookRestoreResult holds live workflow, child session state, and permitted catalogs restored after compaction.
 type HookRestoreResult struct {
-	OrchestratorToken string
-	Workflows         []HookWorkflow
-	Subagents         []HookSubagent
-	WorkflowRun       mo.Option[workflow.Run]
-	Sessions          []HookSubagentStatus
+	OrchestratorInstructions string
+	OrchestratorToken        string
+	Workflows                []HookWorkflow
+	Subagents                []HookSubagent
+	WorkflowRun              mo.Option[workflow.Run]
+	Sessions                 []HookSubagentStatus
 }
 
 // HookSubagentStatus summarizes one live or suspended child session owned by an orchestrator.

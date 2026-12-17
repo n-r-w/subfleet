@@ -49,12 +49,16 @@ func (s *Service) SessionStart(
 	workflows, subagents := permittedCatalogs(snapshot, actor, sessionID.IsPresent())
 	needInit := snapshot.Access.Init
 	if !needInit && len(workflows) == 0 {
-		return httpcontroller.HookSessionStartResult{}, nil
+		workflows, subagents = nil, nil
 	}
 	result := httpcontroller.HookSessionStartResult{
-		OrchestratorToken: "",
-		Subagents:         subagents,
-		Workflows:         workflows,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        "",
+		Subagents:                subagents,
+		Workflows:                workflows,
+	}
+	if sessionID.IsAbsent() {
+		result.OrchestratorInstructions = snapshot.OrchestratorInstructions
 	}
 	if needInit {
 		initRes, initErr := s.orchestrators.InitializeForStartup(ctx, sessionID, cwd)
@@ -94,11 +98,12 @@ func (s *Service) restoreDelegated(
 	}
 	workflows, subagents := permittedCatalogs(snapshot, actor, true)
 	res := httpcontroller.HookRestoreResult{
-		OrchestratorToken: "",
-		Workflows:         workflows,
-		Subagents:         subagents,
-		WorkflowRun:       s.findActiveWorkflow(ctx, actor),
-		Sessions:          nil,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        "",
+		Workflows:                workflows,
+		Subagents:                subagents,
+		WorkflowRun:              s.findActiveWorkflow(ctx, actor),
+		Sessions:                 nil,
 	}
 	if token != "" {
 		creds := session.Credentials{
@@ -133,11 +138,12 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 	}
 	workflows, subagents := permittedCatalogs(snapshot, actor, false)
 	return httpcontroller.HookRestoreResult{
-		OrchestratorToken: token,
-		Workflows:         workflows,
-		Subagents:         subagents,
-		WorkflowRun:       s.findActiveWorkflow(ctx, actor),
-		Sessions:          s.activeSubagents(ctx, actor.OrchestratorID.OrEmpty()),
+		OrchestratorInstructions: snapshot.OrchestratorInstructions,
+		OrchestratorToken:        token,
+		Workflows:                workflows,
+		Subagents:                subagents,
+		WorkflowRun:              s.findActiveWorkflow(ctx, actor),
+		Sessions:                 s.activeSubagents(ctx, actor.OrchestratorID.OrEmpty()),
 	}, nil
 }
 

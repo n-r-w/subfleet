@@ -222,7 +222,8 @@ func newHookHarness(t *testing.T) *hookHarness {
 			"analysis": wfAnalysis,
 			"extra-wf": wfExtra,
 		},
-		ServerDriverSettings: nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
 	}
 
 	db, err := sqlite.New(t.Context(), stateDir)
@@ -426,7 +427,7 @@ func TestClaudeHookSessionStartClearForkAndRestore(t *testing.T) {
 	require.Contains(t, missingMsg, "<orchestrator_token>"+missingState.OrchestratorToken+"</orchestrator_token>")
 
 	// Act & Assert top-level compact with stale token falls back to Daemon.SessionStart and replaces saved token.
-	require.NoError(t, h.store.SaveSessionStart("claude-stale", "sfo_stale_unknown_token"))
+	require.NoError(t, h.store.SaveSessionStart("claude-stale", "sfo_stale_unknown_token", ""))
 	stalePayload := fmt.Sprintf(`{"session_id":"claude-stale","cwd":%q,"source":"compact"}`, h.workDir)
 	staleReply := h.runHook(t, client.EventSessionStart, stalePayload, mo.None[string](), h.daemon)
 	staleMsg := decodeAdditionalContext(t, staleReply)

@@ -288,10 +288,11 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 				Settings:         f.agentSettingsBytes,
 			},
 		},
-		ManagedAgents:        nil,
-		ServerDriverSettings: nil,
-		Workflows:            nil,
-		Orchestrator:         config.Permissions{},
+		ManagedAgents:            nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
+		Workflows:                nil,
+		Orchestrator:             config.Permissions{},
 	})
 	require.ErrorContains(t, matErr, `terminal profile "empty" has no compatibility routes`)
 

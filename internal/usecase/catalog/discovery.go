@@ -94,6 +94,7 @@ func (s *Service) StartupCatalog(ctx context.Context, actor state.Identity) (hoo
 		return hook.CatalogSnapshot{}, err
 	}
 	return hook.CatalogSnapshot{
+		OrchestratorInstructions: snap.cfg.OrchestratorInstructions,
 		Access: hook.ToolAccess{
 			Subagents: snap.subagentsAccess,
 			Workflows: snap.workflowsAccess,

@@ -817,6 +817,8 @@ components:
     HookRestoreResponse:
       type: object
       properties:
+        orchestrator_instructions:
+          type: string
         orchestrator_token:
           type: string
         workflows:
@@ -845,6 +847,8 @@ components:
     HookSessionStartResponse:
       type: object
       properties:
+        orchestrator_instructions:
+          type: string
         orchestrator_token:
           type: string
         subagents:

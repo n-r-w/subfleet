@@ -79,10 +79,11 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 				Settings:         nil,
 			},
 		},
-		ManagedAgents:        nil,
-		ServerDriverSettings: nil,
-		Workflows:            nil,
-		Orchestrator:         policy.Permissions{},
+		ManagedAgents:            nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
+		Workflows:                nil,
+		Orchestrator:             policy.Permissions{},
 	}
 
 	mockProf.MockManagedDefinitionProfile.EXPECT().NeedsManagedDefinition(gomock.Any()).Return(true)
@@ -120,12 +121,13 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		LogMaxArchives: 0,
 		StateDir:       "",
 
-		Backends:             cfg.Backends,
-		Agents:               map[string]policy.Agent{},
-		ManagedAgents:        nil,
-		ServerDriverSettings: nil,
-		Workflows:            nil,
-		Orchestrator:         policy.Permissions{},
+		Backends:                 cfg.Backends,
+		Agents:                   map[string]policy.Agent{},
+		ManagedAgents:            nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
+		Workflows:                nil,
+		Orchestrator:             policy.Permissions{},
 	}
 	require.NoError(t, svc.Prune(t.Context(), emptyCfg, retained))
 	_, statErr := os.Stat(filePath)

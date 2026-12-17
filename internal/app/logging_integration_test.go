@@ -34,12 +34,13 @@ func TestForegroundDiagnostics(t *testing.T) {
 		LogMaxArchives: 1,
 		StateDir:       stateDir,
 
-		Backends:             nil,
-		Agents:               nil,
-		ManagedAgents:        nil,
-		ServerDriverSettings: nil,
-		Workflows:            nil,
-		Orchestrator:         config.Permissions{},
+		Backends:                 nil,
+		Agents:                   nil,
+		ManagedAgents:            nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
+		Workflows:                nil,
+		Orchestrator:             config.Permissions{},
 	}, &foreground)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, closeLogging()) })

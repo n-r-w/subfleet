@@ -31,7 +31,7 @@ func TestStateStoreLifecycleAndConcurrency(t *testing.T) {
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
 	// Act & Assert SaveSessionStart creates stateDir (0700), sets token, writes file (0600), and resets checkpoint cursor.
-	require.NoError(t, store.SaveSessionStart("conv-1", "sfo_token1"))
+	require.NoError(t, store.SaveSessionStart("conv-1", "sfo_token1", ""))
 	dirInfo, err := os.Stat(stateDir)
 	require.NoError(t, err)
 	require.Equal(t, stateDirPerm, dirInfo.Mode().Perm())
@@ -61,7 +61,7 @@ func TestStateStoreLifecycleAndConcurrency(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			id := fmt.Sprintf("conv-concurrent-%d", idx)
-			errs <- store.SaveSessionStart(id, fmt.Sprintf("sfo_%d", idx))
+			errs <- store.SaveSessionStart(id, fmt.Sprintf("sfo_%d", idx), "")
 			errs <- store.SetCheckpoint(id, int64(idx+1))
 		}(i)
 	}

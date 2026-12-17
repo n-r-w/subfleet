@@ -81,6 +81,13 @@ orchestrator:
 		require.Equal(t, mo.Some(instrPath), got.instructionsFile)
 		require.True(t, got.HasInstructions())
 		require.Equal(t, "Inline header.\n\nFile instructions body.", body)
+
+		// Act load the same document as the daemon.
+		cfg, err := Load(cfgPath, nil, nil, nil)
+
+		// Assert the published snapshot carries the complete resolved instructions.
+		require.NoError(t, err)
+		require.Equal(t, body, cfg.OrchestratorInstructions)
 	})
 
 	t.Run("rejects missing instructions_file, null orchestrator, and unknown keys", func(t *testing.T) {

@@ -124,10 +124,11 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 				Settings:         nil,
 			},
 		},
-		ManagedAgents:        nil,
-		ServerDriverSettings: nil,
-		Workflows:            nil,
-		Orchestrator:         policy.Permissions{},
+		ManagedAgents:            nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
+		Workflows:                nil,
+		Orchestrator:             policy.Permissions{},
 	}
 
 	// Act by materializing both managed definitions.
@@ -310,10 +311,11 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 				Settings:         nil,
 			},
 		},
-		ManagedAgents:        nil,
-		ServerDriverSettings: nil,
-		Workflows:            nil,
-		Orchestrator:         policy.Permissions{},
+		ManagedAgents:            nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
+		Workflows:                nil,
+		Orchestrator:             policy.Permissions{},
 	}
 	managed, err := svc.Materialize(t.Context(), cfg)
 	require.NoError(t, err)

@@ -138,17 +138,13 @@ func (s *Service) prepareProfileInstall(configDir string, opts setupuc.Options) 
 		return plannedProfileInstall{}, err
 	}
 
-	var (
-		body     string
-		settings = Settings{
-			SandboxMode:    mo.None[string](),
-			ApprovalPolicy: mo.None[string](),
-			WebSearch:      mo.None[string](),
-			ShellTool:      mo.None[bool](),
-		}
-	)
+	settings := Settings{
+		SandboxMode:    mo.None[string](),
+		ApprovalPolicy: mo.None[string](),
+		WebSearch:      mo.None[string](),
+		ShellTool:      mo.None[bool](),
+	}
 	if agent, ok := opts.OrchestratorAgent.Get(); ok {
-		body = agent.Body
 		decoded, err := s.store.DecodeSettings(agent.ClientSettings)
 		if err != nil {
 			return plannedProfileInstall{}, err
@@ -163,7 +159,6 @@ func (s *Service) prepareProfileInstall(configDir string, opts setupuc.Options) 
 	}
 	rendered, err := s.store.RenderProfile(ProfileSpec{
 		OwnershipMarker: profileOwnershipMarker,
-		Body:            body,
 		Settings:        settings,
 	})
 	if err != nil {

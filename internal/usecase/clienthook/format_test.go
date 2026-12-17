@@ -33,9 +33,10 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		{ID: "feature", Description: "Feature flow > baseline"},
 	}
 	startResp := SessionStartResponse{
-		OrchestratorToken: tok,
-		Subagents:         subs,
-		Workflows:         wfs,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        tok,
+		Subagents:                subs,
+		Workflows:                wfs,
 	}
 
 	// Act: format startup messages for top-level and delegated token modes with managed-by-hooks enabled.
@@ -47,25 +48,28 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		WorkflowTakesToken: true,
 		ManagedByHooks:     true,
 	}, SessionStartResponse{
-		OrchestratorToken: tok,
-		Subagents:         subs,
-		Workflows:         nil,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        tok,
+		Subagents:                subs,
+		Workflows:                nil,
 	})
 	managedTopWfsOnly := formatSessionStart(formatOptions{
 		WorkflowTakesToken: true,
 		ManagedByHooks:     true,
 	}, SessionStartResponse{
-		OrchestratorToken: tok,
-		Subagents:         nil,
-		Workflows:         wfs,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        tok,
+		Subagents:                nil,
+		Workflows:                wfs,
 	})
 	managedTopTokenOnly := formatSessionStart(formatOptions{
 		WorkflowTakesToken: true,
 		ManagedByHooks:     true,
 	}, SessionStartResponse{
-		OrchestratorToken: tok,
-		Subagents:         nil,
-		Workflows:         nil,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        tok,
+		Subagents:                nil,
+		Workflows:                nil,
 	})
 	managedNoWfTokenFull := formatSessionStart(formatOptions{
 		WorkflowTakesToken: false,
@@ -75,17 +79,19 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		WorkflowTakesToken: false,
 		ManagedByHooks:     true,
 	}, SessionStartResponse{
-		OrchestratorToken: tok,
-		Subagents:         subs,
-		Workflows:         nil,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        tok,
+		Subagents:                subs,
+		Workflows:                nil,
 	})
 	managedNoWfTokenWfsOnly := formatSessionStart(formatOptions{
 		WorkflowTakesToken: false,
 		ManagedByHooks:     true,
 	}, SessionStartResponse{
-		OrchestratorToken: "",
-		Subagents:         nil,
-		Workflows:         wfs,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        "",
+		Subagents:                nil,
+		Workflows:                wfs,
 	})
 
 	// Assert XML structure and escaping for full startup response.
@@ -152,17 +158,19 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		WorkflowTakesToken: false,
 		ManagedByHooks:     false,
 	}, SessionStartResponse{
-		OrchestratorToken: tok,
-		Subagents:         subs,
-		Workflows:         nil,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        tok,
+		Subagents:                subs,
+		Workflows:                nil,
 	})
 	unmanagedWfsOnly := formatSessionStart(formatOptions{
 		WorkflowTakesToken: false,
 		ManagedByHooks:     false,
 	}, SessionStartResponse{
-		OrchestratorToken: "",
-		Subagents:         nil,
-		Workflows:         wfs,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        "",
+		Subagents:                nil,
+		Workflows:                wfs,
 	})
 
 	// Assert unmanaged startup rules mention only discovery tools for non-empty sections and never use jargon.
@@ -231,11 +239,12 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		},
 	}
 	fullRestoreResp := RestoreResponse{
-		OrchestratorToken: tok,
-		Workflows:         wfs,
-		Subagents:         subs,
-		WorkflowRun:       mo.Some(run),
-		Sessions:          activeSubs,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        tok,
+		Workflows:                wfs,
+		Subagents:                subs,
+		WorkflowRun:              mo.Some(run),
+		Sessions:                 activeSubs,
 	}
 
 	// Act: format populated compaction restore message with managed-by-hooks=true.
@@ -293,11 +302,12 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		WorkflowTakesToken: true,
 		ManagedByHooks:     true,
 	}, RestoreResponse{
-		OrchestratorToken: tok,
-		Workflows:         wfs,
-		Subagents:         subs,
-		WorkflowRun:       mo.None[WorkflowRun](),
-		Sessions:          nil,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        tok,
+		Workflows:                wfs,
+		Subagents:                subs,
+		WorkflowRun:              mo.None[WorkflowRun](),
+		Sessions:                 nil,
 	})
 	expectedCatalogsOnlyPrefix := strings.Join([]string{
 		`<subfleet_restored reason="compaction">`,
@@ -328,11 +338,12 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		WorkflowTakesToken: false,
 		ManagedByHooks:     true,
 	}, RestoreResponse{
-		OrchestratorToken: tok,
-		Workflows:         nil,
-		Subagents:         nil,
-		WorkflowRun:       mo.None[WorkflowRun](),
-		Sessions:          activeSubs,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        tok,
+		Workflows:                nil,
+		Subagents:                nil,
+		WorkflowRun:              mo.None[WorkflowRun](),
+		Sessions:                 activeSubs,
 	})
 	restoreUnmanagedFull := formatRestore(formatOptions{
 		WorkflowTakesToken: true,
@@ -342,20 +353,22 @@ func TestFormatSessionStartAndRestore(t *testing.T) {
 		WorkflowTakesToken: true,
 		ManagedByHooks:     false,
 	}, RestoreResponse{
-		OrchestratorToken: tok,
-		Workflows:         nil,
-		Subagents:         nil,
-		WorkflowRun:       mo.None[WorkflowRun](),
-		Sessions:          activeSubs,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        tok,
+		Workflows:                nil,
+		Subagents:                nil,
+		WorkflowRun:              mo.None[WorkflowRun](),
+		Sessions:                 activeSubs,
 	})
 	minimalRestore := formatRestore(formatOptions{
 		WorkflowTakesToken: true,
 		ManagedByHooks:     true,
 	}, RestoreResponse{
-		OrchestratorToken: "",
-		Workflows:         nil,
-		Subagents:         nil,
-		Sessions:          nil,
+		OrchestratorInstructions: "",
+		OrchestratorToken:        "",
+		Workflows:                nil,
+		Subagents:                nil,
+		Sessions:                 nil,
 		WorkflowRun: mo.Some(WorkflowRun{
 			RunID:        "run-min",
 			WorkflowID:   "task",

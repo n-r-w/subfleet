@@ -15,6 +15,7 @@ const (
 
 // ConversationState tracks the Subfleet token and compaction cursor for one client conversation.
 type ConversationState struct {
+	InstructionDigest  string
 	OrchestratorToken  string
 	LastCheckpointStep int64
 	UpdatedAt          time.Time
@@ -28,9 +29,10 @@ type SessionStartRequest struct {
 
 // SessionStartResponse carries startup credentials and catalogs returned by the daemon.
 type SessionStartResponse struct {
-	OrchestratorToken string
-	Subagents         []Subagent
-	Workflows         []Workflow
+	OrchestratorInstructions string
+	OrchestratorToken        string
+	Subagents                []Subagent
+	Workflows                []Workflow
 }
 
 // RestoreRequest carries inputs sent to the daemon's hook restore endpoint.
@@ -41,11 +43,12 @@ type RestoreRequest struct {
 
 // RestoreResponse carries active workflow and subagent state returned by the daemon.
 type RestoreResponse struct {
-	OrchestratorToken string
-	Sessions          []SubagentStatus
-	Subagents         []Subagent
-	WorkflowRun       mo.Option[WorkflowRun]
-	Workflows         []Workflow
+	OrchestratorInstructions string
+	OrchestratorToken        string
+	Sessions                 []SubagentStatus
+	Subagents                []Subagent
+	WorkflowRun              mo.Option[WorkflowRun]
+	Workflows                []Workflow
 }
 
 // Subagent describes one permitted subagent role in hook catalogs.
@@ -112,7 +115,7 @@ type DaemonClient interface {
 // StateStore persists local conversation bindings and compaction cursors.
 type StateStore interface {
 	Load(conversationID string) (ConversationState, error)
-	SaveSessionStart(conversationID, token string) error
+	SaveSessionStart(conversationID, token, digest string) error
 	UpdateToken(conversationID, token string) error
 	SetCheckpoint(conversationID string, step int64) error
 }

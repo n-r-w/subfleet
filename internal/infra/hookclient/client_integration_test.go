@@ -42,9 +42,10 @@ func TestClientSessionStartAndRestoreRoundTrip(t *testing.T) {
 			wfs := []operator.HookWorkflow{{Id: "coding", Description: "Coding workflow"}}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.MarshalWrite(w, operator.HookSessionStartResponse{
-				OrchestratorToken: &tok,
-				Subagents:         &subs,
-				Workflows:         &wfs,
+				OrchestratorInstructions: nil,
+				OrchestratorToken:        &tok,
+				Subagents:                &subs,
+				Workflows:                &wfs,
 			})
 		case "/api/v1/hooks/restore":
 			if err := json.UnmarshalRead(r.Body, &gotRestoreReq); err != nil {
@@ -59,10 +60,11 @@ func TestClientSessionStartAndRestoreRoundTrip(t *testing.T) {
 			}}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.MarshalWrite(w, operator.HookRestoreResponse{
-				OrchestratorToken: &tok,
-				Sessions:          &sessions,
-				Subagents:         nil,
-				Workflows:         nil,
+				OrchestratorInstructions: nil,
+				OrchestratorToken:        &tok,
+				Sessions:                 &sessions,
+				Subagents:                nil,
+				Workflows:                nil,
 				WorkflowRun: &operator.HookWorkflowRun{
 					RunId:        "run-1",
 					WorkflowId:   "coding",

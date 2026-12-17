@@ -89,11 +89,13 @@ func TestSessionStartDispatch(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			runner := NewMockRunner(ctrl)
 			runner.EXPECT().SessionStart(gomock.Any(), hook.SessionStartInput{
-				ConversationID:   "claude-sess-1",
-				CWD:              "/tmp/work",
-				BoundSession:     mo.Some("sf-99"),
-				ManagedByHooks:   true,
-				CheckpointSource: "",
+				InheritsInstructions: false,
+				IncludeInstructions:  false,
+				ConversationID:       "claude-sess-1",
+				CWD:                  "/tmp/work",
+				BoundSession:         mo.Some("sf-99"),
+				ManagedByHooks:       true,
+				CheckpointSource:     "",
 			}).Return("<subfleet>ok</subfleet>", nil)
 
 			svc := hook.New(runner, New())
@@ -127,6 +129,8 @@ func TestSessionStartDispatch(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			runner := NewMockRunner(ctrl)
 			runner.EXPECT().Restore(gomock.Any(), hook.RestoreInput{
+				RetainsInstructions:    false,
+				IncludeInstructions:    false,
 				ConversationID:         "claude-sess-2",
 				CWD:                    "/tmp/work",
 				BoundSession:           mo.None[string](),

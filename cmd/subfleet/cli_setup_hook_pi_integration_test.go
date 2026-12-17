@@ -229,7 +229,8 @@ func TestHookPiCLICommands(t *testing.T) {
 				return
 			}
 			_ = json.MarshalWrite(w, operator.HookSessionStartResponse{
-				OrchestratorToken: &tokStart,
+				OrchestratorInstructions: nil,
+				OrchestratorToken:        &tokStart,
 				Subagents: &[]operator.HookSubagent{
 					{Name: "extractor", Description: "Collects facts"},
 				},
@@ -245,7 +246,8 @@ func TestHookPiCLICommands(t *testing.T) {
 			lastRestoreReq = req
 			mu.Unlock()
 			_ = json.MarshalWrite(w, operator.HookRestoreResponse{
-				OrchestratorToken: req.OrchestratorToken,
+				OrchestratorInstructions: nil,
+				OrchestratorToken:        req.OrchestratorToken,
 				Subagents: &[]operator.HookSubagent{
 					{Name: "extractor", Description: "Collects facts"},
 				},
@@ -365,9 +367,10 @@ func TestHookPiCLIBoundSession(t *testing.T) {
 			}
 			mu.Unlock()
 			_ = json.MarshalWrite(w, operator.HookSessionStartResponse{
-				OrchestratorToken: nil,
-				Subagents:         nil,
-				Workflows:         nil,
+				OrchestratorInstructions: nil,
+				OrchestratorToken:        nil,
+				Subagents:                nil,
+				Workflows:                nil,
 			})
 		case "/api/v1/hooks/restore":
 			var req operator.HookRestoreRequest
@@ -381,11 +384,12 @@ func TestHookPiCLIBoundSession(t *testing.T) {
 			}
 			mu.Unlock()
 			_ = json.MarshalWrite(w, operator.HookRestoreResponse{
-				OrchestratorToken: nil,
-				Subagents:         nil,
-				Workflows:         nil,
-				WorkflowRun:       nil,
-				Sessions:          nil,
+				OrchestratorInstructions: nil,
+				OrchestratorToken:        nil,
+				Subagents:                nil,
+				Workflows:                nil,
+				WorkflowRun:              nil,
+				Sessions:                 nil,
 			})
 		default:
 			http.NotFound(w, r)

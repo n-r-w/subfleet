@@ -230,7 +230,6 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 		}, nil)
 		store.EXPECT().RenderProfile(ProfileSpec{
 			OwnershipMarker: profileOwnershipMarker,
-			Body:            "",
 			Settings: Settings{
 				SandboxMode:    mo.None[string](),
 				ApprovalPolicy: mo.None[string](),

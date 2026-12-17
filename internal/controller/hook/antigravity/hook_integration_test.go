@@ -225,7 +225,8 @@ func newHookHarness(t *testing.T) *hookHarness {
 			"analysis": wfAnalysis,
 			"extra-wf": wfExtra,
 		},
-		ServerDriverSettings: nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
 	}
 
 	db, err := sqlite.New(t.Context(), stateDir)

@@ -67,12 +67,13 @@ func startupConfig() config.Config {
 		MaxDepth:       3,
 		IdleTTLSeconds: 100,
 
-		Backends:             nil,
-		Agents:               nil,
-		ManagedAgents:        nil,
-		ServerDriverSettings: nil,
-		Workflows:            nil,
-		Orchestrator:         config.Permissions{},
+		Backends:                 nil,
+		Agents:                   nil,
+		ManagedAgents:            nil,
+		OrchestratorInstructions: "",
+		ServerDriverSettings:     nil,
+		Workflows:                nil,
+		Orchestrator:             config.Permissions{},
 	}
 }
 

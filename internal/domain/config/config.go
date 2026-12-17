@@ -74,14 +74,15 @@ var ErrReloadClosed = errors.New("configuration reload admission is closed")
 
 // Config contains validated startup settings and the active catalog.
 type Config struct {
-	Port           int
-	Web            WebConfig
-	MaxDepth       uint64
-	IdleTTLSeconds int
-	LogLevel       string
-	LogMaxSizeMiB  int
-	LogMaxArchives int
-	StateDir       string
+	OrchestratorInstructions string
+	Port                     int
+	Web                      WebConfig
+	MaxDepth                 uint64
+	IdleTTLSeconds           int
+	LogLevel                 string
+	LogMaxSizeMiB            int
+	LogMaxArchives           int
+	StateDir                 string
 
 	Orchestrator         Permissions
 	Workflows            map[string]workflow.Definition // Nil disables workflow operations.

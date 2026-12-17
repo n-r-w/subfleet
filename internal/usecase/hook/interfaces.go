@@ -41,9 +41,10 @@ type Candidate struct {
 
 // CatalogSnapshot holds a consistent view of a hook caller's tool access, workflow catalog, and available subagents.
 type CatalogSnapshot struct {
-	Access    ToolAccess
-	Workflows config.WorkflowCatalog
-	Subagents []Subagent
+	OrchestratorInstructions string
+	Access                   ToolAccess
+	Workflows                config.WorkflowCatalog
+	Subagents                []Subagent
 }
 
 // Catalog supplies permitted subagents and workflows for a resolved caller identity from one configuration snapshot.

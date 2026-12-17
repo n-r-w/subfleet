@@ -107,11 +107,13 @@ func TestSessionStartDispatch(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			runner := NewMockRunner(ctrl)
 			runner.EXPECT().SessionStart(gomock.Any(), hook.SessionStartInput{
-				ConversationID:   "pi-sess-1",
-				CWD:              "/workspace",
-				BoundSession:     mo.Some("sf-bound-1"),
-				ManagedByHooks:   true,
-				CheckpointSource: "",
+				InheritsInstructions: false,
+				IncludeInstructions:  false,
+				ConversationID:       "pi-sess-1",
+				CWD:                  "/workspace",
+				BoundSession:         mo.Some("sf-bound-1"),
+				ManagedByHooks:       true,
+				CheckpointSource:     "",
 			}).Return("<subfleet>hello</subfleet>", nil)
 
 			// Act: invoke session-start hook.
@@ -141,6 +143,8 @@ func TestSessionStartDispatch(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		runner := NewMockRunner(ctrl)
 		runner.EXPECT().Restore(gomock.Any(), hook.RestoreInput{
+			RetainsInstructions:    false,
+			IncludeInstructions:    false,
 			ConversationID:         "pi-sess-2",
 			CWD:                    "/workspace",
 			BoundSession:           mo.None[string](),
@@ -229,6 +233,8 @@ func TestCompactDispatch(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	runner := NewMockRunner(ctrl)
 	runner.EXPECT().Restore(gomock.Any(), hook.RestoreInput{
+		RetainsInstructions:    false,
+		IncludeInstructions:    false,
 		ConversationID:         "pi-compact-1",
 		CWD:                    "/workspace",
 		BoundSession:           mo.Some("sf-bound-2"),

@@ -179,11 +179,15 @@ Setup is idempotent and non-destructive:
 - **Global MCP registration** (`$CODEX_HOME/config.toml`): registers `[mcp_servers.subfleet]` with the resolved `subfleet` binary path, `args = ["mcp", "--managed-by-hooks"]`, `env_vars = ["SUBFLEET_SESSION_ID"]`, and `tool_timeout_sec = 3600`, preserving unrelated TOML sections and comments. Placing this in global `config.toml` ensures delegated Codex subagents also inherit `SUBFLEET_SESSION_ID` forwarding.
 - **Global lifecycle hooks** (`$CODEX_HOME/hooks.json`): registers Subfleet `SessionStart` (`timeout: 10`, `additionalContextLimit: 0`) and `PostToolUse` (`matcher: "^mcp__subfleet__"`, `timeout: 10`) entries while preserving all third-party hook entries.
 - **Automatic hook trust** (`$CODEX_HOME/config.toml`): registers `[hooks.state."<key>"]` with `enabled = true` and Codex's canonical `trusted_hash` via `codex app-server --stdio` so Codex executes Subfleet hooks without manual approval prompts.
-- **Managed orchestrator profile** (`$CODEX_HOME/<agent_name>.config.toml`, default `subfleet.config.toml`): always created or updated with the ownership marker `# managed by subfleet setup; do not edit manually`, `[agents] enabled = false` (disabling Codex's competing built-in subagents in this profile without affecting plain `codex`), optional `developer_instructions` from `orchestrator.instructions` / `orchestrator.instructions_file`, and any settings from `orchestrator.clients.codex` (`sandbox_mode`, `approval_policy`, `web_search`, `[features] shell_tool`). `agent_name` must match Codex's `--profile` identifier rule (`[A-Za-z0-9_-]+`); setup refuses to overwrite or delete any file lacking the ownership marker. Launch Codex with:
+- **Managed orchestrator profile** (`$CODEX_HOME/<agent_name>.config.toml`, default `subfleet.config.toml`): always created or updated with the ownership marker `# managed by subfleet setup; do not edit manually`, `[agents] enabled = false` (disabling Codex's competing built-in subagents in this profile without affecting plain `codex`), and any settings from `orchestrator.clients.codex` (`sandbox_mode`, `approval_policy`, `web_search`, `[features] shell_tool`). `agent_name` must match Codex's `--profile` identifier rule (`[A-Za-z0-9_-]+`); setup refuses to overwrite or delete any file lacking the ownership marker. Launch Codex with:
 
 ```sh
 codex -p subfleet
 ```
+
+The trusted `SessionStart` hook supplies `orchestrator.instructions` and `orchestrator.instructions_file` from the running daemon to every top-level Codex session, including plain `codex` and clients using `codex app-server`. The profile is optional for instructions. After upgrading, rerun `subfleet setup codex` to remove any old `developer_instructions` copy from the managed profile.
+
+[Reload the daemon configuration](#reload-configuration-and-logs) after editing either source. Startup, clear and compaction deliver the current instructions. A fork inherits instructions from its parent and receives a fresh Subfleet token and catalog. Resume reuses the previous developer message when the instructions are unchanged. Updated instructions are appended to retained conversation history. Start a fresh session to discard old rules. When the daemon is unavailable, the hook cannot supply instructions.
 
 The registered hooks run fail-open (returning `{}` with exit code `0` if the daemon is stopped, unreachable, or times out):
 
@@ -394,7 +398,7 @@ Replace `7337` if you configured a different port.
 
 What reloads live vs. requires a restart:
 
-- **Reloads live:** `orchestrator`, `backends`, `agents`, `workflows_dir` and its contents, `server.max_depth`, and `server.log_level`. Existing conversations keep the settings they started with.
+- **Reloads live:** `orchestrator`, `backends`, `agents`, `workflows_dir` and its contents, `server.max_depth`, and `server.log_level`. Existing delegated conversations keep the settings they started with. Top-level Codex sessions receive updated instructions on the next `SessionStart` event.
 - **Requires a restart:** switching to a different config file, or changing `server.port`, `server.web`, `server.state_dir`, `server.log_max_size_mib`, or `server.log_max_archives`.
 
 Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.

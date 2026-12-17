@@ -52,7 +52,6 @@ type MCPServerSpec struct {
 // ProfileSpec describes a Subfleet-managed Codex profile file to render.
 type ProfileSpec struct {
 	OwnershipMarker string
-	Body            string
 	Settings        Settings
 }
 

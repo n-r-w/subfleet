@@ -125,7 +125,7 @@ shell_tool: false
 	require.Equal(t, "workspace-write", parsedProf["sandbox_mode"])
 	require.Equal(t, "on-request", parsedProf["approval_policy"])
 	require.Equal(t, "cached", parsedProf["web_search"])
-	require.Equal(t, "Orchestrate \"carefully\" with C:\\path.\nSecond line.", parsedProf["developer_instructions"])
+	require.NotContains(t, parsedProf, "developer_instructions")
 	require.Equal(t, false, parsedProf["agents"].(map[string]any)["enabled"])
 	require.Equal(t, false, parsedProf["features"].(map[string]any)["shell_tool"])
 

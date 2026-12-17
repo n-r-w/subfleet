@@ -75,11 +75,13 @@ func handleSessionStart(ctx context.Context, runner hook.Runner, env hook.Env) (
 		return nil, nil
 	}
 	msg, err := runner.SessionStart(ctx, hook.SessionStartInput{
-		ConversationID:   input.ConversationID,
-		CWD:              input.CWD,
-		BoundSession:     env.BoundSession,
-		ManagedByHooks:   env.ManagedByHooks,
-		CheckpointSource: input.TranscriptPath,
+		InheritsInstructions: false,
+		IncludeInstructions:  false,
+		ConversationID:       input.ConversationID,
+		CWD:                  input.CWD,
+		BoundSession:         env.BoundSession,
+		ManagedByHooks:       env.ManagedByHooks,
+		CheckpointSource:     input.TranscriptPath,
 	})
 	if err != nil || msg == "" {
 		return nil, err
@@ -123,6 +125,8 @@ func handlePreInvocation(ctx context.Context, runner hook.Runner, env hook.Env) 
 		return nil, err
 	}
 	msg, err := runner.Restore(ctx, hook.RestoreInput{
+		RetainsInstructions:    false,
+		IncludeInstructions:    false,
 		ConversationID:         input.ConversationID,
 		CWD:                    input.CWD,
 		BoundSession:           env.BoundSession,
