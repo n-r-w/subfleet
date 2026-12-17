@@ -10,10 +10,13 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/config/env"
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
+	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
@@ -33,6 +36,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
@@ -55,13 +59,17 @@ const (
 	daemonStopped = "subfleet stopped"
 )
 
-// Service owns the listener, MCP server and SQLite state for one daemon run.
+// Service owns the listener, optional dedicated web listener, MCP server and SQLite state for one daemon run.
 type Service struct {
-	listener *net.TCPListener
-	http     *httpcontroller.Service
-	mcp      *mcpcontroller.Service
-	db       *sqlite.Service
-	daemon   *daemon.Service
+	listener    *net.TCPListener
+	webListener *net.TCPListener
+	webMode     string
+	webAddr     string
+	webHandler  http.Handler
+	http        *httpcontroller.Service
+	mcp         *mcpcontroller.Service
+	db          *sqlite.Service
+	daemon      *daemon.Service
 }
 
 // New initializes state and starts listening, ready for one call to Serve.
@@ -76,6 +84,10 @@ func New(
 		terminalLogDir = "tmux-logs"
 		acpLogDir      = "acp-logs"
 	)
+	webListenerCfg, err := cfg.Web.ResolveListener(cfg.Port, env.DefaultWebPort)
+	if err != nil {
+		return nil, fmt.Errorf("resolve web monitor listener: %w", err)
+	}
 	terminal := tmux.New(terminalProfiles(filepath.Join(cfg.StateDir, terminalLogDir)))
 	acpDriver := acp.New(acpProfiles(filepath.Join(cfg.StateDir, acpLogDir)), appVersion)
 	db, err := sqlite.New(ctx, cfg.StateDir)
@@ -83,12 +95,23 @@ func New(
 		return nil, fmt.Errorf("initialize daemon state: %w", err)
 	}
 	addr := net.JoinHostPort(config.Loopback, strconv.Itoa(cfg.Port))
-	listener, err := listen(ctx, addr)
+	listener, err := listen(ctx, listenerNetwork, addr)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("listen on %s: %w", addr, err), db.Close())
 	}
+	webListener, webMode, webAddr, err := bindWebListener(ctx, webListenerCfg, listener)
+	if err != nil {
+		return nil, errors.Join(err, listener.Close(), db.Close())
+	}
+	closeStartup := func() error {
+		var closeErr error
+		if webListener != nil {
+			closeErr = errors.Join(closeErr, webListener.Close())
+		}
+		return errors.Join(closeErr, listener.Close(), db.Close())
+	}
 	if sweepErr := acpDriver.SweepStaleArtifacts(ctx); sweepErr != nil {
-		return nil, errors.Join(fmt.Errorf("clean stale ACP artifacts: %w", sweepErr), listener.Close(), db.Close())
+		return nil, errors.Join(fmt.Errorf("clean stale ACP artifacts: %w", sweepErr), closeStartup())
 	}
 	piAdapter, codexAdapter := pi.New(), codex.New(appVersion)
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{
@@ -111,37 +134,67 @@ func New(
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	})
+	monitor := webmonitor.New(repo, sessions, map[driver.Kind]webmonitor.LaunchReader{
+		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
+		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
+	})
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, sessions,
 		map[driver.Kind]daemon.ManagedAgentManager{
 			driver.TmuxSession: terminal,
 			driver.ACP:         acpDriver,
 		}, level)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), listener.Close(), db.Close())
+		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), closeStartup())
 	}
 	if restoreErr := sessions.Restore(ctx); restoreErr != nil {
-		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr),
-			listener.Close(), db.Close())
+		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr), closeStartup())
 	}
 	orchestrators := orchestrator.New(repo, dirs, sessions, time.Now)
 	statuses := status.New(repo, sessions, time.Now)
 	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, sessions, workflows)
 	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
+	webCtrl := webcontroller.New(webMode, webAddr, monitor, lifecycle)
+	var webHandler http.Handler
+	if webListener != nil {
+		webPort := strconv.Itoa(webListener.Addr().(*net.TCPAddr).Port)
+		webHandler = protectWebHandler(webMode, webPort, webCtrl)
+	}
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
-		listener: listener,
-		http:     httpcontroller.New(port, mcpwire.Path, controller, agents, inspection, lifecycle, hooks),
-		mcp:      controller,
-		db:       db,
-		daemon:   lifecycle,
+		listener:    listener,
+		webListener: webListener,
+		webMode:     webMode,
+		webAddr:     webAddr,
+		webHandler:  webHandler,
+		http:        httpcontroller.New(port, mcpwire.Path, controller, agents, inspection, lifecycle, hooks, webCtrl),
+		mcp:         controller,
+		db:          db,
+		daemon:      lifecycle,
 	}, nil
 }
 
-// listen binds the daemon's TCP listener using the startup context.
-func listen(ctx context.Context, addr string) (*net.TCPListener, error) {
+// bindWebListener binds a dedicated TCP socket when required, or reuses the primary loopback listener.
+func bindWebListener(
+	ctx context.Context,
+	cfg config.WebListener,
+	primary *net.TCPListener,
+) (listener *net.TCPListener, mode, addr string, err error) {
+	if !cfg.Dedicated {
+		return nil, config.WebModeLocal, primary.Addr().String(), nil
+	}
+	bindAddr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
+	listener, err = listen(ctx, cfg.Network, bindAddr)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("listen web monitor on %s: %w", bindAddr, err)
+	}
+	return listener, cfg.Mode, listener.Addr().String(), nil
+}
+
+// listen binds one daemon TCP listener using the startup context.
+func listen(ctx context.Context, network, addr string) (*net.TCPListener, error) {
 	var cfg net.ListenConfig
-	listener, err := cfg.Listen(ctx, listenerNetwork, addr)
+	listener, err := cfg.Listen(ctx, network, addr)
 	if err != nil {
 		return nil, err
 	}
@@ -153,6 +206,16 @@ func (s *Service) Addr() string {
 	return s.listener.Addr().String()
 }
 
+// WebAddr returns the actual authority serving the web monitor.
+func (s *Service) WebAddr() string {
+	return s.webAddr
+}
+
+// WebMode returns the active web monitor access mode ("local" or "lan").
+func (s *Service) WebMode() string {
+	return s.webMode
+}
+
 // Serve handles requests until cancellation or a listener failure, then drains before closing storage.
 func (s *Service) Serve(ctx context.Context) error {
 	admission, cancelAdmission := context.WithCancel(context.WithoutCancel(ctx))
@@ -161,14 +224,27 @@ func (s *Service) Serve(ctx context.Context) error {
 	served := make(chan error, 1)
 	go func() { served <- transport.server.Serve(s.listener) }()
 
-	var serveErr error
+	var (
+		webTransport *httpRuntime
+		webServed    chan error
+	)
+	if s.webListener != nil {
+		webTransport = newHTTPRuntime(admission, s.webHandler, reloadReplyTimeout)
+		webServed = make(chan error, 1)
+		go func() { webServed <- webTransport.server.Serve(s.webListener) }()
+	}
+
+	var primaryServeErr, webServeErr error
 	select {
 	case <-ctx.Done():
-	case serveErr = <-served:
+	case primaryServeErr = <-served:
 		served = nil
+	case webServeErr = <-webServed:
+		webServed = nil
 	}
+	serveErr := errors.Join(ignoreServerClosed(primaryServeErr), ignoreServerClosed(webServeErr))
 	shutdownCtx := context.WithoutCancel(ctx)
-	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+	if serveErr != nil {
 		slog.WarnContext(shutdownCtx, daemonShuttingDown, "error", serveErr)
 	} else {
 		slog.InfoContext(shutdownCtx, daemonShuttingDown)
@@ -179,13 +255,14 @@ func (s *Service) Serve(ctx context.Context) error {
 	closingSessions := make(chan error, 1)
 	go func() { closingSessions <- s.mcp.CloseSessions() }()
 
-	shutdownErr := transport.shutdown(ctx, shutdownTimeout)
+	shutdownErr := shutdownTransports(ctx, shutdownTimeout, transport, webTransport)
 	if served != nil {
-		serveErr = <-served
+		primaryServeErr = <-served
 	}
-	if errors.Is(serveErr, http.ErrServerClosed) {
-		serveErr = nil
+	if webServed != nil {
+		webServeErr = <-webServed
 	}
+	serveErr = errors.Join(ignoreServerClosed(primaryServeErr), ignoreServerClosed(webServeErr))
 
 	sessionErr := errors.Join(<-closingSessions, s.mcp.CloseSessions())
 	s.mcp.Drain()
@@ -196,4 +273,28 @@ func (s *Service) Serve(ctx context.Context) error {
 		slog.InfoContext(shutdownCtx, daemonStopped)
 	}
 	return finalErr
+}
+
+// shutdownTransports drains the primary and optional web HTTP servers concurrently within grace.
+func shutdownTransports(ctx context.Context, grace time.Duration, primary, web *httpRuntime) error {
+	if web == nil {
+		return primary.shutdown(ctx, grace)
+	}
+	var (
+		primaryErr error
+		webErr     error
+		wg         sync.WaitGroup
+	)
+	wg.Go(func() { primaryErr = primary.shutdown(ctx, grace) })
+	wg.Go(func() { webErr = web.shutdown(ctx, grace) })
+	wg.Wait()
+	return errors.Join(primaryErr, webErr)
+}
+
+// ignoreServerClosed suppresses net/http's expected shutdown sentinel while preserving real serve failures.
+func ignoreServerClosed(err error) error {
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }

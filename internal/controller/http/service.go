@@ -39,6 +39,7 @@ const (
 type Service struct {
 	port       string
 	mux        *http.ServeMux
+	web        http.Handler
 	catalog    CatalogUsecase
 	inspection OperatorUsecase
 	reloader   ReloadUsecase
@@ -51,7 +52,7 @@ var (
 	_ operator.StrictServerInterface = (*Service)(nil)
 )
 
-// New mounts Operator and MCP routes behind the loopback authority checks.
+// New mounts Operator and MCP routes behind the loopback authority checks and delegates unmatched routes to web.
 func New(
 	port, mcpPath string,
 	mcp http.Handler,
@@ -59,12 +60,17 @@ func New(
 	inspection OperatorUsecase,
 	reloader ReloadUsecase,
 	hooks HookUsecase,
+	web http.Handler,
 ) *Service {
+	if web == nil {
+		web = http.NotFoundHandler()
+	}
 	mux := http.NewServeMux()
 	mux.Handle(mcpPath, mcp)
 	s := &Service{
 		port:       port,
 		mux:        mux,
+		web:        web,
 		catalog:    catalog,
 		inspection: inspection,
 		reloader:   reloader,
@@ -99,6 +105,14 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_, pattern := s.mux.Handler(r)
+	if pattern == "" {
+		if !s.matchesLegacyRoute(r) {
+			s.web.ServeHTTP(w, r)
+			return
+		}
+		s.mux.ServeHTTP(w, r)
+		return
+	}
 	switch pattern {
 	case agentsPattern, sessionsPattern, historyPattern, workflowRunsPattern, workflowErrorsPattern:
 		if err := validateQuery(pattern, r.URL.RawQuery); err != nil {
@@ -107,6 +121,18 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mux.ServeHTTP(w, r)
+}
+
+// matchesLegacyRoute reports whether any method-specific route on the legacy mux matches r's path.
+func (s *Service) matchesLegacyRoute(r *http.Request) bool {
+	probe := *r
+	for _, method := range [...]string{http.MethodGet, http.MethodPost} {
+		probe.Method = method
+		if _, pattern := s.mux.Handler(&probe); pattern != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // validateQuery catches syntax errors and obsolete selectors before generated binding can discard them.

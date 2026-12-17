@@ -119,7 +119,7 @@ func TestCodexForwardingHealth(t *testing.T) {
 	cfg, err := LoadConfig(path)
 	require.NoError(t, err)
 	agents := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{driver.CodexAppServer: codex.New("test")})
-	handler := httpcontroller.New("80", "/mcp", http.NotFoundHandler(), agents, nil, nil, nil)
+	handler := httpcontroller.New("80", "/mcp", http.NotFoundHandler(), agents, nil, nil, nil, nil)
 
 	// Act through the operator HTTP handler and generated response contract.
 	reply := httptest.NewRecorder()

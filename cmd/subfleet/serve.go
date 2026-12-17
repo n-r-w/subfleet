@@ -49,6 +49,8 @@ func (c *serveCmd) Run(ctx context.Context, rt *cliRuntime) error {
 		ctx,
 		listening,
 		"address", daemon.Addr(),
+		"web_mode", daemon.WebMode(),
+		"web_addr", daemon.WebAddr(),
 		"version", appVersion,
 		"config", configPath,
 		"state_dir", cfg.StateDir,

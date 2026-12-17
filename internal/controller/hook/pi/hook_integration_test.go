@@ -256,7 +256,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 	var reqCount atomic.Int64
 	srv := httptest.NewUnstartedServer(nil)
 	port := strconv.Itoa(srv.Listener.Addr().(*net.TCPAddr).Port)
-	httpSvc := httpcontroller.New(port, mcpwire.Path, http.NotFoundHandler(), agents, nil, nil, hooks)
+	httpSvc := httpcontroller.New(port, mcpwire.Path, http.NotFoundHandler(), agents, nil, nil, hooks, nil)
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reqCount.Add(1)
 		httpSvc.ServeHTTP(w, r)

@@ -143,7 +143,7 @@ func TestReloadReplyWriteIsBounded(t *testing.T) {
 	// Arrange a TCP client with no reader and buffers too small to hold the response.
 	ctx, expire := context.WithTimeout(t.Context(), 2*time.Second)
 	defer expire()
-	listener, err := listen(ctx, "127.0.0.1:0")
+	listener, err := listen(ctx, listenerNetwork, "127.0.0.1:0")
 	require.NoError(t, err)
 	const bufferSize = 4096
 	const replySize = 1 << 20

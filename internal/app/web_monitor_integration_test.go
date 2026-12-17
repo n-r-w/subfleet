@@ -1,0 +1,833 @@
+//go:build integration
+
+package app
+
+import (
+	"bufio"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+)
+
+// TestWebMonitorDefaultLocalOnlyMode verifies default config reuses the primary loopback listener for Web UI and APIs.
+func TestWebMonitorDefaultLocalOnlyMode(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a daemon started without server.web so it reuses the primary loopback socket.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	daemon, stop := startWebMonitorDaemon(t, ctx, "server: {port: 0, state_dir: state}\n")
+	defer stop()
+
+	// Assert startup access metadata reports local mode on the primary address.
+	require.Equal(t, config.WebModeLocal, daemon.WebMode())
+	require.Equal(t, daemon.Addr(), daemon.WebAddr())
+
+	baseURL := "http://" + daemon.Addr()
+	client := newTestHTTPClient(t)
+
+	// Act and Assert Web UI root, Web API, and SSE stream are served on loopback.
+	rootResp := doHTTPRequest(t, ctx, client, http.MethodGet, baseURL+"/", "", nil)
+	defer closeBody(t, rootResp)
+	require.Equal(t, http.StatusOK, rootResp.StatusCode)
+	require.Contains(t, rootResp.Header.Get("Content-Type"), "text/html")
+	require.NotEmpty(t, rootResp.Header.Get("Content-Security-Policy"))
+
+	projectsResp := doHTTPRequest(t, ctx, client, http.MethodGet, baseURL+"/api/v1/projects", "", nil)
+	defer closeBody(t, projectsResp)
+	require.Equal(t, http.StatusOK, projectsResp.StatusCode)
+	var projects webapi.ProjectsResponse
+	require.NoError(t, json.UnmarshalRead(projectsResp.Body, &projects))
+	require.Equal(t, webapi.WebModeLocal, projects.WebMode)
+	require.Equal(t, daemon.WebAddr(), projects.WebAddr)
+	require.Empty(t, projects.Projects)
+
+	streamCtx, cancelStream := context.WithCancel(ctx)
+	defer cancelStream()
+	streamResp, reader := openSSEStream(t, streamCtx, baseURL+"/api/v1/web/stream", "", nil)
+	defer func() {
+		cancelStream()
+		_ = streamResp.Body.Close()
+	}()
+	require.Equal(t, http.StatusOK, streamResp.StatusCode)
+	require.Contains(t, streamResp.Header.Get("Content-Type"), "text/event-stream")
+	requireSSEConnected(t, reader)
+
+	// Act and Assert legacy health, Operator API, MCP, and 405 behavior remain intact on loopback.
+	healthResp := doHTTPRequest(t, ctx, client, http.MethodGet, baseURL+"/health", "", nil)
+	defer closeBody(t, healthResp)
+	require.Equal(t, http.StatusOK, healthResp.StatusCode)
+
+	agentsResp := doHTTPRequest(t, ctx, client, http.MethodGet, baseURL+"/api/v1/agents", "", nil)
+	defer closeBody(t, agentsResp)
+	require.Equal(t, http.StatusOK, agentsResp.StatusCode)
+
+	hookGetResp := doHTTPRequest(t, ctx, client, http.MethodGet, baseURL+"/api/v1/hooks/session-start", "", nil)
+	defer closeBody(t, hookGetResp)
+	require.Equal(t, http.StatusMethodNotAllowed, hookGetResp.StatusCode)
+	require.Equal(t, http.MethodPost, hookGetResp.Header.Get("Allow"))
+
+	projectsPostResp := doHTTPRequest(t, ctx, client, http.MethodPost, baseURL+"/api/v1/projects", "", nil)
+	defer closeBody(t, projectsPostResp)
+	require.Equal(t, http.StatusMethodNotAllowed, projectsPostResp.StatusCode)
+	require.Equal(t, "GET, HEAD", projectsPostResp.Header.Get("Allow"))
+
+	mcpSession := connectTestMCP(t, ctx, baseURL+mcpwire.Path)
+	require.NoError(t, mcpSession.Close())
+}
+
+// TestWebMonitorDedicatedLoopbackListeners verifies dedicated IPv4 and IPv6 loopback admission and route isolation.
+func TestWebMonitorDedicatedLoopbackListeners(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ipv4", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a daemon with a dedicated ephemeral IPv4 loopback web listener.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: 127.0.0.1\n    port: 0\n"
+		daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
+		defer stop()
+
+		require.Equal(t, config.WebModeLocal, daemon.WebMode())
+		require.NotEqual(t, daemon.Addr(), daemon.WebAddr())
+
+		_, primaryPort, err := net.SplitHostPort(daemon.Addr())
+		require.NoError(t, err)
+		_, webPort, err := net.SplitHostPort(daemon.WebAddr())
+		require.NoError(t, err)
+		webURL := "http://" + daemon.WebAddr()
+		client := newTestHTTPClient(t)
+
+		// Act and Assert valid loopback Host/Origin succeed on the dedicated listener.
+		okResp := doHTTPRequest(t, ctx, client, http.MethodGet, webURL+"/api/v1/projects", "localhost:"+webPort,
+			http.Header{"Origin": {"http://localhost:" + webPort}})
+		defer closeBody(t, okResp)
+		require.Equal(t, http.StatusOK, okResp.StatusCode)
+
+		// Act and Assert non-loopback or wrong-port Host/Origin are rejected with 403.
+		assertForbiddenAuthorities(t, ctx, client, webURL, []authorityCase{
+			{host: "192.168.1.42:" + webPort, origin: ""},
+			{host: "127.0.0.1:" + primaryPort, origin: ""},
+			{host: "127.0.0.1:" + webPort, origin: "http://evil.example:" + webPort},
+			{host: "127.0.0.1:" + webPort, origin: "http://127.0.0.1:" + primaryPort},
+		})
+
+		// Act and Assert non-web daemon routes return 404 on the dedicated web listener.
+		for _, tc := range []struct {
+			method string
+			path   string
+		}{
+			{method: http.MethodPost, path: "/mcp"},
+			{method: http.MethodPost, path: "/api/v1/hooks/session-start"},
+			{method: http.MethodGet, path: "/api/v1/agents"},
+			{method: http.MethodGet, path: "/health"},
+		} {
+			resp := doHTTPRequest(t, ctx, client, tc.method, webURL+tc.path, "", nil)
+			closeBody(t, resp)
+			require.Equal(t, http.StatusNotFound, resp.StatusCode, "%s %s", tc.method, tc.path)
+		}
+	})
+
+	t.Run("ipv6", func(t *testing.T) {
+		t.Parallel()
+
+		// Probe host IPv6 loopback support before starting the daemon.
+		probe, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp6", "[::1]:0")
+		if err != nil {
+			t.Skipf("host does not support IPv6 loopback bind: %v", err)
+		}
+		require.NoError(t, probe.Close())
+
+		// Arrange a daemon with a dedicated ephemeral IPv6 loopback web listener.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: \"::1\"\n    port: 0\n"
+		daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
+		defer stop()
+
+		require.Equal(t, config.WebModeLocal, daemon.WebMode())
+		require.True(t, strings.HasPrefix(daemon.WebAddr(), "[::1]:"), "unexpected web addr %q", daemon.WebAddr())
+
+		_, primaryPort, err := net.SplitHostPort(daemon.Addr())
+		require.NoError(t, err)
+		_, webPort, err := net.SplitHostPort(daemon.WebAddr())
+		require.NoError(t, err)
+		webURL := "http://" + daemon.WebAddr()
+		client := newTestHTTPClient(t)
+
+		// Act and Assert bracketed IPv6 Host and Origin succeed.
+		okResp := doHTTPRequest(t, ctx, client, http.MethodGet, webURL+"/api/v1/projects", "[::1]:"+webPort,
+			http.Header{"Origin": {"http://[::1]:" + webPort}})
+		defer closeBody(t, okResp)
+		require.Equal(t, http.StatusOK, okResp.StatusCode)
+
+		// Act and Assert non-loopback or wrong-port IPv6 Host/Origin are rejected with 403.
+		assertForbiddenAuthorities(t, ctx, client, webURL, []authorityCase{
+			{host: "evil.example:" + webPort, origin: ""},
+			{host: "[::1]:" + primaryPort, origin: ""},
+			{host: "[::1]:" + webPort, origin: "http://evil.example:" + webPort},
+			{host: "[::1]:" + webPort, origin: "http://[::1]:" + primaryPort},
+		})
+
+		// Act and Assert non-web routes return 404 on the dedicated IPv6 listener.
+		for _, tc := range []struct {
+			method string
+			path   string
+		}{
+			{method: http.MethodPost, path: "/mcp"},
+			{method: http.MethodPost, path: "/api/v1/hooks/session-start"},
+			{method: http.MethodGet, path: "/api/v1/agents"},
+		} {
+			resp := doHTTPRequest(t, ctx, client, tc.method, webURL+tc.path, "[::1]:"+webPort, nil)
+			closeBody(t, resp)
+			require.Equal(t, http.StatusNotFound, resp.StatusCode, "%s %s", tc.method, tc.path)
+		}
+	})
+}
+
+// TestWebMonitorOptInLANListenerIsolation verifies SCN.07 LAN access, CSRF checks, 404 isolation, and loopback parity.
+func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a daemon in LAN mode with one durable project and session seeded in SQLite.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: 0.0.0.0\n    port: 0\n"
+	daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
+	defer stop()
+
+	require.Equal(t, config.WebModeLAN, daemon.WebMode())
+	require.NotEqual(t, daemon.Addr(), daemon.WebAddr())
+
+	projectDir := t.TempDir()
+	sessionID := createReloadHistory(t, ctx, daemon, projectDir)
+
+	_, webPort, err := net.SplitHostPort(daemon.WebAddr())
+	require.NoError(t, err)
+	lanDialBase := "http://" + net.JoinHostPort(config.Loopback, webPort)
+	lanHost := net.JoinHostPort("192.168.1.42", webPort)
+	client := newTestHTTPClient(t)
+
+	// Act and Assert Web UI, Web APIs, SSE stream, and safe/same-origin reload succeed with a LAN Host header.
+	rootResp := doHTTPRequest(t, ctx, client, http.MethodGet, lanDialBase+"/", lanHost, nil)
+	defer closeBody(t, rootResp)
+	require.Equal(t, http.StatusOK, rootResp.StatusCode)
+
+	projectsResp := doHTTPRequest(t, ctx, client, http.MethodGet, lanDialBase+"/api/v1/projects", lanHost, nil)
+	defer closeBody(t, projectsResp)
+	require.Equal(t, http.StatusOK, projectsResp.StatusCode)
+	var projects webapi.ProjectsResponse
+	require.NoError(t, json.UnmarshalRead(projectsResp.Body, &projects))
+	require.Equal(t, webapi.WebModeLAN, projects.WebMode)
+	require.Equal(t, daemon.WebAddr(), projects.WebAddr)
+	require.Len(t, projects.Projects, 1)
+	projectKey := projects.Projects[0].Key
+
+	sessionsResp := doHTTPRequest(
+		t, ctx, client, http.MethodGet, lanDialBase+"/api/v1/projects/"+projectKey+"/sessions", lanHost, nil,
+	)
+	defer closeBody(t, sessionsResp)
+	require.Equal(t, http.StatusOK, sessionsResp.StatusCode)
+	var projectSessions webapi.ProjectSessionsResponse
+	require.NoError(t, json.UnmarshalRead(sessionsResp.Body, &projectSessions))
+	require.Len(t, projectSessions.Sessions, 1)
+	require.Equal(t, sessionID, projectSessions.Sessions[0].Id)
+
+	detailResp := doHTTPRequest(
+		t, ctx, client, http.MethodGet, lanDialBase+"/api/v1/sessions/"+sessionID, lanHost, nil,
+	)
+	defer closeBody(t, detailResp)
+	require.Equal(t, http.StatusOK, detailResp.StatusCode)
+	var detail webapi.SessionDetailResponse
+	require.NoError(t, json.UnmarshalRead(detailResp.Body, &detail))
+	require.Equal(t, sessionID, detail.Session.Id)
+
+	streamCtx, cancelStream := context.WithCancel(ctx)
+	defer cancelStream()
+	streamResp, reader := openSSEStream(t, streamCtx, lanDialBase+"/api/v1/web/stream", lanHost, nil)
+	defer func() {
+		cancelStream()
+		_ = streamResp.Body.Close()
+	}()
+	require.Equal(t, http.StatusOK, streamResp.StatusCode)
+	requireSSEConnected(t, reader)
+
+	for _, headers := range []http.Header{
+		nil,
+		{"Origin": {"http://" + lanHost}},
+	} {
+		reloadResp := doHTTPRequest(t, ctx, client, http.MethodPost, lanDialBase+"/api/v1/reload", lanHost, headers)
+		var result webapi.ReloadResult
+		decodeErr := json.UnmarshalRead(reloadResp.Body, &result)
+		closeBody(t, reloadResp)
+		require.Equal(t, http.StatusOK, reloadResp.StatusCode)
+		require.NoError(t, decodeErr)
+		require.True(t, bool(result.Applied))
+	}
+
+	// Act and Assert cross-site browser POSTs to /api/v1/reload are rejected with 403 by CrossOriginProtection.
+	for _, headers := range []http.Header{
+		{"Sec-Fetch-Site": {"cross-site"}, "Origin": {"http://evil.example"}},
+		{"Origin": {"http://evil.example"}},
+	} {
+		denied := doHTTPRequest(t, ctx, client, http.MethodPost, lanDialBase+"/api/v1/reload", lanHost, headers)
+		closeBody(t, denied)
+		require.Equal(t, http.StatusForbidden, denied.StatusCode)
+	}
+
+	// Act and Assert non-web daemon routes are fail-closed with 404 on the LAN listener.
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{method: http.MethodGet, path: "/mcp"},
+		{method: http.MethodPost, path: "/mcp"},
+		{method: http.MethodPost, path: "/api/v1/hooks/session-start"},
+		{method: http.MethodPost, path: "/api/v1/hooks/restore"},
+		{method: http.MethodGet, path: "/api/v1/agents"},
+		{method: http.MethodGet, path: "/api/v1/sessions"},
+		{method: http.MethodGet, path: "/api/v1/workflow-runs"},
+		{method: http.MethodGet, path: "/api/v1/workflow-errors"},
+		{method: http.MethodGet, path: "/health"},
+	} {
+		resp := doHTTPRequest(t, ctx, client, tc.method, lanDialBase+tc.path, lanHost, nil)
+		closeBody(t, resp)
+		require.Equal(t, http.StatusNotFound, resp.StatusCode, "%s %s", tc.method, tc.path)
+	}
+
+	// Act and Assert the primary loopback listener still serves MCP, hooks, Operator APIs, and Web UI.
+	loopbackBase := "http://" + daemon.Addr()
+	for _, path := range []string{"/health", "/api/v1/agents", "/api/v1/sessions", "/", "/api/v1/projects"} {
+		resp := doHTTPRequest(t, ctx, client, http.MethodGet, loopbackBase+path, "", nil)
+		closeBody(t, resp)
+		require.Equal(t, http.StatusOK, resp.StatusCode, "GET %s", path)
+	}
+	hookMethodResp := doHTTPRequest(t, ctx, client, http.MethodGet, loopbackBase+"/api/v1/hooks/session-start", "", nil)
+	closeBody(t, hookMethodResp)
+	require.Equal(t, http.StatusMethodNotAllowed, hookMethodResp.StatusCode)
+	require.Equal(t, http.MethodPost, hookMethodResp.Header.Get("Allow"))
+
+	mcpSession := connectTestMCP(t, ctx, loopbackBase+mcpwire.Path)
+	require.NoError(t, mcpSession.Close())
+}
+
+// TestWebMonitorLiveSSEUpdatesAndReconnect verifies SCN.05 and SCN.09 live SSE delivery and Last-Event-ID resume.
+func TestWebMonitorLiveSSEUpdatesAndReconnect(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a live daemon configured with a fast fake pi_rpc CLI and a real MCP client.
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	bin := writeFakePiCLI(t, t.TempDir())
+	workDir := t.TempDir()
+	yaml := fmt.Sprintf(`server:
+  port: 0
+  state_dir: state
+backends:
+  fake-pi:
+    type: pi
+    bin: %q
+agents:
+  worker:
+    backend: fake-pi
+    description: Test worker
+`, bin)
+	daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
+	defer stop()
+
+	baseURL := "http://" + daemon.Addr()
+	mcpSession := connectTestMCP(t, ctx, baseURL+mcpwire.Path)
+	defer func() { _ = mcpSession.Close() }()
+
+	// Act by initializing an orchestrator and completing turn 1 via MCP.
+	initOut := callMCPTool(t, ctx, mcpSession, "init", map[string]any{})
+	token, ok := initOut["orchestrator_token"].(string)
+	require.True(t, ok)
+	require.NotEmpty(t, token)
+
+	startOut := callMCPTool(t, ctx, mcpSession, "subagent_start", map[string]any{
+		"orchestrator_token": token,
+		"subagent":           "worker",
+		"prompt":             "first prompt",
+		"cwd":                workDir,
+		"description":        "SSE live test",
+	})
+	sessionID, ok := startOut["session_id"].(string)
+	require.True(t, ok)
+	require.NotEmpty(t, sessionID)
+
+	_ = callMCPTool(t, ctx, mcpSession, "subagent_wait", map[string]any{
+		"orchestrator_token": token,
+		"session_ids":        []string{sessionID},
+	})
+
+	// Act by opening the unified SSE stream for the session from after_seq=0.
+	streamCtx1, cancelStream1 := context.WithCancel(ctx)
+	streamURL := baseURL + "/api/v1/web/stream?session=" + sessionID + "&after_seq=0"
+	resp1, reader1 := openSSEStream(t, streamCtx1, streamURL, "", nil)
+	defer func() {
+		cancelStream1()
+		_ = resp1.Body.Close()
+	}()
+	require.Equal(t, http.StatusOK, resp1.StatusCode)
+	requireSSEConnected(t, reader1)
+
+	// Assert catch-up transcript_patches (with id:) arrive before the initial session_updated (without id:).
+	var turn1LastSeq int64
+	var sawInitialSummary bool
+	for !sawInitialSummary {
+		frame := readSSEFrame(t, reader1)
+		switch frame.event {
+		case "transcript_patches":
+			seq := parsePatchSeq(t, frame)
+			require.Greater(t, seq, turn1LastSeq)
+			turn1LastSeq = seq
+		case "session_updated":
+			require.Empty(t, frame.id)
+			sawInitialSummary = true
+		}
+	}
+	require.Positive(t, turn1LastSeq)
+
+	// Act by sending turn 2 while the SSE stream is open and waiting for completion.
+	_ = callMCPTool(t, ctx, mcpSession, "subagent_send", map[string]any{
+		"orchestrator_token": token,
+		"session_id":         sessionID,
+		"message":            "second prompt",
+	})
+	_ = callMCPTool(t, ctx, mcpSession, "subagent_wait", map[string]any{
+		"orchestrator_token": token,
+		"session_ids":        []string{sessionID},
+	})
+
+	// Assert live transcript_patches (with id:), fleet_changed (without id:), and session_updated (without id:) arrive.
+	turn2LastSeq := turn1LastSeq
+	var sawTurn2Patch, sawFleetChanged, sawLiveSessionUpdated bool
+	for !(sawTurn2Patch && sawFleetChanged && sawLiveSessionUpdated) {
+		frame := readSSEFrame(t, reader1)
+		switch frame.event {
+		case "transcript_patches":
+			seq := parsePatchSeq(t, frame)
+			require.Greater(t, seq, turn2LastSeq)
+			turn2LastSeq = seq
+			sawTurn2Patch = true
+		case "fleet_changed":
+			require.Empty(t, frame.id)
+			sawFleetChanged = true
+		case "session_updated":
+			require.Empty(t, frame.id)
+			sawLiveSessionUpdated = true
+		}
+	}
+	cancelStream1()
+	_ = resp1.Body.Close()
+
+	// Act by committing turn 3 while disconnected, then reconnecting with Last-Event-ID.
+	_ = callMCPTool(t, ctx, mcpSession, "subagent_send", map[string]any{
+		"orchestrator_token": token,
+		"session_id":         sessionID,
+		"message":            "third prompt",
+	})
+	_ = callMCPTool(t, ctx, mcpSession, "subagent_wait", map[string]any{
+		"orchestrator_token": token,
+		"session_ids":        []string{sessionID},
+	})
+
+	streamCtx2, cancelStream2 := context.WithCancel(ctx)
+	defer cancelStream2()
+	reconnectURL := baseURL + "/api/v1/web/stream?session=" + sessionID
+	resp2, reader2 := openSSEStream(t, streamCtx2, reconnectURL, "", http.Header{
+		"Last-Event-ID": {strconv.FormatInt(turn2LastSeq, 10)},
+	})
+	defer func() {
+		cancelStream2()
+		_ = resp2.Body.Close()
+	}()
+	require.Equal(t, http.StatusOK, resp2.StatusCode)
+	requireSSEConnected(t, reader2)
+
+	// Assert reconnect delivers only new transcript_patches with seq > turn2LastSeq (zero duplicates) and session_updated.
+	prevSeq := turn2LastSeq
+	var reconnectPatches int
+	var sawReconnectSummary bool
+	for !sawReconnectSummary {
+		frame := readSSEFrame(t, reader2)
+		switch frame.event {
+		case "transcript_patches":
+			seq := parsePatchSeq(t, frame)
+			require.Greater(t, seq, prevSeq)
+			prevSeq = seq
+			reconnectPatches++
+		case "session_updated":
+			require.Empty(t, frame.id)
+			sawReconnectSummary = true
+		}
+	}
+	require.Positive(t, reconnectPatches)
+}
+
+// TestWebMonitorConcurrentShutdownWithActiveSSEClients verifies dual listeners drain concurrently with SSE clients.
+func TestWebMonitorConcurrentShutdownWithActiveSSEClients(t *testing.T) {
+	t.Parallel()
+
+	t.Run("graceful cancel with active SSE clients on both listeners", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a dual-listener daemon with active SSE streams open on both primary and dedicated web listeners.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: 127.0.0.1\n    port: 0\n"
+		daemon, serveDone, cancelServe := startWebMonitorDaemonRaw(t, ctx, yaml)
+		drained := false
+		defer func() {
+			cancelServe()
+			if !drained {
+				select {
+				case <-serveDone:
+				case <-ctx.Done():
+				}
+			}
+		}()
+
+		primaryResp, primaryReader := openSSEStream(t, ctx, "http://"+daemon.Addr()+"/api/v1/web/stream", "", nil)
+		defer func() { _ = primaryResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, primaryResp.StatusCode)
+		requireSSEConnected(t, primaryReader)
+
+		webResp, webReader := openSSEStream(t, ctx, "http://"+daemon.WebAddr()+"/api/v1/web/stream", "", nil)
+		defer func() { _ = webResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, webResp.StatusCode)
+		requireSSEConnected(t, webReader)
+
+		// Act by canceling Serve(ctx) while both SSE connections remain open.
+		started := time.Now()
+		cancelServe()
+
+		// Assert Serve drains both servers cleanly well inside the 5s shutdown budget.
+		select {
+		case err := <-serveDone:
+			drained = true
+			require.NoError(t, err)
+			require.Less(t, time.Since(started), shutdownTimeout)
+		case <-ctx.Done():
+			t.Fatal("daemon Serve did not return before deadline")
+		}
+	})
+
+	t.Run("unexpected web listener failure shuts down both listeners", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a running dual-listener daemon.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: 127.0.0.1\n    port: 0\n"
+		daemon, serveDone, cancelServe := startWebMonitorDaemonRaw(t, ctx, yaml)
+		defer cancelServe()
+
+		// Wait until the dedicated web listener is actively serving requests before forcing its socket closed.
+		client := newTestHTTPClient(t)
+		resp := doHTTPRequest(t, ctx, client, http.MethodGet, "http://"+daemon.WebAddr()+"/api/v1/projects", "", nil)
+		closeBody(t, resp)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		// Act by closing the dedicated web listener unexpectedly.
+		require.NoError(t, daemon.webListener.Close())
+
+		// Assert Serve detects the listener exit, shuts down the primary listener too, and returns the failure.
+		select {
+		case err := <-serveDone:
+			require.Error(t, err)
+		case <-ctx.Done():
+			t.Fatal("daemon Serve did not exit after web listener failure")
+		}
+	})
+}
+
+type authorityCase struct {
+	host   string
+	origin string
+}
+
+func newTestHTTPClient(t *testing.T) *http.Client {
+	t.Helper()
+	client := &http.Client{
+		Transport:     nil,
+		CheckRedirect: nil,
+		Jar:           nil,
+		Timeout:       5 * time.Second,
+	}
+	t.Cleanup(client.CloseIdleConnections)
+	return client
+}
+
+func assertForbiddenAuthorities(
+	t *testing.T,
+	ctx context.Context,
+	client *http.Client,
+	webURL string,
+	cases []authorityCase,
+) {
+	t.Helper()
+	for _, tc := range cases {
+		headers := http.Header{}
+		if tc.origin != "" {
+			headers.Set("Origin", tc.origin)
+		}
+		resp := doHTTPRequest(t, ctx, client, http.MethodGet, webURL+"/api/v1/projects", tc.host, headers)
+		closeBody(t, resp)
+		require.Equal(t, http.StatusForbidden, resp.StatusCode, "host=%s origin=%s", tc.host, tc.origin)
+	}
+}
+
+type sseFrame struct {
+	id    string
+	event string
+	data  string
+}
+
+func startWebMonitorDaemon(t *testing.T, ctx context.Context, yaml string) (*Service, func()) {
+	t.Helper()
+	daemon, serveDone, cancelServe := startWebMonitorDaemonRaw(t, ctx, yaml)
+	stop := func() {
+		cancelServe()
+		select {
+		case err := <-serveDone:
+			require.NoError(t, err)
+		case <-time.After(shutdownTimeout + time.Second):
+			t.Fatal("daemon did not shut down cleanly")
+		}
+	}
+	return daemon, stop
+}
+
+func startWebMonitorDaemonRaw(
+	t *testing.T,
+	ctx context.Context,
+	yaml string,
+) (*Service, <-chan error, context.CancelFunc) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "subfleet.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
+	cfg, err := LoadConfig(path)
+	require.NoError(t, err)
+	level := new(slog.LevelVar)
+	load := func() (config.Config, error) { return LoadConfig(path) }
+	daemon, err := New(ctx, cfg, load, level, "test")
+	require.NoError(t, err)
+
+	serveCtx, cancelServe := context.WithCancel(ctx)
+	serveDone := make(chan error, 1)
+	go func() { serveDone <- daemon.Serve(serveCtx) }()
+	return daemon, serveDone, cancelServe
+}
+
+func closeBody(t *testing.T, resp *http.Response) {
+	t.Helper()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	require.NoError(t, resp.Body.Close())
+}
+
+func doHTTPRequest(
+	t *testing.T,
+	ctx context.Context,
+	client *http.Client,
+	method, targetURL, host string,
+	headers http.Header,
+) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, method, targetURL, nil)
+	require.NoError(t, err)
+	if host != "" {
+		req.Host = host
+	}
+	for k, vals := range headers {
+		for _, v := range vals {
+			req.Header.Add(k, v)
+		}
+	}
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	return resp
+}
+
+func openSSEStream(
+	t *testing.T,
+	ctx context.Context,
+	targetURL, host string,
+	headers http.Header,
+) (*http.Response, *bufio.Reader) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	require.NoError(t, err)
+	req.Header.Set("Accept", "text/event-stream")
+	if host != "" {
+		req.Host = host
+	}
+	for k, vals := range headers {
+		for _, v := range vals {
+			req.Header.Add(k, v)
+		}
+	}
+	resp, err := (&http.Client{}).Do(req)
+	require.NoError(t, err)
+	return resp, bufio.NewReader(resp.Body)
+}
+
+func requireSSEConnected(t *testing.T, reader *bufio.Reader) {
+	t.Helper()
+	line, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	require.Equal(t, ": connected\n", line)
+	blank, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	require.Equal(t, "\n", blank)
+}
+
+func readSSEFrame(t *testing.T, reader *bufio.Reader) sseFrame {
+	t.Helper()
+	for {
+		var frame sseFrame
+		var dataLines []string
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					t.Fatalf("unexpected EOF reading SSE frame: partial=%+v", frame)
+				}
+				require.NoError(t, err)
+			}
+			line = strings.TrimSuffix(line, "\n")
+			line = strings.TrimSuffix(line, "\r")
+			if line == "" {
+				break
+			}
+			if strings.HasPrefix(line, ":") {
+				continue
+			}
+			switch {
+			case strings.HasPrefix(line, "id:"):
+				frame.id = strings.TrimSpace(strings.TrimPrefix(line, "id:"))
+			case strings.HasPrefix(line, "event:"):
+				frame.event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			case strings.HasPrefix(line, "data:"):
+				dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+			}
+		}
+		if frame.event == "" && len(dataLines) == 0 {
+			continue
+		}
+		frame.data = strings.Join(dataLines, "\n")
+		return frame
+	}
+}
+
+func parsePatchSeq(t *testing.T, frame sseFrame) int64 {
+	t.Helper()
+	require.NotEmpty(t, frame.id)
+	idSeq, err := strconv.ParseInt(frame.id, 10, 64)
+	require.NoError(t, err)
+	var body struct {
+		Seq int64 `json:"seq"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(frame.data), &body))
+	require.Equal(t, idSeq, body.Seq)
+	return idSeq
+}
+
+type bridgeTransport struct {
+	base http.RoundTripper
+}
+
+func (b bridgeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Header.Set(mcpwire.AuthorizationHeader, mcpwire.BridgeMarker)
+	return b.base.RoundTrip(clone)
+}
+
+func connectTestMCP(t *testing.T, ctx context.Context, endpoint string) *mcp.ClientSession {
+	t.Helper()
+	//nolint:exhaustruct_v5 // Leave unrelated optional SDK implementation metadata at its defaults.
+	client := mcp.NewClient(&mcp.Implementation{Name: "web-monitor-test", Version: "1.0.0"}, nil)
+	//nolint:exhaustruct_v5 // Leave unrelated optional SDK transport metadata at its defaults.
+	transport := &mcp.StreamableClientTransport{
+		Endpoint: endpoint,
+		HTTPClient: &http.Client{
+			Transport:     bridgeTransport{base: http.DefaultTransport},
+			CheckRedirect: nil,
+			Jar:           nil,
+			Timeout:       0,
+		},
+	}
+	session, err := client.Connect(ctx, transport, nil)
+	require.NoError(t, err)
+	return session
+}
+
+func callMCPTool(
+	t *testing.T,
+	ctx context.Context,
+	session *mcp.ClientSession,
+	name string,
+	args map[string]any,
+) map[string]any {
+	t.Helper()
+	//nolint:exhaustruct_v5 // Leave unrelated optional SDK request metadata at its defaults.
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	require.NoError(t, err)
+	require.False(t, result.IsError, "tool %s failed: %+v", name, result.Content)
+	require.Len(t, result.Content, 1)
+	text, ok := result.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	var out map[string]any
+	require.NoError(t, json.Unmarshal([]byte(text.Text), &out))
+	return out
+}
+
+func writeFakePiCLI(t *testing.T, dir string) string {
+	t.Helper()
+	bin := filepath.Join(dir, "fake-pi")
+	const script = `#!/bin/sh
+if [ "$1" = "--version" ]; then
+  printf '1.7.0\n'
+  exit 0
+fi
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+  case "$line" in
+    *'"type":"prompt"'*)
+      printf '{"type":"response","id":"%s","command":"prompt","success":true}\n' "$id"
+      printf '{"type":"message_end","message":{"role":"assistant",'
+      printf '"content":[{"type":"text","text":"fake reply"}],"stopReason":"stop"}}\n'
+      printf '{"type":"agent_settled"}\n'
+      ;;
+    *'"type":"abort"'*)
+      printf '{"type":"response","id":"%s","command":"abort","success":true}\n' "$id"
+      printf '{"type":"agent_settled","aborted":true}\n'
+      ;;
+  esac
+done
+`
+	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+	return bin
+}

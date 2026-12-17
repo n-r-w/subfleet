@@ -312,7 +312,7 @@ func startHistoryServer(t *testing.T, ctx context.Context, inspection *MockOpera
 	t.Helper()
 	server := httptest.NewUnstartedServer(nil)
 	port := server.Listener.Addr().(*net.TCPAddr).Port
-	server.Config.Handler = New(strconv.Itoa(port), "/mcp", http.NotFoundHandler(), nil, inspection, nil, nil)
+	server.Config.Handler = New(strconv.Itoa(port), "/mcp", http.NotFoundHandler(), nil, inspection, nil, nil, nil)
 	server.Config.BaseContext = func(net.Listener) context.Context { return ctx }
 	server.Config.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
 		if err := conn.(*net.TCPConn).SetWriteBuffer(4096); err != nil {
