@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Subfleet Web Workbench: Consolidated Interactive UI Mockup</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    font-size: 13px;
+    line-height: 1.45;
+    background: var(--background, #0f1117);
+    color: var(--foreground, #e6edf3);
+  }
+
+  .sim-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 0 10px 0;
+  }
+  .seg-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border-radius: var(--radius, 8px);
+    background: var(--muted, #161b22);
+    border: 1px solid var(--border, #2a313c);
+  }
+  .seg-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted-foreground, #8b949e);
+    padding: 0 7px;
+  }
+  .seg-btn {
+    border: 0;
+    background: transparent;
+    color: var(--foreground, #e6edf3);
+    padding: 3px 9px;
+    border-radius: calc(var(--radius, 8px) - 2px);
+    cursor: pointer;
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+  .seg-btn:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #f0f6fc);
+  }
+  .seg-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+  }
+
+  .app {
+    background: var(--card, #131720);
+    color: var(--card-foreground, #e6edf3);
+    border: 1px solid var(--border, #2a313c);
+    border-radius: var(--radius, 8px);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    height: 660px;
+  }
+
+  .topbar {
+    height: 40px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--border, #2a313c);
+    background: var(--muted, #161b22);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .topbar-left, .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .proj-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #ffffff;
+    flex-shrink: 0;
+  }
+  .pb-sf { background: #2563eb; }
+  .pb-as { background: #7c3aed; }
+  .pb-cm { background: #0d9488; }
+
+  .mono {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11px;
+  }
+  .muted { color: var(--muted-foreground, #8b949e); }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .dot-live { background: #16a34a; }
+  .dot-run { background: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.24); }
+  .dot-idle { background: #8b949e; }
+  .dot-warn { background: #d97706; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 500;
+    border: 1px solid var(--border, #2a313c);
+    background: var(--card, #131720);
+    color: var(--muted-foreground, #8b949e);
+    white-space: nowrap;
+  }
+  .pill-branch {
+    border-color: color-mix(in srgb, var(--primary, #2563eb) 40%, transparent);
+    background: color-mix(in srgb, var(--primary, #2563eb) 10%, var(--card, #131720));
+    color: var(--foreground, #e6edf3);
+  }
+  .pill-wt {
+    border-color: rgba(139, 92, 246, 0.45);
+    background: rgba(139, 92, 246, 0.14);
+    color: #a78bfa;
+  }
+  .pill-ok {
+    border-color: rgba(22, 163, 74, 0.4);
+    background: rgba(22, 163, 74, 0.14);
+    color: #22c55e;
+  }
+  .pill-warn {
+    border-color: rgba(217, 119, 6, 0.45);
+    background: rgba(217, 119, 6, 0.14);
+    color: #f59e0b;
+  }
+  .stat-add { color: #22c55e; font-weight: 600; }
+  .stat-del { color: #f87171; font-weight: 600; }
+
+  .btn {
+    border: 1px solid var(--border, #2a313c);
+    background: var(--card, #131720);
+    color: var(--foreground, #e6edf3);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .btn:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #f0f6fc);
+  }
+  .btn.active {
+    border-color: var(--primary, #2563eb);
+    background: color-mix(in srgb, var(--primary, #2563eb) 14%, var(--card, #131720));
+  }
+  .btn-primary {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+  }
+  .btn-primary:hover {
+    opacity: 0.92;
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+  }
+  .btn-danger {
+    border-color: color-mix(in srgb, var(--destructive, #dc2626) 45%, transparent);
+    color: var(--destructive, #f87171);
+    background: color-mix(in srgb, var(--destructive, #dc2626) 10%, var(--card, #131720));
+  }
+
+  /* 3-zone workspace */
+  .body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    position: relative;
+  }
+
+  /* Left Smart Sidebar */
+  .left {
+    width: 262px;
+    flex-shrink: 0;
+    border-right: 1px solid var(--border, #2a313c);
+    background: var(--muted, #161b22);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    position: relative;
+  }
+  .left.collapsed { display: none; }
+  .left-top {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border, #2a313c);
+    display: flex;
+    gap: 5px;
+  }
+  .search {
+    flex: 1;
+    border: 1px solid var(--input, #30363d);
+    background: var(--card, #131720);
+    color: var(--foreground, #e6edf3);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12px;
+    outline: none;
+    min-width: 0;
+  }
+  .filter-pop {
+    position: absolute;
+    top: 46px;
+    left: 10px;
+    right: 10px;
+    background: var(--popover, #1c2128);
+    color: var(--popover-foreground, #e6edf3);
+    border: 1px solid var(--border, #30363d);
+    border-radius: 8px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
+    padding: 10px;
+    z-index: 30;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .filter-pop.open { display: flex; }
+  .group-seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--card, #131720);
+    border: 1px solid var(--border, #2a313c);
+  }
+  .group-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground, #8b949e);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .group-btn:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #f0f6fc);
+  }
+  .group-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+  }
+  .filter-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .select-full {
+    width: 100%;
+    border: 1px solid var(--border, #30363d);
+    background: var(--card, #131720);
+    color: var(--foreground, #e6edf3);
+    border-radius: 6px;
+    padding: 4px 7px;
+    font-size: 11.5px;
+    font-family: inherit;
+  }
+
+  .left-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sb-group-head {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted-foreground, #8b949e);
+    padding: 2px 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sb-item {
+    padding: 7px 8px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+  .sb-item:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #f0f6fc);
+  }
+  .sb-item.selected {
+    background: var(--card, #131720);
+    border-color: color-mix(in srgb, var(--primary, #2563eb) 45%, transparent);
+  }
+  .sb-row1 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .sb-title {
+    font-weight: 600;
+    font-size: 12px;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sb-sub {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 2px;
+    font-size: 10.5px;
+    color: var(--muted-foreground, #8b949e);
+  }
+
+  .left-pinned {
+    border-top: 1px solid var(--border, #2a313c);
+    padding: 8px;
+    background: color-mix(in srgb, var(--primary, #2563eb) 5%, var(--muted, #161b22));
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .pinned-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted-foreground, #8b949e);
+    padding: 0 3px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* Center Chat */
+  .center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    background: var(--card, #131720);
+  }
+  .stream {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .msg-user {
+    align-self: flex-end;
+    max-width: 84%;
+    background: color-mix(in srgb, var(--primary, #2563eb) 14%, var(--card, #131720));
+    border: 1px solid color-mix(in srgb, var(--primary, #2563eb) 32%, transparent);
+    padding: 8px 12px;
+    border-radius: 10px 10px 3px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .img-thumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--muted, #161b22);
+    border: 1px solid var(--border, #2a313c);
+    font-size: 11px;
+    width: fit-content;
+  }
+  .worked-line {
+    font-size: 11.5px;
+    color: var(--muted-foreground, #8b949e);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    user-select: none;
+  }
+  .worked-line:hover { color: var(--foreground, #e6edf3); }
+
+  .section-card {
+    border: 1px solid var(--border, #2a313c);
+    border-radius: 8px;
+    background: var(--muted, #161b22);
+    overflow: hidden;
+  }
+  .fleet-inline {
+    border: 1px solid var(--border, #2a313c);
+    background: var(--muted, #161b22);
+    border-radius: 8px;
+    padding: 8px 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+  }
+  .fleet-inline:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #f0f6fc);
+  }
+  .waiting-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--primary, #2563eb) 8%, var(--muted, #161b22));
+    border: 1px dashed color-mix(in srgb, var(--primary, #2563eb) 38%, transparent);
+    font-size: 11.5px;
+  }
+  .stop-notice {
+    padding: 8px 11px;
+    border-radius: 7px;
+    border: 1px solid rgba(217, 119, 6, 0.45);
+    background: rgba(217, 119, 6, 0.12);
+    font-size: 11.5px;
+  }
+  .file-link {
+    color: var(--primary, #60a5fa);
+    text-decoration: underline;
+    cursor: pointer;
+    font-family: var(--font-mono, monospace);
+    font-size: 11.5px;
+  }
+
+  /* Composer */
+  .composer-wrap {
+    padding: 10px 18px 12px 18px;
+    border-top: 1px solid var(--border, #2a313c);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .popover {
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    bottom: calc(100% + 4px);
+    background: var(--popover, #1c2128);
+    color: var(--popover-foreground, #e6edf3);
+    border: 1px solid var(--border, #30363d);
+    border-radius: 8px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+    padding: 6px;
+    z-index: 25;
+    display: none;
+  }
+  .popover.open { display: block; }
+  .pop-sec {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted-foreground, #8b949e);
+    padding: 4px 8px 2px 8px;
+  }
+  .pop-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .pop-item:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #f0f6fc);
+  }
+
+  .composer-box {
+    border: 1px solid var(--input, #30363d);
+    border-radius: 10px;
+    background: var(--background, #0f1117);
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .attach-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .attach-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--muted, #161b22);
+    border: 1px solid var(--border, #2a313c);
+    font-size: 11px;
+  }
+  .composer-input {
+    width: 100%;
+    border: 0;
+    outline: none;
+    resize: none;
+    background: transparent;
+    color: var(--foreground, #e6edf3);
+    font-family: inherit;
+    font-size: 12.5px;
+  }
+  .composer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .select-chip {
+    border: 1px solid var(--border, #2a313c);
+    background: var(--muted, #161b22);
+    color: var(--foreground, #e6edf3);
+    border-radius: 5px;
+    padding: 2px 6px;
+    font-size: 11px;
+    font-family: inherit;
+  }
+
+  /* Right 2-tab Inspector */
+  .right {
+    width: 292px;
+    flex-shrink: 0;
+    border-left: 1px solid var(--border, #2a313c);
+    background: var(--muted, #161b22);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .right.collapsed { display: none; }
+  .rail-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid var(--border, #2a313c);
+    background: var(--card, #131720);
+    flex-shrink: 0;
+  }
+  .rail-tab {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted-foreground, #8b949e);
+    padding: 9px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .rail-tab:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #f0f6fc);
+  }
+  .rail-tab.active {
+    color: var(--foreground, #e6edf3);
+    border-bottom-color: var(--primary, #2563eb);
+  }
+  .rail-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .card-head {
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .card-body {
+    padding: 0 10px 9px 10px;
+    border-top: 1px solid var(--border, #2a313c);
+  }
+
+  .wf-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 7px;
+  }
+  .wf-step {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border, #2a313c);
+    color: var(--muted-foreground, #8b949e);
+  }
+  .wf-step.done { color: #22c55e; border-color: rgba(22, 163, 74, 0.4); }
+  .wf-step.now {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+    font-weight: 600;
+  }
+
+  .lineage-row {
+    padding: 7px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 6px;
+    border: 1px solid var(--border, #2a313c);
+    background: var(--card, #131720);
+  }
+  .lineage-row:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #f0f6fc);
+  }
+  .lineage-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .file-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 7px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 11.5px;
+    margin-top: 3px;
+  }
+  .file-row:hover {
+    background: var(--accent, #21262d);
+    color: var(--accent-foreground, #f0f6fc);
+  }
+  .file-name {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Slide-over Drawer */
+  .drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 440px;
+    max-width: 92%;
+    background: var(--card, #131720);
+    border-left: 1px solid var(--border, #2a313c);
+    box-shadow: -10px 0 30px rgba(0, 0, 0, 0.34);
+    z-index: 22;
+    display: none;
+    flex-direction: column;
+  }
+  .drawer.open { display: flex; }
+  .drawer-head {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border, #2a313c);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--muted, #161b22);
+  }
+  .diff-box {
+    border: 1px solid var(--border, #2a313c);
+    border-radius: 7px;
+    overflow: hidden;
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .diff-line { padding: 1px 8px; white-space: pre-wrap; }
+  .diff-add { background: rgba(22, 163, 74, 0.16); color: #4ade80; }
+  .diff-del { background: rgba(220, 38, 38, 0.16); color: #f87171; }
+
+  /* New Chat Modal */
+  .modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.48);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 40;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    width: 390px;
+    max-width: 100%;
+    background: var(--card, #131720);
+    color: var(--card-foreground, #e6edf3);
+    border: 1px solid var(--border, #30363d);
+    border-radius: 10px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+  }
+  .field-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground, #8b949e);
+    margin-bottom: 3px;
+    display: block;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="sim-bar">
+  <div class="seg-group" role="group" aria-label="Backend capability simulation">
+    <span class="seg-label">Backend simulation</span>
+    <button class="seg-btn active" id="be-codex" onclick="setBackend('codex')">codex</button>
+    <button class="seg-btn" id="be-pi" onclick="setBackend('pi')">pi</button>
+    <button class="seg-btn" id="be-acp" onclick="setBackend('acp')">acp · agy</button>
+    <button class="seg-btn" id="be-generic" onclick="setBackend('generic')">acp · generic</button>
+  </div>
+  <div style="display:flex; gap:6px; align-items:center;">
+    <button class="btn" onclick="openSubagent('sf12')">Inspect worktree subagent</button>
+    <button class="btn" onclick="openNewChat()">+ New chat modal</button>
+  </div>
+</div>
+
+<div class="app">
+  <!-- Top Bar -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <button class="btn" id="left-toggle" onclick="toggleLeft()" title="Toggle left navigation">☰</button>
+      <span class="proj-badge pb-sf" id="top-proj-badge">SF</span>
+      <strong id="top-proj-name">subfleet-go</strong>
+      <span class="pill pill-branch mono" id="top-branch">⎇ main</span>
+      <span class="muted">/</span>
+      <strong id="top-chat-title" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Web Workbench &amp; Slash Commands</strong>
+      <span class="pill" id="top-be-pill">codex</span>
+    </div>
+    <div class="topbar-right">
+      <span class="pill"><span class="dot dot-live"></span>LAN · :7338</span>
+      <button class="btn">Reload</button>
+      <button class="btn active" id="right-toggle" onclick="toggleRight()" title="Toggle right inspector">Inspector</button>
+    </div>
+  </div>
+
+  <div class="body">
+    <!-- Left Unified Smart Sidebar -->
+    <div class="left" id="left-pane">
+      <div class="left-top">
+        <input class="search" id="search-input" placeholder="Search chats &amp; projects…" oninput="renderSidebar()" />
+        <button class="btn" id="flt-btn" onclick="toggleFilters()" title="Grouping and filters">⚙</button>
+        <button class="btn btn-primary" onclick="openNewChat()" title="New orchestrator chat">+</button>
+      </div>
+
+      <!-- Filter & Grouping Popover -->
+      <div class="filter-pop" id="filter-pop">
+        <div style="font-size:10.5px; font-weight:700; text-transform:uppercase; color:var(--muted-foreground,#8b949e);">Group by</div>
+        <div class="group-seg">
+          <button class="group-btn active" id="grp-feed" onclick="setGroup('feed')">Feed</button>
+          <button class="group-btn" id="grp-status" onclick="setGroup('status')">Status</button>
+          <button class="group-btn" id="grp-project" onclick="setGroup('project')">Project</button>
+        </div>
+        <div>
+          <label class="field-label">Project</label>
+          <select class="select-full" id="proj-filter" onchange="renderSidebar()">
+            <option value="all">All projects (3)</option>
+            <option value="subfleet-go">subfleet-go</option>
+            <option value="asteria-v3">asteria-v3</option>
+            <option value="calc-meal">calc-meal</option>
+          </select>
+        </div>
+        <label class="filter-row">
+          <span>Hide external MCP (read-only)</span>
+          <input type="checkbox" id="flt-ext" onchange="renderSidebar()" />
+        </label>
+        <label class="filter-row">
+          <span>Active workflow only</span>
+          <input type="checkbox" id="flt-wf" onchange="renderSidebar()" />
+        </label>
+        <div style="display:flex; justify-content:flex-end;">
+          <button class="btn" onclick="toggleFilters()">Done</button>
+        </div>
+      </div>
+
+      <div class="left-scroll" id="sb-list"></div>
+
+      <!-- Pinned Working + Settled -->
+      <div class="left-pinned">
+        <div class="pinned-head" onclick="toggleWorking()">
+          <span>Working</span>
+          <span id="working-cnt">1 ▾</span>
+        </div>
+        <div id="working-list"></div>
+        <div class="pinned-head" style="margin-top:2px;" onclick="toggleSettled()">
+          <span>Settled</span>
+          <span id="settled-cnt">14 ▸</span>
+        </div>
+        <div id="settled-list" class="hidden">
+          <div class="sb-item" onclick="selectChat('c4')">
+            <div class="sb-row1">
+              <span style="display:inline-flex; align-items:center; gap:5px;"><span class="proj-badge pb-sf">SF</span><span class="muted">subfleet-go</span></span>
+              <span style="color:#22c55e;">✓ Done</span>
+            </div>
+            <div class="sb-title">Web Monitor file viewer</div>
+            <div class="sb-sub"><span class="mono">⎇ main</span><span>codex</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center Focus Chat -->
+    <div class="center">
+      <div class="stream" id="chat-stream"></div>
+
+      <!-- Minimalist Composer -->
+      <div class="composer-wrap" id="composer-wrap">
+        <!-- Unified Slash Command Palette -->
+        <div class="popover" id="slash-pop">
+          <div class="pop-sec">Subfleet commands (universal across all backends)</div>
+          <div class="pop-item" onclick="insertToken('/workflow ')">
+            <span><strong class="mono">/workflow</strong> · activate or switch workflow</span>
+            <span class="pill">Subfleet</span>
+          </div>
+          <div class="pop-item" onclick="insertToken('/new')">
+            <span><strong class="mono">/new</strong> · start new chat in this workspace</span>
+            <span class="pill">Subfleet</span>
+          </div>
+          <div class="pop-item" onclick="insertToken('/stop')">
+            <span><strong class="mono">/stop</strong> · interrupt active turn</span>
+            <span class="pill">Subfleet</span>
+          </div>
+          <div id="backend-slash-items"></div>
+        </div>
+
+        <!-- @ File Autocomplete Palette -->
+        <div class="popover" id="at-pop">
+          <div class="pop-sec">Workspace files (physical_cwd: ~/dev/nrw/subfleet-go)</div>
+          <div class="pop-item" onclick="insertToken('@api/operator/main.tsp ')">
+            <span class="mono">api/operator/main.tsp</span>
+            <span class="muted">modified</span>
+          </div>
+          <div class="pop-item" onclick="insertToken('@internal/usecase/session/driver_contract.go ')">
+            <span class="mono">internal/usecase/session/driver_contract.go</span>
+            <span class="muted">Go</span>
+          </div>
+          <div class="pop-item" onclick="insertToken('@docs/mcp-contract.md ')">
+            <span class="mono">docs/mcp-contract.md</span>
+            <span class="muted">Markdown</span>
+          </div>
+          <div class="pop-item" onclick="insertToken('@web/src/components/MonitorShell.tsx ')">
+            <span class="mono">web/src/components/MonitorShell.tsx</span>
+            <span class="muted">TSX</span>
+          </div>
+        </div>
+
+        <div class="composer-box">
+          <div class="attach-row" id="attach-row"></div>
+          <textarea class="composer-input" id="composer-input" rows="2" placeholder="Ask anything. @ files, / commands (paste screenshot with Ctrl+V)"></textarea>
+          <div class="composer-bar">
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <button class="btn" onclick="addAttachment()" title="Attach screenshot or image">📎</button>
+              <button class="btn" onclick="togglePop('at')" title="Mention workspace file">@</button>
+              <button class="btn" onclick="togglePop('slash')" title="Slash commands">/</button>
+              <span class="pill" id="cap-pill"></span>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <select class="select-chip" id="model-sel"></select>
+              <select class="select-chip" id="think-sel"></select>
+              <button class="btn" id="queue-btn">Queue</button>
+              <button class="btn btn-primary" id="send-btn">Steer ↑</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Slide-over Drawer: Subagent (Transcript | Changes + Stop) OR File/Diff -->
+      <div class="drawer" id="drawer">
+        <div class="drawer-head">
+          <div style="display:flex; align-items:center; gap:7px; min-width:0;">
+            <span class="dot dot-run" id="dr-dot"></span>
+            <strong id="dr-title" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">coder · sf-12</strong>
+            <span class="pill pill-wt mono" id="dr-branch">⎇ feat/slash-api</span>
+          </div>
+          <div style="display:flex; gap:5px;">
+            <button class="btn btn-danger" id="dr-stop" onclick="stopSubagentByUser()">Stop</button>
+            <button class="btn" onclick="closeDrawer()">✕</button>
+          </div>
+        </div>
+
+        <div class="rail-tabs" id="dr-tabs">
+          <button class="rail-tab active" id="dr-tab-tr" onclick="setDrawerTab('tr')">Transcript</button>
+          <button class="rail-tab" id="dr-tab-ch" onclick="setDrawerTab('ch')">Changes <span class="pill" id="dr-ch-cnt">2</span></button>
+        </div>
+
+        <div class="rail-scroll" id="dr-body"></div>
+      </div>
+    </div>
+
+    <!-- Right 2-Tab Collapsible Inspector -->
+    <div class="right" id="right-pane">
+      <div class="rail-tabs">
+        <button class="rail-tab active" id="rtab-orch" onclick="setRailTab('orch')">Orchestration</button>
+        <button class="rail-tab" id="rtab-ch" onclick="setRailTab('ch')">Changes <span class="pill" id="rail-ch-cnt">4</span></button>
+      </div>
+      <div class="rail-scroll" id="rail-content"></div>
+    </div>
+
+    <!-- New Chat Modal -->
+    <div class="modal-backdrop" id="new-chat-modal">
+      <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong>New orchestrator chat</strong>
+          <button class="btn" onclick="closeNewChat()">✕</button>
+        </div>
+        <div>
+          <label class="field-label">Workspace directory (project or existing worktree)</label>
+          <select class="select-full">
+            <option>subfleet-go (~/dev/nrw/subfleet-go · main)</option>
+            <option>subfleet-go-wt-slash (~/dev/nrw/subfleet-go-wt-slash · feat/slash-api)</option>
+            <option>asteria-v3 (~/dev/nrw/asteria-v3 · feat/board)</option>
+            <option>+ Select another directory…</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Orchestrator profile (from config.yaml)</label>
+          <select class="select-full">
+            <option>default · codex (gpt-5.4 / high)</option>
+            <option>default · pi (claude-sonnet-4 / high)</option>
+            <option>default · acp / antigravity</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Initial workflow (optional)</label>
+          <select class="select-full">
+            <option>None (free-form conversation)</option>
+            <option>coding</option>
+            <option>tech-solution</option>
+            <option>refactoring</option>
+          </select>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:6px; margin-top:4px;">
+          <button class="btn" onclick="closeNewChat()">Cancel</button>
+          <button class="btn btn-primary" onclick="closeNewChat()">Start chat</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const BACKENDS = {
+  codex: {
+    label: 'codex',
+    models: ['gpt-5.4', 'gpt-5.3-codex', 'o4-mini'],
+    thinking: ['High', 'XHigh', 'Medium', 'Low'],
+    steer: true,
+    commands: [{ cmd: '/compact', desc: 'compact context' }]
+  },
+  pi: {
+    label: 'pi',
+    models: ['claude-sonnet-4', 'gpt-5.4', 'gemini-2.5-pro'],
+    thinking: ['High', 'Medium', 'Low', 'Off'],
+    steer: true,
+    commands: [
+      { cmd: '/compact', desc: 'manual compaction (Pi RPC)' },
+      { cmd: '/review', desc: 'prompt template from get_commands' },
+      { cmd: '/skills', desc: 'loaded Pi skills' }
+    ]
+  },
+  acp: {
+    label: 'acp · agy',
+    models: ['gemini-3-pro', 'claude-sonnet-4'],
+    thinking: ['High', 'Medium'],
+    steer: true,
+    commands: [
+      { cmd: '/compact', desc: 'compact context (ACP)' },
+      { cmd: '/plan', desc: 'from available_commands_update' }
+    ]
+  },
+  generic: {
+    label: 'acp · generic',
+    models: ['default (ACP config)'],
+    thinking: [],
+    steer: false,
+    commands: [{ cmd: '/help', desc: 'from available_commands_update' }]
+  }
+};
+
+const CHATS = [
+  {
+    id: 'c1', title: 'Web Workbench & Slash Commands', proj: 'subfleet-go', pcode: 'SF', pcls: 'pb-sf',
+    branch: 'main', cwd: '~/dev/nrw/subfleet-go', backend: 'codex', status: 'running', time: '1m 14s',
+    external: false, workflow: { id: 'coding', stage: 'implement', rev: 4, steps: ['scope', 'design', 'implement', 'verify'] },
+    changes: [
+      { path: 'api/operator/main.tsp', add: 42, del: 4, diff: '+ model SlashCommand {\n+   name: string;\n+   source: "subfleet" | "backend";\n+ }\n  model WebSessionDetail {' },
+      { path: 'internal/usecase/session/driver_contract.go', add: 18, del: 2, diff: '+ type CommandCatalogHandle interface {\n+   ListCommands(ctx context.Context) ([]Command, error)\n+ }' },
+      { path: 'web/src/components/Composer.tsx', add: 64, del: 0, diff: '+ export function Composer({ commands, capabilities }) {' },
+      { path: 'docs/mcp-contract.md', add: 6, del: 1, diff: '+ {"session_id":"sf-3","outcome":"stopped","stopped_by":"user"}\n- {"session_id":"sf-3","outcome":"stopped"}' }
+    ]
+  },
+  {
+    id: 'c2', title: 'Design MCP message board', proj: 'asteria-v3', pcode: 'AS', pcls: 'pb-as',
+    branch: 'feat/board', cwd: '~/dev/nrw/asteria-v3', backend: 'pi', status: 'idle', time: '12m',
+    external: false, workflow: { id: 'tech-solution', stage: 'review', rev: 2, steps: ['problem', 'prd', 'solution', 'review'] },
+    changes: [
+      { path: 'docs/specs/board/prd.md', add: 24, del: 3, diff: '+ ## REQ.04 Real-time subscription delivery' }
+    ]
+  },
+  {
+    id: 'c3', title: 'External MCP · Claude Code', proj: 'subfleet-go', pcode: 'SF', pcls: 'pb-sf',
+    branch: 'main', cwd: '~/dev/nrw/subfleet-go', backend: 'claude (MCP)', status: 'idle', time: '40m',
+    external: true, workflow: { id: 'tech-solution', stage: 'prd', rev: 3, steps: ['problem', 'prd', 'solution'] },
+    changes: []
+  },
+  {
+    id: 'c4', title: 'Core algorithm refactoring', proj: 'calc-meal', pcode: 'CM', pcls: 'pb-cm',
+    branch: 'refactor-core', cwd: '~/dev/work/calc-meal', backend: 'acp · agy', status: 'idle', time: '2h',
+    external: false, workflow: null, changes: []
+  }
+];
+
+const SUBAGENTS = {
+  sf12: {
+    id: 'sf-12', role: 'coder', backend: 'codex', status: 'running', stoppedByUser: false, timer: '1m 14s',
+    cwd: '~/dev/nrw/subfleet-go-wt-slash', branch: 'feat/slash-api', separateWT: true,
+    task: 'Implement slash-command catalog API',
+    changes: [
+      { path: 'internal/infra/driver/pi/commands.go', add: 39, del: 0, diff: '+ // ListCommands exposes Pi RPC get_commands inventory.\n+ func (h *handle) ListCommands(ctx context.Context) ([]Command, error) {' },
+      { path: 'internal/infra/driver/acp/commands.go', add: 27, del: 3, diff: '+ // ListCommands snapshots latest available_commands_update.\n- // commands were only used internally' }
+    ]
+  },
+  sf13: {
+    id: 'sf-13', role: 'analyst', backend: 'pi', status: 'idle', stoppedByUser: false, timer: '1m 42s',
+    cwd: '~/dev/nrw/subfleet-go', branch: 'main', separateWT: false,
+    task: 'Verify driver capability matrix',
+    changes: []
+  }
+};
+
+let currentBackend = 'codex';
+let selectedChatId = 'c1';
+let groupMode = 'feed';
+let railTab = 'orch';
+let activeSub = null;
+let drawerTab = 'tr';
+let selectedSubDiff = 0;
+let attachments = ['ui-reference.png'];
+
+function setBackend(key) {
+  currentBackend = key;
+  ['codex', 'pi', 'acp', 'generic'].forEach(k => {
+    document.getElementById('be-' + k).classList.toggle('active', k === key);
+  });
+  const cfg = BACKENDS[key];
+  document.getElementById('top-be-pill').textContent = cfg.label;
+  document.getElementById('model-sel').innerHTML = cfg.models.map(m => `<option>${m}</option>`).join('');
+  const ts = document.getElementById('think-sel');
+  if (cfg.thinking.length) {
+    ts.classList.remove('hidden');
+    ts.innerHTML = cfg.thinking.map(t => `<option>${t}</option>`).join('');
+  } else {
+    ts.classList.add('hidden');
+  }
+  document.getElementById('queue-btn').classList.toggle('hidden', !cfg.steer);
+  document.getElementById('send-btn').textContent = cfg.steer ? 'Steer ↑' : 'Queue ↑';
+  document.getElementById('cap-pill').textContent = cfg.steer ? 'steer + queue + images' : 'actor queue + images';
+  document.getElementById('backend-slash-items').innerHTML =
+    `<div class="pop-sec">Backend commands (${cfg.label})</div>` +
+    cfg.commands.map(c => `
+      <div class="pop-item" onclick="insertToken('${c.cmd} ')">
+        <span><strong class="mono">${c.cmd}</strong> · ${c.desc}</span>
+        <span class="pill">${cfg.label}</span>
+      </div>
+    `).join('');
+}
+
+function toggleLeft() { document.getElementById('left-pane').classList.toggle('collapsed'); }
+function toggleRight() {
+  const rp = document.getElementById('right-pane');
+  rp.classList.toggle('collapsed');
+  document.getElementById('right-toggle').classList.toggle('active', !rp.classList.contains('collapsed'));
+}
+function toggleFilters() { document.getElementById('filter-pop').classList.toggle('open'); }
+function toggleWorking() { document.getElementById('working-list').classList.toggle('hidden'); }
+function toggleSettled() { document.getElementById('settled-list').classList.toggle('hidden'); }
+function openNewChat() { document.getElementById('new-chat-modal').classList.add('open'); }
+function closeNewChat() { document.getElementById('new-chat-modal').classList.remove('open'); }
+
+function setGroup(g) {
+  groupMode = g;
+  ['feed', 'status', 'project'].forEach(k => document.getElementById('grp-' + k).classList.toggle('active', k === g));
+  renderSidebar();
+}
+
+function setRailTab(t) {
+  railTab = t;
+  document.getElementById('rtab-orch').classList.toggle('active', t === 'orch');
+  document.getElementById('rtab-ch').classList.toggle('active', t === 'ch');
+  renderRightRail();
+}
+
+function selectChat(id) {
+  selectedChatId = id;
+  closeDrawer();
+  renderAll();
+}
+
+function renderSidebarCard(c) {
+  const running = c.status === 'running';
+  return `
+    <div class="sb-item ${c.id === selectedChatId ? 'selected' : ''}" onclick="selectChat('${c.id}')">
+      <div class="sb-row1">
+        <span style="display:inline-flex; align-items:center; gap:5px;">
+          <span class="proj-badge ${c.pcls}">${c.pcode}</span>
+          <span class="muted">${c.proj}</span>
+        </span>
+        <span class="${running ? '' : 'muted'}" style="${running ? 'color:#60a5fa; font-weight:600;' : ''}">${running ? '◌ ' + c.time : c.time}</span>
+      </div>
+      <div class="sb-title">${c.title}</div>
+      <div class="sb-sub">
+        <span class="mono">⎇ ${c.branch}${c.id === 'c1' ? ' · 2 sub' : ''}</span>
+        <span>${c.external ? 'MCP (ro)' : c.backend}</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderSidebar() {
+  const q = document.getElementById('search-input').value.trim().toLowerCase();
+  const pf = document.getElementById('proj-filter').value;
+  const hideExt = document.getElementById('flt-ext').checked;
+  const onlyWf = document.getElementById('flt-wf').checked;
+
+  const list = CHATS.filter(c => {
+    if (pf !== 'all' && c.proj !== pf) return false;
+    if (hideExt && c.external) return false;
+    if (onlyWf && !c.workflow) return false;
+    if (q && !c.title.toLowerCase().includes(q) && !c.proj.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const working = list.filter(c => c.status === 'running');
+  const rest = list.filter(c => c.status !== 'running');
+
+  document.getElementById('working-cnt').textContent = working.length + ' ▾';
+  document.getElementById('working-list').innerHTML = working.map(renderSidebarCard).join('') ||
+    `<div class="muted" style="font-size:11px; padding:4px;">None active</div>`;
+
+  const sb = document.getElementById('sb-list');
+  if (groupMode === 'feed') {
+    sb.innerHTML = rest.map(renderSidebarCard).join('');
+  } else if (groupMode === 'status') {
+    sb.innerHTML = `<div class="sb-group-head"><span>Idle / Recent</span><span>${rest.length}</span></div>` +
+      rest.map(renderSidebarCard).join('');
+  } else {
+    const byProj = {};
+    rest.forEach(c => (byProj[c.proj] ||= []).push(c));
+    sb.innerHTML = Object.keys(byProj).map(p =>
+      `<div class="sb-group-head"><span>📁 ${p}</span><span>${byProj[p].length}</span></div>` +
+      byProj[p].map(renderSidebarCard).join('')
+    ).join('');
+  }
+}
+
+function renderChat() {
+  const c = CHATS.find(x => x.id === selectedChatId) || CHATS[0];
+  document.getElementById('top-proj-badge').textContent = c.pcode;
+  document.getElementById('top-proj-badge').className = 'proj-badge ' + c.pcls;
+  document.getElementById('top-proj-name').textContent = c.proj;
+  document.getElementById('top-branch').textContent = '⎇ ' + c.branch;
+  document.getElementById('top-chat-title').textContent = c.title;
+  document.getElementById('composer-wrap').classList.toggle('hidden', c.external);
+
+  const stream = document.getElementById('chat-stream');
+  if (c.external) {
+    stream.innerHTML = `
+      <div class="section-card" style="padding:10px 12px;">
+        <strong>External MCP Orchestrator · Claude Code (read-only)</strong>
+        <div class="muted" style="margin-top:4px;">Controlled from an external CLI client. Standalone workflows and delegated subagents are visible in the right inspector.</div>
+      </div>
+    `;
+    return;
+  }
+
+  if (c.id !== 'c1') {
+    stream.innerHTML = `
+      <div class="msg-user">Check current task status in ${c.proj}.</div>
+      <div>All checks are settled and no subagents are currently active. Ready for the next instruction.</div>
+    `;
+    return;
+  }
+
+  const s12 = SUBAGENTS.sf12;
+  const waitingHTML = s12.stoppedByUser
+    ? `<div class="stop-notice">
+         <strong>Subagent coder (sf-12) was stopped by the user.</strong><br/>
+         The orchestrator received <span class="mono">outcome: "stopped", stopped_by: "user"</span> from <code>subagent_wait</code> and pauses for instructions instead of auto-retrying.
+       </div>`
+    : `<div class="waiting-bar">
+         <span><span class="dot dot-run"></span> Waiting on 1 subagent: <strong>coder</strong> (Implement slash-command API in wt-slash)</span>
+         <button class="btn btn-danger" onclick="stopSubagentByUser()">Stop</button>
+       </div>`;
+
+  stream.innerHTML = `
+    <div class="msg-user">
+      <div class="img-thumb">🖼 <span class="mono">layout-reference.png</span> <span class="muted">148 KB</span></div>
+      <div>Implement the slash-command catalog in separate worktree <code>wt-slash</code> and verify against <span class="mono">@docs/mcp-contract.md</span>.</div>
+    </div>
+
+    <div class="worked-line" onclick="this.nextElementSibling.classList.toggle('hidden')">
+      ▸ Worked for 18s (3 steps collapsed)
+    </div>
+    <div class="section-card hidden" style="padding:8px 10px;">
+      <div class="mono muted">
+        ✓ read_file docs/mcp-contract.md<br/>
+        ✓ workflow_transition design → implement (rev 4)<br/>
+        ✓ subagent_start coder (cwd: ~/dev/nrw/subfleet-go-wt-slash)
+      </div>
+    </div>
+
+    <div class="fleet-inline" onclick="openSubagent('sf12')">
+      <span style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="dot ${s12.status === 'running' ? 'dot-run' : 'dot-warn'}"></span>
+        <strong>2 subagents</strong>
+        <span class="muted">${s12.status === 'running' ? '1 working · 1 done' : '1 stopped by user · 1 done'}</span>
+        <span class="pill pill-wt mono">⎇ feat/slash-api</span>
+      </span>
+      <span class="mono muted">${s12.timer} ▾</span>
+    </div>
+
+    <div>
+      Recorded findings in <span class="file-link" onclick="openFile('driver-capabilities.md')">driver-capabilities.md</span>.
+      <code>analyst</code> completed the capability audit; <code>coder</code> is implementing the driver adapters in worktree <code>feat/slash-api</code>.
+    </div>
+
+    ${waitingHTML}
+  `;
+}
+
+function renderChangesRows(files, cwd, branch, isSub) {
+  if (!files.length) {
+    return `<div class="muted" style="padding:8px 2px; font-size:12px;">No uncommitted changes in <span class="mono">${cwd}</span>.</div>`;
+  }
+  return `
+    <div class="mono muted" style="font-size:10.5px; padding:6px 2px 4px 2px;">${cwd} (⎇ ${branch})</div>
+    ${files.map((f, idx) => `
+      <div class="file-row" onclick="${isSub ? `selectSubDiffFile(${idx})` : `openOrchDiff(${idx})`}">
+        <span class="file-name mono">${f.path}</span>
+        <span class="mono" style="flex-shrink:0;"><span class="stat-add">+${f.add}</span> <span class="stat-del">-${f.del}</span></span>
+      </div>
+    `).join('')}
+  `;
+}
+
+function renderRightRail() {
+  const c = CHATS.find(x => x.id === selectedChatId) || CHATS[0];
+  document.getElementById('rail-ch-cnt').textContent = c.changes.length;
+  const el = document.getElementById('rail-content');
+
+  if (railTab === 'orch') {
+    const wfHTML = c.workflow ? `
+      <div class="section-card">
+        <div class="card-head">
+          <span>◆ Workflow · ${c.workflow.id}</span>
+          <span class="mono muted">rev ${c.workflow.rev}</span>
+        </div>
+        <div class="card-body">
+          <div class="wf-steps">
+            ${c.workflow.steps.map(st => {
+              const i = c.workflow.steps.indexOf(st);
+              const cur = c.workflow.steps.indexOf(c.workflow.stage);
+              const cls = i < cur ? 'done' : i === cur ? 'now' : '';
+              return `<span class="wf-step ${cls}">${i < cur ? '✓ ' : i === cur ? '● ' : ''}${st}</span>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    ` : `<div class="section-card" style="padding:9px 10px;"><span class="muted">No active workflow</span></div>`;
+
+    const s12 = SUBAGENTS.sf12;
+    const s13 = SUBAGENTS.sf13;
+    const lineageHTML = c.id === 'c1' ? `
+      <div class="section-card">
+        <div class="card-head">
+          <span>Lineage · ${s12.status === 'running' ? '1 running' : '0 running'}</span>
+          <span class="mono muted">2 total</span>
+        </div>
+        <div class="card-body">
+          <div class="lineage-row" onclick="openSubagent('sf12')">
+            <div class="lineage-top">
+              <span style="display:inline-flex; align-items:center; gap:6px;">
+                <span class="dot ${s12.status === 'running' ? 'dot-run' : 'dot-warn'}"></span>
+                <strong>${s12.role}</strong>
+                <span class="mono muted">${s12.id}</span>
+              </span>
+              ${s12.stoppedByUser ? `<span class="pill pill-warn">stopped (user)</span>` : `<span class="mono muted">${s12.timer}</span>`}
+            </div>
+            <div class="muted" style="font-size:11px;">${s12.task}</div>
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              <span class="pill">${s12.backend}</span>
+              <span class="pill pill-wt mono">⎇ ${s12.branch} · 2 files</span>
+            </div>
+          </div>
+
+          <div class="lineage-row" onclick="openSubagent('sf13')">
+            <div class="lineage-top">
+              <span style="display:inline-flex; align-items:center; gap:6px;">
+                <span class="dot dot-idle"></span>
+                <strong>${s13.role}</strong>
+                <span class="mono muted">${s13.id}</span>
+              </span>
+              <span class="pill pill-ok">done</span>
+            </div>
+            <div class="muted" style="font-size:11px;">${s13.task}</div>
+            <div style="display:flex; gap:5px;">
+              <span class="pill">${s13.backend}</span>
+              <span class="mono muted">main</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    ` : `<div class="section-card" style="padding:9px 10px;"><span class="muted">No delegated subagents</span></div>`;
+
+    el.innerHTML = wfHTML + lineageHTML;
+  } else {
+    el.innerHTML = `
+      <div class="section-card">
+        <div class="card-head">
+          <span>Git Changes · session cwd</span>
+          <span class="mono">${c.changes.length} files</span>
+        </div>
+        <div class="card-body">
+          ${renderChangesRows(c.changes, c.cwd, c.branch, false)}
+        </div>
+      </div>
+      ${c.id === 'c1' ? `
+        <div class="section-card" style="padding:8px 10px; font-size:11.5px;">
+          <div class="muted">Other worktrees in this orchestration:</div>
+          <div class="file-row" onclick="openSubagent('sf12', 'ch')">
+            <span class="mono"><strong>coder sf-12</strong> · ⎇ feat/slash-api</span>
+            <span class="pill pill-wt">2 files →</span>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+}
+
+function renderAttachments() {
+  const row = document.getElementById('attach-row');
+  if (!attachments.length) {
+    row.classList.add('hidden');
+    return;
+  }
+  row.classList.remove('hidden');
+  row.innerHTML = attachments.map((name, i) => `
+    <span class="attach-chip">
+      🖼 <span class="mono">${name}</span>
+      <span style="cursor:pointer; opacity:0.7;" onclick="removeAttachment(${i})">✕</span>
+    </span>
+  `).join('');
+}
+function addAttachment() {
+  attachments.push('screenshot-' + (attachments.length + 1) + '.png');
+  renderAttachments();
+}
+function removeAttachment(i) {
+  attachments.splice(i, 1);
+  renderAttachments();
+}
+
+function togglePop(which) {
+  const s = document.getElementById('slash-pop');
+  const a = document.getElementById('at-pop');
+  if (which === 'slash') {
+    a.classList.remove('open');
+    s.classList.toggle('open');
+  } else {
+    s.classList.remove('open');
+    a.classList.toggle('open');
+  }
+}
+function insertToken(tok) {
+  const inp = document.getElementById('composer-input');
+  inp.value += tok;
+  inp.focus();
+  document.getElementById('slash-pop').classList.remove('open');
+  document.getElementById('at-pop').classList.remove('open');
+}
+
+function openSubagent(key, tab = 'tr') {
+  activeSub = SUBAGENTS[key];
+  drawerTab = tab;
+  selectedSubDiff = 0;
+  document.getElementById('dr-tabs').classList.remove('hidden');
+  document.getElementById('dr-title').textContent = `${activeSub.role} · ${activeSub.id} (${activeSub.backend})`;
+  document.getElementById('dr-branch').textContent = '⎇ ' + activeSub.branch;
+  document.getElementById('dr-branch').className = 'pill mono ' + (activeSub.separateWT ? 'pill-wt' : 'pill-branch');
+  document.getElementById('dr-dot').className = 'dot ' + (activeSub.status === 'running' ? 'dot-run' : activeSub.stoppedByUser ? 'dot-warn' : 'dot-idle');
+  document.getElementById('dr-stop').classList.toggle('hidden', activeSub.status !== 'running');
+  document.getElementById('dr-ch-cnt').textContent = activeSub.changes.length;
+  document.getElementById('drawer').classList.add('open');
+  renderDrawer();
+}
+
+function stopSubagentByUser() {
+  const s = SUBAGENTS.sf12;
+  s.status = 'stopped';
+  s.stoppedByUser = true;
+  renderAll();
+  if (activeSub && activeSub.id === 'sf-12') {
+    openSubagent('sf12', drawerTab);
+  }
+}
+
+function setDrawerTab(t) {
+  drawerTab = t;
+  renderDrawer();
+}
+function selectSubDiffFile(idx) {
+  selectedSubDiff = idx;
+  renderDrawer();
+}
+
+function renderDiffBox(f, cwd) {
+  const lines = f.diff.split('\n').map(l => {
+    const cls = l.startsWith('+') ? 'diff-add' : l.startsWith('-') ? 'diff-del' : '';
+    return `<div class="diff-line ${cls}">${l.replace(/</g, '&lt;')}</div>`;
+  }).join('');
+  return `
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <span class="mono muted">${cwd}</span>
+      <span class="mono"><span class="stat-add">+${f.add}</span> <span class="stat-del">-${f.del}</span></span>
+    </div>
+    <div class="diff-box">${lines}</div>
+  `;
+}
+
+function renderDrawer() {
+  if (!activeSub) return;
+  document.getElementById('dr-tab-tr').classList.toggle('active', drawerTab === 'tr');
+  document.getElementById('dr-tab-ch').classList.toggle('active', drawerTab === 'ch');
+  const body = document.getElementById('dr-body');
+
+  if (drawerTab === 'tr') {
+    body.innerHTML = `
+      <div class="section-card" style="padding:9px 10px;">
+        <strong>${activeSub.task}</strong>
+        <div class="mono muted" style="margin-top:3px;">cwd: ${activeSub.cwd}</div>
+        ${activeSub.stoppedByUser ? `<div style="margin-top:6px;"><span class="pill pill-warn">Stopped by user (stopped_by: user)</span></div>` : ''}
+      </div>
+      <div class="section-card" style="padding:9px 10px;">
+        <div class="mono muted">✓ read_file internal/infra/driver/pi/submission/correlated_steer.go</div>
+        <div class="mono muted" style="margin-top:3px;">▸ ${activeSub.status === 'running' ? 'editing internal/infra/driver/pi/commands.go…' : activeSub.stoppedByUser ? 'stopped manually by operator in Web UI' : 'completed without errors'}</div>
+      </div>
+      <div class="muted" style="font-size:12px;">
+        Read-only transcript view + <code>Stop</code> button (no direct prompt input to subagents). Switch to <strong>Changes (${activeSub.changes.length})</strong> to inspect git diffs in this subagent's worktree.
+      </div>
+    `;
+  } else {
+    const f = activeSub.changes[selectedSubDiff];
+    body.innerHTML = `
+      <div class="section-card">
+        <div class="card-body" style="border-top:0; padding-top:4px;">
+          ${renderChangesRows(activeSub.changes, activeSub.cwd, activeSub.branch, true)}
+        </div>
+      </div>
+      ${f ? renderDiffBox(f, activeSub.cwd) : ''}
+    `;
+  }
+}
+
+function openOrchDiff(idx) {
+  const c = CHATS.find(x => x.id === selectedChatId) || CHATS[0];
+  const f = c.changes[idx];
+  if (!f) return;
+  activeSub = null;
+  document.getElementById('dr-tabs').classList.add('hidden');
+  document.getElementById('dr-title').textContent = f.path;
+  document.getElementById('dr-branch').textContent = '⎇ ' + c.branch;
+  document.getElementById('dr-branch').className = 'pill mono pill-branch';
+  document.getElementById('dr-dot').className = 'dot dot-live';
+  document.getElementById('dr-stop').classList.add('hidden');
+  document.getElementById('drawer').classList.add('open');
+  document.getElementById('dr-body').innerHTML = renderDiffBox(f, c.cwd);
+}
+
+function openFile(name) {
+  activeSub = null;
+  document.getElementById('dr-tabs').classList.add('hidden');
+  document.getElementById('dr-title').textContent = name;
+  document.getElementById('dr-branch').textContent = 'FileViewer';
+  document.getElementById('dr-branch').className = 'pill';
+  document.getElementById('dr-dot').className = 'dot dot-live';
+  document.getElementById('dr-stop').classList.add('hidden');
+  document.getElementById('drawer').classList.add('open');
+  document.getElementById('dr-body').innerHTML = `
+    <div class="section-card" style="padding:10px 12px;">
+      <div class="mono" style="white-space:pre-wrap;"># Driver Capabilities\n\n- codex: per-turn model/effort, turn/steer, images\n- pi: set_model, get_commands, steer/follow_up, images\n- acp: set_config_option, available_commands_update, images</div>
+    </div>
+  `;
+}
+
+function closeDrawer() { document.getElementById('drawer').classList.remove('open'); }
+
+document.getElementById('composer-input').addEventListener('input', (e) => {
+  const v = e.target.value;
+  document.getElementById('slash-pop').classList.toggle('open', v.startsWith('/') && !v.includes(' '));
+  document.getElementById('at-pop').classList.toggle('open', /(^|\s)@[^\s]*$/.test(v));
+});
+
+function renderAll() {
+  renderSidebar();
+  renderChat();
+  renderRightRail();
+  renderAttachments();
+}
+
+setBackend('codex');
+renderAll();
+</script>
+</body>
+</html>
