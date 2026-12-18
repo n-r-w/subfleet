@@ -40,7 +40,7 @@ The target architecture realigns four orthogonal subsystem boundaries without in
 2. **Single-source rules for `setup` and `hook`:**
    - A new pure stdlib-only leaf package `internal/pkg/codexpolicy` owns the Codex async user-messaging tools disallowed in delegated sessions, supplying both the installation matcher for `usecase/setup/codex` and the tool-name check for `controller/hook/codex`.
    - A setup-owned `HookSubcommand` value type with `Matches(command string) bool` in `internal/usecase/setup` replaces the three copies of `commandHasSubcommand` across `usecase/setup/codex`, `infra/setup/codex`, and `infra/setup/claude`.
-   - `cmd/subfleet` performs configuration loading and orchestrator instruction resolution as separate sequential steps (preserving distinct error contexts and the explicit `pi --uninstall` config-load bypass) and passes plain `OrchestratorConfig` data without an I/O callback; `usecase/setup` normalizes the client name once for installer and client-settings lookup.
+   - `cmd/subfleet` performs configuration loading and orchestrator instruction resolution as separate sequential steps (preserving distinct error contexts and the explicit `pi --uninstall` config-load bypass) and normalizes the client key once for the bypass, settings selection and installer dispatch. Only selected settings cross the setup port; preserve original client spelling for diagnostics.
 3. **Monitoring projection and Watch boundaries:**
    - `usecase/webmonitor` narrows its `SessionSource` port to faults-only snapshots (`InspectLiveFaults`), avoiding `AttachHint` cloning/discarding; unused `AttachHint` fields and mappings are removed from `infra/operatorclient`, `usecase/watch`, and `controller/watch` (including the synthetic session in `controller/watch/model.go`).
    - HTTP `403`/`404` classification moves into `infra/operatorclient` via a `usecase/watch`-owned semantic sentinel (`watch.ErrScopeDenied`) without altering the `"HTTP %d: %s"` diagnostic string.
@@ -60,8 +60,8 @@ The target architecture realigns four orthogonal subsystem boundaries without in
 - **`internal/infra/driver/acp` (`generic`, `antigravity`, `updates`):** Base `Profile` interface contains only active operations (no `IgnoreUpdate`).
 - **`internal/controller/hook` (`antigravity`, `claude`, `codex`, `pi`) and `internal/usecase/clienthook`:** Adapters decode host envelopes and provide host capability flags; `usecase/clienthook` intrinsically applies top-level `SessionStart` fallback in `restoreDirect` without `FallbackToSessionStart`.
 - **`internal/pkg/codexpolicy` (new pure leaf package):** Standard-library-only package owning the list of Codex async user-messaging tools blocked in delegated sessions, deriving the anchored matcher regex and membership check. Consumed solely by `usecase/setup/codex` and `controller/hook/codex`.
-- **`internal/usecase/setup` (`codex`, `claude`) and `internal/infra/setup/{codex,claude}`:** `usecase/setup` owns `HookSubcommand` (`Matches(command)`) and normalizes the client key once for installer and client-settings lookup; `controller/setup` validates CLI input and formats action lines without I/O callbacks.
-- **`cmd/subfleet` (setup entry point):** Preserves the explicit `pi --uninstall` config-load skip and separates config loading from instructions-body resolution so existing error contexts stay intact, passing plain `OrchestratorConfig`.
+- **`internal/usecase/setup` (`codex`, `claude`) and `internal/infra/setup/{codex,claude}`:** `usecase/setup` owns `HookSubcommand` (`Matches(command)`) and dispatches by the normalized client key; `controller/setup` validates CLI input and formats action lines without I/O callbacks.
+- **`cmd/subfleet` (setup entry point):** Preserves the explicit `pi --uninstall` config-load skip and separates config loading from instructions-body resolution so existing error contexts stay intact, passing a resolved agent with only the selected client's settings.
 - **`internal/pkg/projection/session` (new domain-dependent pure package):** Pure monitoring read projection overlaying a live write fault matching `ID` and `LastSeq` onto committed `domain/session.View` while preserving committed `Failure` and `Outcome`. Consumed solely by `usecase/operator` and `usecase/webmonitor`.
 - **`internal/usecase/session` and `internal/repository/session`:** `usecase/session` derives explicit `AssignmentDisposition` per ordered `TurnUpdate`, exposes `InspectLiveFaults` for `webmonitor` (retaining `InspectLiveSessions` for `operator`), and implements `RecordWorkflowEvent` on `usecase/mcp.Sessions`. `repository/session` executes `AssignmentDisposition` atomically in SQL.
 - **`internal/usecase/workflow` and `internal/usecase/mcp`:** `usecase/workflow` (keeping `mu` for `RecentFailures`) returns committed `workflow.Event` on `Activate`, `Transition`, and `Exit` without observer callbacks. `usecase/mcp` mirrors delegated workflow events via `Sessions.RecordWorkflowEvent`.
@@ -186,7 +186,7 @@ flowchart TD
 - internal/app/ - Existing. Goal: remove web_admission.go (delegate to controller/http), remove ObserveSessionEvents call, resolve homeDir once and inject into webfile/webmonitor.
 - internal/controller/http/ - Existing. Goal: absorb dedicated web listener admission guard and share Host/Origin checks with distinct listener authority predicates.
 - internal/controller/web/ - Existing. Goal: replace handwritten SSE wire frame structs with generated api/operator/webapi models.
-- internal/controller/setup/ - Existing. Goal: remove ResolveBody callback and client-settings lookup from controller; keep CLI validation and output formatting.
+- internal/controller/setup/ - Existing. Goal: remove ResolveBody callback and move client-settings lookup to cmd/subfleet; keep CLI validation and output formatting.
 - internal/controller/hook/ (and antigravity/, claude/, codex/, pi/) - Existing. Goal: remove FallbackToSessionStart flag; delegate Codex blocked-tool check to internal/pkg/codexpolicy.
 - internal/controller/watch/ (and viewdata/) - Existing. Goal: remove unused AttachHint from viewdata.Session and synthetic session construction in model.go.
 - internal/infra/driver/acp/ (and generic/, antigravity/, updates/) - Existing. Goal: remove no-op Profile.IgnoreUpdate and its plumbing.
@@ -204,7 +204,7 @@ flowchart TD
 - internal/usecase/mcp/ - Existing. Goal: receive committed workflow.Event from Workflows port and mirror delegated events via Sessions.RecordWorkflowEvent.
 - internal/usecase/operator/ - Existing. Goal: call internal/pkg/projection/session for live write-fault overlay.
 - internal/usecase/session/ - Existing. Goal: compute explicit AssignmentDisposition per TurnUpdate; expose InspectLiveFaults for webmonitor.
-- internal/usecase/setup/ (and codex/, claude/) - Existing. Goal: define HookSubcommand; own client normalization and client-settings selection; use internal/pkg/codexpolicy for Codex pre-tool matcher.
+- internal/usecase/setup/ (and codex/, claude/) - Existing. Goal: define HookSubcommand; dispatch using the same normalized key used for settings selection; use internal/pkg/codexpolicy for Codex pre-tool matcher.
 - internal/usecase/watch/ - Existing. Goal: replace RejectionError with ErrScopeDenied; consume []domain/session.HistoryEvent directly; remove duplicate HistoryEvent types and AttachHint.
 - internal/usecase/webfile/ - Existing. Goal: accept injected homeDir and pass to internal/pkg/fileref.
 - internal/usecase/webmonitor/ - Existing. Goal: consume InspectLiveFaults only, accept injected homeDir, use internal/pkg/fileref and internal/pkg/projection/session.
@@ -217,7 +217,7 @@ flowchart TD
 - **`usecase/session.TurnUpdate` (modified internal contract):** Replaces `WithContext bool` with `Assignment AssignmentDisposition` (`AssignmentKeep`, `AssignmentClearPending`, `AssignmentDeferPending`, `AssignmentDelivered`).
 - **`usecase/mcp.WorkflowChange` / `WorkflowTransition` (new consumer contract types):** Carry committed `workflow.Event` alongside updated `workflow.Run` (plus `FirstVisit bool` for transitions).
 - **`usecase/setup.HookSubcommand` (new consumer value type):** Encapsulates a Subfleet hook subcommand fragment with `Matches(command string) bool`.
-- **`controller/setup.Request` (simplified):** Carries plain `mo.Option[OrchestratorConfig]` (resolved `Body string`, `HasInstructions bool`, `Clients map[string][]byte`) without `ResolveBody` callback.
+- **`controller/setup.Request` (simplified):** Retains `mo.Option[OrchestratorAgent]` with resolved body, independent `HasInstructions` and selected `ClientSettings` only. No resolver callback or all-client map crosses the port.
 - **`usecase/watch.Batch`, `watch.Session`, `viewdata.Session` (simplified):** `Batch.Events` uses `[]domain/session.HistoryEvent`; duplicate watch history types and `AttachHint` are removed (failure and workflow summary models remain intact).
 - **`controller/hook.RestoreInput` (simplified):** Drops `FallbackToSessionStart bool`.
 
@@ -227,9 +227,9 @@ flowchart TD
 - **`usecase/mcp.Sessions`:** `internal/usecase/mcp/interfaces.go`; consumer `usecase/mcp`; provider `usecase/session.Service`. Adds `RecordWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event)`.
 - **`usecase/webmonitor.SessionSource`:** `internal/usecase/webmonitor/interfaces.go`; consumer `usecase/webmonitor`; provider `usecase/session.Service`. Replaces `InspectLiveSessions()` with `InspectLiveFaults() map[string]session.View` (retaining event subscriptions).
 - **`usecase/watch.OperatorClient` and `usecase/watch.Subscription`:** `internal/usecase/watch/interfaces.go`; consumer `usecase/watch`; providers `infra/operatorclient.Client` and `infra/operatorclient.Subscription`. Return `[]domain/session.HistoryEvent` batches and mark HTTP `403`/`404` with `watch.ErrScopeDenied` while preserving `"HTTP %d: %s"`.
-- **`infra/driver/acp.Profile`:** `internal/infra/driver/acp/interfaces.go`; consumer `usecase/session` via `infra/driver/acp`; providers `acp/generic`, `acp/antigravity`. Removes `IgnoreUpdate`.
+- **`infra/driver/acp.Profile`:** `internal/infra/driver/acp/interfaces.go`; consumer `infra/driver/acp` (session consumes its own driver port); providers `acp/generic`, `acp/antigravity`. Removes `IgnoreUpdate`.
 - **`controller/http.ProtectWebHandler`:** Plain function in `internal/controller/http`; caller `internal/app`. Signature `(webMode, webPort string, web http.Handler) http.Handler`.
-- **`controller/setup.Usecase`:** `internal/controller/setup/interfaces.go`; consumer `controller/setup`; provider `usecase/setup.Service`. Accepts plain `Request` containing `OrchestratorConfig`.
+- **`controller/setup.Usecase`:** `internal/controller/setup/interfaces.go`; consumer `controller/setup`; provider `usecase/setup.Service`. Accepts `Request` with the selected optional agent.
 
 ## Contracts
 
@@ -238,11 +238,11 @@ flowchart TD
 
 ## Key Behavior
 
-- **Delegated workflow event mirroring (#1):** After each successful `Activate` (create or replace), `Transition`, or `Exit` for a delegated caller (`actor.SessionID` present), `usecase/mcp` invokes `Sessions.RecordWorkflowEvent` once with the actual committed `workflow.Event` (replacement event for replace, not synthesized from the successor). Refusals, lost races, and standalone runs trigger zero invocations. Existing best-effort post-commit semantics are preserved: mirror failures are logged and do not fail the already-committed workflow mutation. Initial assignment during `subagent_start` remains atomic in `repository/session` and is not mirrored again.
+- **Delegated workflow event mirroring (#1):** For creation, `usecase/workflow` constructs one activation event and passes it to `Repository.Create` for atomic persistence with the run. After each successful `Activate` (create or replace), `Transition`, or `Exit` for a delegated caller (`actor.SessionID` present), `usecase/mcp` invokes `Sessions.RecordWorkflowEvent` once with the actual committed `workflow.Event` (replacement event for replace, not synthesized from the successor). Refusals, lost races, and standalone runs trigger zero invocations. Existing best-effort post-commit semantics are preserved: mirror failures are logged and do not fail the already-committed workflow mutation. Initial assignment during `subagent_start` remains atomic in `repository/session` and is not mirrored again.
 - **Assignment disposition (#2):** Computed per ordered `TurnUpdate` (not once per transaction):
   - `TurnAccepted` or `TurnSteered` with delivered workflow context (`withContext == true`): `AssignmentDelivered` (clears both `pending_run_id` and `deferred_run_id`).
   - `TurnAccepted` or `TurnSteered` without workflow context: `AssignmentDeferPending` (transfers `pending_run_id` to `deferred_run_id` via `COALESCE(pending_run_id, deferred_run_id)` and clears `pending_run_id`).
-  - `TurnFinished` or `SteeringFailed` without acceptance: `AssignmentClearPending` (clears `pending_run_id`, preserves `deferred_run_id`).
+  - `TurnFinished` or `SteeringFailed` regardless of earlier acceptance: `AssignmentClearPending` (clears `pending_run_id`, preserves `deferred_run_id`).
   - All other updates: `AssignmentKeep`.
   - Separate `FailedAssignment`/`FailAssignment` closure and turn timestamps remain independent of disposition.
 - **HTTP admission (#3):** Primary listener continues accepting only `127.0.0.1` and `localhost` on primary port (retaining `net.SplitHostPort` behavior) and delegates unmatched non-legacy routes to the unwrapped `webCtrl`; dedicated local web listener accepts `localhost` and any loopback IPv4/IPv6 on its bound port; LAN mode uses `http.NewCrossOriginProtection()`.
@@ -271,7 +271,7 @@ Acyclic single-phase construction eliminates partially wired `workflow.Service` 
 
 ## Evolution, Compatibility, and Transition
 
-All changes are strictly internal with 100% external compatibility. Execution proceeds in four ordered blocks verified with `task fmt`, `task fix_dry_run`, `task lint`, `task generate` (for Web SSE), and `task check`.
+All changes are strictly internal with 100% external compatibility. See the [delivery plan](plan.md) for ordering and checks, including `task fmt`, `task fix_dry_run`, `task lint`, `task generate` (for Web SSE), and `task check`.
 
 ## Architectural Decisions
 
