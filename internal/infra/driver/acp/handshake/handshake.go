@@ -47,6 +47,7 @@ func HeadlessCapabilities() ClientCapabilities {
 
 // AgentCapabilities captures the negotiated agent capabilities returned by initialize.
 type AgentCapabilities struct {
+	Images             bool
 	LoadSession        bool
 	SupportsResume     bool
 	NativeSystemPrompt bool
@@ -55,9 +56,17 @@ type AgentCapabilities struct {
 
 // ConfigOption describes one advertised ACP session configuration option.
 type ConfigOption struct {
-	ID           string `json:"id"`
-	Category     string `json:"category"`
-	CurrentValue string `json:"currentValue"`
+	Type         string   `json:"type"`
+	Options      []Choice `json:"options"`
+	ID           string   `json:"id"`
+	Category     string   `json:"category"`
+	CurrentValue string   `json:"currentValue"`
+}
+
+// Choice represents a select value or a group of select values.
+type Choice struct {
+	Value   string   `json:"value"`
+	Options []Choice `json:"options"`
 }
 
 // SystemPromptAppend encodes the standard ACP v1 top-level systemPrompt append payload.
@@ -117,6 +126,9 @@ type initializeResult struct {
 
 // rawAgentCapability decodes standard and vendor-extended agentCapabilities.
 type rawAgentCapability struct {
+	Prompt struct {
+		Image bool `json:"image"`
+	} `json:"promptCapabilities"`
 	LoadSession         bool           `json:"loadSession"`
 	SessionCapabilities jsontext.Value `json:"sessionCapabilities"`
 	Meta                jsontext.Value `json:"_meta"`
@@ -160,6 +172,7 @@ func Initialize(
 		_ = json.Unmarshal(res.AgentCapabilities.SessionCapabilities, &sessCaps)
 	}
 	return AgentCapabilities{
+		Images:             res.AgentCapabilities.Prompt.Image,
 		LoadSession:        res.AgentCapabilities.LoadSession,
 		SupportsResume:     capabilityAdvertised(sessCaps.Resume),
 		NativeSystemPrompt: capabilityAdvertised(sessCaps.SystemPrompt),
@@ -176,10 +189,24 @@ func capabilityAdvertised(raw jsontext.Value) bool {
 	return kind != jsontext.KindNull && kind != jsontext.KindFalse
 }
 
+// MCPServer is the ACP stdio server registration for a single session.
+type MCPServer struct {
+	Name    string     `json:"name"`
+	Command string     `json:"command"`
+	Args    []string   `json:"args"`
+	Env     []Variable `json:"env"`
+}
+
+// Variable sets a process-local environment override for the stdio bridge.
+type Variable struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // sessionNewParams is the wire payload for ACP session/new.
 type sessionNewParams struct {
 	CWD          string              `json:"cwd"`
-	MCPServers   []any               `json:"mcpServers"`
+	MCPServers   []MCPServer         `json:"mcpServers"`
 	SystemPrompt *SystemPromptAppend `json:"systemPrompt,omitempty"`
 	Meta         any                 `json:"_meta,omitempty"`
 }
@@ -188,7 +215,7 @@ type sessionNewParams struct {
 type sessionResumeParams struct {
 	SessionID    string              `json:"sessionId"`
 	CWD          string              `json:"cwd"`
-	MCPServers   []any               `json:"mcpServers"`
+	MCPServers   []MCPServer         `json:"mcpServers"`
 	SystemPrompt *SystemPromptAppend `json:"systemPrompt,omitempty"`
 	Meta         any                 `json:"_meta,omitempty"`
 }
@@ -202,10 +229,11 @@ type rawSessionResult struct {
 // OpenSession sends session/new and validates that a non-empty sessionId is returned.
 func OpenSession(
 	ctx context.Context, call CallFunc, physicalCWD string, systemPrompt *SystemPromptAppend, meta any,
+	servers ...MCPServer,
 ) (SessionResult, error) {
 	raw, err := call(ctx, framing.MethodSessionNew, sessionNewParams{
 		CWD:          physicalCWD,
-		MCPServers:   []any{},
+		MCPServers:   servers,
 		SystemPrompt: systemPrompt,
 		Meta:         meta,
 	})
@@ -237,11 +265,12 @@ func ResumeSession(
 	caps AgentCapabilities,
 	preferResume bool,
 	suppressReplay func(bool),
+	servers ...MCPServer,
 ) (SessionResult, error) {
 	params := sessionResumeParams{
 		SessionID:    savedID,
 		CWD:          physicalCWD,
-		MCPServers:   []any{},
+		MCPServers:   servers,
 		SystemPrompt: systemPrompt,
 		Meta:         meta,
 	}

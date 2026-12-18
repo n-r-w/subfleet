@@ -1,0 +1,129 @@
+// External Pi RPC peer. Run the actual launch-scoped extension and its registered stdio server.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+
+const args = process.argv.slice(2);
+const value = key => { assert(args.includes(key)); return args[args.indexOf(key)+1]; };
+const scenario = process.env.SCENARIO;
+assert.equal(value('--mode'), 'rpc');
+assert.equal(value('--provider'), 'local');
+assert.equal(value('--session-dir'), process.cwd());
+assert(args.includes('--approve') && args.includes('--no-extensions'));
+assert.equal(value('--extension'), 'builtin:mcp');
+const extension = args[args.lastIndexOf('--extension')+1];
+const proof = process.env.SUBFLEET_MANAGED_PROOF;
+assert(proof && !process.env.SUBFLEET_SESSION_ID && !args.join(' ').includes(proof));
+assert(!readFileSync(extension, 'utf8').includes(proof));
+const sessionId = value('--session-id');
+const sessionFile = process.cwd()+'/history';
+const resume = existsSync(sessionFile);
+if (resume) assert.equal(JSON.parse(readFileSync(sessionFile, 'utf8')).id, sessionId);
+const line = obj => console.log(JSON.stringify(obj));
+const events = {};
+let server;
+let tools = [];
+const context = { mode: 'rpc', cwd: process.cwd(), ui: { notify(message, notifyType) {
+    if (scenario === 'nonce') message = JSON.stringify({...JSON.parse(message), nonce:'foreign'});
+    line({type:'extension_ui_request', method:'notify', id:'ready', message, notifyType});
+} } };
+await (await import(extension)).default({
+    on(name, fn) { events[name] = fn; },
+    registerMcpServer(name, config) { assert.equal(name, 'subfleet'); server = config; },
+    getActiveTools() { return tools; },
+});
+assert.equal(server.exposure, 'direct');
+assert.deepEqual(server.args.slice(0, 2), ['mcp', '--url']);
+assert.equal(server.env.SUBFLEET_MANAGED_PROOF, proof);
+assert(!process.env.SUBFLEET_MANAGED_PROOF);
+await events.session_start({}, context);
+const bridge = spawn(server.command, ['-test.run=^TestCLIErrorOutput$', '--', ...server.args], {
+    env: server.env, stdio: ['pipe', 'pipe', 'inherit'],
+});
+const replies = createInterface({input: bridge.stdout})[Symbol.asyncIterator]();
+let id = 0;
+async function call(method, params) {
+    bridge.stdin.write(JSON.stringify({jsonrpc:'2.0', method, params, id:++id})+'\n');
+    for (;;) {
+        const reply = JSON.parse((await replies.next()).value);
+        if (reply.id !== id) continue;
+        assert(!reply.error && !reply.result.isError, JSON.stringify(reply.error ?? reply.result.content));
+        return reply.result;
+    }
+}
+await call('initialize', {protocolVersion:'2025-11-25', capabilities:{}, clientInfo:{name:'pi',version:'1.10.0'}});
+bridge.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+tools = (await call('tools/list', {})).tools.map(t => 'mcp__subfleet__'+t.name);
+assert(tools.includes('mcp__subfleet__workflow_find'));
+if (scenario === 'inventory') tools = tools.filter(name => !name.endsWith('workflow_find'));
+if (scenario === 'extension-error') line({type:'extension_error',event:'session_start',error:'bootstrap failed'});
+if (scenario === 'question') line({type:'extension_ui_request', method:'confirm', id:'q'});
+async function discover() {
+    const init = await call('tools/call', {name:'init', arguments:{cwd:process.cwd()}});
+    assert.equal(JSON.parse(init.content[0].text).orchestrator_token, 'managed');
+    const found = await call('tools/call', {name:'workflow_find', arguments:{orchestrator_token:'managed'}});
+    assert.equal(JSON.parse(found.content[0].text).runs.length, 1);
+}
+if (resume) await discover();
+const models = ['fixture', 'next'].map(id => ({provider:'local', id, reasoning:true, input:['text','image']}));
+if (scenario === 'image-limit') models[0].inputLimits = {images:{maxPerMessage:1}};
+let model = models[0], thinkingLevel = 'high', queries = 0, cleared = false;
+for await (const input of createInterface({input:process.stdin})) {
+    const req = JSON.parse(input);
+    const reply = (data, error) => line({type:'response', id:req.id, command:req.type, success:!error, data, error});
+    switch (req.type) {
+        case 'get_state': reply({model, thinkingLevel, sessionId, sessionFile, isStreaming:false,
+            pendingMessageCount:0, messageCount:resume && scenario !== 'missing' ? 2 : 0}); break;
+        case 'get_available_models': reply({models:scenario === 'unavailable' ? [] : models}); break;
+        case 'get_available_thinking_levels': reply({levels:['low','high']}); break;
+        case 'get_commands': reply({commands:[{name:'mcp', source:scenario === 'changed-command' && queries++ > 0 ? 'prompt' : 'extension'}, {name:'review',source:'prompt'},
+            {name:'skill:review',source:'skill'}, {name:'stop',source:'extension'}]}); break;
+        case 'set_model': assert.equal(req.provider,'local'); assert.equal(req.modelId,'next'); model = models[1]; reply(model); break;
+        case 'set_thinking_level': assert.equal(req.level,'low'); if (scenario !== 'clamp') thinkingLevel = req.level; reply(); break;
+        case 'clear_queue': cleared = true; reply({steering:[],followUp:[]}); break;
+        case 'abort':
+            assert(cleared);
+            line({type:'message_update',assistantMessageEvent:{type:'text_delta',contentIndex:0,delta:'partial'}});
+            line({type:'agent_settled',aborted:true});
+            reply();
+            break;
+        case 'prompt': {
+            assert(!req.streamingBehavior);
+            if (resume) {
+                assert.equal(req.message, 'next');
+                reply({disposition:'started'});
+                await discover();
+                line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'continued'}],stopReason:'stop'}});
+                line({type:'agent_settled',aborted:false});
+                break;
+            }
+            assert(!existsSync(sessionFile));
+            if (req.message === '/mcp') { reply({disposition:'handled'}); break; }
+            const event = {messageType:'user', prompt:req.message, systemPromptOptions:{appendSystemPrompt:''}};
+            await events.before_agent_start(event, context);
+            assert(event.systemPromptOptions.appendSystemPrompt && !event.systemPromptOptions.appendSystemPrompt.includes(proof));
+            if (scenario === 'resume') {
+                assert.equal(req.message,'');
+                assert.equal(model.id,'next'); assert.equal(thinkingLevel,'low');
+                assert.equal(req.images[0].mimeType, 'image/png'); assert.equal(req.images[0].type,'image');
+                assert(Buffer.from(req.images[0].data,'base64').subarray(1,4).equals(Buffer.from('PNG')));
+            } else assert.equal(req.message,'  hello\n');
+            if (scenario === 'refused') { reply(undefined,'denied'); break; }
+            if (['queued','handled','unknown'].includes(scenario)) { reply({disposition:scenario}); break; }
+            reply({disposition:'started'});
+            if (scenario === 'interrupt') break;
+            writeFileSync(sessionFile, JSON.stringify({type:'session', id:sessionId, cwd:process.cwd(), timestamp:'2025-01-01T00:00:00Z'}));
+            await discover();
+            line({type:'tool_execution_start', toolCallId:'tool',toolName:'read',args:{path:'one'}});
+            line({type:'tool_execution_end',toolCallId:'tool',toolName:'read',result:{content:[{type:'text',text:'result'}]}});
+            line({type:'message_update',assistantMessageEvent:{type:'text_delta',contentIndex:0,delta:'part'}});
+            const failed = ['failed','aborted'].includes(scenario);
+            line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'complete'}],
+                stopReason:failed ? (scenario === 'failed' ? 'error' : 'aborted') : 'stop',errorMessage:failed?'native failure':undefined}});
+            line({type:'agent_settled',aborted:scenario==='aborted'});
+            break;
+        }
+        default: assert.fail(req.type);
+    }
+}

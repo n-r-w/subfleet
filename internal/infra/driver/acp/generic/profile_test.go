@@ -100,6 +100,7 @@ func TestGenericProfileBehavior(t *testing.T) {
 	require.Nil(t, p.SessionMeta(noNativeCaps, snap, true))
 
 	nativeCaps := handshake.AgentCapabilities{
+		Images:             false,
 		LoadSession:        false,
 		SupportsResume:     false,
 		NativeSystemPrompt: false,

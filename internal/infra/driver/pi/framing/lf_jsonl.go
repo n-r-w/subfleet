@@ -30,6 +30,16 @@ const (
 	EventMessageEnd = "message_end"
 	// EventExtensionError reports an extension failure.
 	EventExtensionError = "extension_error"
+	// EventUI carries extension notifications and interactive requests.
+	EventUI = "extension_ui_request"
+	// EventMessageUpdate carries a partial assistant response.
+	EventMessageUpdate = "message_update"
+	// EventToolStart marks the start of a tool invocation.
+	EventToolStart = "tool_execution_start"
+	// EventToolUpdate carries a partial tool result.
+	EventToolUpdate = "tool_execution_update"
+	// EventToolEnd carries the final tool result.
+	EventToolEnd = "tool_execution_end"
 	// EventSettled denotes the terminal outcome.
 	EventSettled = "agent_settled"
 	// ExtensionCommandEvent identifies a command handler failure.
@@ -48,23 +58,47 @@ const (
 
 // Command is one correlated JSONL request sent to Pi.
 type Command struct {
-	Type              string `json:"type"`
-	ID                string `json:"id"`
-	Message           string `json:"message,omitempty"`
-	StreamingBehavior string `json:"streamingBehavior,omitempty"`
+	Type              string  `json:"type"`
+	ID                string  `json:"id"`
+	Message           *string `json:"message,omitzero"`
+	Images            []Image `json:"images,omitempty"`
+	Provider          string  `json:"provider,omitempty"`
+	ModelID           string  `json:"modelId,omitempty"`
+	Level             string  `json:"level,omitempty"`
+	StreamingBehavior string  `json:"streamingBehavior,omitempty"`
+}
+
+// Image is a Pi image block; JSON encodes the raw bytes as base64.
+type Image struct {
+	Type string `json:"type"`
+	MIME string `json:"mimeType"`
+	Data []byte `json:"data"`
+}
+
+// AssistantUpdate carries an incremental text or reasoning block.
+type AssistantUpdate struct {
+	Type  string `json:"type"`
+	Delta string `json:"delta"`
 }
 
 // Envelope selects a single protocol record without decoding unrelated payloads.
 type Envelope struct {
-	Type          string         `json:"type"`
-	ID            string         `json:"id"`
-	Message       jsontext.Value `json:"message"`
-	Aborted       *bool          `json:"aborted"`
-	ExtensionPath string         `json:"extensionPath"`
-	Event         string         `json:"event"`
-	Error         string         `json:"error"`
-	Steering      []string       `json:"steering"`
-	FollowUp      []string       `json:"followUp"`
+	Type          string          `json:"type"`
+	ID            string          `json:"id"`
+	Message       jsontext.Value  `json:"message"`
+	Aborted       *bool           `json:"aborted"`
+	ExtensionPath string          `json:"extensionPath"`
+	Event         string          `json:"event"`
+	Error         string          `json:"error"`
+	Steering      []string        `json:"steering"`
+	FollowUp      []string        `json:"followUp"`
+	Method        string          `json:"method"`
+	Update        AssistantUpdate `json:"assistantMessageEvent"`
+	ToolCallID    string          `json:"toolCallId"`
+	ToolName      string          `json:"toolName"`
+	Result        jsontext.Value  `json:"result"`
+	PartialResult jsontext.Value  `json:"partialResult"`
+	IsError       bool            `json:"isError"`
 }
 
 // Acknowledgment keeps missing success distinct from an explicit refusal.

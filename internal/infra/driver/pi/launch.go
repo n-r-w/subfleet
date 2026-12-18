@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
@@ -21,9 +22,43 @@ func (s *Service) PrepareLaunch(
 	settings executionuc.LaunchSettings,
 	physicalCWD string,
 ) (executionuc.PreparedLaunch, error) {
-	snapshot, err := captureLaunch(settings)
+	var options agentSettings
+	if err := json.Unmarshal(settings.Role.Settings, &options); err != nil {
+		return executionuc.PreparedLaunch{}, fmt.Errorf("decode Pi role settings: %w", err)
+	}
+	snapshot, err := captureBackend(settings.Backend)
 	if err != nil {
 		return executionuc.PreparedLaunch{}, err
+	}
+	role := settings.Role
+	snapshot.SessionDir = cmp.Or(options.SessionDir, snapshot.SessionDir)
+	snapshot.Model, snapshot.Thinking = role.Model, role.Thinking
+	snapshot.Tools, snapshot.ExcludeTools = slices.Clone(role.Tools), slices.Clone(role.ExcludeTools)
+	snapshot.UseAgent = options.UseAgent
+	snapshot.Instructions, snapshot.InstructionsFile = role.Instructions, role.InstructionsFile
+	snapshot.ReplaceSystemPrompt = options.ReplaceSystemPrompt
+	return s.prepare(ctx, snapshot, physicalCWD)
+}
+
+// PrepareManaged captures the installation and root choices without a delegated role or bridge proof.
+func (s *Service) PrepareManaged(
+	ctx context.Context, settings executionuc.ManagedSettings, cwd string,
+) (executionuc.PreparedLaunch, error) {
+	snapshot, err := captureBackend(settings.Backend)
+	if err != nil {
+		return executionuc.PreparedLaunch{}, err
+	}
+	snapshot.Model, snapshot.Thinking = settings.Choice.Model, settings.Choice.Thinking
+	snapshot.Instructions = settings.Choice.Instructions
+	return s.prepare(ctx, snapshot, cwd)
+}
+
+func (s *Service) prepare(
+	ctx context.Context, snapshot launch.Snapshot, physicalCWD string,
+) (executionuc.PreparedLaunch, error) {
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		return executionuc.PreparedLaunch{}, fmt.Errorf("encode Pi launch: %w", err)
 	}
 	binding, ops := compat.ProbeExecutable(ctx, snapshot.Executable, physicalCWD, snapshot.Env, s.compatibility)
 	if binding.Failure != nil {
@@ -31,10 +66,6 @@ func (s *Service) PrepareLaunch(
 	}
 	if argErr := ops.validateExtraArgs(snapshot.ExtraArgs); argErr != nil {
 		return executionuc.PreparedLaunch{}, argErr
-	}
-	data, err := json.Marshal(snapshot)
-	if err != nil {
-		return executionuc.PreparedLaunch{}, fmt.Errorf("encode Pi launch: %w", err)
 	}
 	return executionuc.PreparedLaunch{
 		Driver:           driver.PiRPC,
@@ -101,18 +132,13 @@ func (s *Service) Launch(
 	return h, spawnErr
 }
 
-// captureLaunch resolves the executable and immutable structured role and backend settings.
-func captureLaunch(settings executionuc.LaunchSettings) (launch.Snapshot, error) {
+// captureBackend freezes only the installation defaults shared by both launch modes.
+func captureBackend(settings config.Backend) (launch.Snapshot, error) {
 	var backend backendSettings
-	if err := json.Unmarshal(settings.Backend.Settings, &backend); err != nil {
+	if err := json.Unmarshal(settings.Settings, &backend); err != nil {
 		return launch.Snapshot{}, fmt.Errorf("decode Pi installation settings: %w", err)
 	}
-	var options agentSettings
-	role := settings.Role
-	if err := json.Unmarshal(role.Settings, &options); err != nil {
-		return launch.Snapshot{}, fmt.Errorf("decode Pi role settings: %w", err)
-	}
-	path, err := compat.LookPath(settings.Backend.Bin, settings.Backend.Env)
+	path, err := compat.LookPath(settings.Bin, settings.Env)
 	if err != nil {
 		return launch.Snapshot{}, err
 	}
@@ -122,16 +148,16 @@ func captureLaunch(settings executionuc.LaunchSettings) (launch.Snapshot, error)
 	}
 	return launch.Snapshot{
 		Executable:          path,
-		ExtraArgs:           slices.Clone(settings.Backend.ExtraArgs),
-		Env:                 settings.Backend.Env,
-		SessionDir:          cmp.Or(options.SessionDir, backend.SessionDir),
-		Model:               role.Model,
-		Thinking:            role.Thinking,
-		Tools:               slices.Clone(role.Tools),
-		ExcludeTools:        slices.Clone(role.ExcludeTools),
-		UseAgent:            options.UseAgent,
-		Instructions:        role.Instructions,
-		InstructionsFile:    role.InstructionsFile,
-		ReplaceSystemPrompt: options.ReplaceSystemPrompt,
+		ExtraArgs:           slices.Clone(settings.ExtraArgs),
+		Env:                 settings.Env,
+		SessionDir:          backend.SessionDir,
+		Model:               "",
+		Thinking:            "",
+		Tools:               nil,
+		ExcludeTools:        nil,
+		UseAgent:            "",
+		Instructions:        "",
+		InstructionsFile:    "",
+		ReplaceSystemPrompt: false,
 	}, nil
 }

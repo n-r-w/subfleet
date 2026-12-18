@@ -435,6 +435,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	var settled []execution.Settlement
 	st := submission.State{
 		Epoch:            1,
+		Managed:          false,
 		SupportsSteering: true,
 		Instructions:     "",
 		NativePrompt:     true,

@@ -2,12 +2,17 @@ package acp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -16,6 +21,7 @@ import (
 // handle owns the ACP subprocess and its serialized two-goroutine protocol loop.
 type handle struct {
 	process       *proc.Process
+	proof         mo.Option[string]
 	commands      chan command
 	frames        chan framing.Envelope
 	scanDone      chan struct{}
@@ -31,7 +37,11 @@ type handle struct {
 	endErr        error // endErr is published by closing done.
 }
 
-var _ executionuc.AgentHandle = (*handle)(nil)
+var (
+	_ executionuc.AgentHandle      = (*handle)(nil)
+	_ executionuc.ManagedCommander = (*handle)(nil)
+	_ executionuc.ManagedSelector  = (*handle)(nil)
+)
 
 // commandKind identifies one serialized worker operation handled by the protocol loop.
 type commandKind uint8
@@ -40,6 +50,9 @@ const (
 	resumeCommand    commandKind = iota // resumeCommand initializes and reopens a saved ACP session.
 	submitCommand                       // submitCommand initializes/opens lazily and submits or steers a prompt.
 	interruptCommand                    // interruptCommand sends session/cancel and drains up to deadline.
+	openCommand
+	nativeCommand
+	selectCommand
 )
 
 // command delivers one AgentHandle method call to the protocol-owner goroutine.
@@ -48,6 +61,9 @@ type command struct {
 	kind      commandKind
 	backendID string
 	input     executionuc.Input
+	open      executionuc.ManagedOpen
+	action    chat.Action
+	choice    chat.Selection
 	result    chan commandResult
 }
 
@@ -68,11 +84,13 @@ func startHandle(
 	sess Session,
 	limits timeouts,
 	clientVersion string,
+	proof mo.Option[string],
 ) *handle {
 	handleCtx, cancel := context.WithCancel(ctx)
 	effectsCtx, cancelEffects := context.WithCancel(handleCtx)
 	h := &handle{
 		process:       process,
+		proof:         proof,
 		commands:      make(chan command),
 		frames:        make(chan framing.Envelope),
 		scanDone:      make(chan struct{}),
@@ -94,19 +112,37 @@ func startHandle(
 
 // ConfirmResume initializes ACP and reopens the saved session before any follow-up is submitted.
 func (h *handle) ConfirmResume(ctx context.Context, req executionuc.LaunchRequest) error {
-	return h.execute(ctx, resumeCommand, req.BackendID, executionuc.Input{}).err
+	cmd := newCommand(ctx, resumeCommand)
+	cmd.backendID = req.BackendID
+	return h.execute(cmd).err
 }
 
 // Submit opens a new session lazily on first turn and dispatches or steers the prompt non-blockingly.
 func (h *handle) Submit(ctx context.Context, input executionuc.Input, _ bool) error {
-	return h.execute(ctx, submitCommand, "", input).err
+	cmd := newCommand(ctx, submitCommand)
+	cmd.input = input
+	return h.execute(cmd).err
+}
+
+// Command dispatches only an explicitly selected command on this session.
+func (h *handle) Command(ctx context.Context, action chat.Action) error {
+	cmd := newCommand(ctx, nativeCommand)
+	cmd.action = action
+	return h.execute(cmd).err
+}
+
+// SelectSettings waits for native readback before ordinary submission.
+func (h *handle) SelectSettings(ctx context.Context, choice chat.Selection) error {
+	cmd := newCommand(ctx, selectCommand)
+	cmd.choice = choice
+	return h.execute(cmd).err
 }
 
 // Interrupt sends session/cancel and drains frames up to deadline without closing the subprocess.
 func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, error) {
 	// Unblock pending authorizations and writes without stopping observation of the retiring handle.
 	h.cancelEffects()
-	result := h.execute(ctx, interruptCommand, "", executionuc.Input{})
+	result := h.execute(newCommand(ctx, interruptCommand))
 	return result.drained, result.err
 }
 
@@ -122,20 +158,22 @@ func (h *handle) Close() error {
 	return h.closeErr
 }
 
-// execute hands one command to the protocol-owner goroutine and waits for its ordered result.
-func (h *handle) execute(
-	ctx context.Context,
-	kind commandKind,
-	backendID string,
-	input executionuc.Input,
-) commandResult {
-	cmd := command{
+func newCommand(ctx context.Context, kind commandKind) command {
+	return command{
 		ctx:       ctx,
 		kind:      kind,
-		backendID: backendID,
-		input:     input,
+		backendID: "",
+		input:     executionuc.Input{},
+		open:      executionuc.ManagedOpen{},
+		action:    chat.Action{},
+		choice:    chat.Selection{},
 		result:    make(chan commandResult, 1),
 	}
+}
+
+// execute hands one command to the protocol-owner goroutine and waits for its ordered result.
+func (h *handle) execute(cmd command) commandResult {
+	ctx := cmd.ctx
 	select {
 	case h.commands <- cmd:
 		return <-cmd.result
@@ -152,6 +190,16 @@ func (h *handle) execute(
 	}
 }
 
+const redactedProof = "[redacted]"
+
+// safeError also covers stderr attached to timeouts and process exits.
+func (h *handle) safeError(err error) error {
+	if proof, ok := h.proof.Get(); ok && err != nil && strings.Contains(err.Error(), proof) {
+		return errors.New(strings.ReplaceAll(err.Error(), proof, redactedProof))
+	}
+	return err
+}
+
 // scan reads LF-delimited JSON-RPC 2.0 frames from stdout, logging and tolerating non-JSON lines.
 func (h *handle) scan(ctx context.Context) {
 	defer close(h.scanDone)
@@ -163,12 +211,16 @@ func (h *handle) scan(ctx context.Context) {
 		if len(line) == 0 {
 			continue
 		}
+		// RPC errors may echo invalid registration parameters, including bridge env.
+		if proof, ok := h.proof.Get(); ok && bytes.Contains(line, []byte(proof)) {
+			line = bytes.ReplaceAll(line, []byte(proof), []byte(redactedProof))
+		}
 		var frame framing.Envelope
 		if err := json.Unmarshal(line, &frame); err != nil ||
 			(frame.Version != "" && frame.Version != framing.RPCVersion) {
 			slog.DebugContext(ctx, "ignoring non-JSON-RPC ACP stdout line",
 				slog.String("session_id", h.request.ID),
-				slog.String("line", string(line)),
+				slog.Int("bytes", len(line)),
 			)
 			continue
 		}

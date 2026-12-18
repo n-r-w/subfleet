@@ -1,0 +1,351 @@
+//go:build integration
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/app"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/testutil/upload"
+)
+
+// TestWorkbenchACP drives a real managed launch, tool evidence and native continuation through the public API.
+func TestWorkbenchACP(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{
+		"tool", "discovery", "disconnect", "refusal", "controls", "clamp", "load", "wrong-id",
+		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored", "command-failure", "echo",
+	} {
+		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
+	}
+}
+
+func startACPDaemon(t *testing.T, ctx context.Context, path string) (*operator.ClientWithResponses, func()) {
+	t.Helper()
+	load := func() (config.Config, error) { return app.LoadConfig(path) }
+	cfg, err := load()
+	require.NoError(t, err)
+	serving, cancel := context.WithCancel(ctx)
+	daemon, err := app.New(ctx, cfg, load, new(slog.LevelVar), "test")
+	require.NoError(t, err)
+	client, err := operator.NewClientWithResponses("http://" + daemon.Addr())
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- daemon.Serve(serving) }()
+	return client, func() {
+		cancel()
+		require.NoError(t, <-done)
+	}
+}
+
+func checkWorkbenchACP(t *testing.T, scenario string) {
+	t.Helper()
+	// Arrange the real daemon, fresh persistent store and a controllable peer replacing only the external CLI.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	flows, worker := managedFixtures(t, dir)
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	bin := filepath.Join(dir, "agy")
+	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, `#!/bin/sh
+if [ "$1" = --version ]; then echo 'agy 1.5.25'; exit; fi
+exec %q -test.run=^TestWorkbenchACPPeer$ -- "$@"
+`, exe), 0o700))
+	gate := filepath.Join(dir, "release")
+	require.NoError(t, syscall.Mkfifo(gate, 0o600))
+	signal, err := os.OpenFile(gate, os.O_RDWR, 0)
+	require.NoError(t, err)
+	defer func() { _ = signal.Close() }()
+	path := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `workflows_dir: %q
+server: {state_dir: %q, port: 0}
+backends:
+  fixture: {type: pi, bin: %q}
+  root: {type: acp, profile: antigravity, bin: %q, env: {SCENARIO: %q, SUBFLEET_SESSION_ID: sf-99}}
+agents:
+  worker: {backend: fixture, description: Worker}
+orchestrator:
+  agents: [worker]
+  workflows: [review]
+  managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
+`, flows, dir, worker, bin, scenario), 0o600))
+	client, stop := startACPDaemon(t, ctx, path)
+	defer func() {
+		if stop != nil {
+			stop()
+		}
+	}()
+	// Act before any task input, including a workflow on the first launch.
+	options, err := client.GetLaunchOptionsWithResponse(ctx)
+	require.NoError(t, err)
+	created, err := client.CreateTaskWithResponse(ctx, operator.WebCreateTask{
+		OperationId:   "launch",
+		Configuration: "coding",
+		Cwd:           dir,
+		PhysicalCwd:   dir,
+		Revision:      options.JSON200.Revision,
+		Workflow:      new("review"),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, created.JSON202, string(created.Body))
+	id := created.JSON202.TaskId
+	wait := func(ready func(*operator.WebTaskResponse) bool) *operator.WebTaskResponse {
+		t.Helper()
+		stream, e := client.GetWebStream(ctx, &operator.GetWebStreamParams{
+			Task:        &id,
+			AfterSeq:    new(int64),
+			Session:     nil,
+			LastEventID: nil,
+		})
+		require.NoError(t, e)
+		defer func() { _ = stream.Body.Close() }()
+		scanner := bufio.NewScanner(stream.Body)
+		for scanner.Scan() {
+			if scanner.Text() != "event: task_changed" {
+				continue
+			}
+			current, getErr := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+			require.NoError(t, getErr)
+			require.NotNil(t, current.JSON200)
+			if ready(current.JSON200) {
+				return current.JSON200
+			}
+		}
+		t.Fatalf("no ACP progress: %v", scanner.Err())
+		return nil
+	}
+	settled := func(v *operator.WebTaskResponse) bool {
+		return v.Chat.Status != "working" && v.Chat.Status != "starting" && v.Chat.Controls.ActiveOperation == nil
+	}
+	if scenario == "ignored" {
+		// Assert an open session with capabilities cannot accept input before the injected bridge lists tools.
+		pending := wait(func(v *operator.WebTaskResponse) bool { return len(v.Chat.Controls.Commands) > 0 })
+		require.Equal(t, "starting", pending.Chat.Status)
+		require.False(t, pending.Chat.CanSend)
+		_, err = signal.WriteString("x")
+		require.NoError(t, err)
+		failed := wait(settled)
+		require.Equal(t, "failed", failed.Chat.Status)
+		return
+	}
+	v := wait(settled)
+	// Assert a permission dialog prevents readiness even with a successful bridge handshake.
+	if scenario == "approval" {
+		require.False(t, v.Chat.CanSend)
+		require.Contains(t, *v.Chat.Error, "session/request_permission")
+		return
+	}
+	if scenario == "echo" {
+		// Assert an invalid-params echo retains the cause, never the launched proof.
+		require.NotNil(t, v.Chat.Error)
+		require.Contains(t, *v.Chat.Error, "bad server")
+		// rand.Text produces at least 26 base32 characters, independent of wrapping.
+		_, encoded, _ := strings.Cut(*v.Chat.Error, "credential=")
+		require.Less(t, len(strings.TrimRight(encoded, "\"")), 26)
+		return
+	}
+	if scenario == "missing-readback" {
+		require.False(t, v.Chat.CanSend)
+		require.NotNil(t, v.Chat.Error)
+		return
+	}
+	if v.Chat.Error != nil {
+		t.Fatal(*v.Chat.Error)
+	}
+	require.True(t, v.Chat.CanSend)
+	require.Len(t, v.Workflows, 1)
+	c := v.Chat.Controls
+	require.False(t, c.Steer)
+	require.Equal(t, "high", c.Effective.Thinking)
+	require.Len(t, c.Commands, 1)
+	require.Equal(t, "/compact", c.Commands[0].Name)
+	msg := operator.WebMessage{
+		OperationId:        "send",
+		Text:               "message",
+		Epoch:              nil,
+		CapabilityRevision: nil,
+		Command:            nil,
+		SteerAttempt:       nil,
+	}
+	var images [][]byte
+	if scenario == "controls" || scenario == "clamp" || scenario == "command-failure" {
+		// Act via a standalone native command, then change the next turn's configuration.
+		native := msg
+		native.OperationId, native.Text, native.Command = "compact", "/compact", new("/compact")
+		native.Epoch, native.CapabilityRevision = &v.Chat.Epoch, &c.CapabilityRevision
+		r, e := upload.SendMessage(ctx, t, client, id, native)
+		require.NoError(t, e)
+		require.NotNil(t, r.JSON202, string(r.Body))
+		v = wait(settled)
+		operation, e := client.GetOperationWithResponse(ctx, "compact")
+		require.NoError(t, e)
+		if scenario == "command-failure" {
+			require.Equal(t, "failed", operation.JSON200.Disposition)
+			require.Nil(t, v.Chat.Delivery)
+			return
+		}
+		require.Equal(t, "completed", operation.JSON200.Disposition)
+		// Assert command replacement, no ordinary turn, and confirmed image support.
+		c = v.Chat.Controls
+		require.Empty(t, c.Commands)
+		require.Nil(t, v.Chat.Delivery)
+		require.NotNil(t, c.Images)
+		require.Len(t, c.Models, 2)
+		change, e := client.ChangeSettingsWithResponse(ctx, id, operator.WebSettings{
+			OperationId:        "select",
+			Epoch:              v.Chat.Epoch,
+			CapabilityRevision: c.CapabilityRevision,
+			Revision:           c.SettingsRevision,
+			Model:              "next",
+			Thinking:           "low",
+		})
+		require.NoError(t, e)
+		require.NotNil(t, change.JSON202, string(change.Body))
+		images = append(images, screenshot(t, "png"))
+	} else {
+		require.Nil(t, c.Images)
+	}
+	// Act with a first ordinary turn. The peer holds settlement until the queue is durable.
+	sent, err := upload.SendMessage(ctx, t, client, id, msg, images...)
+	require.NoError(t, err)
+	require.NotNil(t, sent.JSON202, string(sent.Body))
+	if scenario == "tool" || scenario == "discovery" || scenario == "disconnect" {
+		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			OperationId: "queue",
+			Text:        "later",
+		})
+		require.NoError(t, e)
+		require.NotNil(t, queued.JSON202, string(queued.Body))
+		if scenario != "discovery" {
+			// Assert the child reservation alone commits execution before the parent emits output.
+			wait(func(v *operator.WebTaskResponse) bool {
+				return len(v.Sessions) == 1 && v.Chat.Delivery != nil && *v.Chat.Delivery == "acknowledged"
+			})
+		}
+		_, e = signal.WriteString("x")
+		require.NoError(t, e)
+	}
+	if scenario == "controls" {
+		// Assert incremental output is visible before a kind change or terminal response.
+		wait(func(v *operator.WebTaskResponse) bool {
+			for _, item := range v.Timeline {
+				if item.Chat != nil && item.Chat.Text != nil && *item.Chat.Text == "part" {
+					return true
+				}
+			}
+			return false
+		})
+		_, err = signal.WriteString("x")
+		require.NoError(t, err)
+	}
+	v = wait(settled)
+	// Assert an explicit refusal, unsupported readback and uncertain execution are distinct from acceptance.
+	require.NotNil(t, v.Chat.Delivery)
+	switch scenario {
+	case "clamp", "refusal":
+		require.Equal(t, "refused", *v.Chat.Delivery)
+		require.True(t, v.Chat.CanSend)
+		if scenario == "clamp" {
+			require.True(t, v.Chat.Controls.Pending)
+			require.Equal(t, "fixture", v.Chat.Controls.Effective.Model)
+		}
+		return
+	case "limit":
+		require.Equal(t, "acknowledged", *v.Chat.Delivery)
+		require.Equal(t, "failed", string(*v.Chat.Outcome))
+		return
+	case "discovery":
+		require.Equal(t, "uncertain", *v.Chat.Delivery)
+		require.Empty(t, v.Sessions)
+		require.True(t, v.Chat.Controls.Paused)
+		return
+	case "tool", "disconnect":
+		require.True(t, v.Chat.Controls.Paused)
+		require.Len(t, v.Chat.Controls.Queue, 1)
+		require.Len(t, v.Sessions, 1)
+		require.Equal(t, "failed", string(*v.Chat.Outcome))
+	default:
+		require.Equal(t, "completed", string(*v.Chat.Outcome))
+	}
+	require.Equal(t, "acknowledged", *v.Chat.Delivery)
+	var inputs int
+	for _, item := range v.Timeline {
+		if item.Kind == "input_sent" {
+			inputs++
+			require.Equal(t, "message", *item.Chat.Text)
+		}
+	}
+	require.Equal(t, 1, inputs)
+	if scenario == "controls" {
+		require.Equal(t, "next", v.Chat.Controls.Effective.Model)
+		require.Equal(t, "low", v.Chat.Controls.Effective.Thinking)
+		require.False(t, v.Chat.Controls.Pending)
+		var sequence []string
+		for _, item := range v.Timeline {
+			if item.Chat == nil {
+				continue
+			}
+			switch item.Kind {
+			case "text":
+				require.Equal(t, new(true), item.Chat.Delta)
+				sequence = append(sequence, *item.Chat.Text)
+			case "tool_call":
+				sequence = append(sequence, *item.Chat.Tool)
+			}
+		}
+		require.Equal(t, []string{"part", "ial", "read", "done"}, sequence)
+		return
+	}
+	// Act on a cold launch with a new loopback address, retaining the native conversation and workflow.
+	stop()
+	stop = nil
+	client, stop = startACPDaemon(t, ctx, path)
+	opened, err := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
+	require.NoError(t, err)
+	require.NotNil(t, opened.JSON202, string(opened.Body))
+	after := wait(settled)
+	// Assert replay is suppressed and a foreign session never becomes ready.
+	if scenario == "unsupported" {
+		require.Equal(t, "failed", after.Chat.Status)
+		require.NotNil(t, after.Chat.Error)
+		return
+	}
+	if scenario == "wrong-id" {
+		require.Equal(t, "failed", after.Chat.Status)
+		require.Contains(t, *after.Chat.Error, "foreign")
+		return
+	}
+	require.True(t, after.Chat.CanSend)
+	require.Equal(t, v.Workflows, after.Workflows)
+	require.Equal(t, v.Chat.Controls.Paused, after.Chat.Controls.Paused)
+	if scenario == "load" {
+		// Act after a history-loading continuation with fresh guidance.
+		msg.Text, msg.OperationId = "second", "follow-up"
+		follow, e := upload.SendMessage(ctx, t, client, id, msg)
+		require.NoError(t, e)
+		require.NotNil(t, follow.JSON202, string(follow.Body))
+		after = wait(settled)
+		// Assert the original and new turns share one conversation.
+		require.Equal(t, int64(2), *after.Chat.AttemptId)
+		require.Equal(t, "completed", string(*after.Chat.Outcome))
+	}
+	for _, item := range after.Timeline {
+		if item.Chat != nil && item.Chat.Text != nil {
+			require.NotEqual(t, "replayed", *item.Chat.Text)
+		}
+	}
+}

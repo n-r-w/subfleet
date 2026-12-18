@@ -28,6 +28,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 	var nextID int64
 	st := submission.State{
 		Epoch:            1,
+		Managed:          false,
 		SupportsSteering: false,
 		Instructions:     "be concise",
 		NativePrompt:     false,
@@ -89,6 +90,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 	var nextID int64
 	st := submission.State{
 		Epoch:            2,
+		Managed:          false,
 		SupportsSteering: true,
 		Instructions:     "",
 		NativePrompt:     true,
@@ -176,6 +178,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	var nextID int64
 	st := submission.State{
 		Epoch:            3,
+		Managed:          false,
 		SupportsSteering: true,
 		Instructions:     "",
 		NativePrompt:     true,

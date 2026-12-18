@@ -1,0 +1,145 @@
+package launch
+
+import (
+	"context"
+	"crypto/rand"
+	_ "embed"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/n-r-w/subfleet/internal/config/env"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
+)
+
+//go:embed managed_extension.js
+var extensionSource string
+
+const (
+	argNoExtensions = "--no-extensions"
+	argNoMCP        = "--no-mcp"
+	argNoApprove    = "--no-approve"
+	shortNoApprove  = "-na"
+	argNoSession    = "--no-session"
+	argResume       = "--resume"
+	shortResume     = "-r"
+	argContinue     = "--continue"
+	shortContinue   = "-c"
+	builtinMCP      = "builtin:mcp"
+	bridgeCommand   = "mcp"
+	bridgeURL       = "--url"
+	extensionFile   = "subfleet.js"
+	guidanceFile    = "guidance"
+	privateFileMode = 0o600
+)
+
+// Extension owns the private, per-handle bootstrap files. Its native ID is provisional until acceptance.
+type Extension struct {
+	ID, Nonce         string
+	dir, instructions string
+}
+
+// Close removes launch-only artifacts after the peer exits.
+func (e Extension) Close() error { return os.RemoveAll(e.dir) }
+
+// Refresh replaces the workflow section, not the operator's prompt or the frozen instructions.
+func (e Extension) Refresh(guidance string) error {
+	if e.instructions != "" {
+		guidance = e.instructions + "\n\n" + guidance
+	}
+	return os.WriteFile(filepath.Join(e.dir, guidanceFile), []byte(guidance), privateFileMode)
+}
+
+func validateManaged(open uc.ManagedOpen, args []string) error {
+	if open.Proof == "" || open.DaemonURL == "" || open.ListedTools == nil || open.Guidance == "" {
+		return errors.New("missing managed Pi bridge or guidance")
+	}
+	for _, arg := range args {
+		flag, _, _ := strings.Cut(arg, "=")
+		switch flag {
+		case argExtension, shortExtension, argNoMCP, argNoApprove, shortNoApprove, argNoSession, sessionPath,
+			argResume, shortResume, argContinue, shortContinue, ArgFork, ArgEndOptions, argMode, ArgSessionID:
+			return fmt.Errorf("configured Pi option %q conflicts with managed startup", flag)
+		}
+	}
+	return nil
+}
+
+// StartManaged loads only the RPC bootstrap and builtin MCP. The owner might have installed
+// startup hooks or file-based MCP entries, neither of which proves this epoch's readiness.
+func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, events chan<- uc.DriverEvent,
+	buildArgs func(Snapshot, string, bool) []string,
+) (*proc.Process, Extension, error) {
+	if err := validateManaged(open, snapshot.ExtraArgs); err != nil {
+		return nil, Extension{}, err
+	}
+	req := open.Request
+	id := req.BackendID
+	if id == "" {
+		fresh, err := uuid.NewRandom()
+		if err != nil {
+			return nil, Extension{}, err
+		}
+		id = fresh.String()
+	} else if err := uuid.Validate(id); err != nil {
+		return nil, Extension{}, fmt.Errorf("invalid saved Pi session ID: %w", err)
+	}
+	dir, err := os.MkdirTemp("", "subfleet-pi-*")
+	if err != nil {
+		return nil, Extension{}, err
+	}
+	ext := Extension{
+		ID:           id,
+		Nonce:        rand.Text(),
+		dir:          dir,
+		instructions: snapshot.Instructions,
+	}
+	if err = ext.install(open); err != nil {
+		return nil, Extension{}, errors.Join(err, ext.Close())
+	}
+	// Never put the guidance on argv. A cold session restores its own last selection.
+	snapshot.Instructions = ""
+	if req.BackendID != "" {
+		snapshot.Model, snapshot.Thinking = "", ""
+	}
+	args := buildArgs(snapshot, id, req.BackendID != "")
+	args = append(args, argNoExtensions, argExtension, builtinMCP, argExtension, filepath.Join(dir, extensionFile))
+	if err = uc.NewBarrierEvent(uc.PrepareEffect, req.Epoch).Publish(ctx, events); err != nil {
+		return nil, Extension{}, errors.Join(err, ext.Close())
+	}
+	const name, protocol = "Pi", "RPC"
+	process, err := proc.StartProcess(
+		ctx, name, protocol, snapshot.Executable, req.PhysicalCWD, args, snapshot.Env, proc.ManagedEnv(open.Proof),
+	)
+	if process == nil {
+		return nil, Extension{}, errors.Join(err, ext.Close())
+	}
+	return process, ext, err
+}
+
+func (e Extension) install(open uc.ManagedOpen) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(e.dir, guidanceFile)
+	if writeErr := os.WriteFile(path, []byte(open.Guidance), privateFileMode); writeErr != nil {
+		return writeErr
+	}
+	config, err := json.Marshal(map[string]any{
+		"command": exe, "args": []string{bridgeCommand, bridgeURL, open.DaemonURL},
+		"proofEnv": env.ManagedProofEnv, "nonce": e.Nonce, "guidance": path,
+	})
+	if err != nil {
+		return err
+	}
+	const module = "const config = %s;\n%s"
+	source := fmt.Appendf(nil, module, config, extensionSource)
+	return os.WriteFile(filepath.Join(e.dir, extensionFile), source, privateFileMode)
+}

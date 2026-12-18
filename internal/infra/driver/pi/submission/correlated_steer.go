@@ -54,7 +54,13 @@ type Transport struct {
 	pending    atomic.Pointer[rpcCall]
 	epoch      uint64
 	events     chan<- executionuc.DriverEvent
+	managed    *managedSession
 }
+
+var (
+	_ executionuc.ManagedSelector  = (*Transport)(nil)
+	_ executionuc.ManagedCommander = (*Transport)(nil)
+)
 
 // NewTransport constructs an RPC transport for a launched Pi process.
 func NewTransport(
@@ -69,6 +75,7 @@ func NewTransport(
 		pending:    atomic.Pointer[rpcCall]{},
 		epoch:      epoch,
 		events:     events,
+		managed:    nil,
 	}
 }
 
@@ -196,12 +203,20 @@ func newRPCCall(kind, message, steering, source string) (*rpcCall, error) {
 	if err != nil {
 		return nil, fmt.Errorf("allocate Pi %s ID: %w", kind, err)
 	}
+	var text *string
+	if kind == framing.CommandPrompt {
+		text = &message
+	}
 	return &rpcCall{
 		attemptID: 0,
 		command: framing.Command{
 			Type:              kind,
 			ID:                id.String(),
-			Message:           message,
+			Message:           text,
+			Images:            nil,
+			Provider:          "",
+			ModelID:           "",
+			Level:             "",
 			StreamingBehavior: steering,
 		},
 		reply:            make(chan error, 1),

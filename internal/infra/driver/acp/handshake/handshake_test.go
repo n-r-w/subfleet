@@ -91,6 +91,7 @@ func TestResumeSessionFallbackAndSuppression(t *testing.T) {
 		handshake.NewSystemPromptAppend("standing rules"),
 		nil,
 		handshake.AgentCapabilities{
+			Images:             false,
 			LoadSession:        true,
 			SupportsResume:     false,
 			NativeSystemPrompt: true,
@@ -128,6 +129,7 @@ func TestResumeSessionMismatchAndUnsupported(t *testing.T) {
 		nil,
 		nil,
 		handshake.AgentCapabilities{
+			Images:             false,
 			LoadSession:        false,
 			SupportsResume:     true,
 			NativeSystemPrompt: false,
@@ -180,9 +182,9 @@ func TestApplyOptionsCategoryFirstAndLegacyFallback(t *testing.T) {
 	}
 
 	opts := []handshake.ConfigOption{
-		{ID: "vendor-model-id", Category: handshake.CategoryModel, CurrentValue: ""},
-		{ID: "vendor-think-id", Category: handshake.CategoryThoughtLevel, CurrentValue: ""},
-		{ID: "vendor-mode-id", Category: handshake.CategoryMode, CurrentValue: ""},
+		{ID: "vendor-model-id", Category: handshake.CategoryModel, Type: "", Options: nil, CurrentValue: ""},
+		{ID: "vendor-think-id", Category: handshake.CategoryThoughtLevel, Type: "", Options: nil, CurrentValue: ""},
+		{ID: "vendor-mode-id", Category: handshake.CategoryMode, Type: "", Options: nil, CurrentValue: ""},
 	}
 
 	// Act with advertised configOptions where setting model renames thought_level and removes mode.
@@ -237,7 +239,7 @@ func TestApplyOptionsCategoryFirstAndLegacyFallback(t *testing.T) {
 	// Act with custom profile fallback option IDs when category is omitted.
 	calls = nil
 	customOpts := []handshake.ConfigOption{
-		{ID: "custom_think", Category: "", CurrentValue: ""},
+		{ID: "custom_think", Category: "", Type: "", Options: nil, CurrentValue: ""},
 	}
 	require.NoError(t, handshake.ApplyOptions(
 		t.Context(),

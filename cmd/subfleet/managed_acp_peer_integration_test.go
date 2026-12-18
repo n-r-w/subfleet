@@ -1,0 +1,269 @@
+//go:build integration
+
+package main
+
+import (
+	"bufio"
+	"encoding/base64"
+	"encoding/json/v2"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+)
+
+// TestWorkbenchACPPeer checks native ACP frames and launches the injected bridge as a separate process.
+func TestWorkbenchACPPeer(t *testing.T) {
+	t.Parallel()
+	if !slices.Contains(os.Args, "--") {
+		return
+	}
+	// Arrange a headless versioned peer with mutable options and no local Subfleet registration.
+	scenario := os.Getenv("SCENARIO")
+	require.Empty(t, os.Getenv("SUBFLEET_SESSION_ID"))
+	inherited, present := os.LookupEnv("SUBFLEET_MANAGED_PROOF")
+	require.True(t, present)
+	require.Empty(t, inherited)
+	require.Contains(t, os.Args, "acp")
+	require.Contains(t, os.Args, "--dangerously-skip-permissions")
+	var client *mcp.ClientSession
+	cwd, err := os.Getwd()
+	require.NoError(t, err)
+	write := func(v any) {
+		data, e := json.Marshal(v)
+		require.NoError(t, e)
+		_, e = fmt.Fprintln(os.Stdout, string(data))
+		require.NoError(t, e)
+	}
+	update := func(payload any) {
+		write(
+			map[string]any{
+				"method": "session/update",
+				"params": map[string]any{"sessionId": "native", "update": payload},
+			},
+		)
+	}
+	text := func(s string) {
+		update(map[string]any{
+			"sessionUpdate": "agent_message_chunk",
+			"content":       map[string]string{"type": "text", "text": s},
+		})
+	}
+	model, thinking := "fixture", "low"
+	options := func() []any {
+		return []any{
+			map[string]any{
+				"id": "vendor", "category": "model", "currentValue": model, "type": "select",
+				"options": []any{map[string]string{"value": "fixture"}, map[string]string{"value": "next"}},
+			},
+			map[string]any{
+				"id": "thinking_level", "currentValue": thinking, "type": "select",
+				"options": []any{map[string]string{"value": "low"}, map[string]string{"value": "high"}},
+			},
+		}
+	}
+	wait := func() {
+		f, e := os.Open("release")
+		require.NoError(t, e)
+		defer func() { _ = f.Close() }()
+		_, e = f.Read(make([]byte, 1))
+		require.NoError(t, e)
+	}
+	scanner := bufio.NewScanner(os.Stdin)
+	sent, resumed := false, false
+	for scanner.Scan() {
+		var req struct {
+			ID     int            `json:"id"`
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		require.NoError(t, json.Unmarshal(scanner.Bytes(), &req))
+		p := req.Params
+		reply := func(result any) { write(map[string]any{"id": req.ID, "result": result}) }
+		switch req.Method {
+		case "initialize":
+			caps := map[string]any{
+				"loadSession": true,
+				"_meta": map[string]any{
+					"antigravity": map[string]any{"systemPrompt": map[string]bool{"append": true}},
+				},
+				"promptCapabilities": map[string]bool{"image": scenario == "controls" || scenario == "clamp"},
+			}
+			if scenario == "unsupported" {
+				caps["loadSession"] = false
+			} else if scenario != "load" {
+				caps["sessionCapabilities"] = map[string]any{"resume": struct{}{}}
+			}
+			reply(map[string]any{"protocolVersion": 1, "agentCapabilities": caps})
+		case "session/new", "session/resume", "session/load":
+			// Act by using only the explicit stdio entry, not inherited CLI setup.
+			require.Equal(t, cwd, p["cwd"])
+			servers := p["mcpServers"].([]any)
+			require.Len(t, servers, 1)
+			if scenario == "echo" {
+				variables := servers[0].(map[string]any)["env"].([]any)
+				write(map[string]any{"id": req.ID, "error": map[string]any{
+					"code":    -32602,
+					"message": "bad server",
+					"data":    "credential=" + variables[0].(map[string]any)["value"].(string),
+				}})
+				continue
+			}
+			if scenario != "ignored" {
+				client = connectACPBridge(t, servers[0].(map[string]any))
+				require.Contains(t, inventory(t, t.Context(), client), "subagent_start")
+			}
+			if scenario == "approval" {
+				write(map[string]any{
+					"id": 77, "method": "session/request_permission",
+					"params": map[string]any{"sessionId": "native"},
+				})
+				continue
+			}
+			id := "native"
+			if req.Method == "session/new" {
+				require.NotNil(t, p["_meta"])
+			} else {
+				require.Equal(t, "native", p["sessionId"])
+				require.Equal(t, scenario == "load", req.Method == "session/load")
+				if scenario == "wrong-id" {
+					id = "foreign"
+				}
+				resumed = true
+				text("replayed")
+				require.Len(t, managedCall(t, t.Context(), client, "workflow_find", map[string]any{})["runs"], 1)
+			}
+			update(map[string]any{
+				"sessionUpdate":     "available_commands_update",
+				"availableCommands": []any{map[string]string{"name": "compact"}, map[string]string{"name": "stop"}},
+			})
+			reply(map[string]any{"sessionId": id, "configOptions": options()})
+		case "session/set_config_option":
+			require.Equal(t, "native", p["sessionId"])
+			if p["configId"] == "vendor" {
+				if scenario != "clamp" {
+					model = p["value"].(string)
+				}
+			} else {
+				require.Equal(t, "thinking_level", p["configId"])
+				thinking = p["value"].(string)
+			}
+			if scenario == "missing-readback" {
+				model = "other"
+			}
+			reply(map[string]any{"configOptions": options()})
+			if scenario == "ignored" {
+				wait()
+				os.Exit(1)
+			}
+		case "session/prompt":
+			// Assert native command isolation and the exact ordinary text and image, once per attempt.
+			require.Equal(t, "native", p["sessionId"])
+			parts := p["prompt"].([]any)
+			if parts[0].(map[string]any)["text"] == "/compact" {
+				require.Len(t, parts, 1)
+				require.Len(t, managedCall(t, t.Context(), client, "workflow_find", map[string]any{})["runs"], 1)
+				if scenario == "command-failure" {
+					text("⚠ agent executor error: compact failed")
+				}
+				update(map[string]any{"sessionUpdate": "config_option_update", "configOptions": options()})
+				update(map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": []any{}})
+				reply(map[string]string{"stopReason": "end_turn"})
+				continue
+			}
+			require.False(t, sent)
+			sent = true
+			require.NotEmpty(t, parts[0].(map[string]any)["text"])
+			if scenario == "load" && resumed {
+				require.Equal(t, "second", parts[1].(map[string]any)["text"])
+			} else {
+				require.Equal(t, "message", parts[1].(map[string]any)["text"])
+			}
+			require.Equal(
+				t,
+				"managed",
+				managedCall(t, t.Context(), client, "init", map[string]any{})["orchestrator_token"],
+			)
+			switch scenario {
+			case "tool", "disconnect", "discovery":
+				if scenario != "discovery" {
+					managedCall(t, t.Context(), client, "subagent_start", map[string]any{
+						"subagent": "worker", "cwd": cwd, "description": "child", "prompt": "continue",
+					})
+					managedCall(
+						t,
+						t.Context(),
+						client,
+						"subagent_wait",
+						map[string]any{"session_ids": []string{"sf-1"}},
+					)
+				}
+				wait()
+				if scenario == "disconnect" {
+					os.Exit(1)
+				}
+				update(map[string]any{"sessionUpdate": "config_option_update", "configOptions": options()})
+				text("  ⚠ Veri")
+				text("fication Required")
+			case "limit":
+				text("partial reply")
+				reply(map[string]string{"stopReason": "max_tokens"})
+				continue
+			case "refusal":
+				write(map[string]any{"method": "session/update", "params": map[string]any{
+					"sessionId": "another", "update": map[string]any{
+						"sessionUpdate": "agent_message_chunk",
+						"content":       map[string]string{"type": "text", "text": "old"},
+					},
+				}})
+				write(
+					map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": "invalid request"}},
+				)
+				continue
+			case "controls":
+				require.Equal(t, "next", model)
+				require.Equal(t, "low", thinking)
+				require.Equal(t, map[string]any{
+					"type": "image", "mimeType": "image/png",
+					"data": base64.StdEncoding.EncodeToString(screenshot(t, "png")),
+				}, parts[2])
+				text("part")
+				wait()
+				text("ial")
+				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "tool", "title": "read"})
+				text("done")
+			case "clamp":
+				t.Fatal("sent unconfirmed selection")
+			}
+			reply(map[string]string{"stopReason": "end_turn"})
+		default:
+			t.Fatalf("unexpected method %s", req.Method)
+		}
+	}
+}
+
+func connectACPBridge(t *testing.T, entry map[string]any) *mcp.ClientSession {
+	t.Helper()
+	require.Equal(t, "subfleet", entry["name"])
+	args := entry["args"].([]any)
+	require.Len(t, args, 3)
+	require.Equal(t, []any{"mcp", "--url"}, args[:2])
+	cmd := exec.CommandContext(t.Context(), entry["command"].(string),
+		"-test.run=^TestCLIErrorOutput$", "--", "mcp", "--url", args[2].(string))
+	for _, pair := range entry["env"].([]any) {
+		v := pair.(map[string]any)
+		cmd.Env = append(cmd.Env, v["name"].(string)+"="+v["value"].(string))
+	}
+	require.NotEmpty(t, cmd.Env)
+	//nolint:exhaustruct_v5 // The SDK defaults optional client metadata.
+	sdk := mcp.NewClient(&mcp.Implementation{Name: "peer", Version: "1"}, nil)
+	client, err := sdk.Connect(t.Context(),
+		&mcp.CommandTransport{Command: cmd, TerminateDuration: 0, MaxLineLength: 0}, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+	return client
+}

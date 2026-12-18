@@ -39,6 +39,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		var nextID int64
 		return submission.State{
 			Epoch:            epoch,
+			Managed:          false,
 			SupportsSteering: supportsSteering,
 			Instructions:     "",
 			NativePrompt:     true,
@@ -74,6 +75,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		beforeTurns := 0
 		st := submission.State{
 			Epoch:            4,
+			Managed:          false,
 			SupportsSteering: true,
 			Instructions:     "stay focused",
 			NativePrompt:     false,
@@ -375,6 +377,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		plannerCalls := 0
 		st := submission.State{
 			Epoch:            7,
+			Managed:          false,
 			SupportsSteering: true,
 			Instructions:     "",
 			NativePrompt:     true,

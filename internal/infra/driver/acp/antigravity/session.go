@@ -35,9 +35,10 @@ type launchSession struct {
 }
 
 var (
-	_ acp.Session       = (*launchSession)(nil)
-	_ acp.SessionOpener = (*launchSession)(nil)
-	_ acp.TurnRetrier   = (*launchSession)(nil)
+	_ acp.Session        = (*launchSession)(nil)
+	_ acp.ManagedSession = (*launchSession)(nil)
+	_ acp.SessionOpener  = (*launchSession)(nil)
+	_ acp.TurnRetrier    = (*launchSession)(nil)
 )
 
 // LaunchArgs builds the agy acp CLI arguments including its private diagnostic log file and optional --agent flag.
@@ -116,6 +117,17 @@ func (s *launchSession) BeforeTurn() {
 	if s.logPath != "" {
 		s.logOffset = common.LogOffset(s.logPath)
 	}
+}
+
+// StreamPrefix keeps potential warning lines provisional until the full block is classified.
+func (*launchSession) StreamPrefix(text string) int {
+	if prefix, _, found := strings.Cut(text, noticeWarningPrefix); found {
+		text = strings.TrimRight(prefix, " \t\r\n")
+	}
+	if strings.TrimSpace(text) == "" {
+		return 0
+	}
+	return len(text)
 }
 
 // NewBlockFilter constructs a turn-scoped filter that suppresses Antigravity notices while retaining raw text locally.

@@ -1,0 +1,383 @@
+//go:build integration
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/app"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
+	"github.com/n-r-w/subfleet/internal/testutil/upload"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
+)
+
+func piRPCFixture(t *testing.T, dir string) string {
+	t.Helper()
+	peer, err := filepath.Abs("testdata/managed_pi.mjs")
+	require.NoError(t, err)
+	bin := filepath.Join(dir, "pi-rpc")
+	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, `#!/bin/sh
+if [ "$1" = --version ]; then echo 1.10.0; exit; fi
+exec node %q "$@"
+`, peer), 0o700))
+	return bin
+}
+
+// TestManagedPiInterrupt verifies clear-before-abort and attempt-scoped output during the interrupt drain.
+func TestManagedPiInterrupt(t *testing.T) {
+	t.Parallel()
+	// Arrange a real binding and observe barriers at the driver boundary, independently of Fleet admission.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	t.Cleanup(cancel)
+	dir := t.TempDir()
+	cfg := managedConfig(t, dir)
+	rt := newManagedRuntime(t, ctx, cfg)
+	owner := reserveManaged(t, rt.db, dir)
+	_, proof := openManaged(t, rt, owner)
+	backend := cfg.Backends["fixture"]
+	backend.Bin = piRPCFixture(t, dir)
+	backend.ExtraArgs = []string{"--provider", "local"}
+	backend.Env = map[string]string{"SCENARIO": "interrupt"}
+	backend.Settings = fmt.Appendf(nil, `{"session_dir":%q}`, dir)
+	driver := pi.New()
+	prepared, err := driver.PrepareManaged(ctx, uc.ManagedSettings{
+		Choice:         config.ManagedOrchestrator{},
+		Backend:        backend,
+		ServerSettings: nil,
+		IdleTTLSeconds: 0,
+	}, dir)
+	require.NoError(t, err)
+	events := make(chan uc.DriverEvent)
+	barriers := make(chan uc.DriverEvent, 8)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case event := <-events:
+				barriers <- event
+				if event.Ack != nil {
+					event.Ack <- nil
+				}
+			}
+		}
+	}()
+	h, err := driver.OpenManaged(ctx, prepared, uc.ManagedOpen{
+		Request: uc.LaunchRequest{
+			ID:          owner,
+			PhysicalCWD: dir,
+			Agent:       "",
+			Depth:       0,
+			Epoch:       1,
+			AttemptID:   0,
+			BackendID:   "",
+			Observation: "",
+		},
+		DaemonURL:   rt.url,
+		Proof:       proof.Proof,
+		ListedTools: proof.ListedTools,
+		Guidance:    "initial",
+	}, events)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, h.Close()) }()
+	// Act by interrupting after the started response but before a final assistant message.
+	require.NoError(
+		t,
+		h.Submit(ctx, uc.Input{
+			AttemptID: 42,
+			Text:      "  hello\n",
+			Context:   "updated",
+			Images:    nil,
+		}, false),
+	)
+	drained, err := h.Interrupt(ctx)
+	require.NoError(t, err)
+	// Assert the fresh ID is only provisional at the input barrier, and final output retains the attempt.
+	require.Len(t, barriers, 4)
+	require.Equal(t, uc.PrepareEffect, (<-barriers).Kind)
+	require.Equal(t, uc.CapabilitiesChanged, (<-barriers).Kind)
+	intent := <-barriers
+	require.Equal(t, uc.GuidedInputSent, intent.Kind)
+	require.NotEmpty(t, intent.BackendID.OrEmpty())
+	require.Equal(t, uc.TurnAccepted, (<-barriers).Kind)
+	require.Len(t, drained, 1)
+	require.EqualValues(t, 42, drained[0].AttemptID)
+	require.Equal(t, "partial", drained[0].Progress.OrEmpty().Text)
+}
+
+// TestWorkbenchPi uses an RPC peer to run the launch extension, stdio bridge and daemon together.
+func TestWorkbenchPi(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{
+		"resume", "missing", "inventory", "nonce", "refused", "handled", "queued", "unknown", "failed",
+		"clamp", "aborted", "question", "changed-command", "extension-error", "image-limit", "unavailable",
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			checkWorkbenchPi(t, scenario)
+		})
+	}
+}
+
+func checkWorkbenchPi(t *testing.T, scenario string) {
+	t.Helper()
+	// Arrange a real Workbench stack with an isolated native directory, provider and workflow.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	flows, _ := managedFixtures(t, dir)
+	bin := piRPCFixture(t, dir)
+	path := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `workflows_dir: %q
+server: {state_dir: %q, port: 0}
+backends:
+  root:
+    type: pi
+    bin: %q
+    session_dir: %q
+    extra_args: [--provider, local]
+    env: {SCENARIO: %q, SUBFLEET_SESSION_ID: sf-99}
+orchestrator:
+  workflows: [review]
+  managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
+`, flows, dir, bin, dir, scenario), 0o600))
+	load := func() (config.Config, error) { return app.LoadConfig(path) }
+	var client *operator.ClientWithResponses
+	start := func() func() {
+		cfg, e := load()
+		require.NoError(t, e)
+		d, e := app.New(ctx, cfg, load, new(slog.LevelVar), "test")
+		require.NoError(t, e)
+		serving, stop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- d.Serve(serving) }()
+		client, e = operator.NewClientWithResponses("http://" + d.Addr())
+		require.NoError(t, e)
+		return func() { stop(); require.NoError(t, <-done) }
+	}
+	stop := start()
+	defer func() {
+		if stop != nil {
+			stop()
+		}
+	}()
+	// Act by opening without input. Both the SDK and the extension must confirm the same inventory.
+	options, err := client.GetLaunchOptionsWithResponse(ctx)
+	require.NoError(t, err)
+	created, err := client.CreateTaskWithResponse(ctx, operator.WebCreateTask{
+		OperationId:   "launch",
+		Configuration: "coding",
+		Cwd:           dir,
+		PhysicalCwd:   dir,
+		Revision:      options.JSON200.Revision,
+		Workflow:      new("review"),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, created.JSON202, string(created.Body))
+	id := created.JSON202.TaskId
+	snapshot := func() *operator.WebTaskResponse {
+		stream, e := client.GetWebStream(ctx, &operator.GetWebStreamParams{
+			Task:        &id,
+			AfterSeq:    new(int64),
+			Session:     nil,
+			LastEventID: nil,
+		})
+		require.NoError(t, e)
+		defer func() { _ = stream.Body.Close() }()
+		scanner := bufio.NewScanner(stream.Body)
+		for scanner.Scan() {
+			if scanner.Text() != "event: task_changed" {
+				continue
+			}
+			response, getErr := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+			require.NoError(t, getErr)
+			require.NotNil(t, response.JSON200)
+			v := response.JSON200.Chat
+			if v.Status != "working" && v.Status != "starting" &&
+				(v.Controls == nil || v.Controls.ActiveOperation == nil) {
+				return response.JSON200
+			}
+		}
+		t.Fatalf("no task update: %v", scanner.Err())
+		return nil
+	}
+	view := snapshot()
+	// Assert a wrong inventory, foreign readiness or interactive request fails before Send.
+	if reason, ok := map[string]string{
+		"inventory": "workflow_find", "nonce": "nonce", "question": "confirm",
+		"extension-error": "bootstrap failed", "unavailable": "local/fixture",
+	}[scenario]; ok {
+		require.Equal(t, "failed", view.Chat.Status)
+		require.NotNil(t, view.Chat.Error)
+		require.Contains(t, *view.Chat.Error, reason)
+		return
+	}
+	if view.Chat.Error != nil {
+		t.Fatal(*view.Chat.Error)
+	}
+	require.True(t, view.Chat.CanSend)
+	c := view.Chat.Controls
+	require.False(t, c.Steer)
+	require.Equal(t, "local/fixture", c.Effective.Model)
+	require.Equal(t, []operator.WebNativeCommand{{Name: "/mcp", Source: "extension"}}, c.Commands)
+	require.NotNil(t, c.Images)
+	if scenario == "resume" || scenario == "clamp" || scenario == "changed-command" {
+		// Act on an extension command without sending a task or consuming workflow guidance.
+		sent, e := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
+			OperationId:        "command",
+			Command:            new("/mcp"),
+			Text:               "/mcp",
+			Epoch:              &view.Chat.Epoch,
+			CapabilityRevision: &c.CapabilityRevision,
+			SteerAttempt:       nil,
+		})
+		require.NoError(t, e)
+		require.NotNil(t, sent.JSON202, string(sent.Body))
+		view = snapshot()
+		receipt, e := client.GetOperationWithResponse(ctx, "command")
+		require.NoError(t, e)
+		// Assert replacing a command with a same-name template cannot start an untracked turn.
+		if scenario == "changed-command" {
+			require.Equal(t, "failed", receipt.JSON200.Disposition)
+			require.True(t, view.Chat.CanSend)
+			require.Empty(t, view.Chat.Controls.Commands)
+			return
+		}
+		require.Equal(t, "completed", receipt.JSON200.Disposition)
+		require.Nil(t, view.Chat.Delivery)
+		// Act by selecting a different model and thinking pair before an image-only turn.
+		c = view.Chat.Controls
+		selected, e := client.ChangeSettingsWithResponse(ctx, id, operator.WebSettings{
+			OperationId:        "settings",
+			Epoch:              view.Chat.Epoch,
+			CapabilityRevision: c.CapabilityRevision,
+			Revision:           c.SettingsRevision,
+			Model:              "local/next",
+			Thinking:           "low",
+		})
+		require.NoError(t, e)
+		require.NotNil(t, selected.JSON202, string(selected.Body))
+	}
+	// Act with a single ordinary attempt. No preflight or command may have produced a user message.
+	var images [][]byte
+	message := operator.WebMessage{
+		OperationId:        "send",
+		Text:               "  hello\n",
+		Command:            nil,
+		Epoch:              nil,
+		CapabilityRevision: nil,
+		SteerAttempt:       nil,
+	}
+	if scenario == "image-limit" {
+		images = append(images, screenshot(t, "png"), screenshot(t, "jpeg"))
+	}
+	if scenario == "resume" || scenario == "clamp" {
+		message.Text = ""
+		images = append(images, screenshot(t, "png"))
+	}
+	sent, err := upload.SendMessage(ctx, t, client, id, message, images...)
+	require.NoError(t, err)
+	require.NotNil(t, sent.JSON202, string(sent.Body))
+	view = snapshot()
+	// Assert only an explicit start proves native acceptance, including when execution later fails.
+	require.NotNil(t, view.Chat.Delivery)
+	switch scenario {
+	case "clamp":
+		require.True(t, view.Chat.Controls.Pending)
+		require.Equal(t, "high", view.Chat.Controls.Effective.Thinking)
+		require.Equal(t, "local/next", view.Chat.Controls.Effective.Model)
+		fallthrough
+	case "image-limit", "refused", "handled":
+		require.Equal(t, "refused", *view.Chat.Delivery)
+		require.True(t, view.Chat.CanSend)
+		return
+	case "queued", "unknown":
+		require.Equal(t, "uncertain", *view.Chat.Delivery)
+		require.False(t, view.Chat.CanSend)
+		return
+	case "failed", "aborted":
+		require.Equal(t, "acknowledged", *view.Chat.Delivery)
+		require.Equal(t, "failed", string(*view.Chat.Outcome))
+		require.Contains(t, *view.Chat.Error, "native failure")
+		return
+	}
+	if view.Chat.Error != nil {
+		t.Fatal(*view.Chat.Error)
+	}
+	require.Equal(t, "completed", string(*view.Chat.Outcome))
+	require.False(t, view.Chat.Controls.Pending)
+	var deltaID, finalID string
+	var toolCall, toolResult bool
+	var count int
+	for _, event := range view.Timeline {
+		if event.Chat == nil {
+			continue
+		}
+		if event.Kind == "tool_call" && event.Chat.Tool != nil && *event.Chat.Tool == "read" {
+			toolCall = true
+		}
+		if event.Kind == "tool_result" && event.Chat.Text != nil && *event.Chat.Text == "result" {
+			toolResult = true
+		}
+		if event.Kind == "input_sent" {
+			count++
+			if scenario == "resume" {
+				require.NotNil(t, event.Chat.Images)
+			} else {
+				require.Equal(t, &message.Text, event.Chat.Text)
+			}
+		}
+		if event.Chat.Text == nil {
+			continue
+		}
+		switch *event.Chat.Text {
+		case "part":
+			deltaID = event.Chat.ItemId
+			require.Equal(t, new(true), event.Chat.Delta)
+		case "complete":
+			finalID = event.Chat.ItemId
+		}
+	}
+	require.True(t, toolCall && toolResult)
+	require.Equal(t, 1, count)
+	require.NotEmpty(t, deltaID)
+	require.Equal(t, deltaID, finalID)
+	// Act after a daemon restart with a new bridge binding and the original native ID.
+	stop()
+	stop = nil
+	stop = start()
+	reopened, err := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "reopen"})
+	require.NoError(t, err)
+	require.NotNil(t, reopened.JSON202, string(reopened.Body))
+	after := snapshot()
+	// Assert an empty replacement cannot stand in for saved history.
+	require.Equal(t, view.Workflows, after.Workflows)
+	if scenario == "missing" {
+		require.Equal(t, "failed", after.Chat.Status)
+		require.Contains(t, *after.Chat.Error, "no loaded messages")
+	} else {
+		if after.Chat.Error != nil {
+			t.Fatal(*after.Chat.Error)
+		}
+		require.True(t, after.Chat.CanSend)
+		// Act on the resumed handle. Confirm it runs just the next instruction, not the original task.
+		message.OperationId, message.Text = "follow", "next"
+		follow, e := upload.SendMessage(ctx, t, client, id, message)
+		require.NoError(t, e)
+		require.NotNil(t, follow.JSON202, string(follow.Body))
+		last := snapshot()
+		require.Equal(t, "completed", string(*last.Chat.Outcome))
+		require.EqualValues(t, 2, *last.Chat.AttemptId)
+	}
+}

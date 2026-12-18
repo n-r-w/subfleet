@@ -27,6 +27,7 @@ type SettlementCallbacks struct {
 
 // Stream owns observation state and orders acknowledgments before progress.
 type Stream struct {
+	turn          managedTurn
 	active        bool
 	lastAck       string
 	diagnosticID  string
@@ -41,6 +42,7 @@ type Stream struct {
 // NewStream constructs an RPC stream dispatcher wired to the selected settlement callbacks.
 func NewStream(settlement SettlementCallbacks) *Stream {
 	return &Stream{
+		turn:          managedTurn{},
 		active:        false,
 		lastAck:       "",
 		diagnosticID:  "",
@@ -61,6 +63,13 @@ func (s *Stream) Consume(
 	record framing.Envelope,
 	observeRecord func(context.Context, *Stream, framing.Envelope) error,
 ) error {
+	if t.managed != nil && managedUI(record) {
+		if err := t.managed.observeUI(record); err != nil {
+			_ = executionuc.NewObservationLostEvent(t.epoch, err).Publish(ctx, t.events)
+			return err
+		}
+		return nil
+	}
 	call := t.pending.Load()
 	if call != nil && call.command.Type == framing.CommandAbort {
 		s.abort = call
@@ -72,13 +81,25 @@ func (s *Stream) Consume(
 		s.acknowledge(ctx, t, record.ID, line, call)
 		return nil
 	}
-	if call != nil && call.source != "" && record.Type == framing.EventExtensionError &&
-		record.Event == framing.ExtensionCommandEvent && record.ExtensionPath == call.source && record.Error != "" {
+	if call != nil && call.failedCommand(record) {
 		s.diagnosticID, s.diagnostic = call.command.ID, record.Error
 	}
 	if !s.active {
 		return nil
 	}
+	return s.observeActive(ctx, record, observeRecord)
+}
+
+func (c *rpcCall) failedCommand(record framing.Envelope) bool {
+	return c.source != "" && record.Type == framing.EventExtensionError &&
+		record.Event == framing.ExtensionCommandEvent && record.ExtensionPath == c.source && record.Error != ""
+}
+
+func (s *Stream) observeActive(
+	ctx context.Context,
+	record framing.Envelope,
+	observeRecord func(context.Context, *Stream, framing.Envelope) error,
+) error {
 	if s.steering.phase != queueAmbiguous {
 		return observeRecord(ctx, s, record)
 	}
@@ -94,6 +115,9 @@ func (s *Stream) Consume(
 
 // ObserveRecord delivers progress and exactly one terminal result for the current run.
 func (s *Stream) ObserveRecord(ctx context.Context, t *Transport, record framing.Envelope) error {
+	if t.managed != nil && record.Type != framing.EventSettled {
+		return s.observeManaged(ctx, t, record)
+	}
 	switch record.Type {
 	case framing.EventMessageEnd:
 		for _, progress := range s.settlement.Observe(record) {
@@ -157,16 +181,19 @@ func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line 
 		if err != nil || !s.active {
 			call.reply <- err
 		}
-	case framing.CommandGetState, framing.CommandGetCommands:
-		call.body = append(jsontext.Value(nil), line...)
-		call.reply <- err
 	case framing.CommandPrompt:
-		if errors.Is(err, errSteeringQueued) {
+		switch {
+		case t.managed != nil:
+			call.reply <- s.managedReply(ctx, t, call, line, diagnostic, err)
+		case errors.Is(err, errSteeringQueued):
 			call.reply <- s.acknowledgeQueue(ctx, t, call)
-		} else {
+		default:
 			s.steering = steeringDelivery{}
 			call.reply <- s.applyPromptReply(ctx, t, call.attemptID, err)
 		}
+	default:
+		call.body = append(jsontext.Value(nil), line...)
+		call.reply <- err
 	}
 }
 
@@ -214,6 +241,9 @@ func (s *Stream) settle(ctx context.Context, t *Transport, record framing.Envelo
 func (s *Stream) emitSettlement(ctx context.Context, t *Transport, flag *bool) error {
 	outcome := s.settlement.Settle(flag)
 	ev := executionuc.NewSettlementEvent(t.epoch, outcome.Settlement)
+	if t.managed != nil {
+		ev.AttemptID, ev.ItemID = s.turn.attempt, s.turn.answer
+	}
 	interrupted := outcome.Aborted || (flag == nil && s.abortAcked)
 	if s.abort == nil || outcome.HasFailure || !interrupted {
 		return s.emit(ctx, t, ev)

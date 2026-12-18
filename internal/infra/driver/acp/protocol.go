@@ -29,6 +29,9 @@ type protocol struct {
 	nextID         int64
 	caps           handshake.AgentCapabilities
 	sessionID      string
+	commandActive  bool
+	options        []handshake.ConfigOption
+	revision       int64
 	suppressReplay bool
 	coalescer      *updates.Coalescer
 	sub            submission.State
@@ -67,6 +70,12 @@ func (h *handle) run(
 		case cmd := <-h.commands:
 			var err error
 			switch cmd.kind {
+			case openCommand:
+				err = p.openManaged(cmd.ctx, cmd.open)
+			case nativeCommand:
+				err = p.command(cmd.ctx, cmd.action)
+			case selectCommand:
+				err = p.selectSettings(cmd.ctx, cmd.choice)
 			case resumeCommand:
 				err = p.confirmResume(cmd.ctx, cmd.backendID)
 			case submitCommand:
@@ -78,12 +87,12 @@ func (h *handle) run(
 			p.reportLoss(ctx)
 			cmd.result <- commandResult{
 				drained: p.drained,
-				err:     err,
+				err:     h.safeError(err),
 			}
 			p.draining, p.drained = false, nil
 		}
 	}
-	h.endErr = errors.Join(p.loss, ctx.Err())
+	h.endErr = h.safeError(errors.Join(p.loss, ctx.Err()))
 }
 
 // newProtocol initializes protocol state and binds coalescer and submission callbacks.
@@ -110,6 +119,9 @@ func newProtocol(
 		nextID:         0,
 		caps:           handshake.AgentCapabilities{},
 		sessionID:      "",
+		options:        nil,
+		revision:       0,
+		commandActive:  false,
 		suppressReplay: false,
 		coalescer:      coalescer,
 		sub:            submission.State{},
@@ -118,6 +130,9 @@ func newProtocol(
 		drained:        nil,
 		retryTimer:     nil,
 		pendingRetry:   nil,
+	}
+	if managed, ok := sess.(ManagedSession); ok && h.proof.IsSome() {
+		coalescer.StreamPrefix = managed.StreamPrefix
 	}
 	var planRetry submission.TurnRetryPlanner
 	if retrier, ok := sess.(TurnRetrier); ok {
@@ -130,6 +145,7 @@ func newProtocol(
 	}
 	p.sub = submission.State{
 		Epoch:            h.request.Epoch,
+		Managed:          h.proof.IsSome(),
 		SupportsSteering: false,
 		Instructions:     snapshot.Instructions,
 		NativePrompt:     false,
@@ -168,6 +184,9 @@ func (p *protocol) resolveInstructionDelivery(resuming bool) (
 // confirmResume initializes ACP and reopens the saved session without starting a turn.
 func (p *protocol) confirmResume(cmdCtx context.Context, savedID string) error {
 	if p.sessionID != "" {
+		if p.sub.Managed && savedID != p.sessionID {
+			return executionuc.ErrStaleHandle
+		}
 		return nil
 	}
 	if err := p.initialize(cmdCtx); err != nil {
@@ -219,7 +238,8 @@ func (p *protocol) submit(ctx, cmdCtx context.Context, input executionuc.Input) 
 	writeCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
 	defer cancel()
 	profile, ok := p.profile.(CommandProfile)
-	command := (ok && profile.IsCommand(input.Text)) || p.coalescer.IsCommand(p.sessionID, input.Text)
+	command := !p.sub.Managed &&
+		((ok && profile.IsCommand(input.Text)) || p.coalescer.IsCommand(p.sessionID, input.Text))
 	err := p.sub.Submit(ctx, writeCtx, p.sessionID, input, command)
 	if !p.sub.RetryPending() {
 		p.cancelRetryTimer()
@@ -358,6 +378,10 @@ func (p *protocol) call(ctx context.Context, method string, params any) (jsontex
 	if err := authorizePreparation(ctx, p.handle.request, p.handle.events); err != nil {
 		return nil, err
 	}
+	return p.rpc(ctx, method, params)
+}
+
+func (p *protocol) rpc(ctx context.Context, method string, params any) (jsontext.Value, error) {
 	id := p.allocID()
 	if err := framing.WriteRequest(ctx, p.handle.process.Input, id, method, params); err != nil {
 		wrapped := p.withStderr(err)
@@ -367,7 +391,12 @@ func (p *protocol) call(ctx context.Context, method string, params any) (jsontex
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, p.withStderr(fmt.Errorf("ACP %s timed out: %w", method, ctx.Err()))
+			err := p.withStderr(fmt.Errorf("ACP %s timed out: %w", method, ctx.Err()))
+			if p.sub.Managed {
+				// A late command or setter could still affect subsequent prompts.
+				p.loss = err
+			}
+			return nil, err
 		case frame, open := <-p.handle.frames:
 			if !open {
 				p.loss = p.handle.process.ExitCause(ctx, p.handle.scanErr)
@@ -406,7 +435,7 @@ func (p *protocol) dispatchRequest(ctx, effectsCtx context.Context, frame framin
 	grantCtx, stopGrant := context.WithTimeout(effectsCtx, p.timeouts.Cancel)
 	defer stopGrant()
 	var resolver requests.PermissionResolver
-	if !p.draining {
+	if !p.draining && !p.sub.Managed {
 		resolver = func(req requests.PermissionRequest) requests.PermissionDecision {
 			decision := p.profile.ResolvePermission(req)
 			if decision.OptionID != "" && p.sub.AuthorizePermission(grantCtx) != nil {
@@ -416,6 +445,10 @@ func (p *protocol) dispatchRequest(ctx, effectsCtx context.Context, frame framin
 		}
 	}
 	diag, err := requests.Handle(replyCtx, grantCtx, p.handle.process.Input, frame, resolver)
+	if p.sub.Managed && !p.draining {
+		p.loss = errors.Join(fmt.Errorf("interactive ACP request not supported: %s", frame.Method), err)
+		return
+	}
 	if diag != "" {
 		_ = p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, execution.Progress{
 			Kind:    execution.Diagnostic,
@@ -435,6 +468,13 @@ func (p *protocol) dispatchRequest(ctx, effectsCtx context.Context, frame framin
 // dispatchNotification routes one incoming ACP session/update notification through the coalescer.
 func (p *protocol) dispatchNotification(ctx context.Context, frame framing.Envelope) {
 	if frame.Method != framing.MethodSessionUpdate {
+		return
+	}
+	if p.sub.Managed && p.controlUpdate(ctx, frame.Params) {
+		return
+	}
+	if p.commandActive {
+		p.coalescer.Handle(frame.Params, true)
 		return
 	}
 	ev := p.coalescer.Handle(frame.Params, !p.suppressReplay && p.sub.InFlight())
@@ -482,11 +522,21 @@ func (p *protocol) reportLoss(ctx context.Context) {
 	if _, reaped := errors.AsType[proc.ProcessExitError](p.loss); reaped {
 		event = executionuc.NewExitEvent(p.handle.request.Epoch, p.loss)
 	}
+	event.Cause = p.handle.safeError(event.Cause)
 	_ = p.emit(ctx, event)
 }
 
 // emit sends one DriverEvent to the actor stream or appends it to the interrupt drain slice.
 func (p *protocol) emit(ctx context.Context, event executionuc.DriverEvent) error {
+	if p.sub.Managed && (event.Kind == executionuc.Output || event.Kind == executionuc.TurnSettled) {
+		event.AttemptID = p.sub.AttemptID()
+		if progress, ok := event.Progress.Get(); ok {
+			event.Delta = progress.Kind == execution.Text || progress.Kind == execution.Thinking
+			if progress.ToolID != "" {
+				event.ItemID = string(progress.Kind) + ":" + progress.ToolID
+			}
+		}
+	}
 	if p.draining {
 		p.drained = append(p.drained, event)
 		return nil

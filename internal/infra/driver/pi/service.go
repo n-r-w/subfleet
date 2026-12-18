@@ -47,6 +47,7 @@ type Service struct {
 var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
 	_ executionuc.Driver            = (*Service)(nil)
+	_ executionuc.ManagedDriver     = (*Service)(nil)
 )
 
 // New constructs the Pi adapter with its production CLI compatibility routes.

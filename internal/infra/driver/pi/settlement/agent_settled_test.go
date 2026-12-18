@@ -82,5 +82,12 @@ func finalMessage(body string) framing.Envelope {
 		Steering:      nil,
 		FollowUp:      nil,
 		Message:       jsontext.Value(body),
+		Method:        "",
+		Update:        framing.AssistantUpdate{},
+		ToolCallID:    "",
+		ToolName:      "",
+		Result:        nil,
+		PartialResult: nil,
+		IsError:       false,
 	}
 }

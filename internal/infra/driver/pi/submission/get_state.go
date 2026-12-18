@@ -16,11 +16,14 @@ import (
 
 // nativeState identifies the transcript Pi loaded, rather than the ID requested at startup.
 type nativeState struct {
-	ID        string `json:"sessionId"`
-	File      string `json:"sessionFile"`
-	Messages  int    `json:"messageCount"`
-	Streaming bool   `json:"isStreaming"`
-	Pending   int    `json:"pendingMessageCount"`
+	ID         string      `json:"sessionId"`
+	File       string      `json:"sessionFile"`
+	Messages   int         `json:"messageCount"`
+	Streaming  bool        `json:"isStreaming"`
+	Pending    int         `json:"pendingMessageCount"`
+	Compacting bool        `json:"isCompacting"`
+	Model      nativeModel `json:"model"`
+	Thinking   string      `json:"thinkingLevel"`
 }
 
 // nativeHeader is the first record of a persisted Pi conversation.

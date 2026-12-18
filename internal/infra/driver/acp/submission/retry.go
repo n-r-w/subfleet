@@ -24,10 +24,7 @@ func (s *State) DispatchRetry(ctx context.Context, sessionID, promptOverride str
 	s.Coalescer.PrepareRetry()
 	blocks := s.activePromptBlocks
 	if promptOverride != "" {
-		blocks = []promptBlock{{
-			Type: contentTypeText,
-			Text: promptOverride,
-		}}
+		blocks = []promptBlock{textBlock(promptOverride)}
 	}
 	id := s.NextID()
 	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, promptParams{
@@ -71,6 +68,13 @@ func (s *State) tryPlanRetry(ctx context.Context, outcome TurnOutcome) (TurnRetr
 		IsCommand:   s.activeIsCommand,
 	})
 	if !decision.Retry {
+		return TurnRetryDecision{}, false, nil
+	}
+	if s.Managed {
+		// Consult durable tool evidence even on an otherwise silent failure.
+		// ACP cannot prove non-execution. Never arm a timer or repeat this input.
+		retry := executionuc.NewBarrierEvent(executionuc.RetryInput, s.Epoch).ForAttempt(s.activeAttemptID)
+		_ = s.Emit(ctx, retry)
 		return TurnRetryDecision{}, false, nil
 	}
 	if decision.Diagnostic != "" {

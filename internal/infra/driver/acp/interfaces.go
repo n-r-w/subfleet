@@ -122,6 +122,13 @@ type Session interface {
 	Close() error
 }
 
+// ManagedSession opts a profile with a non-interactive launch policy into Workbench.
+// StreamPrefix excludes potential in-band diagnostics until the block filter can classify them.
+type ManagedSession interface {
+	Session
+	StreamPrefix(text string) int
+}
+
 // CommandProfile identifies native commands that need no server advertisement.
 type CommandProfile interface {
 	IsCommand(text string) bool

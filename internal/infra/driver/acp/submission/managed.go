@@ -1,0 +1,108 @@
+package submission
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
+)
+
+// submitManaged reserves the instruction before writing. A successful pipe write
+// is not evidence: only attributable output, tools or successful settlement are.
+func (s *State) submitManaged(ctx context.Context, sessionID string, input executionuc.Input) error {
+	if s.Active() {
+		return executionuc.RefusalError{Cause: errors.New("ACP turn already active")}
+	}
+	const textParts = 2 // Guidance and the unmodified operator text.
+	blocks := make([]promptBlock, 0, textParts+len(input.Images))
+	contextText := input.Context
+	if !s.NativePrompt && s.Instructions != "" {
+		contextText = s.Instructions + "\n\n" + contextText
+	}
+	if contextText != "" {
+		blocks = append(blocks, textBlock(fmt.Sprintf(instructionsFormat, contextText)))
+	}
+	if input.Text != "" {
+		blocks = append(blocks, textBlock(input.Text))
+	}
+	const image = "image"
+	for _, part := range input.Images {
+		blocks = append(blocks, promptBlock{
+			Type: image,
+			Text: "",
+			Data: part.Data,
+			MIME: part.MediaType,
+		})
+	}
+	barrier := executionuc.NewBarrierEvent(executionuc.GuidedInputSent, s.Epoch).ForAttempt(input.AttemptID)
+	if err := s.Emit(ctx, barrier); err != nil {
+		return err
+	}
+	s.BeforeTurn()
+	s.Coalescer.Reset()
+	id := s.NextID()
+	params := promptParams{
+		SessionID: sessionID,
+		Prompt:    blocks,
+	}
+	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, params); err != nil {
+		return err
+	}
+	s.activeID = id
+	s.activeAttemptID = input.AttemptID
+	return nil
+}
+
+// Command keeps an advertised native command outside ordinary input and workflow delivery.
+func (s *State) Command(ctx context.Context, call handshake.CallFunc, sessionID, text string) error {
+	s.BeforeTurn()
+	s.Coalescer.Reset()
+	params := promptParams{
+		SessionID: sessionID,
+		Prompt:    []promptBlock{textBlock(text)},
+	}
+	raw, err := call(ctx, framing.MethodSessionPrompt, params)
+	if err != nil {
+		if refused("", err) {
+			return executionuc.RefusalError{Cause: err}
+		}
+		return err
+	}
+	s.Coalescer.Flush()
+	stop := decodeStopReason(raw)
+	outcome := s.Classify(TurnInput{
+		StopReason:      stop,
+		RPCError:        incompleteTurn(stop),
+		AccumulatedText: s.Coalescer.AccumulatedText(),
+	})
+	if outcome.Failure != nil {
+		return executionuc.RefusalError{Cause: outcome.Failure}
+	}
+	if stop != StopReasonEndTurn {
+		return executionuc.RefusalError{Cause: fmt.Errorf("ACP command stopped: %s", stop)}
+	}
+	return nil
+}
+
+// Only end_turn is success. In particular, output truncated at a token or
+// turn limit remains partial, even when the response is otherwise valid.
+func incompleteTurn(stop string) error {
+	switch stop {
+	case StopReasonEndTurn, StopReasonRefusal, StopReasonCancelled:
+		return nil
+	case "":
+		return errors.New("ACP prompt returned no stop reason")
+	default:
+		return fmt.Errorf("ACP prompt stopped: %s", stop)
+	}
+}
+
+func refused(stop string, err error) bool {
+	const invalidParams = -32602
+	rpc, ok := errors.AsType[framing.RPCError](err)
+	return stop == StopReasonRefusal || ok && rpc.Code != nil &&
+		(*rpc.Code == invalidParams || *rpc.Code == framing.MethodNotFoundCode)
+}

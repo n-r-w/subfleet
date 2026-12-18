@@ -5,8 +5,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
+
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
@@ -25,10 +26,6 @@ func (s *Service) PrepareLaunch(
 	settings executionuc.LaunchSettings,
 	physicalCWD string,
 ) (executionuc.PreparedLaunch, error) {
-	reg, err := s.lookupProfile(settings.Backend.Profile)
-	if err != nil {
-		return executionuc.PreparedLaunch{}, err
-	}
 	instructions, err := common.ReadInstructions(settings.Role.Instructions, settings.Role.InstructionsFile)
 	if err != nil {
 		return executionuc.PreparedLaunch{}, fmt.Errorf("read role instructions: %w", err)
@@ -47,16 +44,11 @@ func (s *Service) PrepareLaunch(
 		}
 		managedName = def.Name
 	}
-	env := mergeProfileEnv(reg.DefaultEnv, settings.Backend.Env)
-	binding, err := reg.Profile.BindLaunch(ctx, settings.Backend.Bin, physicalCWD, env, settings.Backend.ExtraArgs)
-	if err != nil {
-		return executionuc.PreparedLaunch{}, err
-	}
-	snapshot := LaunchSnapshot{
+	return s.prepare(ctx, physicalCWD, settings.ManagedAgent, LaunchSnapshot{
 		Profile:         settings.Backend.Profile,
 		Executable:      settings.Backend.Bin,
 		ExtraArgs:       slices.Clone(settings.Backend.ExtraArgs),
-		Env:             maps.Clone(env),
+		Env:             settings.Backend.Env,
 		Model:           settings.Role.Model,
 		Thinking:        settings.Role.Thinking,
 		Mode:            roleOpts.Mode,
@@ -64,6 +56,39 @@ func (s *Service) PrepareLaunch(
 		ManagedAgent:    managedName,
 		BackendSettings: slices.Clone(settings.Backend.Settings),
 		RoleSettings:    slices.Clone(roleOpts.ProfileSettings),
+	})
+}
+
+// PrepareManaged captures backend and root defaults without delegated role or bridge material.
+func (s *Service) PrepareManaged(
+	ctx context.Context, settings executionuc.ManagedSettings, cwd string,
+) (executionuc.PreparedLaunch, error) {
+	return s.prepare(ctx, cwd, "", LaunchSnapshot{
+		Profile:         settings.Backend.Profile,
+		Executable:      settings.Backend.Bin,
+		ExtraArgs:       slices.Clone(settings.Backend.ExtraArgs),
+		Env:             settings.Backend.Env,
+		Model:           settings.Choice.Model,
+		Thinking:        settings.Choice.Thinking,
+		Instructions:    settings.Choice.Instructions,
+		BackendSettings: slices.Clone(settings.Backend.Settings),
+		Mode:            "",
+		ManagedAgent:    "",
+		RoleSettings:    nil,
+	})
+}
+
+func (s *Service) prepare(
+	ctx context.Context, cwd, definition string, snapshot LaunchSnapshot,
+) (executionuc.PreparedLaunch, error) {
+	reg, err := s.lookupProfile(snapshot.Profile)
+	if err != nil {
+		return executionuc.PreparedLaunch{}, err
+	}
+	snapshot.Env = mergeProfileEnv(reg.DefaultEnv, snapshot.Env)
+	binding, err := reg.Profile.BindLaunch(ctx, snapshot.Executable, cwd, snapshot.Env, snapshot.ExtraArgs)
+	if err != nil {
+		return executionuc.PreparedLaunch{}, err
 	}
 	data, err := json.Marshal(snapshot)
 	if err != nil {
@@ -74,7 +99,7 @@ func (s *Service) PrepareLaunch(
 		HandlerID:        binding.HandlerID,
 		InstalledVersion: binding.InstalledVersion,
 		Snapshot:         data,
-		ManagedAgent:     settings.ManagedAgent,
+		ManagedAgent:     definition,
 	}, nil
 }
 
@@ -132,6 +157,20 @@ func (s *Service) Launch(
 	req executionuc.LaunchRequest,
 	events chan<- executionuc.DriverEvent,
 ) (executionuc.AgentHandle, error) {
+	h, err := s.start(ctx, prepared, req, events, mo.None[string]())
+	if h == nil {
+		return nil, err
+	}
+	return h, err
+}
+
+func (s *Service) start(
+	ctx context.Context,
+	prepared executionuc.PreparedLaunch,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
+	proof mo.Option[string],
+) (*handle, error) {
 	snapshot, err := decodeLaunchSnapshot(prepared.Snapshot)
 	if err != nil {
 		return nil, err
@@ -169,7 +208,7 @@ func (s *Service) Launch(
 	if err != nil {
 		return nil, err
 	}
-	args, err := sess.LaunchArgs()
+	args, binding, err := launchProcessArgs(req, sess, proof.IsSome())
 	if err != nil {
 		return nil, errors.Join(err, sess.Close())
 	}
@@ -188,15 +227,29 @@ func (s *Service) Launch(
 		req.PhysicalCWD,
 		args,
 		snapshot.Env,
-		proc.AgentEnv(req.Agent, req.ID, req.Depth),
+		binding,
 		proc.WithLaunchMarkerTeardown(),
 	)
 	if process == nil {
 		return nil, errors.Join(spawnErr, sess.Close())
 	}
 	return startHandle(
-		ctx, process, snapshot, req, events, reg.Profile, sess, s.timeouts, s.clientVersion,
+		ctx, process, snapshot, req, events, reg.Profile, sess, s.timeouts, s.clientVersion, proof,
 	), spawnErr
+}
+
+func launchProcessArgs(req executionuc.LaunchRequest, sess Session, managed bool) (args, binding []string, err error) {
+	args, err = sess.LaunchArgs()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !managed {
+		return args, proc.AgentEnv(req.Agent, req.ID, req.Depth), nil
+	}
+	if _, ok := sess.(ManagedSession); !ok {
+		return nil, nil, errors.New("ACP profile does not provide non-interactive managed sessions")
+	}
+	return args, proc.ManagedEnv(""), nil
 }
 
 // ensureManagedDefinition verifies or atomically recreates a captured managed definition before launch.

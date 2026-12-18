@@ -1,0 +1,139 @@
+package acp
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
+)
+
+func (p *protocol) option(category string) handshake.ConfigOption {
+	return handshake.SelectOption(p.options, category, p.optionFallbacks())
+}
+
+func (p *protocol) capabilities() chat.Capabilities {
+	model := p.option(handshake.CategoryModel)
+	thinking := p.option(handshake.CategoryThoughtLevel)
+	actual := chat.Selection{
+		Model:    model.CurrentValue,
+		Thinking: thinking.CurrentValue,
+	}
+	caps := chat.Capabilities{
+		Revision:    p.revision,
+		Effective:   mo.TupleToOption(actual, model.CurrentValue != ""),
+		Models:      nil,
+		Commands:    nil,
+		Steer:       false,
+		SteerImages: false,
+		ImageBytes:  0,
+	}
+	if p.caps.Images {
+		caps.ImageBytes = chat.MaxTotalBytes
+	}
+	levels := thinking.Values()
+	for _, name := range model.Values() {
+		caps.Models = append(caps.Models, chat.Model{
+			Name:     name,
+			Thinking: levels,
+			Images:   p.caps.Images,
+		})
+	}
+	for _, name := range p.coalescer.Commands(p.sessionID) {
+		if name == "" || strings.ContainsAny(name, "/ \t\r\n") {
+			continue
+		}
+		caps.Commands = append(caps.Commands, chat.Command{
+			Name:   "/" + name,
+			Source: protocolName,
+		})
+	}
+	return caps
+}
+
+func (p *protocol) publishCapabilities(ctx context.Context) error {
+	p.revision++
+	event := executionuc.NewBarrierEvent(executionuc.CapabilitiesChanged, p.handle.request.Epoch)
+	event.Capabilities = p.capabilities()
+	return p.emit(ctx, event)
+}
+
+// controlUpdate consumes replacements even while idle, never as turn evidence.
+// Commands can arrive before session/new returns its ID and are stored by ID.
+func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
+	const configUpdate = "config_option_update"
+	var params struct {
+		Session string `json:"sessionId"`
+		Update  struct {
+			Kind    string                   `json:"sessionUpdate"`
+			Options []handshake.ConfigOption `json:"configOptions"`
+		} `json:"update"`
+	}
+	if json.Unmarshal(raw, &params) != nil || params.Session == "" ||
+		p.sessionID != "" && params.Session != p.sessionID {
+		return true
+	}
+	switch params.Update.Kind {
+	case updates.KindCommands:
+		p.coalescer.Handle(raw, false)
+	case configUpdate:
+		p.options = params.Update.Options
+	default:
+		return false
+	}
+	if p.sessionID != "" {
+		if err := p.publishCapabilities(ctx); err != nil {
+			p.loss = err
+		}
+	}
+	return true
+}
+
+func (p *protocol) selectSettings(ctx context.Context, choice chat.Selection) error {
+	caps := p.capabilities()
+	if !p.sub.Managed || p.sub.Active() || !caps.Supports(choice) {
+		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
+	}
+	if caps.Effective == mo.Some(choice) {
+		return nil
+	}
+	selection, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+	defer cancel()
+	err := p.applySettings(selection, p.rpc, choice)
+	return errors.Join(err, p.publishCapabilities(selection))
+}
+
+// Apply the model first: the returned configOptions supersede the entire
+// catalog, including the choices and effective value for reasoning.
+func (p *protocol) applySettings(ctx context.Context, call handshake.CallFunc, choice chat.Selection) error {
+	settings := []struct{ category, value string }{
+		{handshake.CategoryModel, choice.Model}, {handshake.CategoryThoughtLevel, choice.Thinking},
+	}
+	for i, setting := range settings {
+		opt := p.option(setting.category)
+		if setting.value == "" || opt.CurrentValue == setting.value {
+			continue
+		}
+		next, err := opt.Select(ctx, call, p.sessionID, setting.value)
+		if err != nil {
+			return err
+		}
+		p.options = next
+		// A later setter can reset an earlier selection as well.
+		for _, expected := range settings[:i+1] {
+			actual := p.option(expected.category).CurrentValue
+			if expected.value != "" && actual != expected.value {
+				return fmt.Errorf("ACP %s requested %q, confirmed %q", expected.category, expected.value, actual)
+			}
+		}
+	}
+	return nil
+}

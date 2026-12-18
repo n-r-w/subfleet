@@ -104,8 +104,22 @@ func (o *Observation) Reset() {
 	*o = Observation{}
 }
 
-// Observe decodes a message_end envelope and normalizes final messages in block order.
+// Observe normalizes tool execution snapshots and final messages in block order.
 func (o *Observation) Observe(record framing.Envelope) []execution.Progress {
+	if record.Type == framing.EventToolEnd || record.Type == framing.EventToolUpdate {
+		data := record.Result
+		if record.Type == framing.EventToolUpdate {
+			data = record.PartialResult
+		}
+		var result toolOutput
+		if json.Unmarshal(data, &result) != nil {
+			return nil
+		}
+		return []execution.Progress{{
+			Kind: execution.ToolResult, ToolID: record.ToolCallID, Tool: record.ToolName,
+			Text: result.text(), Failed: record.IsError, Subject: "", Args: nil,
+		}}
+	}
 	var m message
 	if err := json.Unmarshal(record.Message, &m); err != nil {
 		return nil

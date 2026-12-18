@@ -19,11 +19,14 @@ import (
 
 // Pi CLI flag constants and delimiters.
 const (
-	argMode         = "--mode"                 // argMode selects the native protocol.
-	rpcMode         = "rpc"                    // rpcMode enables Pi's JSONL interface.
-	argApprove      = "--approve"              // argApprove lets the configured Pi role run without a terminal.
-	ArgFork         = "--fork"                 // ArgFork creates a transcript from a source conversation.
-	ArgEndOptions   = "--"                     // ArgEndOptions makes the remaining Pi arguments positional.
+	argMode         = "--mode"    // argMode selects the native protocol.
+	rpcMode         = "rpc"       // rpcMode enables Pi's JSONL interface.
+	argApprove      = "--approve" // argApprove lets the configured Pi role run without a terminal.
+	ArgFork         = "--fork"    // ArgFork creates a transcript from a source conversation.
+	ArgEndOptions   = "--"        // ArgEndOptions makes the remaining Pi arguments positional.
+	argExtension    = "--extension"
+	shortExtension  = "-e"
+	sessionPath     = "--session"
 	ArgSessionID    = "--session-id"           // ArgSessionID supplies the reserved conversation ID.
 	argSessionDir   = "--session-dir"          // argSessionDir selects native state storage.
 	ArgModel        = common.ModelFlag         // ArgModel selects the configured model.
@@ -142,13 +145,10 @@ func ConsumesLiteral(arg string) bool {
 		apiKey            = "--api-key"
 		name              = "--name"
 		shortName         = "-n"
-		sessionPath       = "--session"
 		models            = "--models"
 		shortTools        = "-t"
 		shortExcludeTools = "-xt"
 		exportPath        = "--export"
-		extension         = "--extension"
-		shortExtension    = "-e"
 		skill             = "--skill"
 		promptTemplate    = "--prompt-template"
 		theme             = "--theme"
@@ -156,7 +156,8 @@ func ConsumesLiteral(arg string) bool {
 	switch arg {
 	case ArgProvider, ArgModel, apiKey, argSystemPrompt, argAppendPrompt, name, shortName,
 		sessionPath, ArgSessionID, argSessionDir, models, argTools, shortTools,
-		argExcludeTools, shortExcludeTools, ArgThinking, exportPath, extension, shortExtension, skill, promptTemplate, theme:
+		argExcludeTools, shortExcludeTools, ArgThinking, exportPath, argExtension, shortExtension,
+		skill, promptTemplate, theme:
 		return true
 	default:
 		return false

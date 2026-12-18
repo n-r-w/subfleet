@@ -112,10 +112,21 @@ type promptParams struct {
 	Prompt    []promptBlock `json:"prompt"`
 }
 
-// promptBlock represents one text block in an ACP session/prompt request.
+// promptBlock represents an ACP text or base64 image content block.
 type promptBlock struct {
 	Type string `json:"type"`
-	Text string `json:"text"`
+	Text string `json:"text,omitempty"`
+	Data []byte `json:"data,omitempty"`
+	MIME string `json:"mimeType,omitempty"`
+}
+
+func textBlock(text string) promptBlock {
+	return promptBlock{
+		Type: contentTypeText,
+		Text: text,
+		Data: nil,
+		MIME: "",
+	}
 }
 
 // promptResult decodes the ACP session/prompt JSON-RPC response object.
@@ -125,6 +136,7 @@ type promptResult struct {
 
 // State owns active turn, concurrent steering, in-turn retries, and first-prompt instruction tracking.
 type State struct {
+	Managed          bool
 	Epoch            uint64
 	SupportsSteering bool
 	Instructions     string
@@ -152,6 +164,9 @@ type State struct {
 	pendingSteerBlocks    []promptBlock
 }
 
+// AttemptID correlates output and terminal evidence with the active input.
+func (s *State) AttemptID() int64 { return s.activeAttemptID }
+
 // Active reports whether a turn is currently open (either in flight or awaiting a scheduled retry).
 func (s *State) Active() bool {
 	return s.InFlight() || s.retryPending
@@ -178,7 +193,8 @@ func (s *State) AuthorizePermission(ctx context.Context) error {
 // NoteOutputs records concrete turn progress when emitted outputs include text or tool activity.
 func (s *State) NoteOutputs(outputs []execution.Progress) {
 	for _, out := range outputs {
-		if out.Kind == execution.Text || out.Kind == execution.ToolCall || out.Kind == execution.ToolResult {
+		if out.Kind == execution.Text || out.Kind == execution.ToolCall || out.Kind == execution.ToolResult ||
+			s.Managed && out.Kind == execution.Thinking {
 			s.hasProgress = true
 			return
 		}
@@ -189,6 +205,9 @@ func (s *State) NoteOutputs(outputs []execution.Progress) {
 func (s *State) Submit(
 	observeCtx, ctx context.Context, sessionID string, input executionuc.Input, command bool,
 ) error {
+	if s.Managed {
+		return s.submitManaged(ctx, sessionID, input)
+	}
 	if s.Active() {
 		return s.submitSteer(observeCtx, ctx, sessionID, input, command)
 	}
@@ -251,10 +270,7 @@ func (s *State) submitSteer(
 	if s.retryPending && s.BeforeTurn != nil {
 		s.BeforeTurn()
 	}
-	blocks := []promptBlock{{
-		Type: contentTypeText,
-		Text: prompt,
-	}}
+	blocks := []promptBlock{textBlock(prompt)}
 	id := s.NextID()
 	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, promptParams{
 		SessionID: sessionID,
@@ -345,6 +361,9 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnR
 	stopReason := ""
 	if rpcErr == nil {
 		stopReason = decodeStopReason(raw)
+		if s.Managed {
+			rpcErr = incompleteTurn(stopReason)
+		}
 	}
 	classify := s.Classify
 	if classify == nil {
@@ -358,16 +377,23 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnR
 	if decision, scheduled, err := s.tryPlanRetry(ctx, outcome); scheduled || err != nil {
 		return decision, err
 	}
+	return TurnRetryDecision{}, s.publishOutcome(ctx, outcome, stopReason, rpcErr)
+}
+
+func (s *State) publishOutcome(ctx context.Context, outcome TurnOutcome, stopReason string, rpcErr error) error {
 	for _, msg := range outcome.Diagnostics {
 		if msg == "" {
 			continue
 		}
 		if err := s.emitDiagnostic(ctx, msg); err != nil {
-			return TurnRetryDecision{}, err
+			return err
 		}
 	}
-	s.clearTurnState()
-	return TurnRetryDecision{}, s.Emit(ctx, executionuc.NewSettlementEvent(s.Epoch, execution.Settlement{
+	defer s.clearTurnState()
+	if s.Managed && !s.hasProgress && !outcome.NonResumable && refused(stopReason, rpcErr) {
+		return s.emitRejected(ctx, s.activeAttemptID, outcome.Failure)
+	}
+	return s.Emit(ctx, executionuc.NewSettlementEvent(s.Epoch, execution.Settlement{
 		Response:     outcome.Response,
 		Failure:      outcome.Failure,
 		Stopped:      outcome.Stopped,
@@ -378,21 +404,9 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnR
 // buildPromptBlocks prepends standing instructions on the first prompt of a new session when not native.
 func (s *State) buildPromptBlocks(prompt string, command bool) []promptBlock {
 	if !command && !s.FirstPromptSent && !s.NativePrompt && s.Instructions != "" {
-		return []promptBlock{
-			{
-				Type: contentTypeText,
-				Text: fmt.Sprintf(instructionsFormat, s.Instructions),
-			},
-			{
-				Type: contentTypeText,
-				Text: prompt,
-			},
-		}
+		return []promptBlock{textBlock(fmt.Sprintf(instructionsFormat, s.Instructions)), textBlock(prompt)}
 	}
-	return []promptBlock{{
-		Type: contentTypeText,
-		Text: prompt,
-	}}
+	return []promptBlock{textBlock(prompt)}
 }
 
 // emitRejected publishes a SubmissionRejected durability barrier with its cause.

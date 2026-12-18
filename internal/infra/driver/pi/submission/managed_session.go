@@ -1,0 +1,322 @@
+package submission
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
+)
+
+const (
+	getModels       = "get_available_models"
+	getLevels       = "get_available_thinking_levels"
+	setModel        = "set_model"
+	setThinking     = "set_thinking_level"
+	clearQueue      = "clear_queue"
+	subfleetPrefix  = "mcp__subfleet__"
+	extensionSource = "extension"
+	imageBlock      = "image"
+	modelSeparator  = "/"
+)
+
+// managedSession belongs to the serialized command worker. Only the readiness channel
+// and immutable extension identity are shared with the ordered reader.
+type managedSession struct {
+	extension launch.Extension
+	ready     chan []string
+	caps      chat.Capabilities
+}
+
+// Attach installs the extension rendezvous before starting the stdout reader.
+func (t *Transport) Attach(ext launch.Extension) {
+	t.managed = &managedSession{
+		extension: ext,
+		ready:     make(chan []string, 1),
+		caps:      chat.Capabilities{},
+	}
+}
+
+// Qualify requires the launch nonce, tool exposure and a verified idle session, not a test prompt.
+func (t *Transport) Qualify(ctx context.Context, snapshot launch.Snapshot, open uc.ManagedOpen) error {
+	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
+	defer cancel()
+	if err := t.checkTools(ctx, open); err != nil {
+		return err
+	}
+	state, err := t.idle(ctx)
+	if err != nil {
+		return err
+	}
+	if req := open.Request; req.BackendID != "" {
+		err = state.validate(req.BackendID, req.PhysicalCWD, t.process.LaunchedAt)
+	} else {
+		err = state.validateFresh(snapshot)
+	}
+	if err != nil {
+		return err
+	}
+	return t.discover(ctx, state)
+}
+
+func (t *Transport) checkTools(ctx context.Context, open uc.ManagedOpen) error {
+	var tools []string
+	select {
+	case tools = <-t.managed.ready:
+	case <-t.readerDone:
+		return errors.New("backend Pi closed before managed startup")
+	case <-ctx.Done():
+		return fmt.Errorf("wait for Pi extension and active Subfleet tools (check mcp.json overrides): %w", ctx.Err())
+	}
+	listed, err := open.ListedTools(ctx)
+	if err != nil {
+		return fmt.Errorf("verify bound Pi bridge (check mcp.json overrides): %w", err)
+	}
+	for _, name := range listed {
+		if !slices.Contains(tools, subfleetPrefix+name) {
+			return fmt.Errorf("missing managed Pi tool %s", name)
+		}
+	}
+	if len(tools) == 0 || len(tools) != len(listed) {
+		return fmt.Errorf("unexpected Pi Subfleet inventory: %v", tools)
+	}
+	return nil
+}
+
+func (state nativeState) validateFresh(snapshot launch.Snapshot) error {
+	if state.Messages != 0 {
+		return errors.New("new Pi session already has history")
+	}
+	if snapshot.Model != "" && snapshot.Model != state.Model.ID && snapshot.Model != state.Model.name() ||
+		snapshot.Thinking != "" && snapshot.Thinking != state.Thinking {
+		return fmt.Errorf("unexpected Pi model or thinking: %s / %s", state.Model.name(), state.Thinking)
+	}
+	return nil
+}
+
+// query decodes a correlated command response without exposing unrelated protocol payloads.
+func (t *Transport) query(ctx context.Context, kind string, data any) error {
+	call, err := newRPCCall(kind, "", "", "")
+	if err != nil {
+		return err
+	}
+	if err = t.request(ctx, call); err != nil {
+		return fmt.Errorf("run Pi %s: %w", kind, err)
+	}
+	if data == nil {
+		return nil
+	}
+	var response struct {
+		Data jsontext.Value `json:"data"`
+	}
+	if decodeErr := json.Unmarshal(call.body, &response); decodeErr != nil {
+		return decodeErr
+	}
+	if err = json.Unmarshal(response.Data, data); err != nil {
+		return fmt.Errorf("decode Pi %s: %w", kind, err)
+	}
+	return nil
+}
+
+func (t *Transport) idle(ctx context.Context) (nativeState, error) {
+	var state nativeState
+	if err := t.query(ctx, framing.CommandGetState, &state); err != nil {
+		return nativeState{}, err
+	}
+	switch {
+	case state.ID != t.managed.extension.ID:
+		return nativeState{}, fmt.Errorf("opened Pi session %q instead of %q", state.ID, t.managed.extension.ID)
+	case state.Streaming || state.Compacting || state.Pending != 0:
+		return nativeState{}, errors.New("managed Pi session already has active or pending work")
+	case state.File == "":
+		return nativeState{}, errors.New("missing persistent Pi session storage")
+	case state.Model.ID == "" || state.Model.Provider == "":
+		return nativeState{}, errors.New("no Pi model selected")
+	}
+	return state, nil
+}
+
+type nativeModel struct {
+	Provider  string                    `json:"provider"`
+	ID        string                    `json:"id"`
+	Input     []string                  `json:"input"`
+	Reasoning bool                      `json:"reasoning"`
+	Levels    map[string]jsontext.Value `json:"thinkingLevelMap"`
+	Limits    struct {
+		RequestBytes int `json:"maxRequestBytes"`
+		Images       struct {
+			Message int `json:"maxPerMessage"`
+			Request int `json:"maxPerRequest"`
+		} `json:"images"`
+	} `json:"inputLimits"`
+}
+
+func (m nativeModel) name() string { return m.Provider + modelSeparator + m.ID }
+
+// Pi reports the live levels only for the current model. Other models follow the
+// native thinkingLevelMap: null disables a level; extended levels require explicit support.
+func (m nativeModel) thinking() []string {
+	const off, xhigh, maximum = "off", "xhigh", "max"
+	if !m.Reasoning {
+		return []string{off}
+	}
+	const minimal, low, medium, high = "minimal", "low", "medium", "high"
+	all := []string{off, minimal, low, medium, high, xhigh, maximum}
+	levels := make([]string, 0, len(all))
+	for _, level := range all {
+		v, ok := m.Levels[level]
+		if v.Kind() == jsontext.KindNull || !ok && (level == xhigh || level == maximum) {
+			continue
+		}
+		levels = append(levels, level)
+	}
+	return levels
+}
+
+func (m nativeModel) checkImages(count int) error {
+	if !slices.Contains(m.Input, imageBlock) {
+		return fmt.Errorf("selected Pi model %s does not accept images", m.name())
+	}
+	for _, limit := range []int{m.Limits.Images.Message, m.Limits.Images.Request} {
+		if limit > 0 && count > limit {
+			return fmt.Errorf("selected Pi model %s accepts at most %d images", m.name(), limit)
+		}
+	}
+	return nil
+}
+
+func (t *Transport) discover(ctx context.Context, state nativeState) error {
+	var registry nativeRegistry
+	// The three replies populate distinct fields of one live inventory.
+	for _, kind := range []string{getModels, getLevels, framing.CommandGetCommands} {
+		if err := t.query(ctx, kind, &registry); err != nil {
+			if _, unsupported := errors.AsType[uc.RefusalError](err); !unsupported {
+				return err
+			}
+		}
+	}
+	if registry.Models != nil && !slices.ContainsFunc(registry.Models, func(m nativeModel) bool {
+		return m.name() == state.Model.name()
+	}) {
+		return fmt.Errorf("selected Pi model %s is unavailable", state.Model.name())
+	}
+	return t.replace(ctx, registry.capabilities(state, t.managed.caps.Revision+1))
+}
+
+type nativeRegistry struct {
+	Models   []nativeModel `json:"models"`
+	Levels   []string      `json:"levels"`
+	Commands []struct {
+		Name   string `json:"name"`
+		Source string `json:"source"`
+	} `json:"commands"`
+}
+
+func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Capabilities {
+	// Pi echoes the user message, including base64 blocks, in its bounded output stream.
+	const reservedBytes = 2 << 20
+	const maxImageBytes = (framing.MaxFrameBytes - reservedBytes) / 4 * 3
+	caps := chat.Capabilities{
+		ImageBytes:  maxImageBytes,
+		Revision:    revision,
+		Steer:       false,
+		SteerImages: false,
+		Effective: mo.Some(chat.Selection{
+			Model:    state.Model.name(),
+			Thinking: state.Thinking,
+		}),
+		Models:   nil,
+		Commands: nil,
+	}
+	for _, m := range r.Models {
+		if m.ID == "" || m.Provider == "" {
+			continue
+		}
+		thinking := m.thinking()
+		if m.name() == state.Model.name() && len(r.Levels) > 0 {
+			thinking = r.Levels
+		}
+		caps.Models = append(caps.Models, chat.Model{
+			Name:     m.name(),
+			Thinking: thinking,
+			Images:   slices.Contains(m.Input, imageBlock),
+		})
+	}
+	for _, command := range r.Commands {
+		// Skills and templates expand to ordinary model turns, not standalone commands.
+		if command.Source == extensionSource && command.Name != "" {
+			caps.Commands = append(caps.Commands, chat.Command{
+				Name:   "/" + command.Name,
+				Source: command.Source,
+			})
+		}
+	}
+	return caps
+}
+
+func (t *Transport) replace(ctx context.Context, caps chat.Capabilities) error {
+	previous := t.managed.caps
+	if previous.Effective == caps.Effective && slices.Equal(previous.Commands, caps.Commands) &&
+		slices.EqualFunc(previous.Models, caps.Models, func(a, b chat.Model) bool {
+			return a.Name == b.Name && a.Images == b.Images && slices.Equal(a.Thinking, b.Thinking)
+		}) {
+		return nil
+	}
+	event := uc.NewBarrierEvent(uc.CapabilitiesChanged, t.epoch)
+	event.Capabilities = caps
+	if err := event.Publish(ctx, t.events); err != nil {
+		return err
+	}
+	t.managed.caps = caps
+	return nil
+}
+
+// SelectSettings always reads back the effective pair, including after a partial change or refusal.
+func (t *Transport) SelectSettings(ctx context.Context, choice chat.Selection) error {
+	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
+	defer cancel()
+	before, err := t.idle(ctx)
+	if err != nil {
+		return err
+	}
+	if discoveryErr := t.discover(ctx, before); discoveryErr != nil {
+		return discoveryErr
+	}
+	if !t.managed.caps.Supports(choice) {
+		return errors.New("unsupported Pi selection")
+	}
+	if before.Model.name() != choice.Model {
+		call, e := newRPCCall(setModel, "", "", "")
+		if e != nil {
+			return e
+		}
+		call.command.Provider, call.command.ModelID, _ = strings.Cut(choice.Model, modelSeparator)
+		err = t.request(ctx, call)
+	}
+	if err == nil && (before.Model.name() != choice.Model || before.Thinking != choice.Thinking) {
+		call, e := newRPCCall(setThinking, "", "", "")
+		if e != nil {
+			return e
+		}
+		call.command.Level = choice.Thinking
+		err = t.request(ctx, call)
+	}
+	after, readErr := t.idle(ctx)
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	if after.Model.name() != choice.Model || after.Thinking != choice.Thinking {
+		err = errors.Join(err, fmt.Errorf("effective Pi selection %s / %s instead of %s / %s",
+			after.Model.name(), after.Thinking, choice.Model, choice.Thinking))
+	}
+	return errors.Join(err, t.discover(ctx, after))
+}

@@ -5,6 +5,8 @@ import (
 	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -66,6 +68,8 @@ type toolState struct {
 
 // Coalescer buffers contiguous streaming chunks and tracks active tool metadata for one turn.
 type Coalescer struct {
+	StreamPrefix    func(string) int
+	streamed        int
 	normalize       ToolNormalizer
 	normalizeResult ToolResultNormalizer
 	newFilter       BlockFilterFactory
@@ -88,6 +92,8 @@ func NewCoalescer(
 		filter = newFilter()
 	}
 	return &Coalescer{
+		StreamPrefix:    nil,
+		streamed:        0,
 		normalize:       normalize,
 		normalizeResult: normalizeResult,
 		newFilter:       newFilter,
@@ -110,6 +116,7 @@ func (c *Coalescer) Reset() {
 func (c *Coalescer) PrepareRetry() {
 	c.bufKind = ""
 	c.buf.Reset()
+	c.streamed = 0
 	clear(c.tools)
 	if c.newFilter != nil {
 		c.filter = c.newFilter()
@@ -130,6 +137,8 @@ func (c *Coalescer) Flush() []execution.Progress {
 		c.buf.Reset()
 		return nil
 	}
+	streamed := c.streamed
+	c.streamed = 0
 	kind := c.bufKind
 	text := c.buf.String()
 	c.bufKind = ""
@@ -144,6 +153,13 @@ func (c *Coalescer) Flush() []execution.Progress {
 	if kind == execution.Text {
 		c.answers = append(c.answers, text)
 	}
+	if streamed >= len(text) {
+		return nil
+	}
+	return chunk(kind, text[streamed:])
+}
+
+func chunk(kind execution.OutputKind, text string) []execution.Progress {
 	return []execution.Progress{{
 		Kind:    kind,
 		Text:    text,
@@ -181,6 +197,9 @@ type textContent struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
 }
+
+// Commands returns a stable replacement inventory scoped to a native session.
+func (c *Coalescer) Commands(id string) []string { return slices.Sorted(maps.Keys(c.commands[id])) }
 
 // IsCommand checks the latest native commands for this conversation, including setup notifications.
 func (c *Coalescer) IsCommand(id, text string) bool {
@@ -259,6 +278,17 @@ func (c *Coalescer) appendChunk(kind execution.OutputKind, text string) []execut
 	}
 	c.bufKind = kind
 	c.buf.WriteString(text)
+	if c.StreamPrefix != nil {
+		unsent := c.buf.String()[c.streamed:]
+		n := len(unsent)
+		if kind == execution.Text {
+			n = c.StreamPrefix(unsent)
+		}
+		if n > 0 {
+			flushed = append(flushed, chunk(kind, unsent[:n])...)
+			c.streamed += n
+		}
+	}
 	return flushed
 }
 

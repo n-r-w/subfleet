@@ -190,12 +190,14 @@ func TestInstructionDeliverySelection(t *testing.T) {
 	// Arrange profile and capability fixtures.
 	p := &profile{}
 	withAppend := handshake.AgentCapabilities{
+		Images:             false,
 		LoadSession:        true,
 		SupportsResume:     true,
 		NativeSystemPrompt: false,
 		Meta:               jsontext.Value(`{"antigravity":{"systemPrompt":{"append":true}}}`),
 	}
 	withoutAppend := handshake.AgentCapabilities{
+		Images:             false,
 		LoadSession:        true,
 		SupportsResume:     true,
 		NativeSystemPrompt: false,
