@@ -8,36 +8,24 @@ import (
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 func testSubagentEvent(
 	seq int64,
-	kind HistoryOutputKind,
+	kind session.OutputKind,
 	tool, toolID, subject, text string,
 	args map[string]any,
 	isError mo.Option[bool],
-) HistoryEvent {
-	return HistoryEvent{
+) session.HistoryEvent {
+	return session.HistoryEvent{
 		SessionID:    "orch-1",
 		Seq:          seq,
 		PromptNumber: 1,
-		Kind:         EventOutput,
+		Kind:         session.Output,
 		CreatedAt:    time.Date(2026, 12, 14, 15, 4, 5, 0, time.UTC),
-		Payload: HistoryPayload{
-			Args:     args,
-			Detail:   mo.None[string](),
-			Failure:  mo.None[Failure](),
-			IsError:  isError,
-			Kind:     mo.Some(kind),
-			Outcome:  mo.None[HistoryOutcome](),
-			Prompt:   mo.None[string](),
-			Response: mo.None[string](),
-			Subject:  mo.Some(subject),
-			Text:     mo.Some(text),
-			Tool:     mo.Some(tool),
-			ToolID:   mo.Some(toolID),
-			Workflow: mo.None[WorkflowEvent](),
-		},
+		Facts:        testToolFacts(kind, tool, toolID, subject, text, args, isError),
 	}
 }
 
@@ -49,7 +37,7 @@ func TestSubagentInitRendering(t *testing.T) {
 	// Arrange an in-progress init call.
 	var h history
 	const token = "sfo_a1b2c3d4e5f60718"
-	call := testSubagentEvent(1, OutputToolCall, "mcp_subfleet_init", "c-init", "", "", nil, mo.None[bool]())
+	call := testSubagentEvent(1, session.ToolCall, "mcp_subfleet_init", "c-init", "", "", nil, mo.None[bool]())
 
 	// Act by rendering the pending call.
 	h.Apply(&call)
@@ -62,7 +50,7 @@ func TestSubagentInitRendering(t *testing.T) {
 	// Act by settling with an orchestrator_token payload and rendering both modes.
 	res := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"mcp_subfleet_init",
 		"c-init",
 		"",
@@ -85,10 +73,10 @@ func TestSubagentInitRendering(t *testing.T) {
 
 	// Arrange an init call returning subagents and workflows alongside orchestrator_token.
 	var richHist history
-	richCall := testSubagentEvent(1, OutputToolCall, "mcp_subfleet_init", "c-rich", "", "", nil, mo.None[bool]())
+	richCall := testSubagentEvent(1, session.ToolCall, "mcp_subfleet_init", "c-rich", "", "", nil, mo.None[bool]())
 	richRes := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"mcp_subfleet_init",
 		"c-rich",
 		"",
@@ -122,10 +110,10 @@ func TestSubagentInitRendering(t *testing.T) {
 
 	// Arrange a failed init call.
 	var failedHist history
-	failCall := testSubagentEvent(1, OutputToolCall, "init", "c-fail", "", "", nil, mo.None[bool]())
+	failCall := testSubagentEvent(1, session.ToolCall, "init", "c-fail", "", "", nil, mo.None[bool]())
 	failRes := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"init",
 		"c-fail",
 		"",
@@ -148,10 +136,10 @@ func TestSubagentInitRendering(t *testing.T) {
 
 	// Arrange an unrelated git_init tool call and a workflow_activate call carrying orchestrator_token.
 	var otherHist history
-	gitInit := testSubagentEvent(1, OutputToolCall, "git_init", "c-git", "", "", nil, mo.None[bool]())
+	gitInit := testSubagentEvent(1, session.ToolCall, "git_init", "c-git", "", "", nil, mo.None[bool]())
 	wfCall := testSubagentEvent(
 		2,
-		OutputToolCall,
+		session.ToolCall,
 		"mcp_subfleet_workflow_activate",
 		"c-wf",
 		"",
@@ -190,7 +178,16 @@ func TestSubagentListRendering(t *testing.T) {
 	var h history
 	const token = "sfo_list_token"
 	args := map[string]any{"orchestrator_token": token}
-	call := testSubagentEvent(1, OutputToolCall, "mcp_subfleet_subagent_list", "c-list", "", "", args, mo.None[bool]())
+	call := testSubagentEvent(
+		1,
+		session.ToolCall,
+		"mcp_subfleet_subagent_list",
+		"c-list",
+		"",
+		"",
+		args,
+		mo.None[bool](),
+	)
 
 	// Act by rendering pending state.
 	h.Apply(&call)
@@ -203,7 +200,7 @@ func TestSubagentListRendering(t *testing.T) {
 	// Act by settling with three available roles.
 	res := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"mcp_subfleet_subagent_list",
 		"c-list",
 		"",
@@ -231,7 +228,7 @@ func TestSubagentListRendering(t *testing.T) {
 	var emptyHist history
 	emptyRes := testSubagentEvent(
 		1,
-		OutputToolResult,
+		session.ToolResult,
 		"subagent_list",
 		"c-empty",
 		"",
@@ -241,7 +238,7 @@ func TestSubagentListRendering(t *testing.T) {
 	)
 	failRes := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"subagent_list",
 		"c-err",
 		"",
@@ -279,7 +276,7 @@ func TestSubagentStartRendering(t *testing.T) {
 	}
 	call := testSubagentEvent(
 		1,
-		OutputToolCall,
+		session.ToolCall,
 		"mcp_subfleet_subagent_start",
 		"c-start",
 		"",
@@ -302,7 +299,7 @@ func TestSubagentStartRendering(t *testing.T) {
 	// Act by settling with session_id sf-1 and rendering both modes.
 	res := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"mcp_subfleet_subagent_start",
 		"c-start",
 		"",
@@ -329,10 +326,10 @@ func TestSubagentStartRendering(t *testing.T) {
 
 	// Arrange a failed start call.
 	var failHist history
-	failCall := testSubagentEvent(1, OutputToolCall, "subagent_start", "c-fail", "", "", args, mo.None[bool]())
+	failCall := testSubagentEvent(1, session.ToolCall, "subagent_start", "c-fail", "", "", args, mo.None[bool]())
 	failRes := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"subagent_start",
 		"c-fail",
 		"",
@@ -358,14 +355,14 @@ func TestSubagentSendAndStopRoleEnrichment(t *testing.T) {
 	// Arrange a history with a completed subagent_start for sf-1 (extractor), followed by send and stop.
 	var h history
 	const token = "sfo_send_stop_token"
-	startCall := testSubagentEvent(1, OutputToolCall, "subagent_start", "c-start", "", "", map[string]any{
+	startCall := testSubagentEvent(1, session.ToolCall, "subagent_start", "c-start", "", "", map[string]any{
 		"orchestrator_token": token,
 		"subagent":           "extractor",
 		"description":        "Check scripts",
 	}, mo.None[bool]())
 	startRes := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"subagent_start",
 		"c-start",
 		"",
@@ -375,7 +372,7 @@ func TestSubagentSendAndStopRoleEnrichment(t *testing.T) {
 	)
 	sendCall := testSubagentEvent(
 		3,
-		OutputToolCall,
+		session.ToolCall,
 		"mcp_subfleet_subagent_send",
 		"c-send",
 		"",
@@ -389,7 +386,7 @@ func TestSubagentSendAndStopRoleEnrichment(t *testing.T) {
 	)
 	sendRes := testSubagentEvent(
 		4,
-		OutputToolResult,
+		session.ToolResult,
 		"mcp_subfleet_subagent_send",
 		"c-send",
 		"",
@@ -397,13 +394,13 @@ func TestSubagentSendAndStopRoleEnrichment(t *testing.T) {
 		nil,
 		mo.None[bool](),
 	)
-	stopCall := testSubagentEvent(5, OutputToolCall, "subfleet/subagent_stop", "c-stop", "", "", map[string]any{
+	stopCall := testSubagentEvent(5, session.ToolCall, "subfleet/subagent_stop", "c-stop", "", "", map[string]any{
 		"orchestrator_token": token,
 		"session_id":         "sf-1",
 	}, mo.None[bool]())
 	stopRes := testSubagentEvent(
 		6,
-		OutputToolResult,
+		session.ToolResult,
 		"subfleet/subagent_stop",
 		"c-stop",
 		"",
@@ -413,7 +410,7 @@ func TestSubagentSendAndStopRoleEnrichment(t *testing.T) {
 	)
 
 	// Act by replaying and rendering collapsed and expanded views.
-	for _, ev := range []HistoryEvent{startCall, startRes, sendCall, sendRes, stopCall, stopRes} {
+	for _, ev := range []session.HistoryEvent{startCall, startRes, sendCall, sendRes, stopCall, stopRes} {
 		h.Apply(&ev)
 	}
 	collapsed := renderTestHistory(t, &h, 120, false)
@@ -435,16 +432,16 @@ func TestSubagentSendAndStopRoleEnrichment(t *testing.T) {
 
 	// Arrange send and stop for a session without a known role, plus a failed stop.
 	var unknownHist history
-	unknownSend := testSubagentEvent(1, OutputToolCall, "subagent_send", "u-1", "", "", map[string]any{
+	unknownSend := testSubagentEvent(1, session.ToolCall, "subagent_send", "u-1", "", "", map[string]any{
 		"session_id": "sf-9",
 		"message":    "Ping",
 	}, mo.None[bool]())
-	unknownStop := testSubagentEvent(2, OutputToolCall, "subagent_stop", "u-2", "", "", map[string]any{
+	unknownStop := testSubagentEvent(2, session.ToolCall, "subagent_stop", "u-2", "", "", map[string]any{
 		"session_id": "sf-9",
 	}, mo.None[bool]())
 	unknownStopFail := testSubagentEvent(
 		3,
-		OutputToolResult,
+		session.ToolResult,
 		"subagent_stop",
 		"u-2",
 		"",
@@ -479,7 +476,16 @@ func TestSubagentWaitRendering(t *testing.T) {
 		"mode":               "all",
 		"timeout_seconds":    float64(120),
 	}
-	call := testSubagentEvent(1, OutputToolCall, "mcp_subfleet_subagent_wait", "c-wait", "", "", args, mo.None[bool]())
+	call := testSubagentEvent(
+		1,
+		session.ToolCall,
+		"mcp_subfleet_subagent_wait",
+		"c-wait",
+		"",
+		"",
+		args,
+		mo.None[bool](),
+	)
 
 	// Act by rendering pending wait.
 	h.Apply(&call)
@@ -492,7 +498,7 @@ func TestSubagentWaitRendering(t *testing.T) {
 	// Act by settling with mixed completed/failed outcomes and multiline response text.
 	res := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"mcp_subfleet_subagent_wait",
 		"c-wait",
 		"",
@@ -521,12 +527,12 @@ func TestSubagentWaitRendering(t *testing.T) {
 
 	// Arrange a timed-out wait and a failed wait.
 	var extraHist history
-	timeoutCall := testSubagentEvent(1, OutputToolCall, "subagent_wait", "w-to", "", "", map[string]any{
+	timeoutCall := testSubagentEvent(1, session.ToolCall, "subagent_wait", "w-to", "", "", map[string]any{
 		"session_ids": []any{"sf-3"},
 	}, mo.None[bool]())
 	timeoutRes := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"subagent_wait",
 		"w-to",
 		"",
@@ -534,12 +540,12 @@ func TestSubagentWaitRendering(t *testing.T) {
 		nil,
 		mo.None[bool](),
 	)
-	failCall := testSubagentEvent(3, OutputToolCall, "subagent_wait", "w-err", "", "", map[string]any{
+	failCall := testSubagentEvent(3, session.ToolCall, "subagent_wait", "w-err", "", "", map[string]any{
 		"session_ids": []any{"sf-4"},
 	}, mo.None[bool]())
 	failRes := testSubagentEvent(
 		4,
-		OutputToolResult,
+		session.ToolResult,
 		"subagent_wait",
 		"w-err",
 		"",
@@ -549,7 +555,7 @@ func TestSubagentWaitRendering(t *testing.T) {
 	)
 
 	// Act by applying and rendering both modes.
-	for _, ev := range []HistoryEvent{timeoutCall, timeoutRes, failCall, failRes} {
+	for _, ev := range []session.HistoryEvent{timeoutCall, timeoutRes, failCall, failRes} {
 		extraHist.Apply(&ev)
 	}
 	extraCollapsed := renderTestHistory(t, &extraHist, 120, false)
@@ -571,7 +577,7 @@ func TestSubagentStatusRendering(t *testing.T) {
 	const token = "sfo_status_token"
 	singleCall := testSubagentEvent(
 		1,
-		OutputToolCall,
+		session.ToolCall,
 		"mcp_subfleet_subagent_status",
 		"st-1",
 		"",
@@ -584,7 +590,7 @@ func TestSubagentStatusRendering(t *testing.T) {
 	)
 	singleRes := testSubagentEvent(
 		2,
-		OutputToolResult,
+		session.ToolResult,
 		"mcp_subfleet_subagent_status",
 		"st-1",
 		"",
@@ -592,12 +598,12 @@ func TestSubagentStatusRendering(t *testing.T) {
 		nil,
 		mo.None[bool](),
 	)
-	multiCall := testSubagentEvent(3, OutputToolCall, "subagent_status", "st-2", "", "", map[string]any{
+	multiCall := testSubagentEvent(3, session.ToolCall, "subagent_status", "st-2", "", "", map[string]any{
 		"orchestrator_token": token,
 	}, mo.None[bool]())
 	multiRes := testSubagentEvent(
 		4,
-		OutputToolResult,
+		session.ToolResult,
 		"subagent_status",
 		"st-2",
 		"",
@@ -609,7 +615,7 @@ func TestSubagentStatusRendering(t *testing.T) {
 	)
 	failRes := testSubagentEvent(
 		5,
-		OutputToolResult,
+		session.ToolResult,
 		"subagent_status",
 		"st-3",
 		"",
@@ -619,7 +625,7 @@ func TestSubagentStatusRendering(t *testing.T) {
 	)
 
 	// Act by replaying all status events and rendering collapsed and expanded views.
-	for _, ev := range []HistoryEvent{singleCall, singleRes, multiCall, multiRes, failRes} {
+	for _, ev := range []session.HistoryEvent{singleCall, singleRes, multiCall, multiRes, failRes} {
 		h.Apply(&ev)
 	}
 	collapsed := renderTestHistory(t, &h, 120, false)
@@ -698,10 +704,10 @@ func TestSubagentToolNameVariants(t *testing.T) {
 	for _, tc := range variants {
 		// Act by replaying call + result for each naming variant.
 		var h history
-		call := testSubagentEvent(1, OutputToolCall, tc.tool, "c-1", tc.subject, "", tc.args, mo.None[bool]())
+		call := testSubagentEvent(1, session.ToolCall, tc.tool, "c-1", tc.subject, "", tc.args, mo.None[bool]())
 		res := testSubagentEvent(
 			2,
-			OutputToolResult,
+			session.ToolResult,
 			tc.tool,
 			"c-1",
 			"",

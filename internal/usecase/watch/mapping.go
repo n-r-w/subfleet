@@ -1,6 +1,8 @@
 package watch
 
 import (
+	"errors"
+
 	"github.com/samber/mo"
 
 	watchctrl "github.com/n-r-w/subfleet/internal/controller/watch"
@@ -23,10 +25,7 @@ func (*deniedError) Is(target error) bool { return target == watchctrl.ErrDenied
 
 // mapError wraps denied Operator rejections so the controller clears stale data without inspecting HTTP status codes.
 func mapError(err error) error {
-	if err == nil {
-		return nil
-	}
-	if isDenied(err) {
+	if errors.Is(err, ErrScopeDenied) {
 		return &deniedError{err: err}
 	}
 	return err
@@ -54,7 +53,6 @@ func mapSessions(items []Session) []viewdata.Session {
 			PhysicalCWD:    s.PhysicalCWD,
 			Status:         viewdata.SessionStatus(s.Status),
 			WriteFault:     mapWriteFault(s.WriteFault),
-			AttachHint:     mapAttachHint(s.AttachHint),
 			LastEventSeq:   s.LastEventSeq,
 			CreatedAt:      s.CreatedAt,
 			UpdatedAt:      s.UpdatedAt,
@@ -73,17 +71,6 @@ func mapWriteFault(src mo.Option[Failure]) mo.Option[viewdata.WriteFault] {
 		Message:        f.Message,
 		Uncertain:      f.Uncertain,
 		MayHaveEffects: f.MayHaveEffects,
-	})
-}
-
-func mapAttachHint(src mo.Option[AttachHint]) mo.Option[viewdata.AttachHint] {
-	h, ok := src.Get()
-	if !ok {
-		return mo.None[viewdata.AttachHint]()
-	}
-	return mo.Some(viewdata.AttachHint{
-		PaneID:     h.PaneID,
-		SocketPath: h.SocketPath,
 	})
 }
 

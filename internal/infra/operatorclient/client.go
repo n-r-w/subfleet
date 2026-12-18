@@ -17,6 +17,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/infra/loopbackhttp"
 	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 	watchuc "github.com/n-r-w/subfleet/internal/usecase/watch"
@@ -196,10 +197,21 @@ func readRejection(status int, contentType string, body []byte) error {
 	if detail == "" {
 		detail = http.StatusText(status)
 	}
-	return &watchuc.RejectionError{
-		Status: status,
-		Detail: detail,
-	}
+	return &rejectionError{status: status, detail: detail}
+}
+
+type rejectionError struct {
+	status int
+	detail string
+}
+
+func (e *rejectionError) Error() string {
+	const diagnosticFormat = "HTTP %d: %s"
+	return fmt.Sprintf(diagnosticFormat, e.status, e.detail)
+}
+
+func (e *rejectionError) Is(target error) bool {
+	return target == watchuc.ErrScopeDenied && (e.status == http.StatusForbidden || e.status == http.StatusNotFound)
 }
 
 // transportError places the underlying transport cause ahead of a long request URL while preserving unwrapping.
@@ -238,7 +250,7 @@ func hasMedia(value, expected string) bool {
 }
 
 // readEvent reads an Operator SSE frame with one JSON data line, ignoring heartbeats and metadata.
-func readEvent(reader *bufio.Reader) (watchuc.HistoryEvent, error) {
+func readEvent(reader *bufio.Reader) (session.HistoryEvent, error) {
 	const dataField = "data:"
 	var data string
 	for {
@@ -247,7 +259,7 @@ func readEvent(reader *bufio.Reader) (watchuc.HistoryEvent, error) {
 			if errors.Is(err, io.EOF) && (line != "" || data != "") {
 				err = io.ErrUnexpectedEOF
 			}
-			return watchuc.HistoryEvent{}, err
+			return session.HistoryEvent{}, err
 		}
 		line = strings.TrimRight(line, "\r\n")
 		if value, found := strings.CutPrefix(line, dataField); found {
@@ -258,7 +270,7 @@ func readEvent(reader *bufio.Reader) (watchuc.HistoryEvent, error) {
 		}
 		var event operator.HistoryEvent
 		if decodeErr := json.Unmarshal([]byte(data), &event, jsonopts.PreserveNumbers()); decodeErr != nil {
-			return watchuc.HistoryEvent{}, fmt.Errorf("decode history frame: %w", decodeErr)
+			return session.HistoryEvent{}, fmt.Errorf("decode history frame: %w", decodeErr)
 		}
 		return mapHistoryEvent(&event), nil
 	}

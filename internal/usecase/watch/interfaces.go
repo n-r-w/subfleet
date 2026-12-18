@@ -4,17 +4,16 @@ package watch
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/session"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=watch -build_constraint=!integration
 
-const (
-	statusForbidden = 403
-	statusNotFound  = 404
-)
+// ErrScopeDenied invalidates cached data for the rejected scope.
+var ErrScopeDenied = errors.New("watch scope denied")
 
 // Scope holds the resolved physical working directory and optional Git common directory for watch.
 type Scope struct {
@@ -40,7 +39,7 @@ type OperatorClient interface {
 	Subscribe(ctx context.Context, sessionID string, afterSeq int64) Subscription
 }
 
-// Subscription delivers batches of raw Operator history events from one SSE stream.
+// Subscription delivers batches of committed history events from one journal.
 type Subscription interface {
 	Receive() Batch
 	Close()
@@ -48,26 +47,8 @@ type Subscription interface {
 
 // Batch collects ready events, quiet-journal admission, or terminal error from one Subscription.
 type Batch struct {
-	Events   []HistoryEvent
+	Events   []session.HistoryEvent
 	Admitted bool
 	Err      error
 	Closed   bool
-}
-
-// RejectionError records a non-success Operator API response including the daemon's diagnostic.
-type RejectionError struct {
-	Status int
-	Detail string
-}
-
-// Error formats the status and original diagnostic for the operator.
-func (r *RejectionError) Error() string {
-	const diagnosticFormat = "HTTP %d: %s"
-	return fmt.Sprintf(diagnosticFormat, r.Status, r.Detail)
-}
-
-// isDenied reports whether err is an Operator rejection that invalidates previously visible data.
-func isDenied(err error) bool {
-	r, ok := errors.AsType[*RejectionError](err)
-	return ok && (r.Status == statusForbidden || r.Status == statusNotFound)
 }

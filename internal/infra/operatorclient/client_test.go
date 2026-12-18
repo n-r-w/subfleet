@@ -14,6 +14,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/session"
 	watchuc "github.com/n-r-w/subfleet/internal/usecase/watch"
 )
 
@@ -31,11 +32,11 @@ func TestReadEventFrames(t *testing.T) {
 	// Assert that the heartbeat was skipped and the record's sequence and text survived framing.
 	require.NoError(t, err)
 	require.EqualValues(t, 19, event.Seq)
-	require.Equal(t, watchuc.EventOutput, event.Kind)
-	require.Equal(t, mo.Some(watchuc.OutputText), event.Payload.Kind)
-	require.Equal(t, mo.Some(text), event.Payload.Text)
-	require.Equal(t, mo.Some(false), event.Payload.IsError)
-	require.True(t, event.Payload.Response.IsNone())
+	require.Equal(t, session.Output, event.Kind)
+	require.Equal(t, mo.Some(session.Text), event.Facts.OutputKind)
+	require.Equal(t, mo.Some(text), event.Facts.Text)
+	require.Equal(t, mo.Some(false), event.Facts.Failed)
+	require.True(t, event.Facts.Response.IsNone())
 
 	// Act by reading after the source disconnected in the middle of the next frame.
 	_, err = readEvent(stream)
@@ -47,33 +48,24 @@ func TestReadEventFrames(t *testing.T) {
 func TestDenialAndDiagnosticText(t *testing.T) {
 	t.Parallel()
 	// Arrange forbidden, not-found, server error, and wrapped URL transport failures.
-	forbidden := &watchuc.RejectionError{
-		Status: http.StatusForbidden,
-		Detail: "denied",
-	}
-	notFound := &watchuc.RejectionError{
-		Status: http.StatusNotFound,
-		Detail: "gone",
-	}
-	serverErr := &watchuc.RejectionError{
-		Status: http.StatusInternalServerError,
-		Detail: "boom",
-	}
 	urlErr := &url.Error{
 		Op:  "Get",
 		URL: "http://127.0.0.1:7337/api/v1/sessions",
 		Err: errors.New("connection refused"),
 	}
 
-	// Act and assert RejectionError exposes status, detail, and formatted diagnostic text.
-	require.Equal(t, http.StatusForbidden, forbidden.Status)
-	require.Equal(t, "denied", forbidden.Detail)
-	require.Equal(t, "HTTP 403: denied", forbidden.Error())
-	require.Equal(t, http.StatusNotFound, notFound.Status)
-	require.Equal(t, "gone", notFound.Detail)
-	require.Equal(t, "HTTP 404: gone", notFound.Error())
-	require.Equal(t, http.StatusInternalServerError, serverErr.Status)
-	require.Equal(t, "boom", serverErr.Detail)
+	// Act by decoding JSON, raw text and empty rejection bodies.
+	forbidden := readRejection(http.StatusForbidden, jsonMedia, []byte(`{"error":"denied"}`))
+	notFound := readRejection(http.StatusNotFound, "text/plain", []byte(" gone\n"))
+	serverErr := readRejection(http.StatusInternalServerError, jsonMedia, []byte(`{"error":"boom"}`))
+
+	// Assert only scope denials are marked, without changing diagnostic text.
+	require.ErrorIs(t, forbidden, watchuc.ErrScopeDenied)
+	require.EqualError(t, forbidden, "HTTP 403: denied")
+	require.ErrorIs(t, notFound, watchuc.ErrScopeDenied)
+	require.EqualError(t, notFound, "HTTP 404: gone")
+	require.NotErrorIs(t, serverErr, watchuc.ErrScopeDenied)
+	require.EqualError(t, readRejection(http.StatusForbidden, jsonMedia, nil), "HTTP 403: Forbidden")
 
 	// Act and assert wrapTransportError places the underlying cause ahead of the full URL error while preserving unwrap.
 	wrapped := wrapTransportError(urlErr)

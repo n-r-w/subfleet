@@ -15,6 +15,8 @@ import (
 
 	watchctrl "github.com/n-r-w/subfleet/internal/controller/watch"
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TestServiceOpenResolvesScopeAndHandlesCancellation verifies scope resolution and startup cancellation.
@@ -23,7 +25,7 @@ func TestServiceOpenResolvesScopeAndHandlesCancellation(t *testing.T) {
 
 	t.Run("resolves scope and opens client", func(t *testing.T) {
 		t.Parallel()
-		// Arrange mocked scope resolver and opener returning a scoped client.
+		// Arrange mocked scope resolver and opener returning a session client.
 		ctrl := gomock.NewController(t)
 		dirs := NewMockScopeResolver(ctrl)
 		opener := NewMockClientOpener(ctrl)
@@ -97,10 +99,10 @@ func TestScopedSessionMapsSnapshotsErrorsAndJournalCursors(t *testing.T) {
 	}, nil)
 	opener.EXPECT().Open("/work", mo.None[string]()).Return(client, nil)
 
-	session, err := New(dirs, opener).Open(t.Context(), "/work")
+	scoped, err := New(dirs, opener).Open(t.Context(), "/work")
 	require.NoError(t, err)
 
-	// Act and assert ListSessions maps fields and wraps 403/404 denials with watchctrl.ErrDenied.
+	// Act and assert ListSessions maps fields.
 	now := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
 	client.EXPECT().ListSessions(gomock.Any()).Return([]Session{{
 		ID:             "sf-1",
@@ -123,45 +125,40 @@ func TestScopedSessionMapsSnapshotsErrorsAndJournalCursors(t *testing.T) {
 			Uncertain:      true,
 			MayHaveEffects: mo.Some(true),
 		}),
-		AttachHint: mo.Some(AttachHint{
-			PaneID:     "%1",
-			SocketPath: "/tmp/tmux",
-		}),
 		LastEventSeq: 4,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}}, nil)
-	sessions, err := session.ListSessions(t.Context())
+	sessions, err := scoped.ListSessions(t.Context())
 	require.NoError(t, err)
 	require.Len(t, sessions, 1)
 	require.Equal(t, viewdata.SessionRunning, sessions[0].Status)
 	require.Equal(t, mo.Some("high"), sessions[0].Thinking)
 	require.Equal(t, "disk full", sessions[0].WriteFault.MustGet().Message)
-	require.Equal(t, "%1", sessions[0].AttachHint.MustGet().PaneID)
 
-	client.EXPECT().ListRuns(gomock.Any()).Return(nil, &RejectionError{
-		Status: 403,
-		Detail: "forbidden",
-	})
-	_, err = session.ListRuns(t.Context())
+	// Act on a scoped rejection joined with a stream failure.
+	denied := errors.Join(ErrScopeDenied, io.ErrUnexpectedEOF)
+	client.EXPECT().ListRuns(gomock.Any()).Return(nil, denied)
+	_, err = scoped.ListRuns(t.Context())
+	// Assert the controller can classify denial without losing either cause.
 	require.ErrorIs(t, err, watchctrl.ErrDenied)
-	require.Equal(t, "HTTP 403: forbidden", err.Error())
+	require.ErrorIs(t, err, ErrScopeDenied)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.EqualError(t, err, denied.Error())
 
-	client.EXPECT().ListErrors(gomock.Any()).Return(nil, &RejectionError{
-		Status: 500,
-		Detail: "boom",
-	})
-	_, err = session.ListErrors(t.Context())
+	// Act and assert other errors retain their diagnostic without clearing cached data.
+	client.EXPECT().ListErrors(gomock.Any()).Return(nil, errors.New("HTTP 500: boom"))
+	_, err = scoped.ListErrors(t.Context())
 	require.NotErrorIs(t, err, watchctrl.ErrDenied)
 	require.Equal(t, "HTTP 500: boom", err.Error())
 
 	// Act by subscribing to a journal, applying a batch, and verifying deferred mutation + cursor advancement.
-	journal := session.OpenJournal("sf-1")
+	journal := scoped.OpenJournal("sf-1")
 	sub1 := NewMockSubscription(ctrl)
 	sub2 := NewMockSubscription(ctrl)
 	client.EXPECT().Subscribe(gomock.Any(), "sf-1", int64(0)).Return(sub1)
 	sub1.EXPECT().Receive().Return(Batch{
-		Events:   []HistoryEvent{testTextHistoryEvent(now, 7, "first answer")},
+		Events:   []session.HistoryEvent{testTextHistoryEvent(now, 7, "first answer")},
 		Admitted: false,
 		Err:      io.ErrUnexpectedEOF,
 		Closed:   false,
@@ -184,7 +181,7 @@ func TestScopedSessionMapsSnapshotsErrorsAndJournalCursors(t *testing.T) {
 	// Act by re-subscribing and asserting the journal resumes from cursor 7 and deduplicates repeated seq 7.
 	client.EXPECT().Subscribe(gomock.Any(), "sf-1", int64(7)).Return(sub2)
 	sub2.EXPECT().Receive().Return(Batch{
-		Events: []HistoryEvent{
+		Events: []session.HistoryEvent{
 			testTextHistoryEvent(now, 7, "duplicate answer"),
 			testTextHistoryEvent(now, 8, "second answer"),
 		},
@@ -204,27 +201,31 @@ func TestScopedSessionMapsSnapshotsErrorsAndJournalCursors(t *testing.T) {
 	require.Equal(t, "second answer", journal.Snapshot().Entries[1].Detail)
 }
 
-func testTextHistoryEvent(at time.Time, seq int64, text string) HistoryEvent {
-	return HistoryEvent{
+func testTextHistoryEvent(at time.Time, seq int64, text string) session.HistoryEvent {
+	return session.HistoryEvent{
 		CreatedAt:    at,
-		Kind:         EventOutput,
+		Kind:         session.Output,
 		PromptNumber: 1,
 		Seq:          seq,
 		SessionID:    "sf-1",
-		Payload: HistoryPayload{
-			Args:     nil,
-			Detail:   mo.None[string](),
-			Failure:  mo.None[Failure](),
-			IsError:  mo.None[bool](),
-			Kind:     mo.Some(OutputText),
-			Outcome:  mo.None[HistoryOutcome](),
-			Prompt:   mo.None[string](),
-			Response: mo.None[string](),
-			Subject:  mo.None[string](),
-			Text:     mo.Some(text),
-			Tool:     mo.None[string](),
-			ToolID:   mo.None[string](),
-			Workflow: mo.None[WorkflowEvent](),
+		Facts: session.HistoryFacts{
+			BackendID:        mo.None[string](),
+			PaneScreen:       mo.None[string](),
+			HandlerID:        mo.None[string](),
+			InstalledVersion: mo.None[string](),
+			ToolArgs:         nil,
+			Detail:           mo.None[string](),
+			Failure:          mo.None[session.HistoryFailure](),
+			Failed:           mo.None[bool](),
+			OutputKind:       mo.Some(session.Text),
+			Outcome:          mo.None[session.Outcome](),
+			Prompt:           mo.None[string](),
+			Response:         mo.None[string](),
+			ToolSubject:      mo.None[string](),
+			Text:             mo.Some(text),
+			ToolName:         mo.None[string](),
+			ToolCallID:       mo.None[string](),
+			Workflow:         mo.None[workflow.Event](),
 		},
 	}
 }

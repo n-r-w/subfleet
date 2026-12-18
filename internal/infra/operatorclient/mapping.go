@@ -4,6 +4,8 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	watchuc "github.com/n-r-w/subfleet/internal/usecase/watch"
 )
 
@@ -30,7 +32,6 @@ func mapSessions(items []operator.Session) []watchuc.Session {
 			Status:         watchuc.SessionStatus(s.Status),
 			Failure:        mapFailure(s.Failure),
 			WriteFault:     mapFailure(s.WriteFault),
-			AttachHint:     mapAttachHint(s.AttachHint),
 			LastEventSeq:   s.LastEventSeq,
 			CreatedAt:      s.CreatedAt,
 			UpdatedAt:      s.UpdatedAt,
@@ -48,16 +49,6 @@ func mapFailure(src *operator.Failure) mo.Option[watchuc.Failure] {
 		Message:        src.Message,
 		Uncertain:      src.Uncertain,
 		MayHaveEffects: mo.PointerToOption(src.MayHaveEffects),
-	})
-}
-
-func mapAttachHint(src *operator.AttachHint) mo.Option[watchuc.AttachHint] {
-	if src == nil {
-		return mo.None[watchuc.AttachHint]()
-	}
-	return mo.Some(watchuc.AttachHint{
-		PaneID:     src.PaneId,
-		SocketPath: src.SocketPath,
 	})
 }
 
@@ -151,40 +142,84 @@ func mapWorkflowErrors(items []operator.WorkflowError) []watchuc.WorkflowError {
 	return out
 }
 
-func mapHistoryEvent(ev *operator.HistoryEvent) watchuc.HistoryEvent {
+func mapHistoryEvent(ev *operator.HistoryEvent) session.HistoryEvent {
 	p := &ev.Payload
-	var outputKind mo.Option[watchuc.HistoryOutputKind]
+	var outputKind mo.Option[session.OutputKind]
 	if p.Kind != nil {
-		outputKind = mo.Some(watchuc.HistoryOutputKind(*p.Kind))
+		outputKind = mo.Some(session.OutputKind(*p.Kind))
 	}
-	var outcome mo.Option[watchuc.HistoryOutcome]
+	var outcome mo.Option[session.Outcome]
 	if p.Outcome != nil {
-		outcome = mo.Some(watchuc.HistoryOutcome(*p.Outcome))
+		outcome = mo.Some(session.Outcome(*p.Outcome))
 	}
-	var wf mo.Option[watchuc.WorkflowEvent]
-	if p.Workflow != nil {
-		wf = mo.Some(mapWorkflowEvent(p.Workflow))
-	}
-	return watchuc.HistoryEvent{
+	return session.HistoryEvent{
 		CreatedAt:    ev.CreatedAt,
-		Kind:         watchuc.HistoryEventKind(ev.Kind),
+		Kind:         session.EventKind(ev.Kind),
 		PromptNumber: ev.PromptNumber,
 		Seq:          ev.Seq,
 		SessionID:    ev.SessionId,
-		Payload: watchuc.HistoryPayload{
-			Args:     p.Args,
-			Detail:   mo.PointerToOption(p.Detail),
-			Failure:  mapFailure(p.Failure),
-			IsError:  mo.PointerToOption(p.IsError),
-			Kind:     outputKind,
-			Outcome:  outcome,
-			Prompt:   mo.PointerToOption(p.Prompt),
-			Response: mo.PointerToOption(p.Response),
-			Subject:  mo.PointerToOption(p.Subject),
-			Text:     mo.PointerToOption(p.Text),
-			Tool:     mo.PointerToOption(p.Tool),
-			ToolID:   mo.PointerToOption(p.ToolId),
-			Workflow: wf,
+		Facts: session.HistoryFacts{
+			// Watch does not project backend identities, terminal screens or launch metadata.
+			BackendID:        mo.None[string](),
+			PaneScreen:       mo.None[string](),
+			HandlerID:        mo.None[string](),
+			InstalledVersion: mo.None[string](),
+			ToolArgs:         p.Args,
+			Detail:           mo.PointerToOption(p.Detail),
+			Failure:          mapHistoryFailure(p.Failure),
+			Failed:           mo.PointerToOption(p.IsError),
+			OutputKind:       outputKind,
+			Outcome:          outcome,
+			Prompt:           mo.PointerToOption(p.Prompt),
+			Response:         mo.PointerToOption(p.Response),
+			ToolSubject:      mo.PointerToOption(p.Subject),
+			Text:             mo.PointerToOption(p.Text),
+			ToolName:         mo.PointerToOption(p.Tool),
+			ToolCallID:       mo.PointerToOption(p.ToolId),
+			Workflow:         mapHistoryWorkflow(p.Workflow),
 		},
 	}
+}
+
+func mapHistoryFailure(src *operator.Failure) mo.Option[session.HistoryFailure] {
+	if src == nil {
+		return mo.None[session.HistoryFailure]()
+	}
+	return mo.Some(session.HistoryFailure{
+		Code:           src.Code,
+		Message:        src.Message,
+		Uncertain:      src.Uncertain,
+		MayHaveEffects: mo.PointerToOption(src.MayHaveEffects),
+	})
+}
+
+func mapHistoryWorkflow(ev *operator.WorkflowEvent) mo.Option[workflow.Event] {
+	if ev == nil {
+		return mo.None[workflow.Event]()
+	}
+	return mo.Some(workflow.Event{
+		RunID:             ev.RunId,
+		WorkflowID:        ev.WorkflowId,
+		Revision:          ev.Revision,
+		Kind:              workflow.EventKind(ev.Kind),
+		From:              mapHistoryStage(ev.From),
+		To:                mapHistoryStage(ev.To),
+		Ground:            mo.PointerToOption(ev.Ground),
+		Basis:             mo.PointerToOption(ev.Basis),
+		Reason:            mo.PointerToOption(ev.Reason),
+		SuccessorID:       mo.PointerToOption(ev.SuccessorId),
+		SuccessorWorkflow: mo.PointerToOption(ev.SuccessorWorkflowId),
+		SuccessorStage:    mapHistoryStage(ev.SuccessorStage),
+		CreatedAt:         ev.CreatedAt,
+	})
+}
+
+func mapHistoryStage(src *operator.WorkflowStage) mo.Option[workflow.StageRef] {
+	if src == nil {
+		return mo.None[workflow.StageRef]()
+	}
+	return mo.Some(workflow.StageRef{
+		ID:      src.Id,
+		Summary: src.Summary,
+	})
 }

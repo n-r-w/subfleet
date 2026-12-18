@@ -128,6 +128,17 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 	// Assert the denied transcript is no longer visible.
 	require.Nil(t, m.selection)
 	require.NotContains(t, ansi.Strip(m.View().Content), newAnswer)
+	require.Len(t, m.sessions, 1)
+	require.Equal(t, "sf-2", m.sessions[0].ID)
+
+	// Arrange a fresh selection, then deny the entire session list.
+	m.Update(list)
+	require.NotNil(t, m.selection)
+	m.Update(collection{sessions: nil, err: ErrDenied})
+
+	// Assert list denial clears both discovery and the selected journal.
+	require.Empty(t, m.sessions)
+	require.Nil(t, m.selection)
 }
 
 // TestWatchIgnoresQueuedHistoryAfterReselect checks that each selection of the same ID owns a different reader.
@@ -327,7 +338,6 @@ func watchTestSession(id string, seq int64) viewdata.Session {
 		PhysicalCWD:    "",
 		Status:         viewdata.SessionRunning,
 		WriteFault:     mo.None[viewdata.WriteFault](),
-		AttachHint:     mo.None[viewdata.AttachHint](),
 		LastEventSeq:   seq,
 		CreatedAt:      time.Time{},
 		UpdatedAt:      time.Time{},

@@ -60,11 +60,11 @@ func (h *history) Revision() uint64 { return h.projector.Revision() }
 func (h *history) ReflowRevision() uint64 { return h.projector.ReflowRevision() }
 
 // Apply projects one committed Operator event through transcript.Projector and applies its patches locally.
-func (h *history) Apply(event *HistoryEvent) {
+func (h *history) Apply(event *session.HistoryEvent) {
 	if event == nil {
 		return
 	}
-	res := h.projector.Apply(toDomainHistoryEvent(event))
+	res := h.projector.Apply(*event)
 	for i := range res.Patches {
 		patch := &res.Patches[i]
 		mapped := mapTranscriptEntry(&patch.Entry)
@@ -75,92 +75,6 @@ func (h *history) Apply(event *HistoryEvent) {
 			h.entries[patch.Entry.Index] = mapped
 		}
 	}
-}
-
-func toDomainHistoryEvent(event *HistoryEvent) session.HistoryEvent {
-	p := &event.Payload
-	return session.HistoryEvent{
-		SessionID:    event.SessionID,
-		Seq:          event.Seq,
-		PromptNumber: event.PromptNumber,
-		Kind:         session.EventKind(event.Kind),
-		CreatedAt:    event.CreatedAt,
-		Facts: session.HistoryFacts{
-			BackendID:        mo.None[string](),
-			Prompt:           p.Prompt,
-			OutputKind:       toDomainOutputKind(p.Kind),
-			Text:             p.Text,
-			ToolName:         p.Tool,
-			ToolCallID:       p.ToolID,
-			ToolSubject:      p.Subject,
-			ToolArgs:         p.Args,
-			Failed:           p.IsError,
-			Outcome:          toDomainOutcome(p.Outcome),
-			Response:         p.Response,
-			Failure:          toDomainFailure(p.Failure),
-			Detail:           p.Detail,
-			PaneScreen:       mo.None[string](),
-			HandlerID:        mo.None[string](),
-			InstalledVersion: mo.None[string](),
-			Workflow:         toDomainWorkflowEvent(p.Workflow),
-		},
-	}
-}
-
-func toDomainOutputKind(src mo.Option[HistoryOutputKind]) mo.Option[session.OutputKind] {
-	v, ok := src.Get()
-	return mo.TupleToOption(session.OutputKind(v), ok)
-}
-
-func toDomainOutcome(src mo.Option[HistoryOutcome]) mo.Option[session.Outcome] {
-	v, ok := src.Get()
-	return mo.TupleToOption(session.Outcome(v), ok)
-}
-
-func toDomainFailure(src mo.Option[Failure]) mo.Option[session.HistoryFailure] {
-	f, ok := src.Get()
-	if !ok {
-		return mo.None[session.HistoryFailure]()
-	}
-	return mo.Some(session.HistoryFailure{
-		Code:           f.Code,
-		Message:        f.Message,
-		Uncertain:      f.Uncertain,
-		MayHaveEffects: f.MayHaveEffects,
-	})
-}
-
-func toDomainWorkflowEvent(src mo.Option[WorkflowEvent]) mo.Option[workflow.Event] {
-	wf, ok := src.Get()
-	if !ok {
-		return mo.None[workflow.Event]()
-	}
-	return mo.Some(workflow.Event{
-		RunID:             wf.RunID,
-		WorkflowID:        wf.WorkflowID,
-		Revision:          wf.Revision,
-		Kind:              workflow.EventKind(wf.Kind),
-		From:              toDomainStageRef(wf.From),
-		To:                toDomainStageRef(wf.To),
-		Ground:            wf.Ground,
-		Basis:             wf.Basis,
-		Reason:            wf.Reason,
-		SuccessorID:       wf.SuccessorID,
-		SuccessorWorkflow: wf.SuccessorWorkflowID,
-		SuccessorStage:    toDomainStageRef(wf.SuccessorStage),
-		CreatedAt:         wf.CreatedAt,
-	})
-}
-
-func toDomainStageRef(src mo.Option[WorkflowStage]) mo.Option[workflow.StageRef] {
-	st, ok := src.Get()
-	if !ok {
-		return mo.None[workflow.StageRef]()
-	}
-	return mo.Some(workflow.StageRef{
-		ID:      st.ID,
-		Summary: st.Summary,
-	})
 }
 
 func mapTranscriptEntry(e *transcript.Entry) viewdata.Entry {

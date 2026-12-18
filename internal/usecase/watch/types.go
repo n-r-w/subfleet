@@ -18,18 +18,12 @@ const (
 	SessionSuspended SessionStatus = "suspended"
 )
 
-// Failure carries a structured failure diagnostic from an Operator snapshot or history event.
+// Failure carries a structured failure diagnostic from an Operator snapshot.
 type Failure struct {
 	Code           string
 	Message        string
 	Uncertain      bool
 	MayHaveEffects mo.Option[bool]
-}
-
-// AttachHint identifies a live tmux target associated with a session.
-type AttachHint struct {
-	PaneID     string
-	SocketPath string
 }
 
 // Session holds one Operator session summary snapshot.
@@ -49,7 +43,6 @@ type Session struct {
 	Status         SessionStatus
 	Failure        mo.Option[Failure]
 	WriteFault     mo.Option[Failure]
-	AttachHint     mo.Option[AttachHint]
 	LastEventSeq   int64
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -132,81 +125,4 @@ type WorkflowError struct {
 	PhysicalCWD mo.Option[string]
 	RunID       mo.Option[string]
 	SessionID   mo.Option[string]
-}
-
-// HistoryEventKind classifies one committed Operator session history record.
-type HistoryEventKind string
-
-// Operator history event kind values.
-const (
-	EventBackendSessionBound   HistoryEventKind = "backend_session_bound"
-	EventCheckpointSaved       HistoryEventKind = "checkpoint_saved"
-	EventInputQueued           HistoryEventKind = "input_queued"
-	EventInputSent             HistoryEventKind = "input_sent"
-	EventInterruptIntent       HistoryEventKind = "interrupt_intent"
-	EventLaunchBound           HistoryEventKind = "launch_bound"
-	EventObservationLost       HistoryEventKind = "observation_lost"
-	EventOutput                HistoryEventKind = "output"
-	EventProcessExit           HistoryEventKind = "process_exit"
-	EventRuntimeBound          HistoryEventKind = "runtime_bound"
-	EventRuntimeCleanupBlocked HistoryEventKind = "runtime_cleanup_blocked"
-	EventRuntimeReleaseFailed  HistoryEventKind = "runtime_release_failed"
-	EventRuntimeReleased       HistoryEventKind = "runtime_released"
-	EventSessionCreated        HistoryEventKind = "session_created"
-	EventSessionSuspended      HistoryEventKind = "session_suspended"
-	EventSteeringFailed        HistoryEventKind = "steering_failed"
-	EventSubmissionFailed      HistoryEventKind = "submission_failed"
-	EventTurnAccepted          HistoryEventKind = "turn_accepted"
-	EventTurnFinished          HistoryEventKind = "turn_finished"
-	EventTurnSteered           HistoryEventKind = "turn_steered"
-	EventWorkflow              HistoryEventKind = "workflow"
-)
-
-// HistoryOutputKind classifies the content of an output history event.
-type HistoryOutputKind string
-
-// Operator history output kind values.
-const (
-	OutputDiagnostic HistoryOutputKind = "diagnostic"
-	OutputText       HistoryOutputKind = "text"
-	OutputThinking   HistoryOutputKind = "thinking"
-	OutputToolCall   HistoryOutputKind = "tool_call"
-	OutputToolResult HistoryOutputKind = "tool_result"
-)
-
-// HistoryOutcome classifies the settled outcome of a turn in history.
-type HistoryOutcome string
-
-// Operator history turn outcome values.
-const (
-	OutcomeCompleted HistoryOutcome = "completed"
-	OutcomeFailed    HistoryOutcome = "failed"
-	OutcomeStopped   HistoryOutcome = "stopped"
-)
-
-// HistoryPayload holds untagged event-specific facts for one history event.
-type HistoryPayload struct {
-	Args     map[string]any
-	Detail   mo.Option[string]
-	Failure  mo.Option[Failure]
-	IsError  mo.Option[bool]
-	Kind     mo.Option[HistoryOutputKind]
-	Outcome  mo.Option[HistoryOutcome]
-	Prompt   mo.Option[string]
-	Response mo.Option[string]
-	Subject  mo.Option[string]
-	Text     mo.Option[string]
-	Tool     mo.Option[string]
-	ToolID   mo.Option[string]
-	Workflow mo.Option[WorkflowEvent]
-}
-
-// HistoryEvent holds one committed record from a session's Operator event stream.
-type HistoryEvent struct {
-	CreatedAt    time.Time
-	Kind         HistoryEventKind
-	Payload      HistoryPayload
-	PromptNumber int64
-	Seq          int64
-	SessionID    string
 }

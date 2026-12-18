@@ -27,12 +27,6 @@ type WriteFault struct {
 	MayHaveEffects mo.Option[bool]
 }
 
-// AttachHint identifies a live tmux target associated with a session when present.
-type AttachHint struct {
-	PaneID     string
-	SocketPath string
-}
-
 // Session holds the read-only summary projected into the watch session list and journal header.
 type Session struct {
 	ID             string
@@ -49,7 +43,6 @@ type Session struct {
 	PhysicalCWD    string
 	Status         SessionStatus
 	WriteFault     mo.Option[WriteFault]
-	AttachHint     mo.Option[AttachHint]
 	LastEventSeq   int64
 	CreatedAt      time.Time
 	UpdatedAt      time.Time

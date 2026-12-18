@@ -182,7 +182,6 @@ func renderTestSession(id string, seq int64) viewdata.Session {
 		PhysicalCWD:    "",
 		Status:         viewdata.SessionRunning,
 		WriteFault:     mo.None[viewdata.WriteFault](),
-		AttachHint:     mo.None[viewdata.AttachHint](),
 		LastEventSeq:   seq,
 		CreatedAt:      time.Time{},
 		UpdatedAt:      time.Time{},

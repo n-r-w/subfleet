@@ -8,61 +8,54 @@ import (
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-func testWorkflowHistoryEvent(seq int64, ev *WorkflowEvent) HistoryEvent {
-	return HistoryEvent{
+func testWorkflowHistoryEvent(seq int64, ev *workflow.Event) session.HistoryEvent {
+	return session.HistoryEvent{
 		SessionID:    "sf-1",
 		Seq:          seq,
 		PromptNumber: 1,
-		Kind:         EventWorkflow,
+		Kind:         session.WorkflowEvent,
 		CreatedAt:    ev.CreatedAt,
-		Payload: HistoryPayload{
-			Args:     nil,
-			Detail:   mo.None[string](),
-			Failure:  mo.None[Failure](),
-			IsError:  mo.None[bool](),
-			Kind:     mo.None[HistoryOutputKind](),
-			Outcome:  mo.None[HistoryOutcome](),
-			Prompt:   mo.None[string](),
-			Response: mo.None[string](),
-			Subject:  mo.None[string](),
-			Text:     mo.None[string](),
-			Tool:     mo.None[string](),
-			ToolID:   mo.None[string](),
-			Workflow: mo.Some(*ev),
+		Facts: session.HistoryFacts{
+			BackendID:        mo.None[string](),
+			PaneScreen:       mo.None[string](),
+			HandlerID:        mo.None[string](),
+			InstalledVersion: mo.None[string](),
+			ToolArgs:         nil,
+			Detail:           mo.None[string](),
+			Failure:          mo.None[session.HistoryFailure](),
+			Failed:           mo.None[bool](),
+			OutputKind:       mo.None[session.OutputKind](),
+			Outcome:          mo.None[session.Outcome](),
+			Prompt:           mo.None[string](),
+			Response:         mo.None[string](),
+			ToolSubject:      mo.None[string](),
+			Text:             mo.None[string](),
+			ToolName:         mo.None[string](),
+			ToolCallID:       mo.None[string](),
+			Workflow:         mo.Some(*ev),
 		},
 	}
 }
 
 func testToolHistoryEvent(
 	seq int64,
-	kind HistoryOutputKind,
+	kind session.OutputKind,
 	tool, toolID, subject, text string,
 	isError mo.Option[bool],
 	at time.Time,
-) HistoryEvent {
-	return HistoryEvent{
+) session.HistoryEvent {
+	return session.HistoryEvent{
 		SessionID:    "sf-1",
 		Seq:          seq,
 		PromptNumber: 1,
-		Kind:         EventOutput,
+		Kind:         session.Output,
 		CreatedAt:    at,
-		Payload: HistoryPayload{
-			Args:     nil,
-			Detail:   mo.None[string](),
-			Failure:  mo.None[Failure](),
-			IsError:  isError,
-			Kind:     mo.Some(kind),
-			Outcome:  mo.None[HistoryOutcome](),
-			Prompt:   mo.None[string](),
-			Response: mo.None[string](),
-			Subject:  mo.Some(subject),
-			Text:     mo.Some(text),
-			Tool:     mo.Some(tool),
-			ToolID:   mo.Some(toolID),
-			Workflow: mo.None[WorkflowEvent](),
-		},
+		Facts:        testToolFacts(kind, tool, toolID, subject, text, nil, isError),
 	}
 }
 
@@ -73,62 +66,62 @@ func TestHistoryWorkflowEventRendering(t *testing.T) {
 	// Arrange one session history containing initial_workflow, activate, transition, replace, and exit events.
 	var h history
 	ts := time.Date(2026, 12, 14, 15, 4, 5, 0, time.UTC)
-	events := []WorkflowEvent{
+	events := []workflow.Event{
 		{
 			RunID:      "run-init",
 			WorkflowID: "subagent-analysis",
 			Revision:   1,
-			Kind:       WorkflowInitial,
-			From:       mo.None[WorkflowStage](),
-			To: mo.Some(WorkflowStage{
+			Kind:       workflow.EventInitialWorkflow,
+			From:       mo.None[workflow.StageRef](),
+			To: mo.Some(workflow.StageRef{
 				ID:      "discover",
 				Summary: "Gather relevant code",
 			}),
-			Ground:              mo.None[string](),
-			Basis:               mo.None[string](),
-			Reason:              mo.None[string](),
-			SuccessorID:         mo.None[string](),
-			SuccessorWorkflowID: mo.None[string](),
-			SuccessorStage:      mo.None[WorkflowStage](),
-			CreatedAt:           ts,
+			Ground:            mo.None[string](),
+			Basis:             mo.None[string](),
+			Reason:            mo.None[string](),
+			SuccessorID:       mo.None[string](),
+			SuccessorWorkflow: mo.None[string](),
+			SuccessorStage:    mo.None[workflow.StageRef](),
+			CreatedAt:         ts,
 		},
 		{
 			RunID:      "run-init",
 			WorkflowID: "subagent-analysis",
 			Revision:   2,
-			Kind:       WorkflowTransition,
-			From: mo.Some(WorkflowStage{
+			Kind:       workflow.EventTransition,
+			From: mo.Some(workflow.StageRef{
 				ID:      "synthesize",
 				Summary: "Synthesize findings and check gaps",
 			}),
-			To: mo.Some(WorkflowStage{
+			To: mo.Some(workflow.StageRef{
 				ID:      "deliver",
 				Summary: "Deliver the verified analysis",
 			}),
-			Ground:              mo.Some("verified"),
-			Basis:               mo.Some("All evidence cross-checked against source files"),
-			Reason:              mo.None[string](),
-			SuccessorID:         mo.None[string](),
-			SuccessorWorkflowID: mo.None[string](),
-			SuccessorStage:      mo.None[WorkflowStage](),
-			CreatedAt:           ts.Add(time.Minute),
+			Ground:            mo.Some("verified"),
+			Basis:             mo.Some("All evidence cross-checked against source files"),
+			Reason:            mo.None[string](),
+			SuccessorID:       mo.None[string](),
+			SuccessorWorkflow: mo.None[string](),
+			SuccessorStage:    mo.None[workflow.StageRef](),
+			CreatedAt:         ts.Add(time.Minute),
 		},
 		{
 			RunID:      "run-init",
 			WorkflowID: "subagent-analysis",
 			Revision:   3,
-			Kind:       WorkflowReplace,
-			From: mo.Some(WorkflowStage{
+			Kind:       workflow.EventReplace,
+			From: mo.Some(workflow.StageRef{
 				ID:      "deliver",
 				Summary: "Deliver the verified analysis",
 			}),
-			To:                  mo.None[WorkflowStage](),
-			Ground:              mo.None[string](),
-			Basis:               mo.None[string](),
-			Reason:              mo.None[string](),
-			SuccessorID:         mo.Some("run-fix"),
-			SuccessorWorkflowID: mo.Some("bugfix"),
-			SuccessorStage: mo.Some(WorkflowStage{
+			To:                mo.None[workflow.StageRef](),
+			Ground:            mo.None[string](),
+			Basis:             mo.None[string](),
+			Reason:            mo.None[string](),
+			SuccessorID:       mo.Some("run-fix"),
+			SuccessorWorkflow: mo.Some("bugfix"),
+			SuccessorStage: mo.Some(workflow.StageRef{
 				ID:      "reproduce",
 				Summary: "Reproduce the bug",
 			}),
@@ -138,37 +131,37 @@ func TestHistoryWorkflowEventRendering(t *testing.T) {
 			RunID:      "run-fix",
 			WorkflowID: "bugfix",
 			Revision:   1,
-			Kind:       WorkflowActivate,
-			From:       mo.None[WorkflowStage](),
-			To: mo.Some(WorkflowStage{
+			Kind:       workflow.EventActivate,
+			From:       mo.None[workflow.StageRef](),
+			To: mo.Some(workflow.StageRef{
 				ID:      "reproduce",
 				Summary: "Reproduce the bug",
 			}),
-			Ground:              mo.None[string](),
-			Basis:               mo.None[string](),
-			Reason:              mo.None[string](),
-			SuccessorID:         mo.None[string](),
-			SuccessorWorkflowID: mo.None[string](),
-			SuccessorStage:      mo.None[WorkflowStage](),
-			CreatedAt:           ts.Add(2 * time.Minute),
+			Ground:            mo.None[string](),
+			Basis:             mo.None[string](),
+			Reason:            mo.None[string](),
+			SuccessorID:       mo.None[string](),
+			SuccessorWorkflow: mo.None[string](),
+			SuccessorStage:    mo.None[workflow.StageRef](),
+			CreatedAt:         ts.Add(2 * time.Minute),
 		},
 		{
 			RunID:      "run-fix",
 			WorkflowID: "bugfix",
 			Revision:   2,
-			Kind:       WorkflowExit,
-			From: mo.Some(WorkflowStage{
+			Kind:       workflow.EventExit,
+			From: mo.Some(workflow.StageRef{
 				ID:      "reproduce",
 				Summary: "Reproduce the bug",
 			}),
-			To:                  mo.None[WorkflowStage](),
-			Ground:              mo.None[string](),
-			Basis:               mo.None[string](),
-			Reason:              mo.Some("Fix verified and tests green"),
-			SuccessorID:         mo.None[string](),
-			SuccessorWorkflowID: mo.None[string](),
-			SuccessorStage:      mo.None[WorkflowStage](),
-			CreatedAt:           ts.Add(3 * time.Minute),
+			To:                mo.None[workflow.StageRef](),
+			Ground:            mo.None[string](),
+			Basis:             mo.None[string](),
+			Reason:            mo.Some("Fix verified and tests green"),
+			SuccessorID:       mo.None[string](),
+			SuccessorWorkflow: mo.None[string](),
+			SuccessorStage:    mo.None[workflow.StageRef](),
+			CreatedAt:         ts.Add(3 * time.Minute),
 		},
 	}
 	for i := range events {
@@ -257,30 +250,39 @@ func TestHistoryWorkflowDeduplication(t *testing.T) {
 
 			// Arrange a turn with a successful transition, a read-only workflow_list call, and a failed transition.
 			var h history
-			wfEvent := WorkflowEvent{
+			wfEvent := workflow.Event{
 				RunID:      "run-1",
 				WorkflowID: "review",
 				Revision:   2,
-				Kind:       WorkflowTransition,
-				From: mo.Some(WorkflowStage{
+				Kind:       workflow.EventTransition,
+				From: mo.Some(workflow.StageRef{
 					ID:      "plan",
 					Summary: "Plan work",
 				}),
-				To: mo.Some(WorkflowStage{
+				To: mo.Some(workflow.StageRef{
 					ID:      "done",
 					Summary: "Finish work",
 				}),
-				Ground:              mo.None[string](),
-				Basis:               mo.Some("Plan complete"),
-				Reason:              mo.None[string](),
-				SuccessorID:         mo.None[string](),
-				SuccessorWorkflowID: mo.None[string](),
-				SuccessorStage:      mo.None[WorkflowStage](),
-				CreatedAt:           ts,
+				Ground:            mo.None[string](),
+				Basis:             mo.Some("Plan complete"),
+				Reason:            mo.None[string](),
+				SuccessorID:       mo.None[string](),
+				SuccessorWorkflow: mo.None[string](),
+				SuccessorStage:    mo.None[workflow.StageRef](),
+				CreatedAt:         ts,
 			}
-			callEvent := testToolHistoryEvent(1, OutputToolCall, tc.tool, "tc-ok", tc.subject, "", mo.None[bool](), ts)
+			callEvent := testToolHistoryEvent(
+				1,
+				session.ToolCall,
+				tc.tool,
+				"tc-ok",
+				tc.subject,
+				"",
+				mo.None[bool](),
+				ts,
+			)
 			cardEvent := testWorkflowHistoryEvent(2, &wfEvent)
-			resEvent := testToolHistoryEvent(3, OutputToolResult, tc.tool, "tc-ok", "", "ok", mo.Some(false), ts)
+			resEvent := testToolHistoryEvent(3, session.ToolResult, tc.tool, "tc-ok", "", "ok", mo.Some(false), ts)
 
 			// Act by applying the events in the case's order, plus a workflow_list call and a failed transition.
 			if tc.afterCard {
@@ -294,7 +296,7 @@ func TestHistoryWorkflowDeduplication(t *testing.T) {
 			}
 			listCall := testToolHistoryEvent(
 				4,
-				OutputToolCall,
+				session.ToolCall,
 				"mcp_subfleet_workflow_list",
 				"tc-list",
 				"",
@@ -304,7 +306,7 @@ func TestHistoryWorkflowDeduplication(t *testing.T) {
 			)
 			listRes := testToolHistoryEvent(
 				5,
-				OutputToolResult,
+				session.ToolResult,
 				"mcp_subfleet_workflow_list",
 				"tc-list",
 				"",
@@ -312,10 +314,10 @@ func TestHistoryWorkflowDeduplication(t *testing.T) {
 				mo.Some(false),
 				ts,
 			)
-			errCall := testToolHistoryEvent(6, OutputToolCall, tc.tool, "tc-err", tc.subject, "", mo.None[bool](), ts)
+			errCall := testToolHistoryEvent(6, session.ToolCall, tc.tool, "tc-err", tc.subject, "", mo.None[bool](), ts)
 			errRes := testToolHistoryEvent(
 				7,
-				OutputToolResult,
+				session.ToolResult,
 				tc.tool,
 				"tc-err",
 				"",

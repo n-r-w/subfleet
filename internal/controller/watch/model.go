@@ -244,7 +244,6 @@ func (m *model) openRunSession() tea.Cmd {
 		PhysicalCWD:    r.PhysicalCWD,
 		Status:         viewdata.SessionIdle,
 		WriteFault:     mo.None[viewdata.WriteFault](),
-		AttachHint:     mo.None[viewdata.AttachHint](),
 		LastEventSeq:   0,
 		CreatedAt:      r.CreatedAt,
 		UpdatedAt:      r.UpdatedAt,
