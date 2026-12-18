@@ -22,7 +22,7 @@ func mapTranscriptEntry(
 		for _, arg := range entry.ToolArgs {
 			var links []webcontroller.TranscriptFileLink
 			if entry.Kind == transcript.Tool {
-				links = fileLinks(toolTargets(arg.Key, arg.Value), sessionID, sessionCWD, grants, parseToolArgFileRef)
+				links = fileLinks(toolTargets(arg.Key, arg.Value), sessionID, sessionCWD, grants)
 			}
 			args = append(args, webcontroller.TranscriptToolArgument{
 				FileLinks: links,
@@ -35,7 +35,7 @@ func mapTranscriptEntry(
 	if call, ok := entry.Subagent.Get(); ok {
 		subagent = mo.Some(mapSubagentCall(&call))
 	}
-	var targets []string
+	var targets []fileTarget
 	switch entry.Kind {
 	case transcript.Answer:
 		targets = answerTargets(entry.Text)
@@ -47,7 +47,7 @@ func mapTranscriptEntry(
 		// Tool links belong only to individual arguments; other entry text is not scanned.
 	}
 	return webcontroller.TranscriptEntry{
-		FileLinks:  fileLinks(targets, sessionID, sessionCWD, grants, parseMarkdownFileRef),
+		FileLinks:  fileLinks(targets, sessionID, sessionCWD, grants),
 		Index:      entry.Index,
 		Kind:       string(entry.Kind),
 		Hidden:     entry.Hidden,

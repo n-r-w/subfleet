@@ -46,7 +46,7 @@ func TestAnswerLinks(t *testing.T) {
 	entry := fileEntry(transcript.Answer, `[x](foo\(1\)&amp;x.go#L10C1-L20C5) [r](README.md:4:2) [s](/a%20b:5-8)
 <file://localhost/tmp/a%20b#l7-9> [r](README.md:4:2) [denied](/private)
 [p](50%_report.md) [doc](../notes#intro)
-[p](//host/path) [bad](file://remote/etc/passwd) [mail](mailto:a) [link](https://a) [f](#here) ![img](x)
+[p](//host/path) [bad](file://remote/etc/passwd) [mail](mailto:a) [label.md](https://a) [f](#here) ![img.md](x)
 `+"\n`[no](code)`\n\n```\n[f](fake)\n```\n\n    [code](ignored)", nil)
 	for _, path := range []string{
 		"/cwd/foo(1)&x.go", "/cwd/README.md", "/a b", "/tmp/a b", "/cwd/50%_report.md", "/notes",
@@ -68,7 +68,62 @@ func TestAnswerLinks(t *testing.T) {
 	}, got.FileLinks)
 }
 
-// TestPromptLinks ignores prose paths and punctuation outside explicit URLs.
+// TestPlainFileLinks checks the same prose and inline path boundaries in prompts and answers.
+func TestPlainFileLinks(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []transcript.EntryKind{transcript.Prompt, transcript.Answer} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			// Arrange raw paths, locators, punctuation, and lookalikes that must not receive grants.
+			body := "See `AGENTS.md`\u00a0.golangci.yml (Makefile), Dockerfile; [id]/page.tsx foo(1).go " +
+				"`/tmp/50%_report.md` reports/a%20b.md file:///tmp/a%20b.md#L10 /tmp/myscript:42 " +
+				"`web/styles.css:10-20` /src/main.go#L10-L20 `internal/service.go:142:3` denied.md\n" +
+				"/home/user/repo github.com/n-r-w/subfleet/README.md example.dev/a.go v1.8.5 0.1.0 " +
+				"127.0.0.1:7337 foo/bar FRQ.01 .md `.pdf` *.md config/agents/*.md docs/.../prd.md " +
+				"https://example.com/a.md profile:///tmp/a.md //host/a.md #readme.md mailto:test.md " +
+				strings.Repeat("x", 4096) + ".go\n\n```go\nignored.go\n```\n\n    indented.go\n"
+			entry := fileEntry(kind, body, nil)
+			grants := NewMockFileGrantIssuer(gomock.NewController(t))
+			want := []struct {
+				raw, path  string
+				start, end int
+			}{
+				{"AGENTS.md", "/cwd/AGENTS.md", 0, 0},
+				{".golangci.yml", "/cwd/.golangci.yml", 0, 0},
+				{"Makefile", "/cwd/Makefile", 0, 0},
+				{"Dockerfile", "/cwd/Dockerfile", 0, 0},
+				{"[id]/page.tsx", "/cwd/[id]/page.tsx", 0, 0},
+				{"foo(1).go", "/cwd/foo(1).go", 0, 0},
+				{"/tmp/50%_report.md", "/tmp/50%_report.md", 0, 0},
+				{"reports/a%20b.md", "/cwd/reports/a%20b.md", 0, 0},
+				{"file:///tmp/a%20b.md#L10", "/tmp/a b.md", 10, 0},
+				{"/tmp/myscript:42", "/tmp/myscript", 42, 0},
+				{"web/styles.css:10-20", "/cwd/web/styles.css", 10, 20},
+				{"/src/main.go#L10-L20", "/src/main.go", 10, 20},
+				{"internal/service.go:142:3", "/cwd/internal/service.go", 142, 0},
+			}
+			for _, ref := range want {
+				grants.EXPECT().IssueGrant("s", ref.path).Return(ref.path)
+			}
+			grants.EXPECT().IssueGrant("s", "/cwd/denied.md").Return("")
+			// Act through the snapshot and live patch mapper.
+			got := mapTranscriptEntry(&entry, "s", "/cwd", grants)
+			// Assert original tokens, resolved paths and ranges stay paired in encounter order.
+			require.Equal(t, body, got.Text)
+			require.Len(t, got.FileLinks, len(want))
+			for i, ref := range want {
+				require.Equal(t, webcontroller.TranscriptFileLink{
+					RawTarget: ref.raw,
+					Token:     ref.path,
+					LineStart: mo.EmptyableToOption(ref.start),
+					LineEnd:   mo.EmptyableToOption(ref.end),
+				}, got.FileLinks[i])
+			}
+		})
+	}
+}
+
+// TestPromptLinks ignores longer schemes and punctuation outside explicit URLs.
 func TestPromptLinks(t *testing.T) {
 	t.Parallel()
 	// Arrange repeated references and a bare path.
@@ -81,7 +136,8 @@ func TestPromptLinks(t *testing.T) {
 	entry := fileEntry(
 		transcript.Prompt,
 		"foo /foo (file:///a%20b#L10-L14), file:///a%20b#L10-L14; FILE:///z:8.!?: "+
-			"profile:///tmp/readme.md file:///tmp/x.txt\u00a0next (file:///tmp/a.md) \"file:///tmp/x.txt.old\"",
+			"profile:///tmp/readme.md file:///tmp/x.txt\u00a0next [file:///tmp/x.txt] "+
+			"(file:///tmp/a.md) \"file:///tmp/x.txt.old\"",
 		nil,
 	)
 	// Act on the plain prompt.

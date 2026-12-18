@@ -112,6 +112,8 @@ func TestWebFileViewer(t *testing.T) {
 			for _, target := range append(targets, secret, "https://example.com", "#summary") {
 				fmt.Fprintf(&answer, "[artifact](%s)\n", target)
 			}
+			answer.WriteString("See `./source.go#L2-L3` and ./empty.txt")
+			targets = append(targets, "./source.go#L2-L3", "./empty.txt")
 			bin := writeViewerPi(t, answer.String())
 			web := ""
 			if mode == "lan" {
@@ -283,7 +285,11 @@ func liveViewerLinks(
 		ctx,
 		session,
 		"subagent_send",
-		map[string]any{"orchestrator_token": owner, "session_id": id, "message": "inspect " + promptURI + " bare.txt"},
+		map[string]any{
+			"orchestrator_token": owner,
+			"session_id":         id,
+			"message":            "inspect " + promptURI + " bare.txt `./image.png`",
+		},
 	)
 	wait()
 	var live []operator.TranscriptEntry
@@ -335,11 +341,17 @@ func viewerLinks(
 		switch {
 		case entry.Kind == operator.TranscriptEntryPrompt:
 			require.NotNil(t, entry.FileLinks)
-			require.Len(t, *entry.FileLinks, 1)
+			require.Len(t, *entry.FileLinks, 3)
 			link := (*entry.FileLinks)[0]
 			require.Equal(t, promptURI, link.RawTarget)
 			require.Equal(t, new(1), link.LineStart)
 			tokens[promptURI] = link.Token
+			for i, target := range []string{"bare.txt", "./image.png"} {
+				plain := (*entry.FileLinks)[i+1]
+				require.Equal(t, target, plain.RawTarget)
+				require.NotEmpty(t, plain.Token)
+				tokens[target] = plain.Token
+			}
 		case entry.Kind == operator.TranscriptEntryTool:
 			require.NotNil(t, entry.ToolArgs)
 			args := map[string]string{}

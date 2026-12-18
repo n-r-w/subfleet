@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { buildFileViewerRoute } from '../../api/client';
 import type { TranscriptFileLink } from '../../api/types';
+import { promptFileTokens } from '../../utils/fileTokens';
 
 export interface FileTarget {
   token: string;
@@ -83,12 +84,9 @@ export function renderTextWithFileLinks(
   }
 
   if (!toolArg) {
-    // Consume the entire URI first, including any ungranted suffix, just as the daemon does.
-    const byURI = new Map(links.map((link) => [link.raw_target, link]));
-    for (const match of text.matchAll(/(?<![A-Za-z0-9+.-])file:\/\/[^\s\u0085<>'"`)\]]+/gi)) {
-      const uri = match[0].replace(/[.,;!?:]+$/, '');
-      const link = byURI.get(uri);
-      if (link) append(link, match.index, uri.length);
+    const byTarget = new Map(links.map((link) => [link.raw_target, link]));
+    for (const { link, start, length } of promptFileTokens(text, byTarget)) {
+      append(link, start, length);
     }
   } else {
     const trimmed = text.trim();

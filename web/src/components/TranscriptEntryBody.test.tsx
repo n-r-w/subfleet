@@ -20,7 +20,7 @@ describe('transcript file links', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     const onOpenFile = vi.fn();
-    const text = '[**source**](a.go#L2-L4)';
+    const text = '[**source**](a.go#L2-L4) and `a.go#L2-L4`';
     const body = (token: string) => (
       <TranscriptEntryBody
         entry={{
@@ -33,9 +33,12 @@ describe('transcript file links', () => {
       />
     );
     const { rerender } = render(body('first'));
-    expect(screen.getByRole('link')).toHaveAttribute('href', '/files/first#L2-L4');
+    expect(screen.getByRole('link', { name: 'source' })).toHaveAttribute(
+      'href',
+      '/files/first#L2-L4',
+    );
     rerender(body('fresh'));
-    const link = screen.getByRole('link');
+    const link = screen.getByRole('link', { name: 'source' });
     expect(link).toHaveAttribute('href', '/files/fresh#L2-L4');
     const native: boolean[] = [];
     link.parentElement?.parentElement?.addEventListener('click', (e) => {
@@ -59,6 +62,15 @@ describe('transcript file links', () => {
       lineEnd: 4,
       sourceRef: { entryIndex: 7, rawTarget: 'a.go#L2-L4' },
     });
+    // Act on the inline code itself rather than the enclosing link.
+    fireEvent.click(screen.getByText('a.go#L2-L4'));
+    // Assert the drawer receives the original path and copying preserves the backticks.
+    expect(onOpenFile).toHaveBeenNthCalledWith(2, {
+      token: 'fresh',
+      lineStart: 2,
+      lineEnd: 4,
+      sourceRef: { entryIndex: 7, rawTarget: 'a.go#L2-L4' },
+    });
     await act(async () => {
       fireEvent.click(screen.getByRole('button'));
     });
@@ -71,7 +83,9 @@ describe('transcript file links', () => {
     const readme = 'file:///tmp/readme.md';
     const parenthesized = 'file:///tmp/a.md';
     const long = `${short}.go#L7`;
-    const text = `pro${readme} ${short}\u00a0next (${parenthesized}) "${readme}" ${long}, ${short}.go.bak ${short}/extra ${long}0 ./x`;
+    const text =
+      `pro${readme} ${short}\u00a0next [${short}] (${parenthesized}) "${readme}" ${long}, ${short}.go.bak ${short}/extra ${long}0 ./x` +
+      '\n(/tmp/foo(1).go), `AGENTS.md` /home/user/repo AGENTS.md.bak\n\n~~~\nAGENTS.md\n~~~\n\n    AGENTS.md';
     const onOpenFile = vi.fn();
     // Act by rendering the prompt without altering its source.
     const { container } = render(
@@ -85,19 +99,24 @@ describe('transcript file links', () => {
             { token: 'c', raw_target: readme },
             { token: 'd', raw_target: parenthesized },
             { token: 'b', raw_target: long, line_start: 7 },
+            { token: 'go', raw_target: '/tmp/foo(1).go' },
+            { token: 'md', raw_target: 'AGENTS.md' },
           ],
         }}
         subagentRoles={{}}
         onOpenFile={onOpenFile}
       />,
     );
-    // Assert only complete standalone URIs become anchors.
+    // Assert only complete standalone references become anchors.
     expect(container.querySelector('pre')?.textContent).toBe(text);
     expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual([
+      short,
       short,
       parenthesized,
       readme,
       long,
+      '/tmp/foo(1).go',
+      'AGENTS.md',
     ]);
     fireEvent.click(screen.getByText(long));
     expect(onOpenFile).toHaveBeenCalledWith(

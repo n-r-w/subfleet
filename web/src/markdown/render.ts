@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify';
 import { Marked, Renderer, type Tokens } from 'marked';
 import { buildFileViewerRoute } from '../api/client';
 import type { TranscriptFileLink } from '../api/types';
+import { fileTokens } from '../utils/fileTokens';
 
 // Allow only http:, https:, mailto:, single-slash relative paths (/foo), and fragment anchors (#foo).
 const SAFE_URI_PATTERN = /^(?:(?:https?|mailto):|\/(?!\/)|#)/i;
@@ -59,11 +60,12 @@ function ensurePurifyHook(): void {
 
 function fileRenderer(links: TranscriptFileLink[]): Renderer {
   const targets = new Map(links.map((link) => [link.raw_target, link]));
+  const destinations = new Map(targets);
   for (const link of links) {
     for (const normalize of [decodeURI, decodeURIComponent, encodeURI]) {
       try {
         const key = normalize(link.raw_target);
-        if (!targets.has(key)) targets.set(key, link);
+        if (!destinations.has(key)) destinations.set(key, link);
       } catch {
         // POSIX filenames may contain literal percent signs.
       }
@@ -72,17 +74,49 @@ function fileRenderer(links: TranscriptFileLink[]): Renderer {
   // Decode character references once, as the daemon does for Markdown destinations.
   // Escape literal '<' so the detached textarea can only contain text.
   const decoder = document.createElement('textarea');
-  const renderer = new Renderer();
-  renderer.link = function (token: Tokens.Link) {
-    let destination = token.href;
-    if (destination.includes('&')) {
-      decoder.innerHTML = destination.replaceAll('<', '&lt;');
-      destination = decoder.value;
-    }
-    const link = targets.get(destination);
-    if (!link) return Renderer.prototype.link.call(this, token);
+  function decode(value: string) {
+    if (!value.includes('&')) return value;
+    decoder.innerHTML = value.replaceAll('<', '&lt;');
+    return decoder.value;
+  }
+  function anchor(link: TranscriptFileLink, html: string) {
     const href = buildFileViewerRoute(link.token, link.line_start, link.line_end);
-    return `<a href="${href}" class="sf-file-link">${this.parser.parseInline(token.tokens)}</a>`;
+    return `<a href="${href}" class="sf-file-link">${html}</a>`;
+  }
+
+  const renderer = new Renderer();
+  let linkDepth = 0;
+  renderer.link = function (token: Tokens.Link) {
+    linkDepth++;
+    try {
+      const link = destinations.get(decode(token.href));
+      if (!link) return Renderer.prototype.link.call(this, token);
+      return anchor(link, this.parser.parseInline(token.tokens));
+    } finally {
+      linkDepth--;
+    }
+  };
+  renderer.codespan = function (token: Tokens.Codespan) {
+    const html = Renderer.prototype.codespan.call(this, token);
+    if (linkDepth) return html;
+    const value = token.text.trim();
+    const link = targets.get(value) ?? targets.get(decode(value));
+    return link ? anchor(link, html) : html;
+  };
+  renderer.text = function (token: Tokens.Text | Tokens.Escape) {
+    if (linkDepth || ('tokens' in token && token.tokens)) {
+      return Renderer.prototype.text.call(this, token);
+    }
+    // Let marked escape both the surrounding prose and the exact matched label.
+    const render = (text: string) => Renderer.prototype.text.call(this, { ...token, text });
+    let cursor = 0;
+    let html = '';
+    for (const { link, start, length } of fileTokens(token.text, targets)) {
+      html += render(token.text.slice(cursor, start));
+      cursor = start + length;
+      html += anchor(link, render(token.text.slice(start, cursor)));
+    }
+    return html + render(token.text.slice(cursor));
   };
   return renderer;
 }

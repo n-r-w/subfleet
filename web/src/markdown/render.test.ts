@@ -29,6 +29,50 @@ describe('renderSafeMarkdown', () => {
     expect(box.querySelector('a[href]')).toBeNull();
   });
 
+  it('links complete prose and code spans without rewriting labels or code blocks', () => {
+    // Arrange grants repeated in prose, link labels, code and longer ungranted paths.
+    const source = [
+      'README.md\u00a0(foo(1).go), `service.go` `a&b.go` [id]/page.tsx',
+      '[README.md](https://example.com) [`service.go`](internal/service.go)',
+      'README.md.old `cat service.go` <img src=x onerror=alert(1)> &lt;script&gt;',
+      '',
+      '```',
+      'README.md',
+      '```',
+      '',
+      '    service.go',
+    ].join('\n');
+    const fileLinks = [
+      'README.md',
+      'foo(1).go',
+      'service.go',
+      'a&b.go',
+      '[id]/page.tsx',
+      'internal/service.go',
+    ].map((raw_target, i) => ({ raw_target, token: String(i) }));
+
+    // Act through the sanitized transcript renderer.
+    const box = document.createElement('div');
+    box.innerHTML = renderSafeMarkdown(source, { fileLinks });
+
+    // Assert each original label has one anchor and only exact path tokens are rewritten.
+    expect(
+      [...box.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')]),
+    ).toEqual([
+      ['README.md', '/files/0'],
+      ['foo(1).go', '/files/1'],
+      ['service.go', '/files/2'],
+      ['a&b.go', '/files/3'],
+      ['[id]/page.tsx', '/files/4'],
+      ['README.md', 'https://example.com'],
+      ['service.go', '/files/5'],
+    ]);
+    expect(box.querySelectorAll('a.sf-file-link > code')).toHaveLength(3);
+    expect(box.querySelectorAll('pre code')).toHaveLength(2);
+    expect(box.querySelector('pre a, a a, script, [onerror]')).toBeNull();
+    expect(box.textContent).toContain('<script>');
+  });
+
   it('matches Markdown destinations after exactly one HTML entity decoding pass', () => {
     // Arrange escaped punctuation and named, decimal and hex references.
     const source = String.raw`[x](foo\(1\)&amp;x.go#L10C1-L20C5) [y](a&#32;b&#x26;c) [z](a&amp;amp;b)`;
