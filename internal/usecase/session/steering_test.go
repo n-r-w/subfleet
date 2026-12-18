@@ -53,6 +53,7 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 			require.ErrorIs(t, prior.Detail, closeErr)
 			require.Equal(t, started, prior.StartedAt)
 			require.Equal(t, state.SteeringFailed, candidate.Event)
+			require.Equal(t, AssignmentClearPending, candidate.Assignment)
 			require.Equal(t, int64(7), candidate.View.LastSeq)
 			require.Equal(t, int64(2), candidate.PromptNumber)
 			require.Equal(t, candidate.PromptNumber, candidate.EventPromptNumber)

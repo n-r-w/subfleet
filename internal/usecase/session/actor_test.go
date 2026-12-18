@@ -120,12 +120,14 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 			Failure:     mo.None[state.FailureError](),
 		},
 	)
+	a.withContext = true
 	gomock.InOrder(
-		repo.EXPECT().
-			CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool { return u.Event == state.TurnAccepted })).
-			Return(nil),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnFinished && u.View.Outcome.OrEmpty() == state.Completed
+			return u.Event == state.TurnAccepted && u.Assignment == AssignmentDelivered
+		})).Return(nil),
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
+			return u.Event == state.TurnFinished && u.Assignment == AssignmentClearPending &&
+				u.View.Outcome.OrEmpty() == state.Completed
 		})).Return(nil),
 	)
 	// Act as though the submit worker's timer fires while the commit acknowledgment is in flight.
@@ -182,15 +184,16 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 			default:
 			}
 			return u.Event == state.TurnFinished && u.View.LastSeq == 6 && u.PromptNumber == 1 &&
-				u.View.Failure.OrEmpty().Error() == cause.Error()
+				u.Assignment == AssignmentClearPending && u.View.Failure.OrEmpty().Error() == cause.Error()
 		}),
 		gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnAccepted && u.View.LastSeq == 7 && u.PromptNumber == 2 &&
-				u.View.Outcome.IsNone() && u.Prompt == a.prompt && !u.WithContext
+				u.View.Outcome.IsNone() && u.Prompt == a.prompt && u.Assignment == AssignmentDeferPending
 		}),
 		gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnFinished && u.View.LastSeq == 8 && u.PromptNumber == 2 &&
-				u.View.Status == state.Suspended && u.View.Failure.OrEmpty().Error() == cause.Error()
+				u.Assignment == AssignmentClearPending && u.View.Status == state.Suspended &&
+				u.View.Failure.OrEmpty().Error() == cause.Error()
 		}),
 	).Return(nil)
 	// Act on a conflict without evidence that the candidate started.

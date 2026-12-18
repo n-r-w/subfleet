@@ -637,7 +637,7 @@ func TestPiHookDelegatedSessionsAndFailOpen(t *testing.T) {
 		Event:             state.TurnAccepted,
 		BackendID:         "",
 		Prompt:            "",
-		WithContext:       false,
+		Assignment:        sessionuc.AssignmentDeferPending,
 		Progress:          state.Progress{},
 		Workflow:          mo.None[workflow.Event](),
 		Detail:            nil,

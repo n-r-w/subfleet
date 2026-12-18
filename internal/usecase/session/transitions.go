@@ -206,7 +206,11 @@ func (u TurnUpdate) accepted(prompt string, withContext bool) TurnUpdate {
 	u.View.Response = mo.None[string]()
 	u.View.Failure = mo.None[state.FailureError]()
 	u.Prompt = prompt
-	u.WithContext = withContext
+	if withContext {
+		u.Assignment = AssignmentDelivered
+	} else {
+		u.Assignment = AssignmentDeferPending
+	}
 	u.StartedAt = u.At
 	return u
 }

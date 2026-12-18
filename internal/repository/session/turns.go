@@ -201,7 +201,7 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.T
 		}
 		last = started
 	}
-	terminal := update.Event == state.TurnFinished || update.Event == state.SteeringFailed
+	terminal := update.RecordsResult()
 	if terminal {
 		last = sql.NullInt64{
 			Int64: ms,
@@ -213,9 +213,9 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.T
 		advanceSession,
 		view.Status,
 		view.Outcome,
-		terminal || started.Valid,
-		update.WithContext,
-		started.Valid,
+		update.Assignment != session.AssignmentKeep,
+		update.Assignment == session.AssignmentDelivered,
+		update.Assignment == session.AssignmentDeferPending,
 		failure,
 		view.LastSeq,
 		update.PromptNumber,

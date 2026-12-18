@@ -174,13 +174,13 @@ func (u TurnUpdate) failed(status state.Status, failure state.FailureError) Turn
 // newTurnUpdate appends the next ordered event to its predecessor without publishing it.
 func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind state.EventKind) TurnUpdate {
 	view.LastSeq++
-	return TurnUpdate{
+	update := TurnUpdate{
 		FailedAssignment:  mo.None[string](),
 		View:              view,
 		Event:             kind,
 		BackendID:         "",
 		Prompt:            "",
-		WithContext:       false,
+		Assignment:        AssignmentKeep,
 		Progress:          state.Progress{},
 		Workflow:          mo.None[workflow.Event](),
 		Detail:            nil,
@@ -193,6 +193,10 @@ func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind stat
 		At:                time.Now(),
 		StartedAt:         startedAt,
 	}
+	if update.RecordsResult() {
+		update.Assignment = AssignmentClearPending
+	}
+	return update
 }
 
 // writeFaults preserves the write and protocol causes without sharing delivery facts across prompts.

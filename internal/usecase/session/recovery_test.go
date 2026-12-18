@@ -125,6 +125,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	// Assert startup failed the original turn and recorded the candidate separately in the same commit.
 	require.NoError(t, err)
 	require.Equal(t, state.TurnFinished, current.Event)
+	require.Equal(t, AssignmentClearPending, current.Assignment)
 	require.Equal(t, int64(2), current.PromptNumber)
 	require.Equal(t, view.LastSeq+1, current.View.LastSeq)
 	require.Equal(t, started, current.StartedAt)
@@ -135,6 +136,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	require.ErrorIs(t, current.View.Failure.OrEmpty(), original)
 	require.ErrorIs(t, candidate.SubmissionFailure.OrEmpty(), original)
 	require.Equal(t, state.SubmissionFailed, candidate.Event)
+	require.Equal(t, AssignmentKeep, candidate.Assignment)
 	require.Equal(t, int64(2), candidate.PromptNumber)
 	require.Equal(t, int64(3), candidate.EventPromptNumber)
 	require.Equal(t, view.LastSeq+2, candidate.View.LastSeq)
