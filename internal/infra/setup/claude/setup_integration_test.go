@@ -74,7 +74,9 @@ func TestClaudeSetupInstallIdempotencyDryRunAndUninstall(t *testing.T) {
 		`"hooks": {"PreToolUse": [{"matcher": "Bash", ` +
 		`"hooks": [{"type": "command", "command": "/bin/user-hook", "timeout": 5}]}]}}` + "\n"
 	require.NoError(t, os.WriteFile(mcpPath, []byte(initialMCP), 0o640))
+	require.NoError(t, os.Chmod(mcpPath, 0o640))
 	require.NoError(t, os.WriteFile(settingsPath, []byte(initialSettings), 0o640))
+	require.NoError(t, os.Chmod(settingsPath, 0o640))
 
 	svc := claudeuc.New(NewStore(""))
 
