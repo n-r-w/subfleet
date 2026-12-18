@@ -272,6 +272,56 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(requests).toBe(2);
   });
 
+  it('resumes a Drawer download once with the renewed grant after a failed probe', async () => {
+    // Arrange a valid file whose grant expires while the Drawer is open.
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const requests: string[] = [];
+    const file = {
+      name: 'src.go',
+      path: '/src.go',
+      size: 10,
+      preview_kind: 'text',
+      text: 'package main',
+    };
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
+      if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
+      if (url.endsWith('/sessions/sf-cached-1') && !requests.length)
+        return Response.json({ ...snapshot, entries: [entry('old')] });
+      requests.push(`${init?.method ?? 'GET'} ${url}`);
+      if (init?.method === 'HEAD') return new Response(null, { status: 404 });
+      if (url.endsWith('/sessions/sf-cached-1'))
+        return Response.json({ ...snapshot, entries: [entry('new')] });
+      if (url.endsWith('/new')) return Response.json({ ...file, token: 'new' });
+      if (requests.length === 1) return Response.json({ ...file, token: 'old' });
+      return Response.json({ code: 'grant_invalid', error: 'expired grant' }, { status: 404 });
+    });
+    renderSession();
+    fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
+    fireEvent.click(await screen.findByRole('link', { name: 'src' }));
+    const dialog = await screen.findByRole('dialog');
+
+    // Act with a single Download click.
+    fireEvent.click(await within(dialog).findByRole('link', { name: 'Download' }));
+
+    // Assert one native handoff after reinspection, without another probe.
+    const url = '/api/v1/web/files/new/content?download=true';
+    await waitFor(() =>
+      expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', url),
+    );
+    expect(requests).toEqual([
+      'GET /api/v1/web/files/old',
+      'HEAD /api/v1/web/files/old/content?download=true',
+      'GET /api/v1/web/files/old',
+      'GET /api/v1/sessions/sf-cached-1',
+      'GET /api/v1/web/files/new',
+    ]);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(click.mock.instances[0]).toHaveAttribute('href', url);
+    expect(click.mock.instances[0]).toHaveAttribute('download');
+  });
+
   it.each(['success', 'grant_invalid', 'internal_error'])(
     'recovers a live grant once without losing scroll or expansion (retry result: %s)',
     async (result) => {

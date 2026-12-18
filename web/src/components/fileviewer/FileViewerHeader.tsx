@@ -35,6 +35,13 @@ interface DownloadProps {
   onFailure: () => void;
 }
 
+export function startNativeDownload(url: string) {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = '';
+  anchor.click();
+}
+
 export function Download({ token, compact = false, onFailure }: DownloadProps) {
   const url = buildFileContentUrl(token, true);
   async function download() {
@@ -44,10 +51,7 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
       onFailure();
       return;
     }
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = '';
-    anchor.click();
+    startNativeDownload(url);
   }
   return (
     <Button

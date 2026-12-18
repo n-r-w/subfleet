@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { fetchWebFile, WebFileApiError } from '../../api/client';
+import { buildFileContentUrl, fetchWebFile, WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { FileViewerBody } from './FileViewerBody';
-import { FileViewerHeader, type MarkdownMode } from './FileViewerHeader';
+import { FileViewerHeader, type MarkdownMode, startNativeDownload } from './FileViewerHeader';
 import type { FileTarget } from './linkText';
 
 interface ViewerProps extends FileTarget {
@@ -45,15 +45,30 @@ export function FileViewer({ token, lineStart, lineEnd, onClose, recoverGrant }:
       }
     },
   });
+  const viewer = useRef<HTMLDivElement>(null);
+  const pendingDownload = useRef(false);
+  async function recoverDownload() {
+    if (!viewer.current || pendingDownload.current) return;
+    pendingDownload.current = true;
+    try {
+      // A failed refetch can retain stale data. Only resume a successful inspection.
+      const result = await refetch();
+      if (viewer.current && result.isSuccess)
+        startNativeDownload(buildFileContentUrl(result.data.token, true));
+    } finally {
+      pendingDownload.current = false;
+    }
+  }
+
   const jump = () => {
     setMode('raw');
     setScrollNonce((value) => value + 1);
   };
   return (
-    <div className="sf-viewer">
+    <div ref={viewer} className="sf-viewer">
       <FileViewerHeader
         file={error ? undefined : data}
-        onDownloadFailure={refetch}
+        onDownloadFailure={recoverDownload}
         error={error instanceof WebFileApiError ? error : undefined}
         lineStart={lineStart}
         lineEnd={lineEnd}
@@ -65,7 +80,7 @@ export function FileViewer({ token, lineStart, lineEnd, onClose, recoverGrant }:
       <div className="sf-viewer-body">
         <FileViewerBody
           file={data}
-          onDownloadFailure={refetch}
+          onDownloadFailure={recoverDownload}
           error={error}
           standalone={!onClose}
           mode={mode}

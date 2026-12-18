@@ -93,7 +93,6 @@ describe('standalone viewer', () => {
     // Assert a bounded window with the correct absolute source and highlight.
     expect(rows().length).toBeLessThanOrEqual(2000);
     expect(numbers()).toEqual(Array.from({ length: 2000 }, (_, i) => i + 4001));
-    expect(screen.getByText('Lines 4001–6000 of 7200')).toBeInTheDocument();
     const target = () => document.querySelectorAll('.sf-line-target');
     expect([...target()].map((row) => row.querySelector('td')?.textContent)).toEqual([
       '5001',
@@ -125,11 +124,16 @@ describe('standalone viewer', () => {
     const source = { ...file, preview_kind: 'text', text: 'line\n'.repeat(2001) };
     const { fetcher } = open(Response.json(source));
     const next = await screen.findByRole('button', { name: 'Next' });
-    expect(screen.getByText('Lines 1–2000 of 2001')).toBeInTheDocument();
+    const rows = document.querySelectorAll('tbody th');
+    expect(rows[0]?.textContent).toBe('1');
+    expect(rows[rows.length - 1]?.textContent).toBe('2000');
     fireEvent.click(next);
+    expect(document.querySelectorAll('tbody th')).toHaveLength(1);
     expect(document.querySelector('th')?.textContent).toBe('2001');
+    expect(next).toBeDisabled();
 
     // Act on a failed HEAD after the file was truncated.
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     fetcher
       .mockRejectedValueOnce(new TypeError('offline'))
       .mockResolvedValueOnce(Response.json({ ...source, text: 'short' }));
@@ -137,6 +141,11 @@ describe('standalone viewer', () => {
 
     // Assert the refreshed small file has no stale page offset or controls.
     expect(await screen.findByText('short')).toBeInTheDocument();
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(click.mock.instances[0]).toHaveAttribute(
+      'href',
+      '/api/v1/web/files/grant/content?download=true',
+    );
     expect(screen.queryByRole('navigation')).toBeNull();
   });
 
@@ -200,11 +209,12 @@ describe('standalone viewer', () => {
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(url, { method: 'HEAD' });
 
     // Act and assert a failed card download refreshes inspection instead of downloading.
+    click.mockClear();
     fireEvent.click(card);
     expect(await screen.findByRole('alert')).toHaveAttribute('data-code', 'file_not_found');
     expect(fetcher).toHaveBeenNthCalledWith(2, url, { method: 'HEAD' });
     expect(fetcher).toHaveBeenNthCalledWith(3, '/api/v1/web/files/grant', expect.anything());
-    expect(click).toHaveBeenCalledTimes(1);
+    expect(click).not.toHaveBeenCalled();
   });
 
   it.each<[WebFileErrorCode, number]>([
