@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
+import type { WebFileResponse } from '../../api/types';
 import { FileViewerBody } from './FileViewerBody';
 import { FileViewerHeader, type MarkdownMode } from './FileViewerHeader';
 import type { FileTarget } from './linkText';
@@ -15,7 +16,7 @@ export function FileViewer({ token, lineStart, lineEnd, onClose, recoverGrant }:
   const [scrollNonce, setScrollNonce] = useState(0);
   // A transient failure of the replacement grant must not restart the entire recovery.
   const triedRecovery = useRef(false);
-  const { data, error } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ['webFile', token],
     gcTime: 0,
     networkMode: 'always',
@@ -23,9 +24,11 @@ export function FileViewer({ token, lineStart, lineEnd, onClose, recoverGrant }:
       count < 1 &&
       !triedRecovery.current &&
       !(error instanceof WebFileApiError && [400, 403, 404, 422].includes(error.status)),
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client, queryKey }) => {
       try {
-        return await fetchWebFile(token, signal);
+        // After Drawer recovery the displayed file may use a replacement grant.
+        const current = client.getQueryData<WebFileResponse>(queryKey);
+        return await fetchWebFile(current?.token ?? token, signal);
       } catch (error) {
         if (
           !recoverGrant ||
@@ -49,7 +52,8 @@ export function FileViewer({ token, lineStart, lineEnd, onClose, recoverGrant }:
   return (
     <div className="sf-viewer">
       <FileViewerHeader
-        file={data}
+        file={error ? undefined : data}
+        onDownloadFailure={refetch}
         error={error instanceof WebFileApiError ? error : undefined}
         lineStart={lineStart}
         lineEnd={lineEnd}
@@ -61,6 +65,7 @@ export function FileViewer({ token, lineStart, lineEnd, onClose, recoverGrant }:
       <div className="sf-viewer-body">
         <FileViewerBody
           file={data}
+          onDownloadFailure={refetch}
           error={error}
           standalone={!onClose}
           mode={mode}

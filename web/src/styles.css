@@ -1067,6 +1067,23 @@ pre {
   object-fit: contain;
 }
 
+.sf-source-pages {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  background: var(--sf-surface);
+  border-bottom: 1px solid var(--sf-border);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .sf-source {
   min-width: 100%;
   border-spacing: 0;

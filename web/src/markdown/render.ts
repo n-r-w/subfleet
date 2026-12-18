@@ -69,9 +69,17 @@ function fileRenderer(links: TranscriptFileLink[]): Renderer {
       }
     }
   }
+  // Decode character references once, as the daemon does for Markdown destinations.
+  // Escape literal '<' so the detached textarea can only contain text.
+  const decoder = document.createElement('textarea');
   const renderer = new Renderer();
   renderer.link = function (token: Tokens.Link) {
-    const link = targets.get(token.href);
+    let destination = token.href;
+    if (destination.includes('&')) {
+      decoder.innerHTML = destination.replaceAll('<', '&lt;');
+      destination = decoder.value;
+    }
+    const link = targets.get(destination);
     if (!link) return Renderer.prototype.link.call(this, token);
     const href = buildFileViewerRoute(link.token, link.line_start, link.line_end);
     return `<a href="${href}" class="sf-file-link">${this.parser.parseInline(token.tokens)}</a>`;

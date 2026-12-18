@@ -24,6 +24,7 @@ interface BodyProps {
   lineStart?: number;
   lineEnd?: number;
   scrollNonce: number;
+  onDownloadFailure: () => void;
 }
 
 function MarkdownPreview({ text }: { text: string }) {
@@ -61,6 +62,7 @@ export function FileViewerBody({
   lineStart,
   lineEnd,
   scrollNonce,
+  onDownloadFailure,
 }: BodyProps) {
   if (error) {
     const code =
@@ -129,7 +131,7 @@ export function FileViewerBody({
           Open PDF in new tab
         </Button>
       ) : null}
-      <Download token={file.token} />
+      <Download token={file.token} onFailure={onDownloadFailure} />
     </section>
   );
 }

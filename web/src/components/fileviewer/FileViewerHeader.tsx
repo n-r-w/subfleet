@@ -9,6 +9,7 @@ import { Button, message, Segmented } from 'antd';
 import { Link } from 'react-router';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
+import { isPlainClick } from './linkText';
 
 export type MarkdownMode = 'preview' | 'raw';
 interface HeaderProps {
@@ -19,6 +20,7 @@ interface HeaderProps {
   mode: MarkdownMode;
   onModeChange: (mode: MarkdownMode) => void;
   onJump: () => void;
+  onDownloadFailure: () => void;
   onClose?: () => void;
 }
 
@@ -27,13 +29,37 @@ function formatSize(bytes: number) {
   return `${Number((bytes / 1024 ** unit).toFixed(1))} ${['B', 'KiB', 'MiB', 'GiB', 'TiB'][unit]}`;
 }
 
-export function Download({ token, compact = false }: { token: string; compact?: boolean }) {
+interface DownloadProps {
+  token: string;
+  compact?: boolean;
+  onFailure: () => void;
+}
+
+export function Download({ token, compact = false, onFailure }: DownloadProps) {
+  const url = buildFileContentUrl(token, true);
+  async function download() {
+    // Let inspection report structured errors and recover an expired Drawer grant.
+    const response = await fetch(url, { method: 'HEAD' }).catch(() => null);
+    if (!response?.ok) {
+      onFailure();
+      return;
+    }
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = '';
+    anchor.click();
+  }
   return (
     <Button
       type="primary"
       icon={<DownloadOutlined />}
       size={compact ? 'small' : 'middle'}
-      href={buildFileContentUrl(token, true)}
+      href={url}
+      onClick={(event) => {
+        if (!isPlainClick(event.nativeEvent)) return;
+        event.preventDefault();
+        void download();
+      }}
       download
       aria-label="Download"
       title="Download"
@@ -66,6 +92,7 @@ export function FileViewerHeader({
   mode,
   onModeChange,
   onJump,
+  onDownloadFailure,
   onClose,
 }: HeaderProps) {
   const [notice, context] = message.useMessage();
@@ -121,7 +148,7 @@ export function FileViewerHeader({
           ) : null}
           {file ? (
             <>
-              <Download compact token={file.token} />
+              <Download compact token={file.token} onFailure={onDownloadFailure} />
               <Button
                 size="small"
                 icon={<ExportOutlined />}

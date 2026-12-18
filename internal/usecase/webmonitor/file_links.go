@@ -1,6 +1,7 @@
 package webmonitor
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"html"
 	"net/url"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/samber/mo"
 	"github.com/yuin/goldmark"
@@ -26,7 +28,7 @@ const (
 )
 
 var (
-	promptURI    = regexp.MustCompile("(?i)file://[^\\s<>'\"`)\\]]+")
+	promptURI    = regexp.MustCompile(`(?:^|[^A-Za-z0-9+.-])((?i:file://).+)`)
 	otherScheme  = regexp.MustCompile(`(?i)^(?:[a-z][a-z0-9+.\-]*://|mailto:|javascript:|data:|tel:|about:)`)
 	fragmentLine = regexp.MustCompile(`(?i)^L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$`)
 	suffixLine   = regexp.MustCompile(`:(\d+)(?::\d+|-(\d+))?$`)
@@ -168,19 +170,19 @@ func answerTargets(markdown string) []string {
 }
 
 func promptTargets(prompt string) []string {
-	targets := promptURI.FindAllString(prompt, -1)
-	for i, target := range targets {
-		targets[i] = strings.TrimRight(target, ".,;!?:")
+	var targets []string
+	for field := range strings.FieldsFuncSeq(prompt, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune("<>'\"`)]\ufeff", r)
+	}) {
+		if match := promptURI.FindStringSubmatch(field); match != nil {
+			targets = append(targets, strings.TrimRight(match[1], ".,;!?:"))
+		}
 	}
 	return targets
 }
 
 func toolTargets(key, value string) []string {
 	key = strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "_", ""), "-", ""))
-	if !strings.HasPrefix(strings.TrimSpace(value), "[") && strings.ContainsAny(value, "\r\n") {
-		return nil
-	}
-	value = strings.TrimSpace(value)
 	candidates := argumentValues(key, value)
 	var targets []string
 	for _, candidate := range candidates {
@@ -217,7 +219,12 @@ const (
 	argChanges         = "changes"
 )
 
-func argumentValues(key, value string) []string {
+func argumentValues(key, raw string) []string {
+	value := strings.TrimSpace(raw)
+	multiline := strings.ContainsAny(raw, "\r\n")
+	if multiline && !strings.HasPrefix(value, "[") {
+		return nil
+	}
 	if fileURI(value) {
 		return []string{value}
 	}
@@ -230,9 +237,14 @@ func argumentValues(key, value string) []string {
 		if !strings.HasPrefix(value, "[") {
 			return []string{value}
 		}
+		data := jsontext.Value(value)
 		var paths []string
-		if json.Unmarshal([]byte(value), &paths) == nil {
+		if json.Unmarshal(data, &paths) == nil {
 			return paths
+		}
+		// Bracket-leading route paths such as [id]/page.tsx are ordinary scalars.
+		if !multiline && !data.IsValid() {
+			return []string{value}
 		}
 	case argChanges:
 		var changes []map[string]any

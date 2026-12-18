@@ -218,6 +218,23 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   });
 
   const sessionDetail = sessionDetailQuery.data;
+  const detailNotFound =
+    sessionDetailQuery.error instanceof ApiError && sessionDetailQuery.error.status === 404;
+
+  // A quiet cached transcript may still contain expired native links. Refresh only on entry.
+  useEffect(() => {
+    if (!sessionId) return;
+    const queryKey = sessionDetailQueryKey(sessionId);
+    const cached = queryClient.getQueryData<SessionDetailCache>(queryKey);
+    if (
+      cached?.entryIndices.some((index) => {
+        const entry = cached.entriesByIndex[index];
+        return entry?.file_links?.length || entry?.tool_args?.some((arg) => arg.file_links?.length);
+      })
+    ) {
+      void queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false });
+    }
+  }, [queryClient, sessionId]);
 
   // Reconcile canonical project URL for `/sessions/:sessionId` and mismatched `/projects/:projectKey/sessions/:sessionId`.
   useEffect(() => {
@@ -274,7 +291,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
   const { connectionState, isSessionMissing, reconnectNow } = useWebStream({
     sessionId,
-    sessionDetailReady: Boolean(sessionId && sessionDetailQuery.isSuccess && sessionDetail),
+    sessionDetailReady: Boolean(
+      sessionId && sessionDetail?.session.id === sessionId && !detailNotFound,
+    ),
   });
 
   const sessions = useMemo<WebSessionSummary[]>(() => {
@@ -350,9 +369,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       ? sessionsErrorMessage
       : undefined;
 
-  const sessionIsNotFound =
-    isSessionMissing ||
-    (sessionDetailQuery.error instanceof ApiError && sessionDetailQuery.error.status === 404);
+  const sessionIsNotFound = isSessionMissing || detailNotFound;
   const sessionErrorMessage =
     sessionDetailQuery.error instanceof Error ? sessionDetailQuery.error.message : undefined;
 

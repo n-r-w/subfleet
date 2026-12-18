@@ -29,6 +29,28 @@ describe('renderSafeMarkdown', () => {
     expect(box.querySelector('a[href]')).toBeNull();
   });
 
+  it('matches Markdown destinations after exactly one HTML entity decoding pass', () => {
+    // Arrange escaped punctuation and named, decimal and hex references.
+    const source = String.raw`[x](foo\(1\)&amp;x.go#L10C1-L20C5) [y](a&#32;b&#x26;c) [z](a&amp;amp;b)`;
+    const fileLinks = [
+      { raw_target: 'foo(1)&x.go#L10C1-L20C5', token: 'x', line_start: 10, line_end: 20 },
+      { raw_target: 'a b&c', token: 'y' },
+      { raw_target: 'a&amp;b', token: 'z' },
+      { raw_target: 'a&b', token: 'other' },
+    ];
+
+    // Act on the same destinations the daemon extracts.
+    const box = document.createElement('div');
+    box.innerHTML = renderSafeMarkdown(source, { fileLinks });
+
+    // Assert the original ranges and exact decoded targets are preserved.
+    expect([...box.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+      '/files/x#L10-L20',
+      '/files/y',
+      '/files/z',
+    ]);
+  });
+
   it('isolates app routes and local images from previews without leaking policy across calls', () => {
     const source =
       '[host](/home/dev) [file](file:///x) [rel](a.md) [js](javascript:alert) [project](/projects/p) [session](/sessions/s) [grant](/files/t) [web](https://example.com) [anchor](#a) ![](/local.png)';

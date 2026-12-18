@@ -75,9 +75,13 @@ func TestPromptLinks(t *testing.T) {
 	grants := NewMockFileGrantIssuer(gomock.NewController(t))
 	grants.EXPECT().IssueGrant("s", "/a b").Return("one")
 	grants.EXPECT().IssueGrant("s", "/z").Return("two")
+	grants.EXPECT().IssueGrant("s", "/tmp/x.txt").Return("short")
+	grants.EXPECT().IssueGrant("s", "/tmp/x.txt.old").Return("long")
+	grants.EXPECT().IssueGrant("s", "/tmp/a.md").Return("wrapped")
 	entry := fileEntry(
 		transcript.Prompt,
-		"foo /foo (file:///a%20b#L10-L14), file:///a%20b#L10-L14; FILE:///z:8.!?:",
+		"foo /foo (file:///a%20b#L10-L14), file:///a%20b#L10-L14; FILE:///z:8.!?: "+
+			"profile:///tmp/readme.md file:///tmp/x.txt\u00a0next (file:///tmp/a.md) \"file:///tmp/x.txt.old\"",
 		nil,
 	)
 	// Act on the plain prompt.
@@ -87,6 +91,9 @@ func TestPromptLinks(t *testing.T) {
 	require.Equal(t, []webcontroller.TranscriptFileLink{
 		{RawTarget: "file:///a%20b#L10-L14", Token: "one", LineStart: mo.Some(10), LineEnd: mo.Some(14)},
 		{RawTarget: "FILE:///z:8", Token: "two", LineStart: mo.Some(8), LineEnd: mo.None[int]()},
+		{RawTarget: "file:///tmp/x.txt", Token: "short", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+		{RawTarget: "file:///tmp/a.md", Token: "wrapped", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+		{RawTarget: "file:///tmp/x.txt.old", Token: "long", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 	}, got.FileLinks)
 }
 
@@ -100,20 +107,28 @@ func TestToolLinks(t *testing.T) {
 		{Key: "target-files", Value: "[\n \"x\", \"/z\", \"x\"\n]"},
 		{Key: "changes", Value: `[{"kind":"change","path":"new.go#L2"},{"path":"*.go"}]`},
 		{Key: "Query", Value: "file:///x%20y"},
+		{Key: "path", Value: "[id]/page.tsx"},
+		{Key: "file", Value: "[notes].md"},
+		{Key: "files", Value: "[bad"},
 		{Key: "CommandLine", Value: "cat /token"},
 		{Key: "working_directory", Value: "/tmp"},
 		{Key: "url", Value: "a/b"},
 		{Key: "Path", Value: "https://example.org"},
 		{Key: "file", Value: "a\nb"},
 		{Key: "path", Value: `""`},
-		{Key: "files", Value: "[bad"},
+		{Key: "files", Value: "[1, 2]"},
+		{Key: "files", Value: `[{"a": 1}]`},
+		{Key: "path", Value: "[id]/page.tsx\n"},
 		{Key: "path", Value: strings.Repeat("x", 4097)},
 		{Key: "path", Value: "javascript:x"},
 		{Key: "path", Value: "/trailing\n"},
 		{Key: "filepaths", Value: `["","\r","*","https://example.org"]`},
 		{Key: "changes", Value: `[{"path":false},{"kind":"edit"}]`},
 	})
-	for _, path := range []string{"/cwd/50%20report.md", "/cwd/x", "/z", "/cwd/new.go", "/x y"} {
+	for _, path := range []string{
+		"/cwd/50%20report.md", "/cwd/x", "/z", "/cwd/new.go", "/x y",
+		"/cwd/[id]/page.tsx", "/cwd/[notes].md", "/cwd/[bad",
+	} {
 		grants.EXPECT().IssueGrant("s", path).Return(path)
 	}
 	// Act on the projected tool call.
@@ -123,7 +138,7 @@ func TestToolLinks(t *testing.T) {
 	require.Len(t, got.ToolArgs, len(entry.ToolArgs))
 	for i, arg := range got.ToolArgs {
 		require.Equal(t, entry.ToolArgs[i].Value, arg.Value)
-		if i >= 4 {
+		if i >= 7 {
 			require.Empty(t, arg.FileLinks)
 		}
 	}
@@ -131,4 +146,8 @@ func TestToolLinks(t *testing.T) {
 	require.Len(t, got.ToolArgs[1].FileLinks, 2)
 	require.Equal(t, "new.go#L2", got.ToolArgs[2].FileLinks[0].RawTarget)
 	require.Equal(t, "/x y", got.ToolArgs[3].FileLinks[0].Token)
+	for i, path := range []string{"[id]/page.tsx", "[notes].md", "[bad"} {
+		require.Len(t, got.ToolArgs[i+4].FileLinks, 1)
+		require.Equal(t, path, got.ToolArgs[i+4].FileLinks[0].RawTarget)
+	}
 }

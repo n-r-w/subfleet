@@ -28,21 +28,23 @@ export function parseFileViewerRoute(href: string): FileTarget | undefined {
   }
 }
 
+export function isPlainClick(event: MouseEvent) {
+  return (
+    !event.defaultPrevented &&
+    event.button === 0 &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
+}
+
 export function handleFileLinkClick(
   event: MouseEvent,
   request: FileRequest,
   onOpenFile?: OpenFile,
 ) {
-  if (
-    !onOpenFile ||
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.shiftKey ||
-    event.altKey
-  )
-    return;
+  if (!onOpenFile || !isPlainClick(event)) return;
   event.preventDefault();
   onOpenFile(request);
 }
@@ -83,7 +85,7 @@ export function renderTextWithFileLinks(
   if (!toolArg) {
     // Consume the entire URI first, including any ungranted suffix, just as the daemon does.
     const byURI = new Map(links.map((link) => [link.raw_target, link]));
-    for (const match of text.matchAll(/file:\/\/[^\s<>'"`)\]]+/gi)) {
+    for (const match of text.matchAll(/(?<![A-Za-z0-9+.-])file:\/\/[^\s\u0085<>'"`)\]]+/gi)) {
       const uri = match[0].replace(/[.,;!?:]+$/, '');
       const link = byURI.get(uri);
       if (link) append(link, match.index, uri.length);

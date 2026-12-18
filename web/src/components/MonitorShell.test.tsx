@@ -135,34 +135,148 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     vi.restoreAllMocks();
   });
 
+  function renderSession() {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, retryDelay: 0 } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/projects/p_alpha/sessions/sf-cached-1']}>
+          <Link to="/projects/p_alpha/sessions/other">switch session</Link>
+          <Link to="/projects/p_alpha/sessions/sf-cached-1">return to session</Link>
+          <Routes>
+            <Route
+              path="/projects/:projectKey/sessions/:sessionId"
+              element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return client;
+  }
+
+  const original = {
+    index: 1,
+    kind: 'answer',
+    text: '[src](src.go#L2)',
+    created_at: PRIOR_DAY_ISO,
+    hidden: false,
+    turn_number: 1,
+    status: 'info',
+  };
+  const entry = (token: string) => ({
+    ...original,
+    file_links: [{ raw_target: 'src.go#L2', line_start: 2, token }],
+  });
+  const snapshot = {
+    session: { ...SAMPLE_SESSIONS.sessions[0], last_event_seq: 1 },
+    project_key: 'p_alpha',
+    entries: [],
+    last_event_seq: 1,
+    subagent_roles: {},
+  };
+
+  it.each([503, 404])(
+    'handles a %i detail refresh after the session stream reconnects',
+    async (status) => {
+      // Arrange an initial snapshot and a failure on every subsequent detail request.
+      let requests = 0;
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
+        if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
+        if (++requests === 1) return Response.json(snapshot);
+        return Response.json({ error: 'refresh failed' }, { status });
+      });
+      const client = renderSession();
+      await waitFor(() =>
+        expect(StubEventSource.instances.at(-1)?.url).toContain('session=sf-cached-1'),
+      );
+
+      // Act by reconnecting and letting detail retries finish.
+      const stream = StubEventSource.instances.at(-1);
+      act(() => {
+        stream?.emitError();
+        stream?.emitOpen();
+      });
+      await waitFor(() =>
+        expect(client.getQueryState(['sessionDetail', 'sf-cached-1'])?.status).toBe('error'),
+      );
+
+      // Assert only a missing session detaches from its transcript stream.
+      if (status === 404) {
+        expect(await screen.findByText('refresh failed')).toBeInTheDocument();
+        expect(StubEventSource.instances.at(-1)?.url).not.toContain('session=');
+        return;
+      }
+      expect(StubEventSource.instances.at(-1)?.url).toContain('session=sf-cached-1');
+      act(() =>
+        stream?.emitEvent('transcript_patches', {
+          seq: 2,
+          patches: [{ op: 'append', entry: entry('live') }],
+        }),
+      );
+      fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
+      expect(await screen.findByRole('link', { name: 'src' })).toHaveAttribute(
+        'href',
+        '/files/live#L2',
+      );
+    },
+  );
+
+  function pendingRefresh() {
+    let resolveRefresh: (r: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    return { pending, resolveRefresh };
+  }
+
+  it('renews native file links on cached session re-entry without a disconnect or drawer click', async () => {
+    // Arrange two sessions; only the first has a link.
+    let requests = 0;
+    const { pending, resolveRefresh } = pendingRefresh();
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
+      if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
+      if (url.endsWith('/other'))
+        return Response.json({ ...snapshot, session: { ...snapshot.session, id: 'other' } });
+      if (++requests === 1) return Response.json({ ...snapshot, entries: [entry('old')] });
+      return pending;
+    });
+    renderSession();
+    fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
+    expect(await screen.findByRole('link', { name: 'src' })).toHaveAttribute(
+      'href',
+      '/files/old#L2',
+    );
+    expect(requests).toBe(1);
+
+    // Act by switching away and back with a pending grant refresh.
+    fireEvent.click(screen.getByText('switch session'));
+    await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('session=other'));
+    fireEvent.click(screen.getByText('return to session'));
+    fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
+
+    // Assert the cached answer stays visible and its native anchor is renewed in place.
+    expect(await screen.findByRole('link', { name: 'src' })).toHaveAttribute(
+      'href',
+      '/files/old#L2',
+    );
+    resolveRefresh(Response.json({ ...snapshot, entries: [entry('fresh')] }));
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'src' })).toHaveAttribute('href', '/files/fresh#L2'),
+    );
+    expect(requests).toBe(2);
+  });
+
   it.each(['success', 'grant_invalid', 'internal_error'])(
     'recovers a live grant once without losing scroll or expansion (retry result: %s)',
     async (result) => {
       const success = result === 'success';
-      const original = {
-        index: 1,
-        kind: 'answer',
-        text: '[src](src.go#L2)',
-        created_at: PRIOR_DAY_ISO,
-        hidden: false,
-        turn_number: 1,
-        status: 'info',
-      };
-      const entry = (token: string) => ({
-        ...original,
-        file_links: [{ raw_target: 'src.go#L2', line_start: 2, token }],
-      });
-      const snapshot = {
-        session: { ...SAMPLE_SESSIONS.sessions[0], last_event_seq: 1 },
-        project_key: 'p_alpha',
-        entries: [],
-        last_event_seq: 1,
-        subagent_roles: {},
-      };
-      let resolveRefresh: (r: Response) => void = () => {};
-      const pending = new Promise<Response>((resolve) => {
-        resolveRefresh = resolve;
-      });
+      const { pending, resolveRefresh } = pendingRefresh();
       const requests: string[] = [];
       globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -186,21 +300,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           });
         return Response.json({ code: 'grant_invalid', error: 'expired grant' }, { status: 404 });
       });
-      render(
-        <QueryClientProvider
-          client={new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })}
-        >
-          <MemoryRouter initialEntries={['/projects/p_alpha/sessions/sf-cached-1']}>
-            <Link to="/projects/p_alpha/sessions/other">switch session</Link>
-            <Routes>
-              <Route
-                path="/projects/:projectKey/sessions/:sessionId"
-                element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-              />
-            </Routes>
-          </MemoryRouter>
-        </QueryClientProvider>,
-      );
+      renderSession();
       const scroll = await screen.findByTestId('transcript-scroll-container');
       await waitFor(() =>
         expect(StubEventSource.instances.at(-1)?.url).toContain('session=sf-cached-1'),

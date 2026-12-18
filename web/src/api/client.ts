@@ -24,25 +24,19 @@ export class ApiError extends Error {
 
 type ParsedError = ErrorDetail & Partial<WebFileErrorDetail>;
 
-async function parseErrorDetail(response: Response): Promise<ParsedError> {
+function parseErrorDetail(response: Response, body: string): ParsedError {
   const fallback = `HTTP ${response.status} ${response.statusText || 'Error'}`.trim();
   const contentType = response.headers.get('content-type') ?? '';
-  if (contentType.includes('application/json')) {
-    try {
-      const payload = (await response.json()) as Partial<WebFileErrorDetail>;
-      if (typeof payload.error === 'string' && payload.error.trim().length > 0) {
-        return { ...payload, error: payload.error };
-      }
-    } catch {
-      return { error: fallback };
-    }
-  }
+  if (!contentType.includes('application/json')) return { error: body.trim() || fallback };
   try {
-    const text = (await response.text()).trim();
-    return { error: text || fallback };
+    const payload = JSON.parse(body) as Partial<WebFileErrorDetail>;
+    if (typeof payload.error === 'string' && payload.error.trim().length > 0) {
+      return { ...payload, error: payload.error };
+    }
   } catch {
-    return { error: fallback };
+    // A malformed error body still carries a usable HTTP status.
   }
+  return { error: fallback };
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -54,7 +48,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!response.ok) {
-    const detail = await parseErrorDetail(response);
+    const detail = parseErrorDetail(response, await response.text().catch(() => ''));
     throw new ApiError(response.status, detail.error);
   }
   return (await response.json()) as T;
@@ -154,14 +148,16 @@ export function buildFileViewerRoute(token: string, lineStart?: number, lineEnd?
 
 export async function fetchWebFile(token: string, signal?: AbortSignal): Promise<WebFileResponse> {
   let response: Response;
+  let body: string;
   try {
     response = await fetch(fileUrl(token), { signal, headers: { Accept: 'application/json' } });
+    body = await response.text();
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new WebFileApiError(0, { error: error instanceof Error ? error.message : String(error) });
   }
-  if (!response.ok) throw new WebFileApiError(response.status, await parseErrorDetail(response));
-  return response.json();
+  if (!response.ok) throw new WebFileApiError(response.status, parseErrorDetail(response, body));
+  return JSON.parse(body) as WebFileResponse;
 }
 
 export function postReload(): Promise<ReloadResult> {

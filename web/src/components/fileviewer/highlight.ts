@@ -26,6 +26,7 @@ import typescript from 'highlight.js/lib/languages/typescript';
 import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 
+export const MAX_VISIBLE_LINES = 2000;
 const MAX_HIGHLIGHT_BYTES = 256 * 1024;
 const MAX_HIGHLIGHT_LINES = 10_000;
 for (const [name, language] of Object.entries({

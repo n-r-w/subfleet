@@ -66,10 +66,14 @@ describe('transcript file links', () => {
   });
 
   it('keeps prompt punctuation and ungranted longer URIs as selectable plain text', () => {
-    const short = 'file:///tmp/x';
+    // Arrange real grants whose targets also occur inside longer schemes or URIs.
+    const short = 'file:///tmp/x.txt';
+    const readme = 'file:///tmp/readme.md';
+    const parenthesized = 'file:///tmp/a.md';
     const long = `${short}.go#L7`;
-    const text = `${short} ${long}, ${short}.go.bak ${short}/extra ${long}0 ./x`;
+    const text = `pro${readme} ${short}\u00a0next (${parenthesized}) "${readme}" ${long}, ${short}.go.bak ${short}/extra ${long}0 ./x`;
     const onOpenFile = vi.fn();
+    // Act by rendering the prompt without altering its source.
     const { container } = render(
       <TranscriptEntryBody
         entry={{
@@ -78,6 +82,8 @@ describe('transcript file links', () => {
           text,
           file_links: [
             { token: 'a', raw_target: short },
+            { token: 'c', raw_target: readme },
+            { token: 'd', raw_target: parenthesized },
             { token: 'b', raw_target: long, line_start: 7 },
           ],
         }}
@@ -85,8 +91,14 @@ describe('transcript file links', () => {
         onOpenFile={onOpenFile}
       />,
     );
+    // Assert only complete standalone URIs become anchors.
     expect(container.querySelector('pre')?.textContent).toBe(text);
-    expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual([short, long]);
+    expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual([
+      short,
+      parenthesized,
+      readme,
+      long,
+    ]);
     fireEvent.click(screen.getByText(long));
     expect(onOpenFile).toHaveBeenCalledWith(
       expect.objectContaining({

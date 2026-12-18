@@ -55,6 +55,7 @@ describe('standalone viewer', () => {
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
     open(Response.json(file), '#L2-L3');
     const rows = await screen.findAllByRole('row');
+    expect(screen.queryByRole('navigation')).toBeNull();
     expect(rows.map((row) => row.classList.contains('sf-line-target'))).toEqual([
       false,
       true,
@@ -76,6 +77,67 @@ describe('standalone viewer', () => {
     window.history.pushState({}, '', '/files/grant');
     fireEvent(window, new PopStateEvent('popstate'));
     expect(await screen.findByRole('heading', { name: 'Title' })).toBeInTheDocument();
+  });
+
+  it('pages dense source around an absolute line target and jumps back to it', async () => {
+    // Arrange a late target with more than a page on either side.
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const text = Array.from({ length: 7200 }, (_, i) => String(i + 1)).join('\n');
+    const rows = () => [...document.querySelectorAll('tbody tr')];
+    const numbers = () => rows().map((row) => Number(row.querySelector('th')?.textContent));
+
+    // Act by opening the standalone route at the line range.
+    open(Response.json({ ...file, preview_kind: 'text', text }), '#L5001-L5002');
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+
+    // Assert a bounded window with the correct absolute source and highlight.
+    expect(rows().length).toBeLessThanOrEqual(2000);
+    expect(numbers()).toEqual(Array.from({ length: 2000 }, (_, i) => i + 4001));
+    expect(screen.getByText('Lines 4001–6000 of 7200')).toBeInTheDocument();
+    const target = () => document.querySelectorAll('.sf-line-target');
+    expect([...target()].map((row) => row.querySelector('td')?.textContent)).toEqual([
+      '5001',
+      '5002',
+    ]);
+    expect(scroll.mock.instances.at(-1)).toBe(target()[0]);
+
+    // Act and assert adjacent pages have no gaps, including the partial final page.
+    const next = screen.getByRole('button', { name: 'Next' });
+    const previous = screen.getByRole('button', { name: 'Previous' });
+    fireEvent.click(next);
+    expect(numbers()).toEqual(Array.from({ length: 1200 }, (_, i) => i + 6001));
+    expect(next).toBeDisabled();
+    fireEvent.click(previous);
+    expect(numbers()[0]).toBe(4001);
+    fireEvent.click(previous);
+    expect(numbers().at(-1)).toBe(4000);
+    expect(target()).toHaveLength(0);
+
+    // Act and assert jumping restores and scrolls the target into view.
+    scroll.mockClear();
+    fireEvent.click(screen.getByTitle('Jump to line'));
+    expect(target()).toHaveLength(2);
+    expect(scroll.mock.instances.at(-1)).toBe(target()[0]);
+  });
+
+  it('displays the whole shorter source when a failed download probe refreshes a paged file', async () => {
+    // Arrange a file just over the page limit without a locator.
+    const source = { ...file, preview_kind: 'text', text: 'line\n'.repeat(2001) };
+    const { fetcher } = open(Response.json(source));
+    const next = await screen.findByRole('button', { name: 'Next' });
+    expect(screen.getByText('Lines 1–2000 of 2001')).toBeInTheDocument();
+    fireEvent.click(next);
+    expect(document.querySelector('th')?.textContent).toBe('2001');
+
+    // Act on a failed HEAD after the file was truncated.
+    fetcher
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(Response.json({ ...source, text: 'short' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Download' }));
+
+    // Assert the refreshed small file has no stale page offset or controls.
+    expect(await screen.findByText('short')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).toBeNull();
   });
 
   it('uses the isolated image endpoint', async () => {
@@ -114,6 +176,36 @@ describe('standalone viewer', () => {
       }
     },
   );
+
+  it('checks downloads with HEAD and shows a missing file after a successful inspection', async () => {
+    // Arrange a working download followed by removal of the file.
+    const { fetcher } = open(Response.json({ ...file, preview_kind: 'binary' }));
+    const [header, card] = await screen.findAllByRole('link', { name: 'Download' });
+    if (!header || !card) throw new Error('missing download controls');
+    const url = '/api/v1/web/files/grant/content?download=true';
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    fetcher
+      .mockClear()
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        Response.json({ code: 'file_not_found', error: 'gone' }, { status: 404 }),
+      );
+
+    // Act and assert the header only probes metadata before handing off to the browser.
+    expect(fireEvent.click(header)).toBe(false);
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(click.mock.instances[0]).toHaveAttribute('href', url);
+    expect(click.mock.instances[0]).toHaveAttribute('download');
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(url, { method: 'HEAD' });
+
+    // Act and assert a failed card download refreshes inspection instead of downloading.
+    fireEvent.click(card);
+    expect(await screen.findByRole('alert')).toHaveAttribute('data-code', 'file_not_found');
+    expect(fetcher).toHaveBeenNthCalledWith(2, url, { method: 'HEAD' });
+    expect(fetcher).toHaveBeenNthCalledWith(3, '/api/v1/web/files/grant', expect.anything());
+    expect(click).toHaveBeenCalledTimes(1);
+  });
 
   it.each<[WebFileErrorCode, number]>([
     ['grant_invalid', 404],

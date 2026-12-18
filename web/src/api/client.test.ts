@@ -63,6 +63,32 @@ describe('fetchWebFile', () => {
       expect.objectContaining({ signal }),
     );
   });
+  it('separates interrupted response bodies from malformed JSON and cancellation', async () => {
+    // Arrange a transport failure after headers, a complete invalid payload and an abort.
+    const broken = new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('terminated'));
+      },
+    });
+    const abort = new AbortController();
+    abort.abort();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(broken))
+        .mockResolvedValueOnce(new Response('{'))
+        .mockRejectedValueOnce(abort.signal.reason),
+    );
+
+    // Act and assert only the dropped body is a daemon connectivity error.
+    const error = await fetchWebFile('t').catch((e) => e);
+    expect(error).toBeInstanceOf(WebFileApiError);
+    expect(error).toMatchObject({ status: 0, message: 'terminated' });
+    await expect(fetchWebFile('t')).rejects.toBeInstanceOf(SyntaxError);
+    await expect(fetchWebFile('t', abort.signal)).rejects.toBe(abort.signal.reason);
+  });
+
   it('distinguishes structured and plain HTTP errors from network failures', async () => {
     vi.stubGlobal(
       'fetch',
