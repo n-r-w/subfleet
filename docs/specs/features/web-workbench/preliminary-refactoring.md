@@ -1,6 +1,6 @@
 # Architecture: RM11.1 Execution and history refactoring before Workbench
 
-**Status: planned.** This is a separate prerequisite for [RM12](../../../roadmap.md#rm12planned-subfleet-web-workbench-for-managed-orchestrator-execution-and-fleet-supervision). Accept it against the existing delegated execution path before implementing managed chats. This document fixes the responsibility boundaries. See the [implementation plan](preliminary-refactoring-plan.md) for the transition and verification steps.
+**Status: implemented; final acceptance pending.** This is a separate prerequisite for [RM12](../../../roadmap.md#rm12planned-subfleet-web-workbench-for-managed-orchestrator-execution-and-fleet-supervision). Accept it against the existing delegated execution path before implementing managed chats. See the [original implementation plan](preliminary-refactoring-plan.md) for the transition and verification steps.
 
 ## Architectural Goals and Constraints
 
@@ -18,13 +18,13 @@
 
 ## System Context
 
-[RM03](../../../roadmap.md) separated identity and status queries from execution. The remaining `session` packages combine delegated input, process control, live observation and history ordering. Today an independently recorded workflow event can invalidate a pending resume even though execution state did not change. The [ISS.05 reproduction](../../issues/cold-session-workflow-append/problem.md#evidence) demonstrates the consequence.
+[RM03](../../../roadmap.md) separated identity and status queries from execution. Before RM11.1 the remaining `session` packages combined delegated input, process control, live observation and history ordering. An independently recorded workflow event could invalidate a pending resume even though execution state did not change. The [ISS.05 reproduction](../../issues/cold-session-workflow-append/problem.md#evidence) demonstrates the consequence.
 
 RM12 introduces a second kind of conversation, not just another CLI. A managed root can open without sending a prompt. An external orchestrator may have a workflow but no process managed by Subfleet. Neither should be modeled as a delegated child.
 
 ## Solution Overview
 
-Redistribute `domain/session`, `usecase/session` and `repository/session` by responsibility rather than renaming them as a unit. Pure domain operations propose a transition. The execution owner orders it against other commands, commits the resulting facts, and only then publishes the new state or authorizes the next effect. A worker performs blocking driver I/O while the actor continues to process observations and cancellation.
+RM11.1 split `domain/session`, `usecase/session` and `repository/session` by responsibility. Pure domain operations propose a transition. The execution owner orders it against other commands, commits the resulting facts, and only then publishes the new state or authorizes the next effect. A worker performs blocking driver I/O while the actor continues to process observations and cancellation.
 
 History records what happened, not who may execute next. Workflow and execution changes contribute to the same readable history without advancing one another's concurrency checks.
 
@@ -60,11 +60,11 @@ flowchart TD
 
 ## Overengineering and Overspecification Considerations
 
-One actor per resident conversation does not require an actor per registration, a global scheduler, a generic event bus or an engine per caller. Do not split a single commit across services reacting to notifications. Keep related operations within one owner. Exact type names, file layout inside each package, SQL schema and migration mechanics belong to the separate task's technical solution.
+One actor per resident conversation does not require an actor per registration, a global scheduler, a generic event bus or an engine per caller. Do not split a single commit across services reacting to notifications. Keep related operations within one owner.
 
 ## Folder structure
 
-Target ownership under `internal/` for **RM11.1**. New packages replace existing responsibilities; they are not parallel paths to retain alongside the old ones.
+Ownership under `internal/` after RM11.1. The former session packages have no parallel writers or compatibility aliases.
 
 | Package | Change and responsibility |
 | --- | --- |
@@ -72,13 +72,13 @@ Target ownership under `internal/` for **RM11.1**. New packages replace existing
 | `domain/delegation` | New. Delegated identity and parentage, prompt and steering decisions, parent-visible result rules. |
 | `usecase/execution` | New. Single execution authority, actor and worker, driver contracts, admission and restore. |
 | `usecase/live` | New. Transient observation state and coalesced notifications for multiple producers and readers. |
-| `usecase/orchestrator`, `catalog`, `workflow`, `status`, `mcp` | Existing. Retain their separate scenarios. Remove the dependency on a second session write for workflow history. |
+| `usecase/orchestrator`, `catalog`, `workflow`, `status`, `mcp` | Existing. Workflow publishes after commit; MCP no longer appends a copy to session history. |
 | `repository/execution` | New. Conversation, launch, attempt and result persistence with conditional writes. |
 | `repository/registration` | New. Registration, verifier, ownership and local numbering. |
 | `repository/activity` | New. Ordered activity references for originating stores, not a second copy of their business state. |
 | `repository/inspection` | New. Read-only projections across stored facts for existing readers. |
 | `repository/workflow`, `sqlite` | Existing. Run storage and transaction infrastructure respectively. |
-| `infra/driver/*`, `app` | Existing. Adapt all driver families to the execution contract and wire dependencies explicitly. |
+| `infra/driver/*`, `app` | Existing. All four driver families implement Execution ports; the app wires their dependencies. |
 
 **Deferred to RM12:** `domain/chat` for the editable queue, pause, targeted Steer and next-turn settings; `domain/branch` for tree membership and confirmation rules; `usecase/fleet` for multi-target Stop coordination; `usecase/workbench` for operator commands. Fleet will request exclusion through Execution, never maintain a second admission decision. No empty packages for these responsibilities in RM11.1.
 
@@ -92,7 +92,7 @@ Target ownership under `internal/` for **RM11.1**. New packages replace existing
 
 Declare each port at its consumer. Execution implements the delegated commands required by MCP and consumes launch selection, guidance, driver and persistence ports. Drivers implement the contracts owned by Execution, including separate optional capabilities for retained resources. Live implements narrow observation ports consumed by publishers and readers. Keep transaction-local collaboration inside repositories.
 
-In Go import order, providers import consumers for their assertions: drivers, catalog and workflow can import `usecase/execution`; Execution can import `usecase/mcp` for its command contract. Do not add reverse imports. Assemble concrete dependencies in `internal/app`; verify the package graph and constructor order together.
+Drivers, Catalog and Workflow implement ports declared by Execution, which implements the MCP command port. [Application wiring](../../../../internal/app/service.go) supplies Inspection for owner-local reads and Live to both publishers and readers. It restores Execution before serving requests.
 
 ## Contracts
 
@@ -100,7 +100,8 @@ Keep MCP, Operator API, web stream, CLI and configuration behavior unchanged apa
 
 ## Key Behavior
 
-- Order current launch, follow-up, cancellation and retry decisions against the same attempt identity. Represent in-flight preparation before slow work. A late completion cannot reactivate a cancelled attempt.
+- Start tracks a selected launch through preparation, then reserves the session, first attempt and optional assignment together. Send admits a distinct attempt before slow resume or submission. A refused candidate can leave its prompt number available for reuse, never its attempt ID.
+- Check the handle generation and relevant attempt before authorizing an effect. A retry belongs to the running turn, not a pending steering candidate. Recheck Stop and shutdown after a barrier commit. A late completion cannot reactivate a cancelled attempt.
 - Commit before acknowledging a durability barrier. A failed write cannot authorize dispatch. Drain valid terminal observations before synthesizing a stopped result. Never replay a possibly delivered input to repair a history conflict.
 - Workflow selects which events appear in conversation history. A replacement contributes only the replacement event, not the successor's activation. Commit each selected activity reference in the same transaction as the workflow change. If the reference cannot be recorded, roll back the change. Post-commit presentation or notification failures cannot undo it.
 - Use execution revision and attempt identity for write faults and stale execution checks. Use activity order for history bounds, paging and replay. A history-only change must neither cause an execution fault nor conceal a real one.
@@ -125,12 +126,14 @@ Restore outstanding attempts and retained resources before accepting new work. P
 
 ## Evolution, Compatibility, and Transition
 
+[Forward migrations](../../../../internal/repository/sqlite/migrations) 006–008 initialize execution revisions, replace existing workflow copies with validated references at their original positions and reconstruct attempts from saved evidence. They do not invent entries for missing legacy copies.
+
 **Acceptance boundary:** the existing product must work independently of RM12. Preserve saved sessions, workflow history and observable ordering across the storage transition. Do not keep duplicate writers or require old binaries to understand a new schema.
 
 - Verify real delegated start, follow-up, steering, Stop, status and wait through public entry points. Cover idle release, cold resume, driver loss, retained terminal recovery and shutdown.
 - Reproduce both orderings of ISS.05 with real SQLite. Require one delivered follow-up, one occurrence of the workflow event, the previous result intact and no spurious fault. Separately prove that an actual stale execution write is still rejected.
 - Check history readers, live updates, fault visibility, reload and authorization. Preserve existing end-to-end assertions, covering both rollback on mandatory reference failure and durable workflow success despite optional presentation failure.
-- Verify import direction, driver conformance and race-enabled project checks. Close ISS.05 only on verified correction. Reconcile the [RM12 draft](solution.md) with the accepted structure before implementing Workbench.
+- Verify import direction, driver conformance and race-enabled project checks. The [RM12 draft](solution.md) extends these contracts only after acceptance.
 
 ## Architectural Decisions
 

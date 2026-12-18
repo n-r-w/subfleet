@@ -35,8 +35,8 @@ Added inline and separate-tab previews and streaming downloads for Markdown file
 ## RM11[implemented]: Go backend architectural audit refactoring (Tiers 1 and 2)
 Addressed the 14 Tier 1 and Tier 2 findings across HTTP admission, Web SSE payloads, shared packages, setup and hooks, monitoring, and workflow persistence and delivery. External contracts and the SQLite schema remain unchanged. See [audit.md](specs/features/architecture-audit-refactoring/audit.md) and [architecture.md](specs/features/architecture-audit-refactoring/architecture.md).
 
-## RM11.1[planned]: Separate execution, delegation and activity history before Workbench
-Refactor the existing delegated execution path and resolve [ISS.05](specs/issues/cold-session-workflow-append/problem.md). Verify current behavior independently before implementing RM12. See the [refactoring scope and target architecture](specs/features/web-workbench/preliminary-refactoring.md).
+## RM11.1[implemented]: Separate execution, delegation and activity history before Workbench
+Separated delegated policy, execution and live observation. Workflow changes now commit selected history references atomically without invalidating execution writes, fixing [ISS.05](specs/issues/cold-session-workflow-append/problem.md). [RM11.1](specs/features/web-workbench/preliminary-refactoring.md) awaits final acceptance.
 
 ## RM12[planned]: Subfleet Web Workbench for managed orchestrator execution and fleet supervision
 Prerequisite: [RM11.1](specs/features/web-workbench/preliminary-refactoring.md) must be accepted before Workbench implementation.

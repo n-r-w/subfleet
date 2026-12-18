@@ -16,7 +16,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 
 - **MCP**: Model Context Protocol served to clients over stdio via `subfleet mcp`.
 - **Session actor**: Lazily spawned per-session goroutine that owns mutable session state, consumes driver events, commits SQLite transactions, and coordinates a serialized command worker for long-running driver I/O.
-- **Driver event**: Concrete discriminated struct (`usecase/session.DriverEvent`) sent by a driver to a session actor over a session-scoped channel, with `HandleEpoch` and an optional `Ack` channel for durability barriers.
+- **Driver event**: Concrete discriminated struct (`usecase/execution.DriverEvent`) sent by a driver to a session actor over a session-scoped channel, with `HandleEpoch`, an attempt ID for attempt-specific events and an optional `Ack` channel for durability barriers.
 - **WAL**: SQLite Write-Ahead Logging mode enabling concurrent reads alongside a single active write transaction.
 
 ## System Context
@@ -34,14 +34,14 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - **Core idea**: One local MCP service handles delegation and optional workflow tools and prompts. The daemon owns conversation continuity, workflow progress, permissions and durable history.
 - **Primary data flow**:
   1. External requests enter through `controller/mcp` or `controller/http`, which validate transport inputs and call their consumer-owned use-case interfaces.
-  2. `usecase/session` (`SessionManager`) routes session commands atomically to a lazily created session actor goroutine.
-  3. The session actor dispatches long-running driver I/O (`Launch`, `Send`, `Interrupt`, `Close`) to a single serialized command-worker goroutine per session via a non-blocking in-actor queue, while the actor goroutine continuously pumps `DriverEvent` values from its session-scoped `events` channel.
-  4. When a driver requires a durability barrier before an irreversible side effect (for example, persisting a tmux target before spawning `tmux new-session`, or recording pending terminal input before pasting a prompt), the `DriverEvent` carries an `Ack chan error`; the session actor commits the change atomically in SQLite via `repository/session` and replies on `Ack`.
-  5. After each committed state change or event batch, the actor notifies `SessionManager`, which broadcasts to active `subagent_wait` callers and signals operator SSE subscribers via a manager-owned non-blocking coalescing wakeup channel so readers query committed rows from the SQLite reader pool independently of actor throughput and lifetime.
+  2. `usecase/execution.Service` routes delegated commands to lazy actors. Each resident conversation has one authority for admission, execution writes and driver effects.
+  3. A serialized worker performs blocking driver I/O while the actor processes commands, cancellation and driver events.
+  4. A driver requests authorization for launch, input and retry effects. The actor checks the handle generation and relevant attempt, commits required evidence before acknowledging a durability barrier, and rejects stale or cancelled work.
+  5. Execution and Workflow publish committed activity to `usecase/live`. Wait and stream subscribers reread committed facts through `repository/inspection` independently of actor lifetime.
 - **Failure modes**:
   - Backend process exit or crash: the driver emits `ProcessExit`; if its `HandleEpoch` matches the active handle, the session actor settles any pending turn as `failed` with preserved stderr, exit status, and failure facts.
-  - Mid-turn SQLite write fault: the session actor replies with the storage error on `ev.Ack`, detaches the active handle (bumping `handleEpoch`, canceling the handle context, and dispatching `Close` to the command worker), settles the active turn as `failed` in memory, and exposes that state through the in-memory write-fault overlay so both MCP and Operator reads stay consistent.
-  - Daemon crash or restart: after binding the listener but before serving HTTP, `app.New` calls `usecase/session.Restore`. The session manager reads committed records, validates saved launch data and reconciles each record before activating any staged actor or observer. A failed startup closes the listener and repository without running the ordinary shutdown sweep. A verified surviving tmux pane can be adopted to observe its accepted active turn from the saved checkpoint, or reattached without an observer when the conversation is already settled and no input is pending. If input was pending before a crash, the daemon records the uncertainty without resuming the old observer or replaying input. It releases a pane only after verifying ownership; a [reservation alone](specs/features/subfleet-runtime/decisions.md#recovery-before-acknowledgment) never authorizes pane access. Other unrecoverable turns are marked failed explicitly.
+  - SQLite execution write fault: the actor denies the barrier, retires the handle and publishes a transient failure at the last committed execution version. Status can show that failure while wait preserves an already settled answer.
+  - Daemon crash or restart: after binding the listener but before serving HTTP, `app.New` calls `executor.Restore`. Execution reads committed records, validates saved launch data and reconciles each record before activating any staged actor or observer. A failed startup closes the listener and repository without running the ordinary shutdown sweep. A verified surviving tmux pane can be adopted to observe its accepted active turn from the saved checkpoint, or reattached without an observer when the conversation is already settled and no input is pending. If input was pending before a crash, the daemon records the uncertainty without resuming the old observer or replaying input. It releases a pane only after verifying ownership; a [reservation alone](specs/features/subfleet-runtime/decisions.md#recovery-before-acknowledgment) never authorizes pane access. Other unrecoverable turns are marked failed explicitly.
   - Invalid config on reload: `usecase/daemon` rejects the candidate before publishing it, keeping the active configuration and running sessions intact.
 
 ## Components
@@ -56,40 +56,43 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: split into YAML-free `internal/config/env` (process environment variables `SUBFLEET_CONFIG`/`SUBFLEET_SESSION_ID`, default paths/ports/URLs, `ResolvePath`), reusable `internal/config/fields` (YAML `Fields` map decoder and `ReadFile`), `internal/config/watch` (`ThemePreferences` and `LoadThemePreference` for `subfleet watch`), and daemon YAML loader `internal/config` (loads and validates reloadable YAML daemon configuration and the shared `orchestrator:` section, owns the two-level mapping from authored YAML backend `type`/`profile` to `(driver.Kind, driver.ProfileKind)`, uses `ServerConfigDecoder`, `DriverConfigDecoder`, and `OrchestratorClientConfigDecoder` with `fields.Fields`, resolves YAML-relative `instructions_file` paths, and supplies the validated `internal/domain/config` snapshot on startup and reload). Driver and orchestrator-client settings are carried as opaque JSON bytes.
   - Contracts: YAML config file, process environment variables (`SUBFLEET_CONFIG`, `SUBFLEET_SESSION_ID`).
 - `internal/domain`:
-  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`client`, `config`, `session`, `catalog`, `driver`, `workflow`); `domain/client` defines shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/session`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
+  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`client`, `config`, `execution`, `delegation`, `catalog`, `driver`, `workflow`); `domain/client` defines shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/execution`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
 - `internal/usecase/daemon`:
   - Purpose: orchestrates serialized configuration reload (preserving startup `port`, `web`, `state_dir`, and log rotation limits), atomic managed-agent materialization and guarded pruning across registered `ManagedAgentManager` drivers, dynamic log-level updates via `*slog.LevelVar`, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
   - Consumes: `SessionLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
   - Provides: `controller/http.ReloadUsecase`, `controller/web.ReloadUsecase`.
 - `internal/usecase/mcp`:
-  - Purpose: application-layer orchestrator for all 16 MCP operations (discovery/init/workflow previews, delegation tools, and workflow tools), enforcing caller auth selection, single-snapshot catalog consistency, and workflow identity-failure attribution. After a successful delegated workflow mutation it forwards the committed event to the session journal on a best-effort basis.
+  - Purpose: application-layer orchestrator for all 16 MCP operations (discovery/init/workflow previews, delegation tools, and workflow tools), enforcing caller auth selection, single-snapshot catalog consistency, and workflow identity-failure attribution.
   - Consumes: `Catalog`, `Orchestrators`, `Sessions`, `Status`, and `Workflows` (declared in `internal/usecase/mcp/interfaces.go`).
   - Provides: `controller/mcp.Usecase`.
 - `internal/usecase/catalog`:
   - Purpose: single atomic owner of the active `domain/config.Config` snapshot (updated by `CatalogLifecycle.Publish`); computes caller tool-family access (including `Init`) from one `toolAccessFrom` helper, serves atomic `StartupCatalog` and `InitCatalog` snapshots, and checks current grants, depth, and backend availability for discovery and launch.
   - Consumes: `AvailabilityChecker` (wired as `map[driver.Kind]AvailabilityChecker` from `internal/app`).
-  - Provides: `usecase/mcp.Catalog`, `controller/http.CatalogUsecase`, `usecase/daemon.CatalogLifecycle`, `usecase/hook.Catalog`, `usecase/session.CatalogPolicy`, `usecase/workflow.Catalog`.
+  - Provides: `usecase/mcp.Catalog`, `controller/http.CatalogUsecase`, `usecase/daemon.CatalogLifecycle`, `usecase/hook.Catalog`, `usecase/execution.CatalogPolicy`, `usecase/workflow.Catalog`.
 - `internal/usecase/orchestrator`:
-  - Purpose: owns agent authentication (`Identify`, `IdentifyForDiscovery`, `VerifyOrchestrator` via `domain/session.Credentials`) and orchestrator credential issuance (`Initialize`, `InitializeForStartup`).
-  - Consumes: `repository/session`, `infra/projectdir`, and `usecase/session` (`WriteFaultReader`).
+  - Purpose: owns agent authentication (`Identify`, `IdentifyForDiscovery`, `VerifyOrchestrator` via `domain/delegation.Credentials`) and orchestrator credential issuance (`Initialize`, `InitializeForStartup`).
+  - Consumes: `repository/registration`, `infra/projectdir`, and `usecase/live` (`WriteFaultReader`).
   - Provides: `usecase/mcp.Orchestrators`, `usecase/hook.Orchestrators`.
 - `internal/usecase/status`:
   - Purpose: owns owner-scoped status and wait queries (`Status`, `Wait`).
-  - Consumes: `repository/session` (`SessionReader`) and `usecase/session` (`LiveObserver`).
+  - Consumes: `repository/inspection` (`SessionReader`) and `usecase/live` (`LiveObserver`).
   - Provides: `usecase/mcp.Status`, `usecase/hook.SessionStatus`.
-- `internal/usecase/session`:
-  - Purpose: single owner of session execution, actor state transitions, lazy session actors and serialized command workers with race-free manager-to-actor handoff, handle-epoch isolation, turn ordering, live overlays (`AttachHint` + write-fault states) and manager-level broadcast/SSE coalescing wakeups, managed-agent selection gating, serialized workflow-event journaling, idle TTL release, retained-resource cleanup for cold sessions, startup recovery, and consumer-owned driver contracts (`driver_contract.go`, `driver_event.go`, `driver_errors.go`).
-  - Consumes: `SessionRepository`, `ProjectDirResolver`, `Driver` (wired as `map[driver.Kind]Driver`), `CatalogPolicy`, `WorkflowSupport`.
-  - Provides: `usecase/mcp.Sessions`, `usecase/daemon.SessionLifecycle`, `usecase/operator.SessionSource`, `usecase/webmonitor.SessionSource` (faults and subscriptions only), `usecase/orchestrator.WriteFaultReader`, `usecase/status.LiveObserver`.
+- `internal/usecase/execution`:
+  - Purpose: admission, launch selection handoff, actors and workers, ordered transitions, driver effect authorization, idle release, retained-resource cleanup and startup recovery.
+  - Consumes: `SessionRepository`, `ViewReader`, `LivePublisher`, `ProjectDirResolver`, `Driver` (wired as `map[driver.Kind]Driver`), `CatalogPolicy`, `WorkflowSupport`.
+  - Provides: `usecase/mcp.Sessions`, `usecase/daemon.SessionLifecycle`.
+- `internal/usecase/live`:
+  - Purpose: transient write faults, attachment hints, wait broadcasts and coalesced history notifications.
+  - Provides: `usecase/execution.LivePublisher`, `usecase/workflow.LivePublisher`, `usecase/operator.SessionSource`, `usecase/webmonitor.SessionSource` (faults and subscriptions only), `usecase/orchestrator.WriteFaultReader`, `usecase/status.LiveObserver`.
 - `internal/usecase/workflow`:
   - Purpose: applies grants to new work, checks ownership and revision on saved runs, and records recent operational failures independently of SQLite.
-  - Consumes: `Repository`, `ProjectDirResolver`, `Catalog`, `ActivationText`.
-  - Provides: `usecase/mcp.Workflows`, `usecase/hook.Workflows`, `usecase/session.WorkflowSupport`, `usecase/operator.WorkflowDiagnostics`.
+  - Consumes: `Repository`, `LivePublisher`, `ProjectDirResolver`, `Catalog`, `ActivationText`.
+  - Provides: `usecase/mcp.Workflows`, `usecase/hook.Workflows`, `usecase/execution.WorkflowSupport`, `usecase/operator.WorkflowDiagnostics`.
 - `internal/usecase/hook`:
   - Purpose: orchestrates daemon-side `SessionStart` and compaction-restore hook responses over consumer-owned inter-usecase contracts (`Catalog`, `Orchestrators`, `SessionStatus`, `Workflows`) without importing `controller/mcp`.
   - Provides: `controller/http.HookUsecase`.
 - `internal/usecase/operator`:
-  - Purpose: queries the SQLite reader pool for workflow progress, unscoped session lists, project-scoped watch queries (filtering by the recorded Git common directory or a resolved directory root, and by immediate initiator before the inactive-session window and limit), merges the live in-memory overlay (`AttachHint` and any active write-fault states) from `SessionSource`, and serves committed history streams with manager-owned non-blocking wakeup subscriptions.
+  - Purpose: queries the SQLite reader pool for workflow progress, unscoped session lists, project-scoped watch queries (filtering by the recorded Git common directory or a resolved directory root, and by immediate initiator before the inactive-session window and limit), merges the live in-memory overlay (`AttachHint` and any active write-fault states) from `SessionSource`, and serves committed history streams with Live-owned non-blocking wakeup subscriptions.
   - Consumes: `SessionSource`, `SessionQueryRepository`, `RunQueryRepository`, `ProjectDirResolver`, `WorkflowDiagnostics`.
   - Provides: `controller/http.OperatorUsecase`.
 - `internal/usecase/setup`:
@@ -108,7 +111,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: pure in-memory transcript projection (`*Projector`) shared between `usecase/watch` and `usecase/webmonitor`, handling tool call/result pairing, 24-field subagent call decoding, subagent role learning, bidirectional workflow tool deduplication, multi-patch `Apply` deltas, and UI-readability `orchestrator_token` omission without TUI/HTTP/SQLite dependencies.
 - `internal/usecase/webmonitor`:
   - Purpose: fleet-wide project grouping and per-project paginated session listing, live write-fault overlay merging, `LastSeq`-bounded transcript detail projection via `*transcript.Projector`, and unified per-tab SSE stream orchestration (`150ms` persistent trailing-edge throttle on fleet/session changes and atomic `transcript_patches`).
-  - Consumes: `SessionQueryRepository` (`repository/session`), `SessionSource` (`usecase/session`), `LaunchReader`.
+  - Consumes: `SessionQueryRepository` (`repository/inspection`), `SessionSource` (`usecase/live`), `LaunchReader`.
   - Provides: `controller/web.MonitorUsecase`, `controller/web.TranscriptStream`.
 - `internal/usecase/watch`:
   - Purpose: owns `subfleet watch` data loading, SSE/polling subscriptions, and mapping projected `*transcript.Projector` entries into `controller/watch/viewdata`.
@@ -119,7 +122,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/controller/web`:
   - Purpose: fail-closed Web UI and Web Monitoring API HTTP controller implementing `api/operator/webapi.StrictServerInterface` (`GET /api/v1/projects`, `GET /api/v1/projects/{projectKey}/sessions`, `GET /api/v1/sessions/{id}`, `GET /api/v1/web/files/{token}`, `POST /api/v1/reload`), unified per-tab SSE (`GET /api/v1/web/stream`) with generated `webapi` payloads and controller-owned framing, CSP/security headers, and embedded static SPA serving (`//go:embed dist`). Mounted on loopback delegation by default, or also on a dedicated local (loopback `Host`/`Origin` guarded) / LAN (`http.NewCrossOriginProtection()` guarded) TCP listener wired by `internal/app`.
 - `internal/controller/mcp`:
-  - Purpose: thin Streamable HTTP MCP transport and presentation adapter. Checks `mcpwire.BridgeMarker`, binds the SDK transport session to the external context or one global session ID, tracks admitted tool/prompt calls in cancellation and drain, validates wire-format arguments, filters `tools/list` and paginates `prompts/list`, translates domain errors (`domain/session.RejectionError`, `domain/workflow.OperationError`, `domain/workflow.ErrWorkflowsUnavailable`) into agent-safe guidance per the [MCP tool contract](mcp-contract.md), and delegates all 16 application operations to a single `controller/mcp.Usecase` interface (implemented by `usecase/mcp`).
+  - Purpose: thin Streamable HTTP MCP transport and presentation adapter. Checks `mcpwire.BridgeMarker`, binds the SDK transport session to the external context or one global session ID, tracks admitted tool/prompt calls in cancellation and drain, validates wire-format arguments, filters `tools/list` and paginates `prompts/list`, translates domain errors (`domain/delegation.RejectionError`, `domain/workflow.OperationError`, `domain/workflow.ErrWorkflowsUnavailable`) into agent-safe guidance per the [MCP tool contract](mcp-contract.md), and delegates all 16 application operations to a single `controller/mcp.Usecase` interface (implemented by `usecase/mcp`).
 - `internal/controller/bridge`:
   - Purpose: thin stdio MCP controller (`mcp.IOTransport` / `mcp.Connection` framing, lossless comparable `CallID` / `Frame` conversion, and JSON-RPC error sanitization via `mcpwire.ProtocolAdvice`), delegating session lifecycle and recovery to `controller/bridge.Usecase` (implemented by `usecase/bridge.Service`). Zero `net/http`, zero SSE, zero `controller/mcp` import.
 - `internal/controller/watch`:
@@ -128,14 +131,20 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: thin CLI controller validating setup options, delegating to `usecase/setup` (`controller/setup.Usecase`), and formatting `[]Action` results to stdout.
 - `internal/controller/hook`:
   - Purpose: thin fail-open CLI hook dispatch (`Service`, `New`, `Adapter`, `RunHook`, `MaxHookPayload`, `EmptyHookReply`, `ExtractOrchestratorToken`) with `hook/antigravity`, `hook/claude`, `hook/codex`, and `hook/pi` stdin/stdout JSON envelope codecs delegating to `usecase/clienthook` (`controller/hook.Runner`), using `domain/client` constants with zero `internal/infra/*` imports in production code.
-- `internal/repository/session`:
-  - Purpose: monotonic sequence allocation and atomic transactions for orchestrators, sessions, turn results and event history.
+- `internal/repository/execution`:
+  - Purpose: session reservation, conditional execution writes, saved launches, attempts, results and recovery.
+- `internal/repository/registration`:
+  - Purpose: orchestrators, credential verification data, ownership and transaction-local ID allocation.
+- `internal/repository/activity`:
+  - Purpose: allocate per-session cursors and record references inside the originating writer transaction.
+- `internal/repository/inspection`:
+  - Purpose: read-only session, monitoring and ordered history queries.
 - `internal/repository/workflow`:
   - Purpose: owner-scoped run lookup, operator summaries, unique starts and atomic revision changes including replacement.
 - `internal/repository/sqlite`:
   - Purpose: generic SQLite WAL pool initialization, Goose migrations, and transaction execution with zero use-case or domain imports.
 - `internal/repository/visibility`:
-  - Purpose: single-source recursive CTE SQL filters for workspace-scoped delegation visibility across `orchestrators`, `sessions`, and `workflow_runs`, shared by `repository/session` and `repository/workflow`.
+  - Purpose: single-source recursive CTE SQL filters for workspace-scoped delegation visibility across `orchestrators`, `sessions`, and `workflow_runs`, shared by `repository/inspection` and `repository/workflow`.
 - `internal/repository/hookstate`:
   - Purpose: `syscall.Flock`-serialized atomic JSON file store (`<stateDir>/hook-state.json` + `.lock`) implementing `usecase/clienthook.StateStore`.
 - `internal/infra/loopbackhttp`:
@@ -143,7 +152,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/infra/mcpwire`:
   - Purpose: shared bridge-daemon wire constants (`Path`, `AuthorizationHeader`, `BridgeMarker`, `DelegatedSessionHeader`, `ManagedByHooksHeader`, `ManagedByHooksValue`, `ProtocolAdvice`) consumed by `controller/{mcp,bridge}`, `infra/mcpbridge`, and `internal/app`.
 - `internal/infra/projectdir`:
-  - Purpose: OS infrastructure adapter validating working directories, resolving physical paths, and discovering the Git common directory for daemon use cases (`session`, `workflow`, `orchestrator`, `operator`), with CLI-only `projectdir/watch` adapting `usecase/watch.ScopeResolver` so `internal/app` stays isolated from `watch` and TUI packages.
+  - Purpose: OS infrastructure adapter validating working directories, resolving physical paths, and discovering the Git common directory for daemon use cases (`execution`, `workflow`, `orchestrator`, `operator`), with CLI-only `projectdir/watch` adapting `usecase/watch.ScopeResolver` so `internal/app` stays isolated from `watch` and TUI packages.
 - `internal/infra/antigravity`:
   - Purpose: stateless Antigravity `.md` agent YAML frontmatter codec (`DefinitionExtension`, `AgentDefinition`, `RenderAgentDefinition`, `EffectiveTools`), with `antigravity/config` (`orchestrator.clients.antigravity` YAML decoder) and `antigravity/checkpoint` (JSONL checkpoint reader for `usecase/clienthook`).
 - `internal/infra/claude`:
@@ -165,7 +174,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/infra/driver`:
   - Purpose: backend-specific adapters (`pi`, `codex`, `acp` + `acp/generic` + consolidated `acp/antigravity`, `tmux` + `tmux/antigravity`) and focused shared driver packages: `infra/driver/proc` (detached POSIX process groups, opt-in launch-marker process-tree teardown, `AgentEnv`, bounded `RunCaptured` probe execution), `infra/driver/compat` (`LookPath`, `ProbeVersion`, `ProbeExecutable`, `Compatibility[T]` SemVer routing table), `infra/driver/manageddef` (atomic symlink-safe `ManagedDefinitionStore` used solely by `acp` and `tmux`), and narrowed `infra/driver/common` (CLI selectors, tool payload helpers, instruction reading, and generic bounded offset log-tail reader). Each driver exposes a stateless `NewConfigDecoder(...)` (wired before YAML parsing, validating `extra_args` via its default route) alongside its runtime `New(...)` constructor, and owns its CLI version compatibility table (or unversioned executable probe for `acp/generic`) mapping version boundaries to typed operation sets, stable `handler_id` bindings, and `ValidateSaved` restore validator (tolerating unknown JSON fields for forward compatibility).
   - `infra/driver/acp` owns the reusable stdio JSON-RPC 2.0 ACP transport, framing, handshake, session acquisition/resumption, non-blocking submission/steering, in-turn retry scheduling, bounded cancellation, post-bind startup artifact cleanup delegation (`SweepStaleArtifacts`), and the consumer-owned `Profile` / `Session` contract (`generic` and `antigravity`) with optional capability boundaries (`SessionOpener`, `TurnRetrier`, `ManagedDefinitionProfile` using the disjoint `subfleet-acp-<role>-<hash>.md` prefix, `OptionFallbackProfile`, and `StartupCleaner`). `infra/driver/acp/antigravity` owns its backend/role settings (`agents_dir`, `use_agent`, `startup_retry_*`, `verification_retry_*`), private per-launch diagnostic logs under its injected `<state_dir>/acp-logs` directory, startup retry loop, transient verification retry policy, raw notice capture, and vendor option fallbacks.
-  - `infra/driver/tmux` owns `HandleEpoch` stamping, `DriverEvent` emission, tmux pane lifecycle and recovery, optional managed-agent materialization/pruning (`subfleet-<role>-<hash>.md` via `ManagedDefinitionProfile`), and opaque per-launch profile runtime state behind `Profile` / `Session`, while `infra/driver/tmux/antigravity` owns its backend/role settings (`data_dir`, `agents_dir`, `use_agent`, `mode`), private launch logs under its injected `<state_dir>/tmux-logs` directory, display label, version routes, `.md` definition rendering, and pure profile observations without importing `internal/usecase/session`. Both `infra/driver/tmux` and `infra/driver/acp` implement `usecase/daemon.ManagedAgentManager`.
+  - `infra/driver/tmux` owns `HandleEpoch` stamping, `DriverEvent` emission, tmux pane lifecycle and recovery, optional managed-agent materialization/pruning (`subfleet-<role>-<hash>.md` via `ManagedDefinitionProfile`), and opaque per-launch profile runtime state behind `Profile` / `Session`, while `infra/driver/tmux/antigravity` owns its backend/role settings (`data_dir`, `agents_dir`, `use_agent`, `mode`), private launch logs under its injected `<state_dir>/tmux-logs` directory, display label, version routes, `.md` definition rendering, and pure profile observations without importing `internal/usecase/execution`. Both `infra/driver/tmux` and `infra/driver/acp` implement `usecase/daemon.ManagedAgentManager`.
 - `internal/pkg`:
   - Purpose: shared pure in-memory operations using the standard library, pure value libraries and optionally domain types. File reference resolution uses the home directory supplied at daemon startup.
 - `internal/testutil`:
@@ -219,8 +228,9 @@ flowchart TD
         auth + init`"]
         StatusUC["`**usecase/status**
         status + wait`"]
-        SessionUC["`**usecase/session**
+        SessionUC["`**usecase/execution**
         actors + state + drivers`"]
+        Live["`**usecase/live**`"]
         WorkflowUC["`**usecase/workflow**
         run operations`"]
         OperatorUC["`**usecase/operator**
@@ -235,8 +245,11 @@ flowchart TD
         direction LR
         Config["`**internal/config**
         YAML + env loader`"]
-        Repo["`**repository/session**
-        sessions and history`"]
+        Repo["`**repository/execution**
+        attempts and results`"]
+        Registration["`**repository/registration**`"]
+        Inspection["`**repository/inspection**`"]
+        Activity["`**repository/activity**`"]
         Runs["`**repository/workflow**
         saved runs`"]
         Logging["`**infra/logging**
@@ -255,8 +268,8 @@ flowchart TD
     HTTP -->|fallback web handler| Web
     Web -->|MonitorUsecase| WebMonitorUC
     Web -->|ReloadUsecase| DaemonUC
-    WebMonitorUC -->|SessionQueryRepository| Repo
-    WebMonitorUC -->|SessionSource| SessionUC
+    WebMonitorUC -->|SessionQueryRepository| Inspection
+    WebMonitorUC -->|SessionSource| Live
     WebMonitorUC -->|Projector| TranscriptUC
     Watch -->|Projector via usecase/watch| TranscriptUC
 
@@ -273,6 +286,8 @@ flowchart TD
     WorkflowUC -->|Catalog| CatalogUC
     WorkflowUC -->|Repository| Runs
     SessionUC -->|WorkflowSupport| WorkflowUC
+    SessionUC -->|LivePublisher| Live
+    WorkflowUC -->|LivePublisher| Live
     OperatorUC -->|WorkflowDiagnostics| WorkflowUC
 
     DaemonUC -->|ConfigLoader| Config
@@ -281,20 +296,26 @@ flowchart TD
     DaemonUC -->|CatalogLifecycle| CatalogUC
     DaemonUC -->|ManagedAgentManager| Drivers
     DaemonUC -->|*slog.LevelVar| Logging
-    OperatorUC -->|SessionSource| SessionUC
-    OrchestratorUC -->|WriteFaultReader| SessionUC
-    StatusUC -->|LiveObserver| SessionUC
+    OperatorUC -->|SessionSource| Live
+    OrchestratorUC -->|WriteFaultReader| Live
+    StatusUC -->|LiveObserver| Live
 
     SessionUC -->|CatalogPolicy| CatalogUC
     SessionUC -->|SessionRepository| Repo
-    OrchestratorUC -->|Repository| Repo
-    StatusUC -->|SessionReader| Repo
-    OperatorUC -->|SessionQueryRepository| Repo
+    SessionUC -->|ViewReader| Inspection
+    OrchestratorUC -->|Repository| Registration
+    StatusUC -->|SessionReader| Inspection
+    OperatorUC -->|SessionQueryRepository| Inspection
     OperatorUC -->|RunQueryRepository| Runs
     SessionUC -->|Driver + DriverEvent chan| Drivers
     CatalogUC -->|AvailabilityChecker| Drivers
 
     Repo -->|Writer + Reader WAL| DB
+    Registration -->|Shared WAL| DB
+    Inspection -->|Reader| DB
+    Repo -->|Reserve IDs| Registration
+    Repo -->|Execution reference| Activity
+    Runs -->|Workflow reference| Activity
     Repo -->|AssignmentWriter| Runs
     Runs -->|Shared WAL| DB
     Logging -->|rotating JSONL / stderr| Logs
@@ -304,7 +325,7 @@ flowchart TD
 ## Overengineering and Overspecification Considerations
 
 - **Overengineering check**:
-  - Two-level per-session concurrency (lazy actor goroutine + serialized command-worker goroutine with non-blocking in-actor queue) + single session-scoped `DriverEvent` channel with `Ack chan error`: justified as the minimal deadlock-free mechanism keeping SQLite commits and state transitions single-threaded per session while drivers execute synchronous durability barriers mid-call (`Launch`, `Send`, `Interrupt`).
+  - A serialized worker keeps the actor responsive when a driver waits for a durability acknowledgement. Only the actor commits execution transitions for the resident session.
   - Dual-pool SQLite WAL (`writer` `SetMaxOpenConns(1)` + `reader` `query_only=1`) with embedded transactional Goose migrations and split launch/driver JSON columns: justified to eliminate `SQLITE_BUSY` write-upgrade failures, enforce per-connection `foreign_keys`, allow concurrent SSE/operator reads, keep cold managed-agent references queryable without violating driver opacity, and initialize a consistent schema before serving.
   - Split `oapi-codegen` passes (full spec for `types`/`client`; `exclude-tags: [streaming]` for `strict-server`): justified by future Operator API growth (Web UI, management endpoints) paired with unbuffered SSE/JSONL streaming on the same `http.ServeMux`.
   - Direct injection of stdlib `*slog.LevelVar` into `usecase/daemon`, direct `map[driver.Kind]...` wiring in `internal/app`, and direct `map[driver.ProfileKind]ProfileRegistration` injection into `infra/driver/tmux`: eliminates wrapper interfaces and registry boilerplate.
@@ -333,7 +354,8 @@ flowchart TD
   - domain/ - pure domain models, value objects, and domain errors (zero serialization tags)
     - client/ - shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`)
     - config/ - immutable runtime configuration model (`Config.ServerDriverSettings`, backend/agent settings as opaque `[]byte`)
-    - session/ - caller `Identity`, `Origin`, `Credentials`, `RejectionReason`/`RejectionError`, session status, turns, settlements, failure facts, and committed `HistoryEvent` records
+    - delegation/ - identity, credentials, parentage, prompt and steering policy, parent-visible results
+    - execution/ - attempt state, turns, settlements, failure facts and history
     - catalog/ - availability states
     - workflow/ - graph compilation, stage and route rules, `OperationError`, and workflow operation sentinels (`ErrWorkflowsUnavailable`, etc.)
     - driver/ - driver kind, profile kind, `AgentReference`, `SavedLaunch`, and `LaunchSelection` value objects
@@ -345,7 +367,8 @@ flowchart TD
     - orchestrator/ - agent authentication (`Identify`, `IdentifyForDiscovery`, `VerifyOrchestrator`) and orchestrator credential issuance (`Initialize`, `InitializeForStartup`)
     - status/ - owner-scoped status and wait queries (`Status`, `Wait`)
     - hook/ - daemon-side client hook responses (`SessionStart`, `Restore`) with consumer-owned inter-usecase DTOs
-    - session/ - `SessionManager` (live overlay, broadcast/SSE wakeups, managed-agent selection gating), lazy actors + command workers, `DriverEvent` and driver contracts (`driver_contract.go`, `driver_event.go`, `driver_errors.go`), turn execution, serialized workflow-event journaling, idle TTL, recovery
+    - execution/ - lazy actors, workers, driver contracts, admission, release and recovery
+    - live/ - fault and attachment overlays, wait and stream subscriptions
     - operator/ - operator session and run projections, SQLite project watch queries + write-fault overlay merge, history streaming
     - setup/ - host-client setup orchestration (`Service`, `Installer`, untagged `Options`/`Action`)
       - antigravity/ - Antigravity setup rules, ownership checks, and install/uninstall/dry-run planning
@@ -376,7 +399,10 @@ flowchart TD
     - sqlite/ - generic WAL pools, transaction runner, and schema lifecycle
       - migrations/ - embedded SQL schema (`//go:embed migrations/*.sql`)
     - visibility/ - recursive CTE SQL filters for workspace-scoped delegation visibility
-    - session/ - session records, inspection and history
+    - registration/ - owners, verifiers and numbering
+    - execution/ - reservations, attempts, turns and saved launches
+    - activity/ - transaction-local history ordering
+    - inspection/ - read-only projections
     - workflow/ - run storage and conditional updates
     - hookstate/ - `syscall.Flock`-serialized atomic JSON store (`hook-state.json`) for `usecase/clienthook`
   - infra/ - infrastructure I/O adapters, external format codecs, and backend drivers
@@ -413,7 +439,7 @@ flowchart TD
         - generic/ - baseline standard ACP profile (`Registration()`, `LookPath` probing, no CLI-specific flags or managed files)
         - antigravity/ - consolidated Antigravity ACP profile (`Registration()`, version table, private `--log-file` lifecycle, permissions, tool normalization, outcome classification)
       - tmux/ - `tmux_session` driver, managed-agent manager, config decoder, and `Profile` / `ProfileRegistration` contracts
-        - antigravity/ - Antigravity profile registration (no `usecase/session` import), version table, and per-operation algorithm subpackages (`agents/`, `control/`, `discovery/`, `launch/`, `observation/`, `readiness/`, `status/`)
+        - antigravity/ - Antigravity profile registration (no `usecase/execution` import), version table, and per-operation algorithm subpackages (`agents/`, `control/`, `discovery/`, `launch/`, `observation/`, `readiness/`, `status/`)
   - pkg/ - shared pure operations without I/O or dependencies on application services
   - testutil/ - test-only helpers
 - tests/ - itestkit suite for whole-service scenarios exercised through public MCP and Operator APIs; The root keeps the Go test entry points, embedded assets and suite registration. Test-only packages under `tests/internal/` own the harness, MCP client, Operator HTTP client and driver-specific fixture code. JSONC cases under `tests/cases/` remain grouped by behavior; test data and scripts stay under `tests/fixtures/`. Component tests live beside the code they exercise.
@@ -424,22 +450,24 @@ flowchart TD
 All durable data is stored in a single SQLite database (`state_dir/subfleet.db`) using typed columns for indexed/queried attributes, `INTEGER` UTC timestamps (milliseconds or nanoseconds) for exact ordering, and JSON columns (`encoding/json/v2`) for extensible or driver-owned payloads:
 
 - `workflow_runs` (owned by `repository/workflow`): nullable session reference, immediate initiator, original and physical workspace, Git identity, timestamps, status, revision and retry key. The operator query reads the executor from the linked session, not the current role catalog. The expanded definition is immutable. The route and all visits persist separately from it.
-- `sequences` (owned by `repository/session`):
+- `sequences` (owned by `repository/registration`):
   - `name` (TEXT PK, e.g. `orchestrator`, `session`), `last_value` (INTEGER) for atomic monotonic allocation of `orch-N` and global `sf-N` without lexicographical `MAX(id)` bugs.
-- `orchestrators` (owned by `repository/session`):
+- `orchestrators` (owned by `repository/registration`):
   - `id` (TEXT PK, `orch-N`), `token_hash` (TEXT UNIQUE, SHA-256 verifier), `parent_session_id` (nullable global ID for delegated owners), `initialized_at_ms` (INTEGER), `last_local_seq` (INTEGER).
-- `sessions` (owned by `repository/session`):
-  - `id` (TEXT PK, global `sf-N`), `orchestrator_id` (TEXT FK -> `orchestrators.id`), `local_session_id` (TEXT, owner-local `sf-N`), `agent` (TEXT), `backend` (TEXT), `driver` (TEXT), `initiator` (TEXT), `cwd` (TEXT), `physical_cwd` (TEXT), `git_common_dir` (TEXT NULL, recorded for Git sessions at creation), `description` (TEXT NOT NULL DEFAULT `''`), `status` (TEXT: `starting|running|idle|suspended|error`), `outcome` (TEXT NULL: `completed|failed|stopped`), `prompt_number` (INTEGER), `last_event_seq` (INTEGER NOT NULL DEFAULT 0), `backend_session_id` (TEXT NULL), `handler_id` (TEXT NULL, mutable active-launch CLI handler binding), `installed_version` (TEXT NULL, mutable active-launch CLI version), `created_at_ms` (INTEGER), `updated_at_ms` (INTEGER), `last_activity_at_ms` (INTEGER), `turn_started_at_ms` (INTEGER), `last_turn_at_ms` (INTEGER, completion time of last settled turn or `turn_started_at_ms`, used for the 24-hour watch window).
+- `sessions` (owned by `repository/execution`):
+  - `id` (TEXT PK, global `sf-N`), `orchestrator_id` (TEXT FK -> `orchestrators.id`), `local_session_id` (TEXT, owner-local `sf-N`), `agent` (TEXT), `backend` (TEXT), `driver` (TEXT), `initiator` (TEXT), `cwd` (TEXT), `physical_cwd` (TEXT), `git_common_dir` (TEXT NULL, recorded for Git sessions at creation), `description` (TEXT NOT NULL DEFAULT `''`), `status` (TEXT: `starting|running|idle|suspended|error`), `outcome` (TEXT NULL: `completed|failed|stopped`), `prompt_number` (INTEGER), `execution_revision` and `attempt_id` (execution write and fault version), `last_event_seq` (INTEGER NOT NULL DEFAULT 0), `backend_session_id` (TEXT NULL), `handler_id` (TEXT NULL, mutable active-launch CLI handler binding), `installed_version` (TEXT NULL, mutable active-launch CLI version), `created_at_ms` (INTEGER), `updated_at_ms` (INTEGER), `last_activity_at_ms` (INTEGER), `turn_started_at_ms` (INTEGER), `last_turn_at_ms` (INTEGER, completion time of last settled turn or `turn_started_at_ms`, used for the 24-hour watch window).
   - Constraints: `UNIQUE (orchestrator_id, local_session_id)`.
   - Session-owned JSON columns: `launch_settings_json` (write-once immutable common launch settings: backend, agent, `idle_ttl_seconds`, `depth`, saved role options), `managed_agent_json` (nullable `ManagedAgentSnapshot` queryable directly by `SessionRepository` during `SweepManagedAgents` for cold resumable sessions), `last_failure_json` (structured `FailureFacts`).
   - Driver-owned opaque JSON columns (decoded solely by the owning driver): `driver_launch_json` (write-once immutable driver-specific launch snapshot), `runtime_json` (retained backend resource state), `observation_json` (driver observation checkpoint).
-  - Relationships: belongs to one `orchestrators` row; owns many `turn_results` and `session_events`.
-- `turn_results` (owned by `repository/session`):
+  - Relationships: belongs to one `orchestrators` row; owns attempts, results and ordered activity.
+- `execution_attempts` (`repository/execution`): `(session_id, attempt_id)` identifies an admission with a candidate prompt number, phase and optional evidence sequence. Refusal can free the prompt number but never reuses the attempt ID.
+- `turn_results` (owned by `repository/execution`):
   - `session_id` (TEXT FK -> `sessions.id`), `prompt_number` (INTEGER), `outcome` (TEXT), `response` (TEXT NULL), `failure_json` (TEXT NULL), `completed_at_ms` (INTEGER), `duration_ms` (INTEGER).
   - Primary key: `(session_id, prompt_number)`.
-- `session_events` (owned by `repository/session`):
+- `session_events` (owned by `repository/execution`):
   - `session_id` (TEXT FK -> `sessions.id`), `seq` (INTEGER), `prompt_number` (INTEGER), `kind` (TEXT), `payload_json` (TEXT), `created_at_ms` (INTEGER).
-  - Primary key: `(session_id, seq)`.
+  - Primary key: `(session_id, seq)`. Execution facts only.
+- `session_activity` (`repository/activity`): `(session_id, seq)` references an execution event at that position or a canonical `workflow_events` row by run and revision. Workflow references retain the session prompt, envelope time and fractional event time. Inspection reconstructs the public history from these references.
 
 ## Programming Interfaces
 
@@ -450,37 +478,37 @@ Interfaces and their command/response types are owned by the consuming package a
   - Consumer: `controller/mcp`; Provider: `usecase/mcp`.
 - `usecase/mcp.Catalog`, `usecase/mcp.Orchestrators`, `usecase/mcp.Sessions`, `usecase/mcp.Status`, `usecase/mcp.Workflows`:
   - Location: `internal/usecase/mcp/interfaces.go`
-  - Consumer: `usecase/mcp`; Providers: `usecase/catalog`, `usecase/orchestrator`, `usecase/session`, `usecase/status`, `usecase/workflow`.
+  - Consumer: `usecase/mcp`; Providers: `usecase/catalog`, `usecase/orchestrator`, `usecase/execution`, `usecase/status`, `usecase/workflow`.
 - `controller/http.ReloadUsecase`, `controller/http.CatalogUsecase`, `controller/http.OperatorUsecase`, `controller/http.HookUsecase`:
   - Location: `internal/controller/http/interfaces.go`
   - Consumer: `controller/http`; Providers: `usecase/daemon`, `usecase/catalog`, `usecase/operator`, `usecase/hook`.
 - `usecase/daemon.SessionLifecycle` (atomic sweep of managed definitions for a driver kind, with a prune callback that receives retained references, `BeginShutdown`, `Close`), `CatalogLifecycle` (`Publish`), `ManagedAgentManager` (wired as `map[driver.Kind]ManagedAgentManager` in `internal/app`), `ConfigLoader`:
   - Location: `internal/usecase/daemon/interfaces.go`
-  - Consumer: `usecase/daemon`; Providers: `usecase/session`, `usecase/catalog`, `infra/driver/tmux`, `infra/driver/acp`, `internal/config`.
+  - Consumer: `usecase/daemon`; Providers: `usecase/execution`, `usecase/catalog`, `infra/driver/tmux`, `infra/driver/acp`, `internal/config`.
   - Note: `usecase/daemon` receives concrete `*slog.LevelVar` directly in its constructor (no custom logging interface).
-- `usecase/operator.SessionSource` (manager-owned non-blocking coalescing wakeup subscriptions + in-memory live overlay carrying `AttachHint` and active write-fault states), `SessionQueryRepository` (unscoped listings, SQL project watch queries, keyset-paginated event history reads), `RunQueryRepository` (active and recent progress), `ProjectDirResolver`, `WorkflowDiagnostics`:
+- `usecase/operator.SessionSource` (Live-owned non-blocking coalescing wakeup subscriptions + in-memory live overlay carrying `AttachHint` and active write-fault states), `SessionQueryRepository` (unscoped listings, SQL project watch queries, keyset-paginated event history reads), `RunQueryRepository` (active and recent progress), `ProjectDirResolver`, `WorkflowDiagnostics`:
   - Location: `internal/usecase/operator/interfaces.go`
-  - Consumer: `usecase/operator`; Providers: `usecase/session`, `repository/session`, `repository/workflow`, `infra/projectdir`, `usecase/workflow`.
+  - Consumer: `usecase/operator`; Providers: `usecase/live`, `repository/inspection`, `repository/workflow`, `infra/projectdir`, `usecase/workflow`.
 - `usecase/orchestrator.Repository`, `ProjectDirResolver`, `WriteFaultReader`:
   - Location: `internal/usecase/orchestrator/interfaces.go`
-  - Consumer: `usecase/orchestrator`; Providers: `repository/session`, `infra/projectdir`, `usecase/session`.
+  - Consumer: `usecase/orchestrator`; Providers: `repository/registration`, `infra/projectdir`, `usecase/live`.
 - `usecase/status.SessionReader`, `LiveObserver`:
   - Location: `internal/usecase/status/interfaces.go`
-  - Consumer: `usecase/status`; Providers: `repository/session`, `usecase/session`.
+  - Consumer: `usecase/status`; Providers: `repository/inspection`, `usecase/live`.
 - `usecase/hook.Catalog`, `usecase/hook.Orchestrators`, `usecase/hook.SessionStatus`, `usecase/hook.Workflows`:
   - Location: `internal/usecase/hook/interfaces.go`
   - Consumer: `usecase/hook`; Providers: `usecase/catalog`, `usecase/orchestrator`, `usecase/status`, `usecase/workflow`.
-- `usecase/session.Driver` (prepare and launch an initial or resumed conversation; validate saved launch data), `RetainedDriver` (recover or release a verified retained resource without launching or sending input), `AgentHandle` (submit input, interrupt, and close a live conversation), `AttachableHandle` (optional capability exposing `AttachHint()` for terminal-backed handles), `SessionRepository` (includes saved agent references for `SweepManagedAgents` and the cold `runtime_json IS NOT NULL` query for retained-resource cleanup), `ProjectDirResolver`, `WorkflowSupport` (task guidance and scoped failure reporting), `CatalogPolicy` (authorization and immutable launch selection for the acting agent and target):
-  - Location: `internal/usecase/session/interfaces.go`, `internal/usecase/session/driver_contract.go`
-  - Consumer: `usecase/session`; Providers: `infra/driver/*`, `repository/session`, `infra/projectdir`, `usecase/catalog`, `usecase/workflow`.
-- `repository/session.AssignmentWriter`:
-  - Location: `internal/repository/session/interfaces.go`
-  - Consumer: `repository/session`; Provider: `repository/workflow`.
+- `usecase/execution.Driver` (prepare and launch an initial or resumed conversation; validate saved launch data), `RetainedDriver` (recover or release a verified retained resource without launching or sending input), `AgentHandle` (submit input, interrupt, and close a live conversation), `AttachableHandle` (optional capability exposing `AttachHint()` for terminal-backed handles), `SessionRepository` (reservation, admission, turn commits, launch, recovery and saved agent references), `ViewReader`, `LivePublisher`, `ProjectDirResolver`, `WorkflowSupport` (task guidance and scoped failure reporting), `CatalogPolicy` (authorization and immutable launch selection for the acting agent and target):
+  - Location: `internal/usecase/execution/interfaces.go`, `internal/usecase/execution/driver_contract.go`
+  - Consumer: `usecase/execution`; Providers: `infra/driver/*`, `repository/execution`, `repository/inspection`, `usecase/live`, `infra/projectdir`, `usecase/catalog`, `usecase/workflow`.
+- `repository/execution.AssignmentWriter`:
+  - Location: `internal/repository/execution/interfaces.go`
+  - Consumer: `repository/execution`; Provider: `repository/workflow`.
 - `usecase/workflow.ActivationText`:
   - Consumer: `usecase/workflow`; Provider: the activation presenter in `controller/mcp`, supplied by `app`.
-- `usecase/workflow.Repository`, `ProjectDirResolver`, `Catalog`:
+- `usecase/workflow.Repository`, `ProjectDirResolver`, `Catalog`, `LivePublisher`:
   - Location: `internal/usecase/workflow/interfaces.go`
-  - Consumer: `usecase/workflow`; Providers: `repository/workflow`, `infra/projectdir`, `usecase/catalog`.
+  - Consumer: `usecase/workflow`; Providers: `repository/workflow`, `infra/projectdir`, `usecase/catalog`, `usecase/live`.
 - `usecase/catalog.AvailabilityChecker`:
   - Location: `internal/usecase/catalog/interfaces.go`
   - Consumer: `usecase/catalog`; Providers: `infra/driver/*` (wired directly as `map[driver.Kind]AvailabilityChecker` in `internal/app`).
@@ -522,37 +550,38 @@ Interfaces and their command/response types are owned by the consuming package a
   - Served via loopback fallback delegation on `controller/http` in default local-only mode, or also on a dedicated fail-closed TCP listener (`server.web`) that never mounts `/mcp`, `/api/v1/hooks/*`, or unrelated Operator routes.
   - Location: `api/operator/webapi/`, `internal/controller/web/`, `web/`.
 - **Driver Event Stream**:
-  - Type: in-process unidirectional session-scoped channel (`chan<- DriverEvent`) carrying concrete discriminated `usecase/session.DriverEvent` structs (`Kind DriverEventKind` checked by `exhaustive`, `HandleEpoch uint64`, `mo.Option[...]` payloads, constructed via variant constructors such as `NewTurnAcceptedEvent` for `exhaustruct_v5` ergonomics).
-  - The driver distinguishes a confirmed process exit (`ProcessExit`) from loss of the observation stream (`ObservationLost`). The event types are defined in `internal/usecase/session/driver_event.go`.
-  - Durability-critical variants carry `Ack chan error` (buffer 1) so the driver waits on `<-ev.Ack` or `<-ctx.Done()` until the session actor commits to SQLite (or receives `ErrStaleHandle` if the handle epoch is stale).
-  - Location: `internal/usecase/session/`.
+  - Drivers publish `usecase/execution.DriverEvent` values on a session-scoped channel. `LaunchRequest` carries the handle epoch and attempt ID; `Input` identifies the attempt even on a reused handle.
+  - The driver distinguishes a confirmed process exit (`ProcessExit`) from loss of the observation stream (`ObservationLost`). The event types are defined in `internal/usecase/execution/driver_event.go`.
+  - Barrier requests carry a buffered `Ack chan error`. Authorization checks the handle epoch and attempt ID, not merely the presence of a handle. A failed commit cannot grant permission. The actor checks Stop and shutdown again before granting an effect.
+  - Location: `internal/usecase/execution/`.
 
 ## Key Behavior
 
 Each workflow request uses one immutable publication of definitions and grants. External clients share standalone runs. A delegated session owns at most one active run. The session reference alone scopes run access, including guarded writes: null selects standalone work. Start keys are unique across all standalone directories or within one delegated session. An exact retry reads the saved run before applying new-start grants or checking the directory. Changes require the active revision; a conditional update and any replacement commit together. Session workers obtain guidance before follow-ups and preserve accepted conversations if lookup fails.
 
-Launch selection takes the target role and optional initial workflow from one catalog generation. The session repository reserves the session and any assignment in one transaction. The first ordinary message carries the saved activation. Until acceptance commits, the session tracks the pending run for recovery. A terminal failure or stop before acceptance prevents delegated access and marks the assignment failed in the same commit, even without a current catalog. The session use case reports transaction failures to the workflow error view with the original scope, even if reservation rolled back.
+Launch selection takes the target role and optional initial workflow from one catalog generation. Execution reserves the session and any assignment in one transaction. The first ordinary message carries the saved activation. Until acceptance commits, the session tracks the pending run for recovery. A terminal failure or stop before acceptance prevents delegated access and marks the assignment failed in the same commit, even without a current catalog. Execution reports transaction failures to the workflow error view with the original scope, even if reservation rolled back.
 
 The bridge reads the optional global session ID once. Every internal request carries the fixed bridge marker and the same optional ID. SDK bearer middleware binds a nonempty user ID to the negotiated transport so later requests cannot change context. Only an unknown transport session permits reinitialization and a single retry before dispatch.
 
-The session use case resolves the delegated executor, origin and depth from SQLite for each privileged operation. A non-null committed turn start time proves first acceptance. A still-starting session can retry unless a live write fault invalidated its reservation. A native ID alone cannot authorize delegation or resume. An owner token is valid only in its original external context or its exact parent session. Changes to grants affect new discovery and launch, not existing ownership.
+`usecase/orchestrator` resolves the delegated executor, origin and depth from SQLite for each privileged operation. A non-null committed turn start time proves first acceptance. A still-starting session can retry unless a live write fault invalidated its reservation. A native ID alone cannot authorize delegation or resume. An owner token is valid only in its original external context or its exact parent session. Changes to grants affect new discovery and launch, not existing ownership.
 
 The worker gives the driver original input and extra context separately. Drivers preserve recognized native commands and use the composed ordinary message for submission and native echo matching. The actor journals the original input and preserves all fields of recorded tool calls and results, including during recovery.
 
 Internal failures retain their causes until serialization. Operator responses and logs use the original diagnostic text. The MCP controller chooses advice from the action, refusal reason and delivery facts, independently of that text. The bridge distinguishes that advice from SDK errors raised before dispatch, which can quote raw arguments. It reports those diagnostics and transport failures on stderr, keeping the JSON-RPC response correlated with the caller's request.
 
-- **Deadlock-free lazy session actor, manager-owned registries, and race-free handoff**:
-  - During startup, the session manager selects inspection for cleanup, settled reattachment, active observation, or a read-only drain of interrupted work. It calls the retained-resource driver directly and activates local actors and watchers only after reconciliation succeeds. During normal operation actors are spawned lazily on `subagent_start`, `subagent_send`, or explicit `subagent_stop` of a cold session with `runtime_json IS NOT NULL`. Startup restore also transitions any persisted `status = 'idle'` sessions (`runtime_json IS NULL`) to `suspended` after an ungraceful daemon exit; `usecase/status` reads cold `suspended`/`error` sessions with no retained resource directly from SQLite (`SessionReader`) for `subagent_status`/`subagent_wait` and subscribes to `SessionManager` via `LiveObserver`.
-  - Both `subagent_wait` broadcast notifications (a manager-level swap-and-close broadcast channel subscribed *before* inspecting batch state in SQLite/overlay via `LiveObserver`) and per-session SSE coalescing wakeup subscriptions (keyed by global `session_id`) live in `SessionManager`, independent of lazy actor lifetime.
-  - Manager-to-actor command handoff is atomic under `manager.mu` (storing each actor's pending command slice and `closed` flag under `manager.mu` with a cap-1 wakeup channel, checking `len(pending) == 0` before setting `closed = true` and deleting from `manager.actors` under the same lock), preventing lookup-vs-eviction deadlocks.
-  - Each active session runs one actor goroutine (the sole reader of `events chan DriverEvent` and sole owner of mutable state and SQLite commits) and one serialized command-worker goroutine executing long-running driver I/O (`Launch`, `Send`, `Interrupt`, `Close`, `ReleaseResource`). Handle-lifetime context (used by the live observer and canceled on detach/close) is separate from per-command context (`sendCtx`, passed to `Send` and canceled on `subagent_stop`/shutdown). Drivers serialize `TurnAccepted` emission ahead of any `Output`/`TurnSettled` events from background protocol readers on `events`.
-  - Commands flow from the actor to the stateless command worker through a non-blocking in-actor queue plus a worker-idle signal in the actor's `select` loop. `Launch` jobs and their worker results carry `HandleEpoch`: if a fast `ProcessExit` or mid-`Launch` write fault already bumped `actor.handleEpoch` before `workerDone` arrives, the actor discards the handle and dispatches its `Close` to the command worker (never closing inline on the actor goroutine). When `Launch` fails (canceled or non-canceled) with retained `runtime_json`, or when `Send` is canceled, the worker returns to the actor, which dispatches an explicit `Release` job using a bounded detached context and, for a cold resource, its saved launch and opaque runtime identity. The release job invokes `AgentHandle.Interrupt` (the sole producer of `drainedEvents`) only on explicit `subagent_stop` of an active turn without prior failure, then runs `AgentHandle.Close` (or `RetainedDriver.ReleaseResource`) and returns `(drainedEvents, released, cleanupErr)` to the actor, which owns clearing or retaining `runtime_json` in SQLite.
-  - Every launched `AgentHandle` has a monotonic `handleEpoch`. While explicit stop drains the exact retiring handle, the actor may still apply its final observations, including natural settlement, unless a storage fault already detached it. It rejects new input from that handle and events from obsolete handles, replying `ErrStaleHandle` to rejected barriers. When an `AgentHandle` implementing `AttachableHandle` attaches, the actor records its `AttachHint()` in `SessionManager`'s live overlay and clears it on detach.
-  - On a mid-turn SQLite write fault, the actor returns the error on `ev.Ack`, detaches the active handle (bumping `handleEpoch`, canceling its context, and dispatching `Close` to the command worker), settles the turn as `failed` in memory, and pins the actor in memory (exposing the failed state via the live overlay) until a subsequent durable write succeeds or daemon shutdown.
-  - An actor is evicted under `manager.mu` only when it has no live handle, `workerBusy == false`, no pending commands, and no uncommitted write-fault state.
+- **Lazy execution actors and independent live observation**:
+  - Restore reconciles saved attempts and retained resources before activating staged actors and watchers. Preparing is not proof of dispatch; dispatching or queued input must not be blindly replayed. Cold reads need no actor.
+  - Wait subscribes to Live before reading batch state. Live also owns per-session history subscriptions. Neither subscription depends on a resident actor.
+  - Execution orders command handoff and actor eviction under the same registry lock. It never holds that lock across driver I/O.
+  - Start reserves its first attempt with the session. A follow-up commits a new attempt before slow resume or submission. The worker performs blocking I/O while the actor processes cancellation and events. Dispatch intent is not acceptance; refusal preserves the previous result. A retry is authorized against the running turn, not a newer steering candidate.
+  - Retire late handles through the worker, not inline. An authorized tmux creation collects its pane identity under a bounded timeout even if cancelled, so cleanup can verify ownership without sending input.
+  - Every launched `AgentHandle` has a daemon-local handle generation. While explicit stop drains the exact retiring handle, the actor may still apply its final observations, including natural settlement, unless a storage fault already detached it. It rejects new input from that handle and events from obsolete handles, replying `ErrStaleHandle` to rejected barriers. When an `AgentHandle` implementing `AttachableHandle` attaches, the actor records its `AttachHint()` in `usecase/live` and clears it on detach.
+  - A live write fault matches both execution revision and attempt ID. A workflow commit can wake history readers but cannot clear the fault.
+  - Outside shutdown, eviction requires no handle, worker job, pending release, queued command or unresolved storage fault.
 - **Transactional dual-pool SQLite WAL**:
   - `repository/sqlite` initializes and migrates the writer `*sql.DB` first (`SetMaxOpenConns(1)`, `_txlock=immediate`, per-connection DSN `_pragma` ordered with `busy_timeout=5000` first, then `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=1`), and then opens the concurrent reader `*sql.DB` (`SetMaxOpenConns(N)`, per-connection DSN `_pragma` for `busy_timeout=5000`, `query_only=1`, `foreign_keys=1`, without write PRAGMAs).
-  - Session metadata updates, `last_event_seq` increments, turn results, and event inserts commit in one atomic transaction.
+  - Execution checks revision and attempt ID, committing state, results, events and activity together. `last_event_seq` is a reader cursor allocated from durable state, never an execution write predicate.
+  - Workflow records each selected delegated activity reference in its own transaction, including initial assignment in the reservation transaction. Replacement contributes only the predecessor’s replacement; standalone runs contribute no session activity. Reference failure rolls back the mutation. A later presentation or notification failure cannot undo the commit.
 - **SQLite initialization**:
   - The Goose library applies numbered, embedded SQL migrations from `internal/repository/sqlite/migrations/` before the daemon starts listening. Goose records each version in `goose_db_version` in the same transaction as the schema change. This table is the only version store. If the recorded version is higher than the highest embedded migration, startup fails without applying SQL or changing the schema. The daemon runs only forward migrations and needs no external migration command.
   - `launch_settings_json` and `driver_launch_json` are write-once immutable after session creation; driver-owned JSON blobs (`driver_launch_json`, `runtime_json`, `observation_json`) are opaque bytes decoded solely by the owning driver.
@@ -560,10 +589,10 @@ Internal failures retain their causes until serialization. Operator responses an
   - Unscoped and project-scoped session listings execute against the SQLite reader pool, matching the Git common directory by exact equality when requested, performing nested-root deduplication (for `root == "/"`, matching `substr(physical_cwd, 1, 1) = '/'`; for all other normalized `root` values with trailing slashes stripped, `BINARY` range predicates `physical_cwd = ? OR (physical_cwd > root||'/' AND physical_cwd < root||'0')`) and exact initiator filtering in SQL *before* applying the 24-hour watch window (`COALESCE(last_turn_at_ms, updated_at_ms)`) and `LIMIT 20` on inactive sessions, then merging the live overlay (`AttachHint` and any active write-fault states) from `SessionSource`.
   - The workflow repository applies the same scope to active and recently closed runs without reading private definitions. Joining the linked session for executor attribution does not limit runs to the session discovery window. The monitor refreshes sessions, runs and recent workflow errors independently under the same filters. It keeps the selected journal separate from those views and resumes its stream from the last applied sequence even after discovery omits the session. A live write fault belongs to the session summary because the failed write may have left no journal event.
   - JSONL history snapshots (`Accept: application/x-ndjson` or omitted/`*/*`) stream using HTTP/1.1 chunked transfer encoding over short keyset-paginated SQLite read transactions (`seq > ? AND seq <= max_seq LIMIT N`) so paused clients never pin WAL checkpoints.
-  - SSE readers subscribe to a manager-owned non-blocking coalescing wakeup channel (`chan struct{}` capacity 1) on `usecase/operator.SessionSource`, reading committed rows from the SQLite reader pool (`WHERE session_id = ? AND seq > ?`) so a slow `watch` terminal never stalls a session actor.
+  - SSE readers subscribe to a Live-owned non-blocking coalescing wakeup channel (`chan struct{}` capacity 1) on `usecase/operator.SessionSource`, reading committed rows from the SQLite reader pool (`WHERE session_id = ? AND seq > ?`) so a slow `watch` terminal never stalls a session actor.
 - **Config reload and atomic managed-agent sweep**:
   - Reloads are serialized in `usecase/daemon`. The daemon validates the complete candidate, including driver-owned option conflicts, and materializes its managed definitions before publishing it. Validation does not probe executable availability. The terminal driver only prunes files the current daemon exclusively installed and can still identify as unchanged. It does not claim existing files, even when their names and bytes match. It compares retained targets by file identity so directory aliases do not break retention.
-  - On `subagent_start`, `SessionManager` acquires its selection gate *before* reading the active launch configuration from `CatalogPolicy` and holds the gate only through `Driver.PrepareLaunch` and in-flight agent reference registration (releasing before slow `Driver.Launch`). `SweepManagedAgents` uses the same gate to collect selected references before querying saved references for the terminal driver. The terminal driver interprets both bindings and decides which files they protect. The driver also protects current role selections. A native agent name can reference a file without generating it; saved launch data protects that name even for cold conversations.
+  - Execution registers each selection under the admission lock, then releases the lock before preparation. `SweepManagedAgents` snapshots pending selections, waits outside the lock for their references and reads durable references before pruning. This protects the handoff to storage, including cold resumable conversations. Drivers interpret their opaque bindings.
 - **CLI version compatibility**:
   - Each driver owns an immutable `common.Compatibility[T]` table mapping lower semantic-version boundaries to typed executable operation sets. Probing (`CheckAvailability`, `PrepareLaunch`, `PrepareResume`) selects the greatest boundary not above the installed CLI version (falling back to the oldest route below the lowest boundary when any configured minimum is satisfied) and attaches an unverified-version warning when the installed version is absent from the route's verified list. Drivers persist `(handler_id, installed_version)` in `sessions.handler_id` and `sessions.installed_version` on initial launch and on every relaunch before spawning the process, and resolve saved bindings by `handler_id` (`ValidateSaved`, `Launch`, `Recover`) so surviving resources restore with the exact operations that launched them. Live handles and protocol loops receive their resolved operation set before any background goroutine starts.
 - **Ordered 4-phase graceful shutdown (orchestrated by `internal/app`)**:
@@ -594,8 +623,8 @@ Internal failures retain their causes until serialization. Operator responses an
 
 ## Architectural Decisions
 
-- `DEC.01`: **Lazy two-level per-session actor + command worker with manager-owned registries and session-scoped discriminated `DriverEvent` channel**:
-  - What: drivers emit concrete discriminated `usecase/session.DriverEvent` structs (`Kind` checked by `exhaustive`, `HandleEpoch`, optional `Ack chan error`) into a session-scoped channel consumed by a lazily spawned session actor; long-running driver I/O runs in a serialized command worker; `subagent_wait` and SSE wakeup registries live on `SessionManager` with atomic `manager.mu` command handoff.
+- `DEC.01`: **Lazy two-level per-session actor + command worker with separate live registries and session-scoped discriminated `DriverEvent` channel**:
+  - What: drivers emit concrete discriminated `usecase/execution.DriverEvent` structs (`Kind` checked by `exhaustive`, `HandleEpoch`, optional `Ack chan error`) into a session-scoped channel consumed by a lazily spawned session actor; long-running driver I/O runs in a serialized command worker; `subagent_wait` and SSE wakeup registries belong to `usecase/live`, separate from Execution’s atomic command handoff.
   - Why: preserves strict FIFO causal ordering and deadlock-free durability barriers, enforces Dependency Inversion (Go interfaces remain behavioral ports, not data unions), eliminates lookup-vs-eviction races and goroutine leaks on cold historical sessions, and avoids complex multi-method mocks.
   - Alternatives: direct driver callbacks into session state would let a driver re-enter the session while a command was still in progress. The event channel keeps the actor in charge of state changes, including while the command worker waits for a commit. Keeping wait/SSE registries on each actor would drop subscriptions when the actor is evicted. A `gochecksumtype` sealed interface would represent event data as a behavioral port, contrary to `ifaceguard`.
 - `DEC.02`: **Dual-pool SQLite WAL with embedded `internal/repository/sqlite/migrations/` and split session/driver JSON columns**:

@@ -1,5 +1,7 @@
 # Problem Statement
 
+**ISS.05 — Fixed in [RM11.1](../../features/web-workbench/preliminary-refactoring.md).** The problem and impact below describe the original behavior.
+
 ## Key definitions and abbreviations
 
 - **Cold session:** A saved delegated conversation with no active session actor in the daemon.
@@ -23,7 +25,7 @@ Operators and parent orchestrators continuing delegated sessions with workflows.
 
 - Reproduced at `c51d740` in a temporary in-process integration probe using the production session manager, session repository and a temporary SQLite database. Generated mocks controlled scheduling and simulated driver preparation. No live CLI was needed.
 - Start with a suspended, previously accepted session with a saved backend ID. Pause the cold workflow append before its database write. Start the parent's Send and hold it during resume preparation. Let the append commit, then continue the resume. All five repeated runs with this ordering returned `session sf-1 is missing at committed history sequence 1`. The session was still present at sequence 2, the workflow event had advanced history, and the manager reported `storage_write_failed`.
-- The existing [delegated workflow case](../../../../tests/cases/workflows/delegated.jsonc#L170-L179) exercises cold workflow activity and a later follow-up sequentially, not this overlap.
+- The original [delegated workflow case](../../../../tests/cases/workflows/delegated.jsonc) exercised sequential activity, not this overlap.
 
 ## Impact
 
@@ -31,7 +33,9 @@ MEDIUM. The affected conversation cannot take the intended follow-up at that poi
 
 ## Current State
 
-The workflow event can be saved while the concurrent follow-up fails. The failure is specific to the overlapping operations, not a missing backend conversation.
+The old execution write checked the history cursor. A workflow append advanced that cursor without changing execution. Execution now checks its own revision and attempt ID; the workflow transaction records its mandatory [activity reference](../../../arch.md#data-models) without changing either.
+
+The [cold resume regression](../../../../tests/fixtures/cold_resume.jsonc) passed with the workflow transition both before and after `launch_bound`: one visible transition, one follow-up delivery, both answers preserved and no write fault. [TestStaleExecutionRejectsCurrentCursor](../../../../internal/repository/execution/turns_integration_test.go) checks the converse: a current history cursor cannot authorize stale execution.
 
 ## Desired State
 
