@@ -30,12 +30,12 @@ type Orchestrators interface {
 	VerifyOrchestrator(ctx context.Context, creds session.Credentials) (session.Identity, error)
 }
 
-// Sessions controls owner-scoped subagents and records their committed workflow changes.
+// Sessions controls owner-scoped subagents and reports current residency.
 type Sessions interface {
 	Start(ctx context.Context, owner string, actor session.Identity, req StartRequest) (string, error)
 	Send(ctx context.Context, owner, localID, message string) error
 	Stop(ctx context.Context, owner, localID string) (session.Outcome, error)
-	RecordWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event)
+	Resident(sessionID string) bool
 }
 
 // Status reads owner-scoped session state and observes settled turns.
@@ -51,11 +51,11 @@ type Status interface {
 
 // Workflows authorizes and updates workflow runs and reports identity failures.
 type Workflows interface {
-	Activate(ctx context.Context, actor session.Identity, req Activation) (WorkflowChange, error)
+	Activate(ctx context.Context, caller WorkflowCaller, req Activation) (workflow.Run, error)
 	Find(ctx context.Context, actor session.Identity, cwd string) ([]Candidate, error)
 	Inspect(ctx context.Context, actor session.Identity, runID string) (workflow.Run, error)
-	Transition(ctx context.Context, actor session.Identity, req Move) (WorkflowTransition, error)
-	Exit(ctx context.Context, actor session.Identity, run Selection, reason string) (WorkflowChange, error)
+	Transition(ctx context.Context, caller WorkflowCaller, req Move) (WorkflowTransition, error)
+	Exit(ctx context.Context, caller WorkflowCaller, run Selection, reason string) (workflow.Run, error)
 	ReportIdentityFailure(ctx context.Context, cause error) error
 }
 
@@ -79,16 +79,15 @@ type CatalogSnapshot struct {
 	Subagents []Subagent
 }
 
-// WorkflowChange pairs the resulting run with the committed event.
-// Replacement returns the successor but journals the previous run's replacement.
-type WorkflowChange struct {
-	Run   workflow.Run
-	Event workflow.Event
+// WorkflowCaller carries the authorized identity and an observation for last-activity accounting only.
+type WorkflowCaller struct {
+	Identity session.Identity
+	Resident bool
 }
 
 // WorkflowTransition also reports whether the destination was visited for the first time.
 type WorkflowTransition struct {
-	Change     WorkflowChange
+	Run        workflow.Run
 	FirstVisit bool
 }
 

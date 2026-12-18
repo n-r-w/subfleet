@@ -150,9 +150,9 @@
     {"id":"check-advance-unavailable","kind":"verify","handler":"Verify","request":{"actual":"{{steps.advance-unavailable.response}}","expected":{"is_error":true,"structured":{"error":{"$matches":"(?s)\"id\":\"finish\".*\"goal\":\"Done\""}}}}},
     {"id":"close","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_exit","arguments":{"run_id":"{{steps.replace.response.structured.run_id}}","revision":2,"reason":"done"}}},
     {"id":"check-close","kind":"verify","handler":"Verify","request":{"actual":"{{steps.close.response}}","expected":{"is_error":false,"structured":{"status":"exited"}},"mode":"partial"}},
-    // Assert each committed change was mirrored once, in order, without the successor's own activation.
-    {"id":"mirrors","kind":"verify","handler":"CheckSQLite","request":{
-      "sql":"SELECT s.session_id||':'||e.workflow_id||':'||e.kind||':'||e.revision FROM session_events s LEFT JOIN workflow_events e ON e.run_id=json_extract(s.payload_json,'$.workflow.run_id') AND e.revision=json_extract(s.payload_json,'$.workflow.revision') AND e.workflow_id=json_extract(s.payload_json,'$.workflow.workflow_id') AND e.kind=json_extract(s.payload_json,'$.workflow.kind') AND e.created_at_ms=s.created_at_ms WHERE s.kind='workflow' ORDER BY s.seq",
+    // Assert each delegated change has one ordered reference, excluding the successor activation.
+    {"id":"activity","kind":"verify","handler":"CheckSQLite","request":{
+      "sql":"SELECT a.session_id||':'||e.workflow_id||':'||e.kind||':'||e.revision FROM session_activity a LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision AND e.created_at_ms=a.created_at_ms WHERE a.run_id IS NOT NULL ORDER BY a.seq",
       "expected":{"values":["sf-1:small:activate:1","sf-1:small:replace:2","sf-1:other:transition:2","sf-1:other:exit:3"]}
     }},
     // Assert the two linked records retain their original scope, final stages and global session.
@@ -167,14 +167,39 @@
     {"id":"permit-sibling","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"workflows: []","to":"workflows: [small]"}},
     {"id":"reload-sibling","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"check-reload-sibling","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload-sibling.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
-    // Arrange a failing session journal on the cold sibling, then activate its workflow.
-    {"id":"reject-mirror","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_mirror BEFORE INSERT ON session_events WHEN NEW.session_id='sf-2' AND NEW.kind='workflow' BEGIN SELECT RAISE(ABORT,'mirror unavailable'); END"}},
+    // Arrange a failing mandatory reference for the cold sibling, recording the pre-write state.
+    {"id":"before-activation","kind":"prepare","handler":"ReadSQLite","request":{"sql":"SELECT last_event_seq||':'||updated_at_ms||':'||last_activity_at_ms||':'||(SELECT count(*) FROM workflow_events) FROM sessions WHERE id='sf-2'"}},
+    {"id":"reject-activity","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_activity BEFORE INSERT ON session_activity WHEN NEW.session_id='sf-2' AND NEW.run_id IS NOT NULL BEGIN SELECT RAISE(ABORT,'activity unavailable'); END"}},
+    // Act through the same delegated activation that will be retried after removing the fault.
+    {"id":"rejected","kind":"action","handler":"CallMCP","request":{"client":"sibling","tool":"workflow_activate","arguments":{"workflow_id":"small","cwd":"/tmp"},"private":["activity unavailable"]}},
+    // Assert the run, canonical event, reference, cursor and timestamps all rolled back.
+    {"id":"check-rejected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rejected.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"rollback","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT last_event_seq||':'||updated_at_ms||':'||last_activity_at_ms||':'||(SELECT count(*) FROM workflow_events) FROM sessions WHERE id='sf-2' AND NOT EXISTS (SELECT 1 FROM workflow_runs WHERE session_id='sf-2') AND NOT EXISTS (SELECT 1 FROM session_activity WHERE session_id='sf-2' AND run_id IS NOT NULL)","expected":"{{steps.before-activation.response}}"}},
+    // Arrange unavailable history presentation but functioning workflow storage.
+    {"id":"allow-activity","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER reject_activity"}},
+    {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT last_event_seq FROM sessions WHERE id='sf-2'"}},
+    {"id":"break-presentation","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE session_events RENAME COLUMN payload_json TO offline_payload"}},
+    // Act by retrying while the history projection cannot read execution payloads.
     {"id":"shared-key","kind":"action","handler":"CallMCP","request":{"client":"sibling","tool":"workflow_activate","arguments":{"workflow_id":"small","cwd":"/tmp"}}},
     {"id":"check-shared-key","kind":"verify","handler":"Verify","request":{"actual":"{{steps.shared-key.response}}","expected":{"is_error":false,"structured":{"status":"active","revision":1}},"mode":"partial"}},
     {"id":"key-scopes","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT coalesce(session_id,orchestrator_id) FROM workflow_runs WHERE workflow_id='small' ORDER BY rowid","expected":{"values":["orch-1","sf-1","sf-2"]}}},
-    // Assert the failed mirror did not roll back the committed activation.
-    {"id":"cold-journal","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT e.kind FROM workflow_events e JOIN workflow_runs w ON w.id=e.run_id WHERE w.session_id='sf-2' AND NOT EXISTS (SELECT 1 FROM session_events WHERE session_id='sf-2' AND kind='workflow')","expected":{"values":["activate"]}}},
-    {"id":"allow-mirror","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER reject_mirror"}},
+    // Assert the retry committed both the canonical event and its only history reference.
+    {"id":"cold-journal","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT e.kind FROM workflow_events e JOIN workflow_runs w ON w.id=e.run_id JOIN session_activity a ON a.run_id=e.run_id AND a.revision=e.revision AND a.session_id=w.session_id WHERE w.session_id='sf-2'","expected":{"values":["activate"]}}},
+    // Act by streaming just the committed activation. The initial HTTP flush succeeds but the page read must fail.
+    {"id":"broken-stream","kind":"action","handler":"OpenHistory","request":{"name":"broken","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.cursor.response.values.0}}"}}}},
+    {"id":"truncated","kind":"action","handler":"ReadHistory","request":{"name":"broken","count":1,"allow_truncation":true}},
+    // Assert a truncated response, not an ordinary EOF, timeout or successful frame, and re-read the committed run.
+    {"id":"check-truncation","kind":"verify","handler":"Verify","request":{"actual":"{{steps.truncated.response}}","expected":{"frames":[],"truncated":true}}},
+    {"id":"survivor","kind":"action","handler":"CallMCP","request":{"client":"sibling","tool":"workflow_find","arguments":{}}},
+    {"id":"check-survivor","kind":"verify","handler":"Verify","request":{"actual":"{{steps.survivor.response}}","expected":{"is_error":false,"structured":{"runs":[{"run_id":"{{steps.shared-key.response.structured.run_id}}","workflow_id":"small","stage_id":"work"}]}},"mode":"partial"}},
+    // Act by restoring projection without retrying activation, then replay and reconnect at the failed cursor.
+    {"id":"restore-presentation","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE session_events RENAME COLUMN offline_payload TO payload_json"}},
+    {"id":"replay","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","query":{"after_seq":["{{steps.cursor.response.values.0}}"]}}},
+    // Assert one canonical activation in history and the identical event on the reconnected stream.
+    {"id":"check-replay","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response.body}}","expected":[{"session_id":"sf-2","kind":"workflow","prompt_number":2,"payload":{"workflow":{"run_id":"{{steps.shared-key.response.structured.run_id}}","workflow_id":"small","revision":1,"kind":"activate","to":{"id":"work","summary":"Done"}}}}],"mode":"partial"}},
+    {"id":"reconnect","kind":"action","handler":"OpenHistory","request":{"name":"restored","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.cursor.response.values.0}}"}}}},
+    {"id":"reconnected","kind":"action","handler":"ReadHistory","request":{"name":"restored","count":1}},
+    {"id":"check-reconnected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reconnected.response}}","expected":{"frames":[{"id":{"$not_empty":true},"data":"{{steps.replay.response.body.0}}"}]}}},
     // Act by attempting a cold follow-up on the sibling whose native conversation is missing.
     {"id":"lost","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-2","message":"blocked"}}},
     {"id":"check-lost","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},

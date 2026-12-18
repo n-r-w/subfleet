@@ -20,7 +20,7 @@ func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
 	t.Parallel()
 	// Arrange an unaccepted reservation whose retained driver is unavailable during shutdown.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil, newPublisher(t), nil)
+	service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
 	record := RecoveryRecord{
 		PendingRunID: mo.Some("run"),
 		View: state.View{
@@ -64,7 +64,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed accepted turn whose driver is unavailable.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil, newPublisher(t), nil)
+	service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
 	view := state.View{
 		ID:          "sf-8",
 		LocalID:     "sf-1",
@@ -154,7 +154,7 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		// Arrange a recovered actor whose handle implements only AgentHandle.
 		ctrl := gomock.NewController(t)
 		repo := NewMockSessionRepository(ctrl)
-		service := New(repo, nil, nil, nil, newPublisher(t), nil)
+		service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
 		a := newActor(service, state.View{
 			ID:          "sf-12",
 			LocalID:     "sf-1",
@@ -198,7 +198,7 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		ctrl := gomock.NewController(t)
 		repo := NewMockSessionRepository(ctrl)
 		publisher := NewMockLivePublisher(ctrl)
-		service := New(repo, nil, nil, nil, publisher, nil)
+		service := New(repo, nil, nil, nil, nil, publisher, nil)
 		a := newActor(service, state.View{
 			ID:          "sf-13",
 			LocalID:     "sf-2",

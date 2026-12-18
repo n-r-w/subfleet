@@ -235,7 +235,7 @@
     {"id":"top-only","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 total","1 active","ANSWER-probe:JOURNAL","ANSWER-VISIBLE_AGAIN","Tracked"],"absent":["NESTED_REPLY","Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     // Act by committing a journal record while disconnected. Assert the old and new records appear together.
     {"id":"stop","kind":"action","handler":"Stop","request":{}},
-    {"id":"commit","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO session_events SELECT id,last_event_seq+1,prompt_number,'session_suspended','{\"detail\":\"OFFLINE_EVENT\"}',updated_at_ms FROM sessions WHERE id='sf-1'; UPDATE sessions SET last_event_seq=last_event_seq+1 WHERE id='sf-1'; COMMIT;"}},
+    {"id":"commit","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO session_events SELECT id,last_event_seq+1,prompt_number,'session_suspended','{\"detail\":\"OFFLINE_EVENT\"}',updated_at_ms FROM sessions WHERE id='sf-1'; INSERT INTO session_activity(session_id,seq) SELECT id,last_event_seq+1 FROM sessions WHERE id='sf-1'; UPDATE sessions SET last_event_seq=last_event_seq+1 WHERE id='sf-1'; COMMIT;"}},
     {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
     {"id":"resumed","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-probe:JOURNAL","1 active","Tracked","OFFLINE_EVENT"],"absent":["Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     // Act by changing the saved initiator while disconnected. Assert actual history denial clears the retained selection.

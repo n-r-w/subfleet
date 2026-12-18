@@ -1,12 +1,14 @@
 //go:build integration
 
-package session
+package session_test
 
 import (
 	"database/sql"
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
 
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 
@@ -216,7 +218,8 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
  ('sf-1',2,1,'output','{"text":"hello","kind":"tool_result","tool_id":"call-2","is_error":false}',2),
  ('sf-1',3,1,'turn_finished','{"response":"","failure":
  {"code":"original","message":"outer: inner!\nsecond line.","uncertain":false}}',3),
- ('sf-1',4,1,'output','{"kind":"tool_call","tool":"read_file","tool_args":{}}',4)`
+ ('sf-1',4,1,'output','{"kind":"tool_call","tool":"read_file","tool_args":{}}',4);
+ INSERT INTO session_activity(session_id,seq) SELECT session_id,seq FROM session_events`
 	_, err := writer.ExecContext(t.Context(), events)
 	require.NoError(t, err)
 
@@ -280,7 +283,13 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 }
 
 // openOperatorRepo opens a private migrated repository for operator query tests.
-func openOperatorRepo(t *testing.T) (*Service, *sql.DB) {
+func openOperatorRepo(t *testing.T) (*inspection.Service, *sql.DB) {
+	t.Helper()
+	db, writer := openStores(t)
+	return inspection.New(db.Reader), writer
+}
+
+func openStores(t *testing.T) (*sqlite.Service, *sql.DB) {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := sqlite.New(t.Context(), dir)
@@ -293,7 +302,7 @@ func openOperatorRepo(t *testing.T) (*Service, *sql.DB) {
  VALUES ('orch-1','verifier',NULL,1,0)`,
 	)
 	require.NoError(t, err)
-	return New(db, nil), writer
+	return db, writer
 }
 
 // seedOperatorSession inserts a session with controlled path, initiator and turn time.

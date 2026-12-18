@@ -93,13 +93,13 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		previous.Revision = 3
 		previous.Definition.ID = "original"
 		wantRun := previous.Replace(cat.Definitions["review"])
-		change := WorkflowChange{
-			Run:   wantRun,
-			Event: workflow.NewReplaceEvent(previous, wantRun),
-		}
+
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(1)
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds).Return(standalone, nil)
-		m.workflows.EXPECT().Activate(t.Context(), standalone, Activation{
+		m.workflows.EXPECT().Activate(t.Context(), WorkflowCaller{
+			Identity: standalone,
+			Resident: false,
+		}, Activation{
 			Catalog:     cat,
 			WorkflowID:  "review",
 			CWD:         mo.Some("/workspace"),
@@ -108,7 +108,7 @@ func TestServiceWorkflowOperations(t *testing.T) {
 				ID:       "run-1",
 				Revision: 3,
 			}),
-		}).Return(change, nil)
+		}).Return(wantRun, nil)
 
 		// Act by activating a replacement run.
 		got, err := m.service.ActivateWorkflow(t.Context(), standaloneCreds, mcpcontroller.Activation{
@@ -126,7 +126,7 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		assert.Equal(t, wantRun, got)
 	})
 
-	t.Run("delegated replacement mirrors only the old run and not a refused retry", func(t *testing.T) {
+	t.Run("delegated replacement returns its successor and refuses a stale retry", func(t *testing.T) {
 		t.Parallel()
 		// Arrange a successful replacement and a second request with the stale revision.
 		m := newTestMocks(t)
@@ -137,10 +137,7 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			Revision: previous.Revision,
 		}
 		next := previous.Replace(cat.Definitions["review"])
-		change := WorkflowChange{
-			Run:   next,
-			Event: workflow.NewReplaceEvent(previous, next),
-		}
+
 		req := Activation{
 			Catalog:     cat,
 			WorkflowID:  "review",
@@ -156,9 +153,14 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		}
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(2)
 		m.orchestrators.EXPECT().Identify(t.Context(), delegated.SessionID).Return(delegated, nil).Times(2)
-		m.workflows.EXPECT().Activate(t.Context(), delegated, req).Return(change, nil)
-		m.sessions.EXPECT().RecordWorkflowEvent(t.Context(), delegated.SessionID.MustGet(), change.Event)
-		m.workflows.EXPECT().Activate(t.Context(), delegated, req).Return(WorkflowChange{}, workflow.ErrRevisionChanged)
+		caller := WorkflowCaller{
+			Identity: delegated,
+			Resident: true,
+		}
+		m.sessions.EXPECT().Resident(delegated.SessionID.MustGet()).Return(true).Times(2)
+		m.workflows.EXPECT().Activate(t.Context(), caller, req).Return(next, nil)
+
+		m.workflows.EXPECT().Activate(t.Context(), caller, req).Return(workflow.Run{}, workflow.ErrRevisionChanged)
 
 		// Act by replacing the delegated run.
 		got, err := m.service.ActivateWorkflow(t.Context(), delegatedCreds, input)
@@ -181,18 +183,12 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		wantRun.ID = "run-1"
 		wantRun.Revision = 2
 		transition := WorkflowTransition{
-			Change: WorkflowChange{
-				Run:   wantRun,
-				Event: workflow.NewTransitionEvent(wantRun, wantRun.Stage()),
-			},
+			Run:        wantRun,
 			FirstVisit: true,
 		}
 		closed := wantRun
 		require.NoError(t, closed.Exit("finished"))
-		exit := WorkflowChange{
-			Run:   closed,
-			Event: workflow.NewExitEvent(closed),
-		}
+
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(4)
 		m.orchestrators.EXPECT().Identify(t.Context(), delegated.SessionID).Return(delegated, nil).Times(4)
 		m.workflows.EXPECT().Find(t.Context(), delegated, "").Return([]Candidate{{
@@ -204,7 +200,12 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			UpdatedAt:   now,
 		}}, nil)
 		m.workflows.EXPECT().Inspect(t.Context(), delegated, "run-1").Return(wantRun, nil)
-		m.workflows.EXPECT().Transition(t.Context(), delegated, Move{
+		caller := WorkflowCaller{
+			Identity: delegated,
+			Resident: true,
+		}
+		m.sessions.EXPECT().Resident(delegated.SessionID.MustGet()).Return(true).Times(2)
+		m.workflows.EXPECT().Transition(t.Context(), caller, Move{
 			Run: Selection{
 				ID:       "run-1",
 				Revision: 1,
@@ -213,12 +214,11 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			Basis:  "verified",
 			Ground: mo.Some("ok"),
 		}).Return(transition, nil)
-		m.sessions.EXPECT().RecordWorkflowEvent(t.Context(), delegated.SessionID.MustGet(), transition.Change.Event)
-		m.workflows.EXPECT().Exit(t.Context(), delegated, Selection{
+
+		m.workflows.EXPECT().Exit(t.Context(), caller, Selection{
 			ID:       "run-1",
 			Revision: 2,
-		}, "finished").Return(exit, nil)
-		m.sessions.EXPECT().RecordWorkflowEvent(t.Context(), delegated.SessionID.MustGet(), exit.Event)
+		}, "finished").Return(closed, nil)
 
 		// Act by finding the delegated workflow.
 		candidates, err := m.service.FindWorkflows(t.Context(), delegatedCreds, "")
@@ -264,7 +264,7 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			},
 			"finished",
 		)
-		// Assert the closed run is returned after mirroring its exit.
+		// Assert the closed run is returned after its exit.
 		require.NoError(t, err)
 		assert.Equal(t, closed, exited)
 	})

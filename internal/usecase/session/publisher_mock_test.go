@@ -77,15 +77,3 @@ func (mr *MockLivePublisherMockRecorder) SetAttachHint(id, hint any) *gomock.Cal
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetAttachHint", reflect.TypeOf((*MockLivePublisher)(nil).SetAttachHint), id, hint)
 }
-
-// WorkflowCommitted mocks base method.
-func (m *MockLivePublisher) WorkflowCommitted(id string) {
-	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "WorkflowCommitted", id)
-}
-
-// WorkflowCommitted indicates an expected call of WorkflowCommitted.
-func (mr *MockLivePublisherMockRecorder) WorkflowCommitted(id any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowCommitted", reflect.TypeOf((*MockLivePublisher)(nil).WorkflowCommitted), id)
-}

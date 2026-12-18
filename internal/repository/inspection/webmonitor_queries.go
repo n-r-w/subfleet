@@ -1,4 +1,4 @@
-package session
+package inspection
 
 import (
 	"cmp"
@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
 
 	"github.com/samber/mo"
 
@@ -197,7 +199,7 @@ func queryProjectSessionPageTx(
 	//nolint:gosec // G202: SQL is assembled solely from fixed predicates and parameterized placeholders.
 	statement := `WITH RECURSIVE ` + rootSessionsAllCTE + `, ` + faultCTE + `
 SELECT ` + webSessionBaseColumns + `, (fo.session_id IS NOT NULL), ` + matchedExpr +
-		webSessionLaunchColumns + currentResult + `
+		webSessionLaunchColumns + viewrow.CurrentResult + `
 JOIN roots rt ON rt.session_id = s.id
 JOIN orchestrators so ON so.id = s.orchestrator_id
 ` + faultOverrideJoin + `
@@ -342,7 +344,7 @@ func scanWebSession(rows *sql.Rows) (webmonitor.SessionRecord, bool, error) {
 	var turnStartedMS, lastTurnMS sql.NullInt64
 	var matched bool
 
-	view, err := scanView(
+	view, err := viewrow.Scan(
 		rows,
 		&record.Owner,
 		&record.RootOrchestratorID,

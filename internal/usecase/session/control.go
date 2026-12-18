@@ -91,7 +91,7 @@ func (s *Service) control(
 	}
 	for {
 		observed := s.registrySnapshot()
-		views, readErr := s.repo.ReadSessions(ctx, owner, localID)
+		views, readErr := s.views.ReadSessions(ctx, owner, localID)
 		if readErr != nil {
 			return "", readErr
 		}
@@ -217,12 +217,12 @@ func (a *actor) nextCommand() (command, bool) {
 	return cmd, true
 }
 
-// evict removes an idle actor only when no commands, workflow events, or faults remain pending.
+// evict removes an idle actor only when no commands or faults remain pending.
 func (a *actor) evict(shutdown bool) bool {
 	a.manager.mu.Lock()
 	defer a.manager.mu.Unlock()
 	if !shutdown &&
-		(len(a.pending) != 0 || len(a.workflowEvents) != 0 || a.storageFault() != nil) {
+		(len(a.pending) != 0 || a.storageFault() != nil) {
 		return false
 	}
 	for i := range a.pending {
@@ -231,36 +231,7 @@ func (a *actor) evict(shutdown bool) bool {
 			err:     errClosing,
 		}
 	}
-	for i := range a.workflowEvents {
-		close(a.workflowEvents[i].done)
-	}
-	a.workflowEvents = nil
 	delete(a.manager.resident, a.view.ID)
 	a.manager.signalRegistryLocked()
 	return true
-}
-
-// nextWorkflowEvent pops the oldest queued workflow event for this actor.
-func (a *actor) nextWorkflowEvent() (workflowEventRequest, bool) {
-	a.manager.mu.Lock()
-	defer a.manager.mu.Unlock()
-	if len(a.workflowEvents) == 0 {
-		return workflowEventRequest{}, false
-	}
-	req := a.workflowEvents[0]
-	a.workflowEvents[0] = workflowEventRequest{}
-	a.workflowEvents = a.workflowEvents[1:]
-	return req, true
-}
-
-// drainWorkflowEvents commits all queued workflow events in order without interfering with active turns.
-func (a *actor) drainWorkflowEvents(ctx context.Context) {
-	for {
-		req, ok := a.nextWorkflowEvent()
-		if !ok {
-			return
-		}
-		a.manager.appendWorkflowEvent(ctx, a.view.ID, req.event, true)
-		close(req.done)
-	}
 }

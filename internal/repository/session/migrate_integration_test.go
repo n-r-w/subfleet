@@ -1,6 +1,6 @@
 //go:build integration
 
-package session
+package session_test
 
 import (
 	"crypto/sha256"
@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
+	store "github.com/n-r-w/subfleet/internal/repository/session"
+
 	"github.com/pressly/goose/v3"
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -19,6 +22,7 @@ import (
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	dbstate "github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 )
 
@@ -91,11 +95,12 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 		{id: 4, applied: true},
 		{id: 5, applied: true},
 		{id: 6, applied: true},
+		{id: 7, applied: true},
 	}, history)
 
 	// Act by issuing two credentials through the fresh repository.
-	first := issueCredential(t, New(repo, nil))
-	second := issueCredential(t, New(repo, nil))
+	first := issueCredential(t, store.New(repo, nil))
+	second := issueCredential(t, store.New(repo, nil))
 
 	// Assert that the tokens differ and both credentials are committed for their allocated owners.
 	require.NotEqual(t, first, second)
@@ -113,7 +118,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	requireCredential(t, db, second, "orch-2")
 
 	// Act by issuing a third credential through the reopened repository.
-	third := issueCredential(t, New(reopened, nil))
+	third := issueCredential(t, store.New(reopened, nil))
 
 	// Assert that allocation continues from the committed sequence and version bookkeeping is unchanged.
 	requireCredential(t, db, third, "orch-3")
@@ -124,7 +129,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 }
 
 // issueCredential invokes the initialization use case with the migrated repository.
-func issueCredential(t *testing.T, repo *Service) string {
+func issueCredential(t *testing.T, repo *store.Service) string {
 	t.Helper()
 	issuer := orchestrator.New(repo, nil, nil, time.Now)
 	issued, err := issuer.InitializeForStartup(t.Context(), mo.None[string](), mo.None[string]())
@@ -158,7 +163,9 @@ func TestOpenUpgradesExecutionRevision(t *testing.T) {
 	require.NoError(t, err)
 	seedOrchestrator(t, writer, "orch-1", mo.None[string]())
 	seedOperatorSession(t, writer, "sf-1", "owner", "/project", state.Suspended, time.Unix(20, 0))
-	_, err = writer.ExecContext(t.Context(), `UPDATE sessions SET last_event_seq=2, outcome='completed';
+	_, err = writer.ExecContext(t.Context(), `UPDATE sessions SET last_event_seq=2, outcome='completed',
+ launch_settings_json='{"model":"saved-model","depth":1}', driver_launch_json='{"selection":"original"}',
+ backend_session_id='saved-backend-session',turn_started_at_ms=1;
  INSERT INTO session_events VALUES ('sf-1',1,1,'session_created','{}',1),('sf-1',2,1,'turn_finished','{}',2);
  INSERT INTO turn_results VALUES ('sf-1',1,'completed','saved result',NULL,2,1)`)
 	require.NoError(t, err)
@@ -168,8 +175,9 @@ func TestOpenUpgradesExecutionRevision(t *testing.T) {
 	db, err := dbstate.New(t.Context(), dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	repo := New(db, nil)
-	views, err := repo.ReadSessions(t.Context(), "orch-1", "sf-1")
+	repo := store.New(db, nil)
+	queries := inspection.New(db.Reader)
+	views, err := queries.ReadSessions(t.Context(), "orch-1", "sf-1")
 
 	// Assert the initial revision is independent of the preserved history and result.
 	require.NoError(t, err)
@@ -177,6 +185,12 @@ func TestOpenUpgradesExecutionRevision(t *testing.T) {
 	require.Equal(t, int64(1), views[0].Revision)
 	require.Equal(t, int64(2), views[0].LastSeq)
 	require.Equal(t, "saved result", views[0].Response.MustGet())
+	launch, _, err := repo.ReadLaunch(t.Context(), views[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, "saved-model", launch.Model)
+	require.Equal(t, "saved-backend-session", launch.Request.BackendID)
+	require.JSONEq(t, `{"selection":"original"}`, string(launch.Prepared.Snapshot))
+	require.True(t, launch.Accepted)
 
 	// Act by attempting a follow-up against the upgraded snapshot.
 	next := inputUpdate(views[0])
@@ -186,6 +200,109 @@ func TestOpenUpgradesExecutionRevision(t *testing.T) {
 	// Assert the next write continues the original history.
 	require.NoError(t, err)
 	require.Equal(t, int64(3), seq)
+}
+
+// TestOpenUpgradesWorkflowActivity preserves the actual journal, not a reconstruction from run revisions.
+func TestOpenUpgradesWorkflowActivity(t *testing.T) {
+	t.Parallel()
+	// Arrange an assignment, a replacement, a successor with a missed exit mirror, and later execution.
+	dir := t.TempDir()
+	writer := openMigrationDB(t, dir)
+	provider, err := goose.NewProvider(
+		goose.DialectSQLite3, writer, os.DirFS("../sqlite/migrations"), goose.WithDisableGlobalRegistry(true),
+	)
+	require.NoError(t, err)
+	_, err = provider.UpTo(t.Context(), 6)
+	require.NoError(t, err)
+	seedOrchestrator(t, writer, "orch-1", mo.None[string]())
+	seedOperatorSession(t, writer, "sf-1", "owner", "/project", state.Suspended, time.Unix(20, 0))
+	const seed = `UPDATE sessions SET last_event_seq=5, execution_revision=3;
+ INSERT INTO workflow_runs(id,workflow_id,session_id,initiator,cwd,physical_cwd,definition_json,route_json,
+ visited_json,stage_id,revision,status,created_at_ms,updated_at_ms,successor_id) VALUES
+ ('next','two','sf-1','owner','/project','/project','{}','[]','{}','b',2,'exited',40,60,NULL),
+ ('run','one','sf-1','owner','/project','/project','{}','[]','{}','a',2,'replaced',10,40,'next');
+ INSERT INTO workflow_events(run_id,revision,kind,workflow_id,to_stage_id,to_stage_summary,created_at_ms)
+ VALUES ('run',1,'initial_workflow','one','a','A',10), ('next',1,'activate','two','b','B',40);
+ INSERT INTO workflow_events(run_id,revision,kind,workflow_id,from_stage_id,from_stage_summary,reason,created_at_ms)
+ VALUES ('next',2,'exit','two','b','B','missed mirror',60);
+ INSERT INTO workflow_events(run_id,revision,kind,workflow_id,from_stage_id,from_stage_summary,successor_id,
+ successor_workflow_id,successor_stage_id,successor_stage_summary,created_at_ms)
+ VALUES ('run',2,'replace','one','a','A','next','two','b','B',40);
+ INSERT INTO session_events VALUES
+ ('sf-1',1,1,'session_created','{}',12),
+ ('sf-1',2,1,'workflow','{"is_error":false,"workflow":{"run_id":"run","workflow_id":"one","revision":1,
+ "kind":"initial_workflow","to":{"id":"a","summary":"A"},"created_at":"1970-01-01T00:00:00.010123456Z"}}',12),
+ ('sf-1',3,2,'output','{"text":"before"}',30),
+ ('sf-1',4,2,'workflow','{"is_error":false,"workflow":{"run_id":"run","workflow_id":"one","revision":2,
+ "kind":"replace","from":{"id":"a","summary":"A"},"successor_id":"next","successor_workflow_id":"two",
+ "successor_stage":{"id":"b","summary":"B"},"created_at":"1970-01-01T00:00:00.04Z"}}',40),
+ ('sf-1',5,2,'output','{"text":"after"}',50)`
+	_, err = writer.ExecContext(t.Context(), seed)
+	require.NoError(t, err)
+
+	// Act with a mismatched canonical event.
+	_, err = writer.ExecContext(t.Context(), `UPDATE workflow_events SET successor_stage_summary='wrong'
+ WHERE run_id='run' AND revision=2`)
+	require.NoError(t, err)
+	require.ErrorContains(t, refusedOpen(t, dir), "CHECK constraint failed")
+
+	// Assert the failed conversion retained both mirrors and left the migration unapplied.
+	const countMirrors = `SELECT count(*) FROM session_events WHERE kind='workflow'`
+	var count int
+	require.NoError(t, writer.QueryRowContext(t.Context(), countMirrors).Scan(&count))
+	require.Equal(t, 2, count)
+	require.Len(t, readHistory(t, writer), 7)
+	_, err = writer.ExecContext(t.Context(), `UPDATE workflow_events SET successor_stage_summary='B'
+ WHERE run_id='run' AND revision=2`)
+	require.NoError(t, err)
+
+	// Act through normal startup and resume paging from the original cursor.
+	db, err := dbstate.New(t.Context(), dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	repo := store.New(db, nil)
+	queries := inspection.New(db.Reader)
+	boundary, err := queries.FindHistoryBoundary(t.Context(), "sf-1", operator.Scope{})
+	require.NoError(t, err)
+	require.Equal(t, int64(5), boundary.MustGet())
+	page, err := queries.ReadEventPage(t.Context(), operator.EventQuery{
+		ID:    "sf-1",
+		After: 1,
+		Upper: 5,
+		Limit: 4,
+	})
+
+	// Assert both clocks, original prompt numbers, replacement details and adjacent execution facts survive.
+	require.NoError(t, err)
+	require.Len(t, page, 4)
+	for i, event := range page {
+		require.Equal(t, int64(i+2), event.Seq)
+	}
+	require.EqualValues(t, 1, page[0].PromptNumber)
+	require.Equal(t, time.UnixMilli(12).UTC(), page[0].CreatedAt)
+	require.Equal(t, time.Unix(0, 10123456).UTC(), page[0].Facts.Workflow.MustGet().CreatedAt)
+	require.Equal(t, mo.Some(false), page[0].Facts.Failed)
+	require.Equal(t, "before", page[1].Facts.Text.MustGet())
+	require.EqualValues(t, 2, page[2].PromptNumber)
+	replaced := page[2].Facts.Workflow.MustGet()
+	require.Equal(t, "next", replaced.SuccessorID.MustGet())
+	require.Equal(t, "B", replaced.SuccessorStage.MustGet().Summary)
+	require.Equal(t, "after", page[3].Facts.Text.MustGet())
+	require.NoError(t, writer.QueryRowContext(t.Context(), countMirrors).Scan(&count))
+	require.Zero(t, count)
+	require.NoError(t, writer.QueryRowContext(t.Context(), `SELECT count(*) FROM workflow_events`).Scan(&count))
+	require.Equal(t, 4, count)
+
+	// Act by committing another execution update over the migrated cursor.
+	views, err := queries.ReadSessions(t.Context(), "orch-1", "sf-1")
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	require.EqualValues(t, 3, views[0].Revision)
+	cursor, err := repo.CommitTurn(t.Context(), inputUpdate(views[0]))
+
+	// Assert the absent exit mirror did not consume a historical position.
+	require.NoError(t, err)
+	require.EqualValues(t, 6, cursor)
 }
 
 // TestOpenRefusesNewerSchema verifies that an older binary leaves newer data and constraints intact.
@@ -251,7 +368,7 @@ func TestOpenRollsBackMigration(t *testing.T) {
 	recovered, err := dbstate.New(t.Context(), dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, recovered.Close()) })
-	token := issueCredential(t, New(recovered, nil))
+	token := issueCredential(t, store.New(recovered, nil))
 
 	// Assert that Goose applied both migrations once and that allocation starts at the first owner.
 	require.Equal(t, []schemaVersion{
@@ -262,6 +379,7 @@ func TestOpenRollsBackMigration(t *testing.T) {
 		{id: 4, applied: true},
 		{id: 5, applied: true},
 		{id: 6, applied: true},
+		{id: 7, applied: true},
 	}, readHistory(t, db))
 	requireCredential(t, db, token, "orch-1")
 }
@@ -324,12 +442,12 @@ func TestCreateOrchestratorRollsBackCommit(t *testing.T) {
 	}
 
 	// Act by attempting a write, then remove the guard and retry the same verifier.
-	writeErr := New(repo, nil).CreateOrchestrator(t.Context(), owner)
+	writeErr := store.New(repo, nil).CreateOrchestrator(t.Context(), owner)
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM orchestrators`).Scan(&count))
 	_, err = db.ExecContext(t.Context(), `DROP TRIGGER reject_owner`)
 	require.NoError(t, err)
-	retryErr := New(repo, nil).CreateOrchestrator(t.Context(), owner)
+	retryErr := store.New(repo, nil).CreateOrchestrator(t.Context(), owner)
 
 	// Assert the deferred constraint cause, no failed row, and no consumed allocation.
 	require.ErrorContains(t, writeErr, "commit SQLite write")

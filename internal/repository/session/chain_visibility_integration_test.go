@@ -1,12 +1,14 @@
 //go:build integration
 
-package session
+package session_test
 
 import (
 	"database/sql"
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -300,13 +302,13 @@ func TestOperatorChainVisibilityCycleSafety(t *testing.T) {
 	require.Equal(t, mo.Some[int64](3), boundary)
 }
 
-func openEmptyOperatorRepo(t *testing.T) (*Service, *sql.DB) {
+func openEmptyOperatorRepo(t *testing.T) (*inspection.Service, *sql.DB) {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := sqlite.New(t.Context(), dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	return New(db, nil), openMigrationDB(t, dir)
+	return inspection.New(db.Reader), openMigrationDB(t, dir)
 }
 
 func seedOrchestratorRow(

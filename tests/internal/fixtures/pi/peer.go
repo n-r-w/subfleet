@@ -56,6 +56,16 @@ func (h *Fixture) Gate(_ context.Context, in struct {
 			return nil, err
 		}
 	}
+	if in.BeforeAck == "control-workflow-first" || in.BeforeAck == "control-binding-first" {
+		if h.built {
+			h.t.Skip("cold workflow interleaving requires the test-only SQLite function")
+		}
+		for _, name := range []string{workflowReading, workflowResume} {
+			if err := syscall.Mkfifo(filepath.Join(cwd, name), 0o600); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if in.BeforeAck == "control-fork" {
 		const source = `{"type":"session","version":3,"id":"fixture-source"}` + "\n" +
 			`{"type":"message","message":{"role":"user","content":"test-owned fork context"}}` + "\n"

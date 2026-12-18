@@ -1,4 +1,4 @@
-package session
+package inspection
 
 import (
 	"context"
@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
+
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -54,7 +57,7 @@ roots AS (
     SELECT '', -1, '' WHERE 0
 )`
 
-	webSessionBaseColumns = viewColumns + `, s.orchestrator_id, rt.root_orchestrator_id, so.parent_session_id,
+	webSessionBaseColumns = viewrow.Columns + `, s.orchestrator_id, rt.root_orchestrator_id, so.parent_session_id,
  s.initiator, s.backend, s.driver,
  s.cwd, s.physical_cwd, rt.project_git_dir, rt.project_dir,
  s.created_at_ms, s.updated_at_ms, s.last_activity_at_ms, s.turn_started_at_ms, s.last_turn_at_ms,
@@ -92,7 +95,7 @@ JOIN roots rt ON rt.session_id = s.id
 ` + faultOverrideJoin + `
 GROUP BY rt.project_git_dir, rt.project_dir`
 
-	rows, err := s.db.Reader.QueryContext(ctx, query, args...)
+	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query web monitor projects: %w", err)
 	}
@@ -124,7 +127,7 @@ func (s *Service) ListProjectSessions(
 	ctx context.Context,
 	query webmonitor.ProjectSessionsQuery,
 ) (_ webmonitor.ProjectSessionsResult, err error) {
-	tx, err := s.db.Reader.BeginTx(ctx, &sql.TxOptions{
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{
 		Isolation: sql.LevelDefault,
 		ReadOnly:  true,
 	})
@@ -177,12 +180,12 @@ func (s *Service) GetWebSession(
 	sessionID string,
 ) (_ webmonitor.SessionRecord, _ bool, err error) {
 	const query = `WITH RECURSIVE ` + rootSessionSeededCTE + `
-SELECT ` + webSessionBaseColumns + `, 0, 1` + webSessionLaunchColumns + currentResult + `
+SELECT ` + webSessionBaseColumns + `, 0, 1` + webSessionLaunchColumns + viewrow.CurrentResult + `
 JOIN roots rt ON rt.session_id = s.id
 JOIN orchestrators so ON so.id = s.orchestrator_id
 WHERE s.id = ?`
 
-	rows, err := s.db.Reader.QueryContext(ctx, query, sessionID, sessionID)
+	rows, err := s.reader.QueryContext(ctx, query, sessionID, sessionID)
 	if err != nil {
 		return webmonitor.SessionRecord{}, false, fmt.Errorf("query web session %s: %w", sessionID, err)
 	}
@@ -202,31 +205,6 @@ WHERE s.id = ?`
 func (s *Service) ReadWebEventPage(
 	ctx context.Context,
 	query webmonitor.WebEventQuery,
-) (_ []state.HistoryEvent, err error) {
-	rows, err := s.db.Reader.QueryContext(ctx, selectEvents, query.ID, query.After, query.Upper, query.Limit)
-	if err != nil {
-		return nil, fmt.Errorf("query web history for %s: %w", query.ID, err)
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-
-	events := make([]state.HistoryEvent, 0, query.Limit)
-	for rows.Next() {
-		var event state.HistoryEvent
-		var created int64
-		var stored []byte
-		if scanErr := rows.Scan(
-			&event.Seq, &event.PromptNumber, &event.Kind, &created, &stored,
-		); scanErr != nil {
-			return nil, fmt.Errorf("scan web history for %s: %w", query.ID, scanErr)
-		}
-		facts, decodeErr := decodeHistoryFacts(stored)
-		if decodeErr != nil {
-			return nil, fmt.Errorf("decode web history for %s at seq %d: %w", query.ID, event.Seq, decodeErr)
-		}
-		event.SessionID = query.ID
-		event.CreatedAt = time.UnixMilli(created).UTC()
-		event.Facts = facts
-		events = append(events, event)
-	}
-	return events, rows.Err()
+) ([]state.HistoryEvent, error) {
+	return s.ReadEventPage(ctx, operator.EventQuery(query))
 }

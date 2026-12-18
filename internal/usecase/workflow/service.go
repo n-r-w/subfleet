@@ -14,6 +14,7 @@ import (
 type Service struct {
 	activation ActivationText
 	repo       Repository
+	live       LivePublisher
 	dirs       ProjectDirResolver
 	catalog    Catalog
 	mu         sync.Mutex
@@ -29,10 +30,17 @@ var (
 )
 
 // New binds run persistence, workspace resolution and catalog publication.
-func New(repo Repository, dirs ProjectDirResolver, catalog Catalog, activation ActivationText) *Service {
+func New(
+	repo Repository,
+	live LivePublisher,
+	dirs ProjectDirResolver,
+	catalog Catalog,
+	activation ActivationText,
+) *Service {
 	return &Service{
 		activation: activation,
 		repo:       repo,
+		live:       live,
 		dirs:       dirs,
 		catalog:    catalog,
 		mu:         sync.Mutex{},

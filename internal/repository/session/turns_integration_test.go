@@ -1,29 +1,38 @@
 //go:build integration
 
-package session
+package session_test
 
 import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	store "github.com/n-r-w/subfleet/internal/repository/session"
+	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+	workflows "github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
 // TestCommitTurnAfterWorkflow checks that only execution changes invalidate a prepared batch.
 func TestCommitTurnAfterWorkflow(t *testing.T) {
 	t.Parallel()
 	// Arrange a pending input and acceptance based on a snapshot taken before a workflow append.
-	repo, _ := openOperatorRepo(t)
+	db, _ := openStores(t)
+	runs := runstore.New(db)
+	repo := store.New(db, runs)
+	queries := inspection.New(db.Reader)
 	view := reserveSession(t, repo)
 	input := inputUpdate(view)
 	accepted := input
@@ -32,13 +41,26 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	accepted.View.Revision++
 	accepted.StartedAt = accepted.At
 	accepted.Prompt = "review"
-	require.NoError(t, repo.AppendWorkflowEvent(t.Context(), view.ID, activation(), true))
+	observations := live.New()
+	history, release := observations.SubscribeHistory(view.ID)
+	defer release()
+	fault := view
+	fault.Status = state.Error
+	observations.PublishFault(fault)
 
-	// Assert the resident event counts as activity without changing execution.
-	record, found, err := repo.GetWebSession(t.Context(), view.ID)
+	// Act through the workflow use case while the resident execution retains its prepared input.
+	activation, err := activate(t, runs, observations, view.ID, true)
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+
+	// Assert the resident event counts as activity without changing execution or retiring its fault.
+	retained, ok := observations.WriteFault(view.ID)
+	require.True(t, ok)
+	require.Equal(t, fault, retained)
+	record, found, err := queries.GetWebSession(t.Context(), view.ID)
 	require.NoError(t, err)
 	require.True(t, found)
-	require.Equal(t, activation().CreatedAt.UTC(), record.LastActivityAt)
+	require.Equal(t, activation.CreatedAt.Truncate(time.Millisecond), record.LastActivityAt)
 	require.Equal(t, view.Revision, record.View.Revision)
 
 	// Act by committing both execution events without reloading the session.
@@ -54,7 +76,7 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	require.Equal(t, view.Revision+2, current.Revision)
 	require.Equal(t, int64(4), current.LastSeq)
 	require.Equal(t, current.LastSeq, seq)
-	events, err := repo.ReadWebEventPage(t.Context(), webmonitor.WebEventQuery{
+	events, err := queries.ReadWebEventPage(t.Context(), webmonitor.WebEventQuery{
 		ID:    view.ID,
 		After: 0,
 		Upper: current.LastSeq,
@@ -62,6 +84,7 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Len(t, events, 4)
+	require.Equal(t, activation, events[1].Facts.Workflow.MustGet())
 	kinds := []state.EventKind{state.SessionCreated, state.WorkflowEvent, state.InputSent, state.TurnAccepted}
 	for i, kind := range kinds {
 		require.Equal(t, int64(i+1), events[i].Seq)
@@ -76,7 +99,7 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	require.Zero(t, seq)
 
 	// Assert the rejected batch has not changed the session or consumed a history position.
-	views, err := repo.ReadSessions(t.Context(), "orch-1", view.LocalID)
+	views, err := queries.ReadSessions(t.Context(), "orch-1", view.LocalID)
 	require.NoError(t, err)
 	require.Equal(t, []state.View{current}, views)
 }
@@ -85,7 +108,9 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 func TestStaleExecutionRejectsCurrentCursor(t *testing.T) {
 	t.Parallel()
 	// Arrange an execution snapshot superseded by a committed input.
-	repo, _ := openOperatorRepo(t)
+	db, _ := openStores(t)
+	repo := store.New(db, nil)
+	queries := inspection.New(db.Reader)
 	view := reserveSession(t, repo)
 	input := inputUpdate(view)
 	_, err := repo.CommitTurn(t.Context(), input)
@@ -97,7 +122,7 @@ func TestStaleExecutionRejectsCurrentCursor(t *testing.T) {
 
 	// Assert the stale write cannot extend the journal.
 	require.Error(t, err)
-	views, err := repo.ReadSessions(t.Context(), "orch-1", view.LocalID)
+	views, err := queries.ReadSessions(t.Context(), "orch-1", view.LocalID)
 	require.NoError(t, err)
 	require.Len(t, views, 1)
 	require.Equal(t, view.LastSeq+1, views[0].LastSeq)
@@ -107,13 +132,16 @@ func TestStaleExecutionRejectsCurrentCursor(t *testing.T) {
 func TestRecoveryFaultLifetime(t *testing.T) {
 	t.Parallel()
 	// Arrange a failed recovery commit for an unaccepted reservation.
-	repo, writer := openOperatorRepo(t)
+	db, writer := openStores(t)
+	runs := runstore.New(db)
+	repo := store.New(db, runs)
+	queries := inspection.New(db.Reader)
 	view := reserveSession(t, repo)
 	observations := live.New()
 	history, release := observations.SubscribeHistory(view.ID)
 	defer release()
-	sessions := session.New(repo, nil, nil, nil, observations, nil)
-	reader := status.New(repo, observations, sessions.Shutdown(), time.Now)
+	sessions := session.New(repo, queries, nil, nil, nil, observations, nil)
+	reader := status.New(queries, observations, sessions.Shutdown(), time.Now)
 	identity := orchestrator.New(repo, nil, observations, time.Now)
 	_, err := writer.ExecContext(t.Context(), `CREATE TRIGGER reject_result BEFORE INSERT ON turn_results
  BEGIN SELECT RAISE(ABORT, 'recovery write rejected'); END`)
@@ -125,9 +153,31 @@ func TestRecoveryFaultLifetime(t *testing.T) {
 	// Assert a failed recovery does not invent a history entry.
 	require.Empty(t, history)
 
-	// Act by appending history after the fault, without changing execution.
+	// Arrange a deferred failure after the selected activity has been inserted.
+	_, err = writer.ExecContext(t.Context(), `CREATE TABLE guard(
+ id TEXT REFERENCES workflow_runs(id) DEFERRABLE INITIALLY DEFERRED);
+ CREATE TRIGGER reject_at_commit AFTER INSERT ON session_activity WHEN NEW.run_id IS NOT NULL
+ BEGIN INSERT INTO guard VALUES ('missing'); END`)
+	require.NoError(t, err)
 	fleet := observations.SubscribeChanges()
-	sessions.RecordWorkflowEvent(t.Context(), view.ID, activation())
+
+	// Act through a cold workflow activation whose final commit fails.
+	_, err = activate(t, runs, observations, view.ID, false)
+
+	// Assert neither history nor fleet readers saw uncommitted activity.
+	require.ErrorIs(t, err, workflow.ErrWorkflowStart)
+	require.Empty(t, history)
+	select {
+	case <-fleet:
+		t.Fatal("rolled-back activity woke fleet readers")
+	default:
+	}
+
+	// Act by retrying without the deferred failure, without changing execution.
+	_, err = writer.ExecContext(t.Context(), `DROP TRIGGER reject_at_commit`)
+	require.NoError(t, err)
+	_, err = activate(t, runs, observations, view.ID, false)
+	require.NoError(t, err)
 	views, err := reader.Status(t.Context(), "orch-1", view.LocalID)
 
 	// Assert the cold append wakes readers without counting as resident activity.
@@ -139,7 +189,7 @@ func TestRecoveryFaultLifetime(t *testing.T) {
 	require.Len(t, history, 1)
 	<-history
 	require.NoError(t, err)
-	record, found, err := repo.GetWebSession(t.Context(), view.ID)
+	record, found, err := queries.GetWebSession(t.Context(), view.ID)
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, time.Unix(100, 0).UTC(), record.LastActivityAt)
@@ -203,23 +253,58 @@ func inputUpdate(view state.View) session.TurnUpdate {
 	}
 }
 
-func activation() workflow.Event {
-	return workflow.Event{
-		RunID:      "run",
-		WorkflowID: "review",
-		Revision:   1,
-		Kind:       workflow.EventActivate,
-		From:       mo.None[workflow.StageRef](),
-		To: mo.Some(workflow.StageRef{
-			ID:      "review",
-			Summary: "review",
-		}),
-		Ground:            mo.None[string](),
-		Basis:             mo.None[string](),
-		Reason:            mo.None[string](),
-		SuccessorID:       mo.None[string](),
-		SuccessorWorkflow: mo.None[string](),
-		SuccessorStage:    mo.None[workflow.StageRef](),
-		CreatedAt:         time.Unix(102, 0),
+func activate(
+	t *testing.T,
+	runs *runstore.Service,
+	observations *live.Service,
+	id string,
+	resident bool,
+) (workflow.Event, error) {
+	t.Helper()
+	def, err := workflow.Compile("review", "Review", mo.None[string](), []workflow.Stage{{
+		ID:          "review",
+		Goal:        "Review",
+		Description: mo.None[string](),
+		Prompt:      "Inspect",
+		Initial:     true,
+		Final:       true,
+		Outgoing:    nil,
+	}}, nil)
+	require.NoError(t, err)
+	service := workflows.New(runs, observations, nil, nil, workflows.ActivationText{})
+	actor := state.Identity{
+		Agent:          config.Orchestrator,
+		SessionID:      mo.Some(id),
+		OrchestratorID: mo.None[string](),
+		Depth:          1,
+		Origin:         state.Origin{},
 	}
+	change, err := service.Activate(
+		t.Context(),
+		mcp.WorkflowCaller{
+			Identity: actor,
+			Resident: resident,
+		},
+		mcp.Activation{
+			Catalog: config.WorkflowCatalog{
+				Definitions: map[string]workflow.Definition{def.ID: def},
+				Agents:      nil,
+				Orchestrator: config.Permissions{
+					Agents: config.Grants{},
+					Workflows: config.Grants{
+						All:   true,
+						Names: nil,
+					},
+				},
+			},
+			WorkflowID:  def.ID,
+			CWD:         mo.None[string](),
+			Description: mo.None[string](),
+			Replace:     mo.None[mcp.Selection](),
+		},
+	)
+	if err != nil {
+		return workflow.Event{}, err
+	}
+	return workflow.NewStartEvent(change, workflow.EventActivate), nil
 }

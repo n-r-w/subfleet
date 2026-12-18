@@ -1,4 +1,4 @@
-package session
+package inspection
 
 import (
 	"context"
@@ -7,16 +7,19 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
+
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/repository/visibility"
+	"github.com/n-r-w/subfleet/internal/repository/workflow/eventrow"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
 // Operator queries read committed summaries, saved launch facts, and event payloads.
 const (
-	operatorColumns = viewColumns + `, s.orchestrator_id,s.initiator,s.backend,s.driver,s.cwd,s.physical_cwd,
+	operatorColumns = viewrow.Columns + `, s.orchestrator_id,s.initiator,s.backend,s.driver,s.cwd,s.physical_cwd,
  coalesce(s.backend_session_id,''),s.handler_id,s.installed_version,s.prompt_number,
  s.created_at_ms,s.updated_at_ms,s.last_turn_at_ms,s.driver_launch_json,coalesce(s.managed_agent_json,'')<>''`
 	activeStatuses   = `('` + string(state.Starting) + `','` + string(state.Running) + `')`
@@ -30,12 +33,17 @@ const (
         SELECT rowid FROM visible WHERE status NOT IN ` + activeStatuses + ` AND activity_at_ms >= ?
         ORDER BY activity_at_ms DESC,updated_at_ms DESC,rowid DESC LIMIT ?
     )
- ) SELECT ` + operatorColumns + currentResult + `JOIN selected ON selected.rowid=s.rowid
+ ) SELECT ` + operatorColumns + viewrow.CurrentResult + `JOIN selected ON selected.rowid=s.rowid
  ORDER BY (s.status IN ` + activeStatuses + `) DESC,` +
 		`COALESCE(s.last_turn_at_ms,s.updated_at_ms) DESC,s.updated_at_ms DESC,s.rowid DESC`
 	selectBoundary = `SELECT s.last_event_seq FROM sessions s WHERE s.id=? AND `
-	selectEvents   = `SELECT seq,prompt_number,kind,created_at_ms,payload_json FROM session_events
- WHERE session_id=? AND seq>? AND seq<=? ORDER BY seq LIMIT ?`
+	selectEvents   = `SELECT a.seq,coalesce(x.prompt_number,a.prompt_number),
+ coalesce(x.kind,'` + string(state.WorkflowEvent) + `'),
+ coalesce(x.created_at_ms,a.created_at_ms),x.payload_json,coalesce(a.workflow_subms_ns,0),` + eventrow.Columns + `
+ FROM session_activity a
+ LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
+ LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
+ WHERE a.session_id=? AND a.seq>? AND a.seq<=? ORDER BY a.seq LIMIT ?`
 )
 
 // ListOperatorSessions filters visibility before choosing eligible inactive rows.
@@ -45,12 +53,12 @@ func (s *Service) ListOperatorSessions(
 ) (_ []operator.SessionRecord, err error) {
 	filter, args := visibility.SessionVisibilityFilter(query.Scope)
 	//nolint:gosec // G202: SessionVisibilityFilter builds SQL only from fixed predicates; inputs are parameters.
-	statement := `SELECT ` + operatorColumns + currentResult + `WHERE ` + filter + listOrder
+	statement := `SELECT ` + operatorColumns + viewrow.CurrentResult + `WHERE ` + filter + listOrder
 	if query.InactiveLimit > 0 {
 		statement = fmt.Sprintf(projectSelection, filter)
 		args = append(args, query.InactiveSince.UnixMilli(), query.InactiveLimit)
 	}
-	rows, err := s.db.Reader.QueryContext(ctx, statement, args...)
+	rows, err := s.reader.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query Operator sessions: %w", err)
 	}
@@ -71,7 +79,7 @@ func scanOperatorSession(rows *sql.Rows) (operator.SessionRecord, error) {
 	var record operator.SessionRecord
 	var created, updated int64
 	var last sql.NullInt64
-	view, err := scanView(rows, &record.Owner, &record.Initiator, &record.Backend, &record.Driver,
+	view, err := viewrow.Scan(rows, &record.Owner, &record.Initiator, &record.Backend, &record.Driver,
 		&record.CWD, &record.PhysicalCWD, &record.BackendID, &record.HandlerID, &record.InstalledVersion,
 		&record.PromptNumber, &created, &updated, &last, &record.Launch.Snapshot, &record.Launch.HasManagedAgent)
 	if err != nil {
@@ -89,7 +97,7 @@ func scanOperatorSession(rows *sql.Rows) (operator.SessionRecord, error) {
 func (s *Service) FindHistoryBoundary(ctx context.Context, id string, scope operator.Scope) (mo.Option[int64], error) {
 	filter, args := visibility.SessionVisibilityFilter(scope)
 	var seq int64
-	err := s.db.Reader.QueryRowContext(ctx, selectBoundary+filter, append([]any{id}, args...)...).Scan(&seq)
+	err := s.reader.QueryRowContext(ctx, selectBoundary+filter, append([]any{id}, args...)...).Scan(&seq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return mo.None[int64](), nil
 	}
@@ -101,7 +109,7 @@ func (s *Service) FindHistoryBoundary(ctx context.Context, id string, scope oper
 
 // ReadEventPage fully releases the SQLite result set before returning events to a network reader.
 func (s *Service) ReadEventPage(ctx context.Context, query operator.EventQuery) (_ []state.HistoryEvent, err error) {
-	rows, err := s.db.Reader.QueryContext(ctx, selectEvents, query.ID, query.After, query.Upper, query.Limit)
+	rows, err := s.reader.QueryContext(ctx, selectEvents, query.ID, query.After, query.Upper, query.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("query history for %s: %w", query.ID, err)
 	}
@@ -109,22 +117,33 @@ func (s *Service) ReadEventPage(ctx context.Context, query operator.EventQuery) 
 	events := make([]state.HistoryEvent, 0, query.Limit)
 	for rows.Next() {
 		var event state.HistoryEvent
-		var created int64
+		var created, subms int64
 		var stored []byte
-		if scanErr := rows.Scan(
+		selected, scanErr := eventrow.Scan(
+			rows,
 			&event.Seq,
 			&event.PromptNumber,
 			&event.Kind,
 			&created,
 			&stored,
-		); scanErr != nil {
+			&subms,
+		)
+		if scanErr != nil {
 			return nil, fmt.Errorf("read history for %s: %w", query.ID, scanErr)
 		}
-		facts, decodeErr := decodeHistoryFacts(stored)
-		if decodeErr != nil {
-			return nil, fmt.Errorf("decode history for %s at sequence %d: %w", query.ID, event.Seq, decodeErr)
+		event.SessionID, event.CreatedAt = query.ID, time.UnixMilli(created).UTC()
+		if wf, ok := selected.Get(); ok {
+			wf.CreatedAt = wf.CreatedAt.Add(time.Duration(subms))
+			event.Facts.Workflow = mo.Some(wf)
+			// The original history envelope explicitly reported is_error=false.
+			event.Facts.Failed = mo.Some(false)
+		} else {
+			facts, decodeErr := decodeHistoryFacts(stored)
+			if decodeErr != nil {
+				return nil, fmt.Errorf("decode history for %s at sequence %d: %w", query.ID, event.Seq, decodeErr)
+			}
+			event.Facts = facts
 		}
-		event.SessionID, event.CreatedAt, event.Facts = query.ID, time.UnixMilli(created).UTC(), facts
 		events = append(events, event)
 	}
 	return events, rows.Err()

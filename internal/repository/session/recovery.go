@@ -7,18 +7,20 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
+
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // selectRecovery includes the next candidate's latest submission fact, not the current turn's result.
-const selectRecovery = `SELECT ` + viewColumns + `,` + launchColumns + `,
+const selectRecovery = `SELECT ` + viewrow.Columns + `,` + launchColumns + `,
  coalesce(s.runtime_json,''), s.turn_started_at_ms, s.last_turn_at_ms, s.pending_run_id,
  s.status = ? AND EXISTS (SELECT 1 FROM session_events i
    WHERE i.session_id=s.id AND i.prompt_number=s.prompt_number AND i.kind=?),
  coalesce((SELECT e.kind FROM session_events e
    WHERE e.session_id=s.id AND e.prompt_number=s.prompt_number + (s.status <> ?)
-     AND e.kind IN (?,?,?) ORDER BY e.seq DESC LIMIT 1),'')` + currentResult + `
+     AND e.kind IN (?,?,?) ORDER BY e.seq DESC LIMIT 1),'')` + viewrow.CurrentResult + `
  WHERE s.status IN (?,?,?) OR s.runtime_json IS NOT NULL ORDER BY s.rowid`
 
 // ReadRecovery reads the sessions that cannot be left cold, together with their saved evidence.
@@ -55,7 +57,7 @@ func (s *Service) ReadRecovery(ctx context.Context) (_ []session.RecoveryRecord,
 			&record.Interrupted,
 			&record.Pending,
 		)
-		view, scanErr := scanView(rows, fields...)
+		view, scanErr := viewrow.Scan(rows, fields...)
 		if scanErr != nil {
 			return nil, fmt.Errorf("read session for recovery: %w", scanErr)
 		}

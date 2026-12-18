@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
+
 	"github.com/n-r-w/subfleet/internal/config/env"
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
@@ -127,16 +129,18 @@ func New(
 	dirs := projectdir.New()
 	runs := runstore.New(db)
 	repo := repository.New(db, runs)
-	workflows := workflow.New(runs, dirs, agents, workflow.ActivationText{
+	queries := inspection.New(db.Reader)
+	observations := live.New()
+	workflows := workflow.New(runs, observations, dirs, agents, workflow.ActivationText{
 		Activation: mcpcontroller.FormatActivation,
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
-	observations := live.New()
-	sessions := session.New(repo, dirs, agents, workflows, observations, map[driver.Kind]session.Driver{
+
+	sessions := session.New(repo, queries, dirs, agents, workflows, observations, map[driver.Kind]session.Driver{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
 		driver.TmuxSession: terminal, driver.ACP: acpDriver,
 	})
-	inspection := operator.New(repo, observations, dirs, workflows, runs, map[driver.Kind]operator.LaunchReader{
+	operatorService := operator.New(queries, observations, dirs, workflows, runs, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	})
@@ -150,7 +154,7 @@ func New(
 		homeDir = ""
 	}
 	webFiles := webfile.New(hostFiles, time.Now, homeDir)
-	monitor := webmonitor.New(repo, observations, map[driver.Kind]webmonitor.LaunchReader{
+	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir)
@@ -166,7 +170,7 @@ func New(
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr), closeStartup())
 	}
 	orchestrators := orchestrator.New(repo, dirs, observations, time.Now)
-	statuses := status.New(repo, observations, sessions.Shutdown(), time.Now)
+	statuses := status.New(queries, observations, sessions.Shutdown(), time.Now)
 	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, sessions, workflows)
 	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
@@ -183,10 +187,19 @@ func New(
 		webMode:     webMode,
 		webAddr:     webAddr,
 		webHandler:  webHandler,
-		http:        httpcontroller.New(port, mcpwire.Path, controller, agents, inspection, lifecycle, hooks, webCtrl),
-		mcp:         controller,
-		db:          db,
-		daemon:      lifecycle,
+		http: httpcontroller.New(
+			port,
+			mcpwire.Path,
+			controller,
+			agents,
+			operatorService,
+			lifecycle,
+			hooks,
+			webCtrl,
+		),
+		mcp:    controller,
+		db:     db,
+		daemon: lifecycle,
 	}, nil
 }
 

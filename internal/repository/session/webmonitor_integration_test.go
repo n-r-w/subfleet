@@ -1,6 +1,6 @@
 //go:build integration
 
-package session
+package session_test
 
 import (
 	"database/sql"
@@ -377,6 +377,10 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 		)
 		require.NoError(t, err)
 	}
+
+	_, err := writer.ExecContext(t.Context(), `INSERT INTO session_activity(session_id,seq)
+ SELECT session_id,seq FROM session_events`)
+	require.NoError(t, err)
 
 	// Act by querying escaped literal %_\ search, role filter, paginating across 25 old sessions, and reading events.
 	searchPage, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{

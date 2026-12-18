@@ -144,13 +144,19 @@ func TestRunEventsHistory(t *testing.T) {
 	// Act with a journal entry referencing an absent run.
 	invalid := activation
 	invalid.RunID = "missing"
-	created, err := repo.Create(t.Context(), owner, record, invalid)
+	created, err := repo.Create(t.Context(), owner, record, usecase.Change{
+		Event:    invalid,
+		Resident: false,
+	})
 	// Assert the failed journal write also rolls back the run, allowing a retry.
 	require.Error(t, err)
 	require.False(t, created)
 
 	// Act by persisting the correct activation with its run.
-	created, err = repo.Create(t.Context(), owner, record, activation)
+	created, err = repo.Create(t.Context(), owner, record, usecase.Change{
+		Event:    activation,
+		Resident: false,
+	})
 	require.NoError(t, err)
 	require.True(t, created)
 
@@ -165,7 +171,10 @@ func TestRunEventsHistory(t *testing.T) {
 			Description: "Analyze auth module",
 			Run:         standalone,
 		},
-		workflow.NewTransitionEvent(standalone, fromStage),
+		usecase.Change{
+			Event:    workflow.NewTransitionEvent(standalone, fromStage),
+			Resident: false,
+		},
 		mo.None[usecase.Successor](),
 	)
 	require.NoError(t, err)
@@ -180,7 +189,10 @@ func TestRunEventsHistory(t *testing.T) {
 			Description: "Analyze auth module",
 			Run:         standalone,
 		},
-		workflow.NewReplaceEvent(standalone, successor),
+		usecase.Change{
+			Event:    workflow.NewReplaceEvent(standalone, successor),
+			Resident: false,
+		},
 		mo.Some(usecase.Successor{
 			Run:         successor,
 			Description: "Follow up auth module",
@@ -198,7 +210,10 @@ func TestRunEventsHistory(t *testing.T) {
 			Description: "Follow up auth module",
 			Run:         successor,
 		},
-		workflow.NewExitEvent(successor),
+		usecase.Change{
+			Event:    workflow.NewExitEvent(successor),
+			Resident: false,
+		},
 		mo.None[usecase.Successor](),
 	)
 	require.NoError(t, err)

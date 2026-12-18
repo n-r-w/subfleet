@@ -656,7 +656,7 @@ func newFaultActor(t *testing.T, view state.View) (*actor, *MockSessionRepositor
 	t.Cleanup(cancelHandle)
 	t.Cleanup(cancelSubmit)
 	reply := make(chan commandResult, 1)
-	a := newActor(New(repo, nil, nil, nil, newPublisher(t), nil), view)
+	a := newActor(New(repo, nil, nil, nil, nil, newPublisher(t), nil), view)
 	a.epoch = a.manager.epochs.Add(1)
 	a.saved.PromptNumber = 1
 	a.attempted = true

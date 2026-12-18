@@ -43,7 +43,7 @@ func TestBlankSendKeepsItsOwnDiagnostic(t *testing.T) {
 	t.Parallel()
 	// Arrange an authenticated owner with no session lookup expected.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil, newPublisher(t), nil)
+	service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
 
 	// Act by sending a whitespace-only follow-up.
 	err := service.Send(t.Context(), "orch-1", "sf-1", " \t")
@@ -58,7 +58,8 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed cold result and an unavailable launch record.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil, newPublisher(t), nil)
+	queries := NewMockViewReader(gomock.NewController(t))
+	service := New(repo, queries, nil, nil, nil, newPublisher(t), nil)
 	view := state.View{
 		ID:          "sf-7",
 		LocalID:     "sf-1",
@@ -81,12 +82,12 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 	a := newActor(service, view)
 	service.resident[view.ID] = a
 	gomock.InOrder(
-		repo.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").DoAndReturn(
+		queries.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").DoAndReturn(
 			func(context.Context, string, string) ([]state.View, error) {
 				require.True(t, a.evict(false))
 				return []state.View{stale}, nil
 			}),
-		repo.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").Return([]state.View{view}, nil),
+		queries.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").Return([]state.View{view}, nil),
 	)
 	// Act on an already released conversation.
 	outcome, err := service.Stop(t.Context(), "orch-1", "sf-1")

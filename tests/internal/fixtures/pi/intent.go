@@ -22,12 +22,15 @@ const (
 	intentReply       = "intent-ready"         // intentReply acknowledges readiness to drain stdin.
 	intentSQLFunction = "fixture_arm_pi_input" // intentSQLFunction belongs only to the fixture database connection.
 	intentReady       = "ready\n"              // intentReady is the complete acknowledgment from the test peer.
-	intentTimeout     = 2 * time.Second        // intentTimeout bounds the handshake if a regression prevents peer startup.
+	fixtureTimeout    = 2 * time.Second        // fixtureTimeout bounds FIFO handshakes if the peer fails to start.
 )
 
-// RegisterIntentCheck installs the fixture function before any in-process daemon opens SQLite.
-var RegisterIntentCheck = sync.OnceValue(func() error {
-	return sqlite.RegisterScalarFunction(intentSQLFunction, 1, armPiInput)
+// RegisterChecks installs the fixture functions before any in-process daemon opens SQLite.
+var RegisterChecks = sync.OnceValue(func() error {
+	return errors.Join(
+		sqlite.RegisterScalarFunction(intentSQLFunction, 1, armPiInput),
+		sqlite.RegisterScalarFunction(resumeSQLFunction, 1, waitForResume),
+	)
 })
 
 // PrepareIntent creates the private request/reply FIFOs for the in-process SQLite trigger case.
@@ -52,12 +55,12 @@ func armPiInput(_ *sqlite.FunctionContext, args []driver.Value) (_ driver.Value,
 	if !ok {
 		return nil, errors.New("fixture input inspection requires a working directory")
 	}
-	request, err := openIntentFIFO(cwd, intentRequest)
+	request, err := openFixtureFIFO(cwd, intentRequest)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, request.Close()) }()
-	reply, err := openIntentFIFO(cwd, intentReply)
+	reply, err := openFixtureFIFO(cwd, intentReply)
 	if err != nil {
 		return nil, err
 	}
@@ -76,13 +79,13 @@ func armPiInput(_ *sqlite.FunctionContext, args []driver.Value) (_ driver.Value,
 	return int64(1), nil
 }
 
-// openIntentFIFO opens both ends locally so open order cannot block and I/O has a deadline.
-func openIntentFIFO(cwd, name string) (*os.File, error) {
+// openFixtureFIFO opens both ends locally so open order cannot block and I/O has a deadline.
+func openFixtureFIFO(cwd, name string) (*os.File, error) {
 	fifo, err := os.OpenFile(filepath.Join(cwd, name), os.O_RDWR, 0)
 	if err != nil {
 		return nil, err
 	}
-	if deadlineErr := fifo.SetDeadline(time.Now().Add(intentTimeout)); deadlineErr != nil {
+	if deadlineErr := fifo.SetDeadline(time.Now().Add(fixtureTimeout)); deadlineErr != nil {
 		return nil, errors.Join(deadlineErr, fifo.Close())
 	}
 	return fifo, nil

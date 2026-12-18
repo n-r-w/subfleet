@@ -14,6 +14,7 @@ import (
 type Service struct {
 	workflows       WorkflowSupport
 	repo            SessionRepository
+	views           ViewReader
 	dirs            ProjectDirResolver
 	catalog         CatalogPolicy
 	drivers         map[driver.Kind]Driver
@@ -40,6 +41,7 @@ var (
 // New constructs the service for owner-scoped delegation.
 func New(
 	repo SessionRepository,
+	views ViewReader,
 	dirs ProjectDirResolver,
 	catalog CatalogPolicy,
 	workflows WorkflowSupport,
@@ -49,6 +51,7 @@ func New(
 	return &Service{
 		workflows:       workflows,
 		repo:            repo,
+		views:           views,
 		dirs:            dirs,
 		catalog:         catalog,
 		drivers:         drivers,

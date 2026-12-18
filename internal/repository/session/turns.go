@@ -4,21 +4,19 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/repository/activity"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 const (
-	sessionID       = state.IDPrefix + "%d" // sessionID formats both global and owner-local session identifiers.
-	firstTurn       = 1                     // firstTurn is the prompt number for initial submission.
-	createdSequence = 1                     // createdSequence is the session's first history event.
-	allocateGlobal  = `INSERT INTO sequences(name,last_value) VALUES('session',1)
+	sessionID      = state.IDPrefix + "%d" // sessionID formats both global and owner-local session identifiers.
+	firstTurn      = 1                     // firstTurn is the prompt number for initial submission.
+	allocateGlobal = `INSERT INTO sequences(name,last_value) VALUES('session',1)
  ON CONFLICT(name) DO UPDATE SET last_value=last_value+1 RETURNING last_value`
 	allocateLocal = `UPDATE orchestrators SET last_local_seq=last_local_seq+1 WHERE id=? RETURNING last_local_seq`
 	insertSession = `INSERT INTO sessions(
@@ -32,13 +30,13 @@ const (
  deferred_run_id=CASE WHEN ? THEN NULL
                       WHEN ? THEN COALESCE(pending_run_id,deferred_run_id)
                       ELSE deferred_run_id END,
- last_failure_json=?, execution_revision=execution_revision+1, last_event_seq=last_event_seq+1, prompt_number=?,
+ last_failure_json=?, execution_revision=execution_revision+1, prompt_number=?,
  backend_session_id=COALESCE(NULLIF(?,''),backend_session_id),
  handler_id=COALESCE(NULLIF(?,''),handler_id),installed_version=COALESCE(NULLIF(?,''),installed_version),
  runtime_json=CASE WHEN ? IS NULL THEN runtime_json ELSE NULLIF(?,'') END,
  observation_json=COALESCE(NULLIF(?,''),observation_json),
- turn_started_at_ms=COALESCE(?,turn_started_at_ms),last_turn_at_ms=COALESCE(?,last_turn_at_ms),
- updated_at_ms=?,last_activity_at_ms=? WHERE id=? AND execution_revision=? RETURNING last_event_seq`
+ turn_started_at_ms=COALESCE(?,turn_started_at_ms),last_turn_at_ms=COALESCE(?,last_turn_at_ms)
+ WHERE id=? AND execution_revision=?`
 	insertEvent = `INSERT INTO session_events(session_id,seq,prompt_number,kind,payload_json,created_at_ms)
  VALUES(?,?,?,?,?,?)`
 	insertResult = `INSERT INTO turn_results(
@@ -90,10 +88,6 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			return fmt.Errorf("allocate owner-local session ID: %w", allocationErr)
 		}
 		run, assigned := data.Assignment.Get()
-		lastSeq := int64(createdSequence)
-		if assigned {
-			lastSeq = createdSequence + 1
-		}
 		view = state.View{
 			ID:          fmt.Sprintf(sessionID, global),
 			LocalID:     fmt.Sprintf(sessionID, local),
@@ -101,7 +95,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			Description: data.Description,
 			Status:      state.Starting,
 			Revision:    0,
-			LastSeq:     lastSeq,
+			LastSeq:     0,
 			HasRuntime:  false,
 			Outcome:     mo.None[state.Outcome](),
 			Response:    mo.None[string](),
@@ -138,29 +132,21 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 		if insertErr != nil {
 			return fmt.Errorf("insert session %s: %w", view.ID, insertErr)
 		}
-		if appendErr := appendEvent(
-			ctx,
-			tx,
-			view.ID,
-			createdSequence,
-			firstTurn,
-			state.SessionCreated,
-			emptyPayload,
-			ms,
-		); appendErr != nil {
-			return appendErr
+		view.LastSeq, insertErr = appendEvent(ctx, tx, view.ID, firstTurn, state.SessionCreated, emptyPayload, ms)
+		if insertErr != nil {
+			return insertErr
 		}
 		if assigned {
-			if assignErr := s.assignments.CreateAssignment(ctx, tx, view.ID, data.Origin(), run); assignErr != nil {
-				return assignErr
-			}
-			wfBody, encodeErr := encodeWorkflowEventPayload(workflow.NewStartEvent(run, workflow.EventInitialWorkflow))
-			if encodeErr != nil {
-				return fmt.Errorf("encode initial workflow event: %w", encodeErr)
-			}
-			return appendEvent(ctx, tx, view.ID, view.LastSeq, firstTurn, state.WorkflowEvent, wfBody, ms)
+			view.LastSeq, insertErr = s.assignments.CreateAssignment(
+				ctx,
+				tx,
+				view.ID,
+				data.Origin(),
+				run,
+				data.CreatedAt,
+			)
 		}
-		return nil
+		return insertErr
 	})
 	if err != nil {
 		return state.View{}, err
@@ -193,7 +179,7 @@ func (s *Service) CommitTurn(
 	return seq, nil
 }
 
-// commitUpdate checks execution state and allocates history from the current row in the same write.
+// commitUpdate checks execution state before allocating any history in the transaction.
 func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.TurnUpdate) (int64, error) {
 	view := update.View
 	failure, err := encodeFailure(view.Failure)
@@ -220,8 +206,7 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.T
 			Valid: true,
 		}
 	}
-	var seq int64
-	updateErr := tx.QueryRowContext(
+	result, updateErr := tx.ExecContext(
 		ctx,
 		advanceSession,
 		view.Status,
@@ -239,23 +224,25 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.T
 		update.DriverState.Observation,
 		started,
 		last,
-		ms,
-		ms,
 		view.ID,
 		view.Revision-1,
-	).Scan(&seq)
-	if errors.Is(updateErr, sql.ErrNoRows) {
-		return 0, fmt.Errorf("session %s missing or stale at execution revision %d", view.ID, view.Revision-1)
-	}
+	)
 	if updateErr != nil {
 		return 0, fmt.Errorf("update session %s: %w", view.ID, updateErr)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n != 1 {
+		return 0, fmt.Errorf("session %s missing or stale at execution revision %d", view.ID, view.Revision-1)
 	}
 	if terminal {
 		if resultErr := s.appendResult(ctx, tx, update, failure); resultErr != nil {
 			return 0, resultErr
 		}
 	}
-	return seq, appendEvent(ctx, tx, view.ID, seq, update.EventPromptNumber, update.Event, body, ms)
+	return appendEvent(ctx, tx, view.ID, update.EventPromptNumber, update.Event, body, ms)
 }
 
 // appendResult records the terminal outcome and closes any unaccepted assignment.
@@ -290,40 +277,22 @@ func (s *Service) appendResult(
 	return nil
 }
 
-// AppendWorkflowEvent atomically appends a workflow lifecycle event without changing execution state.
-func (s *Service) AppendWorkflowEvent(
-	ctx context.Context, sessionID string, event workflow.Event, recordActivity bool,
-) error {
-	const bumpSeq = `UPDATE sessions SET last_event_seq=last_event_seq+1,updated_at_ms=?,
- last_activity_at_ms=CASE WHEN ? THEN ? ELSE last_activity_at_ms END WHERE id=?
- RETURNING last_event_seq,prompt_number`
-	body, err := encodeWorkflowEventPayload(event)
-	if err != nil {
-		return fmt.Errorf("encode workflow session history: %w", err)
-	}
-	ms := event.CreatedAt.UnixMilli()
-	return s.db.Transact(ctx, func(tx *sql.Tx) error {
-		var seq, promptNumber int64
-		scanErr := tx.QueryRowContext(ctx, bumpSeq, ms, recordActivity, ms, sessionID).Scan(&seq, &promptNumber)
-		if scanErr != nil {
-			return fmt.Errorf("advance session %s sequence for workflow event: %w", sessionID, scanErr)
-		}
-		return appendEvent(ctx, tx, sessionID, seq, promptNumber, state.WorkflowEvent, body, ms)
-	})
-}
-
 // appendEvent extends the transaction's ordered session history.
 func appendEvent(
 	ctx context.Context,
 	tx *sql.Tx,
 	id string,
-	seq, promptNumber int64,
+	promptNumber int64,
 	kind state.EventKind,
 	body string,
 	ms int64,
-) error {
-	if _, err := tx.ExecContext(ctx, insertEvent, id, seq, promptNumber, kind, body, ms); err != nil {
-		return fmt.Errorf("append %s event %d for %s: %w", kind, seq, id, err)
+) (int64, error) {
+	seq, err := activity.Execution(ctx, tx, id, ms)
+	if err != nil {
+		return 0, err
 	}
-	return nil
+	if _, err = tx.ExecContext(ctx, insertEvent, id, seq, promptNumber, kind, body, ms); err != nil {
+		return 0, fmt.Errorf("append %s event %d for %s: %w", kind, seq, id, err)
+	}
+	return seq, nil
 }

@@ -46,18 +46,13 @@ func (s *Service) ActivateWorkflow(
 	if selected, ok := req.Replace.Get(); ok {
 		replace = mo.Some(Selection(selected))
 	}
-	change, err := s.workflows.Activate(ctx, actor, Activation{
+	return s.workflows.Activate(ctx, s.workflowWriter(actor), Activation{
 		Catalog:     catalog,
 		WorkflowID:  req.WorkflowID,
 		CWD:         req.CWD,
 		Description: req.Description,
 		Replace:     replace,
 	})
-	if err != nil {
-		return workflow.Run{}, err
-	}
-	s.mirrorWorkflowEvent(ctx, actor.SessionID, change.Event)
-	return change.Run, nil
 }
 
 // FindWorkflows returns unfinished workflow runs accessible to the authorized caller.
@@ -113,7 +108,7 @@ func (s *Service) TransitionWorkflow(
 	if err != nil {
 		return workflow.Run{}, false, err
 	}
-	transition, err := s.workflows.Transition(ctx, actor, Move{
+	transition, err := s.workflows.Transition(ctx, s.workflowWriter(actor), Move{
 		Run:    Selection(req.Run),
 		To:     req.To,
 		Basis:  req.Basis,
@@ -122,8 +117,7 @@ func (s *Service) TransitionWorkflow(
 	if err != nil {
 		return workflow.Run{}, false, err
 	}
-	s.mirrorWorkflowEvent(ctx, actor.SessionID, transition.Change.Event)
-	return transition.Change.Run, transition.FirstVisit, nil
+	return transition.Run, transition.FirstVisit, nil
 }
 
 // ExitWorkflow ends an authorized workflow run at the observed revision.
@@ -140,18 +134,15 @@ func (s *Service) ExitWorkflow(
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	change, err := s.workflows.Exit(ctx, actor, Selection(run), reason)
-	if err != nil {
-		return workflow.Run{}, err
-	}
-	s.mirrorWorkflowEvent(ctx, actor.SessionID, change.Event)
-	return change.Run, nil
+	return s.workflows.Exit(ctx, s.workflowWriter(actor), Selection(run), reason)
 }
 
-// mirrorWorkflowEvent records delegated changes best-effort after the workflow transaction commits.
-func (s *Service) mirrorWorkflowEvent(ctx context.Context, sessionID mo.Option[string], event workflow.Event) {
-	if id, delegated := sessionID.Get(); delegated {
-		s.sessions.RecordWorkflowEvent(ctx, id, event)
+// workflowWriter observes residency only to preserve last-activity accounting.
+func (s *Service) workflowWriter(actor session.Identity) WorkflowCaller {
+	id, delegated := actor.SessionID.Get()
+	return WorkflowCaller{
+		Identity: actor,
+		Resident: delegated && s.sessions.Resident(id),
 	}
 }
 

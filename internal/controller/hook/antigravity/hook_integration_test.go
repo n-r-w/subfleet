@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -60,6 +62,7 @@ type hookHarness struct {
 	sessions      *sessionuc.Service
 	workflows     *workflowuc.Service
 	repo          *sessionrepo.Service
+	queries       *inspection.Service
 	catalog       *cataloguc.Service
 	workDir       string
 }
@@ -249,14 +252,16 @@ func newHookHarness(t *testing.T) *hookHarness {
 	dirs := projectdir.New()
 	runs := runstore.New(db)
 	repo := sessionrepo.New(db, runs)
-	workflows := workflowuc.New(runs, dirs, agents, workflowuc.ActivationText{
+	queries := inspection.New(db.Reader)
+	observations := live.New()
+	workflows := workflowuc.New(runs, observations, dirs, agents, workflowuc.ActivationText{
 		Activation: mcpcontroller.FormatActivation,
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
-	observations := live.New()
-	sessions := sessionuc.New(repo, dirs, agents, workflows, observations, map[driver.Kind]sessionuc.Driver{})
+
+	sessions := sessionuc.New(repo, queries, dirs, agents, workflows, observations, map[driver.Kind]sessionuc.Driver{})
 	orchestrators := orchestratoruc.New(repo, dirs, observations, time.Now)
-	statusSvc := statusuc.New(repo, observations, sessions.Shutdown(), time.Now)
+	statusSvc := statusuc.New(queries, observations, sessions.Shutdown(), time.Now)
 	hooks := hookuc.New(agents, orchestrators, statusSvc, workflows)
 
 	var reqCount atomic.Int64
@@ -279,6 +284,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 		sessions:      sessions,
 		workflows:     workflows,
 		repo:          repo,
+		queries:       queries,
 		catalog:       agents,
 		workDir:       workDir,
 	}
@@ -498,7 +504,11 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 
 	// --- 6b. Main chat compaction with active workflow and child sessions ---
 	// Arrange an active standalone workflow run for main chat.
-	mainRun, err := h.workflows.Activate(t.Context(), mainActor, mcpuc.Activation{
+	caller := mcpuc.WorkflowCaller{
+		Identity: mainActor,
+		Resident: false,
+	}
+	mainRun, err := h.workflows.Activate(t.Context(), caller, mcpuc.Activation{
 		Catalog:     h.catalog.WorkflowCatalog(),
 		WorkflowID:  "feature",
 		CWD:         mo.Some(h.workDir),
@@ -538,7 +548,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.Contains(t, restoreMainMsg, `<workflow id="feature"`)
 	require.Contains(t, restoreMainMsg, `<subagent name="analyst"`)
 	require.Contains(t, restoreMainMsg, `<subagent name="extractor"`)
-	require.Contains(t, restoreMainMsg, `<active_workflow run_id="`+mainRun.Run.ID+`"`)
+	require.Contains(t, restoreMainMsg, `<active_workflow run_id="`+mainRun.ID+`"`)
 	require.Contains(t, restoreMainMsg, "<shared_prompt>\nShared feature prompt.\n</shared_prompt>")
 	require.Contains(t, restoreMainMsg, "Write a concise design plan.")
 	require.Contains(t, restoreMainMsg, `<ground id="plan_ready">`)
@@ -582,7 +592,11 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.NoError(t, err)
 	analystActor, err := h.orchestrators.Identify(t.Context(), mo.Some(analystView.ID))
 	require.NoError(t, err)
-	delegatedRun, err := h.workflows.Activate(t.Context(), analystActor, mcpuc.Activation{
+	delegatedCaller := mcpuc.WorkflowCaller{
+		Identity: analystActor,
+		Resident: false,
+	}
+	delegatedRun, err := h.workflows.Activate(t.Context(), delegatedCaller, mcpuc.Activation{
 		Catalog:     h.catalog.WorkflowCatalog(),
 		WorkflowID:  "analysis",
 		CWD:         mo.None[string](),
@@ -620,7 +634,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.Contains(t, restoreAnalystMsg, `<workflow id="extra-wf"`)
 	require.NotContains(t, restoreAnalystMsg, `<workflow id="analysis"`)
 	require.Contains(t, restoreAnalystMsg, `<subagent name="extractor"`)
-	require.Contains(t, restoreAnalystMsg, `<active_workflow run_id="`+delegatedRun.Run.ID+`"`)
+	require.Contains(t, restoreAnalystMsg, `<active_workflow run_id="`+delegatedRun.ID+`"`)
 	require.Contains(t, restoreAnalystMsg, "<shared_prompt>\nShared analysis prompt.\n</shared_prompt>")
 	require.Contains(t, restoreAnalystMsg, "Inspect code and produce findings.")
 	require.Contains(t, restoreAnalystMsg, "</subfleet_restored>")
@@ -731,7 +745,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 
 	// Act & Assert repoA and repoB both see the child session, while unrelated repoC does not.
 
-	inA, err := h.repo.ListOperatorSessions(t.Context(), operatoruc.ListQuery{
+	inA, err := h.queries.ListOperatorSessions(t.Context(), operatoruc.ListQuery{
 		Scope: operatoruc.Scope{
 			Root:         mo.Some(resolvedA),
 			GitCommonDir: mo.None[string](),
@@ -744,7 +758,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 	require.Len(t, inA, 1)
 	require.Equal(t, child.ID, inA[0].View.ID)
 
-	inB, err := h.repo.ListOperatorSessions(t.Context(), operatoruc.ListQuery{
+	inB, err := h.queries.ListOperatorSessions(t.Context(), operatoruc.ListQuery{
 		Scope: operatoruc.Scope{
 			Root:         mo.Some(resolvedB),
 			GitCommonDir: mo.None[string](),
@@ -757,7 +771,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 	require.Len(t, inB, 1)
 	require.Equal(t, child.ID, inB[0].View.ID)
 
-	inC, err := h.repo.ListOperatorSessions(t.Context(), operatoruc.ListQuery{
+	inC, err := h.queries.ListOperatorSessions(t.Context(), operatoruc.ListQuery{
 		Scope: operatoruc.Scope{
 			Root:         mo.Some(resolvedC),
 			GitCommonDir: mo.None[string](),

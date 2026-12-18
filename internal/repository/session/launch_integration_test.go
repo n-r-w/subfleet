@@ -1,6 +1,6 @@
 //go:build integration
 
-package session
+package session_test
 
 import (
 	"testing"
@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	store "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -20,7 +21,8 @@ import (
 func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 	t.Parallel()
 	// Arrange a session with a recorded initiator and launch settings.
-	repo, _ := openOperatorRepo(t)
+	db, _ := openStores(t)
+	repo := store.New(db, nil)
 	created := reserveSession(t, repo)
 
 	// Act by reading the saved launch directly and through recovery.
@@ -41,7 +43,7 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 }
 
 // reserveSession creates a starting session with a saved launch.
-func reserveSession(t *testing.T, repo *Service) state.View {
+func reserveSession(t *testing.T, repo *store.Service) state.View {
 	t.Helper()
 	created, err := repo.CreateSession(t.Context(), session.NewSession{
 		Assignment: mo.None[workflow.Run](),

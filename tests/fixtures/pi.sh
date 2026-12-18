@@ -1,10 +1,16 @@
 #!/bin/sh
+# Release the in-flight workflow read, then keep the actor waiting until its commit is observed.
+resume_gate() {
+  printf 1 > workflow-resume
+  IFS= read -r signal < gate && [ "$signal" = accept ] || exit 18
+}
 if [ "$1" = --version ]; then
   version=1.7.0
   if [ -f before-ack ]; then
     IFS= read -r action < before-ack || exit 9
     # Remove only this case's private executable after its successful probe.
     if [ "$action" = missing-after-probe ]; then /bin/rm "$0" || exit 10; fi
+    if [ "$action" = control-workflow-first ] && [ -s version-probes ]; then resume_gate; fi
     if [ "$action" = control-reprobe ] && [ -s version-probes ]; then version=1.7.1; fi
     case "$action" in control*) printf 'probe\n' >> version-probes ;; esac
   fi
@@ -93,6 +99,7 @@ if [ -n "$action" ]; then
         id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
         case "$command" in
           *'"type":"get_state"'*)
+            if [ "$action" = control-binding-first ]; then resume_gate; fi
             printf '%s\n' get_state >> native-probes
             transcript="$session_dir/$native_id.jsonl"
             if [ "$persistent" = false ]; then

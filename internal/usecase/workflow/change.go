@@ -23,8 +23,12 @@ func (s *Service) selected(ctx context.Context, actor session.Identity, selectio
 }
 
 // Transition applies a move under the saved graph, independent of the current definition.
-func (s *Service) Transition(ctx context.Context, actor session.Identity, in mcp.Move) (mcp.WorkflowTransition, error) {
-	record, err := s.selected(ctx, actor, in.Run)
+func (s *Service) Transition(
+	ctx context.Context,
+	caller mcp.WorkflowCaller,
+	in mcp.Move,
+) (mcp.WorkflowTransition, error) {
+	record, err := s.selected(ctx, caller.Identity, in.Run)
 	if err != nil {
 		return mcp.WorkflowTransition{}, err
 	}
@@ -34,14 +38,11 @@ func (s *Service) Transition(ctx context.Context, actor session.Identity, in mcp
 		return mcp.WorkflowTransition{}, refused(err, mo.Some(record.Run))
 	}
 	event := workflow.NewTransitionEvent(record.Run, from)
-	if saveErr := s.save(ctx, actor, record, event, mo.None[Successor]()); saveErr != nil {
+	if saveErr := s.save(ctx, caller, record, event, mo.None[Successor]()); saveErr != nil {
 		return mcp.WorkflowTransition{}, saveErr
 	}
 	return mcp.WorkflowTransition{
-		Change: mcp.WorkflowChange{
-			Run:   record.Run,
-			Event: event,
-		},
+		Run:        record.Run,
 		FirstVisit: first,
 	}, nil
 }
@@ -49,41 +50,43 @@ func (s *Service) Transition(ctx context.Context, actor session.Identity, in mcp
 // Exit closes one active run without altering any other task.
 func (s *Service) Exit(
 	ctx context.Context,
-	actor session.Identity,
+	caller mcp.WorkflowCaller,
 	in mcp.Selection,
 	reason string,
-) (mcp.WorkflowChange, error) {
-	record, err := s.selected(ctx, actor, in)
+) (workflow.Run, error) {
+	record, err := s.selected(ctx, caller.Identity, in)
 	if err != nil {
-		return mcp.WorkflowChange{}, err
+		return workflow.Run{}, err
 	}
 	if err = record.Run.Exit(reason); err != nil {
-		return mcp.WorkflowChange{}, refused(err, mo.Some(record.Run))
+		return workflow.Run{}, refused(err, mo.Some(record.Run))
 	}
 	event := workflow.NewExitEvent(record.Run)
-	if saveErr := s.save(ctx, actor, record, event, mo.None[Successor]()); saveErr != nil {
-		return mcp.WorkflowChange{}, saveErr
+	if saveErr := s.save(ctx, caller, record, event, mo.None[Successor]()); saveErr != nil {
+		return workflow.Run{}, saveErr
 	}
-	return mcp.WorkflowChange{
-		Run:   record.Run,
-		Event: event,
-	}, nil
+	return record.Run, nil
 }
 
 // save re-reads the winner after a lost race instead of presenting uncommitted state.
 func (s *Service) save(
 	ctx context.Context,
-	actor session.Identity,
+	caller mcp.WorkflowCaller,
 	record Record,
 	event workflow.Event,
 	next mo.Option[Successor],
 ) error {
+	actor := caller.Identity
 	actor.Origin = record.Origin
-	saved, err := s.repo.Save(ctx, ownerOf(actor), record, event, next)
+	saved, err := s.repo.Save(ctx, ownerOf(actor), record, Change{
+		Event:    event,
+		Resident: caller.Resident,
+	}, next)
 	if err != nil {
 		return s.failure(ctx, opSave, actor, record.Run.ID, err, workflow.ErrWorkflowSave)
 	}
 	if saved {
+		s.publish(caller)
 		return nil
 	}
 	current, err := s.Inspect(ctx, actor, record.Run.ID)
@@ -91,4 +94,11 @@ func (s *Service) save(
 		return err
 	}
 	return refused(workflow.ErrRevisionChanged, mo.Some(current))
+}
+
+// publish wakes readers only after the originating transaction has committed.
+func (s *Service) publish(caller mcp.WorkflowCaller) {
+	if id, ok := caller.Identity.SessionID.Get(); ok {
+		s.live.WorkflowCommitted(id)
+	}
 }

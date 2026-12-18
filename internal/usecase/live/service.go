@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
 // Service owns observation snapshots, never execution eligibility.
@@ -23,6 +24,7 @@ type Service struct {
 }
 
 var (
+	_ workflow.LivePublisher        = (*Service)(nil)
 	_ session.LivePublisher         = (*Service)(nil)
 	_ operator.SessionSource        = (*Service)(nil)
 	_ orchestrator.WriteFaultReader = (*Service)(nil)

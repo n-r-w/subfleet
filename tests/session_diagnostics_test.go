@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
+
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 
 	"github.com/stretchr/testify/require"
@@ -58,11 +60,13 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, db.Close()) })
 			repo := repository.New(db, nil)
+			queries := inspection.New(db.Reader)
 			dirs := projectdir.New()
 			cat := catalog.New(cfg, nil)
 			observations := live.New()
 			delegation := session.New(
 				repo,
+				queries,
 				dirs,
 				cat,
 				nil,
@@ -73,7 +77,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			)
 			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
 			orchestrators := orchestrator.New(repo, dirs, observations, time.Now)
-			statusSvc := statusuc.New(repo, observations, delegation.Shutdown(), time.Now)
+			statusSvc := statusuc.New(queries, observations, delegation.Shutdown(), time.Now)
 			access := mo.None[string]()
 			token, _, err := orchestrators.Initialize(ctx, access, mo.None[string]())
 			require.NoError(t, err)
@@ -97,7 +101,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			})
 			live, err := statusSvc.Status(ctx, ownerID, "sf-1")
 			require.NoError(t, err)
-			committed, err := repo.ReadSessions(ctx, "orch-1", "sf-1")
+			committed, err := queries.ReadSessions(ctx, "orch-1", "sf-1")
 			require.NoError(t, err)
 
 			// Assert the rejected event did not advance SQLite and the live view retains the original error.

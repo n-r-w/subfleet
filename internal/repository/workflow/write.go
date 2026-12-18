@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/repository/activity"
 	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
@@ -20,7 +21,7 @@ func (s *Service) Create(
 	ctx context.Context,
 	owner usecase.Owner,
 	record usecase.Record,
-	event workflow.Event,
+	change usecase.Change,
 ) (bool, error) {
 	var inserted bool
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
@@ -29,7 +30,7 @@ func (s *Service) Create(
 		if writeErr != nil || !inserted {
 			return writeErr
 		}
-		return insertEvent(ctx, tx, event)
+		return appendChange(ctx, tx, owner, change)
 	})
 	return inserted && err == nil, err
 }
@@ -41,19 +42,37 @@ func (s *Service) CreateAssignment(
 	sessionID string,
 	origin session.Origin,
 	run workflow.Run,
-) error {
+	at time.Time,
+) (int64, error) {
 	owner := usecase.Owner{
 		SessionID:      mo.Some(sessionID),
 		OrchestratorID: mo.None[string](),
 	}
 	inserted, err := insert(ctx, tx, owner, origin, "", run)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !inserted {
-		return fmt.Errorf("session %s already has an active run", sessionID)
+		return 0, fmt.Errorf("session %s already has an active run", sessionID)
 	}
-	return insertEvent(ctx, tx, workflow.NewStartEvent(run, workflow.EventInitialWorkflow))
+	event := workflow.NewStartEvent(run, workflow.EventInitialWorkflow)
+	if eventErr := insertEvent(ctx, tx, event); eventErr != nil {
+		return 0, eventErr
+	}
+	return activity.Workflow(ctx, tx, sessionID, event, at, true)
+}
+
+// appendChange publishes only the selected change to delegated history. A successor's
+// activation belongs exclusively to its own run history.
+func appendChange(ctx context.Context, tx *sql.Tx, owner usecase.Owner, change usecase.Change) error {
+	if err := insertEvent(ctx, tx, change.Event); err != nil {
+		return err
+	}
+	if id, delegated := owner.SessionID.Get(); delegated {
+		_, err := activity.Workflow(ctx, tx, id, change.Event, change.Event.CreatedAt, change.Resident)
+		return err
+	}
+	return nil
 }
 
 // FailAssignment closes only the run reserved for this unaccepted session.
@@ -131,7 +150,7 @@ func (s *Service) Save(
 	ctx context.Context,
 	owner usecase.Owner,
 	record usecase.Record,
-	event workflow.Event,
+	change usecase.Change,
 	next mo.Option[usecase.Successor],
 ) (bool, error) {
 	const update = `UPDATE workflow_runs SET route_json=?,visited_json=?,stage_id=?,revision=?,status=?,
@@ -170,7 +189,7 @@ func (s *Service) Save(
 			return countErr
 		}
 		changed = true
-		if eventErr := insertEvent(ctx, tx, event); eventErr != nil {
+		if eventErr := appendChange(ctx, tx, owner, change); eventErr != nil {
 			return eventErr
 		}
 		if successor, ok := next.Get(); ok {

@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -249,14 +251,16 @@ func newHookHarness(t *testing.T) *hookHarness {
 	dirs := projectdir.New()
 	runs := runstore.New(db)
 	repo := sessionrepo.New(db, runs)
-	workflows := workflowuc.New(runs, dirs, agents, workflowuc.ActivationText{
+	queries := inspection.New(db.Reader)
+	observations := live.New()
+	workflows := workflowuc.New(runs, observations, dirs, agents, workflowuc.ActivationText{
 		Activation: mcpcontroller.FormatActivation,
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
-	observations := live.New()
-	sessions := sessionuc.New(repo, dirs, agents, workflows, observations, map[driver.Kind]sessionuc.Driver{})
+
+	sessions := sessionuc.New(repo, queries, dirs, agents, workflows, observations, map[driver.Kind]sessionuc.Driver{})
 	orchestrators := orchestratoruc.New(repo, dirs, observations, time.Now)
-	statusSvc := statusuc.New(repo, observations, sessions.Shutdown(), time.Now)
+	statusSvc := statusuc.New(queries, observations, sessions.Shutdown(), time.Now)
 	hooks := hookuc.New(agents, orchestrators, statusSvc, workflows)
 
 	var reqCount atomic.Int64
@@ -417,7 +421,11 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 		Token:     saved.OrchestratorToken,
 	})
 	require.NoError(t, err)
-	runState, err := h.workflows.Activate(t.Context(), mainActor, mcpuc.Activation{
+	caller := mcpuc.WorkflowCaller{
+		Identity: mainActor,
+		Resident: false,
+	}
+	runState, err := h.workflows.Activate(t.Context(), caller, mcpuc.Activation{
 		Catalog:     h.catalog.WorkflowCatalog(),
 		WorkflowID:  "feature",
 		CWD:         mo.Some(h.workDir),
@@ -442,7 +450,7 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 		require.Equal(t, src == "compact", strings.Contains(msg, testInstructions()))
 		require.Contains(t, msg, "<subfleet_restored")
 		require.Contains(t, msg, "<orchestrator_token>"+saved.OrchestratorToken+"</orchestrator_token>")
-		require.Contains(t, msg, `<active_workflow run_id="`+runState.Run.ID+`"`)
+		require.Contains(t, msg, `<active_workflow run_id="`+runState.ID+`"`)
 		require.Contains(t, msg, `<session id="`+child.LocalID+`" agent="extractor"`)
 	}
 
@@ -661,7 +669,11 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	require.NoError(t, err)
 	analystActor, err := h.orchestrators.Identify(t.Context(), mo.Some(analyst.ID))
 	require.NoError(t, err)
-	delegatedRun, err := h.workflows.Activate(t.Context(), analystActor, mcpuc.Activation{
+	caller := mcpuc.WorkflowCaller{
+		Identity: analystActor,
+		Resident: false,
+	}
+	delegatedRun, err := h.workflows.Activate(t.Context(), caller, mcpuc.Activation{
 		Catalog:     h.catalog.WorkflowCatalog(),
 		WorkflowID:  "analysis",
 		CWD:         mo.None[string](),
@@ -676,7 +688,7 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	analystCompactMsg := decodeAdditionalContext(t, analystCompactReply)
 	require.Equal(t, 0, strings.Count(analystCompactMsg, testInstructions()))
 	require.Contains(t, analystCompactMsg, "<subfleet_restored")
-	require.Contains(t, analystCompactMsg, `<active_workflow run_id="`+delegatedRun.Run.ID+`"`)
+	require.Contains(t, analystCompactMsg, `<active_workflow run_id="`+delegatedRun.ID+`"`)
 	require.Contains(
 		t,
 		analystCompactMsg,

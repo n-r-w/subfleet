@@ -36,6 +36,11 @@ var cases embed.FS
 //go:embed fixtures/assignment.jsonc
 var assignment string
 
+// coldResume exercises both commit orders with the same SQLite and Pi gates.
+//
+//go:embed fixtures/cold_resume.jsonc
+var coldResume string
+
 // suite owns no shared resources; every case gets its own daemon and state.
 type suite struct{}
 
@@ -78,8 +83,8 @@ func TestMain(m *testing.M) {
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.DiscardHandler))
 	if *harness.BuiltDaemon == "" {
-		if err := pi.RegisterIntentCheck(); err != nil {
-			_, _ = fmt.Fprintf(os.Stderr, "register Pi intent SQLite function: %v\n", err)
+		if err := pi.RegisterChecks(); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "register Pi SQLite functions: %v\n", err)
 			os.Exit(1)
 		}
 	}
@@ -121,6 +126,26 @@ func assignmentCases() fstest.MapFS {
 			"$activation", activation, `"$otherRun"`, otherRun, "$other", other,
 		).Replace(assignment)
 		variants[peer.fixture+".jsonc"] = &fstest.MapFile{
+			Data:    []byte(data),
+			Mode:    0,
+			ModTime: time.Time{},
+			Sys:     nil,
+		}
+	}
+	return variants
+}
+
+// coldResumeCases places the workflow commit on either side of the first execution write.
+func coldResumeCases() fstest.MapFS {
+	variants := fstest.MapFS{}
+	for _, order := range []struct{ gate, first, second, index string }{
+		{"workflow-first", "workflow", "launch_bound", "0"},
+		{"binding-first", "launch_bound", "workflow", "1"},
+	} {
+		data := strings.NewReplacer(
+			"$order", order.gate, "$first", order.first, "$second", order.second, "$index", order.index,
+		).Replace(coldResume)
+		variants[order.gate+".jsonc"] = &fstest.MapFile{
 			Data:    []byte(data),
 			Mode:    0,
 			ModTime: time.Time{},
@@ -217,6 +242,7 @@ func TestRuntimeCases(t *testing.T) {
 		"ObserveCodexProbes":         bindTo(codexFixture, (*codex.Fixture).ObserveProbes),
 		"PreparePi":                  bind(preparePi),
 		"PreparePiIntent":            bindTo(piFixture, (*pi.Fixture).PrepareIntent),
+		"AwaitWorkflowRead":          bindTo(piFixture, (*pi.Fixture).AwaitWorkflowRead),
 		"AwaitMCPProgress":           bindTo(clients, (*mcp.Clients).AwaitProgress),
 		"FinishMCP":                  bindTo(clients, (*mcp.Clients).Finish),
 		"PiGate":                     bindTo(piFixture, (*pi.Fixture).Gate),
@@ -242,6 +268,10 @@ func TestRuntimeCases(t *testing.T) {
 	assigned, err := itestkit.LoadCases(variants, ".", registry, codec)
 	require.NoError(t, err)
 	loaded = append(loaded, assigned...)
+
+	resumes, err := itestkit.LoadCases(coldResumeCases(), ".", registry, codec)
+	require.NoError(t, err)
+	loaded = append(loaded, resumes...)
 
 	// Act and assert each ordered scenario using its JSONC expectations.
 	itestkit.RunCases(t, loaded, suite{}, suite{}, codec, codec,

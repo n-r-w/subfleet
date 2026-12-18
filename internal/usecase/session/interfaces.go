@@ -11,7 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-//go:generate go tool mockgen -destination=repository_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/session SessionRepository
+//go:generate go tool mockgen -destination=repository_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/session SessionRepository,ViewReader
 
 //go:generate go tool mockgen -destination=selection_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/session CatalogPolicy,ProjectDirResolver,Driver
 
@@ -22,7 +22,6 @@ import (
 // LivePublisher receives observations after execution decisions and journal writes.
 type LivePublisher interface {
 	ExecutionCommitted(id string)
-	WorkflowCommitted(id string)
 	PublishFault(view state.View)
 	SetAttachHint(id string, hint state.AttachHint)
 }
@@ -33,14 +32,17 @@ type ProjectDirResolver interface {
 	ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error)
 }
 
+// ViewReader resolves a delegated session for command admission.
+type ViewReader interface {
+	ReadSessions(ctx context.Context, owner, localID string) ([]state.View, error)
+}
+
 // SessionRepository owns durable session reservations and ordered turn state.
 //
 //nolint:revive // SessionRepository is the architecture's named storage port.
 type SessionRepository interface {
 	CreateSession(ctx context.Context, data NewSession) (state.View, error)
 	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) (lastSeq int64, err error)
-	AppendWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event, recordActivity bool) error
-	ReadSessions(ctx context.Context, owner, localID string) ([]state.View, error)
 	ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error)
 	ReadRecovery(ctx context.Context) ([]RecoveryRecord, error)
 	ReadSavedAgentReferences(ctx context.Context, kind driver.Kind) ([]driver.AgentReference, error)
