@@ -91,15 +91,14 @@ func handleSessionStart(ctx context.Context, runner hook.Runner, env hook.Env) (
 		})
 	case sourceCompact, sourceResume:
 		msg, err = runner.Restore(ctx, hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         sessionID,
-			CWD:                    cwd,
-			BoundSession:           env.BoundSession,
-			ManagedByHooks:         env.ManagedByHooks,
-			RequireCheckpoint:      false,
-			CheckpointSource:       "",
-			FallbackToSessionStart: true,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      sessionID,
+			CWD:                 cwd,
+			BoundSession:        env.BoundSession,
+			ManagedByHooks:      env.ManagedByHooks,
+			RequireCheckpoint:   false,
+			CheckpointSource:    "",
 		})
 	default:
 		return nil, nil

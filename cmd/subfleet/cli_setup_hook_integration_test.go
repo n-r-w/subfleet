@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/hook"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
@@ -133,6 +134,46 @@ func TestSetupAndHookCLICommands(t *testing.T) {
 	require.Contains(t, stderr.String(), "Usage: "+appName+" "+hookCommand)
 }
 
+// TestResolveSetupAgent checks settings presence and instruction reads between loading and dispatch.
+func TestResolveSetupAgent(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a validated but empty instruction file and an explicitly empty client value.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "agent.md")
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	cfgPath := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator:\n  instructions_file: agent.md\n"), 0o600))
+	loaded, err := config.LoadOrchestratorAgent(cfgPath, nil)
+	require.NoError(t, err)
+	cfg := loaded.MustGet()
+	cfg.Clients = map[string][]byte{"codex": {}}
+
+	// Act: resolve the selected settings on install.
+	agent, err := resolveSetupAgent(cfg, "codex", false)
+
+	// Assert an empty body and a present empty value retain their respective presence flags.
+	require.NoError(t, err)
+	require.True(t, agent.HasInstructions)
+	require.Empty(t, agent.Body)
+	require.Empty(t, agent.ClientSettings.MustGet())
+
+	// Act: lose the file after validation, then uninstall for another client.
+	require.NoError(t, os.Remove(path))
+	agent, err = resolveSetupAgent(cfg, "claude", true)
+
+	// Assert uninstall skips the read and does not inherit another client's settings.
+	require.NoError(t, err)
+	require.True(t, agent.HasInstructions)
+	require.Empty(t, agent.Body)
+	require.True(t, agent.ClientSettings.IsNone())
+
+	// Act & Assert installation preserves the read error and its distinct context.
+	_, err = resolveSetupAgent(cfg, "codex", false)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.ErrorContains(t, err, "resolve orchestrator instructions")
+}
+
 // TestSetupAntigravityOrchestratorAgentCLI verifies --config, dry-run, conflict protection, and uninstall end-to-end.
 func TestSetupAntigravityOrchestratorAgentCLI(t *testing.T) {
 	t.Parallel()
@@ -175,7 +216,7 @@ orchestrator:
 	stdout.Reset()
 	require.NoError(t, run(
 		t.Context(),
-		[]string{"setup", "antigravity", "--config", cfgPath, "--config-dir", geminiDir},
+		[]string{"setup", " AnTiGrAvItY ", "--config", cfgPath, "--config-dir", geminiDir},
 		&stdout,
 		&stderr,
 	))
@@ -210,9 +251,15 @@ orchestrator:
 	require.NoError(t, readErr)
 	require.Equal(t, foreignContent, string(gotForeign))
 
-	// Act & Assert --uninstall succeeds even after instructions_file is deleted, removing managed subfleet.md
-	// and preserving foreign main.md.
+	// Arrange a missing instructions file and an unsupported client.
 	require.NoError(t, os.Remove(instrPath))
+
+	// Act & Assert dry-run config validation fails before client dispatch.
+	err = run(t.Context(), []string{"setup", " Unknown ", "-n", "--config", cfgPath}, &stdout, &stderr)
+	require.ErrorContains(t, err, "load orchestrator agent configuration")
+	require.ErrorContains(t, err, instrPath)
+
+	// Act & Assert uninstall skips the missing file, removes managed subfleet.md and preserves foreign main.md.
 	stdout.Reset()
 	require.NoError(t, run(
 		t.Context(),

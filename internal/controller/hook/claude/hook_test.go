@@ -121,7 +121,7 @@ func TestSessionStartDispatch(t *testing.T) {
 		}
 	})
 
-	t.Run("compact and resume invoke Restore with FallbackToSessionStart", func(t *testing.T) {
+	t.Run("compact and resume invoke direct Restore", func(t *testing.T) {
 		t.Parallel()
 
 		for _, src := range []string{"compact", "resume"} {
@@ -129,15 +129,14 @@ func TestSessionStartDispatch(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			runner := NewMockRunner(ctrl)
 			runner.EXPECT().Restore(gomock.Any(), hook.RestoreInput{
-				RetainsInstructions:    false,
-				IncludeInstructions:    false,
-				ConversationID:         "claude-sess-2",
-				CWD:                    "/tmp/work",
-				BoundSession:           mo.None[string](),
-				ManagedByHooks:         false,
-				RequireCheckpoint:      false,
-				CheckpointSource:       "",
-				FallbackToSessionStart: true,
+				RetainsInstructions: false,
+				IncludeInstructions: false,
+				ConversationID:      "claude-sess-2",
+				CWD:                 "/tmp/work",
+				BoundSession:        mo.None[string](),
+				ManagedByHooks:      false,
+				RequireCheckpoint:   false,
+				CheckpointSource:    "",
 			}).Return("<subfleet_restored/>", nil)
 
 			svc := hook.New(runner, New())

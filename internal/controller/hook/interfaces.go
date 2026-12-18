@@ -37,15 +37,14 @@ type SessionStartInput struct {
 
 // RestoreInput describes a provider-neutral client hook Restore invocation.
 type RestoreInput struct {
-	RetainsInstructions    bool
-	IncludeInstructions    bool
-	ConversationID         string
-	CWD                    string
-	BoundSession           mo.Option[string]
-	ManagedByHooks         bool
-	RequireCheckpoint      bool
-	CheckpointSource       string
-	FallbackToSessionStart bool
+	RetainsInstructions bool
+	IncludeInstructions bool
+	ConversationID      string
+	CWD                 string
+	BoundSession        mo.Option[string]
+	ManagedByHooks      bool
+	RequireCheckpoint   bool
+	CheckpointSource    string
 }
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=hook -build_constraint=!integration

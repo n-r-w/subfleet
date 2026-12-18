@@ -166,7 +166,7 @@ func TestSetupPiCLICommands(t *testing.T) {
 	stdout.Reset()
 	require.NoError(t, run(
 		t.Context(),
-		[]string{"setup", "pi", "--uninstall", "--config", orchCfgPath, "--config-dir", cfgDir},
+		[]string{"setup", " Pi ", "--uninstall", "--config", orchCfgPath, "--config-dir", cfgDir},
 		&stdout,
 		&stderr,
 	))

@@ -41,7 +41,6 @@ const (
 	hookTimeoutSeconds          = 10
 	sessionStartAdditionalLimit = 0
 	postToolMatcher             = "^mcp__subfleet__"
-	preToolMatcher              = "^(send_message_to_user_async|request_user_input_async)$"
 )
 
 // Service orchestrates Codex CLI MCP server, hooks, hook trust, and managed profile setup.

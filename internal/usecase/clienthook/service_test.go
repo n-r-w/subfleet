@@ -91,15 +91,14 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 
 		// Act: restore with RequireCheckpoint=true and empty CheckpointSource.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         "conv-a",
-			CWD:                    "",
-			BoundSession:           mo.None[string](),
-			ManagedByHooks:         true,
-			RequireCheckpoint:      true,
-			CheckpointSource:       "",
-			FallbackToSessionStart: false,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      "conv-a",
+			CWD:                 "",
+			BoundSession:        mo.None[string](),
+			ManagedByHooks:      true,
+			RequireCheckpoint:   true,
+			CheckpointSource:    "",
 		})
 
 		// Assert empty reply and no error without touching daemon or checkpoint reader.
@@ -129,30 +128,28 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 
 		// Act & Assert !found skips daemon restore.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         "conv-b",
-			CWD:                    "",
-			BoundSession:           mo.None[string](),
-			ManagedByHooks:         true,
-			RequireCheckpoint:      true,
-			CheckpointSource:       "/tmp/no-cp.jsonl",
-			FallbackToSessionStart: false,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      "conv-b",
+			CWD:                 "",
+			BoundSession:        mo.None[string](),
+			ManagedByHooks:      true,
+			RequireCheckpoint:   true,
+			CheckpointSource:    "/tmp/no-cp.jsonl",
 		})
 		require.NoError(t, err)
 		require.Empty(t, msg)
 
 		// Act & Assert stale step skips daemon restore.
 		msg, err = svc.Restore(t.Context(), hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         "conv-b",
-			CWD:                    "",
-			BoundSession:           mo.None[string](),
-			ManagedByHooks:         true,
-			RequireCheckpoint:      true,
-			CheckpointSource:       "/tmp/stale-cp.jsonl",
-			FallbackToSessionStart: false,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      "conv-b",
+			CWD:                 "",
+			BoundSession:        mo.None[string](),
+			ManagedByHooks:      true,
+			RequireCheckpoint:   true,
+			CheckpointSource:    "/tmp/stale-cp.jsonl",
 		})
 		require.NoError(t, err)
 		require.Empty(t, msg)
@@ -186,15 +183,14 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 
 		// Act: restore with a newer checkpoint whose daemon reply formats to "".
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         "conv-c",
-			CWD:                    "",
-			BoundSession:           mo.None[string](),
-			ManagedByHooks:         true,
-			RequireCheckpoint:      true,
-			CheckpointSource:       "/tmp/new-cp.jsonl",
-			FallbackToSessionStart: false,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      "conv-c",
+			CWD:                 "",
+			BoundSession:        mo.None[string](),
+			ManagedByHooks:      true,
+			RequireCheckpoint:   true,
+			CheckpointSource:    "/tmp/new-cp.jsonl",
 		})
 
 		// Assert reply is empty and SetCheckpoint was still invoked.
@@ -218,15 +214,14 @@ func TestServiceRestoreCheckpointBranches(t *testing.T) {
 
 		// Act & Assert error is propagated.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         "conv-err",
-			CWD:                    "",
-			BoundSession:           mo.None[string](),
-			ManagedByHooks:         true,
-			RequireCheckpoint:      true,
-			CheckpointSource:       "/tmp/missing.jsonl",
-			FallbackToSessionStart: false,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      "conv-err",
+			CWD:                 "",
+			BoundSession:        mo.None[string](),
+			ManagedByHooks:      true,
+			RequireCheckpoint:   true,
+			CheckpointSource:    "/tmp/missing.jsonl",
 		})
 		require.Error(t, err)
 		require.Empty(t, msg)
@@ -268,15 +263,14 @@ func TestServiceRestoreFallbackBranch(t *testing.T) {
 
 		// Act: restore without bound session or stored token.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         "sess-1",
-			CWD:                    "/repo",
-			BoundSession:           mo.None[string](),
-			ManagedByHooks:         true,
-			RequireCheckpoint:      false,
-			CheckpointSource:       "",
-			FallbackToSessionStart: true,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      "sess-1",
+			CWD:                 "/repo",
+			BoundSession:        mo.None[string](),
+			ManagedByHooks:      true,
+			RequireCheckpoint:   false,
+			CheckpointSource:    "",
 		})
 
 		// Assert startup block is returned from SessionStart fallback.
@@ -322,15 +316,14 @@ func TestServiceRestoreFallbackBranch(t *testing.T) {
 
 		// Act: restore with stale token and no bound session.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         "sess-2",
-			CWD:                    "/repo",
-			BoundSession:           mo.None[string](),
-			ManagedByHooks:         true,
-			RequireCheckpoint:      false,
-			CheckpointSource:       "",
-			FallbackToSessionStart: true,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      "sess-2",
+			CWD:                 "/repo",
+			BoundSession:        mo.None[string](),
+			ManagedByHooks:      true,
+			RequireCheckpoint:   false,
+			CheckpointSource:    "",
 		})
 
 		// Assert fallback SessionStart message is returned.
@@ -363,15 +356,14 @@ func TestServiceRestoreFallbackBranch(t *testing.T) {
 
 		// Act: restore for a bound delegated session.
 		msg, err := svc.Restore(t.Context(), hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         "sess-bound",
-			CWD:                    "/repo",
-			BoundSession:           mo.Some("sf-bound-1"),
-			ManagedByHooks:         true,
-			RequireCheckpoint:      false,
-			CheckpointSource:       "",
-			FallbackToSessionStart: true,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      "sess-bound",
+			CWD:                 "/repo",
+			BoundSession:        mo.Some("sf-bound-1"),
+			ManagedByHooks:      true,
+			RequireCheckpoint:   false,
+			CheckpointSource:    "",
 		})
 
 		// Assert empty reply and no SessionStart fallback.

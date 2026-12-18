@@ -23,7 +23,7 @@ var _ setupctrl.Usecase = (*Service)(nil)
 func New(resolveBinary func() (string, error), installers ...Installer) *Service {
 	indexed := make(map[string]Installer, len(installers))
 	for _, inst := range installers {
-		indexed[strings.ToLower(strings.TrimSpace(inst.Name()))] = inst
+		indexed[setupctrl.NewClient(inst.Name()).Key] = inst
 	}
 	return &Service{
 		resolveBinary: resolveBinary,
@@ -43,9 +43,13 @@ func (s *Service) Names() []string {
 
 // Setup dispatches req to the matching client installer and maps resulting actions back to the controller contract.
 func (s *Service) Setup(ctx context.Context, req setupctrl.Request) ([]setupctrl.Action, error) {
-	inst, ok := s.installers[strings.ToLower(strings.TrimSpace(req.Client))]
+	inst, ok := s.installers[req.Client.Key]
 	if !ok {
-		return nil, fmt.Errorf("unsupported client %q (supported: %s)", req.Client, strings.Join(s.Names(), ", "))
+		return nil, fmt.Errorf(
+			"unsupported client %q (supported: %s)",
+			req.Client.Original,
+			strings.Join(s.Names(), ", "),
+		)
 	}
 
 	opts := mapRequestToOptions(req)

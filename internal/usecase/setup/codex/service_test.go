@@ -171,15 +171,14 @@ func TestBuildUninstallHooksStateEdits(t *testing.T) {
 		)
 		require.ErrorContains(t, err, "unexpected non-Subfleet hook count")
 
-		require.False(t, commandHasSubcommand("echo hook codex post-tool-extra", svc.postToolSubcmd()))
-		require.True(
-			t,
-			commandHasSubcommand(
-				"/tmp/ hook codex post-tool-dir/subfleet hook codex post-tool",
-				svc.postToolSubcmd(),
-			),
-		)
-		require.False(t, commandHasSubcommand("echo hook codex pre-tool-extra", svc.preToolSubcmd()))
+		// Act & Assert only a complete subcommand marks the hook as owned.
+		post := setupuc.HookSubcommand(svc.postToolSubcmd())
+		require.False(t, post.Matches("echo hook codex post-tool-extra"))
+		require.False(t, post.Matches("echo hook codex post-tool\n"))
+		require.True(t, post.Matches("/tmp/ hook codex post-tool-dir/subfleet hook codex post-tool"))
+		require.True(t, post.Matches("subfleet hook codex post-tool\t--flag"))
+		require.True(t, post.Matches("subfleet hook codex post-tool --flag"))
+		require.False(t, setupuc.HookSubcommand(svc.preToolSubcmd()).Matches("echo hook codex pre-tool-extra"))
 		require.True(t, svc.isSubfleetCommand("/bin/subfleet hook codex pre-tool"))
 		require.Equal(t, "unmatched:key", extractHookKeySuffix("unmatched:key", "/other/path"))
 

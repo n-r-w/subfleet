@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/controller/hook"
+	"github.com/n-r-w/subfleet/internal/pkg/codexpolicy"
 )
 
 const (
@@ -34,12 +35,6 @@ const (
 
 	// permissionDecisionDeny instructs Codex to block a tool call before execution.
 	permissionDecisionDeny = "deny"
-
-	// toolSendMessageToUserAsync is Codex's async user-messaging tool blocked in delegated sessions.
-	toolSendMessageToUserAsync = "send_message_to_user_async"
-
-	// toolRequestUserInputAsync is Codex's async user-input tool blocked in delegated sessions.
-	toolRequestUserInputAsync = "request_user_input_async"
 
 	// asyncUserToolDenyReason explains to delegated Codex subagents why async user-messaging tools are denied.
 	asyncUserToolDenyReason = "Async user-messaging tools are unsupported in non-interactive Subfleet sessions. " +
@@ -119,15 +114,14 @@ func handleSessionStart(ctx context.Context, runner hook.Runner, env hook.Env) (
 		})
 	case sourceCompact, sourceResume:
 		msg, err = runner.Restore(ctx, hook.RestoreInput{
-			RetainsInstructions:    input.Source == sourceResume,
-			IncludeInstructions:    true,
-			ConversationID:         input.SessionID,
-			CWD:                    input.CWD,
-			BoundSession:           env.BoundSession,
-			ManagedByHooks:         env.ManagedByHooks,
-			RequireCheckpoint:      false,
-			CheckpointSource:       "",
-			FallbackToSessionStart: true,
+			RetainsInstructions: input.Source == sourceResume,
+			IncludeInstructions: true,
+			ConversationID:      input.SessionID,
+			CWD:                 input.CWD,
+			BoundSession:        env.BoundSession,
+			ManagedByHooks:      env.ManagedByHooks,
+			RequireCheckpoint:   false,
+			CheckpointSource:    "",
 		})
 	default:
 		return nil, nil
@@ -165,15 +159,10 @@ func handlePreTool(env hook.Env) ([]byte, error) {
 	if !hasSession || strings.TrimSpace(sessionID) == "" {
 		return nil, nil
 	}
-	if !isBlockedDelegatedTool(input.ToolName) {
+	if !codexpolicy.IsBlocked(input.ToolName) {
 		return nil, nil
 	}
 	return marshalPreToolDenyReply(asyncUserToolDenyReason)
-}
-
-// isBlockedDelegatedTool reports whether toolName is a Codex async user-messaging tool blocked in delegated sessions.
-func isBlockedDelegatedTool(toolName string) bool {
-	return toolName == toolSendMessageToUserAsync || toolName == toolRequestUserInputAsync
 }
 
 // extractPostToolPayloads returns ordered candidate JSON payloads for Subfleet MCP tool calls.

@@ -139,19 +139,18 @@ func TestSessionStartDispatch(t *testing.T) {
 	t.Run("reason_resume_dispatches_restore", func(t *testing.T) {
 		t.Parallel()
 
-		// Arrange mock runner expecting Restore with FallbackToSessionStart=true.
+		// Arrange mock runner expecting direct Restore.
 		ctrl := gomock.NewController(t)
 		runner := NewMockRunner(ctrl)
 		runner.EXPECT().Restore(gomock.Any(), hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         "pi-sess-2",
-			CWD:                    "/workspace",
-			BoundSession:           mo.None[string](),
-			ManagedByHooks:         true,
-			RequireCheckpoint:      false,
-			CheckpointSource:       "",
-			FallbackToSessionStart: true,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      "pi-sess-2",
+			CWD:                 "/workspace",
+			BoundSession:        mo.None[string](),
+			ManagedByHooks:      true,
+			RequireCheckpoint:   false,
+			CheckpointSource:    "",
 		}).Return("<subfleet_restored/>", nil)
 
 		// Act: invoke session-start hook with reason=resume.
@@ -225,7 +224,7 @@ func TestSessionStartDispatch(t *testing.T) {
 	})
 }
 
-// TestCompactDispatch verifies compact event routes to Restore with FallbackToSessionStart=true.
+// TestCompactDispatch verifies compact event routes to direct Restore.
 func TestCompactDispatch(t *testing.T) {
 	t.Parallel()
 
@@ -233,15 +232,14 @@ func TestCompactDispatch(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	runner := NewMockRunner(ctrl)
 	runner.EXPECT().Restore(gomock.Any(), hook.RestoreInput{
-		RetainsInstructions:    false,
-		IncludeInstructions:    false,
-		ConversationID:         "pi-compact-1",
-		CWD:                    "/workspace",
-		BoundSession:           mo.Some("sf-bound-2"),
-		ManagedByHooks:         false,
-		RequireCheckpoint:      false,
-		CheckpointSource:       "",
-		FallbackToSessionStart: true,
+		RetainsInstructions: false,
+		IncludeInstructions: false,
+		ConversationID:      "pi-compact-1",
+		CWD:                 "/workspace",
+		BoundSession:        mo.Some("sf-bound-2"),
+		ManagedByHooks:      false,
+		RequireCheckpoint:   false,
+		CheckpointSource:    "",
 	}).Return("<subfleet_restored>ok</subfleet_restored>", nil)
 
 	// Act: invoke compact hook.

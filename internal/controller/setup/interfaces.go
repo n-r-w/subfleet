@@ -3,6 +3,7 @@ package setup
 
 import (
 	"context"
+	"strings"
 
 	"github.com/samber/mo"
 )
@@ -38,26 +39,20 @@ type OrchestratorAgent struct {
 	ClientSettings  mo.Option[[]byte]
 }
 
-// OrchestratorConfig holds loaded orchestrator config before client selection and body resolution.
-type OrchestratorConfig struct {
-	Name            string
-	HasInstructions bool
-	ResolveBody     func() (string, error)
-	Clients         map[string][]byte
+// Client retains the original argument for diagnostics and its lookup key for dispatch.
+type Client struct {
+	Original string
+	Key      string
 }
 
-// Command carries raw CLI inputs for one host-client setup invocation.
-type Command struct {
-	Client       string
-	ConfigDir    string
-	DryRun       bool
-	Uninstall    bool
-	Orchestrator mo.Option[OrchestratorConfig]
+// NewClient normalizes a client name for setup.
+func NewClient(name string) Client {
+	return Client{Original: name, Key: strings.ToLower(strings.TrimSpace(name))}
 }
 
-// Request carries validated CLI inputs for one host-client setup invocation.
+// Request carries prepared CLI inputs for one host-client setup invocation.
 type Request struct {
-	Client            string
+	Client            Client
 	BinaryPath        string
 	ConfigDir         string
 	DryRun            bool

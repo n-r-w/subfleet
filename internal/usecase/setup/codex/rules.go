@@ -14,6 +14,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/client"
 	domainconfig "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/pkg/codexpolicy"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 )
 
@@ -118,7 +119,7 @@ func (s *Service) buildHooksInstallSpec(binaryPath string) HooksSpec {
 				EventKey:    eventKeyPreToolUse,
 				MatchSubcmd: s.preToolSubcmd(),
 				Group: HookGroupSpec{
-					Matcher: preToolMatcher,
+					Matcher: codexpolicy.Matcher(),
 					Hooks: []HookCommandSpec{
 						{
 							BinaryPath: binaryPath,
@@ -559,25 +560,9 @@ func extractHookKeySuffix(key string, prefixes ...string) string {
 
 // isSubfleetCommand reports whether command invokes a Subfleet Codex hook subcommand.
 func (s *Service) isSubfleetCommand(command string) bool {
-	return commandHasSubcommand(command, s.sessionStartSubcmd()) ||
-		commandHasSubcommand(command, s.postToolSubcmd()) ||
-		commandHasSubcommand(command, s.preToolSubcmd())
-}
-
-// commandHasSubcommand reports whether command contains subcmd as a token-bounded subcommand.
-func commandHasSubcommand(command, subcmd string) bool {
-	rest := command
-	for {
-		idx := strings.Index(rest, subcmd)
-		if idx < 0 {
-			return false
-		}
-		after := rest[idx+len(subcmd):]
-		if after == "" || after[0] == ' ' || after[0] == '\t' {
-			return true
-		}
-		rest = rest[idx+1:]
-	}
+	return setupuc.HookSubcommand(s.sessionStartSubcmd()).Matches(command) ||
+		setupuc.HookSubcommand(s.postToolSubcmd()).Matches(command) ||
+		setupuc.HookSubcommand(s.preToolSubcmd()).Matches(command)
 }
 
 // installAction returns create, update, or unchanged for an install operation.

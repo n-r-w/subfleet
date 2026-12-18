@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/samber/mo"
 
@@ -73,45 +72,54 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 	if err != nil {
 		return fmt.Errorf("read environment: %w", err)
 	}
-	configPath := cmp.Or(c.Config, cfgEnv.ConfigPath)
-	var agentCfgOpt mo.Option[setup.OrchestratorConfig]
-	if !c.Uninstall || !strings.EqualFold(strings.TrimSpace(c.Client), domainclient.Pi) {
-		agentCfgOpt, err = loadOrchestratorConfig(configPath, c.Uninstall)
-		if err != nil {
-			return fmt.Errorf("load orchestrator agent configuration: %w", err)
+	client := setup.NewClient(c.Client)
+	var agentOpt mo.Option[setup.OrchestratorAgent]
+	if !c.Uninstall || client.Key != domainclient.Pi {
+		loaded, loadErr := loadOrchestratorConfig(cmp.Or(c.Config, cfgEnv.ConfigPath), c.Uninstall)
+		if loadErr != nil {
+			return fmt.Errorf("load orchestrator agent configuration: %w", loadErr)
+		}
+		if cfg, ok := loaded.Get(); ok {
+			agent, resolveErr := resolveSetupAgent(cfg, client.Key, c.Uninstall)
+			if resolveErr != nil {
+				return resolveErr
+			}
+			agentOpt = mo.Some(agent)
 		}
 	}
-	return newSetupController().RunCommand(ctx, setup.Command{
-		Client:       c.Client,
-		ConfigDir:    c.ConfigDir,
-		DryRun:       c.DryRun,
-		Uninstall:    c.Uninstall,
-		Orchestrator: agentCfgOpt,
+	return newSetupController().Run(ctx, setup.Request{
+		Client:            client,
+		BinaryPath:        "",
+		ConfigDir:         c.ConfigDir,
+		DryRun:            c.DryRun,
+		Uninstall:         c.Uninstall,
+		OrchestratorAgent: agentOpt,
 	}, rt.stdout)
 }
 
-// loadOrchestratorConfig loads the orchestrator section and maps it to the setup controller input DTO.
-func loadOrchestratorConfig(configPath string, uninstall bool) (mo.Option[setup.OrchestratorConfig], error) {
-	var (
-		agentCfgOpt mo.Option[config.OrchestratorAgent]
-		err         error
-	)
+// loadOrchestratorConfig skips installation-only validation during uninstall.
+func loadOrchestratorConfig(configPath string, uninstall bool) (mo.Option[config.OrchestratorAgent], error) {
 	if uninstall {
-		agentCfgOpt, err = config.LoadOrchestratorAgentForUninstall(configPath)
-	} else {
-		agentCfgOpt, err = config.LoadOrchestratorAgent(configPath, app.OrchestratorClientDecoders())
+		return config.LoadOrchestratorAgentForUninstall(configPath)
 	}
-	if err != nil {
-		return mo.None[setup.OrchestratorConfig](), err
+	return config.LoadOrchestratorAgent(configPath, app.OrchestratorClientDecoders())
+}
+
+// resolveSetupAgent prepares only the selected client's settings and installation instructions.
+func resolveSetupAgent(cfg config.OrchestratorAgent, key string, uninstall bool) (setup.OrchestratorAgent, error) {
+	var body string
+	if !uninstall {
+		resolved, err := cfg.ResolvedBody()
+		if err != nil {
+			return setup.OrchestratorAgent{}, fmt.Errorf("resolve orchestrator instructions: %w", err)
+		}
+		body = resolved
 	}
-	agentCfg, ok := agentCfgOpt.Get()
-	if !ok {
-		return mo.None[setup.OrchestratorConfig](), nil
-	}
-	return mo.Some(setup.OrchestratorConfig{
-		Name:            agentCfg.AgentName,
-		HasInstructions: agentCfg.HasInstructions(),
-		ResolveBody:     agentCfg.ResolvedBody,
-		Clients:         agentCfg.Clients,
-	}), nil
+	raw, present := cfg.Clients[key]
+	return setup.OrchestratorAgent{
+		Name:            cfg.AgentName,
+		HasInstructions: cfg.HasInstructions(),
+		Body:            body,
+		ClientSettings:  mo.TupleToOption(raw, present),
+	}, nil
 }

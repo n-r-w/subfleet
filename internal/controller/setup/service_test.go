@@ -26,7 +26,7 @@ func TestServiceRun(t *testing.T) {
 		uc.EXPECT().Names().Return([]string{"antigravity", "codex"})
 
 		liveReq := Request{
-			Client:            "antigravity",
+			Client:            NewClient("antigravity"),
 			BinaryPath:        "/usr/local/bin/subfleet",
 			ConfigDir:         "/tmp/cfg",
 			DryRun:            false,
@@ -81,7 +81,7 @@ func TestServiceRun(t *testing.T) {
 		// Act & Assert blank client fails before calling Setup.
 		var out bytes.Buffer
 		err := svc.Run(t.Context(), Request{
-			Client:            "   ",
+			Client:            NewClient("   "),
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -95,7 +95,7 @@ func TestServiceRun(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		err = svc.Run(ctx, Request{
-			Client:            "antigravity",
+			Client:            NewClient("antigravity"),
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -106,7 +106,7 @@ func TestServiceRun(t *testing.T) {
 
 		// Act & Assert usecase error propagates unchanged without writing actions.
 		err = svc.Run(t.Context(), Request{
-			Client:            "antigravity",
+			Client:            NewClient("antigravity"),
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -115,101 +115,5 @@ func TestServiceRun(t *testing.T) {
 		}, &out)
 		require.ErrorContains(t, err, "boom")
 		require.Empty(t, out.String())
-	})
-}
-
-// TestServiceRunCommand verifies orchestrator config resolution, client-settings lookup, and uninstall skipping body.
-func TestServiceRunCommand(t *testing.T) {
-	t.Parallel()
-
-	t.Run("resolves instruction body and client settings on install", func(t *testing.T) {
-		t.Parallel()
-
-		// Arrange a mock usecase expecting resolved body and normalized client settings.
-		ctrl := gomock.NewController(t)
-		uc := NewMockUsecase(ctrl)
-		uc.EXPECT().Setup(gomock.Any(), Request{
-			Client:     "  Antigravity ",
-			BinaryPath: "",
-			ConfigDir:  "/tmp/ag",
-			DryRun:     true,
-			Uninstall:  false,
-			OrchestratorAgent: mo.Some(OrchestratorAgent{
-				Name:            "orch",
-				HasInstructions: true,
-				Body:            "Lead carefully.",
-				ClientSettings:  mo.Some([]byte(`{"description":"desc"}`)),
-			}),
-		}).Return([]Action{{Kind: ActionCreate, Path: "/tmp/ag/mcp_config.json"}}, nil)
-
-		svc := New(uc)
-		var out bytes.Buffer
-
-		// Act by running setup command with orchestrator config.
-		err := svc.RunCommand(t.Context(), Command{
-			Client:    "  Antigravity ",
-			ConfigDir: "/tmp/ag",
-			DryRun:    true,
-			Uninstall: false,
-			Orchestrator: mo.Some(OrchestratorConfig{
-				Name:            "orch",
-				HasInstructions: true,
-				ResolveBody:     func() (string, error) { return "Lead carefully.", nil },
-				Clients:         map[string][]byte{"antigravity": []byte(`{"description":"desc"}`)},
-			}),
-		}, &out)
-
-		// Assert formatted dry-run output is written.
-		require.NoError(t, err)
-		require.Equal(t, "create: /tmp/ag/mcp_config.json (dry-run)\n", out.String())
-	})
-
-	t.Run("skips instruction body resolution on uninstall and propagates body errors on install", func(t *testing.T) {
-		t.Parallel()
-
-		// Arrange a mock usecase expecting empty body on uninstall even if ResolveBody would fail.
-		ctrl := gomock.NewController(t)
-		uc := NewMockUsecase(ctrl)
-		uc.EXPECT().Setup(gomock.Any(), Request{
-			Client:     "codex",
-			BinaryPath: "",
-			ConfigDir:  "",
-			DryRun:     false,
-			Uninstall:  true,
-			OrchestratorAgent: mo.Some(OrchestratorAgent{
-				Name:            "orch",
-				HasInstructions: true,
-				Body:            "",
-				ClientSettings:  mo.None[[]byte](),
-			}),
-		}).Return(nil, nil)
-
-		svc := New(uc)
-		bodyErrCfg := mo.Some(OrchestratorConfig{
-			Name:            "orch",
-			HasInstructions: true,
-			ResolveBody:     func() (string, error) { return "", errors.New("missing file") },
-			Clients:         map[string][]byte{"antigravity": []byte(`{}`)},
-		})
-
-		// Act uninstall does not invoke ResolveBody.
-		require.NoError(t, svc.RunCommand(t.Context(), Command{
-			Client:       "codex",
-			ConfigDir:    "",
-			DryRun:       false,
-			Uninstall:    true,
-			Orchestrator: bodyErrCfg,
-		}, nil))
-
-		// Act install propagates the wrapped instruction resolution error before calling usecase.
-		err := svc.RunCommand(t.Context(), Command{
-			Client:       "codex",
-			ConfigDir:    "",
-			DryRun:       false,
-			Uninstall:    false,
-			Orchestrator: bodyErrCfg,
-		}, nil)
-		require.ErrorContains(t, err, "resolve orchestrator instructions")
-		require.ErrorContains(t, err, "missing file")
 	})
 }

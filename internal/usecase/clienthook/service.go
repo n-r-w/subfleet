@@ -122,7 +122,7 @@ func (s *Service) restoreWithCheckpoint(ctx context.Context, req hook.RestoreInp
 	return withInstructions(msg, resp.OrchestratorInstructions, req.IncludeInstructions), nil
 }
 
-// restoreDirect handles non-checkpoint-gated restore with optional top-level SessionStart fallback (branch d).
+// restoreDirect handles non-checkpoint-gated restore with top-level SessionStart fallback (branch d).
 func (s *Service) restoreDirect(ctx context.Context, req hook.RestoreInput) (string, error) {
 	if s.daemon == nil {
 		return "", nil
@@ -133,10 +133,7 @@ func (s *Service) restoreDirect(ctx context.Context, req hook.RestoreInput) (str
 		previousDigest = state.InstructionDigest
 	}
 	if !req.BoundSession.IsPresent() && state.OrchestratorToken == "" {
-		if req.FallbackToSessionStart {
-			return s.fallbackSessionStart(ctx, req, previousDigest)
-		}
-		return "", nil
+		return s.fallbackSessionStart(ctx, req, previousDigest)
 	}
 	resp, err := s.daemon.Restore(ctx, RestoreRequest{
 		SessionID:         req.BoundSession,
@@ -149,7 +146,7 @@ func (s *Service) restoreDirect(ctx context.Context, req hook.RestoreInput) (str
 		WorkflowTakesToken: !req.BoundSession.IsPresent(),
 		ManagedByHooks:     req.ManagedByHooks,
 	}, resp)
-	if msg == "" && req.FallbackToSessionStart && !req.BoundSession.IsPresent() {
+	if msg == "" && !req.BoundSession.IsPresent() {
 		return s.fallbackSessionStart(ctx, req, previousDigest)
 	}
 	digest := instructionDigest(resp.OrchestratorInstructions, req.IncludeInstructions)

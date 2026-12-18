@@ -83,15 +83,14 @@ func handleSessionStart(ctx context.Context, runner hook.Runner, env hook.Env) (
 		})
 	case reasonResume:
 		msg, err = runner.Restore(ctx, hook.RestoreInput{
-			RetainsInstructions:    false,
-			IncludeInstructions:    false,
-			ConversationID:         input.SessionID,
-			CWD:                    input.CWD,
-			BoundSession:           env.BoundSession,
-			ManagedByHooks:         env.ManagedByHooks,
-			RequireCheckpoint:      false,
-			CheckpointSource:       "",
-			FallbackToSessionStart: true,
+			RetainsInstructions: false,
+			IncludeInstructions: false,
+			ConversationID:      input.SessionID,
+			CWD:                 input.CWD,
+			BoundSession:        env.BoundSession,
+			ManagedByHooks:      env.ManagedByHooks,
+			RequireCheckpoint:   false,
+			CheckpointSource:    "",
 		})
 	case reasonReload:
 		return nil, nil
@@ -115,15 +114,14 @@ func handleCompact(ctx context.Context, runner hook.Runner, env hook.Env) ([]byt
 	}
 
 	msg, err := runner.Restore(ctx, hook.RestoreInput{
-		RetainsInstructions:    false,
-		IncludeInstructions:    false,
-		ConversationID:         input.SessionID,
-		CWD:                    input.CWD,
-		BoundSession:           env.BoundSession,
-		ManagedByHooks:         env.ManagedByHooks,
-		RequireCheckpoint:      false,
-		CheckpointSource:       "",
-		FallbackToSessionStart: true,
+		RetainsInstructions: false,
+		IncludeInstructions: false,
+		ConversationID:      input.SessionID,
+		CWD:                 input.CWD,
+		BoundSession:        env.BoundSession,
+		ManagedByHooks:      env.ManagedByHooks,
+		RequireCheckpoint:   false,
+		CheckpointSource:    "",
 	})
 	if err != nil || msg == "" {
 		return nil, err

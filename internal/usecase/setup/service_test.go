@@ -48,7 +48,7 @@ func TestServiceSetup(t *testing.T) {
 
 	// Act & Assert case-insensitive dispatch maps Request -> Options and Action -> controller Action.
 	got, err := svc.Setup(t.Context(), setupctrl.Request{
-		Client:     "  ALPHA ",
+		Client:     setupctrl.NewClient("  ALPHA "),
 		BinaryPath: "/usr/local/bin/subfleet",
 		ConfigDir:  "/tmp/alpha",
 		DryRun:     true,
@@ -68,18 +68,18 @@ func TestServiceSetup(t *testing.T) {
 
 	// Act & Assert unknown client returns descriptive error listing sorted supported clients.
 	_, err = svc.Setup(t.Context(), setupctrl.Request{
-		Client:            "unknown",
+		Client:            setupctrl.NewClient(" UnKnown "),
 		BinaryPath:        "",
 		ConfigDir:         "",
 		DryRun:            false,
 		Uninstall:         false,
 		OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
 	})
-	require.ErrorContains(t, err, `unsupported client "unknown" (supported: alpha, beta)`)
+	require.ErrorContains(t, err, `unsupported client " UnKnown " (supported: alpha, beta)`)
 
 	// Act & Assert installer errors propagate unchanged.
 	_, err = svc.Setup(t.Context(), setupctrl.Request{
-		Client:            "beta",
+		Client:            setupctrl.NewClient("beta"),
 		BinaryPath:        "",
 		ConfigDir:         "",
 		DryRun:            false,
@@ -120,7 +120,7 @@ func TestServiceSetupResolvesBinary(t *testing.T) {
 
 	// Act install with empty BinaryPath triggers binary resolution.
 	_, err := svc.Setup(t.Context(), setupctrl.Request{
-		Client:            "alpha",
+		Client:            setupctrl.NewClient("alpha"),
 		BinaryPath:        "",
 		ConfigDir:         "",
 		DryRun:            false,
@@ -132,7 +132,7 @@ func TestServiceSetupResolvesBinary(t *testing.T) {
 
 	// Act uninstall skips binary resolution completely.
 	_, err = svc.Setup(t.Context(), setupctrl.Request{
-		Client:            "alpha",
+		Client:            setupctrl.NewClient("alpha"),
 		BinaryPath:        "",
 		ConfigDir:         "",
 		DryRun:            false,
@@ -147,7 +147,7 @@ func TestServiceSetupResolvesBinary(t *testing.T) {
 		return "", errors.New("no exe")
 	}, inst)
 	_, err = errSvc.Setup(t.Context(), setupctrl.Request{
-		Client:            "alpha",
+		Client:            setupctrl.NewClient("alpha"),
 		BinaryPath:        "",
 		ConfigDir:         "",
 		DryRun:            false,

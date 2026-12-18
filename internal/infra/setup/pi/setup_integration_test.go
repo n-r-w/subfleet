@@ -59,12 +59,13 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 
 		// Act: run dry-run install.
 		var out bytes.Buffer
-		require.NoError(t, ctrl.RunCommand(t.Context(), setupctrl.Command{
-			Client:       domainclient.Pi,
-			ConfigDir:    cfgDir,
-			DryRun:       true,
-			Uninstall:    false,
-			Orchestrator: mo.None[setupctrl.OrchestratorConfig](),
+		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+			BinaryPath:        "",
+			Client:            setupctrl.NewClient(domainclient.Pi),
+			ConfigDir:         cfgDir,
+			DryRun:            true,
+			Uninstall:         false,
+			OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
 		}, &out))
 
 		// Assert dry-run reports update + create without modifying disk.
@@ -78,12 +79,13 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 
 		// Act: run real install.
 		out.Reset()
-		require.NoError(t, ctrl.RunCommand(t.Context(), setupctrl.Command{
-			Client:       domainclient.Pi,
-			ConfigDir:    cfgDir,
-			DryRun:       false,
-			Uninstall:    false,
-			Orchestrator: mo.None[setupctrl.OrchestratorConfig](),
+		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+			BinaryPath:        "",
+			Client:            setupctrl.NewClient(domainclient.Pi),
+			ConfigDir:         cfgDir,
+			DryRun:            false,
+			Uninstall:         false,
+			OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
 		}, &out))
 
 		// Assert mcp.json preserves existing entries and adds subfleet, and extension starts with ownership marker.
@@ -106,12 +108,13 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 
 		// Act: re-run install with identical inputs.
 		out.Reset()
-		require.NoError(t, ctrl.RunCommand(t.Context(), setupctrl.Command{
-			Client:       domainclient.Pi,
-			ConfigDir:    cfgDir,
-			DryRun:       false,
-			Uninstall:    false,
-			Orchestrator: mo.None[setupctrl.OrchestratorConfig](),
+		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+			BinaryPath:        "",
+			Client:            setupctrl.NewClient(domainclient.Pi),
+			ConfigDir:         cfgDir,
+			DryRun:            false,
+			Uninstall:         false,
+			OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
 		}, &out))
 
 		// Assert strict idempotency.
@@ -120,16 +123,17 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 
 		// Act: uninstall even when orchestrator config has an invalid agent name and malformed settings.
 		out.Reset()
-		require.NoError(t, ctrl.RunCommand(t.Context(), setupctrl.Command{
-			Client:    domainclient.Pi,
-			ConfigDir: cfgDir,
-			DryRun:    false,
-			Uninstall: true,
-			Orchestrator: mo.Some(setupctrl.OrchestratorConfig{
+		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+			BinaryPath: "",
+			Client:     setupctrl.NewClient(domainclient.Pi),
+			ConfigDir:  cfgDir,
+			DryRun:     false,
+			Uninstall:  true,
+			OrchestratorAgent: mo.Some(setupctrl.OrchestratorAgent{
 				Name:            "tools",
 				HasInstructions: false,
-				ResolveBody:     func() (string, error) { return "", nil },
-				Clients:         map[string][]byte{domainclient.Pi: []byte("{bad-json")},
+				Body:            "",
+				ClientSettings:  mo.Some([]byte("{bad-json")),
 			}),
 		}, &out))
 
@@ -149,12 +153,13 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 
 		// Act: repeat uninstall reports unchanged.
 		out.Reset()
-		require.NoError(t, ctrl.RunCommand(t.Context(), setupctrl.Command{
-			Client:       domainclient.Pi,
-			ConfigDir:    cfgDir,
-			DryRun:       false,
-			Uninstall:    true,
-			Orchestrator: mo.None[setupctrl.OrchestratorConfig](),
+		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+			BinaryPath:        "",
+			Client:            setupctrl.NewClient(domainclient.Pi),
+			ConfigDir:         cfgDir,
+			DryRun:            false,
+			Uninstall:         true,
+			OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
 		}, &out))
 		require.Contains(t, out.String(), "unchanged: "+mcpPath)
 		require.Contains(t, out.String(), "unchanged: "+extPath)
@@ -177,12 +182,13 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 
 			// Act & Assert install refuses foreign file without creating mcp.json.
 			var out bytes.Buffer
-			err := ctrl.RunCommand(t.Context(), setupctrl.Command{
-				Client:       domainclient.Pi,
-				ConfigDir:    "",
-				DryRun:       false,
-				Uninstall:    false,
-				Orchestrator: mo.None[setupctrl.OrchestratorConfig](),
+			err := ctrl.Run(t.Context(), setupctrl.Request{
+				BinaryPath:        "",
+				Client:            setupctrl.NewClient(domainclient.Pi),
+				ConfigDir:         "",
+				DryRun:            false,
+				Uninstall:         false,
+				OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
 			}, &out)
 			require.ErrorContains(t, err, "not managed by Subfleet")
 			_, statErr := os.Stat(mcpPath)
@@ -195,39 +201,42 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 			require.NoError(t, os.Symlink(target, extPath))
 
 			// Act & Assert install and uninstall both refuse symlink without touching mcp.json.
-			err = ctrl.RunCommand(t.Context(), setupctrl.Command{
-				Client:       domainclient.Pi,
-				ConfigDir:    "",
-				DryRun:       false,
-				Uninstall:    false,
-				Orchestrator: mo.None[setupctrl.OrchestratorConfig](),
+			err = ctrl.Run(t.Context(), setupctrl.Request{
+				BinaryPath:        "",
+				Client:            setupctrl.NewClient(domainclient.Pi),
+				ConfigDir:         "",
+				DryRun:            false,
+				Uninstall:         false,
+				OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
 			}, &out)
 			require.ErrorContains(t, err, "not a regular file")
 			_, statErr = os.Stat(mcpPath)
 			require.ErrorIs(t, statErr, os.ErrNotExist)
 
-			err = ctrl.RunCommand(t.Context(), setupctrl.Command{
-				Client:       domainclient.Pi,
-				ConfigDir:    "",
-				DryRun:       false,
-				Uninstall:    true,
-				Orchestrator: mo.None[setupctrl.OrchestratorConfig](),
+			err = ctrl.Run(t.Context(), setupctrl.Request{
+				BinaryPath:        "",
+				Client:            setupctrl.NewClient(domainclient.Pi),
+				ConfigDir:         "",
+				DryRun:            false,
+				Uninstall:         true,
+				OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
 			}, &out)
 			require.ErrorContains(t, err, "not a regular file")
 
 			// Arrange clean dir and reserved Pi CLI flag name.
 			cleanDir := t.TempDir()
 			cleanMCPPath := filepath.Join(cleanDir, testMCPConfigFileName)
-			err = ctrl.RunCommand(t.Context(), setupctrl.Command{
-				Client:    domainclient.Pi,
-				ConfigDir: cleanDir,
-				DryRun:    false,
-				Uninstall: false,
-				Orchestrator: mo.Some(setupctrl.OrchestratorConfig{
+			err = ctrl.Run(t.Context(), setupctrl.Request{
+				BinaryPath: "",
+				Client:     setupctrl.NewClient(domainclient.Pi),
+				ConfigDir:  cleanDir,
+				DryRun:     false,
+				Uninstall:  false,
+				OrchestratorAgent: mo.Some(setupctrl.OrchestratorAgent{
 					Name:            "agent-dir",
 					HasInstructions: false,
-					ResolveBody:     func() (string, error) { return "", nil },
-					Clients:         nil,
+					Body:            "",
+					ClientSettings:  mo.None[[]byte](),
 				}),
 			}, &out)
 			require.ErrorContains(t, err, "--agent-dir")

@@ -125,15 +125,14 @@ func handlePreInvocation(ctx context.Context, runner hook.Runner, env hook.Env) 
 		return nil, err
 	}
 	msg, err := runner.Restore(ctx, hook.RestoreInput{
-		RetainsInstructions:    false,
-		IncludeInstructions:    false,
-		ConversationID:         input.ConversationID,
-		CWD:                    input.CWD,
-		BoundSession:           env.BoundSession,
-		ManagedByHooks:         env.ManagedByHooks,
-		RequireCheckpoint:      true,
-		CheckpointSource:       input.TranscriptPath,
-		FallbackToSessionStart: false,
+		RetainsInstructions: false,
+		IncludeInstructions: false,
+		ConversationID:      input.ConversationID,
+		CWD:                 input.CWD,
+		BoundSession:        env.BoundSession,
+		ManagedByHooks:      env.ManagedByHooks,
+		RequireCheckpoint:   true,
+		CheckpointSource:    input.TranscriptPath,
 	})
 	if err != nil || msg == "" {
 		return nil, err

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
+	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 	claudeuc "github.com/n-r-w/subfleet/internal/usecase/setup/claude"
 )
 
@@ -306,7 +307,7 @@ func stripSubfleetFromGroup(
 		if unmarshalErr := json.Unmarshal(rawHandler, &h); unmarshalErr != nil {
 			return nil, false, false, unmarshalErr
 		}
-		if h.Type == hookCommandType && commandHasSubcommand(h.Command, subcmd) {
+		if h.Type == hookCommandType && setupuc.HookSubcommand(subcmd).Matches(h.Command) {
 			matched = true
 			continue
 		}
@@ -328,22 +329,6 @@ func stripSubfleetFromGroup(
 		return nil, false, false, err
 	}
 	return jsontext.Value(encodedGroup), true, false, nil
-}
-
-// commandHasSubcommand reports whether command contains subcmd as a token-bounded subcommand.
-func commandHasSubcommand(command, subcmd string) bool {
-	rest := command
-	for {
-		idx := strings.Index(rest, subcmd)
-		if idx < 0 {
-			return false
-		}
-		after := rest[idx+len(subcmd):]
-		if after == "" || after[0] == ' ' || after[0] == '\t' {
-			return true
-		}
-		rest = rest[idx+1:]
-	}
 }
 
 // readHooksMap decodes the top-level "hooks" object from doc or returns an empty map if absent.
