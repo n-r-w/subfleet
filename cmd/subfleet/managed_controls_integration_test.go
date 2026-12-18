@@ -77,6 +77,21 @@ func checkCodexControls(
 		require.NotNil(t, receipt.JSON200)
 		return receipt.JSON200
 	}
+	if scenario == "steer-disconnect" {
+		// Assert a lost reply interrupts the turn but cannot undo the matching user item.
+		ended := wait(func(v *operator.WebTaskResponse) bool { return v.Chat.Status == "failed" })
+		require.Equal(t, "completed", read("guide").Disposition)
+		var delivered []string
+		for _, event := range ended.Timeline {
+			if event.Kind == "turn_steered" {
+				require.Equal(t, *a.AttemptId, event.Chat.AttemptId)
+				delivered = append(delivered, *event.Chat.Text)
+			}
+		}
+		require.Equal(t, []string{"guide"}, delivered)
+		require.True(t, ended.Chat.Controls.Paused)
+		return
+	}
 	first := wait(func(v *operator.WebTaskResponse) bool { return read("guide").Disposition == "completed" })
 	require.True(t, first.Chat.Controls.Pending)
 	require.Equal(t, "fixture", first.Chat.Controls.Effective.Model)
@@ -257,7 +272,9 @@ func replyControl(
 			)
 			return
 		}
-		reply(map[string]string{"turnId": "turn"})
+		if scenario != "steer-disconnect" {
+			reply(map[string]string{"turnId": "turn"})
+		}
 		write(
 			map[string]any{
 				"method": "item/started",

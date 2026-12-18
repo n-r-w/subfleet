@@ -103,6 +103,10 @@ func begin(r ManagedRecord, msg chat.Message, queued bool) ManagedRecord {
 	v.Diagnostic = ""
 	r.Message = msg
 	r.Queued = queued
+	// Readback during reapplication is not proof that this turn used the override.
+	if v.Controls.Pending() {
+		v.Controls.UsedRevision = 0
+	}
 	r.Selection = NextSettings{
 		Choice:   v.Controls.Desired,
 		Revision: v.Controls.SettingsRevision,

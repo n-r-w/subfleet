@@ -25,13 +25,19 @@ type Typing = {
   item?: number;
   revision?: number;
 };
-type Operation = { id: string; intent: Intent; receipt?: Receipt; error?: string; source?: Draft };
+export type Operation = {
+  id: string;
+  intent: Intent;
+  receipt?: Receipt;
+  error?: string;
+  source?: Draft;
+};
 type Local = {
   drafts: Record<string, Draft>;
   edits: Record<string, Edit>;
   pending: Record<string, Operation>;
   created?: string;
-  failed?: Record<string, Operation>;
+  failed?: Record<string, Operation[]>;
 };
 function keyOf(intent: Intent) {
   return intent.kind === 'create' ? 'create' : intent.task;
@@ -40,8 +46,46 @@ function keyOf(intent: Intent) {
 // Only an unresolved HTTP intent locks mutations. Once admitted, a turn
 // may still be awaiting native delivery while the operator appends work.
 function blocking(state: Local, key: string) {
-  return Object.values(state.pending).find((op) => !op.receipt && keyOf(op.intent) === key);
+  const unresolved = Object.values(state.pending).filter(
+    (op) => !op.receipt && keyOf(op.intent) === key,
+  );
+  // A content-free reopen may be needed before retrying the original Send.
+  return unresolved.find((op) => op.intent.kind === 'open') ?? unresolved[0];
 }
+
+function blocksOpen(op?: Operation) {
+  return !!op && !(op.intent.kind === 'send' && op.error);
+}
+
+function failures(state: Local, key: string, op: Operation, failed: boolean) {
+  // A different draft or a content-free mutation never consumes recoverable input.
+  const keep = (state.failed?.[key] ?? []).filter(
+    (old) => old.source && old.source !== op.source && old.receipt?.delivery !== 'acknowledged',
+  );
+  if (failed) keep.push(op);
+  return { ...state.failed, [key]: keep };
+}
+
+const tabKey = 'subfleet:tab';
+const liveKey = 'subfleet:live-tab';
+
+// A copied tab and a reload after a renderer crash both lack a clean handoff.
+// Silence permits reading a snapshot, never taking ownership of its journal.
+async function orphanedJournal(tab: string) {
+  const probe = new BroadcastChannel(`workbench:${tab}`);
+  const alive = await new Promise<boolean>((resolve) => {
+    const timeout = setTimeout(() => resolve(false), 200);
+    probe.onmessage = ({ data }) => {
+      if (data !== 'owned') return;
+      clearTimeout(timeout);
+      resolve(true);
+    };
+    probe.postMessage('probe');
+  });
+  probe.close();
+  if (!alive) return get<Local>(`workbench:${tab}`);
+}
+
 export type Workbench = ReturnType<typeof useWorkbench>;
 
 export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
@@ -65,8 +109,9 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
   useEffect(() => {
     let active = true;
     let release: (() => void) | undefined;
+    let handoff: (() => void) | undefined;
     async function restore() {
-      let tab = sessionStorage.getItem('subfleet:tab') ?? randomId();
+      let tab = sessionStorage.getItem(tabKey) ?? randomId();
       // Duplicating a tab also copies sessionStorage. A live owner keeps
       // its journal; the duplicate starts a new one instead of sharing it.
       while (navigator.locks) {
@@ -85,8 +130,29 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
         if (held) break;
         tab = randomId();
       }
-      sessionStorage.setItem('subfleet:tab', tab);
       key.current = `workbench:${tab}`;
+      if (navigator.locks) sessionStorage.setItem(tabKey, tab);
+      else {
+        // Plain HTTP: only reuse a key explicitly handed off by a departing document.
+        const previous = sessionStorage.getItem(liveKey);
+        if (previous) {
+          const snapshot = await orphanedJournal(previous);
+          if (!active) return;
+          if (snapshot) await set(key.current, snapshot);
+          if (!active) return;
+        }
+        const channel = new BroadcastChannel(key.current);
+        channel.onmessage = ({ data }) => {
+          if (data === 'probe') channel.postMessage('owned');
+        };
+        sessionStorage.removeItem(tabKey);
+        sessionStorage.setItem(liveKey, tab);
+        handoff = () => {
+          channel.close();
+          sessionStorage.removeItem(liveKey);
+          sessionStorage.setItem(tabKey, tab);
+        };
+      }
       const saved = (await get<Local>(key.current)) ?? current.current;
       if (!active) return;
       const tail = sessionStorage.getItem(key.current);
@@ -115,8 +181,9 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
     // Reload can abort IndexedDB writes queued behind large image blobs.
     // Hand off only the uncommitted keystrokes, never a request or a file.
     function pageHide(event: PageTransitionEvent) {
-      if (!event.persisted && typing.current)
-        sessionStorage.setItem(key.current, JSON.stringify(typing.current));
+      if (event.persisted) return;
+      handoff?.();
+      if (typing.current) sessionStorage.setItem(key.current, JSON.stringify(typing.current));
     }
     window.addEventListener('pagehide', pageHide);
     void restore().catch((error) => {
@@ -129,6 +196,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
       active = false;
       window.removeEventListener('pagehide', pageHide);
       release?.();
+      handoff?.();
     };
   }, [unavailable]);
 
@@ -196,7 +264,6 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
       if (state.pending[op.id] !== op) return;
       const pending = { ...state.pending };
       const drafts = { ...state.drafts };
-      const failed = { ...state.failed };
       const edits = { ...state.edits };
       const accepted = receipt.delivery === 'acknowledged';
       const waiting =
@@ -205,9 +272,14 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
         ['send', 'resume', 'steer', 'command'].includes(intent.kind);
       if (waiting) pending[op.id] = { ...op, receipt };
       else delete pending[op.id];
-      if (receipt.disposition === 'failed' || receipt.disposition === 'uncertain') {
-        failed[key] = { ...op, receipt };
-      } else if (!waiting) delete failed[key];
+      const failed = waiting
+        ? state.failed
+        : failures(
+            state,
+            key,
+            { ...op, receipt, error: undefined },
+            receipt.disposition === 'failed' || receipt.disposition === 'uncertain',
+          );
       // References survive a structured clone of the journal. Never erase
       // later typing, even a cancel/reopen of the same item with identical text.
       if (accepted || receipt.disposition === 'completed') {
@@ -218,7 +290,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
           else delete drafts[key];
         }
       }
-      report(key, receipt.error ? new Error(receipt.error) : undefined);
+      report(key);
       void save({
         ...state,
         pending,
@@ -305,7 +377,9 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
   async function run(intent: Intent, retry?: Operation) {
     const key = keyOf(intent);
     const existing = blocking(current.current, key);
-    if (!enabled || existing !== retry || (retry && sending.current.has(retry.id))) return;
+    const reopening = intent.kind === 'open' && !retry && !blocksOpen(existing);
+    if (!enabled || (!reopening && existing !== retry) || (retry && sending.current.has(retry.id)))
+      return;
     const source = retry
       ? retry.source
       : intent.kind === 'edit'
@@ -322,7 +396,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
         // This request never left the browser. Preserve newer edits and, for
         // an explicit retry, the original unresolved operation.
         const pending = { ...current.current.pending };
-        if (existing) pending[op.id] = existing;
+        if (retry) pending[op.id] = retry;
         else delete pending[op.id];
         current.current = { ...current.current, pending };
         setLocal(current.current);
@@ -336,19 +410,27 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
       const state = current.current;
       if (state.pending[op.id] !== op) return;
       const pending = { ...state.pending };
+      let failed = state.failed;
       if (error instanceof ApiError && (error.status === 400 || error.status === 409)) {
         delete pending[op.id];
-        report(key, error);
+        if (op.source) failed = failures(state, key, { ...op, error: error.message }, true);
+        else report(key, error);
         void client.invalidateQueries({ queryKey: ['task', key] });
       } else pending[op.id] = { ...op, error: String(error) };
-      void save({
-        ...state,
-        pending,
-        failed: pending[op.id] ? state.failed : { ...state.failed, [key]: op },
-      });
+      void save({ ...state, pending, failed });
     } finally {
       sending.current.delete(op.id);
     }
+  }
+
+  function consume(id: string, op: Operation, restore: boolean) {
+    const state = current.current;
+    const remaining = state.failed?.[id]?.filter((item) => item.id !== op.id) ?? [];
+    const drafts =
+      restore && op.source && !state.drafts[id]
+        ? { ...state.drafts, [id]: op.source }
+        : state.drafts;
+    void save({ ...state, drafts, failed: { ...state.failed, [id]: remaining } });
   }
 
   function acknowledgeCreation() {
@@ -358,6 +440,8 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
   return {
     local,
     pending: (id: string) => blocking(local, id),
+    blocksOpen: (id: string) => blocksOpen(blocking(local, id)),
+    consume,
     awaiting: (id: string) =>
       Object.values(local.pending).filter((op) => op.receipt && keyOf(op.intent) === id),
     ready,

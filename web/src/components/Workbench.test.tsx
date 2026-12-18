@@ -167,6 +167,27 @@ describe('Managed workbench', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('isolates copied tab storage without Web Locks and restores the original on reload', async () => {
+    vi.stubGlobal('navigator', { ...navigator, locks: undefined });
+    peer(() => undefined);
+    const first = browse('/tasks/orch-alpha');
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, 'Keep this draft');
+    // Simulate the duplicate's independent sessionStorage copied from the live tab.
+    const original = { ...sessionStorage };
+    const second = browse('/tasks/orch-alpha');
+    const other = await within(second.container).findByLabelText('Instruction');
+    expect(EditorView.findFromDOM(other)?.state.doc.toString()).toBe('');
+    typeText(other, 'Separate draft');
+    second.unmount();
+    first.unmount();
+    // A discarded document may never run pagehide. Restore its last live storage.
+    sessionStorage.clear();
+    Object.assign(sessionStorage, original);
+    browse('/tasks/orch-alpha');
+    expect((await screen.findByLabelText('Instruction')).textContent).toBe('Keep this draft');
+  });
+
   it('keeps the draft and never claims an uncertain submission if journaling fails', async () => {
     const sent: string[] = [];
     peer((path, body) => {
@@ -227,7 +248,24 @@ describe('Managed workbench', () => {
 
   it('recovers the exact original submission explicitly after a missing receipt, not a later draft', async () => {
     const sent: Record<string, string>[] = [];
+    const opens: Record<string, string>[] = [];
+    let released = false;
     peer((path, body) => {
+      if (path === 'tasks/orch-alpha' && released)
+        return Response.json({
+          ...managed,
+          chat: { ...ready, status: 'released', can_send: false, can_open: true },
+        });
+      if (path.endsWith('/open')) {
+        opens.push(body);
+        released = false;
+        return Response.json({
+          operation_id: body.operation_id,
+          kind: 'open',
+          task_id: task.id,
+          disposition: 'admitted',
+        });
+      }
       if (path.endsWith('/messages')) {
         sent.push(body);
         if (sent.length === 1) throw new TypeError('no reply');
@@ -247,10 +285,23 @@ describe('Managed workbench', () => {
     await connect();
     typeText(field, 'original draft');
     fireEvent.click(screen.getByRole('button', { name: /Send/ }));
-    const retry = await screen.findByText('Retry original request');
+    const retry = await screen.findByRole('button', { name: 'Retry original request' });
     typeText(field, 'new draft');
     expect(screen.getByText('original draft')).toBeInTheDocument();
-    fireEvent.click(retry);
+    // An idle release requires a content-free reopen, never a new Send.
+    released = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    const reopen = await screen.findByRole('button', { name: 'Resume chat' });
+    expect(retry).toBeDisabled();
+    expect(reopen).toBeEnabled();
+    fireEvent.click(reopen);
+    await waitFor(() => expect(opens).toEqual([{ operation_id: expect.any(String) }]));
+    expect(opens[0]?.operation_id).not.toBe(sent[0]?.operation_id);
+    const resumed = await screen.findByRole('button', { name: 'Retry original request' });
+    await waitFor(() => expect(resumed).toBeEnabled());
+    expect(sent).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Send/ })).toBeDisabled();
+    fireEvent.click(resumed);
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toEqual(sent[0]);
     expect(field.textContent).toBe('new draft');

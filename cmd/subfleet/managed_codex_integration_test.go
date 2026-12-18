@@ -33,7 +33,8 @@ func TestWorkbenchCodex(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
 		"tool-disconnect", "confirmation", "controls", "clamp", "resume", "wrong-thread", "inventory", "policy", "approval",
-		"text-only", "refusal", "wrong-client", "interrupted", "active", "lost-reply", "failed", "aborted",
+		"steer-disconnect", "text-only", "refusal", "wrong-client", "interrupted", "active", "lost-reply",
+		"failed", "aborted",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario) })
 	}
@@ -176,8 +177,37 @@ orchestrator:
 	sent, err := upload.SendMessage(ctx, t, client, id, message, images...)
 	require.NoError(t, err)
 	require.NotNil(t, sent.JSON202, string(sent.Body))
-	if scenario == "controls" || scenario == "clamp" || scenario == "text-only" {
+	if scenario == "controls" || scenario == "clamp" || scenario == "text-only" || scenario == "steer-disconnect" {
 		checkCodexControls(t, ctx, client, id, waitFor, scenario)
+		if scenario != "controls" {
+			return
+		}
+		// Act after the selected model has been used, then reopen with launch defaults.
+		stop()
+		stop = nil
+		client, stop = start()
+		reopened, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "reopen"})
+		require.NoError(t, e)
+		require.NotNil(t, reopened.JSON202, string(reopened.Body))
+		current := snapshot().Chat
+		// Assert the next turn still targets the saved override, not the fresh handle's model.
+		require.True(t, current.CanSend)
+		require.Equal(t, "fixture", current.Controls.Effective.Model)
+		require.Equal(t, "next", current.Controls.Desired.Model)
+		require.True(t, current.Controls.Pending)
+
+		// Act with a refusal after settings readback, followed by an accepted turn.
+		for _, text := range []string{"reject", "accept"} {
+			message.OperationId, message.Text = text, text
+			result, sendErr := upload.SendMessage(ctx, t, client, id, message)
+			require.NoError(t, sendErr)
+			require.NotNil(t, result.JSON202, string(result.Body))
+			current = snapshot().Chat
+			// Assert only acceptance consumes the restored choice.
+			require.Equal(t, "next", current.Controls.Effective.Model)
+			require.Equal(t, map[string]string{"reject": "refused", "accept": "acknowledged"}[text], *current.Delivery)
+			require.Equal(t, text == "reject", current.Controls.Pending)
+		}
 		return
 	}
 	view = snapshot()
@@ -386,6 +416,9 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 			)
 		case "model/list", "thread/settings/update", "turn/steer":
 			replyControl(t, scenario, req.ID, req.Method, p, reply, write, line)
+			if scenario == "steer-disconnect" && req.Method == "turn/steer" {
+				os.Exit(1)
+			}
 		case "mcpServerStatus/list":
 			require.Equal(t, "native", p["threadId"])
 			require.Equal(t, "subfleet", p["serverName"])
@@ -411,16 +444,22 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 				},
 			)
 		case "turn/start":
-			if (scenario == "controls" || scenario == "text-only") &&
-				p["input"].([]any)[0].(map[string]any)["text"] == "B" {
+			text, _ := p["input"].([]any)[0].(map[string]any)["text"].(string)
+			if text == "B" {
 				assertNativeImage(t, p["input"].([]any)[1], "jpeg")
 				assertNativeImage(t, p["input"].([]any)[2], "png")
+			}
+			if text == "B" || text == "accept" || text == "reject" {
 				if scenario == "text-only" {
 					require.Equal(t, "fixture", p["model"])
 					require.Equal(t, "high", p["effort"])
 				} else {
 					require.Equal(t, "next", p["model"])
 					require.Equal(t, "low", p["effort"])
+				}
+				if text == "reject" {
+					write(map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": "denied"}})
+					continue
 				}
 				reply(map[string]any{"turn": map[string]string{"id": "second", "status": "inProgress"}})
 				write(
@@ -438,7 +477,7 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 						},
 					},
 				)
-				if scenario == "text-only" {
+				if scenario == "text-only" || text == "accept" {
 					line(
 						`{"method":"turn/completed","params":{"threadId":"native","turn":{"id":"second","status":"completed"}}}`,
 					)
@@ -510,7 +549,8 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 				os.Exit(1)
 			}
 			ack()
-			if scenario == "controls" || scenario == "clamp" || scenario == "text-only" {
+			if scenario == "controls" || scenario == "clamp" || scenario == "text-only" ||
+				scenario == "steer-disconnect" {
 				continue
 			}
 			if scenario == "interrupted" {

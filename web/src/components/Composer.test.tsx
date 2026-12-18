@@ -296,8 +296,9 @@ describe('Managed composer', () => {
         return Response.json({
           task_id: task.id,
           operation_id: body.operation_id,
-          disposition: 'failed',
-          error: 'Turn ended',
+          kind: path.endsWith('queue') ? 'queue' : 'steer',
+          disposition: path.endsWith('queue') ? 'completed' : 'failed',
+          error: path.endsWith('queue') ? undefined : 'Turn ended',
         });
       }
     });
@@ -329,6 +330,17 @@ describe('Managed composer', () => {
       ],
     ]);
     expect(field.textContent).toBe('Focus');
+
+    // Queue unrelated work. It must not consume the failed correction.
+    typeText(field, 'Unrelated');
+    fireEvent.click(screen.getByRole('button', { name: /Queue ↵/ }));
+    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
+    expect(screen.getByText('Focus')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Original instruction'));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
+    expect(field.textContent).toBe('Focus');
+    expect(screen.queryByText(/Not delivered/)).toBeNull();
+    expect(sent).toHaveLength(2);
   });
 
   it('keeps effective thinking until confirmed, routes local commands before images and requires workflow replacement confirmation', async () => {

@@ -78,8 +78,10 @@ type Controls struct {
 	Desired                        mo.Option[Selection]
 }
 
-// Pending stays true until an accepted turn uses the selected revision.
-func (c Controls) Pending() bool { return c.SettingsRevision != c.UsedRevision }
+// Pending includes a previously used override that the current handle must reapply.
+func (c Controls) Pending() bool {
+	return c.SettingsRevision != c.UsedRevision || c.Desired.IsSome() && c.Desired != c.Capabilities.Effective
+}
 
 // Supports checks the pair, not two independent catalogs.
 func (c Capabilities) Supports(v Selection) bool {

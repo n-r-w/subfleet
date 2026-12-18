@@ -2,8 +2,56 @@ import { EditOutlined } from '@ant-design/icons';
 import { Button, Input } from 'antd';
 import { useState } from 'react';
 import type { Chat } from '../api/types';
-import type { Workbench } from '../state/useWorkbench';
+import type { Operation, Workbench } from '../state/useWorkbench';
 import { Attachments } from './Attachments';
+
+function Recovery({
+  work,
+  id,
+  operation,
+  pending = false,
+}: {
+  work: Workbench;
+  id: string;
+  operation: Operation;
+  pending?: boolean;
+}) {
+  const { intent, source, receipt: failed } = operation;
+  const original = intent.kind === 'edit' ? work.local.edits[id] : work.local.drafts[id];
+  return (
+    <>
+      {!pending && operation.error && <div role="alert">{operation.error}</div>}
+      {failed && (
+        <div role="alert">
+          {failed.kind} ·{' '}
+          {failed.disposition === 'uncertain' || failed.delivery === 'uncertain'
+            ? 'Delivery uncertain. Check history before sending again.'
+            : failed.delivery === 'acknowledged'
+              ? 'Accepted, but the turn failed.'
+              : 'Not delivered.'}{' '}
+          {failed.error}
+        </div>
+      )}
+      {source && source !== original && failed?.delivery !== 'acknowledged' && (
+        <details>
+          <summary>Original instruction</summary>
+          <pre className="sf-plain-text">{source.text}</pre>
+          <Attachments task={id} images={source.images} />
+          {!pending && !original && intent.kind !== 'edit' && (
+            <Button size="small" onClick={() => work.consume(id, operation, true)}>
+              Restore draft
+            </Button>
+          )}
+        </details>
+      )}
+      {!pending && (
+        <Button size="small" onClick={() => work.consume(id, operation, false)}>
+          Dismiss
+        </Button>
+      )}
+    </>
+  );
+}
 
 export function OperationStatus({
   work,
@@ -18,11 +66,7 @@ export function OperationStatus({
 }) {
   const op = work.pending(id);
   const error = work.errors[id];
-  const operation = op ?? work.local.failed?.[id];
-  const intent = operation?.intent;
-  const source = operation?.source;
-  const failed = !op ? operation?.receipt : undefined;
-  const original = intent?.kind === 'edit' ? work.local.edits[id] : work.local.drafts[id];
+  const intent = op?.intent;
   const retryAllowed =
     current &&
     work.enabled &&
@@ -31,29 +75,10 @@ export function OperationStatus({
     <>
       {work.storageError && <div role="alert">{work.storageError}</div>}
       {error && <div role="alert">{error.message}</div>}
-      {failed && (
-        <div role="alert">
-          {failed.kind} ·{' '}
-          {failed.disposition === 'uncertain' || failed.delivery === 'uncertain'
-            ? 'Delivery uncertain. Check history before sending again.'
-            : failed.delivery === 'acknowledged'
-              ? 'Accepted, but the turn failed.'
-              : 'Not delivered.'}{' '}
-          {!error && failed.error}
-        </div>
-      )}
-      {source && source !== original && failed?.delivery !== 'acknowledged' && (
-        <details>
-          <summary>Original instruction</summary>
-          <pre className="sf-plain-text">{source.text}</pre>
-          <Attachments task={id} images={source.images} />
-          {!op && !original && intent?.kind !== 'edit' && (
-            <Button size="small" onClick={() => work.draft(id, source)}>
-              Restore draft
-            </Button>
-          )}
-        </details>
-      )}
+      {work.local.failed?.[id]?.map((item) => (
+        <Recovery key={item.id} work={work} id={id} operation={item} />
+      ))}
+      {op && <Recovery work={work} id={id} operation={op} pending />}
       {work.awaiting(id).map((delivery) => (
         <small key={delivery.id}>{delivery.intent.kind} submitted · awaiting outcome</small>
       ))}
@@ -92,7 +117,7 @@ interface Props {
 
 export function ManageChat({ work, id, chat, current, title }: Props & { title: string }) {
   const [rename, setRename] = useState<string>();
-  const disabled = !current || !work.enabled || !!work.pending(id);
+  const disabled = !current || !work.enabled;
   if (rename !== undefined)
     return (
       <form
@@ -109,7 +134,11 @@ export function ManageChat({ work, id, chat, current, title }: Props & { title: 
           value={rename}
           onChange={(event) => setRename(event.target.value)}
         />
-        <Button size="small" htmlType="submit" disabled={disabled || !rename.trim()}>
+        <Button
+          size="small"
+          htmlType="submit"
+          disabled={disabled || !!work.pending(id) || !rename.trim()}
+        >
           Save title
         </Button>
         <Button size="small" onClick={() => setRename(undefined)}>
@@ -130,7 +159,7 @@ export function ManageChat({ work, id, chat, current, title }: Props & { title: 
       {chat.can_open && (
         <Button
           size="small"
-          disabled={disabled}
+          disabled={disabled || work.blocksOpen(id)}
           onClick={() => void work.run({ kind: 'open', task: id })}
         >
           {chat.status === 'released' || chat.attempt_id ? 'Resume chat' : 'Retry launch'}

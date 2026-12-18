@@ -48,24 +48,27 @@ func (s *State) Steer(
 	if err = barrier.Publish(ctx, s.Events); err != nil {
 		return uc.RefusalError{Cause: err}
 	}
-	var early earlyNotifications
-	raw, err := s.Transport.Call(ctx, method, params, early.collectManaged)
+	// The target is already known. Process its events in wire order even if
+	// the peer exits after emitting the user item but before replying.
+	s.Guidance = Guidance{
+		operation: action.ID,
+		turn:      turn,
+		delivery:  delivery,
+	}
+	raw, err := s.Transport.Call(ctx, method, params, func(frame framing.Envelope) error {
+		return s.Callbacks.Observe(handleCtx, frame)
+	})
 	if err == nil {
 		_, err = acceptedID(s.Seen, method, turn, raw)
 	}
-	if err == nil {
-		s.Guidance = Guidance{
-			operation: action.ID,
-			turn:      turn,
-			delivery:  delivery,
-		}
-	} else {
+	if err != nil {
+		s.Guidance = Guidance{}
 		const internalError = -32603
 		if rpc, ok := errors.AsType[framing.RPCError](err); ok && *rpc.Code != internalError {
 			err = uc.RefusalError{Cause: err}
 		}
 	}
-	return errors.Join(err, s.flush(handleCtx, early.frames))
+	return err
 }
 
 // ObserveGuidance treats a steer acknowledgement as queued until the user item appears.
