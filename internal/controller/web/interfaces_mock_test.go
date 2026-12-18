@@ -125,6 +125,21 @@ func (mr *MockMonitorUsecaseMockRecorder) GetSessionDetail(ctx, sessionID any) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSessionDetail", reflect.TypeOf((*MockMonitorUsecase)(nil).GetSessionDetail), ctx, sessionID)
 }
 
+// GetTask mocks base method.
+func (m *MockMonitorUsecase) GetTask(arg0 context.Context, arg1 TaskQuery) (TaskSnapshot, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTask", arg0, arg1)
+	ret0, _ := ret[0].(TaskSnapshot)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTask indicates an expected call of GetTask.
+func (mr *MockMonitorUsecaseMockRecorder) GetTask(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTask", reflect.TypeOf((*MockMonitorUsecase)(nil).GetTask), arg0, arg1)
+}
+
 // ListProjectSessions mocks base method.
 func (m *MockMonitorUsecase) ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsPage, error) {
 	m.ctrl.T.Helper()
@@ -153,6 +168,36 @@ func (m *MockMonitorUsecase) ListProjects(ctx context.Context) ([]ProjectSummary
 func (mr *MockMonitorUsecaseMockRecorder) ListProjects(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjects", reflect.TypeOf((*MockMonitorUsecase)(nil).ListProjects), ctx)
+}
+
+// ListTaskOutcomes mocks base method.
+func (m *MockMonitorUsecase) ListTaskOutcomes(arg0 context.Context) ([]TaskOutcome, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListTaskOutcomes", arg0)
+	ret0, _ := ret[0].([]TaskOutcome)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListTaskOutcomes indicates an expected call of ListTaskOutcomes.
+func (mr *MockMonitorUsecaseMockRecorder) ListTaskOutcomes(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTaskOutcomes", reflect.TypeOf((*MockMonitorUsecase)(nil).ListTaskOutcomes), arg0)
+}
+
+// ListTasks mocks base method.
+func (m *MockMonitorUsecase) ListTasks(arg0 context.Context, arg1 TasksQuery) (TasksPage, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListTasks", arg0, arg1)
+	ret0, _ := ret[0].(TasksPage)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListTasks indicates an expected call of ListTasks.
+func (mr *MockMonitorUsecaseMockRecorder) ListTasks(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTasks", reflect.TypeOf((*MockMonitorUsecase)(nil).ListTasks), arg0, arg1)
 }
 
 // OpenStream mocks base method.

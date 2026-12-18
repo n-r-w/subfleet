@@ -62,8 +62,7 @@ func (s *Service) CreateAssignment(
 	return activity.Workflow(ctx, tx, sessionID, event, at, true)
 }
 
-// appendChange publishes only the selected change to delegated history. A successor's
-// activation belongs exclusively to its own run history.
+// appendChange publishes the selected change in the owner's history.
 func appendChange(ctx context.Context, tx *sql.Tx, owner usecase.Owner, change usecase.Change) error {
 	if err := insertEvent(ctx, tx, change.Event); err != nil {
 		return err
@@ -72,7 +71,7 @@ func appendChange(ctx context.Context, tx *sql.Tx, owner usecase.Owner, change u
 		_, err := activity.Workflow(ctx, tx, id, change.Event, change.Event.CreatedAt, change.Resident)
 		return err
 	}
-	return nil
+	return activity.Standalone(ctx, tx, owner.OrchestratorID.OrEmpty(), change.Event)
 }
 
 // FailAssignment closes only the run reserved for this unaccepted session.
@@ -200,7 +199,15 @@ func (s *Service) Save(
 			if !created {
 				return errors.New("replacement workflow was not inserted")
 			}
-			return insertEvent(ctx, tx, workflow.NewStartEvent(successor.Run, workflow.EventActivate))
+			event := workflow.NewStartEvent(successor.Run, workflow.EventActivate)
+			// A delegated replacement already identifies its successor in session history.
+			if owner.SessionID.IsSome() {
+				return insertEvent(ctx, tx, event)
+			}
+			return appendChange(ctx, tx, owner, usecase.Change{
+				Event:    event,
+				Resident: change.Resident,
+			})
 		}
 		return nil
 	})

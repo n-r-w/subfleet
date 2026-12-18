@@ -297,12 +297,10 @@ describe('useWebStream hook', () => {
       FakeEventSource.instances[3]?.emitOpen();
     });
     expect(result.current.connectionState).toBe('live');
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['task'] }, { cancelRefetch: false });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['tasks'] }, { cancelRefetch: false });
     expect(invalidateSpy).toHaveBeenCalledWith(
-      { queryKey: ['projects'] },
-      { cancelRefetch: false },
-    );
-    expect(invalidateSpy).toHaveBeenCalledWith(
-      { queryKey: ['projectSessions'] },
+      { queryKey: ['outcomes'] },
       { cancelRefetch: false },
     );
     expect(invalidateSpy).toHaveBeenCalledWith({
@@ -323,8 +321,8 @@ describe('useWebStream hook', () => {
     expect(FakeEventSource.instances[4]?.url).toBe('/api/v1/web/stream');
   });
 
-  // Verifies fleet_changed invalidates projects and projectSessions queries.
-  it('invalidates project and session lists on fleet_changed and omits params before session detail loads', () => {
+  // Verifies fleet_changed invalidates task and tasks queries.
+  it('invalidates task and navigation lists on fleet_changed and omits params before session detail loads', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -346,13 +344,11 @@ describe('useWebStream hook', () => {
       FakeEventSource.instances[0]?.emitEvent('fleet_changed', { rev: 2 });
     });
 
-    // Assert project and session lists invalidated.
+    // Assert task and navigation lists invalidated.
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['task'] }, { cancelRefetch: false });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['tasks'] }, { cancelRefetch: false });
     expect(invalidateSpy).toHaveBeenCalledWith(
-      { queryKey: ['projects'] },
-      { cancelRefetch: false },
-    );
-    expect(invalidateSpy).toHaveBeenCalledWith(
-      { queryKey: ['projectSessions'] },
+      { queryKey: ['outcomes'] },
       { cancelRefetch: false },
     );
   });
@@ -418,7 +414,7 @@ describe('useWebStream hook', () => {
           readonly string[],
           number
         >({
-          queryKey: ['projectSessions', 'p_abc'],
+          queryKey: ['tasks', 'p_abc'],
           initialPageParam: 0,
           queryFn: ({ pageParam, signal }) => {
             requestedOffsets.push(pageParam);
@@ -487,8 +483,8 @@ describe('useWebStream hook', () => {
     expect(abortedOffsets).toEqual([]);
   });
 
-  // Verifies Finding #4 Path A: fleet_changed arriving while initial projects fetch (data === undefined) is pending triggers one trailing refresh after settlement.
-  it('triggers one trailing refresh when fleet_changed arrives during initial projects fetch', async () => {
+  // Verifies Finding #4 Path A: fleet_changed arriving while initial task fetch (data === undefined) is pending triggers one trailing refresh after settlement.
+  it('triggers one trailing refresh when fleet_changed arrives during initial task fetch', async () => {
     vi.useRealTimers();
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -500,8 +496,8 @@ describe('useWebStream hook', () => {
     const { result } = renderHook(
       () => {
         const stream = useWebStream({ sessionId: undefined, sessionDetailReady: false });
-        const projects = useQuery<string[]>({
-          queryKey: ['projects'],
+        const task = useQuery<string[]>({
+          queryKey: ['task'],
           queryFn: () => {
             callCount += 1;
             if (callCount === 1) {
@@ -512,7 +508,7 @@ describe('useWebStream hook', () => {
             return Promise.resolve(['p_new']);
           },
         });
-        return { stream, projects };
+        return { stream, task };
       },
       {
         wrapper: ({ children }) => (
@@ -521,9 +517,9 @@ describe('useWebStream hook', () => {
       },
     );
 
-    // Arrange initial projects fetch is pending with data === undefined.
+    // Arrange initial task fetch is pending with data === undefined.
     expect(callCount).toBe(1);
-    expect(result.current.projects.data).toBeUndefined();
+    expect(result.current.task.data).toBeUndefined();
 
     // Act SSE opens and delivers fleet_changed before initial GET resolves.
     act(() => {
@@ -538,7 +534,7 @@ describe('useWebStream hook', () => {
 
     // Assert a trailing refresh runs automatically and loads ['p_new'].
     await waitFor(() => {
-      expect(result.current.projects.data).toEqual(['p_new']);
+      expect(result.current.task.data).toEqual(['p_new']);
     });
     expect(callCount).toBe(2);
   });
@@ -579,14 +575,8 @@ describe('useWebStream hook', () => {
     });
 
     // Assert replacement onopen triggered non-canceling fleet refresh without refetching healthy sessionDetail.
-    expect(invalidateSpy).toHaveBeenCalledWith(
-      { queryKey: ['projects'] },
-      { cancelRefetch: false },
-    );
-    expect(invalidateSpy).toHaveBeenCalledWith(
-      { queryKey: ['projectSessions'] },
-      { cancelRefetch: false },
-    );
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['task'] }, { cancelRefetch: false });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['tasks'] }, { cancelRefetch: false });
     expect(refetchSpy).not.toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: sessionDetailQueryKey('sf-1') }),
     );

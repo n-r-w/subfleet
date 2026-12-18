@@ -1,10 +1,11 @@
 import type {
   ErrorDetail,
-  ProjectSessionsParams,
-  ProjectSessionsResponse,
-  ProjectsResponse,
   ReloadResult,
   SessionDetailResponse,
+  TaskFilters,
+  TaskOutcomes,
+  TaskPage,
+  TaskSnapshot,
   WebFileErrorCode,
   WebFileErrorDetail,
   WebFileResponse,
@@ -54,32 +55,25 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function buildProjectSessionsUrl(
-  projectKey: string,
-  params?: ProjectSessionsParams,
-): string {
-  const base = `/api/v1/projects/${encodeURIComponent(projectKey)}/sessions`;
-  if (!params) {
-    return base;
-  }
+const tasksUrl = '/api/v1/web/tasks';
+
+export function fetchTasks(filters: TaskFilters, signal: AbortSignal) {
   const search = new URLSearchParams();
-  if (params.status) {
-    search.set('status', params.status);
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) search.set(key, String(value));
   }
-  if (params.role && params.role.length > 0) {
-    search.set('role', params.role);
-  }
-  if (params.q && params.q.length > 0) {
-    search.set('q', params.q);
-  }
-  if (typeof params.limit === 'number') {
-    search.set('limit', String(params.limit));
-  }
-  if (typeof params.offset === 'number') {
-    search.set('offset', String(params.offset));
-  }
-  const query = search.toString();
-  return query.length > 0 ? `${base}?${query}` : base;
+  return requestJson<TaskPage>(`${tasksUrl}?${search}`, { signal });
+}
+
+export function fetchTask(id: string, before: number | undefined, signal: AbortSignal) {
+  return requestJson<TaskSnapshot>(
+    `${tasksUrl}/${encodeURIComponent(id)}${before ? `?before=${before}` : ''}`,
+    { signal },
+  );
+}
+
+export function fetchOutcomes(signal: AbortSignal) {
+  return requestJson<TaskOutcomes>(`${tasksUrl}/outcomes`, { signal });
 }
 
 export function buildWebStreamUrl(sessionId?: string | null, afterSeq?: number): string {
@@ -93,20 +87,6 @@ export function buildWebStreamUrl(sessionId?: string | null, afterSeq?: number):
     search.set('after_seq', String(Math.floor(afterSeq)));
   }
   return `${base}?${search.toString()}`;
-}
-
-export function fetchProjects(signal?: AbortSignal): Promise<ProjectsResponse> {
-  return requestJson<ProjectsResponse>('/api/v1/projects', { signal });
-}
-
-export function fetchProjectSessions(
-  projectKey: string,
-  params?: ProjectSessionsParams,
-  signal?: AbortSignal,
-): Promise<ProjectSessionsResponse> {
-  return requestJson<ProjectSessionsResponse>(buildProjectSessionsUrl(projectKey, params), {
-    signal,
-  });
 }
 
 export function fetchSessionDetail(

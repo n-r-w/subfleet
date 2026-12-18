@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
@@ -56,7 +57,7 @@ transitions: [{from: first, to: last, type: advance}]
 		)
 		return execErr
 	}))
-	s := usecase.New(New(db), nil, projectdir.New(), nil, usecase.ActivationText{})
+	s := usecase.New(New(db), live.New(), projectdir.New(), nil, usecase.ActivationText{})
 	actor := delegation.Identity{
 		Agent:          config.Orchestrator,
 		SessionID:      mo.None[string](),

@@ -586,6 +586,148 @@ paths:
       tags:
         - web
         - streaming
+  /api/v1/web/tasks:
+    get:
+      operationId: GetTasks
+      parameters:
+        - name: grouping
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/WebGrouping'
+          explode: false
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: hide_external
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+        - name: active_workflow
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+          explode: false
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTasksResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+  /api/v1/web/tasks/outcomes:
+    get:
+      operationId: GetTaskOutcomes
+      description: Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskOutcomesResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+  /api/v1/web/tasks/{id}:
+    get:
+      operationId: GetTask
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: before
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          explode: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
   /api/v1/workflow-errors:
     get:
       operationId: GetWorkflowErrors
@@ -1804,6 +1946,16 @@ components:
           minimum: 1
           description: Preview byte cap reported when preview_kind is oversized.
       description: Metadata and optional inline text payload for one transcript-authorized file.
+    WebGrouping:
+      type: string
+      enum:
+        - feed
+        - activity
+        - project
+      x-enum-varnames:
+        - WebGroupFeed
+        - WebGroupActivity
+        - WebGroupProject
     WebMode:
       type: string
       enum:
@@ -2030,6 +2182,235 @@ components:
           additionalProperties:
             type: string
       description: SSE payload for transcript_patches events emitted atomically per committed HistoryEvent.
+    WebTask:
+      type: object
+      required:
+        - id
+        - kind
+        - title
+        - origin
+        - project
+        - status
+        - active_count
+        - latest_activity_at
+      properties:
+        id:
+          type: string
+        kind:
+          $ref: '#/components/schemas/WebTaskKind'
+        title:
+          type: string
+        configuration:
+          type: string
+        initiator:
+          type: string
+        origin:
+          type: string
+          enum:
+            - registered
+            - observed
+            - unknown
+        cwd:
+          type: string
+        physical_cwd:
+          type: string
+        project:
+          $ref: '#/components/schemas/WebTaskProject'
+        status:
+          type: string
+          enum:
+            - external
+            - created
+            - working
+            - failed
+            - finished
+        active_count:
+          type: integer
+        latest_activity_at:
+          type: string
+          format: date-time
+        workflow:
+          $ref: '#/components/schemas/WebTaskWorkflow'
+      description: External means observation only, never a claim about the external client's availability or completion.
+    WebTaskActivity:
+      type: object
+      required:
+        - cursor
+        - created_at
+        - kind
+      properties:
+        cursor:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        kind:
+          type: string
+        session_id:
+          type: string
+        prompt_number:
+          type: integer
+          format: int64
+        outcome:
+          $ref: '#/components/schemas/WebSessionOutcome'
+        workflow:
+          $ref: '#/components/schemas/WorkflowEvent'
+    WebTaskGroup:
+      type: object
+      required:
+        - key
+        - count
+      properties:
+        key:
+          type: string
+          description: Project key, activity status or feed, according to grouping.
+        count:
+          type: integer
+    WebTaskKind:
+      type: string
+      enum:
+        - external
+        - managed
+      x-enum-varnames:
+        - WebTaskKindExternal
+        - WebTaskKindManaged
+    WebTaskOutcome:
+      type: object
+      required:
+        - id
+        - cursor
+      properties:
+        id:
+          type: string
+        cursor:
+          type: integer
+          format: int64
+        failure_cursor:
+          type: integer
+          format: int64
+      description: Compare both cursors to the last viewed snapshot cursor for this task.
+    WebTaskOutcomesResponse:
+      type: object
+      required:
+        - outcomes
+      properties:
+        outcomes:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebTaskOutcome'
+    WebTaskProject:
+      type: object
+      required:
+        - key
+        - name
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+    WebTaskResponse:
+      type: object
+      required:
+        - task
+        - cursor
+        - sessions
+        - workflows
+        - timeline
+        - has_more
+      properties:
+        task:
+          $ref: '#/components/schemas/WebTask'
+        cursor:
+          type: integer
+          format: int64
+          description: Committed high-water mark, independent of the requested timeline page.
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSessionSummary'
+        workflows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebTaskWorkflow'
+        timeline:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebTaskActivity'
+          description: Chronological slice ending before the requested cursor, newest page by default.
+        has_more:
+          type: boolean
+    WebTaskWorkflow:
+      type: object
+      required:
+        - run_id
+        - workflow_id
+        - revision
+        - stage_id
+        - status
+        - cwd
+        - physical_cwd
+      properties:
+        run_id:
+          type: string
+        workflow_id:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        stage_id:
+          type: string
+        stage_summary:
+          type: string
+        status:
+          type: string
+          enum:
+            - active
+            - exited
+            - replaced
+            - failed
+        description:
+          type: string
+        session_id:
+          type: string
+        cwd:
+          type: string
+        physical_cwd:
+          type: string
+        reason:
+          type: string
+    WebTasksResponse:
+      type: object
+      required:
+        - tasks
+        - groups
+        - projects
+        - total
+        - matching
+        - has_more
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebTask'
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebTaskGroup'
+          description: Counts after filtering but before pagination, in page traversal order.
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebTaskProject'
+          description: Unfiltered project choices.
+        total:
+          type: integer
+        matching:
+          type: integer
+        has_more:
+          type: boolean
     WorkflowError:
       type: object
       required:

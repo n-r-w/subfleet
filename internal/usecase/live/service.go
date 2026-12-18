@@ -5,6 +5,8 @@ import (
 	"maps"
 	"sync"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -69,11 +71,13 @@ func (s *Service) ExecutionCommitted(id string) {
 }
 
 // WorkflowCommitted wakes readers without changing execution observations.
-func (s *Service) WorkflowCommitted(id string) {
+func (s *Service) WorkflowCommitted(sessionID mo.Option[string]) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.broadcastLocked()
-	s.signalHistoryLocked(id)
+	if id, ok := sessionID.Get(); ok {
+		s.signalHistoryLocked(id)
+	}
 }
 
 // PublishFault broadcasts an active write fault at its last committed execution revision.

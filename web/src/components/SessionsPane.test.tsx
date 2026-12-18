@@ -28,8 +28,8 @@ describe('SessionsPane hierarchical tree', () => {
     window.localStorage.clear();
   });
 
-  // Verifies all groups and nested subtrees start collapsed by default and user expansions persist across project switches.
-  it('starts fully collapsed by default, toggles nested children, and remembers expanded state per project', () => {
+  // Verifies all groups and nested subtrees start collapsed by default and user expansions persist across task switches.
+  it('starts fully collapsed by default, toggles nested children, and remembers expanded state per task', () => {
     // Arrange two root orchestrators where orch-1 has an active session and nested child, and orch-2 is idle.
     const sessions: WebSessionSummary[] = [
       makeSession({
@@ -60,16 +60,10 @@ describe('SessionsPane hierarchical tree', () => {
     const onSelectSession = vi.fn();
 
     const baseProps = {
-      projectKey: 'p_1',
-      projectName: 'subfleet-go',
-      summary: { total: 3, active: 1, errored: 0, faulted: 0 },
+      taskId: 'p_1',
+
       sessions,
-      totalMatching: 3,
-      totalGroups: 2,
-      hasMore: false,
-      isLoading: false,
-      isFetchingNextPage: false,
-      isNotFound: false,
+
       availableRoles: ['analyst', 'coder'],
       selectedSessionId: undefined as string | undefined,
       searchInput: '',
@@ -81,7 +75,6 @@ describe('SessionsPane hierarchical tree', () => {
       onRoleChange: vi.fn(),
       onResetFilters: vi.fn(),
       onSelectSession,
-      onLoadMore: vi.fn(),
     };
 
     const { rerender } = render(<SessionsPane {...baseProps} />);
@@ -101,12 +94,11 @@ describe('SessionsPane hierarchical tree', () => {
     fireEvent.click(screen.getByText('sf-11'));
     expect(onSelectSession).toHaveBeenCalledWith('sf-11');
 
-    // Act switch away to another project and return to p_1.
+    // Act switch away to another task and return to p_1.
     rerender(
       <SessionsPane
         {...baseProps}
-        projectKey="p_2"
-        projectName="other"
+        taskId="p_2"
         sessions={[
           makeSession({
             id: 'sf-other',
@@ -118,7 +110,7 @@ describe('SessionsPane hierarchical tree', () => {
     );
     expect(screen.queryByText('sf-other')).not.toBeInTheDocument();
 
-    rerender(<SessionsPane {...baseProps} projectKey="p_1" />);
+    rerender(<SessionsPane {...baseProps} taskId="p_1" />);
 
     // Assert previously expanded orch-1 and sf-10 remain expanded while orch-2 stays collapsed.
     expect(screen.getByText('sf-10')).toBeInTheDocument();
@@ -152,16 +144,10 @@ describe('SessionsPane hierarchical tree', () => {
     ];
 
     const baseProps = {
-      projectKey: 'p_1',
-      projectName: 'subfleet-go',
-      summary: { total: 3, active: 0, errored: 0, faulted: 0 },
+      taskId: 'p_1',
+
       sessions,
-      totalMatching: 3,
-      totalGroups: 2,
-      hasMore: false,
-      isLoading: false,
-      isFetchingNextPage: false,
-      isNotFound: false,
+
       availableRoles: ['analyst', 'coder'],
       selectedSessionId: undefined as string | undefined,
       searchInput: '',
@@ -173,7 +159,6 @@ describe('SessionsPane hierarchical tree', () => {
       onRoleChange: vi.fn(),
       onResetFilters: vi.fn(),
       onSelectSession: vi.fn(),
-      onLoadMore: vi.fn(),
     };
 
     const { rerender } = render(<SessionsPane {...baseProps} />);
@@ -235,16 +220,8 @@ describe('SessionsPane hierarchical tree', () => {
 
     render(
       <SessionsPane
-        projectKey="p_1"
-        projectName="subfleet-go"
-        summary={{ total: 2, active: 0, errored: 0, faulted: 0 }}
+        taskId="p_1"
         sessions={sessions}
-        totalMatching={1}
-        totalGroups={1}
-        hasMore={false}
-        isLoading={false}
-        isFetchingNextPage={false}
-        isNotFound={false}
         availableRoles={['analyst', 'coder']}
         selectedSessionId={undefined}
         searchInput=""
@@ -255,7 +232,6 @@ describe('SessionsPane hierarchical tree', () => {
         onRoleChange={vi.fn()}
         onResetFilters={vi.fn()}
         onSelectSession={vi.fn()}
-        onLoadMore={vi.fn()}
       />,
     );
 
@@ -309,16 +285,8 @@ describe('SessionsPane hierarchical tree', () => {
     // Act render sessions pane.
     render(
       <SessionsPane
-        projectKey="p_1"
-        projectName="subfleet-go"
-        summary={{ total: 5, active: 0, errored: 0, faulted: 0 }}
+        taskId="p_1"
         sessions={sessions}
-        totalMatching={5}
-        totalGroups={2}
-        hasMore={false}
-        isLoading={false}
-        isFetchingNextPage={false}
-        isNotFound={false}
         availableRoles={['coder']}
         selectedSessionId={undefined}
         searchInput=""
@@ -329,7 +297,6 @@ describe('SessionsPane hierarchical tree', () => {
         onRoleChange={vi.fn()}
         onResetFilters={vi.fn()}
         onSelectSession={vi.fn()}
-        onLoadMore={vi.fn()}
       />,
     );
 

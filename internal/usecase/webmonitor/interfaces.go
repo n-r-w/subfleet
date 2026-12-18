@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=webmonitor -build_constraint=!integration
@@ -87,8 +88,65 @@ type WebEventQuery struct {
 	Limit int
 }
 
+// TaskRow contains navigation facts, not transcript bodies or launch credentials.
+type TaskRow struct {
+	ID                                                     string
+	Configuration, Title                                   mo.Option[string]
+	Registered                                             bool
+	CWD, PhysicalCWD, GitCommonDir, Initiator, Description string
+	ActiveCount                                            int
+	LatestActivityAt                                       time.Time
+	Cursor                                                 int64
+	Workflow                                               mo.Option[RunRow]
+}
+
+// RunRow identifies a saved standalone or delegated workflow and its current progress.
+type RunRow struct {
+	ID, WorkflowID, StageID, Status, Description, CWD, PhysicalCWD string
+	StageSummary, SessionID, Reason                                mo.Option[string]
+	Revision                                                       int64
+}
+
+// ActivityRow describes one observed task event at its committed position.
+type ActivityRow struct {
+	Cursor       int64
+	CreatedAt    time.Time
+	Kind         execution.EventKind
+	SessionID    mo.Option[string]
+	PromptNumber mo.Option[int64]
+	Outcome      mo.Option[execution.Outcome]
+	Workflow     mo.Option[workflow.Event]
+}
+
+// TaskRead selects the latest or a preceding timeline page.
+type TaskRead struct {
+	ID     string
+	Before mo.Option[int64]
+	Limit  int
+	Faults []FaultOverride
+}
+
+// TaskRecord is a single committed snapshot including the timeline boundary.
+type TaskRecord struct {
+	Task      TaskRow
+	Sessions  []SessionRecord
+	Workflows []RunRow
+	Timeline  []ActivityRow
+	HasMore   bool
+}
+
+// OutcomeRow keeps the latest failure noticeable even when another child finishes later.
+type OutcomeRow struct {
+	ID            string
+	Cursor        int64
+	FailureCursor mo.Option[int64]
+}
+
 // SessionQueryRepository queries canonical project summaries, paginated sessions, session detail, and history pages.
 type SessionQueryRepository interface {
+	ListTaskRows(context.Context, []FaultOverride) ([]TaskRow, error)
+	ListOutcomeRows(context.Context) ([]OutcomeRow, error)
+	ReadTask(context.Context, TaskRead) (TaskRecord, bool, error)
 	ListProjects(ctx context.Context, faults []FaultOverride) ([]ProjectRow, error)
 	ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsResult, error)
 	GetWebSession(ctx context.Context, sessionID string) (SessionRecord, bool, error)

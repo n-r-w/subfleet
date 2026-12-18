@@ -27,7 +27,7 @@ const FORBIDDEN_TAGS = [
   'select',
 ];
 
-const APP_ROUTE = /^\/(?:projects|sessions)\//;
+const APP_ROUTE = /^\/(?:tasks|sessions)\//;
 const FILE_ROUTE = /^\/files\/[^/#?]+(?:$|[#?])/;
 const IMAGE_ROUTE = /^\/api\/v1\/web\/files\/[^/#?]+\/content$/;
 

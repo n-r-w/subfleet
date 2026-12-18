@@ -1,0 +1,65 @@
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { fetchOutcomes } from '../api/client';
+import type { TaskSnapshot } from '../api/types';
+
+const prefix = 'subfleet:viewed:';
+function viewed(id: string) {
+  try {
+    return Number(localStorage.getItem(prefix + id)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function useOutcomes(snapshot?: TaskSnapshot) {
+  const query = useQuery({
+    queryKey: ['outcomes'],
+    queryFn: ({ signal }) => fetchOutcomes(signal),
+  });
+  const [seen, setSeen] = useState(new Map<string, number>());
+  const id = snapshot?.task.id;
+  const cursor = snapshot?.cursor;
+
+  useEffect(() => {
+    function acknowledge(task: string, mark: number) {
+      setSeen((previous) =>
+        (previous.get(task) ?? 0) >= mark ? previous : new Map(previous).set(task, mark),
+      );
+    }
+    function onStorage(event: StorageEvent) {
+      if (event.key?.startsWith(prefix))
+        acknowledge(event.key.slice(prefix.length), Number(event.newValue) || 0);
+    }
+    function onVisible() {
+      if (!id || !cursor || document.visibilityState !== 'visible') return;
+      acknowledge(id, cursor);
+      if (cursor > viewed(id)) {
+        try {
+          localStorage.setItem(prefix + id, String(cursor));
+        } catch {
+          // Keep the in-memory marker.
+        }
+      }
+    }
+    onVisible();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [id, cursor]);
+
+  // A later success does not erase a failure that the operator hasn't seen.
+  const unseen = useMemo(() => {
+    const markers = new Map<string, string>();
+    for (const item of query.data?.outcomes ?? []) {
+      const last = Math.max(seen.get(item.id) ?? 0, viewed(item.id));
+      if (item.cursor > last)
+        markers.set(item.id, (item.failure_cursor ?? 0) > last ? 'New failure' : 'New outcome');
+    }
+    return markers;
+  }, [seen, query.data]);
+  return { unseen, error: query.error };
+}

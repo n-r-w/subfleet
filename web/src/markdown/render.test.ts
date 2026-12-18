@@ -103,7 +103,7 @@ describe('renderSafeMarkdown', () => {
 
   it('uses granted document routes for paths and local images, including raw HTML', () => {
     const source = [
-      '[**next**](../next.md#L3) `src.go` bare.txt [host](/etc/hosts) [project](/projects/p)',
+      '[**next**](../next.md#L3) `src.go` bare.txt [host](/etc/hosts) [task](/tasks/t)',
       '![banner](assets/a.png) <img src="assets/b.png" onerror="bad()">',
       "<img src='file:///tmp/icon.svg' onload='bad()'> ![other](/local.png)",
       '<img src="/etc/hosts"><img src="javascript:bad()"><img src="/api/v1/web/files/x/content?download=true">',
@@ -145,7 +145,7 @@ describe('renderSafeMarkdown', () => {
 
   it('isolates app routes and local images from previews without leaking policy across calls', () => {
     const source =
-      '[host](/home/dev) [file](file:///x) [rel](a.md) [js](javascript:alert) [project](/projects/p) [session](/sessions/s) [grant](/files/t) [web](https://example.com) [anchor](#a) ![](/local.png)';
+      '[host](/home/dev) [file](file:///x) [rel](a.md) [js](javascript:alert) [task](/tasks/t) [session](/sessions/s) [grant](/files/t) [web](https://example.com) [anchor](#a) ![](/local.png)';
     const box = document.createElement('div');
     for (const allowAppRoutes of [true, false, true]) {
       box.innerHTML = renderSafeMarkdown(source, {
@@ -153,7 +153,7 @@ describe('renderSafeMarkdown', () => {
         allowAppRoutes,
       });
       expect([...box.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))).toEqual([
-        ...(allowAppRoutes ? ['/projects/p', '/sessions/s', '/files/t'] : []),
+        ...(allowAppRoutes ? ['/tasks/t', '/sessions/s', '/files/t'] : []),
         'https://example.com',
         '#a',
       ]);
@@ -181,7 +181,7 @@ describe('renderSafeMarkdown', () => {
       '[safe https](https://example.com/docs)',
       '[safe http](http://localhost:7337/projects)',
       '[safe mail](mailto:ops@example.com)',
-      '[safe path](/projects/p_1)',
+      '[safe path](/tasks/t_1)',
       '[safe anchor](#section-1)',
       '',
       '```ts',
@@ -226,7 +226,7 @@ describe('renderSafeMarkdown', () => {
     expect(linksByText.get('safe https')).toBe('https://example.com/docs');
     expect(linksByText.get('safe http')).toBe('http://localhost:7337/projects');
     expect(linksByText.get('safe mail')).toBe('mailto:ops@example.com');
-    expect(linksByText.get('safe path')).toBe('/projects/p_1');
+    expect(linksByText.get('safe path')).toBe('/tasks/t_1');
     expect(linksByText.get('safe anchor')).toBe('#section-1');
 
     // Assert fenced code block is preserved cleanly.

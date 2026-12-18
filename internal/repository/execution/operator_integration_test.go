@@ -227,7 +227,8 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
  ('sf-1',3,1,'turn_finished','{"response":"","failure":
  {"code":"original","message":"outer: inner!\nsecond line.","uncertain":false}}',3),
  ('sf-1',4,1,'output','{"kind":"tool_call","tool":"read_file","tool_args":{}}',4);
- INSERT INTO session_activity(session_id,seq) SELECT session_id,seq FROM session_events`
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq)
+ SELECT 'orch-1','orch-1',session_id,seq FROM session_events`
 	_, err := writer.ExecContext(t.Context(), events)
 	require.NoError(t, err)
 

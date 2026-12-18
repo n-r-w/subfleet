@@ -64,6 +64,20 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, "PostReload", reloadOp.OperationID)
 	require.Contains(t, reloadOp.Tags, "reload")
 
+	// Assert browsing uses the read-only web subset on both listeners.
+	for path, id := range map[string]string{
+		"/api/v1/web/tasks":          "GetTasks",
+		"/api/v1/web/tasks/outcomes": "GetTaskOutcomes",
+		"/api/v1/web/tasks/{id}":     "GetTask",
+	} {
+		resource := contract.Paths[path]
+		require.Nil(t, resource.Post)
+		require.NotNil(t, resource.Get, path)
+		require.Equal(t, id, resource.Get.OperationID)
+		require.Contains(t, resource.Get.Tags, "web")
+		require.Contains(t, resource.Get.Responses, "200")
+	}
+
 	projectsOp := contract.Paths["/api/v1/projects"].Get
 	require.NotNil(t, projectsOp)
 	require.Equal(t, "GetProjects", projectsOp.OperationID)

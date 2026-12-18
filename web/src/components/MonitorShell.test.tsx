@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProjectSessionsResponse, ProjectsResponse } from '../api/types';
+import type { WebSessionSummary } from '../api/types';
 import { formatTimestamp } from '../utils/format';
 import { MonitorShell } from './MonitorShell';
 
@@ -71,46 +71,26 @@ const ALPHA_PROJECT = {
   key: 'p_alpha',
   name: 'alpha-repo',
   path: '/work/alpha-repo',
-  kind: 'git' as const,
-  total_count: 1,
-  active_count: 1,
-  error_count: 0,
-  fault_count: 0,
-  latest_activity_at: PRIOR_DAY_ISO,
 };
 
-const SAMPLE_PROJECTS: ProjectsResponse = {
-  web_mode: 'local',
-  web_addr: '127.0.0.1:7337',
-  projects: [ALPHA_PROJECT],
-};
-
-const SAMPLE_SESSIONS: ProjectSessionsResponse = {
-  project: ALPHA_PROJECT,
-  summary: { total: 1, active: 1, errored: 0, faulted: 0 },
-  available_roles: ['coder'],
-  sessions: [
-    {
-      id: 'sf-cached-1',
-      local_id: 'sf-cached-1',
-      orchestrator_id: 'orch-alpha',
-      root_orchestrator_id: 'orch-alpha',
-      agent: 'coder',
-      initiator: 'orchestrator',
-      cwd: '/work/alpha-repo',
-      physical_cwd: '/work/alpha-repo',
-      status: 'running',
-      description: 'Cached task description',
-      has_write_fault: false,
-      created_at: PRIOR_DAY_ISO,
-      updated_at: PRIOR_DAY_ISO,
-      latest_activity_at: PRIOR_DAY_ISO,
-    },
-  ],
-  total_matching: 1,
-  total_groups: 1,
-  has_more: false,
-};
+const SAMPLE_SESSIONS: WebSessionSummary[] = [
+  {
+    id: 'sf-cached-1',
+    local_id: 'sf-cached-1',
+    orchestrator_id: 'orch-alpha',
+    root_orchestrator_id: 'orch-alpha',
+    agent: 'coder',
+    initiator: 'orchestrator',
+    cwd: '/work/alpha-repo',
+    physical_cwd: '/work/alpha-repo',
+    status: 'running',
+    description: 'Cached task description',
+    has_write_fault: false,
+    created_at: PRIOR_DAY_ISO,
+    updated_at: PRIOR_DAY_ISO,
+    latest_activity_at: PRIOR_DAY_ISO,
+  },
+];
 
 describe('MonitorShell cached data preservation and timestamps', () => {
   const originalEventSource = globalThis.EventSource;
@@ -141,17 +121,26 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   }
 
   function renderSession() {
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.includes('/web/tasks/'))
+        return Response.json({ ...detail, sessions: SAMPLE_SESSIONS });
+      if (url.includes('/web/tasks?')) return Response.json(page);
+      return fetch(input, init);
+    };
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, retryDelay: 0 } },
     });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={['/projects/p_alpha/sessions/sf-cached-1']}>
-          <Link to="/projects/p_alpha/sessions/other">switch session</Link>
-          <Link to="/projects/p_alpha/sessions/sf-cached-1">return to session</Link>
+        <MemoryRouter initialEntries={['/sessions/sf-cached-1']}>
+          <Link to="/sessions/other">switch session</Link>
+          <Link to="/sessions/sf-cached-1">return to session</Link>
           <Routes>
             <Route
-              path="/projects/:projectKey/sessions/:sessionId"
+              path="/sessions/:sessionId"
               element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
             />
           </Routes>
@@ -175,7 +164,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     file_links: [{ raw_target: 'src.go#L2', line_start: 2, token }],
   });
   const snapshot = {
-    session: { ...SAMPLE_SESSIONS.sessions[0], last_event_seq: 1 },
+    session: { ...SAMPLE_SESSIONS[0], last_event_seq: 1 },
     project_key: 'p_alpha',
     entries: [],
     last_event_seq: 1,
@@ -188,8 +177,6 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const batches: string[][] = [];
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
-      if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
       if (url.includes('/file-availability?')) {
         batches.push(new URL(url, location.origin).searchParams.getAll('token'));
         return batches.length === 1 ? pending : Response.json(batches.at(-1));
@@ -263,8 +250,6 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       let requests = 0;
       globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
-        if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
         if (url.includes('/file-availability?')) return availableResponse(url);
         if (++requests === 1) return Response.json(snapshot);
         return Response.json({ error: 'refresh failed' }, { status });
@@ -320,8 +305,6 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/file-availability?')) return availableResponse(url);
-      if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
-      if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
       if (url.endsWith('/other'))
         return Response.json({ ...snapshot, session: { ...snapshot.session, id: 'other' } });
       if (++requests === 1) return Response.json({ ...snapshot, entries: [entry('old')] });
@@ -372,8 +355,6 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/file-availability?')) return availableResponse(url);
-      if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
-      if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
       if (url.includes('/api/v1/sessions/')) {
         snapshots++;
         return Response.json({ ...snapshot, entries: [root] });
@@ -442,8 +423,6 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/file-availability?')) return availableResponse(url);
-      if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
-      if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
       if (url.endsWith('/sessions/sf-cached-1') && !requests.length)
         return Response.json({ ...snapshot, entries: [entry('old')] });
       requests.push(`${init?.method ?? 'GET'} ${url}`);
@@ -489,8 +468,6 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         const url = String(input);
         if (url.includes('/file-availability?')) return availableResponse(url);
         requests.push(url);
-        if (url === '/api/v1/projects') return Response.json(SAMPLE_PROJECTS);
-        if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
         if (url.includes('/api/v1/sessions/'))
           return requests.indexOf(url) === requests.length - 1 ? Response.json(snapshot) : pending;
         if (result === 'internal_error' && url.endsWith('/fresh'))
@@ -559,77 +536,197 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     },
   );
 
-  // Verifies Finding #5 and Finding #8: cached Projects and Sessions panes stay visible when background refreshes fail during disconnect, and timestamps include full-timestamp tooltips.
-  it('retains cached Projects and Sessions lists when background refreshes fail and exposes full timestamp tooltips', async () => {
-    let failRequests = false;
-    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      if (failRequests) {
-        return Promise.reject(new TypeError('Failed to fetch'));
-      }
-      if (url.endsWith('/api/v1/projects')) {
-        return Promise.resolve(
-          new Response(JSON.stringify(SAMPLE_PROJECTS), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        );
-      }
-      if (url.includes('/api/v1/projects/p_alpha/sessions')) {
-        return Promise.resolve(
-          new Response(JSON.stringify(SAMPLE_SESSIONS), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        );
-      }
-      return Promise.resolve(new Response('not found', { status: 404 }));
-    }) as typeof fetch;
+  const task = {
+    id: 'orch-alpha',
+    title: 'Plan migration',
+    status: 'external',
+    kind: 'external',
+    origin: 'observed',
+    project: ALPHA_PROJECT,
+    active_count: 0,
+    latest_activity_at: PRIOR_DAY_ISO,
+  };
+  const page = {
+    tasks: [task],
+    projects: [ALPHA_PROJECT],
+    groups: [{ key: 'feed', count: 1 }],
+    has_more: false,
+    total: 1,
+    matching: 1,
+  };
+  const detail = {
+    task,
+    cursor: 9,
+    sessions: [],
+    workflows: [],
+    timeline: [
+      {
+        cursor: 7,
+        created_at: PRIOR_DAY_ISO,
+        kind: 'workflow',
+        workflow: {
+          workflow_id: 'planning',
+          kind: 'transition',
+          to: { id: 'research' },
+          basis: 'Check dependencies',
+        },
+      },
+    ],
+    has_more: false,
+  };
 
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/projects/p_alpha']}>
+  function browse(path = '/') {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route
-              path="/projects/:projectKey"
+              path="/:section?/:taskId?/sessions?/:sessionId?"
               element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
             />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
     );
+  }
 
-    // Arrange wait for initial Projects and Sessions lists to render.
-    await waitFor(() => {
-      expect(screen.getByText('alpha-repo')).toBeInTheDocument();
-      expect(screen.getByText('orch-alpha')).toBeInTheDocument();
+  it('keeps cached cards and standalone workflow activity on failed refresh', async () => {
+    let fail = false;
+    globalThis.fetch = vi.fn(async (input) => {
+      if (fail) throw new TypeError('Network unavailable');
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      return Response.json(url.includes('/tasks/') ? detail : page);
     });
+    browse('/tasks/orch-alpha');
+    expect(await screen.findByText('Check dependencies')).toBeVisible();
+    expect(screen.getAllByTitle(formatTimestamp(PRIOR_DAY_ISO)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/view only/i)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /send|stop|steer/i })).toBeNull();
+    fail = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    await waitFor(() =>
+      expect(screen.getAllByText(/Network unavailable/).length).toBeGreaterThan(0),
+    );
+    expect(screen.getByText('Check dependencies')).toBeVisible();
+    expect(screen.getByRole('link', { name: /Plan migration/ })).toBeVisible();
+  });
 
-    // Assert timestamp spans attach full formatted timestamp tooltips (Finding #8).
-    const expectedTooltip = formatTimestamp(PRIOR_DAY_ISO);
-    const timeNodes = screen.getAllByTitle(expectedTooltip);
-    expect(timeNodes.length).toBeGreaterThanOrEqual(2);
-
-    // Act simulate daemon disconnect followed by failed background refreshes on both lists.
-    failRequests = true;
-    act(() => {
-      StubEventSource.instances[0]?.emitOpen();
-      StubEventSource.instances[0]?.emitEvent('fleet_changed', { rev: 2 });
-      StubEventSource.instances[0]?.emitError();
+  it('paginates by server offset, filters before paging and reveals hidden failures without changing filters', async () => {
+    localStorage.clear();
+    const other = { ...task, id: 'b', title: 'Review patch' };
+    let failure = false;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({
+          outcomes: failure ? [{ id: 'b', cursor: 9, failure_cursor: 8 }] : [],
+        });
+      if (url.pathname.endsWith('/b')) return Response.json({ ...detail, task: other });
+      if (url.searchParams.get('hide_external'))
+        return Response.json({ ...page, matching: 0, tasks: [], groups: [] });
+      const more = !url.searchParams.get('offset');
+      return Response.json({
+        ...page,
+        tasks: more ? [task] : [other],
+        has_more: more,
+        total: 2,
+        matching: 2,
+      });
     });
+    browse();
+    fireEvent.click(await screen.findByText('Load more'));
+    expect(await screen.findByText('Review patch')).toBeVisible();
+    fireEvent.click(screen.getByText('Filters'));
+    fireEvent.click(screen.getByLabelText('Hide external'));
+    expect(await screen.findByText('No matching chats')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Close Chats'));
+    failure = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    fireEvent.click(await screen.findByRole('button', { name: /Chats.*1.*failure/i }));
+    fireEvent.click(screen.getByRole('link', { name: /failure/i }));
+    expect(await screen.findByText('Check dependencies')).toBeVisible();
+    expect(screen.queryByRole('link', { name: /failure/i })).toBeNull();
+    expect(screen.getByLabelText('Hide external')).toBeChecked();
+  });
 
-    await waitFor(() => {
-      expect(queryClient.getQueryState(['projects'])?.status).toBe('error');
+  it('opens a delegated session from the visible tree and returns to a paged timeline', async () => {
+    localStorage.clear();
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/sf-cached-1'))
+        return Response.json({ ...snapshot, entries: [original] });
+      if (!url.pathname.endsWith('/orch-alpha')) return Response.json(page);
+      const older = url.searchParams.get('before') === '7';
+      return Response.json({
+        ...detail,
+        sessions: SAMPLE_SESSIONS,
+        has_more: !older,
+        timeline: older
+          ? [
+              {
+                kind: 'session_created',
+                cursor: 1,
+                session_id: 'sf-cached-1',
+                created_at: PRIOR_DAY_ISO,
+              },
+            ]
+          : detail.timeline,
+      });
     });
+    browse('/tasks/orch-alpha');
+    fireEvent.click(await screen.findByText('Earlier activity'));
+    expect(await screen.findByText('session created')).toBeVisible();
+    const inspector = screen.getByRole('complementary', { name: 'Activity' });
+    fireEvent.click(within(inspector).getByText('sf-cached-1'));
+    expect(await screen.findByRole('button', { name: /Expand all/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /stop|send|steer/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText('session created')).toBeVisible();
+    expect(screen.getByText('Check dependencies')).toBeVisible();
+  });
 
-    // Assert cached project and session group rows remain rendered instead of being replaced by error alerts.
-    expect(screen.getByText('alpha-repo')).toBeInTheDocument();
-    expect(screen.getByText('orch-alpha')).toBeInTheDocument();
-    expect(screen.queryByText('Failed to load projects')).not.toBeInTheDocument();
-    expect(screen.queryByText('Failed to load sessions')).not.toBeInTheDocument();
+  it('only acknowledges a visible snapshot, keeping subsequent outcomes distinct from viewed failures', async () => {
+    localStorage.clear();
+    let cursor = 9;
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes'))
+        return Response.json({ outcomes: [{ id: task.id, cursor, failure_cursor: 8 }] });
+      return Response.json(url.includes('/tasks/') ? detail : page);
+    });
+    const first = browse('/tasks/orch-alpha');
+    await screen.findByText('Check dependencies');
+    expect(await screen.findByRole('link', { name: /New failure/ })).toBeVisible();
+    visibility.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(screen.queryByRole('link', { name: /New failure/ })).toBeNull());
+    first.unmount();
+    cursor++;
+    browse();
+    expect(await screen.findByRole('link', { name: /New outcome/ })).toBeVisible();
+    localStorage.clear();
+  });
+
+  it('retains independent closed and pin preferences across reload', async () => {
+    localStorage.clear();
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
+    );
+    const first = browse();
+    fireEvent.click(screen.getByLabelText('Unpin Chats'));
+    fireEvent.click(screen.getByLabelText('Close Activity'));
+    first.unmount();
+    browse();
+    expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Chats' }));
+    expect(screen.getByLabelText('Pin Chats')).toHaveAttribute('aria-pressed', 'false');
+    localStorage.clear();
   });
 });

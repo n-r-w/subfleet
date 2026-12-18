@@ -1,15 +1,9 @@
-import {
-  FolderOutlined,
-  MoonOutlined,
-  ReloadOutlined,
-  SunOutlined,
-  UnorderedListOutlined,
-} from '@ant-design/icons';
+import { MoonOutlined, ReloadOutlined, SunOutlined } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
 import { Alert, Button, Space, Tag, Tooltip } from 'antd';
 import { useRef, useState } from 'react';
 import { ApiError } from '../api/client';
-import type { ReloadResult, WebMode } from '../api/types';
+import type { ReloadResult } from '../api/types';
 import type { ThemeMode } from '../state/theme';
 import type { StreamConnectionState } from '../state/useWebStream';
 
@@ -21,30 +15,20 @@ interface ReloadBannerState {
 
 export interface TopBarProps {
   connectionState: StreamConnectionState;
-  webMode?: WebMode;
-  webAddr?: string;
+  navigation: React.ReactNode;
   themeMode: ThemeMode;
   onToggleTheme: () => void;
   onReloadConfig: () => Promise<ReloadResult>;
-  isNarrow: boolean;
-  onOpenProjects: () => void;
-  onOpenSessions?: () => void;
   onReconnect: () => void;
-  selectedProjectName?: string;
 }
 
 export function TopBar({
   connectionState,
-  webMode,
-  webAddr,
+  navigation,
   themeMode,
   onToggleTheme,
   onReloadConfig,
-  isNarrow,
-  onOpenProjects,
-  onOpenSessions,
   onReconnect,
-  selectedProjectName,
 }: TopBarProps) {
   const [reloadBanner, setReloadBanner] = useState<ReloadBannerState | null>(null);
   const reloadInFlightRef = useRef(false);
@@ -91,53 +75,34 @@ export function TopBar({
     reloadMutation.mutate();
   };
 
-  const liveTagColor =
-    connectionState === 'live'
-      ? 'success'
-      : connectionState === 'disconnected'
-        ? 'error'
-        : 'processing';
-  const liveLabel =
-    connectionState === 'live'
-      ? 'Live'
-      : connectionState === 'disconnected'
-        ? 'Disconnected'
-        : 'Connecting';
-
-  const modeLabel =
-    webMode && webAddr ? (webMode === 'lan' ? `LAN · ${webAddr}` : `Local · ${webAddr}`) : null;
-
   return (
     <div className="sf-topbar-wrap">
       <header className="sf-topbar">
         <div className="sf-topbar-left">
           <span className="sf-brand">
-            <span className="sf-brand-dot" aria-hidden="true" />
-            subfleet
+            <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
+            <span aria-hidden="true">Subfleet</span>
           </span>
-
-          <Tag color={liveTagColor} className="sf-status-pill">
-            {liveLabel}
-          </Tag>
-
-          {modeLabel ? (
-            <Tag color={webMode === 'lan' ? 'orange' : 'default'} className="sf-mode-tag">
-              {modeLabel}
-            </Tag>
-          ) : null}
-
-          {isNarrow ? (
-            <Space size={6} wrap>
-              <Button size="small" icon={<FolderOutlined />} onClick={onOpenProjects}>
-                {selectedProjectName ? `Projects (${selectedProjectName})` : 'Projects'}
+          <div className="sf-connection">
+            {connectionState === 'disconnected' ? (
+              <Button
+                size="small"
+                danger
+                onClick={onReconnect}
+                title="Connection lost. Showing cached data."
+              >
+                Reconnect
               </Button>
-              {onOpenSessions ? (
-                <Button size="small" icon={<UnorderedListOutlined />} onClick={onOpenSessions}>
-                  Sessions
-                </Button>
-              ) : null}
-            </Space>
-          ) : null}
+            ) : (
+              <Tag
+                color={connectionState === 'live' ? 'success' : 'processing'}
+                className="sf-status-pill"
+              >
+                {connectionState === 'live' ? 'Live' : 'Connecting'}
+              </Tag>
+            )}
+          </div>
+          {navigation}
         </div>
 
         <Space size={8} wrap className="sf-topbar-right">
@@ -155,27 +120,13 @@ export function TopBar({
             type="default"
             icon={<ReloadOutlined />}
             loading={reloadMutation.isPending}
-            disabled={reloadMutation.isPending}
+            disabled={reloadMutation.isPending || connectionState !== 'live'}
             onClick={handleReloadClick}
           >
             Reload config
           </Button>
         </Space>
       </header>
-
-      {connectionState === 'disconnected' ? (
-        <Alert
-          type="warning"
-          banner
-          showIcon
-          title="Connection lost — attempting to reconnect to the Subfleet daemon. Cached data remains visible."
-          action={
-            <Button size="small" onClick={onReconnect}>
-              Reconnect
-            </Button>
-          }
-        />
-      ) : null}
 
       {reloadBanner ? (
         <Alert

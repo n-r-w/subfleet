@@ -60,6 +60,21 @@ func (mr *MockSessionQueryRepositoryMockRecorder) GetWebSession(ctx, sessionID a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWebSession", reflect.TypeOf((*MockSessionQueryRepository)(nil).GetWebSession), ctx, sessionID)
 }
 
+// ListOutcomeRows mocks base method.
+func (m *MockSessionQueryRepository) ListOutcomeRows(arg0 context.Context) ([]OutcomeRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListOutcomeRows", arg0)
+	ret0, _ := ret[0].([]OutcomeRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListOutcomeRows indicates an expected call of ListOutcomeRows.
+func (mr *MockSessionQueryRepositoryMockRecorder) ListOutcomeRows(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListOutcomeRows", reflect.TypeOf((*MockSessionQueryRepository)(nil).ListOutcomeRows), arg0)
+}
+
 // ListProjectSessions mocks base method.
 func (m *MockSessionQueryRepository) ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsResult, error) {
 	m.ctrl.T.Helper()
@@ -88,6 +103,37 @@ func (m *MockSessionQueryRepository) ListProjects(ctx context.Context, faults []
 func (mr *MockSessionQueryRepositoryMockRecorder) ListProjects(ctx, faults any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjects", reflect.TypeOf((*MockSessionQueryRepository)(nil).ListProjects), ctx, faults)
+}
+
+// ListTaskRows mocks base method.
+func (m *MockSessionQueryRepository) ListTaskRows(arg0 context.Context, arg1 []FaultOverride) ([]TaskRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListTaskRows", arg0, arg1)
+	ret0, _ := ret[0].([]TaskRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListTaskRows indicates an expected call of ListTaskRows.
+func (mr *MockSessionQueryRepositoryMockRecorder) ListTaskRows(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTaskRows", reflect.TypeOf((*MockSessionQueryRepository)(nil).ListTaskRows), arg0, arg1)
+}
+
+// ReadTask mocks base method.
+func (m *MockSessionQueryRepository) ReadTask(arg0 context.Context, arg1 TaskRead) (TaskRecord, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadTask", arg0, arg1)
+	ret0, _ := ret[0].(TaskRecord)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadTask indicates an expected call of ReadTask.
+func (mr *MockSessionQueryRepositoryMockRecorder) ReadTask(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadTask", reflect.TypeOf((*MockSessionQueryRepository)(nil).ReadTask), arg0, arg1)
 }
 
 // ReadWebEventPage mocks base method.

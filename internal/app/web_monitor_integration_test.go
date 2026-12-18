@@ -22,6 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
@@ -243,6 +244,52 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 	require.Len(t, projects.Projects, 1)
 	projectKey := projects.Projects[0].Key
 
+	// Act through the dedicated listener's generated task routes.
+	tasksURL := lanDialBase + "/api/v1/web/tasks"
+	taskList := doHTTPRequest(
+		t,
+		ctx,
+		client,
+		http.MethodGet,
+		tasksURL+"?grouping=project&project="+projectKey,
+		lanHost,
+		nil,
+	)
+	var page webapi.WebTasksResponse
+	require.NoError(t, json.UnmarshalRead(taskList.Body, &page))
+	closeBody(t, taskList)
+
+	// Assert the same direct link works independently of navigation and external work grants no web controls.
+	require.Len(t, page.Tasks, 1)
+	require.Equal(t, webapi.WebTaskKindExternal, page.Tasks[0].Kind)
+	require.Equal(t, 1, page.Tasks[0].ActiveCount)
+	require.Equal(t, projectDir, *page.Tasks[0].PhysicalCwd)
+	taskURL := tasksURL + "/" + page.Tasks[0].Id
+	taskResp := doHTTPRequest(t, ctx, client, http.MethodGet, taskURL+"?limit=1", lanHost, nil)
+	var snapshot webapi.WebTaskResponse
+	require.NoError(t, json.UnmarshalRead(taskResp.Body, &snapshot))
+	closeBody(t, taskResp)
+	require.Len(t, snapshot.Sessions, 1)
+	require.Equal(t, sessionID, snapshot.Sessions[0].Id)
+	require.Equal(t, snapshot.Task.Id, snapshot.Sessions[0].RootOrchestratorId)
+	for _, path := range []string{taskURL + "/messages", taskURL + "/stops", tasksURL + "/" + sessionID + "/stops"} {
+		denied := doHTTPRequest(t, ctx, client, http.MethodPost, path, lanHost, nil)
+		closeBody(t, denied)
+		require.Equal(t, http.StatusNotFound, denied.StatusCode)
+	}
+
+	// Act and assert invalid filters and page bounds never silently select a different page.
+	for _, suffix := range []string{
+		"?grouping=other", "?limit=0", "?offset=-1", "/missing?before=0", "/missing?limit=201",
+	} {
+		invalid := doHTTPRequest(t, ctx, client, http.MethodGet, tasksURL+suffix, lanHost, nil)
+		closeBody(t, invalid)
+		require.Equal(t, http.StatusBadRequest, invalid.StatusCode, suffix)
+	}
+	missing := doHTTPRequest(t, ctx, client, http.MethodGet, tasksURL+"/missing", lanHost, nil)
+	closeBody(t, missing)
+	require.Equal(t, http.StatusNotFound, missing.StatusCode)
+
 	sessionsResp := doHTTPRequest(
 		t, ctx, client, http.MethodGet, lanDialBase+"/api/v1/projects/"+projectKey+"/sessions", lanHost, nil,
 	)
@@ -340,7 +387,13 @@ func TestWebMonitorLiveSSEUpdatesAndReconnect(t *testing.T) {
 	defer cancel()
 	bin := writeFakePiCLI(t, t.TempDir())
 	workDir := t.TempDir()
-	yaml := fmt.Sprintf(`server:
+	flows := t.TempDir()
+	const definition = "description: Audit\nstages: [{id: work, initial: true, final: true, goal: Review, prompt: Check}]"
+	for _, name := range []string{"audit.yml", "review.yml"} {
+		require.NoError(t, os.WriteFile(filepath.Join(flows, name), []byte(definition), 0o600))
+	}
+	yaml := fmt.Sprintf(`workflows_dir: %q
+server:
   port: 0
   state_dir: state
 backends:
@@ -351,7 +404,7 @@ agents:
   worker:
     backend: fake-pi
     description: Test worker
-`, bin)
+`, flows, bin)
 	daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
 	defer stop()
 
@@ -359,12 +412,48 @@ agents:
 	mcpSession := connectTestMCP(t, ctx, baseURL+mcpwire.Path)
 	defer func() { _ = mcpSession.Close() }()
 
-	// Act by initializing an orchestrator and completing turn 1 via MCP.
+	// Act by initializing the external orchestrator via MCP.
 	initOut := callMCPTool(t, ctx, mcpSession, "init", map[string]any{})
 	token, ok := initOut["orchestrator_token"].(string)
 	require.True(t, ok)
 	require.NotEmpty(t, token)
 
+	// Assert registration alone is not work.
+	client, err := operator.NewClientWithResponses(baseURL)
+	require.NoError(t, err)
+	empty, err := client.GetTasksWithResponse(ctx, &operator.GetTasksParams{})
+	require.NoError(t, err)
+	require.NotNil(t, empty.JSON200)
+	require.Zero(t, empty.JSON200.Total)
+
+	// Act while watching only the fleet, before any delegation.
+	fleetCtx, cancelFleet := context.WithCancel(ctx)
+	defer cancelFleet()
+	resp, reader := openSSEStream(t, fleetCtx, baseURL+"/api/v1/web/stream", "", nil)
+	defer func() { _ = resp.Body.Close() }()
+	requireSSEConnected(t, reader)
+	run := callMCPTool(t, ctx, mcpSession, "workflow_activate", map[string]any{
+		"orchestrator_token": token, "workflow_id": "audit", "cwd": workDir, "description": "Standalone plan",
+	})
+
+	// Assert standalone activation wakes the browser and exposes only observed work.
+	require.Equal(t, "fleet_changed", readSSEFrame(t, reader).event)
+	cancelFleet()
+	before, err := client.GetTaskWithResponse(ctx, "orch-1", &operator.GetTaskParams{})
+	require.NoError(t, err)
+	require.NotNil(t, before.JSON200)
+	require.Equal(t, operator.WebTaskKindExternal, before.JSON200.Task.Kind)
+	require.Equal(t, "Standalone plan", before.JSON200.Task.Title)
+	require.Equal(t, workDir, *before.JSON200.Task.PhysicalCwd)
+	require.Empty(t, before.JSON200.Sessions)
+	require.Len(t, before.JSON200.Timeline, 1)
+	require.Equal(t, run["run_id"], before.JSON200.Timeline[0].Workflow.RunId)
+	require.Equal(t, before.JSON200.Cursor, before.JSON200.Timeline[0].Cursor)
+
+	// Act by replacing the run and starting a delegate under that same owner.
+	next := callMCPTool(t, ctx, mcpSession, "workflow_activate", map[string]any{
+		"orchestrator_token": token, "workflow_id": "review", "run_id": run["run_id"], "revision": 1,
+	})
 	startOut := callMCPTool(t, ctx, mcpSession, "subagent_start", map[string]any{
 		"orchestrator_token": token,
 		"subagent":           "worker",
@@ -380,6 +469,41 @@ agents:
 		"orchestrator_token": token,
 		"session_ids":        []string{sessionID},
 	})
+
+	// Assert the child settlement has its own cursor and never finishes the external workflow.
+	after, err := client.GetTaskWithResponse(ctx, "orch-1", &operator.GetTaskParams{})
+	require.NoError(t, err)
+	require.NotNil(t, after.JSON200)
+	require.Len(t, after.JSON200.Sessions, 1)
+	require.Zero(t, after.JSON200.Task.ActiveCount)
+	require.Equal(t, "active", string(after.JSON200.Task.Workflow.Status))
+	require.Equal(t, next["run_id"], after.JSON200.Task.Workflow.RunId)
+	timeline := after.JSON200.Timeline
+	require.GreaterOrEqual(t, len(timeline), 5)
+	require.Equal(t, "replace", string(timeline[1].Workflow.Kind))
+	require.Equal(t, next["run_id"], timeline[2].Workflow.RunId)
+	require.Equal(t, after.JSON200.Sessions[0].Id, *timeline[3].SessionId)
+	require.Equal(t, "completed", string(*timeline[len(timeline)-1].Outcome))
+	outcomes, err := client.GetTaskOutcomesWithResponse(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, outcomes.JSON200)
+	require.Len(t, outcomes.JSON200.Outcomes, 1)
+	require.Equal(t, timeline[len(timeline)-1].Cursor, outcomes.JSON200.Outcomes[0].Cursor)
+
+	// Act through the owning external MCP client, not the web listener.
+	callMCPTool(t, ctx, mcpSession, "workflow_exit", map[string]any{
+		"orchestrator_token": token, "run_id": next["run_id"], "revision": 1, "reason": "review finished",
+	})
+	closed, err := client.GetTaskWithResponse(ctx, "orch-1", &operator.GetTaskParams{})
+
+	// Assert the workflow closure advances the unseen cursor without changing session history.
+	require.NoError(t, err)
+	require.NotNil(t, closed.JSON200)
+	require.Equal(t, "exited", string(closed.JSON200.Task.Workflow.Status))
+	require.Greater(t, closed.JSON200.Cursor, after.JSON200.Cursor)
+	outcomes, err = client.GetTaskOutcomesWithResponse(ctx)
+	require.NoError(t, err)
+	require.Equal(t, closed.JSON200.Cursor, outcomes.JSON200.Outcomes[0].Cursor)
 
 	// Act by opening the unified SSE stream for the session from after_seq=0.
 	streamCtx1, cancelStream1 := context.WithCancel(ctx)

@@ -98,7 +98,5 @@ func (s *Service) save(
 
 // publish wakes readers only after the originating transaction has committed.
 func (s *Service) publish(caller mcp.WorkflowCaller) {
-	if id, ok := caller.Identity.SessionID.Get(); ok {
-		s.live.WorkflowCommitted(id)
-	}
+	s.live.WorkflowCommitted(caller.Identity.SessionID)
 }

@@ -152,6 +152,26 @@ func TestRunEventsHistory(t *testing.T) {
 	require.Error(t, err)
 	require.False(t, created)
 
+	// Arrange a storage rejection after the canonical standalone event has been written.
+	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
+		_, execErr := tx.ExecContext(t.Context(), `CREATE TRIGGER reject_reference BEFORE INSERT ON session_activity
+ WHEN NEW.session_id IS NULL BEGIN SELECT RAISE(ABORT,'reference rejected'); END`)
+		return execErr
+	}))
+
+	// Act with the correct activation but a failed task activity reference.
+	created, err = repo.Create(t.Context(), owner, record, usecase.Change{
+		Event:    activation,
+		Resident: false,
+	})
+	// Assert both the run and its canonical event roll back, allowing exactly the same activation below.
+	require.ErrorContains(t, err, "reference rejected")
+	require.False(t, created)
+	require.NoError(t, db.Transact(t.Context(), func(tx *sql.Tx) error {
+		_, execErr := tx.ExecContext(t.Context(), `DROP TRIGGER reject_reference`)
+		return execErr
+	}))
+
 	// Act by persisting the correct activation with its run.
 	created, err = repo.Create(t.Context(), owner, record, usecase.Change{
 		Event:    activation,

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildFileContentUrl,
   buildFileViewerRoute,
-  buildProjectSessionsUrl,
   buildWebStreamUrl,
+  fetchTasks,
   fetchWebFile,
   WebFileApiError,
 } from './client';
@@ -17,27 +17,18 @@ describe('API URL builders', () => {
     expect(buildFileContentUrl('abc', true)).toBe('/api/v1/web/files/abc/content?download=true');
   });
 
-  // Verifies unset or empty query parameters are strictly omitted on project sessions requests.
-  it('omits unset and empty query parameters in buildProjectSessionsUrl', () => {
-    expect(buildProjectSessionsUrl('p_123')).toBe('/api/v1/projects/p_123/sessions');
-    expect(
-      buildProjectSessionsUrl('p_123', {
-        status: undefined,
-        role: '',
-        q: '',
-        limit: 50,
-        offset: undefined,
-      }),
-    ).toBe('/api/v1/projects/p_123/sessions?limit=50');
-    expect(
-      buildProjectSessionsUrl('p_123', {
-        status: 'error',
-        role: 'coder',
-        q: 'sf-1',
-        limit: 50,
-        offset: 50,
-      }),
-    ).toBe('/api/v1/projects/p_123/sessions?status=error&role=coder&q=sf-1&limit=50&offset=50');
+  it('sends only applied task filters with the page offset', async () => {
+    const signal = new AbortController().signal;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+    await fetchTasks(
+      { q: 'a & b', hide_external: false, active_workflow: true, project: '', offset: 20 },
+      signal,
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/web/tasks?q=a+%26+b&active_workflow=true&offset=20',
+      expect.objectContaining({ signal }),
+    );
+    fetch.mockRestore();
   });
 
   // Verifies stream URL omits session and after_seq when no session is attached.

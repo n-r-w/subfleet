@@ -95,7 +95,7 @@ func TestObservationLifetime(t *testing.T) {
 
 	// Act on a history-only commit.
 	fleet = service.SubscribeChanges()
-	service.WorkflowCommitted(view.ID)
+	service.WorkflowCommitted(mo.Some(view.ID))
 
 	// Assert both readers wake without losing either overlay.
 	select {

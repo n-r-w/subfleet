@@ -5,9 +5,9 @@ import {
   SearchOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Empty, Input, Select, Spin, Tag } from 'antd';
+import { Button, Empty, Input, Select, Tag } from 'antd';
 import { useMemo, useState } from 'react';
-import type { ProjectSessionsSummary, WebSessionStatus, WebSessionSummary } from '../api/types';
+import type { WebSessionStatus, WebSessionSummary } from '../api/types';
 import {
   buildSessionTrees,
   findSessionAncestorPath,
@@ -31,12 +31,12 @@ const STATUS_OPTIONS: { value: WebSessionStatus; label: string }[] = [
 const MAX_VISUAL_TREE_DEPTH = 4;
 const EXPANDED_TREE_STORAGE_KEY = 'subfleet:expanded-tree:v1';
 
-interface StoredProjectExpansion {
+interface StoredTaskExpansion {
   groups: string[];
   nodes: string[];
 }
 
-interface ProjectExpansionState {
+interface TaskExpansionState {
   groups: Record<string, true>;
   nodes: Record<string, true>;
 }
@@ -54,7 +54,7 @@ function toLookup(ids: unknown): Record<string, true> {
   return result;
 }
 
-function readAllStoredExpansions(): Record<string, StoredProjectExpansion> {
+function readAllStoredExpansions(): Record<string, StoredTaskExpansion> {
   try {
     const raw = window.localStorage.getItem(EXPANDED_TREE_STORAGE_KEY);
     if (!raw) {
@@ -64,17 +64,17 @@ function readAllStoredExpansions(): Record<string, StoredProjectExpansion> {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return {};
     }
-    return parsed as Record<string, StoredProjectExpansion>;
+    return parsed as Record<string, StoredTaskExpansion>;
   } catch {
     return {};
   }
 }
 
-function readProjectExpansion(projectKey?: string): ProjectExpansionState {
-  if (!projectKey) {
+function readTaskExpansion(taskId?: string): TaskExpansionState {
+  if (!taskId) {
     return { groups: {}, nodes: {} };
   }
-  const entry = readAllStoredExpansions()[projectKey];
+  const entry = readAllStoredExpansions()[taskId];
   if (!entry || typeof entry !== 'object') {
     return { groups: {}, nodes: {} };
   }
@@ -84,8 +84,8 @@ function readProjectExpansion(projectKey?: string): ProjectExpansionState {
   };
 }
 
-function saveProjectExpansion(projectKey: string | undefined, state: ProjectExpansionState): void {
-  if (!projectKey) {
+function saveTaskExpansion(taskId: string | undefined, state: TaskExpansionState): void {
+  if (!taskId) {
     return;
   }
   try {
@@ -93,9 +93,9 @@ function saveProjectExpansion(projectKey: string | undefined, state: ProjectExpa
     const groups = Object.keys(state.groups);
     const nodes = Object.keys(state.nodes);
     if (groups.length === 0 && nodes.length === 0) {
-      delete all[projectKey];
+      delete all[taskId];
     } else {
-      all[projectKey] = { groups, nodes };
+      all[taskId] = { groups, nodes };
     }
     window.localStorage.setItem(EXPANDED_TREE_STORAGE_KEY, JSON.stringify(all));
   } catch {
@@ -104,19 +104,9 @@ function saveProjectExpansion(projectKey: string | undefined, state: ProjectExpa
 }
 
 export interface SessionsPaneProps {
-  projectKey?: string;
-  projectName?: string;
-  summary?: ProjectSessionsSummary;
+  taskId: string;
   availableRoles: string[];
   sessions: WebSessionSummary[];
-  totalMatching: number;
-  totalGroups: number;
-  hasMore: boolean;
-  isLoading: boolean;
-  isFetchingNextPage: boolean;
-  isNotFound: boolean;
-  errorMessage?: string;
-  refreshErrorMessage?: string;
   selectedSessionId?: string;
   searchInput: string;
   appliedSearchQuery?: string;
@@ -127,23 +117,12 @@ export interface SessionsPaneProps {
   onRoleChange: (value?: string) => void;
   onResetFilters: () => void;
   onSelectSession: (sessionId: string) => void;
-  onLoadMore: () => void;
 }
 
 export function SessionsPane({
-  projectKey,
-  projectName,
-  summary,
+  taskId,
   availableRoles,
   sessions,
-  totalMatching,
-  totalGroups,
-  hasMore,
-  isLoading,
-  isFetchingNextPage,
-  isNotFound,
-  errorMessage,
-  refreshErrorMessage,
   selectedSessionId,
   searchInput,
   appliedSearchQuery,
@@ -154,16 +133,15 @@ export function SessionsPane({
   onRoleChange,
   onResetFilters,
   onSelectSession,
-  onLoadMore,
 }: SessionsPaneProps) {
   const effectiveAppliedQuery = (appliedSearchQuery ?? searchInput).trim();
   const appliedFilterKey = `${effectiveAppliedQuery}\0${statusFilter ?? ''}\0${roleFilter ?? ''}`;
 
-  const [prevProjectKey, setPrevProjectKey] = useState(projectKey);
+  const [prevTaskId, setPrevTaskId] = useState(taskId);
   const [prevAppliedFilterKey, setPrevAppliedFilterKey] = useState(appliedFilterKey);
   const [prevSelectedSessionId, setPrevSelectedSessionId] = useState(selectedSessionId);
-  const [savedExpansion, setSavedExpansion] = useState<ProjectExpansionState>(() =>
-    readProjectExpansion(projectKey),
+  const [savedExpansion, setSavedExpansion] = useState<TaskExpansionState>(() =>
+    readTaskExpansion(taskId),
   );
   const [collapsedSelectedGroups, setCollapsedSelectedGroups] = useState<Record<string, true>>({});
   const [collapsedSelectedNodes, setCollapsedSelectedNodes] = useState<Record<string, true>>({});
@@ -180,11 +158,11 @@ export function SessionsPane({
     [groups, selectedSessionId],
   );
 
-  if (prevProjectKey !== projectKey) {
-    setPrevProjectKey(projectKey);
+  if (prevTaskId !== taskId) {
+    setPrevTaskId(taskId);
     setPrevAppliedFilterKey(appliedFilterKey);
     setPrevSelectedSessionId(selectedSessionId);
-    setSavedExpansion(readProjectExpansion(projectKey));
+    setSavedExpansion(readTaskExpansion(taskId));
     setCollapsedSelectedGroups({});
     setCollapsedSelectedNodes({});
     setFilterGroupOverrides({});
@@ -207,7 +185,10 @@ export function SessionsPane({
     if (savedExpansion.groups[groupId]) {
       return true;
     }
-    return selectedPath.rootOrchestratorId === groupId && !collapsedSelectedGroups[groupId];
+    return (
+      (selectedPath.rootOrchestratorId === groupId || taskId === groupId) &&
+      !collapsedSelectedGroups[groupId]
+    );
   };
 
   const isNodeExpanded = (node: SessionTreeNode): boolean => {
@@ -233,11 +214,11 @@ export function SessionsPane({
       } else {
         nextGroups[groupId] = true;
       }
-      const next: ProjectExpansionState = { groups: nextGroups, nodes: prev.nodes };
-      saveProjectExpansion(projectKey, next);
+      const next: TaskExpansionState = { groups: nextGroups, nodes: prev.nodes };
+      saveTaskExpansion(taskId, next);
       return next;
     });
-    if (selectedPath.rootOrchestratorId === groupId) {
+    if (selectedPath.rootOrchestratorId === groupId || taskId === groupId) {
       setCollapsedSelectedGroups((prev) => {
         const next = { ...prev };
         if (currentlyExpanded) {
@@ -262,8 +243,8 @@ export function SessionsPane({
       } else {
         nextNodes[sessionId] = true;
       }
-      const next: ProjectExpansionState = { groups: prev.groups, nodes: nextNodes };
-      saveProjectExpansion(projectKey, next);
+      const next: TaskExpansionState = { groups: prev.groups, nodes: nextNodes };
+      saveTaskExpansion(taskId, next);
       return next;
     });
     if (selectedPath.ancestorSessionIds.has(sessionId)) {
@@ -381,31 +362,7 @@ export function SessionsPane({
   return (
     <section className="sf-pane" aria-label="Sessions">
       <div className="sf-pane-head">
-        <div className="sf-pane-title-row">
-          <span className="sf-pane-title" title={projectName}>
-            {projectName ? `Sessions · ${projectName}` : 'Sessions'}
-          </span>
-          {summary ? (
-            <span className="sf-muted sf-count-caption">
-              {totalMatching} / {summary.total}
-            </span>
-          ) : null}
-        </div>
-
-        {summary ? (
-          <section className="sf-summary-strip" aria-label="Project summary counts">
-            <Tag className="sf-mini-tag">Total: {summary.total}</Tag>
-            <Tag color={summary.active > 0 ? 'processing' : 'default'} className="sf-mini-tag">
-              Active: {summary.active}
-            </Tag>
-            <Tag color={summary.errored > 0 ? 'error' : 'default'} className="sf-mini-tag">
-              Errored: {summary.errored}
-            </Tag>
-            <Tag color={summary.faulted > 0 ? 'warning' : 'default'} className="sf-mini-tag">
-              Faulted: {summary.faulted}
-            </Tag>
-          </section>
-        ) : null}
+        <span className="sf-pane-title">Sessions</span>
 
         <div className="sf-filters">
           <Input
@@ -446,48 +403,14 @@ export function SessionsPane({
       </div>
 
       <div className="sf-scroll">
-        {!isNotFound && !errorMessage && refreshErrorMessage ? (
-          <Alert
-            type="warning"
-            banner
-            showIcon
-            title="Refresh failed — showing cached sessions"
-            description={refreshErrorMessage}
-          />
-        ) : null}
-        {isNotFound ? (
-          <div className="sf-empty-pad">
-            <Alert
-              type="warning"
-              showIcon
-              title="Project not found"
-              description={
-                errorMessage ??
-                'The requested project does not exist. Select another project from the project list.'
-              }
-            />
-          </div>
-        ) : isLoading ? (
-          <div className="sf-center-pad">
-            <Spin />
-          </div>
-        ) : errorMessage ? (
-          <div className="sf-empty-pad">
-            <Alert
-              type="error"
-              showIcon
-              title="Failed to load sessions"
-              description={errorMessage}
-            />
-          </div>
-        ) : groups.length === 0 ? (
+        {groups.length === 0 ? (
           <div className="sf-empty-pad">
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 hasAppliedFilters
                   ? 'No matching sessions for the current filters.'
-                  : 'No sessions in this project yet.'
+                  : 'No sessions in this task yet.'
               }
             >
               {hasFilterInputs ? (
@@ -498,87 +421,77 @@ export function SessionsPane({
             </Empty>
           </div>
         ) : (
-          <>
-            <ul className="sf-orch-list">
-              {groups.map((group) => {
-                const expanded = isGroupExpanded(group.rootOrchestratorId);
-                const countLabel = hasAppliedFilters
-                  ? `${group.matchCount} match${group.matchCount === 1 ? '' : 'es'}`
-                  : `${group.totalCount} session${group.totalCount === 1 ? '' : 's'}`;
+          <ul className="sf-orch-list">
+            {groups.map((group) => {
+              const expanded = isGroupExpanded(group.rootOrchestratorId);
+              const countLabel = hasAppliedFilters
+                ? `${group.matchCount} match${group.matchCount === 1 ? '' : 'es'}`
+                : `${group.totalCount} session${group.totalCount === 1 ? '' : 's'}`;
 
-                return (
-                  <li key={group.rootOrchestratorId} className="sf-orch-group">
-                    <button
-                      type="button"
-                      className="sf-orch-header"
-                      aria-expanded={expanded}
-                      onClick={() => toggleGroup(group.rootOrchestratorId, expanded)}
-                    >
-                      <div className="sf-orch-header-top">
-                        <span className="sf-orch-title">
-                          {expanded ? <DownOutlined /> : <RightOutlined />}
-                          <code className="sf-orch-id">{group.rootOrchestratorId}</code>
-                        </span>
-                        <span
-                          className="sf-item-time"
-                          title={formatTimestamp(group.latestActivityAt)}
-                        >
-                          {formatShortTime(group.latestActivityAt)}
-                        </span>
-                      </div>
-                      <div className="sf-item-badges">
-                        <Tag className="sf-mini-tag">{countLabel}</Tag>
-                        {group.activeCount > 0 ? (
-                          <Tag color="processing" className="sf-mini-tag">
-                            {group.activeCount} active
-                          </Tag>
-                        ) : null}
-                        {group.completedCount > 0 ? (
-                          <Tag color="success" className="sf-mini-tag">
-                            {group.completedCount} completed
-                          </Tag>
-                        ) : null}
-                        {group.failedCount > 0 ? (
-                          <Tag color="error" className="sf-mini-tag">
-                            {group.failedCount} failed
-                          </Tag>
-                        ) : null}
-                        {group.stoppedCount > 0 ? (
-                          <Tag color="warning" className="sf-mini-tag">
-                            {group.stoppedCount} stopped
-                          </Tag>
-                        ) : null}
-                        {group.faultCount > 0 ? (
-                          <Tag color="warning" className="sf-mini-tag">
-                            {group.faultCount} fault
-                          </Tag>
-                        ) : null}
-                      </div>
-                      {!expanded && group.previewDescription ? (
-                        <div className="sf-orch-preview" title={group.previewDescription}>
-                          {group.previewDescription}
-                        </div>
+              return (
+                <li key={group.rootOrchestratorId} className="sf-orch-group">
+                  <button
+                    type="button"
+                    className="sf-orch-header"
+                    aria-expanded={expanded}
+                    onClick={() => toggleGroup(group.rootOrchestratorId, expanded)}
+                  >
+                    <div className="sf-orch-header-top">
+                      <span className="sf-orch-title">
+                        {expanded ? <DownOutlined /> : <RightOutlined />}
+                        <code className="sf-orch-id">{group.rootOrchestratorId}</code>
+                      </span>
+                      <span
+                        className="sf-item-time"
+                        title={formatTimestamp(group.latestActivityAt)}
+                      >
+                        {formatShortTime(group.latestActivityAt)}
+                      </span>
+                    </div>
+                    <div className="sf-item-badges">
+                      <Tag className="sf-mini-tag">{countLabel}</Tag>
+                      {group.activeCount > 0 ? (
+                        <Tag color="processing" className="sf-mini-tag">
+                          {group.activeCount} active
+                        </Tag>
                       ) : null}
-                    </button>
-
-                    {expanded ? (
-                      <ul className="sf-tree-list">
-                        {group.roots.map((root) => renderTreeNode(root, 0))}
-                      </ul>
+                      {group.completedCount > 0 ? (
+                        <Tag color="success" className="sf-mini-tag">
+                          {group.completedCount} completed
+                        </Tag>
+                      ) : null}
+                      {group.failedCount > 0 ? (
+                        <Tag color="error" className="sf-mini-tag">
+                          {group.failedCount} failed
+                        </Tag>
+                      ) : null}
+                      {group.stoppedCount > 0 ? (
+                        <Tag color="warning" className="sf-mini-tag">
+                          {group.stoppedCount} stopped
+                        </Tag>
+                      ) : null}
+                      {group.faultCount > 0 ? (
+                        <Tag color="warning" className="sf-mini-tag">
+                          {group.faultCount} fault
+                        </Tag>
+                      ) : null}
+                    </div>
+                    {!expanded && group.previewDescription ? (
+                      <div className="sf-orch-preview" title={group.previewDescription}>
+                        {group.previewDescription}
+                      </div>
                     ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+                  </button>
 
-            {hasMore ? (
-              <div className="sf-load-more">
-                <Button size="small" loading={isFetchingNextPage} onClick={onLoadMore} block>
-                  Load older sessions ({groups.length} of {totalGroups} orchestrators)
-                </Button>
-              </div>
-            ) : null}
-          </>
+                  {expanded ? (
+                    <ul className="sf-tree-list">
+                      {group.roots.map((root) => renderTreeNode(root, 0))}
+                    </ul>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
     </section>

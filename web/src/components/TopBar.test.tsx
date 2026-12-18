@@ -16,14 +16,10 @@ function renderTopBar(
     <QueryClientProvider client={queryClient}>
       <TopBar
         connectionState="live"
-        webMode="local"
-        webAddr="127.0.0.1:7337"
         themeMode="dark"
         onToggleTheme={vi.fn()}
         onReloadConfig={postReloadFn}
-        isNarrow={false}
-        onOpenProjects={vi.fn()}
-        onOpenSessions={vi.fn()}
+        navigation={null}
         onReconnect={vi.fn()}
         {...overrides}
       />
@@ -96,18 +92,12 @@ describe('TopBar reload config and status indicators', () => {
     });
   });
 
-  // Verifies LAN mode badge and disconnected banner with Reconnect trigger.
-  it('renders LAN mode badge and disconnected banner with reconnect button', () => {
+  it('replaces Live in place and disables reload when disconnected', () => {
     const onReconnect = vi.fn();
-    renderTopBar(vi.fn(), {
-      connectionState: 'disconnected',
-      webMode: 'lan',
-      webAddr: '0.0.0.0:7338',
-      onReconnect,
-    });
-
-    expect(screen.getByText('LAN · 0.0.0.0:7338')).toBeInTheDocument();
-    expect(screen.queryByText(/MCP local-only/i)).not.toBeInTheDocument();
+    renderTopBar(vi.fn(), { connectionState: 'disconnected', onReconnect });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: /reload config/i })).toBeDisabled();
+    expect(screen.getByAltText('Subfleet')).toHaveAttribute('src', '/favicon.svg');
     const reconnectBtn = screen.getByRole('button', { name: /reconnect/i });
     fireEvent.click(reconnectBtn);
     expect(onReconnect).toHaveBeenCalledTimes(1);

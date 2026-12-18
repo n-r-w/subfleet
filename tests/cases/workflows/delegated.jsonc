@@ -150,10 +150,10 @@
     {"id":"check-advance-unavailable","kind":"verify","handler":"Verify","request":{"actual":"{{steps.advance-unavailable.response}}","expected":{"is_error":true,"structured":{"error":{"$matches":"(?s)\"id\":\"finish\".*\"goal\":\"Done\""}}}}},
     {"id":"close","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_exit","arguments":{"run_id":"{{steps.replace.response.structured.run_id}}","revision":2,"reason":"done"}}},
     {"id":"check-close","kind":"verify","handler":"Verify","request":{"actual":"{{steps.close.response}}","expected":{"is_error":false,"structured":{"status":"exited"}},"mode":"partial"}},
-    // Assert each delegated change has one ordered reference, excluding the successor activation.
+    // Assert standalone and delegated changes share one task order, excluding the delegated successor activation.
     {"id":"activity","kind":"verify","handler":"CheckSQLite","request":{
-      "sql":"SELECT a.session_id||':'||e.workflow_id||':'||e.kind||':'||e.revision FROM session_activity a LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision AND e.created_at_ms=a.created_at_ms WHERE a.run_id IS NOT NULL ORDER BY a.seq",
-      "expected":{"values":["sf-1:small:activate:1","sf-1:small:replace:2","sf-1:other:transition:2","sf-1:other:exit:3"]}
+      "sql":"SELECT coalesce(a.session_id,a.task_id)||':'||e.workflow_id||':'||e.kind||':'||e.revision FROM session_activity a LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision AND e.created_at_ms=a.created_at_ms WHERE a.run_id IS NOT NULL ORDER BY a.cursor",
+      "expected":{"values":["orch-1:small:activate:1","sf-1:small:activate:1","sf-1:small:replace:2","sf-1:other:transition:2","sf-1:other:exit:3"]}
     }},
     // Assert the two linked records retain their original scope, final stages and global session.
     {"id":"closed-runs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"project":["{{steps.one.response.cwd}}"],"agent":["orchestrator"]}}},

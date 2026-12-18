@@ -1,0 +1,182 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/samber/lo"
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+)
+
+// GetTasks returns matching tasks, group counts and an independent project selector.
+func (s *Service) GetTasks(
+	ctx context.Context,
+	req webapi.GetTasksRequestObject,
+) (webapi.GetTasksResponseObject, error) {
+	p := req.Params
+	grouping := lo.FromPtrOr(p.Grouping, webapi.WebGroupFeed)
+	if !grouping.Valid() {
+		return webapi.GetTasks400JSONResponse{Error: fmt.Sprintf("invalid grouping %q", grouping)}, nil
+	}
+	limit, offset := lo.FromPtrOr(p.Limit, defaultSessionsLimit), lo.FromPtr(p.Offset)
+	if limit < minSessionsLimit || limit > maxSessionsLimit || offset < 0 {
+		return webapi.GetTasks400JSONResponse{Error: "expected limit between 1 and 200 and non-negative offset"}, nil
+	}
+	page, err := s.monitor.ListTasks(ctx, TasksQuery{
+		Grouping:       Grouping(grouping),
+		Project:        mo.EmptyableToOption(lo.FromPtr(p.Project)),
+		Search:         mo.EmptyableToOption(lo.FromPtr(p.Q)),
+		HideExternal:   lo.FromPtr(p.HideExternal),
+		ActiveWorkflow: lo.FromPtr(p.ActiveWorkflow),
+		Limit:          limit,
+		Offset:         offset,
+	})
+	if err != nil {
+		//nolint:nilerr // Errors are returned in the generated HTTP response.
+		return webapi.GetTasks500JSONResponse{Error: err.Error()}, nil
+	}
+	return webapi.GetTasks200JSONResponse{
+		Tasks: lo.Map(page.Tasks, func(task Task, _ int) webapi.WebTask { return mapTask(&task) }),
+		Groups: lo.Map(page.Groups, func(group TaskGroup, _ int) webapi.WebTaskGroup {
+			return webapi.WebTaskGroup{
+				Key:   group.Key,
+				Count: group.Count,
+			}
+		}),
+		Projects: lo.Map(
+			page.Projects,
+			func(project TaskProject, _ int) webapi.WebTaskProject { return mapTaskProject(project) },
+		),
+		Total:    page.Total,
+		Matching: page.Matching,
+		HasMore:  page.HasMore,
+	}, nil
+}
+
+// GetTaskOutcomes deliberately takes no list filters or pagination.
+func (s *Service) GetTaskOutcomes(
+	ctx context.Context,
+	_ webapi.GetTaskOutcomesRequestObject,
+) (webapi.GetTaskOutcomesResponseObject, error) {
+	marks, err := s.monitor.ListTaskOutcomes(ctx)
+	if err != nil {
+		//nolint:nilerr // Errors are returned in the generated HTTP response.
+		return webapi.GetTaskOutcomes500JSONResponse{Error: err.Error()}, nil
+	}
+	return webapi.GetTaskOutcomes200JSONResponse{
+		Outcomes: lo.Map(marks, func(mark TaskOutcome, _ int) webapi.WebTaskOutcome {
+			return webapi.WebTaskOutcome{
+				Id:            mark.ID,
+				Cursor:        mark.Cursor,
+				FailureCursor: mark.FailureCursor.ToPointer(),
+			}
+		}),
+	}, nil
+}
+
+// GetTask loads a direct link independently of the visible navigation page.
+func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) (webapi.GetTaskResponseObject, error) {
+	limit := lo.FromPtrOr(req.Params.Limit, defaultSessionsLimit)
+	if limit < minSessionsLimit || limit > maxSessionsLimit || lo.FromPtrOr(req.Params.Before, 1) < 1 {
+		return webapi.GetTask400JSONResponse{
+			Error: "expected limit between 1 and 200 and a positive before cursor",
+		}, nil
+	}
+	view, err := s.monitor.GetTask(ctx, TaskQuery{
+		ID:     req.Id,
+		Before: mo.PointerToOption(req.Params.Before),
+		Limit:  limit,
+	})
+	if err != nil {
+		if errors.Is(err, ErrUnknownTask) {
+			return webapi.GetTask404JSONResponse{Error: err.Error()}, nil
+		}
+		return webapi.GetTask500JSONResponse{Error: err.Error()}, nil
+	}
+	return webapi.GetTask200JSONResponse{
+		Task:    mapTask(&view.Task),
+		Cursor:  view.Cursor,
+		HasMore: view.HasMore,
+		Sessions: lo.Map(
+			view.Sessions,
+			func(session SessionSummary, _ int) webapi.WebSessionSummary { return mapWebSessionSummary(&session) },
+		),
+		Workflows: lo.Map(
+			view.Workflows,
+			func(run TaskWorkflow, _ int) webapi.WebTaskWorkflow { return mapTaskWorkflow(&run) },
+		),
+		Timeline: lo.Map(
+			view.Timeline,
+			func(item TaskActivity, _ int) webapi.WebTaskActivity { return mapTaskActivity(&item) },
+		),
+	}, nil
+}
+
+func mapTaskProject(project TaskProject) webapi.WebTaskProject {
+	return webapi.WebTaskProject{
+		Key:  project.Key,
+		Name: project.Name,
+		Path: project.Path.ToPointer(),
+	}
+}
+
+func mapTask(task *Task) webapi.WebTask {
+	var run *webapi.WebTaskWorkflow
+	if w, ok := task.Workflow.Get(); ok {
+		run = new(mapTaskWorkflow(&w))
+	}
+	return webapi.WebTask{
+		Id:               task.ID,
+		Kind:             webapi.WebTaskKind(task.Kind),
+		Title:            task.Title,
+		Status:           webapi.WebTaskStatus(task.Status),
+		Configuration:    task.Configuration.ToPointer(),
+		Initiator:        task.Initiator.ToPointer(),
+		Origin:           webapi.WebTaskOrigin(task.Origin),
+		Cwd:              task.CWD.ToPointer(),
+		PhysicalCwd:      task.PhysicalCWD.ToPointer(),
+		Project:          mapTaskProject(task.Project),
+		ActiveCount:      task.ActiveCount,
+		LatestActivityAt: task.LatestActivityAt,
+		Workflow:         run,
+	}
+}
+
+func mapTaskWorkflow(run *TaskWorkflow) webapi.WebTaskWorkflow {
+	return webapi.WebTaskWorkflow{
+		RunId:        run.RunID,
+		WorkflowId:   run.WorkflowID,
+		StageId:      run.StageID,
+		StageSummary: run.StageSummary.ToPointer(),
+		Status:       webapi.WebTaskWorkflowStatus(run.Status),
+		Revision:     run.Revision,
+		SessionId:    run.SessionID.ToPointer(),
+		Description:  run.Description.ToPointer(),
+		Cwd:          run.CWD,
+		PhysicalCwd:  run.PhysicalCWD,
+		Reason:       run.Reason.ToPointer(),
+	}
+}
+
+func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
+	var event *webapi.WorkflowEvent
+	if value, ok := item.Workflow.Get(); ok {
+		event = new(mapWorkflowEvent(&value))
+	}
+	var outcome *webapi.WebSessionOutcome
+	if value, ok := item.Outcome.Get(); ok {
+		outcome = new(webapi.WebSessionOutcome(value))
+	}
+	return webapi.WebTaskActivity{
+		Cursor:       item.Cursor,
+		Kind:         string(item.Kind),
+		CreatedAt:    item.CreatedAt,
+		SessionId:    item.SessionID.ToPointer(),
+		PromptNumber: item.PromptNumber.ToPointer(),
+		Outcome:      outcome,
+		Workflow:     event,
+	}
+}

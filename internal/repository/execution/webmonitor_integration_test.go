@@ -392,8 +392,9 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	_, err := writer.ExecContext(t.Context(), `INSERT INTO session_activity(session_id,seq)
- SELECT session_id,seq FROM session_events`)
+	_, err := writer.ExecContext(t.Context(), `INSERT INTO session_activity(task_id,caller_id,session_id,seq)
+ SELECT o.task_id,o.owner_id,e.session_id,e.seq FROM session_events e JOIN sessions s ON s.id=e.session_id
+ JOIN task_owners o ON o.owner_id=s.orchestrator_id`)
 	require.NoError(t, err)
 
 	// Act by querying escaped literal %_\ search, role filter, paginating across 25 old sessions, and reading events.

@@ -77,6 +77,11 @@
     {"id":"check-no-delegation","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-delegation.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
     {"id":"too-deep","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.deep-owner.response.structured.orchestrator_token}}","cwd":"{{steps.root.response.cwd}}","subagent":"Orchestrator","description":"denied","prompt":"not submitted"},"private":["\"goal\"","\"transitions\""]}},
     {"id":"check-too-deep","kind":"verify","handler":"Verify","request":{"actual":"{{steps.too-deep.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    // Act through the task link after both levels have registered their own local sf-1.
+    {"id":"task","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1"}},
+    // Assert one external tree and one root activity order, preserving each nested caller.
+    {"id":"check-task","kind":"verify","handler":"Verify","request":{"actual":"{{steps.task.response}}","mode":"partial","expected":{"status":200,"body":{"task":{"id":"orch-1","kind":"external","workflow":{"run_id":"{{steps.stand.response.structured.run_id}}"}},"sessions":[{"id":"sf-1","local_id":"sf-1","root_orchestrator_id":"orch-1"},{"id":"sf-2","local_id":"sf-1","parent_session_id":"sf-1","root_orchestrator_id":"orch-1"}]}}}},
+    {"id":"check-registration-edges","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT DISTINCT a.task_id||':'||a.session_id||':'||(a.caller_id=s.orchestrator_id) FROM session_activity a JOIN sessions s ON s.id=a.session_id ORDER BY 1","expected":{"values":["orch-1:sf-1:1","orch-1:sf-2:1"]}}},
     // Assert operator attribution follows the launch rather than the client.
     {"id":"repo","kind":"action","handler":"ReadSQLite","request":{"sql":"SELECT git_common_dir FROM workflow_runs LIMIT 1"}},
     {"id":"all","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"git_common_dir":["{{steps.repo.response.values.0}}"]}}},
@@ -235,7 +240,7 @@
     {"id":"top-only","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 total","1 active","ANSWER-probe:JOURNAL","ANSWER-VISIBLE_AGAIN","Tracked"],"absent":["NESTED_REPLY","Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     // Act by committing a journal record while disconnected. Assert the old and new records appear together.
     {"id":"stop","kind":"action","handler":"Stop","request":{}},
-    {"id":"commit","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO session_events SELECT id,last_event_seq+1,prompt_number,'session_suspended','{\"detail\":\"OFFLINE_EVENT\"}',updated_at_ms FROM sessions WHERE id='sf-1'; INSERT INTO session_activity(session_id,seq) SELECT id,last_event_seq+1 FROM sessions WHERE id='sf-1'; UPDATE sessions SET last_event_seq=last_event_seq+1 WHERE id='sf-1'; COMMIT;"}},
+    {"id":"commit","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO session_events SELECT id,last_event_seq+1,prompt_number,'session_suspended','{\"detail\":\"OFFLINE_EVENT\"}',updated_at_ms FROM sessions WHERE id='sf-1'; INSERT INTO session_activity(task_id,caller_id,session_id,seq) SELECT orchestrator_id,orchestrator_id,id,last_event_seq+1 FROM sessions WHERE id='sf-1'; UPDATE sessions SET last_event_seq=last_event_seq+1 WHERE id='sf-1'; COMMIT;"}},
     {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
     {"id":"resumed","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-probe:JOURNAL","1 active","Tracked","OFFLINE_EVENT"],"absent":["Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     // Act by changing the saved initiator while disconnected. Assert actual history denial clears the retained selection.

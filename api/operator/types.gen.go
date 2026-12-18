@@ -463,6 +463,27 @@ func (e WebFilePreviewKind) Valid() bool {
 	}
 }
 
+// Defines values for WebGrouping.
+const (
+	WebGroupActivity WebGrouping = "activity"
+	WebGroupFeed     WebGrouping = "feed"
+	WebGroupProject  WebGrouping = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebGrouping enum.
+func (e WebGrouping) Valid() bool {
+	switch e {
+	case WebGroupActivity:
+		return true
+	case WebGroupFeed:
+		return true
+	case WebGroupProject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebMode.
 const (
 	WebModeLAN   WebMode = "lan"
@@ -523,6 +544,96 @@ func (e WebSessionStatus) Valid() bool {
 	case WebSessionStatusStarting:
 		return true
 	case WebSessionStatusSuspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTaskOrigin.
+const (
+	Observed   WebTaskOrigin = "observed"
+	Registered WebTaskOrigin = "registered"
+	Unknown    WebTaskOrigin = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskOrigin enum.
+func (e WebTaskOrigin) Valid() bool {
+	switch e {
+	case Observed:
+		return true
+	case Registered:
+		return true
+	case Unknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTaskStatus.
+const (
+	WebTaskStatusCreated  WebTaskStatus = "created"
+	WebTaskStatusExternal WebTaskStatus = "external"
+	WebTaskStatusFailed   WebTaskStatus = "failed"
+	WebTaskStatusFinished WebTaskStatus = "finished"
+	WebTaskStatusWorking  WebTaskStatus = "working"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskStatus enum.
+func (e WebTaskStatus) Valid() bool {
+	switch e {
+	case WebTaskStatusCreated:
+		return true
+	case WebTaskStatusExternal:
+		return true
+	case WebTaskStatusFailed:
+		return true
+	case WebTaskStatusFinished:
+		return true
+	case WebTaskStatusWorking:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTaskKind.
+const (
+	WebTaskKindExternal WebTaskKind = "external"
+	WebTaskKindManaged  WebTaskKind = "managed"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskKind enum.
+func (e WebTaskKind) Valid() bool {
+	switch e {
+	case WebTaskKindExternal:
+		return true
+	case WebTaskKindManaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTaskWorkflowStatus.
+const (
+	WebTaskWorkflowStatusActive   WebTaskWorkflowStatus = "active"
+	WebTaskWorkflowStatusExited   WebTaskWorkflowStatus = "exited"
+	WebTaskWorkflowStatusFailed   WebTaskWorkflowStatus = "failed"
+	WebTaskWorkflowStatusReplaced WebTaskWorkflowStatus = "replaced"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskWorkflowStatus enum.
+func (e WebTaskWorkflowStatus) Valid() bool {
+	switch e {
+	case WebTaskWorkflowStatusActive:
+		return true
+	case WebTaskWorkflowStatusExited:
+		return true
+	case WebTaskWorkflowStatusFailed:
+		return true
+	case WebTaskWorkflowStatusReplaced:
 		return true
 	default:
 		return false
@@ -1107,6 +1218,9 @@ type WebFileResponse struct {
 	Token string  `json:"token"`
 }
 
+// WebGrouping defines model for WebGrouping.
+type WebGrouping string
+
 // WebMode Active web monitoring access mode reported by the listener.
 type WebMode string
 
@@ -1205,6 +1319,120 @@ type WebStreamTranscriptPatches struct {
 	Patches       []TranscriptPatch  `json:"patches"`
 	Seq           int64              `json:"seq"`
 	SubagentRoles *map[string]string `json:"subagent_roles,omitempty"`
+}
+
+// WebTask External means observation only, never a claim about the external client's availability or completion.
+type WebTask struct {
+	ActiveCount      int              `json:"active_count"`
+	Configuration    *string          `json:"configuration,omitempty"`
+	Cwd              *string          `json:"cwd,omitempty"`
+	Id               string           `json:"id"`
+	Initiator        *string          `json:"initiator,omitempty"`
+	Kind             WebTaskKind      `json:"kind"`
+	LatestActivityAt time.Time        `json:"latest_activity_at"`
+	Origin           WebTaskOrigin    `json:"origin"`
+	PhysicalCwd      *string          `json:"physical_cwd,omitempty"`
+	Project          WebTaskProject   `json:"project"`
+	Status           WebTaskStatus    `json:"status"`
+	Title            string           `json:"title"`
+	Workflow         *WebTaskWorkflow `json:"workflow,omitempty"`
+}
+
+// WebTaskOrigin defines model for WebTask.Origin.
+type WebTaskOrigin string
+
+// WebTaskStatus defines model for WebTask.Status.
+type WebTaskStatus string
+
+// WebTaskActivity defines model for WebTaskActivity.
+type WebTaskActivity struct {
+	CreatedAt time.Time `json:"created_at"`
+	Cursor    int64     `json:"cursor"`
+	Kind      string    `json:"kind"`
+
+	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
+	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
+	PromptNumber *int64             `json:"prompt_number,omitempty"`
+	SessionId    *string            `json:"session_id,omitempty"`
+
+	// Workflow Structured facts for one workflow lifecycle change.
+	Workflow *WorkflowEvent `json:"workflow,omitempty"`
+}
+
+// WebTaskGroup defines model for WebTaskGroup.
+type WebTaskGroup struct {
+	Count int `json:"count"`
+
+	// Key Project key, activity status or feed, according to grouping.
+	Key string `json:"key"`
+}
+
+// WebTaskKind defines model for WebTaskKind.
+type WebTaskKind string
+
+// WebTaskOutcome Compare both cursors to the last viewed snapshot cursor for this task.
+type WebTaskOutcome struct {
+	Cursor        int64  `json:"cursor"`
+	FailureCursor *int64 `json:"failure_cursor,omitempty"`
+	Id            string `json:"id"`
+}
+
+// WebTaskOutcomesResponse defines model for WebTaskOutcomesResponse.
+type WebTaskOutcomesResponse struct {
+	Outcomes []WebTaskOutcome `json:"outcomes"`
+}
+
+// WebTaskProject defines model for WebTaskProject.
+type WebTaskProject struct {
+	Key  string  `json:"key"`
+	Name string  `json:"name"`
+	Path *string `json:"path,omitempty"`
+}
+
+// WebTaskResponse defines model for WebTaskResponse.
+type WebTaskResponse struct {
+	// Cursor Committed high-water mark, independent of the requested timeline page.
+	Cursor   int64               `json:"cursor"`
+	HasMore  bool                `json:"has_more"`
+	Sessions []WebSessionSummary `json:"sessions"`
+
+	// Task External means observation only, never a claim about the external client's availability or completion.
+	Task WebTask `json:"task"`
+
+	// Timeline Chronological slice ending before the requested cursor, newest page by default.
+	Timeline  []WebTaskActivity `json:"timeline"`
+	Workflows []WebTaskWorkflow `json:"workflows"`
+}
+
+// WebTaskWorkflow defines model for WebTaskWorkflow.
+type WebTaskWorkflow struct {
+	Cwd          string                `json:"cwd"`
+	Description  *string               `json:"description,omitempty"`
+	PhysicalCwd  string                `json:"physical_cwd"`
+	Reason       *string               `json:"reason,omitempty"`
+	Revision     int64                 `json:"revision"`
+	RunId        string                `json:"run_id"`
+	SessionId    *string               `json:"session_id,omitempty"`
+	StageId      string                `json:"stage_id"`
+	StageSummary *string               `json:"stage_summary,omitempty"`
+	Status       WebTaskWorkflowStatus `json:"status"`
+	WorkflowId   string                `json:"workflow_id"`
+}
+
+// WebTaskWorkflowStatus defines model for WebTaskWorkflow.Status.
+type WebTaskWorkflowStatus string
+
+// WebTasksResponse defines model for WebTasksResponse.
+type WebTasksResponse struct {
+	// Groups Counts after filtering but before pagination, in page traversal order.
+	Groups   []WebTaskGroup `json:"groups"`
+	HasMore  bool           `json:"has_more"`
+	Matching int            `json:"matching"`
+
+	// Projects Unfiltered project choices.
+	Projects []WebTaskProject `json:"projects"`
+	Tasks    []WebTask        `json:"tasks"`
+	Total    int              `json:"total"`
 }
 
 // WorkflowError A workflow operation that failed, with its known ownership and original diagnostic.
@@ -1357,6 +1585,23 @@ type GetWebStreamParams struct {
 	Session     *string `form:"session,omitempty" json:"session,omitempty"`
 	AfterSeq    *int64  `form:"after_seq,omitempty" json:"after_seq,omitempty"`
 	LastEventID *string `json:"Last-Event-ID,omitempty"`
+}
+
+// GetTasksParams defines parameters for GetTasks.
+type GetTasksParams struct {
+	Grouping       *WebGrouping `form:"grouping,omitempty" json:"grouping,omitempty"`
+	Project        *string      `form:"project,omitempty" json:"project,omitempty"`
+	Q              *string      `form:"q,omitempty" json:"q,omitempty"`
+	HideExternal   *bool        `form:"hide_external,omitempty" json:"hide_external,omitempty"`
+	ActiveWorkflow *bool        `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
+	Limit          *int         `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset         *int         `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// GetTaskParams defines parameters for GetTask.
+type GetTaskParams struct {
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetWorkflowErrorsParams defines parameters for GetWorkflowErrors.

@@ -1,0 +1,207 @@
+package webmonitor
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/samber/lo"
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+)
+
+const (
+	unknownProject   = "Unknown project"
+	externalTitle    = "External activity"
+	registeredOrigin = "registered"
+	observedOrigin   = "observed"
+	unknownOrigin    = "unknown"
+	createdStatus    = "created"
+	workingStatus    = "working"
+)
+
+// ListTasks filters the unified navigation projection before grouping and paging.
+func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.TasksPage, error) {
+	rows, err := s.repo.ListTaskRows(ctx, buildFaultOverrides(s.source.InspectLiveFaults()))
+	if err != nil {
+		return web.TasksPage{}, err
+	}
+	projects := make(map[string]web.TaskProject)
+	matches := make([]web.Task, 0, len(rows))
+	search := strings.ToLower(strings.TrimSpace(query.Search.OrEmpty()))
+	for i := range rows {
+		card := taskCard(&rows[i])
+		projects[card.Project.Key] = card.Project
+		if query.HideExternal && card.Kind == web.TaskExternal ||
+			query.Project.IsSome() && query.Project.OrEmpty() != card.Project.Key {
+			continue
+		}
+		if query.ActiveWorkflow && card.Workflow.OrEmpty().Status != workflow.Active {
+			continue
+		}
+		if search != "" && !matchesTask(&card, search) {
+			continue
+		}
+		matches = append(matches, card)
+	}
+	choices := lo.Values(projects)
+	slices.SortFunc(
+		choices,
+		func(a, b web.TaskProject) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Key, b.Key)) },
+	)
+	ordered, groups := groupTasks(matches, query.Grouping)
+	start := min(query.Offset, len(ordered))
+	end := start + min(query.Limit, len(ordered)-start)
+	return web.TasksPage{
+		Tasks:    ordered[start:end],
+		Groups:   groups,
+		Projects: choices,
+		Total:    len(rows),
+		Matching: len(ordered),
+		HasMore:  end < len(ordered),
+	}, nil
+}
+
+func groupTasks(matches []web.Task, grouping web.Grouping) ([]web.Task, []web.TaskGroup) {
+	// The repository returns most recent first. Keep that order within each group
+	// and order project groups by their first matching task.
+	byGroup := make(map[string][]web.Task)
+	keys := make([]string, 0)
+	for i := range matches {
+		key := string(web.GroupFeed)
+		switch grouping {
+		case web.GroupProject:
+			key = matches[i].Project.Key
+		case web.GroupActivity:
+			key = matches[i].Status
+		case web.GroupFeed:
+		}
+		if _, ok := byGroup[key]; !ok {
+			keys = append(keys, key)
+		}
+		byGroup[key] = append(byGroup[key], matches[i])
+	}
+	groups := make([]web.TaskGroup, 0, len(keys))
+	ordered := matches[:0]
+	for _, key := range keys {
+		groups = append(groups, web.TaskGroup{
+			Key:   key,
+			Count: len(byGroup[key]),
+		})
+		ordered = append(ordered, byGroup[key]...)
+	}
+	return ordered, groups
+}
+
+func matchesTask(card *web.Task, search string) bool {
+	run := card.Workflow.OrEmpty()
+	for _, value := range []string{
+		card.Title, card.Configuration.OrEmpty(), card.Initiator.OrEmpty(),
+		card.Project.Name, card.Project.Path.OrEmpty(), card.CWD.OrEmpty(), card.PhysicalCWD.OrEmpty(),
+		run.WorkflowID, run.StageID, run.Description.OrEmpty(),
+	} {
+		if strings.Contains(strings.ToLower(value), search) {
+			return true
+		}
+	}
+	return false
+}
+
+func taskCard(row *TaskRow) web.Task {
+	_, name, path := projectIdentity(row.GitCommonDir, row.PhysicalCWD)
+	origin := observedOrigin
+	if row.Registered {
+		origin = registeredOrigin
+	} else if path == "" {
+		origin = unknownOrigin
+		name = unknownProject
+	}
+	project := web.TaskProject{
+		Key:  projectKey(row.GitCommonDir, row.PhysicalCWD),
+		Name: name,
+		Path: mo.EmptyableToOption(path),
+	}
+	current, ok := row.Workflow.Get()
+	kind, status := web.TaskExternal, string(web.TaskExternal)
+	title := cmp.Or(current.Description, row.Description, current.WorkflowID, externalTitle)
+	if configuration, managed := row.Configuration.Get(); managed {
+		kind, status = web.TaskManaged, createdStatus
+		title = row.Title.OrElse(configuration)
+		if row.ActiveCount > 0 {
+			status = workingStatus
+		}
+	}
+	return web.Task{
+		ID:               row.ID,
+		Title:            title,
+		Kind:             kind,
+		Status:           status,
+		Configuration:    row.Configuration,
+		Origin:           origin,
+		Initiator:        mo.EmptyableToOption(row.Initiator),
+		CWD:              mo.EmptyableToOption(row.CWD),
+		PhysicalCWD:      mo.EmptyableToOption(row.PhysicalCWD),
+		Project:          project,
+		ActiveCount:      row.ActiveCount,
+		LatestActivityAt: row.LatestActivityAt,
+		Workflow:         mo.TupleToOption(taskWorkflow(&current), ok),
+	}
+}
+
+func taskWorkflow(row *RunRow) web.TaskWorkflow {
+	return web.TaskWorkflow{
+		RunID:        row.ID,
+		WorkflowID:   row.WorkflowID,
+		StageID:      row.StageID,
+		Status:       row.Status,
+		Revision:     row.Revision,
+		StageSummary: row.StageSummary,
+		SessionID:    row.SessionID,
+		Description:  mo.EmptyableToOption(row.Description),
+		CWD:          row.CWD,
+		PhysicalCWD:  row.PhysicalCWD,
+		Reason:       row.Reason,
+	}
+}
+
+// ListTaskOutcomes reads committed outcomes, never inferred client state or transient faults.
+func (s *Service) ListTaskOutcomes(ctx context.Context) ([]web.TaskOutcome, error) {
+	rows, err := s.repo.ListOutcomeRows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(rows, func(row OutcomeRow, _ int) web.TaskOutcome { return web.TaskOutcome(row) }), nil
+}
+
+// GetTask projects a consistent committed snapshot with the same version-checked fault overlay as Session.
+func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSnapshot, error) {
+	faults := s.source.InspectLiveFaults()
+	record, found, err := s.repo.ReadTask(ctx, TaskRead{
+		ID:     query.ID,
+		Limit:  query.Limit,
+		Before: query.Before,
+		Faults: buildFaultOverrides(faults),
+	})
+	if err != nil {
+		return web.TaskSnapshot{}, err
+	}
+	if !found {
+		return web.TaskSnapshot{}, fmt.Errorf("%w: %q", web.ErrUnknownTask, query.ID)
+	}
+	sessions := make([]web.SessionSummary, len(record.Sessions))
+	for i := range record.Sessions {
+		sessions[i] = buildSessionSummary(&record.Sessions[i], faults)
+	}
+	return web.TaskSnapshot{
+		Task:      taskCard(&record.Task),
+		Cursor:    record.Task.Cursor,
+		Sessions:  sessions,
+		Workflows: lo.Map(record.Workflows, func(r RunRow, _ int) web.TaskWorkflow { return taskWorkflow(&r) }),
+		Timeline:  lo.Map(record.Timeline, func(a ActivityRow, _ int) web.TaskActivity { return web.TaskActivity(a) }),
+		HasMore:   record.HasMore,
+	}, nil
+}

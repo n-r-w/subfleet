@@ -1,11 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-export type FleetQueryFamily = 'projects' | 'projectSessions';
-
-const TRACKED_FAMILIES: readonly FleetQueryFamily[] = ['projects', 'projectSessions'];
+const TRACKED_FAMILIES = ['tasks', 'task', 'outcomes'] as const;
+type FleetQueryFamily = (typeof TRACKED_FAMILIES)[number];
 
 function isTrackedFamily(key: unknown): key is FleetQueryFamily {
-  return key === 'projects' || key === 'projectSessions';
+  return TRACKED_FAMILIES.some((family) => key === family);
 }
 
 export interface FleetRefreshCoalescer {

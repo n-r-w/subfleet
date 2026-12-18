@@ -40,9 +40,9 @@ type Successor struct {
 	Description string
 }
 
-// LivePublisher signals committed delegated activity without retiring execution faults.
+// LivePublisher signals committed workflow activity without retiring execution faults.
 type LivePublisher interface {
-	WorkflowCommitted(id string)
+	WorkflowCommitted(sessionID mo.Option[string])
 }
 
 // Change selects a canonical event and whether it counts as resident activity.

@@ -472,6 +472,27 @@ func (e WebFilePreviewKind) Valid() bool {
 	}
 }
 
+// Defines values for WebGrouping.
+const (
+	WebGroupActivity WebGrouping = "activity"
+	WebGroupFeed     WebGrouping = "feed"
+	WebGroupProject  WebGrouping = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebGrouping enum.
+func (e WebGrouping) Valid() bool {
+	switch e {
+	case WebGroupActivity:
+		return true
+	case WebGroupFeed:
+		return true
+	case WebGroupProject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebMode.
 const (
 	WebModeLAN   WebMode = "lan"
@@ -532,6 +553,96 @@ func (e WebSessionStatus) Valid() bool {
 	case WebSessionStatusStarting:
 		return true
 	case WebSessionStatusSuspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTaskOrigin.
+const (
+	Observed   WebTaskOrigin = "observed"
+	Registered WebTaskOrigin = "registered"
+	Unknown    WebTaskOrigin = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskOrigin enum.
+func (e WebTaskOrigin) Valid() bool {
+	switch e {
+	case Observed:
+		return true
+	case Registered:
+		return true
+	case Unknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTaskStatus.
+const (
+	WebTaskStatusCreated  WebTaskStatus = "created"
+	WebTaskStatusExternal WebTaskStatus = "external"
+	WebTaskStatusFailed   WebTaskStatus = "failed"
+	WebTaskStatusFinished WebTaskStatus = "finished"
+	WebTaskStatusWorking  WebTaskStatus = "working"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskStatus enum.
+func (e WebTaskStatus) Valid() bool {
+	switch e {
+	case WebTaskStatusCreated:
+		return true
+	case WebTaskStatusExternal:
+		return true
+	case WebTaskStatusFailed:
+		return true
+	case WebTaskStatusFinished:
+		return true
+	case WebTaskStatusWorking:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTaskKind.
+const (
+	WebTaskKindExternal WebTaskKind = "external"
+	WebTaskKindManaged  WebTaskKind = "managed"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskKind enum.
+func (e WebTaskKind) Valid() bool {
+	switch e {
+	case WebTaskKindExternal:
+		return true
+	case WebTaskKindManaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTaskWorkflowStatus.
+const (
+	WebTaskWorkflowStatusActive   WebTaskWorkflowStatus = "active"
+	WebTaskWorkflowStatusExited   WebTaskWorkflowStatus = "exited"
+	WebTaskWorkflowStatusFailed   WebTaskWorkflowStatus = "failed"
+	WebTaskWorkflowStatusReplaced WebTaskWorkflowStatus = "replaced"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskWorkflowStatus enum.
+func (e WebTaskWorkflowStatus) Valid() bool {
+	switch e {
+	case WebTaskWorkflowStatusActive:
+		return true
+	case WebTaskWorkflowStatusExited:
+		return true
+	case WebTaskWorkflowStatusFailed:
+		return true
+	case WebTaskWorkflowStatusReplaced:
 		return true
 	default:
 		return false
@@ -1116,6 +1227,9 @@ type WebFileResponse struct {
 	Token string  `json:"token"`
 }
 
+// WebGrouping defines model for WebGrouping.
+type WebGrouping string
+
 // WebMode Active web monitoring access mode reported by the listener.
 type WebMode string
 
@@ -1214,6 +1328,120 @@ type WebStreamTranscriptPatches struct {
 	Patches       []TranscriptPatch  `json:"patches"`
 	Seq           int64              `json:"seq"`
 	SubagentRoles *map[string]string `json:"subagent_roles,omitempty"`
+}
+
+// WebTask External means observation only, never a claim about the external client's availability or completion.
+type WebTask struct {
+	ActiveCount      int              `json:"active_count"`
+	Configuration    *string          `json:"configuration,omitempty"`
+	Cwd              *string          `json:"cwd,omitempty"`
+	Id               string           `json:"id"`
+	Initiator        *string          `json:"initiator,omitempty"`
+	Kind             WebTaskKind      `json:"kind"`
+	LatestActivityAt time.Time        `json:"latest_activity_at"`
+	Origin           WebTaskOrigin    `json:"origin"`
+	PhysicalCwd      *string          `json:"physical_cwd,omitempty"`
+	Project          WebTaskProject   `json:"project"`
+	Status           WebTaskStatus    `json:"status"`
+	Title            string           `json:"title"`
+	Workflow         *WebTaskWorkflow `json:"workflow,omitempty"`
+}
+
+// WebTaskOrigin defines model for WebTask.Origin.
+type WebTaskOrigin string
+
+// WebTaskStatus defines model for WebTask.Status.
+type WebTaskStatus string
+
+// WebTaskActivity defines model for WebTaskActivity.
+type WebTaskActivity struct {
+	CreatedAt time.Time `json:"created_at"`
+	Cursor    int64     `json:"cursor"`
+	Kind      string    `json:"kind"`
+
+	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
+	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
+	PromptNumber *int64             `json:"prompt_number,omitempty"`
+	SessionId    *string            `json:"session_id,omitempty"`
+
+	// Workflow Structured facts for one workflow lifecycle change.
+	Workflow *WorkflowEvent `json:"workflow,omitempty"`
+}
+
+// WebTaskGroup defines model for WebTaskGroup.
+type WebTaskGroup struct {
+	Count int `json:"count"`
+
+	// Key Project key, activity status or feed, according to grouping.
+	Key string `json:"key"`
+}
+
+// WebTaskKind defines model for WebTaskKind.
+type WebTaskKind string
+
+// WebTaskOutcome Compare both cursors to the last viewed snapshot cursor for this task.
+type WebTaskOutcome struct {
+	Cursor        int64  `json:"cursor"`
+	FailureCursor *int64 `json:"failure_cursor,omitempty"`
+	Id            string `json:"id"`
+}
+
+// WebTaskOutcomesResponse defines model for WebTaskOutcomesResponse.
+type WebTaskOutcomesResponse struct {
+	Outcomes []WebTaskOutcome `json:"outcomes"`
+}
+
+// WebTaskProject defines model for WebTaskProject.
+type WebTaskProject struct {
+	Key  string  `json:"key"`
+	Name string  `json:"name"`
+	Path *string `json:"path,omitempty"`
+}
+
+// WebTaskResponse defines model for WebTaskResponse.
+type WebTaskResponse struct {
+	// Cursor Committed high-water mark, independent of the requested timeline page.
+	Cursor   int64               `json:"cursor"`
+	HasMore  bool                `json:"has_more"`
+	Sessions []WebSessionSummary `json:"sessions"`
+
+	// Task External means observation only, never a claim about the external client's availability or completion.
+	Task WebTask `json:"task"`
+
+	// Timeline Chronological slice ending before the requested cursor, newest page by default.
+	Timeline  []WebTaskActivity `json:"timeline"`
+	Workflows []WebTaskWorkflow `json:"workflows"`
+}
+
+// WebTaskWorkflow defines model for WebTaskWorkflow.
+type WebTaskWorkflow struct {
+	Cwd          string                `json:"cwd"`
+	Description  *string               `json:"description,omitempty"`
+	PhysicalCwd  string                `json:"physical_cwd"`
+	Reason       *string               `json:"reason,omitempty"`
+	Revision     int64                 `json:"revision"`
+	RunId        string                `json:"run_id"`
+	SessionId    *string               `json:"session_id,omitempty"`
+	StageId      string                `json:"stage_id"`
+	StageSummary *string               `json:"stage_summary,omitempty"`
+	Status       WebTaskWorkflowStatus `json:"status"`
+	WorkflowId   string                `json:"workflow_id"`
+}
+
+// WebTaskWorkflowStatus defines model for WebTaskWorkflow.Status.
+type WebTaskWorkflowStatus string
+
+// WebTasksResponse defines model for WebTasksResponse.
+type WebTasksResponse struct {
+	// Groups Counts after filtering but before pagination, in page traversal order.
+	Groups   []WebTaskGroup `json:"groups"`
+	HasMore  bool           `json:"has_more"`
+	Matching int            `json:"matching"`
+
+	// Projects Unfiltered project choices.
+	Projects []WebTaskProject `json:"projects"`
+	Tasks    []WebTask        `json:"tasks"`
+	Total    int              `json:"total"`
 }
 
 // WorkflowError A workflow operation that failed, with its known ownership and original diagnostic.
@@ -1334,6 +1562,23 @@ type GetWebFileAvailabilityParams struct {
 	Token []string `form:"token" json:"token"`
 }
 
+// GetTasksParams defines parameters for GetTasks.
+type GetTasksParams struct {
+	Grouping       *WebGrouping `form:"grouping,omitempty" json:"grouping,omitempty"`
+	Project        *string      `form:"project,omitempty" json:"project,omitempty"`
+	Q              *string      `form:"q,omitempty" json:"q,omitempty"`
+	HideExternal   *bool        `form:"hide_external,omitempty" json:"hide_external,omitempty"`
+	ActiveWorkflow *bool        `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
+	Limit          *int         `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset         *int         `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// GetTaskParams defines parameters for GetTask.
+type GetTaskParams struct {
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
@@ -1354,6 +1599,15 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(w http.ResponseWriter, r *http.Request, token string)
+
+	// (GET /api/v1/web/tasks)
+	GetTasks(w http.ResponseWriter, r *http.Request, params GetTasksParams)
+
+	// (GET /api/v1/web/tasks/outcomes)
+	GetTaskOutcomes(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/v1/web/tasks/{id})
+	GetTask(w http.ResponseWriter, r *http.Request, id string, params GetTaskParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1572,6 +1826,186 @@ func (siw *ServerInterfaceWrapper) GetWebFile(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetTasks operation middleware
+func (siw *ServerInterfaceWrapper) GetTasks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTasksParams
+
+	// ------------- Optional query parameter "grouping" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "grouping", r.URL.Query(), &params.Grouping, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "grouping"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "grouping", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "hide_external" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "hide_external", r.URL.Query(), &params.HideExternal, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "hide_external"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "hide_external", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "active_workflow" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "active_workflow", r.URL.Query(), &params.ActiveWorkflow, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "active_workflow"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "active_workflow", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTasks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTaskOutcomes operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskOutcomes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskOutcomes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTask operation middleware
+func (siw *ServerInterfaceWrapper) GetTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTaskParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTask(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1698,6 +2132,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}", wrapper.GetSessionDetail)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.GetTasks)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/outcomes", wrapper.GetTaskOutcomes)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.GetTask)
 
 	return m
 }
@@ -2057,6 +2494,156 @@ func (response GetWebFile500JSONResponse) VisitGetWebFileResponse(w http.Respons
 	return err
 }
 
+type GetTasksRequestObject struct {
+	Params GetTasksParams
+}
+
+type GetTasksResponseObject interface {
+	VisitGetTasksResponse(w http.ResponseWriter) error
+}
+
+type GetTasks200JSONResponse WebTasksResponse
+
+func (response GetTasks200JSONResponse) VisitGetTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTasks400JSONResponse ErrorDetail
+
+func (response GetTasks400JSONResponse) VisitGetTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTasks500JSONResponse ErrorDetail
+
+func (response GetTasks500JSONResponse) VisitGetTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskOutcomesRequestObject struct {
+}
+
+type GetTaskOutcomesResponseObject interface {
+	VisitGetTaskOutcomesResponse(w http.ResponseWriter) error
+}
+
+type GetTaskOutcomes200JSONResponse WebTaskOutcomesResponse
+
+func (response GetTaskOutcomes200JSONResponse) VisitGetTaskOutcomesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskOutcomes500JSONResponse ErrorDetail
+
+func (response GetTaskOutcomes500JSONResponse) VisitGetTaskOutcomesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskRequestObject struct {
+	Id     string `json:"id"`
+	Params GetTaskParams
+}
+
+type GetTaskResponseObject interface {
+	VisitGetTaskResponse(w http.ResponseWriter) error
+}
+
+type GetTask200JSONResponse WebTaskResponse
+
+func (response GetTask200JSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTask400JSONResponse ErrorDetail
+
+func (response GetTask400JSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTask404JSONResponse ErrorDetail
+
+func (response GetTask404JSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTask500JSONResponse ErrorDetail
+
+func (response GetTask500JSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
@@ -2077,6 +2664,15 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(ctx context.Context, request GetWebFileRequestObject) (GetWebFileResponseObject, error)
+
+	// (GET /api/v1/web/tasks)
+	GetTasks(ctx context.Context, request GetTasksRequestObject) (GetTasksResponseObject, error)
+
+	// (GET /api/v1/web/tasks/outcomes)
+	GetTaskOutcomes(ctx context.Context, request GetTaskOutcomesRequestObject) (GetTaskOutcomesResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id})
+	GetTask(ctx context.Context, request GetTaskRequestObject) (GetTaskResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -2267,6 +2863,83 @@ func (sh *strictHandler) GetWebFile(w http.ResponseWriter, r *http.Request, toke
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetWebFileResponseObject); ok {
 		if err := validResponse.VisitGetWebFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTasks operation middleware
+func (sh *strictHandler) GetTasks(w http.ResponseWriter, r *http.Request, params GetTasksParams) {
+	var request GetTasksRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTasks(ctx, request.(GetTasksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTasks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTasksResponseObject); ok {
+		if err := validResponse.VisitGetTasksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskOutcomes operation middleware
+func (sh *strictHandler) GetTaskOutcomes(w http.ResponseWriter, r *http.Request) {
+	var request GetTaskOutcomesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskOutcomes(ctx, request.(GetTaskOutcomesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskOutcomes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskOutcomesResponseObject); ok {
+		if err := validResponse.VisitGetTaskOutcomesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTask operation middleware
+func (sh *strictHandler) GetTask(w http.ResponseWriter, r *http.Request, id string, params GetTaskParams) {
+	var request GetTaskRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTask(ctx, request.(GetTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskResponseObject); ok {
+		if err := validResponse.VisitGetTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

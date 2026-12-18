@@ -671,6 +671,142 @@ model ProjectSessionsSummary {
   faulted: int64;
 }
 
+@extension("x-enum-varnames", #["WebTaskKindExternal", "WebTaskKindManaged"])
+enum WebTaskKind {
+  external,
+  managed,
+}
+
+@extension("x-enum-varnames", #["WebGroupFeed", "WebGroupActivity", "WebGroupProject"])
+enum WebGrouping {
+  feed,
+  activity,
+  project,
+}
+
+model WebTaskProject {
+  key: string;
+  name: string;
+  path?: string;
+}
+
+model WebTaskWorkflow {
+  run_id: string;
+  workflow_id: string;
+  revision: int64;
+  stage_id: string;
+  stage_summary?: string;
+  status: "active" | "exited" | "replaced" | "failed";
+  description?: string;
+  session_id?: string;
+  cwd: string;
+  physical_cwd: string;
+  reason?: string;
+}
+
+/** External means observation only, never a claim about the external client's availability or completion. */
+model WebTask {
+  id: string;
+  kind: WebTaskKind;
+  title: string;
+  configuration?: string;
+  initiator?: string;
+  origin: "registered" | "observed" | "unknown";
+  cwd?: string;
+  physical_cwd?: string;
+  project: WebTaskProject;
+  status: "external" | "created" | "working" | "failed" | "finished";
+  active_count: integer;
+  latest_activity_at: utcDateTime;
+  workflow?: WebTaskWorkflow;
+}
+
+model WebTaskGroup {
+  /** Project key, activity status or feed, according to grouping. */
+  key: string;
+  count: integer;
+}
+
+model WebTasksResponse {
+  tasks: WebTask[];
+  /** Counts after filtering but before pagination, in page traversal order. */
+  groups: WebTaskGroup[];
+  /** Unfiltered project choices. */
+  projects: WebTaskProject[];
+  total: integer;
+  matching: integer;
+  has_more: boolean;
+}
+
+/** Compare both cursors to the last viewed snapshot cursor for this task. */
+model WebTaskOutcome {
+  id: string;
+  cursor: int64;
+  failure_cursor?: int64;
+}
+
+model WebTaskOutcomesResponse {
+  outcomes: WebTaskOutcome[];
+}
+
+model WebTaskActivity {
+  cursor: int64;
+  created_at: utcDateTime;
+  kind: string;
+  session_id?: string;
+  prompt_number?: int64;
+  outcome?: WebSessionOutcome;
+  workflow?: WorkflowEvent;
+}
+
+model WebTaskResponse {
+  task: WebTask;
+  /** Committed high-water mark, independent of the requested timeline page. */
+  cursor: int64;
+  sessions: WebSessionSummary[];
+  workflows: WebTaskWorkflow[];
+  /** Chronological slice ending before the requested cursor, newest page by default. */
+  timeline: WebTaskActivity[];
+  has_more: boolean;
+}
+
+@get
+@route("/api/v1/web/tasks")
+@operationId("GetTasks")
+@tag("web")
+op getTasks(
+  @query grouping?: WebGrouping,
+  @query project?: string,
+  @query q?: string,
+  @query hide_external?: boolean,
+  @query active_workflow?: boolean,
+  @query @minValue(1) @maxValue(200) limit?: integer,
+  @query @minValue(0) offset?: integer,
+): WebTasksResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/tasks/outcomes")
+@operationId("GetTaskOutcomes")
+@tag("web")
+@doc("Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit.")
+op getTaskOutcomes(): WebTaskOutcomesResponse
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/tasks/{id}")
+@operationId("GetTask")
+@tag("web")
+op getTask(
+  @path id: string,
+  @query @minValue(1) before?: int64,
+  @query @minValue(1) @maxValue(200) limit?: integer,
+): WebTaskResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
 /** Session summary row displayed in the selected project's session list. */
 model WebSessionSummary {
   id: string;

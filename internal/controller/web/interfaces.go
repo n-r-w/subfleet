@@ -17,6 +17,8 @@ var (
 
 	// ErrUnknownProject reports that the requested project key does not match any discovered project.
 	ErrUnknownProject = errors.New("unknown project")
+	// ErrUnknownTask reports an absent or non-root task identity.
+	ErrUnknownTask = errors.New("unknown task")
 	// ErrUnknownSession reports that the requested session ID does not exist.
 	ErrUnknownSession = errors.New("unknown session")
 )
@@ -30,6 +32,9 @@ type FileUsecase interface {
 
 // MonitorUsecase serves read-only fleet monitoring views and unified live streams.
 type MonitorUsecase interface {
+	ListTasks(context.Context, TasksQuery) (TasksPage, error)
+	ListTaskOutcomes(context.Context) ([]TaskOutcome, error)
+	GetTask(context.Context, TaskQuery) (TaskSnapshot, error)
 	ListProjects(ctx context.Context) ([]ProjectSummary, error)
 	ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsPage, error)
 	GetSessionDetail(ctx context.Context, sessionID string) (SessionDetailView, error)

@@ -230,6 +230,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/outcomes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit. */
+        get: operations["GetTaskOutcomes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workflow-errors": {
         parameters: {
             query?: never;
@@ -754,6 +803,8 @@ export interface components {
              */
             preview_limit_bytes?: number;
         };
+        /** @enum {string} */
+        WebGrouping: "feed" | "activity" | "project";
         /**
          * @description Active web monitoring access mode reported by the listener.
          * @enum {string}
@@ -854,6 +905,98 @@ export interface components {
             subagent_roles?: {
                 [key: string]: string;
             };
+        };
+        /** @description External means observation only, never a claim about the external client's availability or completion. */
+        WebTask: {
+            id: string;
+            kind: components["schemas"]["WebTaskKind"];
+            title: string;
+            configuration?: string;
+            initiator?: string;
+            /** @enum {string} */
+            origin: "registered" | "observed" | "unknown";
+            cwd?: string;
+            physical_cwd?: string;
+            project: components["schemas"]["WebTaskProject"];
+            /** @enum {string} */
+            status: "external" | "created" | "working" | "failed" | "finished";
+            active_count: number;
+            /** Format: date-time */
+            latest_activity_at: string;
+            workflow?: components["schemas"]["WebTaskWorkflow"];
+        };
+        WebTaskActivity: {
+            /** Format: int64 */
+            cursor: number;
+            /** Format: date-time */
+            created_at: string;
+            kind: string;
+            session_id?: string;
+            /** Format: int64 */
+            prompt_number?: number;
+            outcome?: components["schemas"]["WebSessionOutcome"];
+            workflow?: components["schemas"]["WorkflowEvent"];
+        };
+        WebTaskGroup: {
+            /** @description Project key, activity status or feed, according to grouping. */
+            key: string;
+            count: number;
+        };
+        /** @enum {string} */
+        WebTaskKind: "external" | "managed";
+        /** @description Compare both cursors to the last viewed snapshot cursor for this task. */
+        WebTaskOutcome: {
+            id: string;
+            /** Format: int64 */
+            cursor: number;
+            /** Format: int64 */
+            failure_cursor?: number;
+        };
+        WebTaskOutcomesResponse: {
+            outcomes: components["schemas"]["WebTaskOutcome"][];
+        };
+        WebTaskProject: {
+            key: string;
+            name: string;
+            path?: string;
+        };
+        WebTaskResponse: {
+            task: components["schemas"]["WebTask"];
+            /**
+             * Format: int64
+             * @description Committed high-water mark, independent of the requested timeline page.
+             */
+            cursor: number;
+            sessions: components["schemas"]["WebSessionSummary"][];
+            workflows: components["schemas"]["WebTaskWorkflow"][];
+            /** @description Chronological slice ending before the requested cursor, newest page by default. */
+            timeline: components["schemas"]["WebTaskActivity"][];
+            has_more: boolean;
+        };
+        WebTaskWorkflow: {
+            run_id: string;
+            workflow_id: string;
+            /** Format: int64 */
+            revision: number;
+            stage_id: string;
+            stage_summary?: string;
+            /** @enum {string} */
+            status: "active" | "exited" | "replaced" | "failed";
+            description?: string;
+            session_id?: string;
+            cwd: string;
+            physical_cwd: string;
+            reason?: string;
+        };
+        WebTasksResponse: {
+            tasks: components["schemas"]["WebTask"][];
+            /** @description Counts after filtering but before pagination, in page traversal order. */
+            groups: components["schemas"]["WebTaskGroup"][];
+            /** @description Unfiltered project choices. */
+            projects: components["schemas"]["WebTaskProject"][];
+            total: number;
+            matching: number;
+            has_more: boolean;
         };
         /** @description A workflow operation that failed, with its known ownership and original diagnostic. */
         WorkflowError: {
@@ -1584,6 +1727,133 @@ export interface operations {
             };
             /** @description Client error */
             406: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    GetTasks: {
+        parameters: {
+            query?: {
+                grouping?: components["schemas"]["WebGrouping"];
+                project?: string;
+                q?: string;
+                hide_external?: boolean;
+                active_workflow?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTasksResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    GetTaskOutcomes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskOutcomesResponse"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    GetTask: {
+        parameters: {
+            query?: {
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

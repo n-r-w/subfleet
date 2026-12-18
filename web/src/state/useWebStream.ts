@@ -12,9 +12,6 @@ import { applySessionUpdated, applyTranscriptPatches } from './sessionCache';
 
 export type StreamConnectionState = 'connecting' | 'live' | 'disconnected';
 
-export const PROJECTS_QUERY_KEY = ['projects'] as const;
-export const PROJECT_SESSIONS_QUERY_KEY = ['projectSessions'] as const;
-
 export function sessionDetailQueryKey(sessionId: string): readonly ['sessionDetail', string] {
   return ['sessionDetail', sessionId] as const;
 }
