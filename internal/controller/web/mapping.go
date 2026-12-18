@@ -36,6 +36,7 @@ func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
 		contextOnly = new(true)
 	}
 	return webapi.WebSessionSummary{
+		StoppedBy:          s.StoppedBy.ToPointer(),
 		Id:                 s.ID,
 		LocalId:            s.LocalID,
 		OrchestratorId:     s.OrchestratorID,
@@ -67,6 +68,7 @@ func mapWebSessionDetail(d *SessionDetail) webapi.WebSessionDetail {
 		outcome = new(webapi.WebSessionOutcome(value))
 	}
 	return webapi.WebSessionDetail{
+		StoppedBy:          s.StoppedBy.ToPointer(),
 		Id:                 s.ID,
 		LocalId:            s.LocalID,
 		OrchestratorId:     s.OrchestratorID,

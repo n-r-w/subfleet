@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/usecase/fleet"
+
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 
 	"github.com/n-r-w/subfleet/internal/config/env"
@@ -177,6 +179,7 @@ func New(
 	}
 	orchestrators := orchestrator.New(registrations, dirs, observations, time.Now)
 	executor.ConfigureManaged(executionuc.ManagedServices{
+		Stops:     executionStore,
 		DaemonURL: "http://" + listener.Addr().String(),
 		Signals:   observations,
 		Bindings:  orchestrators,
@@ -198,6 +201,10 @@ func New(
 	if restoreErr := executor.Restore(ctx); restoreErr != nil {
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr), closeStartup())
 	}
+	branches := fleet.New(executor)
+	if restoreErr := branches.Restore(ctx); restoreErr != nil {
+		return nil, errors.Join(fmt.Errorf("restore pending stops: %w", restoreErr), closeStartup())
+	}
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
 	webCtrl := webcontroller.New(
 		webMode,
@@ -205,7 +212,7 @@ func New(
 		monitor,
 		webFiles,
 		lifecycle,
-		workbench.New(agents, dirs, queries, executor),
+		workbench.New(agents, dirs, queries, executor, branches),
 	)
 	var webHandler http.Handler
 	if webListener != nil {

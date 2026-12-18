@@ -37,8 +37,10 @@ func makeSessionView(
 	failure mo.Option[execution.FailureError],
 ) delegation.View {
 	turnState := execution.State{
-		ID:     id,
-		Status: status,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            id,
+		Status:        status,
 		Version: execution.Version{
 			Revision:  lastSeq,
 			AttemptID: 1,
@@ -65,6 +67,7 @@ func makeHistoryFacts(
 	toolArgs map[string]any,
 ) execution.HistoryFacts {
 	return execution.HistoryFacts{
+		StoppedBy:        mo.None[string](),
 		BackendID:        mo.None[string](),
 		Prompt:           prompt,
 		OutputKind:       outputKind,

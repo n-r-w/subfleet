@@ -323,6 +323,7 @@ func (h *hookHarness) runHook(
 func (h *hookHarness) createStartingSession(t *testing.T, owner, agent, desc string) delegation.View {
 	t.Helper()
 	view, err := h.repo.CreateSession(t.Context(), executionuc.NewSession{
+		Reservation:  "",
 		Assignment:   mo.None[workflow.Run](),
 		Owner:        owner,
 		CWD:          h.workDir,
@@ -720,6 +721,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 	require.NoError(t, err)
 
 	child, err := h.repo.CreateSession(t.Context(), executionuc.NewSession{
+		Reservation:  "",
 		Assignment:   mo.None[workflow.Run](),
 		Owner:        mainActor.OrchestratorID.MustGet(),
 		CWD:          repoB,

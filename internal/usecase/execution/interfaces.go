@@ -6,6 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -13,7 +14,18 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-//go:generate go tool mockgen -destination=repository_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution SessionRepository,ViewReader
+// StopRepository keeps membership, exclusions and pending launches in the admission writer.
+type StopRepository interface {
+	InspectBranch(context.Context, branch.Target) (branch.Scope, error)
+	Fence(context.Context, chat.Intent, branch.Scope) (chat.Receipt, branch.Scope, error)
+	Outstanding(context.Context) ([]branch.Node, error)
+	FinishMember(context.Context, branch.Node, branch.Result) error
+	ReserveLaunch(context.Context, string, string, string) error
+	ForgetLaunch(context.Context, string) error
+	Fenced(context.Context, string) error
+}
+
+//go:generate go tool mockgen -destination=repository_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution SessionRepository,ViewReader,StopRepository
 
 //go:generate go tool mockgen -destination=selection_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution CatalogPolicy,ProjectDirResolver,Driver
 

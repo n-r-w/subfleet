@@ -45,8 +45,10 @@ func TestStatusOverlaysLiveFault(t *testing.T) {
 	live := NewMockLiveObserver(ctrl)
 	svc := New(repo, live, nil, time.Now)
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Idle,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Idle,
 		Version: execution.Version{
 			Revision:  7,
 			AttemptID: 1,

@@ -96,6 +96,7 @@ func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 		Kind:         execution.TurnFinished,
 		CreatedAt:    time.UnixMilli(17).UTC(),
 		Facts: execution.HistoryFacts{
+			StoppedBy:        mo.None[string](),
 			BackendID:        mo.Some("conversation"),
 			Prompt:           mo.Some("question"),
 			OutputKind:       mo.Some(execution.ToolResult),

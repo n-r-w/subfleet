@@ -14,6 +14,9 @@ import (
 )
 
 type chatActor struct {
+	stop        chan struct{}
+	cancelWork  context.CancelFunc
+	stopErr     error
 	manager     *Service
 	id          string
 	epoch       int64
@@ -102,6 +105,9 @@ func (a *chatActor) run(ctx context.Context) {
 			input = a.input
 		}
 		select {
+		case <-a.stop:
+			a.interrupt(ctx)
+			return
 		case <-a.manager.shutdown:
 			_ = a.apply(ctx, shutdownChat)
 			return
@@ -153,6 +159,10 @@ func (a *chatActor) dispatch(ctx context.Context) {
 	if err := a.apply(ctx, observeChat); err != nil {
 		return
 	}
+	if a.record.State.Stopping {
+		return
+	}
+	ctx, a.cancelWork = context.WithCancel(ctx)
 	if action, ok := a.record.State.Active.Get(); ok {
 		a.busy = true
 		go func(r ManagedRecord, h AgentHandle) {
@@ -181,8 +191,17 @@ func (a *chatActor) dispatch(ctx context.Context) {
 
 func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 	a.busy = false
+	if a.cancelWork != nil {
+		a.cancelWork()
+		a.cancelWork = nil
+	}
 	if job.handle != nil {
 		a.handle = job.handle
+	}
+	if job.err != nil {
+		if err := a.apply(ctx, observeChat); err != nil || a.record.State.Stopping {
+			return
+		}
 	}
 	if job.action != "" {
 		a.settleAction(ctx, job.action, job.err)
@@ -209,6 +228,9 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 
 func (a *chatActor) release(ctx context.Context) {
 	a.proof.Retire()
+	if a.cancelWork != nil {
+		a.cancelWork()
+	}
 	if a.busy {
 		if last := <-a.jobs; last.handle != nil {
 			a.handle = last.handle
@@ -218,6 +240,7 @@ func (a *chatActor) release(ctx context.Context) {
 		return
 	}
 	if err := a.handle.Close(); err != nil {
+		a.stopErr = errors.Join(a.stopErr, err)
 		slog.ErrorContext(ctx, "close managed handle", "task", a.id, "error", err)
 		if a.fault == nil {
 			a.fail(ctx, err, true)
@@ -263,6 +286,9 @@ func (a *chatActor) expire(ctx context.Context) bool {
 }
 
 func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
+	if r.State.Stopping {
+		return ManagedChange{}, nil
+	}
 	c := change(r)
 	c.Record.State.Controls.Capabilities = a.available(r.State.Controls.Capabilities)
 	c.Record.State.Status = chat.Ready

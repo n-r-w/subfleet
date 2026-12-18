@@ -245,6 +245,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["StopWork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/stream": {
         parameters: {
             query?: never;
@@ -421,6 +437,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["ChangeSettings"];
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/stop-scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetStopScope"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/web/tasks/{id}/workflow": {
@@ -603,6 +635,7 @@ export interface components {
             /** @description The recorded error flag; false is distinct from an absent flag. */
             is_error?: boolean;
             outcome?: components["schemas"]["HistoryOutcome"];
+            stopped_by?: string;
             /** @description The recorded final answer; an explicit empty answer is distinct from an absent answer. */
             response?: string;
             failure?: components["schemas"]["Failure"];
@@ -769,6 +802,7 @@ export interface components {
             status: "starting" | "running" | "idle" | "suspended" | "error";
             /** @enum {string} */
             outcome?: "completed" | "failed" | "stopped";
+            stopped_by?: string;
             response?: string;
             failure?: components["schemas"]["Failure"];
             /** @description The live storage diagnostic when a failed write changed state without adding an event. */
@@ -939,6 +973,8 @@ export interface components {
          */
         TranscriptToolState: "pending" | "succeeded" | "failed";
         WebChat: {
+            stopped_by?: string;
+            stopping?: boolean;
             controls?: components["schemas"]["WebControls"];
             status: string;
             /** Format: int64 */
@@ -1130,6 +1166,7 @@ export interface components {
         } & components["schemas"]["WebIntent"];
         /** @description Admission is not evidence that an assistant accepted input. */
         WebReceipt: {
+            members?: components["schemas"]["WebStopMember"][];
             images?: components["schemas"]["WebImage"][];
             task_id: string;
             kind: string;
@@ -1162,6 +1199,7 @@ export interface components {
         };
         /** @description Full metadata for a selected session, including live storage fault overlay. */
         WebSessionDetail: {
+            stopped_by?: string;
             id: string;
             local_id: string;
             orchestrator_id: string;
@@ -1211,6 +1249,7 @@ export interface components {
         WebSessionStatus: "starting" | "running" | "idle" | "suspended" | "error";
         /** @description Session summary row displayed in the selected project's session list. */
         WebSessionSummary: {
+            stopped_by?: string;
             id: string;
             local_id: string;
             orchestrator_id: string;
@@ -1248,6 +1287,33 @@ export interface components {
             model: string;
             thinking: string;
         } & components["schemas"]["WebIntent"];
+        WebStop: {
+            task_id: string;
+            session_id?: string;
+            scope_token: string;
+        } & components["schemas"]["WebIntent"];
+        WebStopConflict: {
+            scope?: components["schemas"]["WebStopScope"];
+        } & components["schemas"]["WebCommandError"];
+        WebStopMember: {
+            id: string;
+            name: string;
+            /** Format: int64 */
+            attempt_id: number;
+            disposition: string;
+            stopped_by?: string;
+            error?: string;
+            retained: boolean;
+        };
+        WebStopScope: {
+            name: string;
+            available: boolean;
+            /** Format: int32 */
+            descendants: number;
+            scope_token: string;
+            stopping: boolean;
+            operations: string[];
+        };
         /** @description SSE payload for fleet_changed events notifying the browser to refresh project and session summaries. */
         WebStreamFleetChanged: {
             /** Format: int64 */
@@ -1286,6 +1352,7 @@ export interface components {
             workflow?: components["schemas"]["WebTaskWorkflow"];
         };
         WebTaskActivity: {
+            stopped_by?: string;
             chat?: components["schemas"]["WebChatItem"];
             /** Format: int64 */
             cursor: number;
@@ -2152,6 +2219,57 @@ export interface operations {
             };
         };
     };
+    StopWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebStop"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebStopConflict"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
     GetWebStream: {
         parameters: {
             query?: {
@@ -2832,6 +2950,48 @@ export interface operations {
             };
             /** @description The request conflicts with the current state of the server. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetStopScope: {
+        parameters: {
+            query?: {
+                session_id?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebStopScope"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

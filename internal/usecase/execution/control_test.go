@@ -62,8 +62,10 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 	queries := NewMockViewReader(gomock.NewController(t))
 	service := New(repo, queries, nil, nil, nil, newPublisher(t), nil)
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Suspended,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Suspended,
 		Version: execution.Version{
 			Revision:  8,
 			AttemptID: 1,
@@ -109,8 +111,10 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 	t.Parallel()
 	// Arrange an accepted turn and a drain containing an obsolete settlement before valid progress.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  5,
 			AttemptID: 1,
@@ -194,8 +198,10 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 	t.Parallel()
 	// Arrange stop after the current backend emitted a result but before the actor received it.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  5,
 			AttemptID: 1,
@@ -274,8 +280,10 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 	t.Parallel()
 	// Arrange a retiring handle whose terminal covers its interrupt refusal, but whose close fails.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  5,
 			AttemptID: 1,
@@ -342,8 +350,10 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 	t.Parallel()
 	// Arrange stop after the fence but before the worker owns the reader drain.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  5,
 			AttemptID: 1,
@@ -458,8 +468,10 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 	t.Parallel()
 	// Arrange a cold conversation whose previous answer was already committed.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Suspended,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Suspended,
 		Version: execution.Version{
 			Revision:  8,
 			AttemptID: 2,

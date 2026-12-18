@@ -126,6 +126,9 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		mo.Some(i),
 		func(r ManagedRecord) (ManagedChange, error) {
 			v := r.State
+			if v.Stopping && i.Kind != chat.Rename {
+				return ManagedChange{}, unavailable(v)
+			}
 			c := change(r)
 			switch i.Kind {
 			case chat.Rename:
@@ -160,11 +163,15 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		s.startChat(ctx, i.Target, receipt.Epoch, proof)
 	} else {
 		s.live.ExecutionCommitted(i.Target)
-		if i.Kind == chat.Send || i.Kind == chat.Resume || i.Kind == chat.Steer || i.Kind == chat.Native {
+		if needsDispatch(i.Kind) {
 			a.wake()
 		}
 	}
 	return receipt, nil
+}
+
+func needsDispatch(kind string) bool {
+	return kind == chat.Send || kind == chat.Resume || kind == chat.Steer || kind == chat.Native
 }
 
 // startChat is called under the managed admission lock. A prior generation
@@ -173,18 +180,21 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 	m := &s.managed
 	prior := m.handles[id]
 	a := &chatActor{
-		manager: s,
-		id:      id,
-		epoch:   epoch,
-		proof:   proof,
-		events:  make(chan DriverEvent),
-		input:   make(chan struct{}, 1),
-		done:    make(chan struct{}),
-		record:  ManagedRecord{},
-		handle:  nil,
-		fault:   nil,
-		jobs:    make(chan chatJob, 1),
-		busy:    false,
+		manager:    s,
+		id:         id,
+		epoch:      epoch,
+		proof:      proof,
+		events:     make(chan DriverEvent),
+		input:      make(chan struct{}, 1),
+		done:       make(chan struct{}),
+		record:     ManagedRecord{},
+		handle:     nil,
+		fault:      nil,
+		jobs:       make(chan chatJob, 1),
+		busy:       false,
+		stop:       make(chan struct{}, 1),
+		stopErr:    nil,
+		cancelWork: nil,
 	}
 	m.handles[id] = a
 	s.live.ExecutionCommitted(id)
@@ -221,6 +231,10 @@ func (s *Service) restoreChats(ctx context.Context) error {
 			id,
 			mo.None[chat.Intent](),
 			func(r ManagedRecord) (ManagedChange, error) {
+				if r.State.Stopping &&
+					(r.State.Status == chat.Starting || r.State.InFlight() || r.State.Active.IsSome()) {
+					return stopChat(r, nil), nil
+				}
 				switch r.State.Status {
 				case chat.Starting, chat.Working:
 					if r.State.Status == chat.Starting || r.State.Delivery == execution.Preparing {

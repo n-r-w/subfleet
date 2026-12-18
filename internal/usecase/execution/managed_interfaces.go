@@ -115,6 +115,7 @@ type (
 
 // ManagedServices groups the ports needed for managed admission and recovery.
 type ManagedServices struct {
+	Stops     StopRepository
 	DaemonURL string
 	Signals   ChatSignals
 	Bindings  BindingIssuer

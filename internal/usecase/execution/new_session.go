@@ -11,6 +11,7 @@ import (
 
 // NewSession is the immutable information reserved before launching a backend.
 type NewSession struct {
+	Reservation  string
 	Assignment   mo.Option[workflow.Run]
 	Owner        string
 	CWD          string

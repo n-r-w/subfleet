@@ -13,14 +13,14 @@ func (a *actor) authorizeActive(ctx context.Context, ev DriverEvent) error {
 		return ErrStaleHandle
 	}
 	if ev.Kind == RetryInput {
-		if err := a.checkCancellation(); err != nil {
+		if err := a.checkCancellation(ctx); err != nil {
 			return err
 		}
 		if err := a.commit(ctx, a.update(execution.InputSent)); err != nil {
 			return err
 		}
 	}
-	return a.checkCancellation()
+	return a.checkCancellation(ctx)
 }
 
 // authorizeCandidate allows setup until the single durable input barrier closes preparation.
@@ -28,7 +28,7 @@ func (a *actor) authorizeCandidate(ctx context.Context, ev DriverEvent) error {
 	if !a.submitting(ev) || a.view.Attempt != execution.Preparing {
 		return ErrStaleHandle
 	}
-	if err := a.checkCancellation(); err != nil || ev.Kind == PrepareEffect {
+	if err := a.checkCancellation(ctx); err != nil || ev.Kind == PrepareEffect {
 		return err
 	}
 	var err error
@@ -54,12 +54,17 @@ func (a *actor) authorizeCandidate(ctx context.Context, ev DriverEvent) error {
 	if err != nil {
 		return err
 	}
-	return a.checkCancellation()
+	return a.checkCancellation(ctx)
 }
 
 // checkCancellation orders the grant against Stop or shutdown arriving during a commit.
 // No registry lock spans storage or driver I/O.
-func (a *actor) checkCancellation() error {
+func (a *actor) checkCancellation(ctx context.Context) error {
+	if store := a.manager.managed.services.Stops; store != nil {
+		if err := store.Fenced(ctx, a.view.ID); err != nil {
+			return err
+		}
+	}
 	a.manager.mu.Lock()
 	defer a.manager.mu.Unlock()
 	if a.manager.closing {

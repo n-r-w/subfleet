@@ -63,6 +63,7 @@ type SessionSummary struct {
 	PhysicalCWD        string
 	Status             execution.Status
 	Outcome            mo.Option[execution.Outcome]
+	StoppedBy          mo.Option[string]
 	Description        string
 	HasWriteFault      bool
 	WriteFault         mo.Option[execution.FailureError]

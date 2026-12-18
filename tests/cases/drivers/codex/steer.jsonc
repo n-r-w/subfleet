@@ -36,5 +36,5 @@
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind||':'||COALESCE(json_extract(payload_json,'$.text'),'') FROM session_events WHERE kind IN ('turn_steered','output','turn_finished') ORDER BY seq"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["2:turn_steered:","2:output:early steered","2:turn_finished:","3:output:drained text","3:turn_finished:"]}}}
   ],
-  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}
 }

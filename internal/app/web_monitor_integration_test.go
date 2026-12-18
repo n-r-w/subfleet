@@ -965,7 +965,9 @@ while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
   case "$line" in
     *'"type":"prompt"'*)
+      case "$line" in *hold-before-ack*) continue ;; esac
       printf '{"type":"response","id":"%s","command":"prompt","success":true}\n' "$id"
+      case "$line" in *hold-for-operator*) continue ;; esac
       printf '{"type":"message_end","message":{"role":"assistant",'
       printf '"content":[{"type":"text","text":"fake reply"}],"stopReason":"stop"}}\n'
       printf '{"type":"agent_settled"}\n'

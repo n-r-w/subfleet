@@ -116,9 +116,12 @@ func (c Capabilities) Advertises(text, name string) bool {
 	return false
 }
 
+// CanQueue prevents another input from entering a fenced conversation.
+func (s State) CanQueue() bool { return !s.Stopping && s.InFlight() }
+
 // CanSteer excludes a pending delivery and an unidentified native turn.
 func (s State) CanSteer() bool {
-	return s.InFlight() && s.Delivery == execution.Acknowledged && s.Controls.Capabilities.Steer && s.Active.IsNone()
+	return s.CanQueue() && s.Delivery == execution.Acknowledged && s.Controls.Capabilities.Steer && s.Active.IsNone()
 }
 
 // CanResume requires an idle handle and held work.
@@ -155,7 +158,7 @@ func (s *State) NewMessage(text string, images []Image) Message {
 // MutateQueue returns the affected item; its stable ID orders the pending set.
 func (s *State) MutateQueue(kind string, r Request, images []Image) (Message, bool) {
 	if kind == Queue {
-		if !s.InFlight() {
+		if !s.CanQueue() {
 			return Message{}, false
 		}
 		m := s.NewMessage(r.Text, images)

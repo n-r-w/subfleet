@@ -178,6 +178,7 @@ func historyPayload(facts *execution.HistoryFacts) operator.HistoryPayload {
 		IsError:          facts.Failed.ToPointer(),
 		Subject:          facts.ToolSubject.ToPointer(),
 		Args:             facts.ToolArgs,
+		StoppedBy:        facts.StoppedBy.ToPointer(),
 		Outcome:          (*operator.HistoryOutcome)(facts.Outcome.ToPointer()),
 		Response:         facts.Response.ToPointer(),
 		Failure:          failure,

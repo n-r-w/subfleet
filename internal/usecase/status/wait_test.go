@@ -36,8 +36,10 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 				live, notify, _ := newLiveObserverMock(ctrl)
 				svc := New(repo, live, nil, time.Now)
 				turnState := execution.State{
-					ID:     "sf-7",
-					Status: execution.Starting,
+					StoppedBy:     mo.None[string](),
+					CandidateStop: mo.None[string](),
+					ID:            "sf-7",
+					Status:        execution.Starting,
 					Version: execution.Version{
 						Revision:  3,
 						AttemptID: 1,
@@ -169,8 +171,10 @@ func TestWaitProgress(t *testing.T) {
 	live, notify, publishFault := newLiveObserverMock(ctrl)
 	svc := New(repo, live, nil, time.Now)
 	turnState := execution.State{
-		ID:     "sf-8",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-8",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  4,
 			AttemptID: 1,
@@ -264,8 +268,10 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 		MayHaveEffects: false,
 	}
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Idle,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Idle,
 		Version: execution.Version{
 			Revision:  7,
 			AttemptID: 1,
@@ -325,8 +331,10 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	live, notify, publishFault := newLiveObserverMock(ctrl)
 	svc := New(repo, live, nil, time.Now)
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  6,
 			AttemptID: 1,
@@ -434,8 +442,10 @@ func TestWaitStopsOnShutdown(t *testing.T) {
 	shutdown := make(chan struct{})
 	svc := New(repo, live, shutdown, time.Now)
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  1,
 			AttemptID: 1,

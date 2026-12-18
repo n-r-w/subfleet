@@ -95,11 +95,11 @@ If delivery cannot be confirmed, return a tool error with this payload:
 {"sessions":[{"session_id":"sf-1","subagent":"reviewer","description":"Review configuration changes.","status":"idle","outcome":"completed"}]}
 ```
 
-Both calls return a `sessions` array. The list is empty if the orchestrator has no sessions. Each entry contains `session_id`, `subagent`, the original `description`, and `status` (`starting`, `running`, `idle`, `suspended`, or `error`). The optional `outcome` describes the task (`completed`, `failed`, or `stopped`); omit it while the outcome is unknown. Use `subagent_wait` to read the answer.
+Both calls return a `sessions` array. The list is empty if the orchestrator has no sessions. Each entry contains `session_id`, `subagent`, the original `description`, and `status` (`starting`, `running`, `idle`, `suspended`, or `error`). The optional `outcome` describes the task (`completed`, `failed`, or `stopped`); omit it while the outcome is unknown. For stopped work, `stopped_by` identifies `user` (operator) or `parent` (MCP Stop) when known. Do not retry operator-stopped work unless asked. Use `subagent_wait` to read the answer.
 
 ## `subagent_wait`
 
-> Wait for results from one or more subagents. If timed_out is true, call subagent_wait again for the remaining sessions. Do not poll subagent_status or other tools.
+> Wait for results from one or more subagents. Do not retry work with stopped_by=user unless the operator asks. If timed_out is true, call subagent_wait again for the remaining sessions. Do not poll subagent_status or other tools.
 
 **Input fields:**
 
@@ -117,7 +117,7 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
   "results": [
     {"session_id":"sf-1","outcome":"completed","response":"The default timeout is correct."},
     {"session_id":"sf-2","outcome":"failed"},
-    {"session_id":"sf-3","outcome":"stopped"}
+    {"session_id":"sf-3","outcome":"stopped","stopped_by":"user"}
   ]
 }
 ```

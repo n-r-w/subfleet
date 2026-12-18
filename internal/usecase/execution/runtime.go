@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
@@ -16,6 +18,7 @@ import (
 
 // actor owns transitions and the handle; pending and cancelLoad use the manager lock.
 type actor struct {
+	stoppedBy    string
 	pendingRunID mo.Option[string]
 	manager      *Service
 	view         delegation.View
@@ -45,6 +48,7 @@ type actor struct {
 func newActor(manager *Service, view delegation.View) *actor {
 	return &actor{
 		pendingRunID: mo.None[string](),
+		stoppedBy:    "",
 		manager:      manager,
 		view:         view,
 		saved:        SavedLaunch{},
@@ -148,10 +152,11 @@ func (a *actor) waitForActivity(
 func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, cmd command) {
 	switch cmd.kind {
 	case stopCommand:
+		a.stoppedBy = cmd.stoppedBy
 		if a.handle == nil && a.runtime == "" && !a.busy &&
 			(a.view.Status == execution.Suspended || a.view.Status == execution.Error) {
 			cmd.reply <- commandResult{
-				outcome: a.view.Outcome.OrEmpty(),
+				outcome: a.view.Current().Outcome.OrEmpty(),
 				err:     a.storageFault(),
 			}
 			return
@@ -231,7 +236,7 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 			next,
 			a.view.NextPrompt(a.saved.PromptNumber),
 		); err != nil {
-			if errors.Is(err, mcp.ErrStaleCall) {
+			if errors.Is(err, mcp.ErrStaleCall) || errors.Is(err, branch.ErrFenced) {
 				a.replyStart(err)
 				return
 			}
@@ -295,6 +300,9 @@ func (a *actor) finishSubmit(ctx context.Context, result workerResult) {
 		}
 	}
 	if a.startReply != nil && result.err != nil {
+		if errors.Is(result.err, branch.ErrFenced) {
+			return
+		}
 		a.failJob(ctx, result.err)
 	}
 }

@@ -133,8 +133,10 @@ func TestRefusalWriteFaultKeepsCertainty(t *testing.T) {
 	t.Parallel()
 	// Arrange an attempted submission and a repository that cannot persist its refusal.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Starting,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Starting,
 		Version: execution.Version{
 			Revision:  3,
 			AttemptID: 1,
@@ -178,8 +180,10 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 	t.Parallel()
 	// Arrange a settled turn whose next diagnostic cannot be committed.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Idle,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Idle,
 		Version: execution.Version{
 			Revision:  7,
 			AttemptID: 1,
@@ -226,8 +230,10 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	t.Parallel()
 	// Arrange an actor about to publish acceptance and then a terminal response.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Starting,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Starting,
 		Version: execution.Version{
 			Revision:  3,
 			AttemptID: 1,
@@ -286,8 +292,10 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 	t.Parallel()
 	// Arrange an active turn and a guided candidate whose input intent is already committed.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  5,
 			AttemptID: 2,
@@ -360,8 +368,10 @@ func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
 	t.Parallel()
 	// Arrange a pending follow-up, an attribution failure and a failing history commit.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  5,
 			AttemptID: 2,
@@ -437,8 +447,10 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			turnState := execution.State{
-				ID:     "sf-7",
-				Status: execution.Running,
+				StoppedBy:     mo.None[string](),
+				CandidateStop: mo.None[string](),
+				ID:            "sf-7",
+				Status:        execution.Running,
 				Version: execution.Version{
 					Revision:  5,
 					AttemptID: 2,
@@ -498,8 +510,10 @@ func TestLossSeparatesActiveTurnAndPendingCandidate(t *testing.T) {
 	t.Parallel()
 	// Arrange a still-running accepted turn and an attempted but unanswered follow-up.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  5,
 			AttemptID: 2,
@@ -542,8 +556,10 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 	t.Parallel()
 	// Arrange a running actor with a live handle and attach hint.
 	turnState := execution.State{
-		ID:     "sf-12",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-12",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  4,
 			AttemptID: 1,
@@ -615,8 +631,10 @@ func TestSettledTurnFailureLogsStructuredCause(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	turnState := execution.State{
-		ID:     "sf-15",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-15",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  4,
 			AttemptID: 1,
@@ -674,8 +692,10 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	turnState := execution.State{
-		ID:     "sf-90",
-		Status: execution.Starting,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-90",
+		Status:        execution.Starting,
 		Version: execution.Version{
 			Revision:  1,
 			AttemptID: 1,

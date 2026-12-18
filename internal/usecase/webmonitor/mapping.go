@@ -184,6 +184,7 @@ type normalizedSessionSummary struct {
 	PhysicalCWD        string
 	Status             execution.Status
 	Outcome            mo.Option[execution.Outcome]
+	StoppedBy          mo.Option[string]
 	Description        string
 	HasWriteFault      bool
 	WriteFault         mo.Option[normalizedFailure]
@@ -218,6 +219,7 @@ func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSess
 		PhysicalCWD:        s.PhysicalCWD,
 		Status:             s.Status,
 		Outcome:            s.Outcome,
+		StoppedBy:          s.StoppedBy,
 		Description:        s.Description,
 		HasWriteFault:      s.HasWriteFault,
 		WriteFault:         normalizeFailure(s.WriteFault),

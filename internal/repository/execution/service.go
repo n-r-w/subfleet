@@ -14,6 +14,7 @@ type Service struct {
 }
 
 var (
+	_ executionuc.StopRepository    = (*Service)(nil)
 	_ mcp.CallJournal               = (*Service)(nil)
 	_ executionuc.ManagedRepository = (*Service)(nil)
 	_ executionuc.SessionRepository = (*Service)(nil)

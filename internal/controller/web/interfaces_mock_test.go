@@ -15,6 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -103,6 +104,21 @@ func (mr *MockWorkbenchUsecaseMockRecorder) Operation(arg0, arg1 any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Operation", reflect.TypeOf((*MockWorkbenchUsecase)(nil).Operation), arg0, arg1)
 }
 
+// Preview mocks base method.
+func (m *MockWorkbenchUsecase) Preview(arg0 context.Context, arg1 branch.Target) (branch.Scope, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Preview", arg0, arg1)
+	ret0, _ := ret[0].(branch.Scope)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Preview indicates an expected call of Preview.
+func (mr *MockWorkbenchUsecaseMockRecorder) Preview(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Preview", reflect.TypeOf((*MockWorkbenchUsecase)(nil).Preview), arg0, arg1)
+}
+
 // ResolveWorkspace mocks base method.
 func (m *MockWorkbenchUsecase) ResolveWorkspace(arg0 context.Context, arg1 Workspace) (Resolution, error) {
 	m.ctrl.T.Helper()
@@ -116,6 +132,22 @@ func (m *MockWorkbenchUsecase) ResolveWorkspace(arg0 context.Context, arg1 Works
 func (mr *MockWorkbenchUsecaseMockRecorder) ResolveWorkspace(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveWorkspace", reflect.TypeOf((*MockWorkbenchUsecase)(nil).ResolveWorkspace), arg0, arg1)
+}
+
+// Stop mocks base method.
+func (m *MockWorkbenchUsecase) Stop(arg0 context.Context, arg1 string, arg2 branch.Scope, arg3 string) (chat.Receipt, branch.Scope, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Stop", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(chat.Receipt)
+	ret1, _ := ret[1].(branch.Scope)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// Stop indicates an expected call of Stop.
+func (mr *MockWorkbenchUsecaseMockRecorder) Stop(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stop", reflect.TypeOf((*MockWorkbenchUsecase)(nil).Stop), arg0, arg1, arg2, arg3)
 }
 
 // MockFileUsecase is a mock of FileUsecase interface.

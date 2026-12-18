@@ -129,5 +129,5 @@
     {"id":"beta-done","kind":"action","handler":"CallMCP","request":{"client":"new","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
   // Assert that disconnect leaves the stopped outcome readable from the same daemon.
-  "assert":{"code":"OK","response_from_step":"beta-done","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}
+  "assert":{"code":"OK","response_from_step":"beta-done","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}
 }

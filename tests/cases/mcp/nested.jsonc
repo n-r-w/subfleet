@@ -110,7 +110,7 @@
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
     // Assert grant removal does not change ownership of the stopped child.
     {"id":"owned-wait","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-owned","kind":"verify","handler":"Verify","request":{"actual":"{{steps.owned-wait.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}},
+    {"id":"check-owned","kind":"verify","handler":"Verify","request":{"actual":"{{steps.owned-wait.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}},
     // Act by resuming the child with the original delegated owner after grant removal.
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"children","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resume after revocation"}}},
     {"id":"check-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume.response}}","expected":{"is_error":false,"structured":{}}}},
@@ -134,7 +134,7 @@
     {"id":"check-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failure.response}}","expected":{"values":["1"]}}},
     // Act and assert: the parent can inspect the unaccepted attempt using the owner-local ID.
     {"id":"failed-status","kind":"action","handler":"CallMCP","request":{"client":"root","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.parent.response.structured.orchestrator_token}}","session_id":"sf-3"}}},
-    {"id":"check-failed-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-status.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-3","subagent":"worker","description":"pending","status":"error","outcome":"stopped"}]}}}},
+    {"id":"check-failed-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-status.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-3","subagent":"worker","description":"pending","status":"error","outcome":"stopped","stopped_by":"parent"}]}}}},
     // Assert a stopped first attempt cannot authorize or resume despite its native binding.
     {"id":"revoked","kind":"action","handler":"CallMCP","request":{"client":"starting","tool":"init","arguments":{}}},
     {"id":"check-revoked","kind":"verify","handler":"Verify","request":{"actual":"{{steps.revoked.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},

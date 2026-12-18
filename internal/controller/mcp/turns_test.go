@@ -51,8 +51,10 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 	t.Parallel()
 	// Arrange an empty committed response and a later live storage diagnostic.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Error,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Error,
 		Version: execution.Version{
 			Revision:  7,
 			AttemptID: 1,
@@ -82,9 +84,10 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 	// Assert the committed result includes its empty answer but not the unrelated failure.
 	empty := ""
 	require.Equal(t, turnOutput{
-		ID:       "sf-1",
-		Outcome:  execution.Completed,
-		Response: &empty,
+		StoppedBy: "",
+		ID:        "sf-1",
+		Outcome:   execution.Completed,
+		Response:  &empty,
 	}, output)
 }
 

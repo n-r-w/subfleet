@@ -195,6 +195,7 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		SessionId:    item.SessionID.ToPointer(),
 		PromptNumber: item.PromptNumber.ToPointer(),
 		Outcome:      outcome,
+		StoppedBy:    item.StoppedBy.ToPointer(),
 		Workflow:     event,
 	}
 }

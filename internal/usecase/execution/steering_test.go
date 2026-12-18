@@ -21,8 +21,10 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 	t.Parallel()
 	// Arrange an active turn, an acknowledged but undelivered candidate, and a distinct close failure.
 	turnState := execution.State{
-		ID:     "sf-7",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-7",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  5,
 			AttemptID: 2,
@@ -101,8 +103,10 @@ func TestCanSubmitRejectsQueuedSteeringWithNeutralWording(t *testing.T) {
 	t.Parallel()
 	// Arrange an actor holding an acknowledged but undelivered steering input.
 	turnState := execution.State{
-		ID:     "sf-9",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-9",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  1,
 			AttemptID: 2,
@@ -140,8 +144,10 @@ func TestQueuedSettlementPreservesNonResumableErrorStatus(t *testing.T) {
 	t.Parallel()
 	// Arrange a running actor with a queued steering input.
 	turnState := execution.State{
-		ID:     "sf-19",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-19",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  5,
 			AttemptID: 2,

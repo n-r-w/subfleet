@@ -582,6 +582,43 @@ paths:
                 $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
+  /api/v1/web/stops:
+    post:
+      operationId: StopWork
+      parameters: []
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebStopConflict'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebStop'
   /api/v1/web/stream:
     get:
       operationId: GetWebStream
@@ -1221,6 +1258,42 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebSettings'
+  /api/v1/web/tasks/{id}/stop-scope:
+    get:
+      operationId: GetStopScope
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebStopScope'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
   /api/v1/web/tasks/{id}/workflow:
     post:
       operationId: SelectWorkflow
@@ -1628,6 +1701,8 @@ components:
           description: The recorded error flag; false is distinct from an absent flag.
         outcome:
           $ref: '#/components/schemas/HistoryOutcome'
+        stopped_by:
+          type: string
         response:
           type: string
           description: The recorded final answer; an explicit empty answer is distinct from an absent answer.
@@ -2013,6 +2088,8 @@ components:
             - completed
             - failed
             - stopped
+        stopped_by:
+          type: string
         response:
           type: string
         failure:
@@ -2432,6 +2509,10 @@ components:
         - can_send
         - can_open
       properties:
+        stopped_by:
+          type: string
+        stopping:
+          type: boolean
         controls:
           $ref: '#/components/schemas/WebControls'
         status:
@@ -2870,6 +2951,10 @@ components:
         - epoch
         - disposition
       properties:
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebStopMember'
         images:
           type: array
           items:
@@ -2960,6 +3045,8 @@ components:
         - last_event_seq
         - has_runtime
       properties:
+        stopped_by:
+          type: string
         id:
           type: string
         local_id:
@@ -3072,6 +3159,8 @@ components:
         - updated_at
         - latest_activity_at
       properties:
+        stopped_by:
+          type: string
         id:
           type: string
         local_id:
@@ -3144,6 +3233,76 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebIntent'
+    WebStop:
+      type: object
+      required:
+        - task_id
+        - scope_token
+      properties:
+        task_id:
+          type: string
+        session_id:
+          type: string
+        scope_token:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
+    WebStopConflict:
+      type: object
+      properties:
+        scope:
+          $ref: '#/components/schemas/WebStopScope'
+      allOf:
+        - $ref: '#/components/schemas/WebCommandError'
+    WebStopMember:
+      type: object
+      required:
+        - id
+        - name
+        - attempt_id
+        - disposition
+        - retained
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        attempt_id:
+          type: integer
+          format: int64
+        disposition:
+          type: string
+        stopped_by:
+          type: string
+        error:
+          type: string
+        retained:
+          type: boolean
+    WebStopScope:
+      type: object
+      required:
+        - name
+        - available
+        - descendants
+        - scope_token
+        - stopping
+        - operations
+      properties:
+        name:
+          type: string
+        available:
+          type: boolean
+        descendants:
+          type: integer
+          format: int32
+        scope_token:
+          type: string
+        stopping:
+          type: boolean
+        operations:
+          type: array
+          items:
+            type: string
     WebStreamFleetChanged:
       type: object
       required:
@@ -3236,6 +3395,8 @@ components:
         - created_at
         - kind
       properties:
+        stopped_by:
+          type: string
         chat:
           $ref: '#/components/schemas/WebChatItem'
         cursor:

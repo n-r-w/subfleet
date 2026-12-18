@@ -40,7 +40,10 @@
     {"id":"attempt","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT a.attempt_id||':'||a.prompt_number||':'||a.phase FROM sessions s JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id WHERE s.id='sf-1' AND a.evidence_seq IS NULL"}},
     {"id":"check-attempt","kind":"verify","handler":"Verify","request":{"actual":"{{steps.attempt.response}}","expected":{"values":["2:2:preparing"]}}},
     {"id":"held","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
-    {"id":"check-held","kind":"verify","handler":"Verify","request":{"actual":"{{steps.held.response}}","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","prompt_number":1,"outcome":"completed","response":"probe:previous","write_fault":{"$absent":true}}]}},"mode":"partial"}},
+    // Assert the pending attempt hides the prior answer without advancing the accepted prompt or changing its result.
+    {"id":"check-held","kind":"verify","handler":"Verify","request":{"actual":"{{steps.held.response}}","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","prompt_number":1,"status":"starting","outcome":{"$absent":true},"response":{"$absent":true},"write_fault":{"$absent":true}}]}},"mode":"partial"}},
+    {"id":"saved","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||outcome||':'||response FROM turn_results WHERE session_id='sf-1'"}},
+    {"id":"check-saved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.saved.response}}","expected":{"values":["1:completed:probe:previous"]}}},
     // Act by allowing the same actor to commit the next execution write and finish the turn.
     {"id":"release","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.workspace.response.cwd}}","command":"accept"}},
     {"id":"sent","kind":"action","handler":"FinishMCP","request":{"client":"host"}},

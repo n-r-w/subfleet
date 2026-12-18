@@ -22,7 +22,8 @@ const (
 	startDescription = "Start a subagent on a task in the background and return its session_id. " +
 		"If the result is lost, check subagent_status before starting the same work again."
 	statusDescription = "Show the status of one subagent session or list all your sessions."
-	waitDescription   = "Wait for results from one or more subagents. If timed_out is true, " +
+	waitDescription   = "Wait for results from one or more subagents. " +
+		"Do not retry work with stopped_by=user unless the operator asks. If timed_out is true, " +
 		"call subagent_wait again for the remaining sessions. Do not poll subagent_status or other tools."
 	defaultWaitSeconds = 1800
 	waitAll            = "all"
@@ -69,6 +70,7 @@ type sessionOutput struct {
 	Agent       string            `json:"subagent"`
 	Description string            `json:"description"`
 	Status      execution.Status  `json:"status"`
+	StoppedBy   string            `json:"stopped_by,omitempty"`
 	Outcome     execution.Outcome `json:"outcome,omitempty"`
 }
 
@@ -101,9 +103,10 @@ type waitOutput struct {
 
 // turnOutput includes the unmodified answer only for completed tasks, even when it is empty.
 type turnOutput struct {
-	ID       string            `json:"session_id"`
-	Outcome  execution.Outcome `json:"outcome"`
-	Response *string           `json:"response,omitempty"`
+	ID        string            `json:"session_id"`
+	StoppedBy string            `json:"stopped_by,omitempty"`
+	Outcome   execution.Outcome `json:"outcome"`
+	Response  *string           `json:"response,omitempty"`
 }
 
 // registerTurns exposes only operations supported by the current runtime.
@@ -183,6 +186,7 @@ func (s *Service) readStatus(
 				Description: view.Description,
 				Status:      view.Status,
 				Outcome:     view.Outcome.OrEmpty(),
+				StoppedBy:   view.StoppedBy.OrEmpty(),
 			},
 		)
 	}
@@ -221,9 +225,10 @@ func (s *Service) waitTurns(
 // formatWaitTurn maps a settled turn separately from its session summary.
 func formatWaitTurn(view *delegation.View) turnOutput {
 	return turnOutput{
-		ID:       view.LocalID,
-		Outcome:  view.Outcome.OrEmpty(),
-		Response: view.WaitResponse().ToPointer(),
+		ID:        view.LocalID,
+		Outcome:   view.Outcome.OrEmpty(),
+		StoppedBy: view.StoppedBy.OrEmpty(),
+		Response:  view.WaitResponse().ToPointer(),
 	}
 }
 

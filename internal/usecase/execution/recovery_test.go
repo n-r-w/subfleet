@@ -26,8 +26,10 @@ func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
 		PendingRunID: mo.Some("run"),
 		View: delegation.View{
 			State: execution.State{
-				ID:     "sf-1",
-				Status: execution.Starting,
+				StoppedBy:     mo.None[string](),
+				CandidateStop: mo.None[string](),
+				ID:            "sf-1",
+				Status:        execution.Starting,
 				Version: execution.Version{
 					Revision:  4,
 					AttemptID: 1,
@@ -72,8 +74,10 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	repo := NewMockSessionRepository(gomock.NewController(t))
 	service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
 	turnState := execution.State{
-		ID:     "sf-8",
-		Status: execution.Running,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-8",
+		Status:        execution.Running,
 		Version: execution.Version{
 			Revision:  13,
 			AttemptID: 1,
@@ -170,8 +174,10 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		repo := NewMockSessionRepository(ctrl)
 		service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
 		turnState := execution.State{
-			ID:     "sf-12",
-			Status: execution.Suspended,
+			StoppedBy:     mo.None[string](),
+			CandidateStop: mo.None[string](),
+			ID:            "sf-12",
+			Status:        execution.Suspended,
 			Version: execution.Version{
 				Revision:  4,
 				AttemptID: 1,
@@ -221,8 +227,10 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		publisher := NewMockLivePublisher(ctrl)
 		service := New(repo, nil, nil, nil, nil, publisher, nil)
 		turnState := execution.State{
-			ID:     "sf-13",
-			Status: execution.Suspended,
+			StoppedBy:     mo.None[string](),
+			CandidateStop: mo.None[string](),
+			ID:            "sf-13",
+			Status:        execution.Suspended,
 			Version: execution.Version{
 				Revision:  4,
 				AttemptID: 1,

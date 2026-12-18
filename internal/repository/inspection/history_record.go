@@ -21,6 +21,7 @@ type savedHistoryRecord struct {
 	ToolSubject      *string               `json:"tool_subject"`
 	ToolArgs         map[string]any        `json:"tool_args"`
 	Failed           *bool                 `json:"is_error"`
+	StoppedBy        *string               `json:"stopped_by"`
 	Outcome          *execution.Outcome    `json:"outcome"`
 	Response         *string               `json:"response"`
 	Failure          *savedHistoryFailure  `json:"failure"`
@@ -65,6 +66,7 @@ func decodeHistoryFacts(data []byte) (execution.HistoryFacts, error) {
 		ToolArgs:         record.ToolArgs,
 		Failed:           mo.PointerToOption(record.Failed),
 		Outcome:          mo.PointerToOption(record.Outcome),
+		StoppedBy:        mo.PointerToOption(record.StoppedBy),
 		Response:         mo.PointerToOption(record.Response),
 		Failure:          failure,
 		Detail:           mo.PointerToOption(record.Detail),

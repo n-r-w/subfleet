@@ -16,6 +16,9 @@ func (s *Service) AdmitAttempt(ctx context.Context, state execution.State, promp
 	const admit = `UPDATE sessions SET execution_revision=?, attempt_id=?
  WHERE id=? AND execution_revision=? AND attempt_id=?`
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
+		if err := checkFence(tx.QueryRowContext(ctx, excluded, state.ID)); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(
 			ctx,
 			admit,
@@ -71,12 +74,14 @@ func insertAttempt(ctx context.Context, tx *sql.Tx, state execution.State, promp
 
 // advanceAttempt retains the exact evidence for the latest phase, not later output of the accepted turn.
 func advanceAttempt(ctx context.Context, tx *sql.Tx, state execution.State, seq int64) error {
-	const advance = `UPDATE execution_attempts SET phase=?,evidence_seq=? WHERE session_id=? AND attempt_id=? AND phase<>?`
+	const advance = `UPDATE execution_attempts SET phase=?,evidence_seq=?,stopped_by=?
+ WHERE session_id=? AND attempt_id=? AND phase<>?`
 	if _, err := tx.ExecContext(
 		ctx,
 		advance,
 		state.Attempt,
 		seq,
+		state.CandidateStop,
 		state.ID,
 		state.Version.AttemptID,
 		state.Attempt,

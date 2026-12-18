@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -63,6 +64,83 @@ func TestShutdownDuringPreparation(t *testing.T) {
 		_, err := s.Start(t.Context(), "owner", testActor(), req)
 		require.ErrorIs(t, err, errClosing)
 	})
+}
+
+// TestStopDuringPreparation joins a denied probe's pending reload or cancels an admitted probe by identity.
+func TestStopDuringPreparation(t *testing.T) {
+	t.Parallel()
+	for _, denied := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			// Arrange a start that cannot complete eligibility until released.
+			ctrl := gomock.NewController(t)
+			catalog, dirs := NewMockCatalogPolicy(ctrl), NewMockProjectDirResolver(ctrl)
+			repo, adapter := NewMockSessionRepository(ctrl), NewMockDriver(ctrl)
+			stops := NewMockStopRepository(ctrl)
+			s := New(repo, nil, dirs, catalog, nil, newPublisher(t), map[driver.Kind]Driver{driver.PiRPC: adapter})
+			s.managed.services.Stops = stops
+			req := mcp.StartRequest{
+				Agent:       "worker",
+				CWD:         "/project",
+				Description: "work",
+				Prompt:      "start",
+			}
+			settings := testLaunchSettings()
+			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, mo.None[workflow.Definition](), nil)
+			entered := make(chan string, 1)
+			release := make(chan struct{})
+			stops.EXPECT().ReserveLaunch(gomock.Any(), gomock.Any(), "owner", "work").DoAndReturn(
+				func(_ context.Context, id, _, _ string) error {
+					entered <- id
+					<-release
+					if denied {
+						return branch.ErrFenced
+					}
+					return nil
+				})
+			started := make(chan error, 1)
+			go func() { _, err := s.Start(t.Context(), "owner", testActor(), req); started <- err }()
+			id := <-entered
+			if denied {
+				// Act while a reload has already captured this pending start.
+				repo.EXPECT().ReadSavedAgentReferences(gomock.Any(), driver.PiRPC).Return(nil, nil)
+				swept := make(chan error, 1)
+				go func() {
+					prune := func(context.Context, []driver.AgentReference) error { return nil }
+					swept <- s.SweepManagedAgents(t.Context(), driver.PiRPC, prune)
+				}()
+				synctest.Wait()
+				close(release)
+				// Assert a rejected reservation does not strand a reload.
+				require.ErrorIs(t, <-started, branch.ErrFenced)
+				synctest.Wait()
+				require.Len(t, swept, 1)
+				require.NoError(t, <-swept)
+				return
+			}
+			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return(req.CWD, nil)
+			adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, req.CWD).DoAndReturn(
+				func(ctx context.Context, _ LaunchSettings, _ string) (PreparedLaunch, error) {
+					<-ctx.Done()
+					return PreparedLaunch{}, ctx.Err()
+				})
+			stops.EXPECT().ForgetLaunch(gomock.Any(), id)
+			var n branch.Node
+			n.ID = id
+			n.Preparing = true
+			complete := make(chan struct{}, 1)
+			stops.EXPECT().FinishMember(gomock.Any(), n, gomock.Cond(func(r branch.Result) bool {
+				return r.StoppedBy.OrEmpty() == branch.User && r.Disposition == branch.Stopped
+			})).Do(func(context.Context, branch.Node, branch.Result) { complete <- struct{}{} })
+			// Act after admission but before the version probe completes.
+			close(release)
+			synctest.Wait()
+			s.InterruptMember(t.Context(), n)
+			synctest.Wait()
+			// Assert there is neither launch nor session allocation.
+			require.ErrorIs(t, <-started, context.Canceled)
+			require.Len(t, complete, 1)
+		})
+	}
 }
 
 // TestStartCancellationAfterReservation distinguishes a disconnected caller from explicit cancellation.
@@ -339,6 +417,6 @@ func TestStopDuringColdLaunch(t *testing.T) {
 		require.ErrorIs(t, <-next, context.Canceled)
 		result := <-stopped
 		require.NoError(t, result.err)
-		require.Equal(t, execution.Completed, result.outcome)
+		require.Equal(t, execution.Stopped, result.outcome)
 	})
 }

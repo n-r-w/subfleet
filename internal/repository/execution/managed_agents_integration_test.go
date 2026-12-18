@@ -59,7 +59,8 @@ func TestSavedAgentReferences(t *testing.T) {
 	// Act by committing actual session reservations, then reading each driver's saved bindings.
 	for _, binding := range []driver.AgentReference{generated, native, generated, other} {
 		_, err := repo.CreateSession(ctx, executionuc.NewSession{
-			Assignment: mo.None[workflow.Run](),
+			Reservation: "",
+			Assignment:  mo.None[workflow.Run](),
 
 			Owner:        owner,
 			CWD:          "/project",

@@ -17,14 +17,15 @@ func Effect(ctx context.Context, tx *sql.Tx, owner, target string) error {
 	if id == "" {
 		return nil
 	}
-	const link = `UPDATE managed_calls AS t SET effect=1,target_id=?
+	const link = `UPDATE managed_calls AS t SET effect=1,target_id=?,
+ target_attempt=(SELECT attempt_id FROM sessions WHERE id=? AND orchestrator_id=t.owner)
  WHERE t.id=? AND t.owner=? AND EXISTS(
  SELECT 1 FROM orchestrators o LEFT JOIN managed_conversations c ON c.owner=o.id
  WHERE o.id=t.owner AND o.managed_epoch=t.epoch AND o.token_hash IS NOT NULL AND
  (c.owner IS NULL OR (c.status=? AND c.attempt_id=t.attempt_id)))
  RETURNING coalesce(attempt_id,0)`
 	var attempt int64
-	if err := tx.QueryRowContext(ctx, link, target, id, owner, chat.Working).Scan(&attempt); err != nil {
+	if err := tx.QueryRowContext(ctx, link, target, target, id, owner, chat.Working).Scan(&attempt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return mcp.ErrStaleCall
 		}

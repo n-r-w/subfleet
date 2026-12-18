@@ -56,8 +56,9 @@ func (s *Service) ReserveChat(
 		}
 		binding, err := registration.BindManaged(ctx, tx, id, verifier)
 		return chat.State{
-			ID:    id,
-			Epoch: binding.Epoch,
+			ID:       id,
+			Stopping: false,
+			Epoch:    binding.Epoch,
 			Version: execution.Version{
 				Revision:  1,
 				AttemptID: 0,

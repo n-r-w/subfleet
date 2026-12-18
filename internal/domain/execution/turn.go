@@ -28,6 +28,7 @@ func (a Attempt) Pending() bool {
 
 // Admit advances candidate identity without transferring ownership of the accepted result.
 func (s State) Admit() State {
+	s.CandidateStop = mo.None[string]()
 	s.Version.AttemptID++
 	s.Version.Revision++
 	s.Attempt = Preparing
@@ -98,6 +99,7 @@ func (s State) NextPrompt(number int64) int64 {
 // BeginTurn replaces the previous result only on acceptance.
 func (s State) BeginTurn() State {
 	s.Attempt = Acknowledged
+	s.StoppedBy = mo.None[string]()
 	s.Status = Running
 	s.Outcome = mo.None[Outcome]()
 	s.Response = mo.None[string]()

@@ -49,7 +49,7 @@
     // Assert that stop settles the turn as stopped and releases the pane, signaling its child.
     {"id":"check-active-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
     {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}},
+    {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}},
     {"id":"cold-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":2,"gone":true,"child_signaled":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":5},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     // Assert that the peer records only the expected prompts and Escapes, and the first owner's history preserves each turn boundary.
@@ -63,5 +63,5 @@
     {"id":"all-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.other.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}}
   ],
   // Assert that the first owner's wait after stopping the reopened turn returned a stopped outcome.
-  "assert": {"code":"OK","response_from_step":"stopped","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}
+  "assert": {"code":"OK","response_from_step":"stopped","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}
 }

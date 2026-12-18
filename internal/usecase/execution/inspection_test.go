@@ -27,8 +27,10 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 		// Arrange an actor whose submitted handle implements only AgentHandle.
 		ctrl := gomock.NewController(t)
 		turnState := execution.State{
-			ID:     "sf-10",
-			Status: execution.Running,
+			StoppedBy:     mo.None[string](),
+			CandidateStop: mo.None[string](),
+			ID:            "sf-10",
+			Status:        execution.Running,
 			Version: execution.Version{
 				Revision:  1,
 				AttemptID: 1,
@@ -84,8 +86,10 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 		// Arrange an actor whose submitted handle implements both AgentHandle and AttachableHandle.
 		ctrl := gomock.NewController(t)
 		turnState := execution.State{
-			ID:     "sf-11",
-			Status: execution.Running,
+			StoppedBy:     mo.None[string](),
+			CandidateStop: mo.None[string](),
+			ID:            "sf-11",
+			Status:        execution.Running,
 			Version: execution.Version{
 				Revision:  1,
 				AttemptID: 1,

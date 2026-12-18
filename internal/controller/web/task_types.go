@@ -100,6 +100,7 @@ type TaskActivity struct {
 	SessionID    mo.Option[string]
 	PromptNumber mo.Option[int64]
 	Outcome      mo.Option[execution.Outcome]
+	StoppedBy    mo.Option[string]
 	Workflow     mo.Option[workflow.Event]
 }
 

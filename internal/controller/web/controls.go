@@ -30,7 +30,7 @@ func mapControls(s chat.State) *webapi.WebControls {
 		Images:             imageLimits(caps.ImageBudget(c.Desired.OrElse(effective), false)),
 		SteerImages:        imageLimits(caps.ImageBudget(effective, true)),
 		ActiveOperation:    mo.EmptyableToOption(s.Active.OrEmpty().ID).ToPointer(),
-		CanQueue:           s.InFlight(),
+		CanQueue:           s.CanQueue(),
 		CanResume:          s.CanResume(),
 		CanSelectWorkflow:  s.CanSend(),
 		CanSteer:           s.CanSteer(),

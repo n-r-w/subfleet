@@ -39,8 +39,8 @@ const (
 	insertEvent = `INSERT INTO session_events(session_id,seq,prompt_number,kind,payload_json,created_at_ms)
  VALUES(?,?,?,?,?,?)`
 	insertResult = `INSERT INTO turn_results(
- session_id,prompt_number,outcome,response,failure_json,completed_at_ms,duration_ms)
- VALUES(?,?,?,?,?,?,?)`
+ session_id,prompt_number,outcome,response,failure_json,completed_at_ms,duration_ms,stopped_by)
+ VALUES(?,?,?,?,?,?,?,?)`
 )
 
 // launchRecord is the common immutable portion of a saved launch.
@@ -79,6 +79,15 @@ func (s *Service) CreateSession(ctx context.Context, data executionuc.NewSession
 	}
 	var view delegation.View
 	err = s.db.Transact(ctx, func(tx *sql.Tx) error {
+		if fenceErr := ownerFence(ctx, tx, data.Owner); fenceErr != nil {
+			return fenceErr
+		}
+		if data.Reservation != "" {
+			const promote = "DELETE FROM launch_reservations WHERE id=? AND owner=?"
+			if _, promoteErr := tx.ExecContext(ctx, promote, data.Reservation, data.Owner); promoteErr != nil {
+				return promoteErr
+			}
+		}
 		globalID, localID, allocationErr := registration.ReserveSessionIDs(ctx, tx, data.Owner)
 		if allocationErr != nil {
 			return allocationErr
@@ -179,6 +188,11 @@ func (s *Service) CommitTurn(
 // commitUpdate checks execution state before allocating any history in the transaction.
 func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update executionuc.TurnUpdate) (int64, error) {
 	view := update.View
+	if update.Event == execution.InputSent || update.Event == execution.LaunchBound {
+		if err := checkFence(tx.QueryRowContext(ctx, excluded, view.ID)); err != nil {
+			return 0, err
+		}
+	}
 	failure, err := encodeFailure(view.Failure)
 	if err != nil {
 		return 0, err
@@ -278,6 +292,7 @@ func (s *Service) appendResult(
 		failure,
 		ms,
 		duration,
+		view.StoppedBy,
 	); resultErr != nil {
 		return fmt.Errorf("insert turn result for %s: %w", view.ID, resultErr)
 	}

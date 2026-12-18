@@ -27,11 +27,13 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		return ErrStaleHandle
 	}
 	err := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
+		if r.State.Stopping && !e.drainable() {
+			return ManagedChange{}, ErrStaleHandle
+		}
 		if e.Kind == CapabilitiesChanged {
 			return a.replaceCapabilities(r, e.Capabilities)
 		}
-		if e.Kind == ProcessExit || e.Kind == ObservationLost || e.Kind == BackendSessionBound ||
-			e.Kind == PrepareEffect || e.Kind == LaunchBound {
+		if e.handleEvent() {
 			return handleEvent(r, e)
 		}
 		if !r.State.InFlight() || e.AttemptID != r.State.Version.AttemptID {
@@ -49,6 +51,16 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		return errRetryDenied
 	}
 	return nil
+}
+
+func (e DriverEvent) handleEvent() bool {
+	return e.Kind == ProcessExit || e.Kind == ObservationLost || e.Kind == BackendSessionBound ||
+		e.Kind == PrepareEffect || e.Kind == LaunchBound
+}
+
+// drainable permits observations but not a fresh effect after Stop.
+func (e DriverEvent) drainable() bool {
+	return e.Kind == TurnSettled || e.Kind == Output || e.Kind == TurnAccepted || e.Kind == SteeringDelivered
 }
 
 func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
@@ -158,6 +170,9 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	if !ok {
 		return ManagedChange{}, ErrStaleHandle
 	}
+	if result.Stopped && r.State.Stopping {
+		return stopChat(r, nil), nil
+	}
 	if result.Failure != nil || result.Stopped {
 		cause := errors.Join(result.Failure, e.Cause)
 		if cause == nil {
@@ -183,7 +198,7 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		c.ActionError = "turn ended before delivery"
 	}
 	next := c.Record
-	if msg, claimed := next.State.Claim(false); claimed {
+	if msg, claimed := next.State.Claim(false); claimed && !r.State.Stopping {
 		c.Following = mo.Some(begin(next, msg, true))
 	}
 	return c, nil

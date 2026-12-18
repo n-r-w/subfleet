@@ -7,6 +7,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/branch"
+
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
@@ -72,6 +76,9 @@ func (s *Service) restoreSession(ctx context.Context, record RecoveryRecord) (fu
 	record.Saved.Request.Epoch = a.epoch
 	a.saved = record.Saved
 
+	if handled, err := a.restoreInterruption(ctx); handled || err != nil {
+		return nil, err
+	}
 	// Preparation has not crossed the input barrier. Retire only that candidate so
 	// the retained turn can still be observed or drained after an interrupt.
 	if record.View.Attempt == execution.Preparing && record.View.Status != execution.Starting {
@@ -106,6 +113,32 @@ func (s *Service) restoreSession(ctx context.Context, record RecoveryRecord) (fu
 		return nil, ctx.Err()
 	}
 	return nil, a.releaseRecovered(ctx, recovered, cause)
+}
+
+// restoreInterruption reconciles a lost stdio handle without replaying the
+// input. A retained resource still needs driver inspection and a drain.
+func (a *actor) restoreInterruption(ctx context.Context) (bool, error) {
+	store := a.manager.managed.services.Stops
+	if store == nil || (!a.view.Attempt.Pending() && a.view.Outcome.IsSome()) {
+		return false, nil
+	}
+	err := store.Fenced(ctx, a.view.ID)
+	if !errors.Is(err, branch.ErrFenced) {
+		return false, err
+	}
+	a.stoppedBy = branch.User
+	if a.runtime != "" {
+		return false, nil
+	}
+	if a.view.Attempt.Pending() && a.view.Outcome.IsSome() {
+		candidate := a.update(execution.SubmissionFailed).rejected(a.submissionFailure(context.Canceled))
+		candidate.View.Attempt = execution.Canceled
+		candidate.View.CandidateStop = mo.Some(branch.User)
+		if writeErr := a.commit(ctx, candidate); writeErr != nil {
+			return false, writeErr
+		}
+	}
+	return true, a.commitRelease(ctx, releaseStop, nil, workerResult{})
 }
 
 // releaseRecovered cleans up only after committing the observed disposition.

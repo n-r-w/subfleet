@@ -12,6 +12,8 @@ import (
 // pendingStart owns one selected launch until reservation fails or storage takes over.
 // Closing ready publishes its opaque reference, or None if preparation failed.
 type pendingStart struct {
+	id     string
+	done   chan struct{}
 	kind   driver.Kind
 	cancel context.CancelFunc
 	ready  chan struct{}

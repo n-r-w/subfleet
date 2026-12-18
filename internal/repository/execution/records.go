@@ -19,6 +19,7 @@ const (
 
 // eventRecord holds the optional facts of one normalized history event.
 type eventRecord struct {
+	StoppedBy        *string              `json:"stopped_by,omitempty"`
 	BackendID        string               `json:"backend_session_id,omitempty"`
 	Prompt           string               `json:"prompt,omitempty"`
 	Kind             execution.OutputKind `json:"kind,omitempty"`
@@ -60,6 +61,7 @@ func encodeEvent(update executionuc.TurnUpdate) (string, error) {
 		row.Failed = update.Progress.Failed
 	case execution.TurnFinished, execution.SteeringFailed:
 		row.Outcome = update.View.Outcome.OrEmpty()
+		row.StoppedBy = update.View.StoppedBy.ToPointer()
 		row.Response = update.View.Response.ToPointer()
 		if failure, ok := update.View.Failure.Get(); ok {
 			record := viewrow.NewFailure(failure)
@@ -76,6 +78,10 @@ func encodeEvent(update executionuc.TurnUpdate) (string, error) {
 		execution.RuntimeCleanupBlocked:
 		// Only the common details apply.
 	case execution.SubmissionFailed:
+		if update.View.CandidateStop.IsSome() {
+			row.StoppedBy = update.View.CandidateStop.ToPointer()
+			row.Outcome = execution.Stopped
+		}
 		if failure, ok := update.SubmissionFailure.Get(); ok {
 			record := viewrow.NewFailure(failure)
 			row.Failure = &record

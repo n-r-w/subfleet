@@ -17,7 +17,7 @@ const (
 	// Columns projects the session summary and current turn result.
 	Columns = `s.id,s.local_session_id,s.agent,s.description,s.status,s.execution_revision,
  s.attempt_id,coalesce(a.phase,''),s.last_event_seq,s.runtime_json IS NOT NULL,
- s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json)`
+ s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json),r.stopped_by,a.stopped_by`
 	// CurrentResult joins the result for the current prompt, if any.
 	CurrentResult = ` FROM sessions s
  LEFT JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
@@ -46,12 +46,12 @@ func NewFailure(failure execution.FailureError) Failure {
 func Scan(rows *sql.Rows, extra ...any) (delegation.View, error) {
 	var view delegation.View
 	var outcome, response, failure sql.NullString
-	const viewColumnCount = 13
+	const viewColumnCount = 15
 	columns := make([]any, 0, viewColumnCount+len(extra))
 	columns = append(columns,
 		&view.ID, &view.LocalID, &view.Agent, &view.Description, &view.Status,
 		&view.Version.Revision, &view.Version.AttemptID, &view.Attempt, &view.LastSeq, &view.HasRuntime,
-		&outcome, &response, &failure,
+		&outcome, &response, &failure, &view.StoppedBy, &view.CandidateStop,
 	)
 	if err := rows.Scan(append(columns, extra...)...); err != nil {
 		return delegation.View{}, err

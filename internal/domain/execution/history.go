@@ -26,6 +26,7 @@ type HistoryEvent struct {
 
 // HistoryFacts holds the recorded values of one history entry, including explicitly recorded zero values.
 type HistoryFacts struct {
+	StoppedBy        mo.Option[string]
 	BackendID        mo.Option[string]
 	Prompt           mo.Option[string]
 	OutputKind       mo.Option[OutputKind]

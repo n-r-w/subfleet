@@ -226,7 +226,9 @@ func TestListGitCommonDirValidationAndWindow(t *testing.T) {
 // operatorTestView builds a committed or live test result at a specified event boundary.
 func operatorTestView(id string, seq int64, status execution.Status) delegation.View {
 	turnState := execution.State{
-		ID: id,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            id,
 		Version: execution.Version{
 			Revision:  seq,
 			AttemptID: 1,

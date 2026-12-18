@@ -50,22 +50,25 @@ type Version struct {
 
 // State is the current conversation and its most recent turn, independent of ownership.
 type State struct {
-	ID         string
-	Status     Status
-	Version    Version
-	Attempt    Attempt // Latest admission, independent of the current turn's result.
-	LastSeq    int64   // History cursor; workflow entries can advance it independently.
-	HasRuntime bool
-	Outcome    mo.Option[Outcome]
-	Response   mo.Option[string]
-	Failure    mo.Option[FailureError]
+	StoppedBy, CandidateStop mo.Option[string]
+	ID                       string
+	Status                   Status
+	Version                  Version
+	Attempt                  Attempt // Latest admission, independent of the current turn's result.
+	LastSeq                  int64   // History cursor; workflow entries can advance it independently.
+	HasRuntime               bool
+	Outcome                  mo.Option[Outcome]
+	Response                 mo.Option[string]
+	Failure                  mo.Option[FailureError]
 }
 
 // Reserve initializes a conversation before the first prompt is acknowledged.
 func Reserve(id string) State {
 	return State{
-		ID:     id,
-		Status: Starting,
+		ID:            id,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		Status:        Starting,
 		Version: Version{
 			Revision:  1,
 			AttemptID: 1,

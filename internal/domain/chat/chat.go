@@ -7,6 +7,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
@@ -34,6 +35,7 @@ var (
 
 // State separates handle readiness from the outcome of an instruction.
 type State struct {
+	Stopping   bool
 	ID         string
 	Epoch      int64
 	Version    execution.Version
@@ -49,12 +51,12 @@ type State struct {
 
 // CanSend permits direct corrections without releasing a held queue.
 func (s State) CanSend() bool {
-	return s.Status == Ready && s.Active.IsNone()
+	return !s.Stopping && s.Status == Ready && s.Active.IsNone()
 }
 
 // CanOpen excludes lost continuity and live handles.
 func (s State) CanOpen() bool {
-	return !s.Blocked && (s.Status == Failed || s.Status == Released)
+	return !s.Stopping && !s.Blocked && (s.Status == Failed || s.Status == Released)
 }
 
 // InFlight includes admitted input before native acceptance.
@@ -77,6 +79,7 @@ type Intent struct{ ID, Kind, Target, Digest string }
 
 // Receipt identifies admission independently of native acceptance.
 type Receipt struct {
+	Members                   []branch.Result
 	Images                    []Image
 	Delivery                  execution.Attempt
 	OperationID, TaskID, Kind string

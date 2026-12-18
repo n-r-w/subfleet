@@ -46,7 +46,8 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 func reserveSession(t *testing.T, repo *store.Service) delegation.View {
 	t.Helper()
 	created, err := repo.CreateSession(t.Context(), executionuc.NewSession{
-		Assignment: mo.None[workflow.Run](),
+		Reservation: "",
+		Assignment:  mo.None[workflow.Run](),
 
 		Owner:        "orch-1",
 		CWD:          "/authored",

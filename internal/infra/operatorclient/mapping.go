@@ -170,6 +170,7 @@ func mapHistoryEvent(ev *operator.HistoryEvent) execution.HistoryEvent {
 			Failed:           mo.PointerToOption(p.IsError),
 			OutputKind:       outputKind,
 			Outcome:          outcome,
+			StoppedBy:        mo.PointerToOption(p.StoppedBy),
 			Prompt:           mo.PointerToOption(p.Prompt),
 			Response:         mo.PointerToOption(p.Response),
 			ToolSubject:      mo.PointerToOption(p.Subject),

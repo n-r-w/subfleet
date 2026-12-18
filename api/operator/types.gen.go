@@ -796,7 +796,8 @@ type HistoryPayload struct {
 	Prompt     *string `json:"prompt,omitzero"`
 
 	// Response The recorded final answer; an explicit empty answer is distinct from an absent answer.
-	Response *string `json:"response,omitzero"`
+	Response  *string `json:"response,omitzero"`
+	StoppedBy *string `json:"stopped_by,omitempty"`
 
 	// Subject The recorded command, path, or other concise subject of the tool call.
 	Subject *string `json:"subject,omitzero"`
@@ -998,6 +999,7 @@ type Session struct {
 	PromptNumber   int64           `json:"prompt_number"`
 	Response       *string         `json:"response,omitempty"`
 	Status         SessionStatus   `json:"status"`
+	StoppedBy      *string         `json:"stopped_by,omitempty"`
 
 	// Thinking Explicit reasoning or thinking level for the original launch, when known.
 	Thinking  *string   `json:"thinking,omitempty"`
@@ -1188,9 +1190,11 @@ type WebChat struct {
 	Error     *string      `json:"error,omitempty"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
-	Outcome  *WebSessionOutcome `json:"outcome,omitempty"`
-	Revision int64              `json:"revision"`
-	Status   string             `json:"status"`
+	Outcome   *WebSessionOutcome `json:"outcome,omitempty"`
+	Revision  int64              `json:"revision"`
+	Status    string             `json:"status"`
+	StoppedBy *string            `json:"stopped_by,omitempty"`
+	Stopping  *bool              `json:"stopping,omitempty"`
 }
 
 // WebChatItem Stable item coordinates within a managed attempt. A full update replaces prior deltas.
@@ -1391,18 +1395,19 @@ type WebReceipt struct {
 	AttemptId *int64 `json:"attempt_id,omitempty"`
 
 	// Delivery Native delivery of an ordinary Send or resumed item, independent of its final result.
-	Delivery    *string     `json:"delivery,omitempty"`
-	Disposition string      `json:"disposition"`
-	Epoch       int64       `json:"epoch"`
-	Error       *string     `json:"error,omitempty"`
-	Images      *[]WebImage `json:"images,omitempty"`
-	ItemId      *int64      `json:"item_id,omitempty"`
-	Kind        string      `json:"kind"`
-	OperationId string      `json:"operation_id"`
-	Revision    *int64      `json:"revision,omitempty"`
-	RunId       *string     `json:"run_id,omitempty"`
-	TaskId      string      `json:"task_id"`
-	Text        *string     `json:"text,omitempty"`
+	Delivery    *string          `json:"delivery,omitempty"`
+	Disposition string           `json:"disposition"`
+	Epoch       int64            `json:"epoch"`
+	Error       *string          `json:"error,omitempty"`
+	Images      *[]WebImage      `json:"images,omitempty"`
+	ItemId      *int64           `json:"item_id,omitempty"`
+	Kind        string           `json:"kind"`
+	Members     *[]WebStopMember `json:"members,omitempty"`
+	OperationId string           `json:"operation_id"`
+	Revision    *int64           `json:"revision,omitempty"`
+	RunId       *string          `json:"run_id,omitempty"`
+	TaskId      string           `json:"task_id"`
+	Text        *string          `json:"text,omitempty"`
 }
 
 // WebResolution defines model for WebResolution.
@@ -1459,6 +1464,7 @@ type WebSessionDetail struct {
 
 	// Status Session lifecycle status exposed by the Web Monitoring API.
 	Status        WebSessionStatus `json:"status"`
+	StoppedBy     *string          `json:"stopped_by,omitempty"`
 	Thinking      *string          `json:"thinking,omitempty"`
 	TurnStartedAt *time.Time       `json:"turn_started_at,omitempty"`
 	UpdatedAt     time.Time        `json:"updated_at"`
@@ -1500,6 +1506,7 @@ type WebSessionSummary struct {
 
 	// Status Session lifecycle status exposed by the Web Monitoring API.
 	Status    WebSessionStatus `json:"status"`
+	StoppedBy *string          `json:"stopped_by,omitempty"`
 	UpdatedAt time.Time        `json:"updated_at"`
 
 	// WriteFault The original failure and its delivery classification.
@@ -1514,6 +1521,44 @@ type WebSettings struct {
 	OperationId        string `json:"operation_id"`
 	Revision           int64  `json:"revision"`
 	Thinking           string `json:"thinking"`
+}
+
+// WebStop defines model for WebStop.
+type WebStop struct {
+	OperationId string  `json:"operation_id"`
+	ScopeToken  string  `json:"scope_token"`
+	SessionId   *string `json:"session_id,omitempty"`
+	TaskId      string  `json:"task_id"`
+}
+
+// WebStopConflict defines model for WebStopConflict.
+type WebStopConflict struct {
+	Current  *WebChat      `json:"current,omitempty"`
+	Error    string        `json:"error"`
+	Field    *string       `json:"field,omitempty"`
+	Recovery string        `json:"recovery"`
+	Scope    *WebStopScope `json:"scope,omitempty"`
+}
+
+// WebStopMember defines model for WebStopMember.
+type WebStopMember struct {
+	AttemptId   int64   `json:"attempt_id"`
+	Disposition string  `json:"disposition"`
+	Error       *string `json:"error,omitempty"`
+	Id          string  `json:"id"`
+	Name        string  `json:"name"`
+	Retained    bool    `json:"retained"`
+	StoppedBy   *string `json:"stopped_by,omitempty"`
+}
+
+// WebStopScope defines model for WebStopScope.
+type WebStopScope struct {
+	Available   bool     `json:"available"`
+	Descendants int32    `json:"descendants"`
+	Name        string   `json:"name"`
+	Operations  []string `json:"operations"`
+	ScopeToken  string   `json:"scope_token"`
+	Stopping    bool     `json:"stopping"`
 }
 
 // WebStreamFleetChanged SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
@@ -1568,6 +1613,7 @@ type WebTaskActivity struct {
 	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
 	PromptNumber *int64             `json:"prompt_number,omitempty"`
 	SessionId    *string            `json:"session_id,omitempty"`
+	StoppedBy    *string            `json:"stopped_by,omitempty"`
 
 	// Workflow Structured facts for one workflow lifecycle change.
 	Workflow *WorkflowEvent `json:"workflow,omitempty"`
@@ -1869,6 +1915,11 @@ type WithdrawMessageParams struct {
 	Revision    int64  `form:"revision" json:"revision"`
 }
 
+// GetStopScopeParams defines parameters for GetStopScope.
+type GetStopScopeParams struct {
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+}
+
 // GetWorkflowErrorsParams defines parameters for GetWorkflowErrors.
 type GetWorkflowErrorsParams struct {
 	// Agent Match the recorded initiator exactly, including case, even after role removal.
@@ -1890,6 +1941,9 @@ type PostHookRestoreJSONRequestBody = HookRestoreRequest
 
 // PostHookSessionStartJSONRequestBody defines body for PostHookSessionStart for application/json ContentType.
 type PostHookSessionStartJSONRequestBody = HookSessionStartRequest
+
+// StopWorkJSONRequestBody defines body for StopWork for application/json ContentType.
+type StopWorkJSONRequestBody = WebStop
 
 // CreateTaskJSONRequestBody defines body for CreateTask for application/json ContentType.
 type CreateTaskJSONRequestBody = WebCreateTask

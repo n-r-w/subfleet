@@ -52,7 +52,7 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 		if !a.submitting(ev) || a.view.Attempt != execution.Dispatching {
 			return ErrStaleHandle
 		}
-		return a.checkCancellation()
+		return a.checkCancellation(ctx)
 	case RetryInput, TurnEffect:
 		return a.authorizeActive(ctx, ev)
 	case PrepareEffect, BackendSessionBound, LaunchBound, RuntimeBound, InputSent, GuidedInputSent, InterruptIntent:

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
@@ -121,7 +122,7 @@ func TestWorkbenchPi(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
 		"resume", "missing", "inventory", "nonce", "refused", "handled", "queued", "unknown", "failed",
-		"clamp", "aborted", "question", "changed-command", "extension-error", "image-limit", "unavailable",
+		"interrupt", "clamp", "aborted", "question", "changed-command", "extension-error", "image-limit", "unavailable",
 	} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
@@ -290,6 +291,33 @@ orchestrator:
 	sent, err := upload.SendMessage(ctx, t, client, id, message, images...)
 	require.NoError(t, err)
 	require.NotNil(t, sent.JSON202, string(sent.Body))
+	if scenario == "interrupt" {
+		// Arrange an acknowledged turn held open by the native peer.
+		require.EventuallyWithT(t, func(check *assert.CollectT) {
+			current, e := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+			require.NoError(check, e)
+			require.NotNil(check, current.JSON200.Chat.Delivery)
+			require.Equal(check, "acknowledged", *current.JSON200.Chat.Delivery)
+		}, 5*time.Second, 10*time.Millisecond)
+		// Act through the public scope and stop endpoints.
+		review, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
+		require.NoError(t, e)
+		require.NotNil(t, review.JSON200)
+		stopped, e := client.StopWorkWithResponse(ctx, operator.WebStop{
+			OperationId: "interrupt",
+			TaskId:      id,
+			SessionId:   nil,
+			ScopeToken:  review.JSON200.ScopeToken,
+		})
+		require.NoError(t, e)
+		require.NotNil(t, stopped.JSON202, string(stopped.Body))
+		// Assert the native abort drain preserves operator attribution.
+		view = snapshot()
+		require.NotNil(t, view.Chat.StoppedBy)
+		require.Equal(t, "user", *view.Chat.StoppedBy)
+		require.Equal(t, operator.WebSessionOutcomeStopped, *view.Chat.Outcome)
+		return
+	}
 	view = snapshot()
 	// Assert only an explicit start proves native acceptance, including when execution later fails.
 	require.NotNil(t, view.Chat.Delivery)

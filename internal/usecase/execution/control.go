@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
@@ -25,6 +27,7 @@ const (
 
 // command holds one invocation and a reply that never blocks the actor.
 type command struct {
+	stoppedBy  string
 	callID     string
 	assignment mo.Option[workflow.Run]
 	kind       commandKind
@@ -42,6 +45,7 @@ type commandResult struct {
 func newCommand(kind commandKind, prompt string) command {
 	return command{
 		assignment: mo.None[workflow.Run](),
+		stoppedBy:  branch.Parent,
 		callID:     "",
 		kind:       kind,
 		prompt:     prompt,
@@ -175,7 +179,7 @@ func (s *Service) enqueue(
 
 // finishColdStop returns the saved result without acquiring a backend.
 func (c command) finishColdStop(view delegation.View) error {
-	outcome, ok := view.Outcome.Get()
+	outcome, ok := view.Current().Outcome.Get()
 	if !ok {
 		return fmt.Errorf("session %q has no owned handle", view.LocalID)
 	}

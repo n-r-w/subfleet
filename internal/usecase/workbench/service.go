@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
@@ -23,17 +24,19 @@ type Service struct {
 	dirs     Directories
 	reads    Inspection
 	executor Execution
+	fleet    Fleet
 }
 
 var _ web.WorkbenchUsecase = (*Service)(nil)
 
 // New constructs the Workbench use case.
-func New(c Catalog, d Directories, r Inspection, e Execution) *Service {
+func New(c Catalog, d Directories, r Inspection, e Execution, f Fleet) *Service {
 	return &Service{
 		catalog:  c,
 		dirs:     d,
 		reads:    r,
 		executor: e,
+		fleet:    f,
 	}
 }
 
@@ -95,6 +98,38 @@ func (s *Service) Operation(ctx context.Context, id string) (chat.Receipt, error
 		return chat.Receipt{}, fmt.Errorf("%w: unknown operation %q", web.ErrUnknownTask, id)
 	}
 	return r, err
+}
+
+// Preview resolves the managed target before confirmation.
+func (s *Service) Preview(ctx context.Context, target branch.Target) (branch.Scope, error) {
+	return s.fleet.Preview(ctx, target)
+}
+
+// Stop binds an operation ID to one reviewed scope.
+func (s *Service) Stop(
+	ctx context.Context,
+	id string,
+	scope branch.Scope,
+	token string,
+) (chat.Receipt, branch.Scope, error) {
+	if strings.TrimSpace(id) == "" {
+		return chat.Receipt{}, branch.Scope{}, reject("operation_id", errors.New("operation ID required"), invalid)
+	}
+	digest := sha256.Sum256([]byte(token))
+	i := chat.Intent{
+		ID:     id,
+		Kind:   branch.Stop,
+		Target: scope.Target.ID(),
+		Digest: hex.EncodeToString(digest[:]),
+	}
+	r, current, err := s.fleet.Stop(ctx, i, scope)
+	switch {
+	case errors.Is(err, chat.ErrConflict):
+		err = reject("operation_id", err, conflict)
+	case errors.Is(err, branch.ErrChanged), errors.Is(err, branch.ErrUnknown), errors.Is(err, chat.ErrUnknown):
+		err = reject("scope_token", err, review)
+	}
+	return r, current, err
 }
 
 // MessageImage resolves one immutable part under its owning conversation.

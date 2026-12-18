@@ -76,6 +76,7 @@ model Session {
   physical_cwd: string;
   status: "starting" | "running" | "idle" | "suspended" | "error";
   outcome?: "completed" | "failed" | "stopped";
+  stopped_by?: string;
   response?: string;
   failure?: Failure;
   /** The live storage diagnostic when a failed write changed state without adding an event. */
@@ -173,6 +174,7 @@ model HistoryPayload {
   /** The recorded error flag; false is distinct from an absent flag. */
   is_error?: boolean;
   outcome?: HistoryOutcome;
+  stopped_by?: string;
   /** The recorded final answer; an explicit empty answer is distinct from an absent answer. */
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
@@ -885,6 +887,7 @@ model WebControls {
 
 /** Admission is not evidence that an assistant accepted input. */
 model WebReceipt extends WebIntent {
+  members?: WebStopMember[];
   images?: WebImage[];
   task_id: string;
   kind: string;
@@ -900,7 +903,55 @@ model WebReceipt extends WebIntent {
   text?: string;
 }
 
+model WebStopMember {
+  id: string;
+  name: string;
+  attempt_id: int64;
+  disposition: string;
+  stopped_by?: string;
+  error?: string;
+  retained: boolean;
+}
+
+model WebStopScope {
+  name: string;
+  available: boolean;
+  descendants: int32;
+  scope_token: string;
+  stopping: boolean;
+  operations: string[];
+}
+
+model WebStop extends WebIntent {
+  task_id: string;
+  session_id?: string;
+  scope_token: string;
+}
+
+@get
+@route("/api/v1/web/tasks/{id}/stop-scope")
+@operationId("GetStopScope")
+@tag("web")
+op getStopScope(@path id: string, @query session_id?: string): WebStopScope
+  | { @statusCode status: 404; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/stops")
+@operationId("StopWork")
+@tag("web")
+op stopWork(@body input: WebStop): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebStopConflict; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+model WebStopConflict extends WebCommandError {
+  scope?: WebStopScope;
+}
+
 model WebChat {
+  stopped_by?: string;
+  stopping?: boolean;
   controls?: WebControls;
   status: string;
   epoch: int64;
@@ -1066,6 +1117,7 @@ op getOperation(@path operationId: string): WebReceipt
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 model WebTaskActivity {
+  stopped_by?: string;
   chat?: WebChatItem;
   cursor: int64;
   created_at: utcDateTime;
@@ -1127,6 +1179,7 @@ op getTask(
 
 /** Session summary row displayed in the selected project's session list. */
 model WebSessionSummary {
+  stopped_by?: string;
   id: string;
   local_id: string;
   orchestrator_id: string;

@@ -41,6 +41,8 @@ func TestManagedFirstTurn(t *testing.T) {
 	for _, scenario := range []string{
 		"tool", "discovery", "output", "storage", "refusal", "restart", "unsent",
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
+		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting",
+		"stop-followup", "stop-fault",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario, empty) })
 	}
@@ -191,6 +193,22 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.Equal(t, retry.JSON202.Epoch, shared.JSON202.Epoch)
 		require.Equal(t, before.Workflows, snapshot().Workflows)
 	}
+	if scenario == "stop-starting" {
+		// Act before a bound tool listing is available.
+		<-opened
+		preview, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
+		require.NoError(t, e)
+		require.True(t, preview.JSON200.Available)
+		confirmStop(t, ctx, client, operator.WebStop{
+			OperationId: "cancel-open",
+			TaskId:      id,
+			SessionId:   nil,
+			ScopeToken:  preview.JSON200.ScopeToken,
+		}, false)
+		// Assert a canceled open never requires input and can be reopened.
+		require.True(t, snapshot().Chat.CanOpen)
+		return
+	}
 	open := connect()
 	watch(0, "ready")
 	if scenario == "commands" {
@@ -247,6 +265,21 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		// Assert a controls mutation cannot retire a version-scoped durability fault.
 		require.NotNil(t, edit.JSON409)
 		require.Contains(t, *snapshot().Chat.Error, "storage denied")
+		// Act after the faulty actor has retired and the writer is available again.
+		review, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
+		require.NoError(t, e)
+		require.NotNil(t, review.JSON200)
+		confirmStop(t, ctx, client, operator.WebStop{
+			OperationId: "stop-faulted",
+			TaskId:      id,
+			SessionId:   nil,
+			ScopeToken:  review.JSON200.ScopeToken,
+		}, false)
+		// Assert the durable admission is actually canceled, not just marked stopped in the receipt.
+		current := snapshot().Chat
+		require.NotNil(t, current.Outcome)
+		require.Equal(t, operator.WebSessionOutcomeStopped, *current.Outcome)
+		require.True(t, current.Controls.Paused)
 		return
 	}
 	if scenario == "rebind" {
@@ -272,6 +305,61 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 			uc.NewBarrierEvent(uc.TurnAccepted, open.request.Request.Epoch).ForAttempt(42).Publish(ctx, open.events),
 			uc.ErrStaleHandle,
 		)
+	}
+	switch scenario {
+	case "stop-followup":
+		require.NoError(t, barrier(uc.TurnAccepted))
+		checkFollowupStop(t, ctx, client, id, dir, open, snapshot)
+		var link string
+		require.NoError(t, daemon.db.Reader.QueryRowContext(ctx, `SELECT a.stopped_by FROM managed_calls c
+ JOIN execution_attempts a ON c.target_id=a.session_id AND c.target_attempt=a.attempt_id
+ WHERE c.tool='subagent_send' AND a.attempt_id=2`).Scan(&link))
+		require.Equal(t, "user", link)
+		return
+	case "stop-fault":
+		// Arrange a failing stop journal after the queue hold would be applied.
+		_, err = upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			OperationId: "hold",
+			Text:        "later",
+		})
+		require.NoError(t, err)
+		inject(
+			`CREATE TRIGGER reject_stop BEFORE INSERT ON stop_members BEGIN SELECT RAISE(ABORT,'stop storage denied'); END`,
+		)
+		review, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
+		require.NoError(t, e)
+		rejected, e := client.StopWorkWithResponse(ctx, operator.WebStop{
+			OperationId: "failed-stop",
+			TaskId:      id,
+			SessionId:   nil,
+			ScopeToken:  review.JSON200.ScopeToken,
+		})
+		require.NoError(t, e)
+		// Assert refusal is not an admission or an interruption.
+		require.NotNil(t, rejected.JSON500)
+		require.Contains(t, rejected.JSON500.Error, "stop storage denied")
+		require.False(t, snapshot().Chat.Controls.Paused)
+		require.NoError(t, barrier(uc.TurnAccepted))
+		return
+	case "stop-restart":
+		// Arrange a crash after durable exclusion, before Fleet starts any cancellation.
+		require.NoError(t, barrier(uc.TurnAccepted))
+		checkStopFence(t, ctx, daemon, id, dir, open, snapshot)
+		crashDir := t.TempDir()
+		saveCrashImage(t, ctx, cfg.StateDir, crashDir)
+		stop()
+		cfg.StateDir = crashDir
+		daemon, client, stop = start()
+		// Assert restart finishes admission without repeating either submission.
+		awaitStop(t, ctx, client, "root-stop", 2, false)
+		awaitStop(t, ctx, client, "child-stop", 1, false)
+		require.Equal(t, "user", *snapshot().Chat.StoppedBy)
+		require.Equal(t, "user", *snapshot().Sessions[0].StoppedBy)
+		return
+	case "stop", "branch", "drain", "stop-error", "idle-branch":
+		require.NoError(t, barrier(uc.TurnAccepted))
+		checkStop(t, ctx, client, id, dir, scenario, open, snapshot)
+		return
 	}
 	if scenario == "fifo" || scenario == "pause" {
 		checkQueue(t, ctx, client, id, open, submitted, submittedDone, snapshot, scenario)

@@ -258,7 +258,7 @@ func buildFaultOverrides(faults map[string]delegation.View) []FaultOverride {
 }
 
 func buildSessionSummary(record *SessionRecord, faults map[string]delegation.View) webcontroller.SessionSummary {
-	view, writeFault, matched := sessionprojection.OverlayWriteFault(record.View, faults)
+	view, writeFault, matched := sessionprojection.OverlayWriteFault(record.View.Current(), faults)
 
 	var lastActivity mo.Option[time.Time]
 	if !record.LastActivityAt.IsZero() {
@@ -277,6 +277,7 @@ func buildSessionSummary(record *SessionRecord, faults map[string]delegation.Vie
 		PhysicalCWD:        record.PhysicalCWD,
 		Status:             view.Status,
 		Outcome:            view.Outcome,
+		StoppedBy:          view.StoppedBy,
 		Description:        view.Description,
 		HasWriteFault:      record.HasWriteFault || matched,
 		WriteFault:         writeFault,

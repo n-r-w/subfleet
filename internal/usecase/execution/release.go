@@ -131,7 +131,7 @@ func (a *actor) reportRelease(ctx context.Context, request *releaseRequest, err 
 	}
 	if request.reply != nil {
 		request.reply <- commandResult{
-			outcome: a.view.Outcome.OrEmpty(),
+			outcome: a.view.Current().Outcome.OrEmpty(),
 			err:     err,
 		}
 	}

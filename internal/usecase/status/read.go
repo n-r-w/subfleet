@@ -157,6 +157,9 @@ func (s *Service) read(
 	for i := range views {
 		view := &views[i]
 		fault, ok := s.live.WriteFault(view.ID)
+		if !ok || fault.Version != view.Version {
+			*view = view.Current()
+		}
 		// A later fault cannot settle an older snapshot; the subscribed wake lets wait reread it.
 		if ok {
 			*view = view.WithFault(fault, includeSettledFaults)

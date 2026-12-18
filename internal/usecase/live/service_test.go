@@ -51,8 +51,10 @@ func TestObservationLifetime(t *testing.T) {
 	history, release := service.SubscribeHistory("sf-1")
 	defer release()
 	turnState := execution.State{
-		ID:     "sf-1",
-		Status: execution.Error,
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            "sf-1",
+		Status:        execution.Error,
 		Version: execution.Version{
 			Revision:  3,
 			AttemptID: 1,

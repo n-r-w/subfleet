@@ -325,6 +325,7 @@ func (h *hookHarness) createStartingSession(
 ) delegation.View {
 	t.Helper()
 	view, err := h.repo.CreateSession(t.Context(), executionuc.NewSession{
+		Reservation:  "",
 		Assignment:   assignment,
 		Owner:        owner,
 		CWD:          h.workDir,

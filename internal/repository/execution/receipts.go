@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
+
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 
 	"github.com/samber/mo"
@@ -48,7 +50,10 @@ func (s *Service) change(
 		receipt.Kind = i.Kind
 		receipt.Disposition = chat.Done
 		var capabilityRevision int64
+		var actionText mo.Option[string]
 		switch i.Kind {
+		case branch.Stop:
+			receipt.Disposition = branch.Stopping
 		case chat.Create, chat.Open:
 			receipt.Disposition = chat.Admitted
 		case chat.Send, chat.Resume:
@@ -62,6 +67,8 @@ func (s *Service) change(
 		case chat.Native, chat.Steer:
 			action := state.Active.OrEmpty()
 			receipt.Text = action.Text
+			// An empty string distinguishes image-only steering from ordinary input.
+			actionText = mo.Some(action.Text)
 			receipt.Images = action.Images
 			receipt.AttemptID = action.AttemptID
 			capabilityRevision = action.CapabilityRevision
@@ -72,11 +79,6 @@ func (s *Service) change(
 		images, err := json.Marshal(receipt.Images)
 		if err != nil {
 			return err
-		}
-		// A non-null empty string identifies an image-only steer as an action, not an ordinary attempt.
-		var actionText mo.Option[string]
-		if i.Kind == chat.Native || i.Kind == chat.Steer {
-			actionText = mo.Some(receipt.Text)
 		}
 		const insert = `INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,attempt_id,
  disposition,item_id,revision,run_id,input,capability_revision,images)

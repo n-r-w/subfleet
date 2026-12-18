@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -62,6 +63,8 @@ func (s *Service) reserveStart(
 		return "", err
 	}
 	pending := &pendingStart{
+		id:     rand.Text(),
+		done:   make(chan struct{}),
 		kind:   settings.Backend.Driver,
 		cancel: cancel,
 		ready:  make(chan struct{}),
@@ -72,12 +75,24 @@ func (s *Service) reserveStart(
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
+		close(pending.done)
 		delete(s.inFlight, pending)
 		s.signalRegistryLocked()
 		s.mu.Unlock()
 		s.actors.Done()
 	}()
 
+	if store := s.managed.services.Stops; store != nil {
+		if reserveErr := store.ReserveLaunch(ctx, pending.id, owner, req.Description); reserveErr != nil {
+			close(pending.ready)
+			return "", reserveErr
+		}
+		defer func() {
+			if cleanupErr := store.ForgetLaunch(context.WithoutCancel(ctx), pending.id); cleanupErr != nil {
+				slog.ErrorContext(ctx, "release launch reservation", "error", cleanupErr)
+			}
+		}()
+	}
 	reservation, err := s.prepareStart(ctx, req, owner, settings, initial, pending)
 	if err != nil {
 		return "", err
@@ -180,6 +195,7 @@ func (s *Service) prepareStart(
 		assignment = mo.Some(definition.Start())
 	}
 	return NewSession{
+		Reservation:  pending.id,
 		Assignment:   assignment,
 		Owner:        owner,
 		CWD:          req.CWD,

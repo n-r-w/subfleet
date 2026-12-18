@@ -806,7 +806,8 @@ type HistoryPayload struct {
 	Prompt     *string `json:"prompt,omitzero"`
 
 	// Response The recorded final answer; an explicit empty answer is distinct from an absent answer.
-	Response *string `json:"response,omitzero"`
+	Response  *string `json:"response,omitzero"`
+	StoppedBy *string `json:"stopped_by,omitempty"`
 
 	// Subject The recorded command, path, or other concise subject of the tool call.
 	Subject *string `json:"subject,omitzero"`
@@ -1008,6 +1009,7 @@ type Session struct {
 	PromptNumber   int64           `json:"prompt_number"`
 	Response       *string         `json:"response,omitempty"`
 	Status         SessionStatus   `json:"status"`
+	StoppedBy      *string         `json:"stopped_by,omitempty"`
 
 	// Thinking Explicit reasoning or thinking level for the original launch, when known.
 	Thinking  *string   `json:"thinking,omitempty"`
@@ -1198,9 +1200,11 @@ type WebChat struct {
 	Error     *string      `json:"error,omitempty"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
-	Outcome  *WebSessionOutcome `json:"outcome,omitempty"`
-	Revision int64              `json:"revision"`
-	Status   string             `json:"status"`
+	Outcome   *WebSessionOutcome `json:"outcome,omitempty"`
+	Revision  int64              `json:"revision"`
+	Status    string             `json:"status"`
+	StoppedBy *string            `json:"stopped_by,omitempty"`
+	Stopping  *bool              `json:"stopping,omitempty"`
 }
 
 // WebChatItem Stable item coordinates within a managed attempt. A full update replaces prior deltas.
@@ -1401,18 +1405,19 @@ type WebReceipt struct {
 	AttemptId *int64 `json:"attempt_id,omitempty"`
 
 	// Delivery Native delivery of an ordinary Send or resumed item, independent of its final result.
-	Delivery    *string     `json:"delivery,omitempty"`
-	Disposition string      `json:"disposition"`
-	Epoch       int64       `json:"epoch"`
-	Error       *string     `json:"error,omitempty"`
-	Images      *[]WebImage `json:"images,omitempty"`
-	ItemId      *int64      `json:"item_id,omitempty"`
-	Kind        string      `json:"kind"`
-	OperationId string      `json:"operation_id"`
-	Revision    *int64      `json:"revision,omitempty"`
-	RunId       *string     `json:"run_id,omitempty"`
-	TaskId      string      `json:"task_id"`
-	Text        *string     `json:"text,omitempty"`
+	Delivery    *string          `json:"delivery,omitempty"`
+	Disposition string           `json:"disposition"`
+	Epoch       int64            `json:"epoch"`
+	Error       *string          `json:"error,omitempty"`
+	Images      *[]WebImage      `json:"images,omitempty"`
+	ItemId      *int64           `json:"item_id,omitempty"`
+	Kind        string           `json:"kind"`
+	Members     *[]WebStopMember `json:"members,omitempty"`
+	OperationId string           `json:"operation_id"`
+	Revision    *int64           `json:"revision,omitempty"`
+	RunId       *string          `json:"run_id,omitempty"`
+	TaskId      string           `json:"task_id"`
+	Text        *string          `json:"text,omitempty"`
 }
 
 // WebResolution defines model for WebResolution.
@@ -1469,6 +1474,7 @@ type WebSessionDetail struct {
 
 	// Status Session lifecycle status exposed by the Web Monitoring API.
 	Status        WebSessionStatus `json:"status"`
+	StoppedBy     *string          `json:"stopped_by,omitempty"`
 	Thinking      *string          `json:"thinking,omitempty"`
 	TurnStartedAt *time.Time       `json:"turn_started_at,omitempty"`
 	UpdatedAt     time.Time        `json:"updated_at"`
@@ -1510,6 +1516,7 @@ type WebSessionSummary struct {
 
 	// Status Session lifecycle status exposed by the Web Monitoring API.
 	Status    WebSessionStatus `json:"status"`
+	StoppedBy *string          `json:"stopped_by,omitempty"`
 	UpdatedAt time.Time        `json:"updated_at"`
 
 	// WriteFault The original failure and its delivery classification.
@@ -1524,6 +1531,44 @@ type WebSettings struct {
 	OperationId        string `json:"operation_id"`
 	Revision           int64  `json:"revision"`
 	Thinking           string `json:"thinking"`
+}
+
+// WebStop defines model for WebStop.
+type WebStop struct {
+	OperationId string  `json:"operation_id"`
+	ScopeToken  string  `json:"scope_token"`
+	SessionId   *string `json:"session_id,omitempty"`
+	TaskId      string  `json:"task_id"`
+}
+
+// WebStopConflict defines model for WebStopConflict.
+type WebStopConflict struct {
+	Current  *WebChat      `json:"current,omitempty"`
+	Error    string        `json:"error"`
+	Field    *string       `json:"field,omitempty"`
+	Recovery string        `json:"recovery"`
+	Scope    *WebStopScope `json:"scope,omitempty"`
+}
+
+// WebStopMember defines model for WebStopMember.
+type WebStopMember struct {
+	AttemptId   int64   `json:"attempt_id"`
+	Disposition string  `json:"disposition"`
+	Error       *string `json:"error,omitempty"`
+	Id          string  `json:"id"`
+	Name        string  `json:"name"`
+	Retained    bool    `json:"retained"`
+	StoppedBy   *string `json:"stopped_by,omitempty"`
+}
+
+// WebStopScope defines model for WebStopScope.
+type WebStopScope struct {
+	Available   bool     `json:"available"`
+	Descendants int32    `json:"descendants"`
+	Name        string   `json:"name"`
+	Operations  []string `json:"operations"`
+	ScopeToken  string   `json:"scope_token"`
+	Stopping    bool     `json:"stopping"`
 }
 
 // WebStreamFleetChanged SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
@@ -1578,6 +1623,7 @@ type WebTaskActivity struct {
 	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
 	PromptNumber *int64             `json:"prompt_number,omitempty"`
 	SessionId    *string            `json:"session_id,omitempty"`
+	StoppedBy    *string            `json:"stopped_by,omitempty"`
 
 	// Workflow Structured facts for one workflow lifecycle change.
 	Workflow *WorkflowEvent `json:"workflow,omitempty"`
@@ -1844,6 +1890,14 @@ type WithdrawMessageParams struct {
 	Revision    int64  `form:"revision" json:"revision"`
 }
 
+// GetStopScopeParams defines parameters for GetStopScope.
+type GetStopScopeParams struct {
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+}
+
+// StopWorkJSONRequestBody defines body for StopWork for application/json ContentType.
+type StopWorkJSONRequestBody = WebStop
+
 // CreateTaskJSONRequestBody defines body for CreateTask for application/json ContentType.
 type CreateTaskJSONRequestBody = WebCreateTask
 
@@ -1901,6 +1955,9 @@ type ServerInterface interface {
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(w http.ResponseWriter, r *http.Request, operationId string)
 
+	// (POST /api/v1/web/stops)
+	StopWork(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/web/tasks)
 	GetTasks(w http.ResponseWriter, r *http.Request, params GetTasksParams)
 
@@ -1939,6 +1996,9 @@ type ServerInterface interface {
 
 	// (PATCH /api/v1/web/tasks/{id}/settings)
 	ChangeSettings(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/web/tasks/{id}/stop-scope)
+	GetStopScope(w http.ResponseWriter, r *http.Request, id string, params GetStopScopeParams)
 
 	// (POST /api/v1/web/tasks/{id}/workflow)
 	SelectWorkflow(w http.ResponseWriter, r *http.Request, id string)
@@ -2194,6 +2254,20 @@ func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOperation(w, r, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StopWork operation middleware
+func (siw *ServerInterfaceWrapper) StopWork(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopWork(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2687,6 +2761,48 @@ func (siw *ServerInterfaceWrapper) ChangeSettings(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetStopScope operation middleware
+func (siw *ServerInterfaceWrapper) GetStopScope(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetStopScopeParams
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStopScope(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SelectWorkflow operation middleware
 func (siw *ServerInterfaceWrapper) SelectWorkflow(w http.ResponseWriter, r *http.Request) {
 
@@ -2855,6 +2971,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/launch-options", wrapper.GetLaunchOptions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/stops", wrapper.StopWork)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.GetTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/outcomes", wrapper.GetTaskOutcomes)
@@ -2868,6 +2985,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/{item}", wrapper.WithdrawMessage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/{item}", wrapper.EditQueuedMessage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/settings", wrapper.ChangeSettings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/stop-scope", wrapper.GetStopScope)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/workflow", wrapper.SelectWorkflow)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/workspace-resolution", wrapper.ResolveWorkspace)
 
@@ -3303,6 +3421,70 @@ func (response GetOperation404JSONResponse) VisitGetOperationResponse(w http.Res
 type GetOperation500JSONResponse WebCommandError
 
 func (response GetOperation500JSONResponse) VisitGetOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopWorkRequestObject struct {
+	Body *StopWorkJSONRequestBody
+}
+
+type StopWorkResponseObject interface {
+	VisitStopWorkResponse(w http.ResponseWriter) error
+}
+
+type StopWork202JSONResponse WebReceipt
+
+func (response StopWork202JSONResponse) VisitStopWorkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopWork400JSONResponse WebCommandError
+
+func (response StopWork400JSONResponse) VisitStopWorkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopWork409JSONResponse WebStopConflict
+
+func (response StopWork409JSONResponse) VisitStopWorkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopWork500JSONResponse WebCommandError
+
+func (response StopWork500JSONResponse) VisitStopWorkResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4127,6 +4309,57 @@ func (response ChangeSettings500JSONResponse) VisitChangeSettingsResponse(w http
 	return err
 }
 
+type GetStopScopeRequestObject struct {
+	Id     string `json:"id"`
+	Params GetStopScopeParams
+}
+
+type GetStopScopeResponseObject interface {
+	VisitGetStopScopeResponse(w http.ResponseWriter) error
+}
+
+type GetStopScope200JSONResponse WebStopScope
+
+func (response GetStopScope200JSONResponse) VisitGetStopScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStopScope404JSONResponse WebCommandError
+
+func (response GetStopScope404JSONResponse) VisitGetStopScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStopScope500JSONResponse WebCommandError
+
+func (response GetStopScope500JSONResponse) VisitGetStopScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SelectWorkflowRequestObject struct {
 	Id   string `json:"id"`
 	Body *SelectWorkflowJSONRequestBody
@@ -4283,6 +4516,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
 
+	// (POST /api/v1/web/stops)
+	StopWork(ctx context.Context, request StopWorkRequestObject) (StopWorkResponseObject, error)
+
 	// (GET /api/v1/web/tasks)
 	GetTasks(ctx context.Context, request GetTasksRequestObject) (GetTasksResponseObject, error)
 
@@ -4321,6 +4557,9 @@ type StrictServerInterface interface {
 
 	// (PATCH /api/v1/web/tasks/{id}/settings)
 	ChangeSettings(ctx context.Context, request ChangeSettingsRequestObject) (ChangeSettingsResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id}/stop-scope)
+	GetStopScope(ctx context.Context, request GetStopScopeRequestObject) (GetStopScopeResponseObject, error)
 
 	// (POST /api/v1/web/tasks/{id}/workflow)
 	SelectWorkflow(ctx context.Context, request SelectWorkflowRequestObject) (SelectWorkflowResponseObject, error)
@@ -4567,6 +4806,37 @@ func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, op
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetOperationResponseObject); ok {
 		if err := validResponse.VisitGetOperationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StopWork operation middleware
+func (sh *strictHandler) StopWork(w http.ResponseWriter, r *http.Request) {
+	var request StopWorkRequestObject
+
+	var body StopWorkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StopWork(ctx, request.(StopWorkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopWork")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopWorkResponseObject); ok {
+		if err := validResponse.VisitStopWorkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4962,6 +5232,33 @@ func (sh *strictHandler) ChangeSettings(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ChangeSettingsResponseObject); ok {
 		if err := validResponse.VisitChangeSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetStopScope operation middleware
+func (sh *strictHandler) GetStopScope(w http.ResponseWriter, r *http.Request, id string, params GetStopScopeParams) {
+	var request GetStopScopeRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetStopScope(ctx, request.(GetStopScopeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetStopScope")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetStopScopeResponseObject); ok {
+		if err := validResponse.VisitGetStopScopeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

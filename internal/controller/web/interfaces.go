@@ -7,11 +7,14 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 )
 
 // WorkbenchUsecase provides managed-only commands and receipt reconciliation.
 type WorkbenchUsecase interface {
+	Preview(context.Context, branch.Target) (branch.Scope, error)
+	Stop(context.Context, string, branch.Scope, string) (chat.Receipt, branch.Scope, error)
 	// LaunchOptions combines the current catalog and known host locations.
 	LaunchOptions(context.Context) (LaunchOptions, error)
 	ResolveWorkspace(context.Context, Workspace) (Resolution, error)

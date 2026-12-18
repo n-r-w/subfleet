@@ -71,7 +71,7 @@
     // Assert that the resumed turn is stopped, not completed, using the original native identity.
     {"id": "check-interrupted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.interrupted.response}}", "expected": {"is_error": false, "structured": {"outcome": "stopped"}}}},
     {"id": "stopped-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
-    {"id": "check-stopped-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stopped-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "stopped"}]}}}},
+    {"id": "check-stopped-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stopped-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "stopped","stopped_by":"parent"}]}}}},
     {"id": "stopped-peer", "kind": "verify", "handler": "ObservePi", "request": {"inspect_session":true,"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "await_release": true, "inspect_launch": true, "inspect_launch_settings": true}},
     {"id": "check-stopped-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stopped-peer.response}}", "expected": {"session_id":"sf-1","gone": true, "submissions": 6, "aborts": 2, "launches": 2, "launch_settings": {"model": "", "version_probes": 2, "native_probes": 1}, "launch": "{{steps.warm-peer.response.launch}}"}}},
     {"id": "repeated", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
@@ -113,5 +113,5 @@
     {"id": "check-other-not-replayed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.other-not-replayed.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1}}}
   ],
   // Assert that the first owner's stopped outcome survives restart.
-  "assert": {"code": "OK", "response_from_step": "durable", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "stopped"}]}}}
+  "assert": {"code": "OK", "response_from_step": "durable", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "stopped","stopped_by":"parent"}]}}}
 }

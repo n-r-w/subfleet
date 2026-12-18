@@ -6,6 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
@@ -38,6 +39,12 @@ type Inspection interface {
 type Create struct {
 	Origin                                      delegation.Origin
 	Configuration, Revision, Workflow, GitError string
+}
+
+// Fleet owns preview, confirmation and independent cancellation.
+type Fleet interface {
+	Preview(context.Context, branch.Target) (branch.Scope, error)
+	Stop(context.Context, chat.Intent, branch.Scope) (chat.Receipt, branch.Scope, error)
 }
 
 // Execution owns durable admission and handle lifetimes.

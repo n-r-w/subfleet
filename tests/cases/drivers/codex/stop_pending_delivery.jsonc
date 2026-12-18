@@ -32,5 +32,5 @@
     {"id":"durable","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||outcome||':'||COALESCE(response,'')||':'||COALESCE(failure_json,'') FROM turn_results"}},
     {"id":"check-durable","kind":"verify","handler":"Verify","request":{"actual":"{{steps.durable.response}}","expected":{"values":["1:stopped::"]}}}
   ],
-  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped"}]}}}
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}
 }

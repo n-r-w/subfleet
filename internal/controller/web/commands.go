@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
+
 	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
@@ -18,7 +21,13 @@ func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
 	if !ok {
 		return nil
 	}
+	var by *string
+	if state.Outcome.OrEmpty() == execution.Stopped {
+		by = new(branch.User)
+	}
 	return &webapi.WebChat{
+		StoppedBy: by,
+		Stopping:  new(state.Stopping),
 		Controls:  mapControls(state),
 		Status:    state.Status,
 		Epoch:     state.Epoch,
@@ -34,6 +43,7 @@ func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
 
 func mapReceipt(r chat.Receipt) webapi.WebReceipt {
 	return webapi.WebReceipt{
+		Members:     mapMembers(r.Members),
 		Images:      optionalImages(r.Images),
 		ItemId:      mo.EmptyableToOption(r.ItemID).ToPointer(),
 		Revision:    mo.EmptyableToOption(r.Revision).ToPointer(),

@@ -23,8 +23,10 @@ func TestUnacceptedRelease(t *testing.T) {
 			t.Parallel()
 			// Arrange an attempted submission with a native ID but no accepted input.
 			turnState := execution.State{
-				ID:     "sf-1",
-				Status: execution.Starting,
+				StoppedBy:     mo.None[string](),
+				CandidateStop: mo.None[string](),
+				ID:            "sf-1",
+				Status:        execution.Starting,
 				Version: execution.Version{
 					Revision:  3,
 					AttemptID: 1,

@@ -26,6 +26,7 @@ const expectedCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'un
 
 func makeSessionSummary(id string, now time.Time) SessionSummary {
 	return SessionSummary{
+		StoppedBy:          mo.None[string](),
 		ID:                 id,
 		LocalID:            "loc-" + id,
 		OrchestratorID:     "orch-1",

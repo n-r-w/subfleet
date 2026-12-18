@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -141,7 +142,24 @@ func managedPeer(
 		}).
 		AnyTimes()
 	handle.EXPECT().Close().Return(nil).AnyTimes()
+	switch scenario {
+	case "stop":
+		handle.EXPECT().Interrupt(gomock.Any()).Return(nil, nil)
+	case "drain":
+		event := uc.NewSettlementEvent(1, execution.Settlement{
+			Response:     "natural",
+			Failure:      nil,
+			Stopped:      false,
+			NonResumable: false,
+		}).ForAttempt(1)
+		handle.EXPECT().Interrupt(gomock.Any()).Return([]uc.DriverEvent{event}, nil)
+	case "stop-error":
+		handle.EXPECT().Interrupt(gomock.Any()).Return(nil, errors.New("interrupt refused"))
+	}
 	submissions := 1
+	if scenario == "stop-starting" {
+		submissions = 0
+	}
 	if scenario == "fifo" {
 		submissions = 3
 	}

@@ -36,8 +36,10 @@ func TestIdentifyReservation(t *testing.T) {
 		MayHaveEffects: false,
 	}
 	turnState := execution.State{
-		ID:     id,
-		Status: "",
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            id,
+		Status:        "",
 		Version: execution.Version{
 			Revision:  1,
 			AttemptID: 1,
@@ -101,8 +103,10 @@ func TestIdentifyForDiscoveryReservation(t *testing.T) {
 		MayHaveEffects: false,
 	}
 	turnState := execution.State{
-		ID:     id,
-		Status: "",
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		ID:            id,
+		Status:        "",
 		Version: execution.Version{
 			Revision:  1,
 			AttemptID: 1,

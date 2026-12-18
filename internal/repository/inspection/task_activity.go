@@ -24,7 +24,8 @@ import (
 const (
 	settlementKinds = `('` + string(execution.TurnFinished) + `','` +
 		string(execution.SteeringFailed) + `','` + string(execution.SubmissionFailed) + `')`
-	settlementOutcome = `CASE WHEN x.kind IN ('` + string(execution.SubmissionFailed) + `','` +
+	settlementOutcome = `CASE WHEN json_extract(x.payload_json,'$.outcome')='stopped' THEN 'stopped'
+ WHEN x.kind IN ('` + string(execution.SubmissionFailed) + `','` +
 		string(execution.SteeringFailed) + `') THEN '` + string(execution.Failed) + `'
  WHEN x.kind='` + string(execution.TurnFinished) + `' THEN json_extract(x.payload_json,'$.outcome') END`
 )
@@ -134,7 +135,9 @@ func taskSlice(
 ) (_ []webmonitor.ActivityRow, _ bool, err error) {
 	const query = `SELECT a.cursor,a.session_id,coalesce(x.prompt_number,a.prompt_number),
  coalesce(m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
- ` + "coalesce(m.outcome," + settlementOutcome + `),m.id,coalesce(m.attempt_id,0),coalesce(m.item_id,''),
+ ` + "coalesce(m.outcome," + settlementOutcome + `),
+ case when m.outcome='stopped' then 'user' else json_extract(x.payload_json,'$.stopped_by') end,
+ m.id,coalesce(m.attempt_id,0),coalesce(m.item_id,''),
  coalesce(CASE WHEN m.kind='input_sent' THEN msg.body ELSE m.body END,''),
  CASE WHEN m.kind='input_sent' THEN msg.id ELSE 0 END,
  CASE WHEN m.kind='input_sent' THEN msg.images ELSE op.images END,
@@ -183,7 +186,7 @@ func taskSlice(
 			&item.PromptNumber,
 			&item.Kind,
 			&ms,
-			&item.Outcome,
+			&item.Outcome, &item.StoppedBy,
 			&eventID,
 			&fact.AttemptID,
 			&fact.ID,

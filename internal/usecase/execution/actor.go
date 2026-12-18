@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
@@ -83,6 +85,9 @@ func (a *actor) recordSubmissionFailure(ctx context.Context, failure execution.F
 	update := a.update(execution.SubmissionFailed).rejected(failure)
 	if a.release != nil && a.release.reason == releaseStop {
 		update.View.Attempt = execution.Canceled
+		if a.turnKind != turnKindSteer {
+			update.View.CandidateStop = mo.Some(a.stoppedBy)
+		}
 	}
 	update.PaneScreen = paneScreen
 	if err := a.commit(ctx, update); err != nil {
@@ -212,9 +217,22 @@ func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply exec
 	return current, reply, cause
 }
 
+func (a *actor) attribute(u *TurnUpdate) {
+	if u.RecordsResult() && u.View.Outcome.OrEmpty() == execution.Stopped && a.stoppedBy != "" {
+		u.View.StoppedBy = mo.Some(a.stoppedBy)
+	}
+}
+
 // commit publishes a transition only after SQLite succeeds, or installs a live failure overlay.
 func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error {
+	a.attribute(&update)
+	for i := range following {
+		a.attribute(&following[i])
+	}
 	lastSeq, err := a.manager.repo.CommitTurn(ctx, update, following...)
+	if errors.Is(err, branch.ErrFenced) {
+		return err
+	}
 	if err != nil {
 		diagnostic := update
 		if update.Event == execution.Output && len(following) != 0 {

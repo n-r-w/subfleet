@@ -170,6 +170,14 @@ type ClientInterface interface {
 	// GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 	GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// StopWorkWithBody performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
+	// with any type of body and a specified content type.
+	StopWorkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StopWork performs a POST /api/v1/web/stops (the `StopWork` operationId) request.
+	// Takes a body of the `application/json` content type.
+	StopWork(ctx context.Context, body StopWorkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
 	// Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
@@ -243,6 +251,9 @@ type ClientInterface interface {
 	// ChangeSettings performs a PATCH /api/v1/web/tasks/{id}/settings (the `ChangeSettings` operationId) request.
 	// Takes a body of the `application/json` content type.
 	ChangeSettings(ctx context.Context, id string, body ChangeSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetStopScope performs a GET /api/v1/web/tasks/{id}/stop-scope (the `GetStopScope` operationId) request.
+	GetStopScope(ctx context.Context, id string, params *GetStopScopeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SelectWorkflowWithBody performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request,
 	// with any type of body and a specified content type.
@@ -516,6 +527,34 @@ func (c *Client) GetOperation(ctx context.Context, operationId string, reqEditor
 	return c.Client.Do(req)
 }
 
+// StopWorkWithBody performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) StopWorkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStopWorkRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StopWork performs a POST /api/v1/web/stops (the `StopWork` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) StopWork(ctx context.Context, body StopWorkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStopWorkRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 //
 // Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
@@ -770,6 +809,19 @@ func (c *Client) ChangeSettingsWithBody(ctx context.Context, id string, contentT
 // Takes a body of the `application/json` content type.
 func (c *Client) ChangeSettings(ctx context.Context, id string, body ChangeSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewChangeSettingsRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetStopScope performs a GET /api/v1/web/tasks/{id}/stop-scope (the `GetStopScope` operationId) request.
+func (c *Client) GetStopScope(ctx context.Context, id string, params *GetStopScopeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetStopScopeRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1583,6 +1635,46 @@ func NewGetOperationRequest(server string, operationId string) (*http.Request, e
 	return req, nil
 }
 
+// NewStopWorkRequest calls the generic StopWork builder with application/json body
+func NewStopWorkRequest(server string, body StopWorkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewStopWorkRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewStopWorkRequestWithBody constructs an http.Request for the StopWork method, with any body, and a specified content type
+func NewStopWorkRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/stops"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetWebStreamRequest constructs an http.Request for the GetWebStream method
 func NewGetWebStreamRequest(server string, params *GetWebStreamParams) (*http.Request, error) {
 	var err error
@@ -2358,6 +2450,67 @@ func NewChangeSettingsRequestWithBody(server string, id string, contentType stri
 	return req, nil
 }
 
+// NewGetStopScopeRequest constructs an http.Request for the GetStopScope method
+func NewGetStopScopeRequest(server string, id string, params *GetStopScopeParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/stop-scope"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewSelectWorkflowRequest calls the generic SelectWorkflow builder with application/json body
 func NewSelectWorkflowRequest(server string, id string, body SelectWorkflowJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -2782,6 +2935,16 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetOperationWithResponse(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*GetOperationResponse, error)
 
+	// StopWorkWithBodyWithResponse performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	StopWorkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StopWorkResponse, error)
+
+	// StopWorkWithResponse performs a POST /api/v1/web/stops (the `StopWork` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	StopWorkWithResponse(ctx context.Context, body StopWorkJSONRequestBody, reqEditors ...RequestEditorFn) (*StopWorkResponse, error)
+
 	// GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
 	// Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
@@ -2883,6 +3046,11 @@ type ClientWithResponsesInterface interface {
 	// ChangeSettingsWithResponse performs a PATCH /api/v1/web/tasks/{id}/settings (the `ChangeSettings` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	ChangeSettingsWithResponse(ctx context.Context, id string, body ChangeSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangeSettingsResponse, error)
+
+	// GetStopScopeWithResponse performs a GET /api/v1/web/tasks/{id}/stop-scope (the `GetStopScope` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetStopScopeWithResponse(ctx context.Context, id string, params *GetStopScopeParams, reqEditors ...RequestEditorFn) (*GetStopScopeResponse, error)
 
 	// SelectWorkflowWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request,
 	// with any type of body and a specified content type.
@@ -3750,6 +3918,68 @@ func (r GetOperationResponse) ContentType() string {
 	return ""
 }
 
+type StopWorkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebStopConflict
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r StopWorkResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r StopWorkResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r StopWorkResponse) GetJSON409() *WebStopConflict {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r StopWorkResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r StopWorkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StopWorkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StopWorkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StopWorkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetWebStreamResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4576,6 +4806,61 @@ func (r ChangeSettingsResponse) ContentType() string {
 	return ""
 }
 
+type GetStopScopeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebStopScope
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetStopScopeResponse) GetJSON200() *WebStopScope {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetStopScopeResponse) GetJSON404() *WebCommandError {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetStopScopeResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetStopScopeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetStopScopeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetStopScopeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetStopScopeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type SelectWorkflowResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5064,6 +5349,28 @@ func (c *ClientWithResponses) GetOperationWithResponse(ctx context.Context, oper
 	return ParseGetOperationResponse(rsp)
 }
 
+// StopWorkWithBodyWithResponse performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) StopWorkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StopWorkResponse, error) {
+	rsp, err := c.StopWorkWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStopWorkResponse(rsp)
+}
+
+// StopWorkWithResponse performs a POST /api/v1/web/stops (the `StopWork` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) StopWorkWithResponse(ctx context.Context, body StopWorkJSONRequestBody, reqEditors ...RequestEditorFn) (*StopWorkResponse, error) {
+	rsp, err := c.StopWork(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStopWorkResponse(rsp)
+}
+
 // GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 //
 // Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
@@ -5278,6 +5585,17 @@ func (c *ClientWithResponses) ChangeSettingsWithResponse(ctx context.Context, id
 		return nil, err
 	}
 	return ParseChangeSettingsResponse(rsp)
+}
+
+// GetStopScopeWithResponse performs a GET /api/v1/web/tasks/{id}/stop-scope (the `GetStopScope` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetStopScopeWithResponse(ctx context.Context, id string, params *GetStopScopeParams, reqEditors ...RequestEditorFn) (*GetStopScopeResponse, error) {
+	rsp, err := c.GetStopScope(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetStopScopeResponse(rsp)
 }
 
 // SelectWorkflowWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request,
@@ -5977,6 +6295,53 @@ func ParseGetOperationResponse(rsp *http.Response) (*GetOperationResponse, error
 	return response, nil
 }
 
+// ParseStopWorkResponse parses an HTTP response from a StopWorkWithResponse call
+func ParseStopWorkResponse(rsp *http.Response) (*StopWorkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StopWorkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebStopConflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetWebStreamResponse parses an HTTP response from a GetWebStreamWithResponse call
 func ParseGetWebStreamResponse(rsp *http.Response) (*GetWebStreamResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -6580,6 +6945,46 @@ func ParseChangeSettingsResponse(rsp *http.Response) (*ChangeSettingsResponse, e
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetStopScopeResponse parses an HTTP response from a GetStopScopeWithResponse call
+func ParseGetStopScopeResponse(rsp *http.Response) (*GetStopScopeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetStopScopeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebStopScope
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebCommandError
