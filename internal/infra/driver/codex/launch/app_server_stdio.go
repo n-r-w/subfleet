@@ -14,7 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 const (
@@ -72,7 +72,7 @@ func Env(backend config.Backend) (map[string]string, error) {
 }
 
 // Capture resolves the selected role and installation without speaking to the native thread.
-func Capture(settings session.LaunchSettings) (Snapshot, error) {
+func Capture(settings executionuc.LaunchSettings) (Snapshot, error) {
 	env, err := Env(settings.Backend)
 	if err != nil {
 		return Snapshot{}, err
@@ -106,7 +106,7 @@ func Capture(settings session.LaunchSettings) (Snapshot, error) {
 }
 
 // Decode validates saved runtime data without interpreting it as authored YAML.
-func Decode(prepared session.PreparedLaunch) (Snapshot, error) {
+func Decode(prepared executionuc.PreparedLaunch) (Snapshot, error) {
 	var snapshot Snapshot
 	if err := json.Unmarshal(prepared.Snapshot, &snapshot); err != nil {
 		return Snapshot{}, fmt.Errorf("decode Codex launch snapshot: %w", err)
@@ -123,7 +123,7 @@ func Decode(prepared session.PreparedLaunch) (Snapshot, error) {
 }
 
 // StartAppServer starts the Codex stdio app-server subprocess.
-func StartAppServer(ctx context.Context, snapshot Snapshot, req session.LaunchRequest) (*proc.Process, error) {
+func StartAppServer(ctx context.Context, snapshot Snapshot, req executionuc.LaunchRequest) (*proc.Process, error) {
 	const name, appServer, stdio = "Codex", "app-server", "--stdio"
 	args := append(append([]string(nil), snapshot.ExtraArgs...), appServer, stdio)
 	return proc.StartProcess(

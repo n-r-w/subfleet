@@ -15,7 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/generic"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestResumeSessionMetaPolicy verifies generic sends advertised _meta on cold resume while Antigravity omits it.
@@ -70,7 +70,7 @@ done
 		RoleSettings:    nil,
 	})
 	require.NoError(t, err)
-	genReq := session.LaunchRequest{
+	genReq := executionuc.LaunchRequest{
 		ID:          "sess-gen-resume",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -79,13 +79,13 @@ done
 		BackendID:   "saved-1",
 		Observation: "",
 	}
-	hGen, err := svc.Launch(t.Context(), session.PreparedLaunch{
+	hGen, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
 		HandlerID:        generic.HandlerID,
 		InstalledVersion: "",
 		Snapshot:         genericSnap,
 		ManagedAgent:     "",
-	}, genReq, make(chan session.DriverEvent, 8))
+	}, genReq, make(chan executionuc.DriverEvent, 8))
 	require.NoError(t, err)
 	require.NoError(t, hGen.ConfirmResume(t.Context(), genReq))
 	require.NoError(t, hGen.Close())
@@ -110,7 +110,7 @@ done
 		RoleSettings:    nil,
 	})
 	require.NoError(t, err)
-	agyReq := session.LaunchRequest{
+	agyReq := executionuc.LaunchRequest{
 		ID:          "sess-agy-resume",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -119,13 +119,13 @@ done
 		BackendID:   "saved-1",
 		Observation: "",
 	}
-	hAgy, err := svc.Launch(t.Context(), session.PreparedLaunch{
+	hAgy, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
 		HandlerID:        antigravity.HandlerID,
 		InstalledVersion: "1.5.25",
 		Snapshot:         agySnap,
 		ManagedAgent:     "",
-	}, agyReq, make(chan session.DriverEvent, 8))
+	}, agyReq, make(chan executionuc.DriverEvent, 8))
 	require.NoError(t, err)
 	require.NoError(t, hAgy.ConfirmResume(t.Context(), agyReq))
 	require.NoError(t, hAgy.Close())

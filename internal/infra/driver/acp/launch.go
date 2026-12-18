@@ -13,7 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // protocolName identifies ACP in subprocess diagnostics.
@@ -22,35 +22,35 @@ const protocolName = "ACP"
 // PrepareLaunch captures immutable ACP launch settings and binds the configured executable.
 func (s *Service) PrepareLaunch(
 	ctx context.Context,
-	settings session.LaunchSettings,
+	settings executionuc.LaunchSettings,
 	physicalCWD string,
-) (session.PreparedLaunch, error) {
+) (executionuc.PreparedLaunch, error) {
 	reg, err := s.lookupProfile(settings.Backend.Profile)
 	if err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	instructions, err := common.ReadInstructions(settings.Role.Instructions, settings.Role.InstructionsFile)
 	if err != nil {
-		return session.PreparedLaunch{}, fmt.Errorf("read role instructions: %w", err)
+		return executionuc.PreparedLaunch{}, fmt.Errorf("read role instructions: %w", err)
 	}
 	var roleOpts agentSettings
 	if len(settings.Role.Settings) != 0 {
 		if err = json.Unmarshal(settings.Role.Settings, &roleOpts); err != nil {
-			return session.PreparedLaunch{}, fmt.Errorf("decode ACP role settings: %w", err)
+			return executionuc.PreparedLaunch{}, fmt.Errorf("decode ACP role settings: %w", err)
 		}
 	}
 	managedName := ""
 	if settings.ManagedAgent != "" {
 		def, defErr := manageddef.DecodeManagedDefinition(managedDefinitionPrefix, settings.ManagedAgent)
 		if defErr != nil {
-			return session.PreparedLaunch{}, fmt.Errorf("decode ACP managed agent: %w", defErr)
+			return executionuc.PreparedLaunch{}, fmt.Errorf("decode ACP managed agent: %w", defErr)
 		}
 		managedName = def.Name
 	}
 	env := mergeProfileEnv(reg.DefaultEnv, settings.Backend.Env)
 	binding, err := reg.Profile.BindLaunch(ctx, settings.Backend.Bin, physicalCWD, env, settings.Backend.ExtraArgs)
 	if err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	snapshot := LaunchSnapshot{
 		Profile:         settings.Backend.Profile,
@@ -67,9 +67,9 @@ func (s *Service) PrepareLaunch(
 	}
 	data, err := json.Marshal(snapshot)
 	if err != nil {
-		return session.PreparedLaunch{}, fmt.Errorf("encode ACP launch snapshot: %w", err)
+		return executionuc.PreparedLaunch{}, fmt.Errorf("encode ACP launch snapshot: %w", err)
 	}
-	return session.PreparedLaunch{
+	return executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
 		HandlerID:        binding.HandlerID,
 		InstalledVersion: binding.InstalledVersion,
@@ -81,20 +81,20 @@ func (s *Service) PrepareLaunch(
 // PrepareResume re-binds the saved ACP executable without adopting current role configuration.
 func (s *Service) PrepareResume(
 	ctx context.Context,
-	saved session.PreparedLaunch,
+	saved executionuc.PreparedLaunch,
 	physicalCWD string,
-) (session.PreparedLaunch, error) {
+) (executionuc.PreparedLaunch, error) {
 	snapshot, err := decodeLaunchSnapshot(saved.Snapshot)
 	if err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	reg, err := s.lookupProfile(snapshot.Profile)
 	if err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	binding, err := reg.Profile.BindLaunch(ctx, snapshot.Executable, physicalCWD, snapshot.Env, snapshot.ExtraArgs)
 	if err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	saved.HandlerID = binding.HandlerID
 	saved.InstalledVersion = binding.InstalledVersion
@@ -102,7 +102,7 @@ func (s *Service) PrepareResume(
 }
 
 // ValidateSaved validates a persisted ACP launch snapshot and handler binding without spawning.
-func (s *Service) ValidateSaved(saved session.PreparedLaunch) error {
+func (s *Service) ValidateSaved(saved executionuc.PreparedLaunch) error {
 	snapshot, err := decodeLaunchSnapshot(saved.Snapshot)
 	if err != nil {
 		return err
@@ -117,10 +117,10 @@ func (s *Service) ValidateSaved(saved session.PreparedLaunch) error {
 // Launch spawns the ACP stdio subprocess with launch-marker teardown and starts its protocol loop.
 func (s *Service) Launch(
 	ctx context.Context,
-	prepared session.PreparedLaunch,
-	req session.LaunchRequest,
-	events chan<- session.DriverEvent,
-) (session.AgentHandle, error) {
+	prepared executionuc.PreparedLaunch,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
+) (executionuc.AgentHandle, error) {
 	snapshot, err := decodeLaunchSnapshot(prepared.Snapshot)
 	if err != nil {
 		return nil, err

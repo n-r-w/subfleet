@@ -15,9 +15,9 @@ import (
 
 	"github.com/samber/mo"
 
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
@@ -39,7 +39,7 @@ type Service struct{}
 var (
 	_ workflow.ProjectDirResolver     = (*Service)(nil)
 	_ orchestrator.ProjectDirResolver = (*Service)(nil)
-	_ session.ProjectDirResolver      = (*Service)(nil)
+	_ executionuc.ProjectDirResolver  = (*Service)(nil)
 	_ operator.ProjectDirResolver     = (*Service)(nil)
 )
 

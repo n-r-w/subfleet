@@ -27,6 +27,9 @@
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["input_sent:-:-", "submission_failed:submission_uncertain:1"]}}},
     {"id": "pending-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed' AND prompt_number=2 ORDER BY seq"}},
     {"id": "check-pending-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.pending-diagnostic.response}}", "expected": {"values": [{"$matches": "submission_uncertain:1:wait for Pi prompt acknowledgment or drain: context canceled"}]}}},
+    // Assert cancellation and delivery uncertainty coexist on the same candidate, not the prior answer.
+    {"id":"attempt","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT a.attempt_id||':'||a.phase||':'||e.kind FROM execution_attempts a JOIN session_events e ON e.session_id=a.session_id AND e.seq=a.evidence_seq ORDER BY a.attempt_id"}},
+    {"id":"check-attempt","kind":"verify","handler":"Verify","request":{"actual":"{{steps.attempt.response}}","expected":{"values":["1:acknowledged:turn_accepted","2:canceled:submission_failed"]}}},
     {"id": "previous", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||response FROM turn_results ORDER BY prompt_number"}},
     {"id": "check-previous", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.previous.response}}", "expected": {"values": ["1:completed:first"]}}},
     {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},

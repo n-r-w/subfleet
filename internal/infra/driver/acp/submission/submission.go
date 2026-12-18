@@ -13,7 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // Standard ACP prompt stopReason values and system instructions delimiters.
@@ -136,7 +136,7 @@ type State struct {
 	BeforeTurn       func()
 	NextID           func() int64
 	Write            io.Writer
-	Emit             func(context.Context, session.DriverEvent) error
+	Emit             func(context.Context, executionuc.DriverEvent) error
 
 	activeID              int64
 	pendingSteerID        int64
@@ -176,7 +176,7 @@ func (s *State) NoteOutputs(outputs []execution.Progress) {
 }
 
 // Submit dispatches a prompt non-blockingly when idle or as a concurrent steer when active.
-func (s *State) Submit(ctx context.Context, sessionID string, input session.Input, command bool) error {
+func (s *State) Submit(ctx context.Context, sessionID string, input executionuc.Input, command bool) error {
 	prompt, barrier := input.Message(command)
 	if s.retryPending {
 		return s.submitSteerDuringRetry(ctx, sessionID, prompt, barrier, command)
@@ -184,7 +184,7 @@ func (s *State) Submit(ctx context.Context, sessionID string, input session.Inpu
 	if s.activeID != 0 {
 		return s.submitSteer(ctx, sessionID, prompt, barrier, command)
 	}
-	if err := s.Emit(ctx, session.NewBarrierEvent(barrier, s.Epoch)); err != nil {
+	if err := s.Emit(ctx, executionuc.NewBarrierEvent(barrier, s.Epoch)); err != nil {
 		return err
 	}
 	if s.BeforeTurn != nil {
@@ -209,28 +209,28 @@ func (s *State) Submit(ctx context.Context, sessionID string, input session.Inpu
 		s.FirstPromptSent = true
 	}
 	s.Coalescer.Reset()
-	return s.Emit(ctx, session.NewBarrierEvent(session.TurnAccepted, s.Epoch))
+	return s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.TurnAccepted, s.Epoch))
 }
 
 // submitSteer handles a Submit arriving while a turn is already in flight.
 func (s *State) submitSteer(
-	ctx context.Context, sessionID, prompt string, barrier session.DriverEventKind, command bool,
+	ctx context.Context, sessionID, prompt string, barrier executionuc.DriverEventKind, command bool,
 ) error {
 	if !s.SupportsSteering {
-		refusal := session.RefusalError{
+		refusal := executionuc.RefusalError{
 			Cause: errors.New("active ACP session does not support concurrent steering"),
 		}
 		_ = s.emitRejected(ctx, refusal)
 		return refusal
 	}
 	if s.pendingSteerID != 0 {
-		refusal := session.RefusalError{
+		refusal := executionuc.RefusalError{
 			Cause: errors.New("concurrent steering prompt is already queued"),
 		}
 		_ = s.emitRejected(ctx, refusal)
 		return refusal
 	}
-	if err := s.Emit(ctx, session.NewBarrierEvent(barrier, s.Epoch)); err != nil {
+	if err := s.Emit(ctx, executionuc.NewBarrierEvent(barrier, s.Epoch)); err != nil {
 		return err
 	}
 	blocks := []promptBlock{{
@@ -242,14 +242,14 @@ func (s *State) submitSteer(
 		SessionID: sessionID,
 		Prompt:    blocks,
 	}); err != nil {
-		refusal := session.RefusalError{Cause: err}
+		refusal := executionuc.RefusalError{Cause: err}
 		_ = s.emitRejected(ctx, refusal)
 		return refusal
 	}
 	s.pendingSteerID = id
 	s.pendingSteerIsCommand = command
 	s.pendingSteerBlocks = blocks
-	return s.Emit(ctx, session.NewBarrierEvent(session.SteeringQueued, s.Epoch))
+	return s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.SteeringQueued, s.Epoch))
 }
 
 // HandleStepBoundary transitions a queued steer to active ownership after flushing prior output.
@@ -257,7 +257,7 @@ func (s *State) HandleStepBoundary(ctx context.Context) error {
 	if s.pendingSteerID == 0 {
 		return nil
 	}
-	if err := s.Emit(ctx, session.NewBarrierEvent(session.SteeringDelivered, s.Epoch)); err != nil {
+	if err := s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.SteeringDelivered, s.Epoch)); err != nil {
 		return err
 	}
 	if s.BeforeTurn != nil {
@@ -304,7 +304,7 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnR
 	flushed := s.Coalescer.Flush()
 	s.NoteOutputs(flushed)
 	for _, progress := range flushed {
-		if err := s.Emit(ctx, session.NewOutputEvent(s.Epoch, progress)); err != nil {
+		if err := s.Emit(ctx, executionuc.NewOutputEvent(s.Epoch, progress)); err != nil {
 			return TurnRetryDecision{}, err
 		}
 	}
@@ -334,7 +334,7 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnR
 		}
 	}
 	s.clearTurnState()
-	return TurnRetryDecision{}, s.Emit(ctx, session.NewSettlementEvent(s.Epoch, execution.Settlement{
+	return TurnRetryDecision{}, s.Emit(ctx, executionuc.NewSettlementEvent(s.Epoch, execution.Settlement{
 		Response:     outcome.Response,
 		Failure:      outcome.Failure,
 		Stopped:      outcome.Stopped,
@@ -364,7 +364,7 @@ func (s *State) buildPromptBlocks(prompt string, command bool) []promptBlock {
 
 // emitRejected publishes a SubmissionRejected durability barrier with its cause.
 func (s *State) emitRejected(ctx context.Context, cause error) error {
-	ev := session.NewBarrierEvent(session.SubmissionRejected, s.Epoch)
+	ev := executionuc.NewBarrierEvent(executionuc.SubmissionRejected, s.Epoch)
 	ev.Cause = cause
 	return s.Emit(ctx, ev)
 }

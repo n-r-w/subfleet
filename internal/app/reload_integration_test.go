@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
+	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
-	repository "github.com/n-r-w/subfleet/internal/repository/session"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -25,8 +25,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // TestAdmittedReloadRepliesDuringShutdown exercises the HTTP drain while an admitted candidate is held at its loader.
@@ -150,7 +150,7 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	t.Helper()
 	now := time.Now()
 	const hash = "reload-fixture"
-	repo := repository.New(service.db, nil)
+	repo := executionrepo.New(service.db, nil)
 	owners := registration.New(service.db)
 	require.NoError(
 		t,
@@ -165,7 +165,7 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	)
 	owner, err := owners.OrchestratorID(ctx, hash, mo.None[string]())
 	require.NoError(t, err)
-	launch, err := repo.CreateSession(ctx, session.NewSession{
+	launch, err := repo.CreateSession(ctx, executionuc.NewSession{
 		Assignment: mo.None[workflow.Run](),
 
 		Owner:        owner,
@@ -174,7 +174,7 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 		GitCommonDir: mo.None[string](),
 		Description:  "stream at the committed tail",
 		CreatedAt:    now,
-		Settings: session.LaunchSettings{
+		Settings: executionuc.LaunchSettings{
 			Initiator:      "default",
 			Agent:          "worker",
 			Depth:          1,
@@ -184,7 +184,7 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 			ServerSettings: nil,
 			ManagedAgent:   "",
 		},
-		Prepared: session.PreparedLaunch{
+		Prepared: executionuc.PreparedLaunch{
 			Driver:           driver.PiRPC,
 			HandlerID:        "",
 			InstalledVersion: "",

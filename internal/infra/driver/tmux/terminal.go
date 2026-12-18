@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 const (
@@ -68,7 +68,7 @@ func (t *terminal) run(ctx context.Context, input string, args ...string) (strin
 func (t *terminal) create(
 	ctx context.Context,
 	snapshot launchSnapshot,
-	req session.LaunchRequest,
+	req executionuc.LaunchRequest,
 	argv []string,
 ) error {
 	const launchWindow, spawn, options, retain = "subfleet-launch", "new-session", "set-option", "remain-on-exit"
@@ -174,7 +174,7 @@ func (t *terminal) key(ctx context.Context, key string) error {
 func (t *terminal) submit(ctx context.Context, prompt string) error {
 	const load, paste, enter = "load-buffer", "paste-buffer -p -r -d -b ", "Enter"
 	if _, err := t.run(ctx, prompt, load, "-b", t.name, "-"); err != nil {
-		return session.InputNotSentError{Cause: err}
+		return executionuc.InputNotSentError{Cause: err}
 	}
 	if _, err := t.guardPane(ctx, true, paste+t.name, ""); err != nil {
 		return err

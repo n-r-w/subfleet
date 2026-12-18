@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
+	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 
 	"github.com/samber/mo"
 
@@ -282,16 +282,16 @@ func buildFaultOverridesCTE(faults []webmonitor.FaultOverride) (cte string, args
 	if len(faults) == 0 {
 		return emptyFaultOverridesCTE, nil
 	}
-	const faultArgCount = 3
+	const faultArgCount = 4
 	var b strings.Builder
-	b.WriteString("fault_overrides(session_id, expected_revision, status) AS (VALUES ")
+	b.WriteString("fault_overrides(session_id, expected_revision, attempt_id, status) AS (VALUES ")
 	args = make([]any, 0, len(faults)*faultArgCount)
 	for i, fault := range faults {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		b.WriteString("(?, ?, ?)")
-		args = append(args, fault.SessionID, fault.ExpectedRevision, string(fault.Status))
+		b.WriteString("(?, ?, ?, ?)")
+		args = append(args, fault.SessionID, fault.Expected.Revision, fault.Expected.AttemptID, string(fault.Status))
 	}
 	b.WriteByte(')')
 	return b.String(), args

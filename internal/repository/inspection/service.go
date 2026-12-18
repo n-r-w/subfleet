@@ -4,8 +4,8 @@ package inspection
 import (
 	"database/sql"
 
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
@@ -16,7 +16,7 @@ type Service struct {
 }
 
 var (
-	_ session.ViewReader                = (*Service)(nil)
+	_ executionuc.ViewReader            = (*Service)(nil)
 	_ status.SessionReader              = (*Service)(nil)
 	_ operator.SessionQueryRepository   = (*Service)(nil)
 	_ webmonitor.SessionQueryRepository = (*Service)(nil)

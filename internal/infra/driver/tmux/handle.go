@@ -11,7 +11,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 const (
@@ -31,7 +31,7 @@ type handle struct {
 	releaseRuntime func() error
 	settings       backendSettings
 	epoch          uint64
-	events         chan<- session.DriverEvent
+	events         chan<- executionuc.DriverEvent
 	id             string
 	ready          bool
 	active         Observer
@@ -44,8 +44,8 @@ type handle struct {
 }
 
 var (
-	_ session.AgentHandle      = (*handle)(nil)
-	_ session.AttachableHandle = (*handle)(nil)
+	_ executionuc.AgentHandle      = (*handle)(nil)
+	_ executionuc.AttachableHandle = (*handle)(nil)
 )
 
 // AttachHint identifies the pane verified at launch or recovery.
@@ -72,8 +72,8 @@ func newHandle(
 	sess Session,
 	releaseRuntime func() error,
 	target string,
-	req session.LaunchRequest,
-	events chan<- session.DriverEvent,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
 ) *handle {
 	return &handle{
 		mu:     sync.Mutex{},
@@ -105,13 +105,13 @@ func newHandle(
 }
 
 // runtimeEvent attaches the exact target, opaque profile state, and current input phase to a commit barrier.
-func (h *handle) runtimeEvent(kind session.DriverEventKind, pending bool) (session.DriverEvent, error) {
+func (h *handle) runtimeEvent(kind executionuc.DriverEventKind, pending bool) (executionuc.DriverEvent, error) {
 	var profileState []byte
 	if h.session != nil {
 		var err error
 		profileState, err = h.session.State()
 		if err != nil {
-			return session.DriverEvent{}, err
+			return executionuc.DriverEvent{}, err
 		}
 	}
 	data, err := json.Marshal(retainedRuntime{
@@ -122,15 +122,15 @@ func (h *handle) runtimeEvent(kind session.DriverEventKind, pending bool) (sessi
 		InputPending: pending,
 	})
 	if err != nil {
-		return session.DriverEvent{}, err
+		return executionuc.DriverEvent{}, err
 	}
-	ev := session.NewBarrierEvent(kind, h.epoch)
+	ev := executionuc.NewBarrierEvent(kind, h.epoch)
 	ev.DriverState.Runtime = mo.Some(string(data))
 	return ev, nil
 }
 
 // publishRuntime waits until the actor has committed the resource phase.
-func (h *handle) publishRuntime(ctx context.Context, kind session.DriverEventKind, pending bool) error {
+func (h *handle) publishRuntime(ctx context.Context, kind executionuc.DriverEventKind, pending bool) error {
 	event, err := h.runtimeEvent(kind, pending)
 	if err != nil {
 		return err
@@ -139,7 +139,7 @@ func (h *handle) publishRuntime(ctx context.Context, kind session.DriverEventKin
 }
 
 // ConfirmResume verifies the restored pane acquired the saved native conversation before terminal input.
-func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) (failure error) {
+func (h *handle) ConfirmResume(ctx context.Context, req executionuc.LaunchRequest) (failure error) {
 	defer func() { failure = h.captureSubmissionExit(ctx, failure) }()
 	if _, err := h.waitReady(ctx); err != nil {
 		return err

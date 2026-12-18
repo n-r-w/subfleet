@@ -7,7 +7,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // handle owns the native process and the ordered reader for one conversation.
@@ -18,14 +18,14 @@ type handle struct {
 	ops        operations
 }
 
-var _ session.AgentHandle = (*handle)(nil)
+var _ executionuc.AgentHandle = (*handle)(nil)
 
 // launchHandle starts the Pi CLI and its protocol reader.
 func launchHandle(
 	ctx context.Context,
 	snapshot launch.Snapshot,
-	req session.LaunchRequest,
-	events chan<- session.DriverEvent,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
 	ops operations,
 ) (*handle, error) {
 	process, err := launch.StartProcess(ctx, snapshot, req, events, ops.buildArgs)
@@ -40,7 +40,7 @@ func newHandle(
 	ctx context.Context,
 	process *proc.Process,
 	epoch uint64,
-	events chan<- session.DriverEvent,
+	events chan<- executionuc.DriverEvent,
 	ops operations,
 ) *handle {
 	readerDone := make(chan struct{})
@@ -55,17 +55,17 @@ func newHandle(
 }
 
 // ConfirmResume checks that the process hydrated the saved conversation before accepting input.
-func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) error {
+func (h *handle) ConfirmResume(ctx context.Context, req executionuc.LaunchRequest) error {
 	return h.ops.confirmResume(ctx, h.transport, req)
 }
 
 // Submit sends one prompt after the actor commits the input attempt.
-func (h *handle) Submit(ctx context.Context, input session.Input, followUp bool) error {
+func (h *handle) Submit(ctx context.Context, input executionuc.Input, followUp bool) error {
 	return h.ops.submit(ctx, h.transport, input, followUp)
 }
 
 // Interrupt drains the abort acknowledgment and the active run's final events in stream order.
-func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
+func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, error) {
 	return h.ops.interrupt(ctx, h.transport)
 }
 

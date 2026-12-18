@@ -12,7 +12,7 @@ import (
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // startupCleanerProfileMock composes the mockgen-generated Profile and StartupCleaner mocks.
@@ -86,14 +86,14 @@ func TestServiceSavedSelectionsAndValidation(t *testing.T) {
 	bindingErr := errors.New("unsupported handler")
 	prof.EXPECT().ValidateBinding(validHandler, "", nil).Return(nil)
 	prof.EXPECT().ValidateBinding("wrong-handler", "", nil).Return(bindingErr)
-	require.NoError(t, svc.ValidateSaved(session.PreparedLaunch{
+	require.NoError(t, svc.ValidateSaved(executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
 		HandlerID:        validHandler,
 		InstalledVersion: "",
 		Snapshot:         snapBytes,
 		ManagedAgent:     "",
 	}))
-	require.ErrorIs(t, svc.ValidateSaved(session.PreparedLaunch{
+	require.ErrorIs(t, svc.ValidateSaved(executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
 		HandlerID:        "wrong-handler",
 		InstalledVersion: "",

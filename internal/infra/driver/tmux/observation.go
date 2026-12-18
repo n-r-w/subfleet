@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // startWatcher gives the observer the handle lifetime but gates it on the first committed acceptance.
@@ -67,19 +67,19 @@ func (h *handle) pollHandle(ctx context.Context) bool {
 }
 
 // lossEvent preserves both native and process evidence with a distinct classification for a confirmed exit.
-func (h *handle) lossEvent(ctx context.Context, nativeErr, paneErr error) session.DriverEvent {
+func (h *handle) lossEvent(ctx context.Context, nativeErr, paneErr error) executionuc.DriverEvent {
 	cause := errors.Join(nativeErr, paneErr)
 	if _, ok := errors.AsType[paneExitError](cause); ok {
 		screen, captureErr := h.terminal.capture(ctx)
-		event := session.NewExitEvent(h.epoch, errors.Join(cause, captureErr))
+		event := executionuc.NewExitEvent(h.epoch, errors.Join(cause, captureErr))
 		event.PaneScreen = screen
 		return event
 	}
-	return session.NewObservationLostEvent(h.epoch, cause)
+	return executionuc.NewObservationLostEvent(h.epoch, cause)
 }
 
 // observationSink publishes observations in order or collects them for the actor's explicit stop drain.
-type observationSink func(context.Context, []session.DriverEvent) error
+type observationSink func(context.Context, []executionuc.DriverEvent) error
 
 // reportedLossError carries an observation failure already included in the observation stream.
 type reportedLossError struct{ cause error }
@@ -124,10 +124,10 @@ func (h *handle) sample(ctx context.Context, interrupted, paneDead bool, sink ob
 		_, paneErr := h.terminal.livePane(ctx)
 		event := h.lossEvent(ctx, observeErr, paneErr)
 		event.ProgressBatch = sample.Progress
-		return false, reportedLossError{cause: errors.Join(event.Cause, sink(ctx, []session.DriverEvent{event}))}
+		return false, reportedLossError{cause: errors.Join(event.Cause, sink(ctx, []executionuc.DriverEvent{event}))}
 	}
 	if settled || sample.Checkpoint != h.checkpoint || len(sample.Progress) != 0 {
-		event := session.NewBarrierEvent(session.CheckpointSaved, h.epoch)
+		event := executionuc.NewBarrierEvent(executionuc.CheckpointSaved, h.epoch)
 		batch := sample.Progress
 		if settled {
 			terminal := execution.Settlement{
@@ -136,14 +136,14 @@ func (h *handle) sample(ctx context.Context, interrupted, paneDead bool, sink ob
 				Stopped:      result.Stopped,
 				NonResumable: result.NonResumable,
 			}
-			event = session.NewSettlementEvent(h.epoch, terminal)
+			event = executionuc.NewSettlementEvent(h.epoch, terminal)
 			if len(result.Progress) != 0 {
 				batch = append(slices.Clone(sample.Progress), result.Progress...)
 			}
 		}
 		event.ProgressBatch = batch
 		event.DriverState.Observation = sample.Checkpoint
-		if publishErr := sink(ctx, []session.DriverEvent{event}); publishErr != nil {
+		if publishErr := sink(ctx, []executionuc.DriverEvent{event}); publishErr != nil {
 			return false, publishErr
 		}
 	}
@@ -155,7 +155,7 @@ func (h *handle) sample(ctx context.Context, interrupted, paneDead bool, sink ob
 }
 
 // publishObservation waits for committed progress before advancing the turn checkpoint in memory.
-func (h *handle) publishObservation(ctx context.Context, events []session.DriverEvent) error {
+func (h *handle) publishObservation(ctx context.Context, events []executionuc.DriverEvent) error {
 	for i := range events {
 		event := &events[i]
 		if event.Ack == nil {

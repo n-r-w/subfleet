@@ -19,7 +19,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 const (
@@ -41,8 +41,8 @@ type rpcCall struct {
 	reply            chan error
 	source           string
 	mu               sync.Mutex
-	drained          []session.DriverEvent
-	unconfirmedAbort *session.DriverEvent
+	drained          []executionuc.DriverEvent
+	unconfirmedAbort *executionuc.DriverEvent
 	body             jsontext.Value
 }
 
@@ -52,7 +52,7 @@ type Transport struct {
 	readerDone <-chan struct{}
 	pending    atomic.Pointer[rpcCall]
 	epoch      uint64
-	events     chan<- session.DriverEvent
+	events     chan<- executionuc.DriverEvent
 }
 
 // NewTransport constructs an RPC transport for a launched Pi process.
@@ -60,7 +60,7 @@ func NewTransport(
 	process *proc.Process,
 	readerDone <-chan struct{},
 	epoch uint64,
-	events chan<- session.DriverEvent,
+	events chan<- executionuc.DriverEvent,
 ) *Transport {
 	return &Transport{
 		process:    process,
@@ -86,7 +86,7 @@ func (t *Transport) PublishLoss(ctx context.Context, scanErr error) {
 }
 
 // SubmitPrompt implements Pi's prompt and steering RPC submission.
-func SubmitPrompt(ctx context.Context, t *Transport, input session.Input, followUp bool) error {
+func SubmitPrompt(ctx context.Context, t *Transport, input executionuc.Input, followUp bool) error {
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
 	var steering, source string
@@ -98,7 +98,7 @@ func SubmitPrompt(ctx context.Context, t *Transport, input session.Input, follow
 		name, _, _ := strings.Cut(slash, " ")
 		known, err := t.hasCommand(ctx, name)
 		if err != nil {
-			return session.RefusalError{Cause: err}
+			return executionuc.RefusalError{Cause: err}
 		}
 		if known {
 			source = extensionCommandPrefix + name
@@ -109,7 +109,7 @@ func SubmitPrompt(ctx context.Context, t *Transport, input session.Input, follow
 	if err != nil {
 		return err
 	}
-	if barrierErr := session.NewBarrierEvent(barrier, t.epoch).Publish(ctx, t.events); barrierErr != nil {
+	if barrierErr := executionuc.NewBarrierEvent(barrier, t.epoch).Publish(ctx, t.events); barrierErr != nil {
 		return barrierErr
 	}
 	return t.request(ctx, call)
@@ -146,7 +146,7 @@ func (t *Transport) hasCommand(ctx context.Context, name string) (bool, error) {
 }
 
 // InterruptTurn implements Pi's RPC abort drain.
-func InterruptTurn(ctx context.Context, t *Transport) ([]session.DriverEvent, error) {
+func InterruptTurn(ctx context.Context, t *Transport) ([]executionuc.DriverEvent, error) {
 	call, err := newRPCCall(framing.CommandAbort, "", "", "")
 	if err != nil {
 		return nil, err
@@ -168,7 +168,7 @@ func InterruptTurn(ctx context.Context, t *Transport) ([]session.DriverEvent, er
 
 // turnAttributionError reports acknowledged input whose wire events cannot be attributed.
 type turnAttributionError struct {
-	kind  session.DriverEventKind
+	kind  executionuc.DriverEventKind
 	cause error
 }
 
@@ -179,7 +179,7 @@ func (e turnAttributionError) Error() string { return e.cause.Error() }
 func (e turnAttributionError) Unwrap() error { return e.cause }
 
 // readerLossError carries a classified stream failure through the pending abort reply channel.
-type readerLossError struct{ event session.DriverEvent }
+type readerLossError struct{ event executionuc.DriverEvent }
 
 // Error returns the original stream diagnostic.
 func (r *readerLossError) Error() string { return r.event.Cause.Error() }
@@ -278,11 +278,11 @@ func (t *Transport) writeCommand(ctx context.Context, kind string, data []byte) 
 }
 
 // classifyLoss distinguishes a reaped leader from a stream fault on either observation path.
-func (t *Transport) classifyLoss(cause error) session.DriverEvent {
+func (t *Transport) classifyLoss(cause error) executionuc.DriverEvent {
 	if _, reaped := errors.AsType[proc.ProcessExitError](cause); reaped {
-		return session.NewExitEvent(t.epoch, cause)
+		return executionuc.NewExitEvent(t.epoch, cause)
 	}
-	return session.NewObservationLostEvent(t.epoch, cause)
+	return executionuc.NewObservationLostEvent(t.epoch, cause)
 }
 
 // decodeAcknowledgment distinguishes known refusal from an invalid correlated response.
@@ -303,7 +303,7 @@ func decodeAcknowledgment(line []byte, diagnostic, kind string, steering bool) e
 		return joinDiagnostic(cause, ack.Error)
 	}
 	if !*ack.Success {
-		return session.RefusalError{
+		return executionuc.RefusalError{
 			Cause: errors.New(cmp.Or(ack.Error, fmt.Sprintf("Pi rejected the %s without an error message", kind))),
 		}
 	}
@@ -319,7 +319,7 @@ func promptDisposition(ack framing.Acknowledgment, diagnostic string, steering b
 	case framing.DispositionQueued:
 		if !steering {
 			cause := errors.New("backend Pi queued the prompt without starting a managed turn")
-			return session.QueuedInputError{Cause: joinDiagnostic(cause, ack.Error)}
+			return executionuc.QueuedInputError{Cause: joinDiagnostic(cause, ack.Error)}
 		}
 		return errSteeringQueued
 	case framing.DispositionStarted:
@@ -329,7 +329,7 @@ func promptDisposition(ack framing.Acknowledgment, diagnostic string, steering b
 					"outcomes cannot be attributed and the follow-up may have run",
 			)
 			return turnAttributionError{
-				kind:  session.OverlappingStart,
+				kind:  executionuc.OverlappingStart,
 				cause: joinDiagnostic(cause, ack.Error),
 			}
 		}
@@ -339,7 +339,7 @@ func promptDisposition(ack framing.Acknowledgment, diagnostic string, steering b
 		if diagnostic != ack.Error {
 			cause = joinDiagnostic(cause, diagnostic)
 		}
-		return session.HandledInputError{Cause: cause}
+		return executionuc.HandledInputError{Cause: cause}
 	default:
 		if steering {
 			cause := fmt.Errorf(
@@ -347,7 +347,7 @@ func promptDisposition(ack framing.Acknowledgment, diagnostic string, steering b
 				ack.Data.Disposition,
 			)
 			return turnAttributionError{
-				kind:  session.TurnConflict,
+				kind:  executionuc.TurnConflict,
 				cause: joinDiagnostic(cause, ack.Error),
 			}
 		}

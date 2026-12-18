@@ -1,0 +1,79 @@
+package execution
+
+import (
+	"context"
+	"time"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+)
+
+//go:generate go tool mockgen -destination=repository_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution SessionRepository,ViewReader
+
+//go:generate go tool mockgen -destination=selection_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution CatalogPolicy,ProjectDirResolver,Driver
+
+//go:generate go tool mockgen -destination=handle_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution AgentHandle,AttachableHandle
+
+//go:generate go tool mockgen -destination=publisher_mock_test.go -package=execution -build_constraint=!integration . LivePublisher,WorkflowSupport
+
+// LivePublisher receives observations after execution decisions and journal writes.
+type LivePublisher interface {
+	ExecutionCommitted(id string)
+	PublishFault(view delegation.View)
+	SetAttachHint(id string, hint execution.AttachHint)
+}
+
+// ProjectDirResolver validates working directories and identifies shared Git repositories.
+type ProjectDirResolver interface {
+	ResolveWorkingDirectory(path string) (string, error)
+	ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error)
+}
+
+// ViewReader resolves a delegated session for command admission.
+type ViewReader interface {
+	ReadSessions(ctx context.Context, owner, localID string) ([]delegation.View, error)
+}
+
+// SessionRepository owns durable session reservations and ordered turn state.
+type SessionRepository interface {
+	CreateSession(ctx context.Context, data NewSession) (delegation.View, error)
+	AdmitAttempt(ctx context.Context, state execution.State, promptNumber int64) error
+	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) (lastSeq int64, err error)
+	ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error)
+	ReadRecovery(ctx context.Context) ([]RecoveryRecord, error)
+	ReadSavedAgentReferences(ctx context.Context, kind driver.Kind) ([]driver.AgentReference, error)
+}
+
+// WorkflowSupport supplies task guidance and records failures of bound starts.
+type WorkflowSupport interface {
+	ReportWorkflowFailure(
+		ctx context.Context,
+		operation string,
+		origin delegation.Origin,
+		sessionID mo.Option[string],
+		runID string,
+		cause error,
+	)
+	Guidance(context.Context, string, delegation.Origin, mo.Option[workflow.Run]) (string, error)
+}
+
+// CatalogPolicy selects launches against the active configuration.
+type CatalogPolicy interface {
+	SelectLaunch(actor delegation.Identity, agent string) (LaunchSettings, mo.Option[workflow.Definition], error)
+}
+
+// RecoveryRecord combines the last committed turn with the facts needed for startup disposition.
+type RecoveryRecord struct {
+	PendingRunID mo.Option[string]
+	View         delegation.View
+	Saved        SavedLaunch
+	Runtime      string
+	Interrupted  bool
+	StartedAt    time.Time
+	IdleSince    time.Time
+	LaunchError  error
+}

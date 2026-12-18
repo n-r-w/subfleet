@@ -22,12 +22,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
-	repository "github.com/n-r-w/subfleet/internal/repository/session"
+	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
 	statusuc "github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
@@ -61,19 +61,19 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			db, err := sqlite.New(ctx, cfg.StateDir)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, db.Close()) })
-			repo := repository.New(db, nil)
+			repo := executionrepo.New(db, nil)
 			queries := inspection.New(db.Reader)
 			dirs := projectdir.New()
 			cat := catalog.New(cfg, nil)
 			observations := live.New()
-			sessions := session.New(
+			sessions := executionuc.New(
 				repo,
 				queries,
 				dirs,
 				cat,
 				nil,
 				observations,
-				map[driver.Kind]session.Driver{
+				map[driver.Kind]executionuc.Driver{
 					driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New("test"),
 				},
 			)

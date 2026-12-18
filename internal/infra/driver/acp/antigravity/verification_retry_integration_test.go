@@ -16,7 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestVerificationRequiredInTurnRetryLifecycle verifies transient Verification Required retries, log-offset updates,
@@ -162,7 +162,7 @@ done
 		t *testing.T,
 		mode string,
 		retry verificationRetrySettings,
-	) (session.AgentHandle, <-chan session.DriverEvent, string) {
+	) (executionuc.AgentHandle, <-chan executionuc.DriverEvent, string) {
 		t.Helper()
 		promptsFile := filepath.Join(t.TempDir(), "prompts.jsonl")
 		backendRaw, err := json.Marshal(backendSettings{
@@ -191,14 +191,14 @@ done
 		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
 		}, "test")
-		events := make(chan session.DriverEvent, 32)
-		h, err := svc.Launch(t.Context(), session.PreparedLaunch{
+		events := make(chan executionuc.DriverEvent, 32)
+		h, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
 			Driver:           driver.ACP,
 			HandlerID:        HandlerID,
 			InstalledVersion: verifiedCLIVersion,
 			Snapshot:         snapBytes,
 			ManagedAgent:     "",
-		}, session.LaunchRequest{
+		}, executionuc.LaunchRequest{
 			ID:          "sess-verify-" + mode,
 			PhysicalCWD: dir,
 			Agent:       "worker",
@@ -225,10 +225,10 @@ done
 	type collectedTurn struct {
 		result execution.Settlement
 		diags  []string
-		kinds  []session.DriverEventKind
+		kinds  []executionuc.DriverEventKind
 	}
 
-	startCollector := func(events <-chan session.DriverEvent) <-chan collectedTurn {
+	startCollector := func(events <-chan executionuc.DriverEvent) <-chan collectedTurn {
 		done := make(chan collectedTurn, 1)
 		go func() {
 			var out collectedTurn
@@ -237,12 +237,12 @@ done
 					ev.Ack <- nil
 				}
 				out.kinds = append(out.kinds, ev.Kind)
-				if ev.Kind == session.Output {
+				if ev.Kind == executionuc.Output {
 					if prog, ok := ev.Progress.Get(); ok && prog.Kind == execution.Diagnostic {
 						out.diags = append(out.diags, prog.Text)
 					}
 				}
-				if ev.Kind == session.TurnSettled {
+				if ev.Kind == executionuc.TurnSettled {
 					out.result = ev.Result.MustGet()
 					done <- out
 					return
@@ -278,7 +278,7 @@ done
 		done := startCollector(events)
 
 		// Act: submit a prompt and wait for final settlement.
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "do full task",
 			Context: "",
 		}, false))
@@ -307,7 +307,7 @@ done
 		done := startCollector(events)
 
 		// Act: submit a prompt and wait for settlement.
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "solve task",
 			Context: "",
 		}, false))
@@ -333,7 +333,7 @@ done
 		done := startCollector(events)
 
 		// Act: submit a prompt and wait for settlement.
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "blocked task",
 			Context: "",
 		}, false))
@@ -357,7 +357,7 @@ done
 		done := startCollector(events)
 
 		// Act: submit a prompt and wait for settlement.
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "escalating block",
 			Context: "",
 		}, false))
@@ -381,7 +381,7 @@ done
 		done := startCollector(events)
 
 		// Act: submit a prompt and wait for settlement after all attempts fail.
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "persistent glitch",
 			Context: "",
 		}, false))
@@ -418,7 +418,7 @@ done
 				if ev.Ack != nil {
 					ev.Ack <- nil
 				}
-				if ev.Kind == session.Output {
+				if ev.Kind == executionuc.Output {
 					if prog, ok := ev.Progress.Get(); ok &&
 						prog.Kind == execution.Diagnostic &&
 						strings.Contains(prog.Text, "attempt 1/2") {
@@ -430,7 +430,7 @@ done
 		}()
 
 		// Act: submit prompt, wait for retry scheduling signal, then interrupt immediately.
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "cancel me",
 			Context: "",
 		}, false))
@@ -449,7 +449,7 @@ done
 		require.NoError(t, err)
 		require.Less(t, elapsed, time.Second)
 		require.Len(t, drained, 1)
-		require.Equal(t, session.TurnSettled, drained[0].Kind)
+		require.Equal(t, executionuc.TurnSettled, drained[0].Kind)
 		require.True(t, drained[0].Result.MustGet().Stopped)
 		require.NoError(t, drained[0].Result.MustGet().Failure)
 		require.Len(t, readPrompts(t, promptsFile), 1)
@@ -469,16 +469,16 @@ done
 
 		retryScheduled := make(chan struct{})
 		settledCh := make(chan execution.Settlement, 1)
-		kindsCh := make(chan []session.DriverEventKind, 1)
+		kindsCh := make(chan []executionuc.DriverEventKind, 1)
 		go func() {
-			var kinds []session.DriverEventKind
+			var kinds []executionuc.DriverEventKind
 			signaled := false
 			for ev := range events {
 				if ev.Ack != nil {
 					ev.Ack <- nil
 				}
 				kinds = append(kinds, ev.Kind)
-				if !signaled && ev.Kind == session.Output {
+				if !signaled && ev.Kind == executionuc.Output {
 					if prog, ok := ev.Progress.Get(); ok &&
 						prog.Kind == execution.Diagnostic &&
 						strings.Contains(prog.Text, "attempt 1/2") {
@@ -486,7 +486,7 @@ done
 						close(retryScheduled)
 					}
 				}
-				if ev.Kind == session.TurnSettled {
+				if ev.Kind == executionuc.TurnSettled {
 					settledCh <- ev.Result.MustGet()
 					kindsCh <- kinds
 					return
@@ -495,7 +495,7 @@ done
 		}()
 
 		// Act: submit prompt, wait for retry diagnostic, then steer immediately.
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "initial",
 			Context: "",
 		}, false))
@@ -506,7 +506,7 @@ done
 		}
 
 		start := time.Now()
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "steered prompt",
 			Context: "",
 		}, false))
@@ -524,8 +524,8 @@ done
 		require.Less(t, elapsed, time.Second)
 		require.NoError(t, res.Failure)
 		require.Equal(t, "steered answer", res.Response)
-		require.Contains(t, kinds, session.SteeringQueued)
-		require.Contains(t, kinds, session.SteeringDelivered)
+		require.Contains(t, kinds, executionuc.SteeringQueued)
+		require.Contains(t, kinds, executionuc.SteeringDelivered)
 		prompts := readPrompts(t, promptsFile)
 		require.Len(t, prompts, 2)
 		require.Contains(t, prompts[0], "initial")
@@ -542,7 +542,7 @@ done
 		done := startCollector(events)
 
 		// Act: submit prompt and wait for settlement after Attempt 2 completes with empty output and poisoned log.
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "do work",
 			Context: "",
 		}, false))
@@ -568,13 +568,13 @@ done
 		h, events, _ := launch(t, "exit-during-backoff", longRetry)
 		defer func() { _ = h.Close() }()
 
-		exitCh := make(chan session.DriverEvent, 1)
+		exitCh := make(chan executionuc.DriverEvent, 1)
 		go func() {
 			for ev := range events {
 				if ev.Ack != nil {
 					ev.Ack <- nil
 				}
-				if ev.Kind == session.ProcessExit || ev.Kind == session.ObservationLost {
+				if ev.Kind == executionuc.ProcessExit || ev.Kind == executionuc.ObservationLost {
 					exitCh <- ev
 					return
 				}
@@ -583,7 +583,7 @@ done
 
 		// Act: submit prompt and measure time until process exit is reported.
 		start := time.Now()
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "crash during wait",
 			Context: "",
 		}, false))
@@ -591,7 +591,7 @@ done
 		// Assert ProcessExit arrived promptly without waiting for the 10s retry timer.
 		select {
 		case ev := <-exitCh:
-			require.Equal(t, session.ProcessExit, ev.Kind)
+			require.Equal(t, executionuc.ProcessExit, ev.Kind)
 			require.Less(t, time.Since(start), time.Second)
 		case <-time.After(5 * time.Second):
 			t.Fatal("timed out waiting for ProcessExit during backoff")
@@ -613,7 +613,7 @@ done
 				if ev.Ack != nil {
 					ev.Ack <- nil
 				}
-				if ev.Kind == session.Output {
+				if ev.Kind == executionuc.Output {
 					if prog, ok := ev.Progress.Get(); ok && prog.Kind == execution.ToolCall {
 						close(toolSeen)
 						return
@@ -623,7 +623,7 @@ done
 		}()
 
 		// Act: wait until Attempt 1 is active on the peer, then interrupt.
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "interrupt me",
 			Context: "",
 		}, false))
@@ -641,7 +641,7 @@ done
 		require.Len(t, readPrompts(t, promptsFile), 1)
 		var settled *execution.Settlement
 		for _, ev := range drained {
-			if ev.Kind == session.TurnSettled {
+			if ev.Kind == executionuc.TurnSettled {
 				res := ev.Result.MustGet()
 				settled = &res
 			}

@@ -14,7 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	usecasecatalog "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // managedDefinitionPrefix isolates ACP managed agent definition files from tmux files.
@@ -30,7 +30,7 @@ type Service struct {
 
 var (
 	_ usecasecatalog.AvailabilityChecker = (*Service)(nil)
-	_ session.Driver                     = (*Service)(nil)
+	_ executionuc.Driver                 = (*Service)(nil)
 	_ daemon.ManagedAgentManager         = (*Service)(nil)
 )
 

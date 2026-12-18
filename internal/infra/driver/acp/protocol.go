@@ -15,7 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // protocol is the sole owner of ACP JSON-RPC correlation, session state, and ordered DriverEvent emission.
@@ -34,7 +34,7 @@ type protocol struct {
 	sub            submission.State
 	loss           error
 	draining       bool
-	drained        []session.DriverEvent
+	drained        []executionuc.DriverEvent
 	retryTimer     *time.Timer
 	pendingRetry   *submission.TurnRetryDecision
 }
@@ -211,7 +211,7 @@ func (p *protocol) confirmResume(cmdCtx context.Context, savedID string) error {
 }
 
 // submit lazily initializes and opens a new session on first prompt, then dispatches or steers.
-func (p *protocol) submit(cmdCtx context.Context, input session.Input) error {
+func (p *protocol) submit(cmdCtx context.Context, input executionuc.Input) error {
 	if p.sessionID == "" {
 		if err := p.openNewSession(cmdCtx); err != nil {
 			return err
@@ -234,7 +234,7 @@ func (p *protocol) submit(cmdCtx context.Context, input session.Input) error {
 
 // isNonTransportRefusal reports whether err is a local refusal that did not fail on the peer pipe.
 func isNonTransportRefusal(err error) bool {
-	if refusal, ok := errors.AsType[session.RefusalError](err); ok {
+	if refusal, ok := errors.AsType[executionuc.RefusalError](err); ok {
 		return !errors.Is(refusal.Cause, context.DeadlineExceeded) &&
 			!errors.Is(refusal.Cause, context.Canceled) &&
 			!errors.Is(refusal.Cause, framing.ErrWriteFrame)
@@ -278,7 +278,10 @@ func (p *protocol) openNewSession(cmdCtx context.Context) error {
 			return err
 		}
 	}
-	if emitErr := p.emit(cmdCtx, session.NewBackendBoundEvent(p.handle.request.Epoch, res.SessionID)); emitErr != nil {
+	if emitErr := p.emit(
+		cmdCtx,
+		executionuc.NewBackendBoundEvent(p.handle.request.Epoch, res.SessionID),
+	); emitErr != nil {
 		return emitErr
 	}
 	p.sessionID = res.SessionID
@@ -400,7 +403,7 @@ func (p *protocol) dispatchFrame(ctx context.Context, frame framing.Envelope) {
 		defer cancel()
 		diag, err := requests.Handle(replyCtx, p.handle.process.Input, frame, resolver)
 		if diag != "" {
-			_ = p.emit(ctx, session.NewOutputEvent(p.handle.request.Epoch, execution.Progress{
+			_ = p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, execution.Progress{
 				Kind:    execution.Diagnostic,
 				Text:    diag,
 				Tool:    "",
@@ -432,7 +435,7 @@ func (p *protocol) dispatchNotification(ctx context.Context, frame framing.Envel
 	ev := p.coalescer.Handle(frame.Params, !p.suppressReplay && p.sub.InFlight())
 	p.sub.NoteOutputs(ev.Outputs)
 	for _, out := range ev.Outputs {
-		if err := p.emit(ctx, session.NewOutputEvent(p.handle.request.Epoch, out)); err != nil {
+		if err := p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, out)); err != nil {
 			return
 		}
 	}
@@ -447,7 +450,7 @@ func (p *protocol) flushPending(ctx context.Context) {
 		return
 	}
 	for _, out := range p.coalescer.Flush() {
-		_ = p.emit(ctx, session.NewOutputEvent(p.handle.request.Epoch, out))
+		_ = p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, out))
 	}
 }
 
@@ -470,15 +473,15 @@ func (p *protocol) reportLoss(ctx context.Context) {
 		return
 	}
 	p.flushPending(ctx)
-	event := session.NewObservationLostEvent(p.handle.request.Epoch, p.loss)
+	event := executionuc.NewObservationLostEvent(p.handle.request.Epoch, p.loss)
 	if _, reaped := errors.AsType[proc.ProcessExitError](p.loss); reaped {
-		event = session.NewExitEvent(p.handle.request.Epoch, p.loss)
+		event = executionuc.NewExitEvent(p.handle.request.Epoch, p.loss)
 	}
 	_ = p.emit(ctx, event)
 }
 
 // emit sends one DriverEvent to the actor stream or appends it to the interrupt drain slice.
-func (p *protocol) emit(ctx context.Context, event session.DriverEvent) error {
+func (p *protocol) emit(ctx context.Context, event executionuc.DriverEvent) error {
 	if p.draining {
 		p.drained = append(p.drained, event)
 		return nil

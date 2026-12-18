@@ -24,7 +24,10 @@ func TestPromptOwnership(t *testing.T) {
 
 	// Act on initial acceptance and queue the candidate.
 	running, number, event := reserved.AcceptPrompt(1)
-	queued, ok := running.QueueSteering(number)
+	steering := running
+	steering.State = steering.Admit()
+	queued, ok := steering.QueueSteering(number)
+	steering.Attempt = execution.Queued
 
 	// Assert the candidate has a distinct number but does not own the active result.
 	require.Equal(t, execution.Starting, reserved.Status)
@@ -37,34 +40,47 @@ func TestPromptOwnership(t *testing.T) {
 	require.True(t, running.Outcome.IsNone())
 
 	// Act on delivery before the prior turn settles.
-	steered, next, event := running.AcceptPrompt(number)
+	steered, next, event := steering.AcceptPrompt(number)
 
 	// Assert delivery transfers the same candidate into the active run.
+	require.Equal(t, execution.Acknowledged, steered.Attempt)
+	require.Equal(t, steering.Version.AttemptID, steered.Version.AttemptID)
 	require.Equal(t, execution.TurnSteered, event)
 	require.Equal(t, queued, next)
 	require.Equal(t, execution.Running, steered.Status)
 
 	// Act instead on a prior answer without a delivery confirmation.
-	prior := running
-	prior.State = running.Settle(execution.Settlement{
+	answer := execution.Settlement{
 		Response:     "prior",
 		Failure:      nil,
 		Stopped:      false,
 		NonResumable: false,
-	})
+	}
 	cause := errors.New("lost confirmation")
-	candidate, event := prior.UnconfirmedSteering(cause)
+	unconfirmed := steering
+	unconfirmed.State = steering.Settle(answer)
+	candidate, event := unconfirmed.UnconfirmedSteering(cause)
 
 	// Assert the parent cannot mistake the old answer for the new prompt's result.
+	require.Equal(t, execution.Uncertain, candidate.Attempt)
 	require.Equal(t, execution.SteeringFailed, event)
 	require.Equal(t, execution.Failed, candidate.Outcome.OrEmpty())
 	require.True(t, candidate.WaitResponse().IsNone())
 	require.True(t, candidate.Failure.OrEmpty().Uncertain)
 	require.ErrorIs(t, candidate.Failure.OrEmpty(), cause)
-	require.Equal(t, "prior", prior.WaitResponse().OrEmpty())
+	require.Equal(t, "prior", unconfirmed.WaitResponse().OrEmpty())
 
 	// Act on a new accepted follow-up instead of steering.
-	followup, next, event := prior.AcceptPrompt(number)
+	followup := running
+	followup.State = running.Settle(answer).Admit()
+
+	// Assert admission alone advances the attempt without hiding the answer.
+	require.Equal(t, "prior", followup.WaitResponse().OrEmpty())
+	require.Greater(t, followup.Version.AttemptID, running.Version.AttemptID)
+	require.Equal(t, execution.Preparing, followup.Attempt)
+
+	// Act when that attempt is acknowledged.
+	followup, next, event = followup.AcceptPrompt(number)
 
 	// Assert the next prompt clears the old answer only on acceptance.
 	require.Equal(t, execution.TurnAccepted, event)

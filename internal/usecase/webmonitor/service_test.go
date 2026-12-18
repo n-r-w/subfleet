@@ -37,9 +37,13 @@ func makeSessionView(
 	failure mo.Option[execution.FailureError],
 ) delegation.View {
 	turnState := execution.State{
-		ID:         id,
-		Status:     status,
-		Revision:   lastSeq,
+		ID:     id,
+		Status: status,
+		Version: execution.Version{
+			Revision:  lastSeq,
+			AttemptID: 1,
+		},
+		Attempt:    execution.Acknowledged,
 		LastSeq:    lastSeq,
 		HasRuntime: hasRuntime,
 		Outcome:    outcome,
@@ -99,7 +103,10 @@ func TestListProjectsDerivesIdentityAndSortsDeterministically(t *testing.T) {
 		},
 	)
 	repo.EXPECT().ListProjects(gomock.Any(), []FaultOverride{
-		{SessionID: "sf-fault", ExpectedRevision: 7, Status: execution.Error},
+		{SessionID: "sf-fault", Expected: execution.Version{
+			Revision:  7,
+			AttemptID: 1,
+		}, Status: execution.Error},
 	}).Return([]ProjectRow{
 		{
 			ProjectGitDir:    "",

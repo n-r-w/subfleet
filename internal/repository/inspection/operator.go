@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
+	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 
 	"github.com/samber/mo"
 

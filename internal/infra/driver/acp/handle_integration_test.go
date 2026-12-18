@@ -27,7 +27,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // newBaselineMockProfile configures a mockgen-backed Profile with standard ACP defaults for handle integration tests.
@@ -112,7 +112,7 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 		Cancel:    120 * time.Millisecond,
 	}
 
-	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
+	prepared, err := svc.PrepareLaunch(t.Context(), executionuc.LaunchSettings{
 		Initiator:      "host",
 		Agent:          "worker",
 		Depth:          1,
@@ -131,8 +131,8 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 	}, dir)
 	require.NoError(t, err)
 
-	events := make(chan session.DriverEvent, 16)
-	h, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+	events := make(chan executionuc.DriverEvent, 16)
+	h, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sess-stall",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -145,7 +145,7 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 
 	// Act: Submit triggers lazy initialize which must fail within the bounded timeout with live stderr.
 	start := time.Now()
-	submitErr := h.Submit(t.Context(), session.Input{
+	submitErr := h.Submit(t.Context(), executionuc.Input{
 		Text:    "hello",
 		Context: "",
 	}, false)
@@ -194,7 +194,7 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 	require.NoError(t, avail.Failure)
 
 	// Act: PrepareLaunch, Launch, and PrepareResume + cold Launch using only backend PATH.
-	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
+	prepared, err := svc.PrepareLaunch(t.Context(), executionuc.LaunchSettings{
 		Initiator:      "host",
 		Agent:          "worker",
 		Depth:          1,
@@ -213,8 +213,8 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 	}, dir)
 	require.NoError(t, err)
 
-	events := make(chan session.DriverEvent, 16)
-	h1, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+	events := make(chan executionuc.DriverEvent, 16)
+	h1, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sess-path-1",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -228,7 +228,7 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 
 	resumed, err := svc.PrepareResume(t.Context(), prepared, dir)
 	require.NoError(t, err)
-	h2, err := svc.Launch(t.Context(), resumed, session.LaunchRequest{
+	h2, err := svc.Launch(t.Context(), resumed, executionuc.LaunchRequest{
 		ID:          "sess-path-1",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -263,7 +263,7 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 	svc := New(map[driver.ProfileKind]ProfileRegistration{
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
 	}, "test")
-	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
+	prepared, err := svc.PrepareLaunch(t.Context(), executionuc.LaunchSettings{
 		Initiator:      "host",
 		Agent:          "worker",
 		Depth:          1,
@@ -282,8 +282,8 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 	}, dir)
 	require.NoError(t, err)
 
-	events := make(chan session.DriverEvent, 16)
-	h, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+	events := make(chan executionuc.DriverEvent, 16)
+	h, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sess-abrupt",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -296,7 +296,7 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 	t.Cleanup(func() { _ = h.Close() })
 
 	// Acknowledge barrier events asynchronously while collecting emitted events.
-	var collected []session.DriverEvent
+	var collected []executionuc.DriverEvent
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -305,14 +305,14 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 			if ev.Ack != nil {
 				ev.Ack <- nil
 			}
-			if ev.Kind == session.ProcessExit || ev.Kind == session.ObservationLost {
+			if ev.Kind == executionuc.ProcessExit || ev.Kind == executionuc.ObservationLost {
 				return
 			}
 		}
 	}()
 
 	// Act: Submit prompt; peer streams one chunk then crashes.
-	require.NoError(t, h.Submit(t.Context(), session.Input{
+	require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 		Text:    "go",
 		Context: "",
 	}, false))
@@ -321,12 +321,12 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 	// Assert partial-before-crash Output was flushed before ProcessExit.
 	var foundOutput, foundExit bool
 	for _, ev := range collected {
-		if ev.Kind == session.Output && ev.Progress.IsPresent() &&
+		if ev.Kind == executionuc.Output && ev.Progress.IsPresent() &&
 			ev.Progress.MustGet().Kind == execution.Text &&
 			strings.Contains(ev.Progress.MustGet().Text, "partial-before-crash") {
 			foundOutput = true
 		}
-		if ev.Kind == session.ProcessExit {
+		if ev.Kind == executionuc.ProcessExit {
 			require.True(t, foundOutput, "buffered output must be flushed before ProcessExit")
 			foundExit = true
 		}
@@ -372,7 +372,7 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 		driver.Generic: {Label: "test-acp", DefaultEnv: nil, Profile: newBaselineMockProfile(t)},
 	}, "test")
 
-	prepared := session.PreparedLaunch{
+	prepared := executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
 		HandlerID:        "standard-acp",
 		InstalledVersion: "",
@@ -386,7 +386,7 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
 	// Act: Launch recreates the missing managed definition file atomically.
-	h, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+	h, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sess-restore-def",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -394,7 +394,7 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 		Epoch:       1,
 		BackendID:   "s1",
 		Observation: "",
-	}, make(chan session.DriverEvent, 8))
+	}, make(chan executionuc.DriverEvent, 8))
 	require.NoError(t, err)
 	require.NoError(t, h.Close())
 
@@ -419,7 +419,7 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 	})
 	require.NoError(t, err)
 	prepared.Snapshot = badSnap
-	_, err = svc.Launch(t.Context(), prepared, session.LaunchRequest{
+	_, err = svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sess-bad-def",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -427,7 +427,7 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 		Epoch:       1,
 		BackendID:   "s1",
 		Observation: "",
-	}, make(chan session.DriverEvent, 8))
+	}, make(chan executionuc.DriverEvent, 8))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "does not match")
 }
@@ -455,7 +455,7 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 		RoleSettings:    nil,
 	})
 	require.NoError(t, err)
-	prepared := session.PreparedLaunch{
+	prepared := executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
 		HandlerID:        "standard-acp",
 		InstalledVersion: "",
@@ -479,7 +479,7 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 		}, "test")
 
 		// Act by launching with the failing session.
-		_, launchErr := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+		_, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 			ID:          "sess-args-fail",
 			PhysicalCWD: dir,
 			Agent:       "worker",
@@ -487,7 +487,7 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 			Epoch:       1,
 			BackendID:   "",
 			Observation: "",
-		}, make(chan session.DriverEvent, 4))
+		}, make(chan executionuc.DriverEvent, 4))
 
 		// Assert Launch returns the error and closes the prepared session.
 		require.ErrorContains(t, launchErr, "bad args")
@@ -509,7 +509,7 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 		}, "test")
 
 		// Act by launching against a non-existent working directory.
-		_, launchErr := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+		_, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 			ID:          "sess-spawn-fail",
 			PhysicalCWD: filepath.Join(dir, "missing-cwd"),
 			Agent:       "worker",
@@ -517,7 +517,7 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 			Epoch:       1,
 			BackendID:   "",
 			Observation: "",
-		}, make(chan session.DriverEvent, 4))
+		}, make(chan executionuc.DriverEvent, 4))
 
 		// Assert Launch returns the spawn error and closes the prepared session.
 		require.Error(t, launchErr)

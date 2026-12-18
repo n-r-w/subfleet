@@ -32,6 +32,9 @@
     {"id":"inputs","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     // Assert that recovery sends neither a second Escape nor the follow-up and records the original turn's terminal event after its interrupt intent.
     {"id":"check-inputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.inputs.response}}","expected":{"inputs":["hold interrupt","<Escape>"],"id":"{{steps.peer.response.id}}"}}},
+    // Assert the undispatched candidate was canceled without obscuring the accepted turn's interrupt.
+    {"id":"candidate","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT a.attempt_id||':'||a.phase||':'||json_extract(e.payload_json,'$.failure.uncertain') FROM execution_attempts a JOIN session_events e ON e.session_id=a.session_id AND e.seq=a.evidence_seq WHERE e.kind='submission_failed'"}},
+    {"id":"check-candidate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.candidate.response}}","expected":{"values":["2:canceled:0"]}}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','interrupt_intent','turn_finished') ORDER BY seq"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:input_sent","1:turn_accepted","1:interrupt_intent","1:turn_finished"]}}}
   ],

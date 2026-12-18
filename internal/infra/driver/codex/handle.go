@@ -12,7 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/settlement"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // handle owns the native process and its serialized protocol loop.
@@ -23,20 +23,20 @@ type handle struct {
 	scanDone chan struct{}
 	done     chan struct{}
 	cancel   context.CancelFunc
-	request  session.LaunchRequest
-	events   chan<- session.DriverEvent
+	request  executionuc.LaunchRequest
+	events   chan<- executionuc.DriverEvent
 	scanErr  error // scanErr is published by closing frames.
 	endErr   error // endErr is published by closing done.
 }
 
-var _ session.AgentHandle = (*handle)(nil)
+var _ executionuc.AgentHandle = (*handle)(nil)
 
 // command holds one worker operation and an ordered reply after its observations.
 type command struct {
 	ctx       context.Context
 	kind      commandKind
 	backendID string
-	input     session.Input
+	input     executionuc.Input
 	result    chan commandResult
 }
 
@@ -51,7 +51,7 @@ const (
 
 // commandResult carries the final drain and original cause back to the worker.
 type commandResult struct {
-	drained []session.DriverEvent
+	drained []executionuc.DriverEvent
 	err     error
 }
 
@@ -68,13 +68,13 @@ type protocol struct {
 	uncertain  error
 	loss       error
 	draining   bool
-	drained    []session.DriverEvent
+	drained    []executionuc.DriverEvent
 }
 
 // startHandle starts the stdout decoder and the protocol owner for one process.
 func startHandle(
-	ctx context.Context, process *proc.Process, plan launch.Snapshot, req session.LaunchRequest,
-	events chan<- session.DriverEvent, ops operations,
+	ctx context.Context, process *proc.Process, plan launch.Snapshot, req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent, ops operations,
 ) *handle {
 	ctx, cancel := context.WithCancel(ctx)
 	h := &handle{
@@ -95,18 +95,18 @@ func startHandle(
 }
 
 // ConfirmResume acquires only the saved native thread before any follow-up is submitted.
-func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) error {
-	return h.execute(ctx, resumeCommand, req.BackendID, session.Input{}).err
+func (h *handle) ConfirmResume(ctx context.Context, req executionuc.LaunchRequest) error {
+	return h.execute(ctx, resumeCommand, req.BackendID, executionuc.Input{}).err
 }
 
 // Submit returns only after a correlated response commits acceptance or failure.
-func (h *handle) Submit(ctx context.Context, input session.Input, _ bool) error {
+func (h *handle) Submit(ctx context.Context, input executionuc.Input, _ bool) error {
 	return h.execute(ctx, submitCommand, "", input).err
 }
 
 // Interrupt drains final observations separately from its control acknowledgment.
-func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
-	result := h.execute(ctx, interruptCommand, "", session.Input{})
+func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, error) {
+	result := h.execute(ctx, interruptCommand, "", executionuc.Input{})
 	return result.drained, result.err
 }
 
@@ -120,7 +120,12 @@ func (h *handle) Close() error {
 }
 
 // execute hands a command to its owner and waits for its bounded, ordered return.
-func (h *handle) execute(ctx context.Context, kind commandKind, backendID string, input session.Input) commandResult {
+func (h *handle) execute(
+	ctx context.Context,
+	kind commandKind,
+	backendID string,
+	input executionuc.Input,
+) commandResult {
 	ctx, cancel := context.WithTimeout(ctx, framing.RPCTimeout)
 	defer cancel()
 	cmd := command{
@@ -258,15 +263,15 @@ func (s *protocol) reportLoss(ctx context.Context) {
 	if s.loss == nil {
 		return
 	}
-	event := session.NewObservationLostEvent(s.handle.request.Epoch, s.loss)
+	event := executionuc.NewObservationLostEvent(s.handle.request.Epoch, s.loss)
 	if _, reaped := errors.AsType[proc.ProcessExitError](s.loss); reaped {
-		event = session.NewExitEvent(s.handle.request.Epoch, s.loss)
+		event = executionuc.NewExitEvent(s.handle.request.Epoch, s.loss)
 	}
 	_ = s.emit(ctx, event)
 }
 
 // emit preserves order through the live event stream or the explicit stop drain.
-func (s *protocol) emit(ctx context.Context, event session.DriverEvent) error {
+func (s *protocol) emit(ctx context.Context, event executionuc.DriverEvent) error {
 	if s.draining {
 		s.drained = append(s.drained, event)
 		return nil

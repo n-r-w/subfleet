@@ -8,7 +8,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // SettlementResult carries the calculated turn outcome from the selected settlement algorithm.
@@ -97,7 +97,7 @@ func (s *Stream) ObserveRecord(ctx context.Context, t *Transport, record framing
 	switch record.Type {
 	case framing.EventMessageEnd:
 		for _, progress := range s.settlement.Observe(record) {
-			if err := s.emit(ctx, t, session.NewOutputEvent(t.epoch, progress)); err != nil {
+			if err := s.emit(ctx, t, executionuc.NewOutputEvent(t.epoch, progress)); err != nil {
 				return err
 			}
 		}
@@ -172,7 +172,7 @@ func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line 
 // applyPromptReply orders a prompt response against the prior run before releasing the sender.
 func (s *Stream) applyPromptReply(ctx context.Context, t *Transport, err error) error {
 	if err == nil {
-		if commitErr := session.NewBarrierEvent(session.TurnAccepted, t.epoch).
+		if commitErr := executionuc.NewBarrierEvent(executionuc.TurnAccepted, t.epoch).
 			Publish(ctx, t.events); commitErr != nil {
 			return commitErr
 		}
@@ -180,15 +180,15 @@ func (s *Stream) applyPromptReply(ctx context.Context, t *Transport, err error) 
 		s.active = true
 		return nil
 	}
-	if _, refused := errors.AsType[session.RefusalError](err); !refused {
+	if _, refused := errors.AsType[executionuc.RefusalError](err); !refused {
 		// After ambiguous or non-turn input, subsequent untagged records cannot settle the prior run.
 		s.active = false
 	}
-	kind := session.SubmissionRejected
+	kind := executionuc.SubmissionRejected
 	if conflict, ok := errors.AsType[turnAttributionError](err); ok {
 		kind = conflict.kind
 	}
-	event := session.NewBarrierEvent(kind, t.epoch)
+	event := executionuc.NewBarrierEvent(kind, t.epoch)
 	event.Cause = err
 	if commitErr := event.Publish(ctx, t.events); commitErr != nil {
 		return commitErr
@@ -212,7 +212,7 @@ func (s *Stream) settle(ctx context.Context, t *Transport, record framing.Envelo
 // emitSettlement retains independent failures and defers cancellation until abort is confirmed.
 func (s *Stream) emitSettlement(ctx context.Context, t *Transport, flag *bool) error {
 	outcome := s.settlement.Settle(flag)
-	ev := session.NewSettlementEvent(t.epoch, outcome.Settlement)
+	ev := executionuc.NewSettlementEvent(t.epoch, outcome.Settlement)
 	interrupted := outcome.Aborted || (flag == nil && s.abortAcked)
 	if s.abort == nil || outcome.HasFailure || !interrupted {
 		return s.emit(ctx, t, ev)
@@ -226,7 +226,7 @@ func (s *Stream) emitSettlement(ctx context.Context, t *Transport, flag *bool) e
 }
 
 // emit transfers final observations to the interrupt worker once abort begins.
-func (s *Stream) emit(ctx context.Context, t *Transport, ev session.DriverEvent) error {
+func (s *Stream) emit(ctx context.Context, t *Transport, ev executionuc.DriverEvent) error {
 	if s.abort == nil {
 		return ev.Publish(ctx, t.events)
 	}
@@ -260,11 +260,11 @@ func (s *Stream) trackSteering(ctx context.Context, t *Transport, call *rpcCall,
 func (s *Stream) acknowledgeQueue(ctx context.Context, t *Transport, id string) error {
 	if s.steering.id != id || s.steering.phase == queueAwaitingInsertion || s.steering.phase == queueAmbiguous {
 		return s.applyPromptReply(ctx, t, turnAttributionError{
-			kind:  session.TurnConflict,
+			kind:  executionuc.TurnConflict,
 			cause: errSteeringAmbiguous,
 		})
 	}
-	if err := session.NewBarrierEvent(session.SteeringQueued, t.epoch).Publish(ctx, t.events); err != nil {
+	if err := executionuc.NewBarrierEvent(executionuc.SteeringQueued, t.epoch).Publish(ctx, t.events); err != nil {
 		return err
 	}
 	s.steering.acknowledged = true
@@ -277,11 +277,11 @@ func (s *Stream) applySteeringBoundary(ctx context.Context, t *Transport) error 
 	case queueDelivered:
 		s.steering = steeringDelivery{}
 		s.settlement.Reset()
-		return s.emit(ctx, t, session.NewBarrierEvent(session.SteeringDelivered, t.epoch))
+		return s.emit(ctx, t, executionuc.NewBarrierEvent(executionuc.SteeringDelivered, t.epoch))
 	case queueAmbiguous:
 		s.steering = steeringDelivery{}
 		s.active = false
-		ev := session.NewBarrierEvent(session.TurnConflict, t.epoch)
+		ev := executionuc.NewBarrierEvent(executionuc.TurnConflict, t.epoch)
 		ev.Cause = errSteeringAmbiguous
 		return s.emit(ctx, t, ev)
 	case queueAwaitingInsertion, queueInserted, queueRemoved:

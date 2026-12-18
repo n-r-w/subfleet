@@ -59,9 +59,13 @@ func TestServiceDelegation(t *testing.T) {
 		m.sessions.EXPECT().Send(t.Context(), "orch-1", "local-1", "follow-up").Return(nil)
 		m.sessions.EXPECT().Stop(t.Context(), "orch-1", "local-1").Return(execution.Stopped, nil)
 		turnState := execution.State{
-			ID:         "sf-1",
-			Status:     execution.Idle,
-			Revision:   1,
+			ID:     "sf-1",
+			Status: execution.Idle,
+			Version: execution.Version{
+				Revision:  1,
+				AttemptID: 1,
+			},
+			Attempt:    execution.Acknowledged,
 			LastSeq:    1,
 			HasRuntime: false,
 			Outcome:    mo.None[execution.Outcome](),
@@ -114,9 +118,13 @@ func TestServiceDelegation(t *testing.T) {
 					Total:   2,
 				})
 				turnState := execution.State{
-					ID:         "sf-1",
-					Status:     execution.Idle,
-					Revision:   1,
+					ID:     "sf-1",
+					Status: execution.Idle,
+					Version: execution.Version{
+						Revision:  1,
+						AttemptID: 1,
+					},
+					Attempt:    execution.Acknowledged,
 					LastSeq:    1,
 					HasRuntime: false,
 					Outcome:    mo.None[execution.Outcome](),

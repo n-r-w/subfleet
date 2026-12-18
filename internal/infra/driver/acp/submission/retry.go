@@ -6,21 +6,21 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // submitSteerDuringRetry replaces a pending retry backoff with a newly submitted steering prompt.
 func (s *State) submitSteerDuringRetry(
-	ctx context.Context, sessionID, prompt string, barrier session.DriverEventKind, command bool,
+	ctx context.Context, sessionID, prompt string, barrier executionuc.DriverEventKind, command bool,
 ) error {
 	if !s.SupportsSteering {
-		refusal := session.RefusalError{
+		refusal := executionuc.RefusalError{
 			Cause: errors.New("active ACP session does not support concurrent steering"),
 		}
 		_ = s.emitRejected(ctx, refusal)
 		return refusal
 	}
-	if err := s.Emit(ctx, session.NewBarrierEvent(barrier, s.Epoch)); err != nil {
+	if err := s.Emit(ctx, executionuc.NewBarrierEvent(barrier, s.Epoch)); err != nil {
 		return err
 	}
 	if s.BeforeTurn != nil {
@@ -35,7 +35,7 @@ func (s *State) submitSteerDuringRetry(
 		SessionID: sessionID,
 		Prompt:    blocks,
 	}); err != nil {
-		refusal := session.RefusalError{Cause: err}
+		refusal := executionuc.RefusalError{Cause: err}
 		_ = s.emitRejected(ctx, refusal)
 		return refusal
 	}
@@ -50,10 +50,10 @@ func (s *State) submitSteerDuringRetry(
 	s.pendingSteerIsCommand = false
 	s.pendingSteerBlocks = nil
 	s.Coalescer.Reset()
-	if err := s.Emit(ctx, session.NewBarrierEvent(session.SteeringQueued, s.Epoch)); err != nil {
+	if err := s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.SteeringQueued, s.Epoch)); err != nil {
 		return err
 	}
-	return s.Emit(ctx, session.NewBarrierEvent(session.SteeringDelivered, s.Epoch))
+	return s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.SteeringDelivered, s.Epoch))
 }
 
 // DispatchRetry sends the next retry attempt for the active turn after its backoff delay expires.
@@ -91,7 +91,7 @@ func (s *State) CancelPendingRetry(ctx context.Context) error {
 		return nil
 	}
 	s.clearTurnState()
-	return s.Emit(ctx, session.NewSettlementEvent(s.Epoch, execution.Settlement{
+	return s.Emit(ctx, executionuc.NewSettlementEvent(s.Epoch, execution.Settlement{
 		Response:     "",
 		Failure:      nil,
 		Stopped:      true,
@@ -150,5 +150,5 @@ func (s *State) emitDiagnostic(ctx context.Context, msg string) error {
 		Args:    nil,
 		Failed:  false,
 	}
-	return s.Emit(ctx, session.NewOutputEvent(s.Epoch, diag))
+	return s.Emit(ctx, executionuc.NewOutputEvent(s.Epoch, diag))
 }

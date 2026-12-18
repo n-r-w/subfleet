@@ -17,7 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestTwoRouteTmuxRecoveryAndErrors verifies saved-handler recovery, drain, dead-pane labels, and error paths.
@@ -129,7 +129,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	events := make(chan session.DriverEvent, 16)
+	events := make(chan executionuc.DriverEvent, 16)
 	drainCtx, stopDrain := context.WithCancel(t.Context())
 	defer stopDrain()
 	drainEvents(drainCtx, t, events)
@@ -138,12 +138,12 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	oldHandlerOnNewVer := preparedV2
 	oldHandlerOnNewVer.HandlerID = "v1-term"
 	oldHandlerOnNewVer.InstalledVersion = "2.0.0"
-	recoveredV1, err := svc.Recover(t.Context(), session.RecoveryRequest{
-		Operation:  session.ReattachSettled,
+	recoveredV1, err := svc.Recover(t.Context(), executionuc.RecoveryRequest{
+		Operation:  executionuc.ReattachSettled,
 		Epoch:      1,
 		BackendID:  "conv-1",
 		Checkpoint: "",
-		Resource: session.RetainedResource{
+		Resource: executionuc.RetainedResource{
 			Launch:  oldHandlerOnNewVer,
 			Runtime: string(runtimeJSON),
 		},
@@ -155,7 +155,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	require.Zero(t, v2ValidateCalls.Load())
 
 	// Act and Assert ReleaseResource for a v1-term retained resource invokes v1.ReleaseRuntime, not v2.
-	require.NoError(t, svc.ReleaseResource(t.Context(), session.RetainedResource{
+	require.NoError(t, svc.ReleaseResource(t.Context(), executionuc.RetainedResource{
 		Launch:  oldHandlerOnNewVer,
 		Runtime: string(runtimeJSON),
 	}))
@@ -172,12 +172,12 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 		InputPending: false,
 	})
 	require.NoError(t, err)
-	_, err = svc.Recover(t.Context(), session.RecoveryRequest{
-		Operation:  session.InspectRetained,
+	_, err = svc.Recover(t.Context(), executionuc.RecoveryRequest{
+		Operation:  executionuc.InspectRetained,
 		Epoch:      0,
 		BackendID:  "",
 		Checkpoint: "",
-		Resource: session.RetainedResource{
+		Resource: executionuc.RetainedResource{
 			Launch:  oldHandlerOnNewVer,
 			Runtime: string(badStateJSON),
 		},
@@ -185,12 +185,12 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	require.ErrorContains(t, err, "invalid v1 runtime state")
 
 	// Act and Assert DrainInterrupted on v2 does not resend InterruptKey.
-	drainedV2, err := svc.Recover(t.Context(), session.RecoveryRequest{
-		Operation:  session.DrainInterrupted,
+	drainedV2, err := svc.Recover(t.Context(), executionuc.RecoveryRequest{
+		Operation:  executionuc.DrainInterrupted,
 		Epoch:      1,
 		BackendID:  "conv-1",
 		Checkpoint: "",
-		Resource: session.RetainedResource{
+		Resource: executionuc.RetainedResource{
 			Launch:  preparedV2,
 			Runtime: string(runtimeJSON),
 		},
@@ -204,12 +204,12 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	// Act and Assert unsupported saved handler allows InspectRetained and returns handle on ReattachSettled.
 	badLaunch := preparedV2
 	badLaunch.HandlerID = "removed-term"
-	inspected, err := svc.Recover(t.Context(), session.RecoveryRequest{
-		Operation:  session.InspectRetained,
+	inspected, err := svc.Recover(t.Context(), executionuc.RecoveryRequest{
+		Operation:  executionuc.InspectRetained,
 		Epoch:      0,
 		BackendID:  "",
 		Checkpoint: "",
-		Resource: session.RetainedResource{
+		Resource: executionuc.RetainedResource{
 			Launch:  badLaunch,
 			Runtime: string(runtimeJSON),
 		},
@@ -217,19 +217,19 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, inspected.Handle)
 
-	reattachBad, err := svc.Recover(t.Context(), session.RecoveryRequest{
-		Operation:  session.ReattachSettled,
+	reattachBad, err := svc.Recover(t.Context(), executionuc.RecoveryRequest{
+		Operation:  executionuc.ReattachSettled,
 		Epoch:      1,
 		BackendID:  "conv-1",
 		Checkpoint: "",
-		Resource: session.RetainedResource{
+		Resource: executionuc.RetainedResource{
 			Launch:  badLaunch,
 			Runtime: string(runtimeJSON),
 		},
 	}, nil)
 	require.EqualError(t, err, `unsupported saved handler "removed-term" for CLI version "2.0.0"`)
 	require.NotNil(t, reattachBad.Handle)
-	require.NoError(t, svc.ReleaseResource(t.Context(), session.RetainedResource{
+	require.NoError(t, svc.ReleaseResource(t.Context(), executionuc.RetainedResource{
 		Launch:  badLaunch,
 		Runtime: string(runtimeJSON),
 	}))
@@ -237,12 +237,12 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 
 	// Act and Assert dead pane formats diagnostic using registered profile label.
 	require.NoError(t, os.WriteFile(f.paneDeadFile, []byte("1"), 0o600))
-	deadRes, err := svc.Recover(t.Context(), session.RecoveryRequest{
-		Operation:  session.InspectRetained,
+	deadRes, err := svc.Recover(t.Context(), executionuc.RecoveryRequest{
+		Operation:  executionuc.InspectRetained,
 		Epoch:      0,
 		BackendID:  "",
 		Checkpoint: "",
-		Resource: session.RetainedResource{
+		Resource: executionuc.RetainedResource{
 			Launch:  badLaunch,
 			Runtime: string(runtimeJSON),
 		},
@@ -319,7 +319,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.ErrorContains(t, svc.ValidateSaved(unregLaunch), `unknown saved terminal profile "missing"`)
-	_, launchErr := svc.Launch(t.Context(), unregLaunch, session.LaunchRequest{
+	_, launchErr := svc.Launch(t.Context(), unregLaunch, executionuc.LaunchRequest{
 		ID:          "sf-unreg",
 		Agent:       "worker",
 		Depth:       1,

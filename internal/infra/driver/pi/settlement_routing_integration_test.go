@@ -21,7 +21,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestTwoRouteSettlementIsolation verifies overriding newSettlement selects isolated per-handle callbacks.
@@ -77,7 +77,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 	require.NoError(t, err)
 	svc := newWithCompatibility(table)
 
-	settings := session.LaunchSettings{
+	settings := executionuc.LaunchSettings{
 		Initiator: "default",
 		Agent:     "worker",
 		Depth:     0,
@@ -114,7 +114,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 
 	// Act by launching two separate handles and submitting one prompt to each.
 	runOne := func(id string) ([]string, string) {
-		events := make(chan session.DriverEvent, 8)
+		events := make(chan executionuc.DriverEvent, 8)
 		var mu sync.Mutex
 		var texts []string
 		var settled string
@@ -128,9 +128,9 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 					return
 				case ev := <-events:
 					mu.Lock()
-					if ev.Kind == session.Output {
+					if ev.Kind == executionuc.Output {
 						texts = append(texts, ev.Progress.MustGet().Text)
-					} else if ev.Kind == session.TurnSettled {
+					} else if ev.Kind == executionuc.TurnSettled {
 						settled = ev.Result.MustGet().Response
 						done.Store(true)
 					}
@@ -141,7 +141,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 				}
 			}
 		}()
-		h, launchErr := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+		h, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 			ID:          id,
 			Agent:       "worker",
 			Depth:       0,
@@ -152,7 +152,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 		}, events)
 		require.NoError(t, launchErr)
 		t.Cleanup(func() { _ = h.Close() })
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "hi",
 			Context: "",
 		}, false))

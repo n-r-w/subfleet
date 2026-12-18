@@ -29,7 +29,7 @@ func TestTerminalPrecedence(t *testing.T) {
 	require.Equal(t, Running, running.Status)
 
 	// Act when an explicit interrupt drains that answer before a synthetic stop.
-	drained := completed.Stop(Suspended, Acknowledged)
+	drained := completed.Stop(Suspended)
 
 	// Assert cleanup cannot turn an already observed result into a stop.
 	require.Equal(t, completed, drained)
@@ -47,9 +47,11 @@ func TestTerminalPrecedence(t *testing.T) {
 	require.True(t, stopped.Failure.IsNone())
 
 	// Act before initial acknowledgment when an input might already have been delivered.
-	pending := reserved.Stop(Error, Dispatching)
+	reserved.Attempt = Dispatching
+	pending := reserved.Stop(Error)
 
 	// Assert the stop preserves delivery uncertainty without claiming a response.
+	require.Equal(t, Canceled, pending.Attempt)
 	require.Equal(t, Stopped, pending.Outcome.OrEmpty())
 	require.True(t, pending.Failure.OrEmpty().Uncertain)
 	require.True(t, pending.Response.IsNone())
@@ -77,6 +79,8 @@ func TestAttemptFailure(t *testing.T) {
 	handled := Dispatching.SubmissionFailure(CodePromptHandled, cause)
 
 	// Assert refusal and handling are both certain but only handling may have effects.
+	require.Equal(t, Refused, refusal.Disposition())
+	require.Equal(t, Uncertain, during.Disposition())
 	require.False(t, refusal.Uncertain)
 	require.False(t, refusal.MayHaveEffects)
 	require.False(t, handled.Uncertain)

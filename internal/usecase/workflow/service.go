@@ -4,10 +4,10 @@ package workflow
 import (
 	"sync"
 
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // Service owns workflow operations, task guidance and the process-local failure view.
@@ -24,7 +24,7 @@ type Service struct {
 // Service serves the workflow tools, session worker and local operator.
 var (
 	_ mcp.Workflows                = (*Service)(nil)
-	_ session.WorkflowSupport      = (*Service)(nil)
+	_ executionuc.WorkflowSupport  = (*Service)(nil)
 	_ operator.WorkflowDiagnostics = (*Service)(nil)
 	_ hook.Workflows               = (*Service)(nil)
 )

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
+	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )

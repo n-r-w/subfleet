@@ -36,8 +36,8 @@ func (v View) QueueSteering(number int64) (int64, bool) {
 }
 
 // CanDeliverSteering requires both a queued candidate and an active recipient.
-func (v View) CanDeliverSteering(queued bool) bool {
-	return queued && v.Status == execution.Running
+func (v View) CanDeliverSteering() bool {
+	return v.Attempt == execution.Queued && v.Status == execution.Running
 }
 
 const (
@@ -54,9 +54,11 @@ func (v View) UnconfirmedSteering(cause error) (View, execution.EventKind) {
 	}
 	v.Response = mo.None[string]()
 	if v.Outcome.OrEmpty() == execution.Stopped && cause == nil {
+		v.Attempt = execution.Canceled
 		v.Failure = mo.None[execution.FailureError]()
 		return v, execution.TurnFinished
 	}
+	v.Attempt = execution.Uncertain
 	v.Outcome = mo.Some(execution.Failed)
 	v.Failure = mo.Some(execution.Dispatching.Failure(
 		CodeSteeringUnconfirmed, errors.Join(errors.New(SteeringUnconfirmed), cause),

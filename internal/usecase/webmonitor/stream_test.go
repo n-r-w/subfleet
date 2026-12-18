@@ -238,7 +238,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	// Throttle fires #1: re-subscribes changes2 BEFORE reading state, detects uncomparable fault -> session_updated.
 	faultRec := baseRec
 	faultRec.View.LastSeq = 3
-	faultRec.View.Revision = 3
+	faultRec.View.Version.Revision = 3
 	faultView := makeSessionView(
 		"sf-live", "", "", "", execution.Error, 3, false,
 		mo.Some(execution.Failed), mo.None[string](), mo.Some(execution.FailureError{

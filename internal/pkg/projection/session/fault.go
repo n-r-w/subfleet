@@ -13,7 +13,7 @@ func OverlayWriteFault(
 	view delegation.View, faults map[string]delegation.View,
 ) (delegation.View, mo.Option[execution.FailureError], bool) {
 	fault, found := faults[view.ID]
-	if !found || fault.Revision != view.Revision {
+	if !found || fault.Version != view.Version {
 		return view, mo.None[execution.FailureError](), false
 	}
 

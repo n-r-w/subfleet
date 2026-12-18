@@ -1,0 +1,74 @@
+package execution
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+)
+
+// AdmitAttempt fences a follow-up before preparation, without publishing an input or changing the result.
+func (s *Service) AdmitAttempt(ctx context.Context, state execution.State, promptNumber int64) error {
+	const admit = `UPDATE sessions SET execution_revision=?, attempt_id=?
+ WHERE id=? AND execution_revision=? AND attempt_id=?`
+	return s.db.Transact(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(
+			ctx,
+			admit,
+			state.Version.Revision,
+			state.Version.AttemptID,
+			state.ID,
+			state.Version.Revision-1,
+			state.Version.AttemptID-1,
+		)
+		if err != nil {
+			return fmt.Errorf("admit attempt for %s: %w", state.ID, err)
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return fmt.Errorf(
+				"session %s stale at revision %d attempt %d",
+				state.ID,
+				state.Version.Revision-1,
+				state.Version.AttemptID-1,
+			)
+		}
+		return insertAttempt(ctx, tx, state, promptNumber)
+	})
+}
+
+func insertAttempt(ctx context.Context, tx *sql.Tx, state execution.State, promptNumber int64) error {
+	const insert = `INSERT INTO execution_attempts(session_id,attempt_id,prompt_number,phase) VALUES (?,?,?,?)`
+	if _, err := tx.ExecContext(
+		ctx,
+		insert,
+		state.ID,
+		state.Version.AttemptID,
+		promptNumber,
+		state.Attempt,
+	); err != nil {
+		return fmt.Errorf("insert attempt %d for %s: %w", state.Version.AttemptID, state.ID, err)
+	}
+	return nil
+}
+
+// advanceAttempt retains the exact evidence for the latest phase, not later output of the accepted turn.
+func advanceAttempt(ctx context.Context, tx *sql.Tx, state execution.State, seq int64) error {
+	const advance = `UPDATE execution_attempts SET phase=?,evidence_seq=? WHERE session_id=? AND attempt_id=? AND phase<>?`
+	if _, err := tx.ExecContext(
+		ctx,
+		advance,
+		state.Attempt,
+		seq,
+		state.ID,
+		state.Version.AttemptID,
+		state.Attempt,
+	); err != nil {
+		return fmt.Errorf("advance attempt %d for %s: %w", state.Version.AttemptID, state.ID, err)
+	}
+	return nil
+}

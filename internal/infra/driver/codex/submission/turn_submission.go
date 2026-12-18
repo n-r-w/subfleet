@@ -14,7 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	codexsession "github.com/n-r-w/subfleet/internal/infra/driver/codex/session"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TurnCallbacks binds turn-observer state mutations without coupling submission to settlement.
@@ -32,13 +32,13 @@ type TurnCallbacks struct {
 type State struct {
 	Transport *codexsession.Transport
 	Plan      launch.Snapshot
-	Request   session.LaunchRequest
-	Events    chan<- session.DriverEvent
+	Request   executionuc.LaunchRequest
+	Events    chan<- executionuc.DriverEvent
 	Thread    *string
 	Seen      map[string]struct{}
 	Uncertain *error
 	Loss      *error
-	Drained   *[]session.DriverEvent
+	Drained   *[]executionuc.DriverEvent
 	Acquire   func(ctx context.Context, saved string) error
 	Callbacks TurnCallbacks
 }
@@ -66,7 +66,7 @@ func (p *earlyNotifications) collect(frame framing.Envelope) error {
 }
 
 // Submit commits acceptance before attributing early and subsequent notifications to the new input.
-func (s *State) Submit(handleCtx, ctx context.Context, input session.Input) error {
+func (s *State) Submit(handleCtx, ctx context.Context, input executionuc.Input) error {
 	if *s.Thread == "" {
 		if err := s.Acquire(ctx, s.Request.BackendID); err != nil {
 			return err
@@ -161,7 +161,7 @@ func (s *State) noteNaturalSettlement(refusal error) bool {
 	drained := *s.Drained
 	for i := range drained {
 		event := &drained[i]
-		if event.Kind == session.TurnSettled && !event.Result.OrEmpty().Stopped {
+		if event.Kind == executionuc.TurnSettled && !event.Result.OrEmpty().Stopped {
 			event.Cause = refusal
 			return true
 		}
@@ -170,13 +170,13 @@ func (s *State) noteNaturalSettlement(refusal error) bool {
 }
 
 // publishBarrier waits for the actor to persist a protocol boundary.
-func (s *State) publishBarrier(ctx context.Context, kind session.DriverEventKind) error {
-	return session.NewBarrierEvent(kind, s.Request.Epoch).Publish(ctx, s.Events)
+func (s *State) publishBarrier(ctx context.Context, kind executionuc.DriverEventKind) error {
+	return executionuc.NewBarrierEvent(kind, s.Request.Epoch).Publish(ctx, s.Events)
 }
 
 // accept commits the prompt before any of its output can be emitted.
 func (s *State) accept(ctx context.Context) error {
-	return s.publishBarrier(ctx, session.TurnAccepted)
+	return s.publishBarrier(ctx, executionuc.TurnAccepted)
 }
 
 // inputText carries a plain text prompt with no annotated elements.
@@ -255,7 +255,7 @@ func acceptedID(seen map[string]struct{}, method, prior string, raw jsontext.Val
 // reject orders a definite refusal before prior progress and fences observation after uncertain delivery.
 func (s *State) reject(ctx context.Context, cause error, refused bool, early earlyNotifications) error {
 	if refused {
-		cause = session.RefusalError{Cause: cause}
+		cause = executionuc.RefusalError{Cause: cause}
 	} else {
 		s.Callbacks.ClearTurn()
 		*s.Uncertain = cause
@@ -263,7 +263,7 @@ func (s *State) reject(ctx context.Context, cause error, refused bool, early ear
 	if *s.Loss != nil || ctx.Err() != nil {
 		return cause
 	}
-	event := session.NewBarrierEvent(session.SubmissionRejected, s.Request.Epoch)
+	event := executionuc.NewBarrierEvent(executionuc.SubmissionRejected, s.Request.Epoch)
 	event.Cause = cause
 	if err := event.Publish(ctx, s.Events); err != nil {
 		return errors.Join(cause, err)
@@ -320,7 +320,7 @@ func (s *State) finishSteer(handleCtx, ctx context.Context, delivery steerDelive
 	if err == nil {
 		return nil
 	}
-	if *s.Loss == nil && (errors.Is(err, context.Canceled) || errors.Is(err, session.ErrStaleHandle)) {
+	if *s.Loss == nil && (errors.Is(err, context.Canceled) || errors.Is(err, executionuc.ErrStaleHandle)) {
 		// Stop canceled the candidate, not the verified native turn. Drain only its terminal evidence.
 		s.Callbacks.MarkTerminalOnly()
 		return err

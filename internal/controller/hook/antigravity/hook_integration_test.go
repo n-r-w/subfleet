@@ -38,19 +38,19 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/hookclient"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/hookstate"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
-	sessionrepo "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	cataloguc "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/clienthook"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	hookuc "github.com/n-r-w/subfleet/internal/usecase/hook"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	operatoruc "github.com/n-r-w/subfleet/internal/usecase/operator"
 	orchestratoruc "github.com/n-r-w/subfleet/internal/usecase/orchestrator"
-	sessionuc "github.com/n-r-w/subfleet/internal/usecase/session"
 	statusuc "github.com/n-r-w/subfleet/internal/usecase/status"
 	workflowuc "github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
@@ -61,9 +61,9 @@ type hookHarness struct {
 	store         *hookstate.Store
 	daemon        *hookclient.Client
 	orchestrators *orchestratoruc.Service
-	sessions      *sessionuc.Service
+	sessions      *executionuc.Service
 	workflows     *workflowuc.Service
-	repo          *sessionrepo.Service
+	repo          *executionrepo.Service
 	queries       *inspection.Service
 	catalog       *cataloguc.Service
 	workDir       string
@@ -253,7 +253,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 	})
 	dirs := projectdir.New()
 	runs := runstore.New(db)
-	repo := sessionrepo.New(db, runs)
+	repo := executionrepo.New(db, runs)
 	queries := inspection.New(db.Reader)
 	observations := live.New()
 	workflows := workflowuc.New(runs, observations, dirs, agents, workflowuc.ActivationText{
@@ -261,7 +261,15 @@ func newHookHarness(t *testing.T) *hookHarness {
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
 
-	sessions := sessionuc.New(repo, queries, dirs, agents, workflows, observations, map[driver.Kind]sessionuc.Driver{})
+	sessions := executionuc.New(
+		repo,
+		queries,
+		dirs,
+		agents,
+		workflows,
+		observations,
+		map[driver.Kind]executionuc.Driver{},
+	)
 	orchestrators := orchestratoruc.New(registration.New(db), dirs, observations, time.Now)
 	statusSvc := statusuc.New(queries, observations, sessions.Shutdown(), time.Now)
 	hooks := hookuc.New(agents, orchestrators, statusSvc, workflows)
@@ -313,14 +321,14 @@ func (h *hookHarness) runHook(
 
 func (h *hookHarness) createStartingSession(t *testing.T, owner, agent, desc string) delegation.View {
 	t.Helper()
-	view, err := h.repo.CreateSession(t.Context(), sessionuc.NewSession{
+	view, err := h.repo.CreateSession(t.Context(), executionuc.NewSession{
 		Assignment:   mo.None[workflow.Run](),
 		Owner:        owner,
 		CWD:          h.workDir,
 		PhysicalCWD:  h.workDir,
 		GitCommonDir: mo.None[string](),
 		Description:  desc,
-		Settings: sessionuc.LaunchSettings{
+		Settings: executionuc.LaunchSettings{
 			Initiator:      config.Orchestrator,
 			Agent:          agent,
 			Depth:          1,
@@ -337,7 +345,7 @@ func (h *hookHarness) createStartingSession(t *testing.T, owner, agent, desc str
 			ServerSettings: nil,
 			ManagedAgent:   "",
 		},
-		Prepared: sessionuc.PreparedLaunch{
+		Prepared: executionuc.PreparedLaunch{
 			Driver:           driver.PiRPC,
 			HandlerID:        "test",
 			InstalledVersion: "1.0.0",
@@ -572,19 +580,19 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// Arrange first-turn acceptance and an active delegated workflow run for analyst.
 	acceptedView := analystView
 	acceptedView.Status = execution.Running
-	acceptedView.Revision++
-	_, err = h.repo.CommitTurn(t.Context(), sessionuc.TurnUpdate{
+	acceptedView.Version.Revision++
+	_, err = h.repo.CommitTurn(t.Context(), executionuc.TurnUpdate{
 		FailedAssignment:  mo.None[string](),
 		View:              acceptedView,
 		Event:             execution.TurnAccepted,
 		BackendID:         "",
 		Prompt:            "",
-		Assignment:        sessionuc.AssignmentDeferPending,
+		Assignment:        executionuc.AssignmentDeferPending,
 		Progress:          execution.Progress{},
 		Detail:            nil,
 		SubmissionFailure: mo.None[execution.FailureError](),
-		Binding:           sessionuc.PreparedLaunch{},
-		DriverState:       sessionuc.DriverState{},
+		Binding:           executionuc.PreparedLaunch{},
+		DriverState:       executionuc.DriverState{},
 		PaneScreen:        "",
 		PromptNumber:      0,
 		EventPromptNumber: 0,
@@ -710,14 +718,14 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 	resolvedC, err := projectdir.New().ResolveWorkingDirectory(repoC)
 	require.NoError(t, err)
 
-	child, err := h.repo.CreateSession(t.Context(), sessionuc.NewSession{
+	child, err := h.repo.CreateSession(t.Context(), executionuc.NewSession{
 		Assignment:   mo.None[workflow.Run](),
 		Owner:        mainActor.OrchestratorID.MustGet(),
 		CWD:          repoB,
 		PhysicalCWD:  resolvedB,
 		GitCommonDir: mo.None[string](),
 		Description:  "cross-repo investigation",
-		Settings: sessionuc.LaunchSettings{
+		Settings: executionuc.LaunchSettings{
 			Initiator:      config.Orchestrator,
 			Agent:          "analyst",
 			Depth:          1,
@@ -734,7 +742,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 			ServerSettings: nil,
 			ManagedAgent:   "",
 		},
-		Prepared: sessionuc.PreparedLaunch{
+		Prepared: executionuc.PreparedLaunch{
 			Driver:           driver.PiRPC,
 			HandlerID:        "h",
 			InstalledVersion: "1.0",

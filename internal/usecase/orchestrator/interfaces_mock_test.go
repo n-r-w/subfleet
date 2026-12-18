@@ -16,6 +16,7 @@ import (
 	reflect "reflect"
 
 	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
+	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -74,12 +75,12 @@ func (mr *MockRepositoryMockRecorder) OrchestratorID(ctx, tokenHash, parentSessi
 }
 
 // ReadIdentity mocks base method.
-func (m *MockRepository) ReadIdentity(ctx context.Context, id string) (delegation.Identity, bool, int64, error) {
+func (m *MockRepository) ReadIdentity(ctx context.Context, id string) (delegation.Identity, bool, execution.Version, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReadIdentity", ctx, id)
 	ret0, _ := ret[0].(delegation.Identity)
 	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(int64)
+	ret2, _ := ret[2].(execution.Version)
 	ret3, _ := ret[3].(error)
 	return ret0, ret1, ret2, ret3
 }

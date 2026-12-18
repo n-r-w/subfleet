@@ -14,7 +14,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // Pi CLI flag constants and delimiters.
@@ -99,8 +99,8 @@ func BuildArgs(snapshot Snapshot, id string, cold bool) []string {
 func StartProcess(
 	ctx context.Context,
 	snapshot Snapshot,
-	req session.LaunchRequest,
-	events chan<- session.DriverEvent,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
 	buildArgs func(Snapshot, string, bool) []string,
 ) (*proc.Process, error) {
 	native := req.BackendID
@@ -110,7 +110,7 @@ func StartProcess(
 			return nil, fmt.Errorf("allocate Pi conversation ID: %w", idErr)
 		}
 		native = id.String()
-		if bindErr := session.NewBackendBoundEvent(req.Epoch, native).Publish(ctx, events); bindErr != nil {
+		if bindErr := executionuc.NewBackendBoundEvent(req.Epoch, native).Publish(ctx, events); bindErr != nil {
 			return nil, bindErr
 		}
 	} else if validateErr := uuid.Validate(native); validateErr != nil {

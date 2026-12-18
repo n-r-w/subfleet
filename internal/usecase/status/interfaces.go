@@ -18,7 +18,7 @@ type SessionReader interface {
 // Temporal invariant: callers waiting on changes must call SubscribeChanges before ReadSessions
 // so no commit or write fault can be missed between reading and sleeping. When overlaying a live
 // write fault during Wait, callers must apply it only when view.Outcome.IsNone() &&
-// view.Revision == fault.Revision so a fault from a newer turn cannot settle an older snapshot;
+// view.Version == fault.Version so a fault from a newer turn cannot settle an older snapshot;
 // the pre-subscribed wake channel guarantees Wait will reread the newer committed state.
 type LiveObserver interface {
 	WriteFault(sessionID string) (delegation.View, bool)

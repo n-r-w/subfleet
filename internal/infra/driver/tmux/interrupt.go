@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // prepareFollowUp settles or interrupts the previous turn before accepting a new prompt.
@@ -20,15 +20,15 @@ func (h *handle) prepareFollowUp(ctx context.Context) error {
 }
 
 // Interrupt drains attributable observations while the actor fences new input.
-func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
+func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.draining = true
 	if h.uncertain {
 		return nil, errors.New("cannot interrupt a pane with unconfirmed terminal input")
 	}
-	var events []session.DriverEvent
-	collect := func(ctx context.Context, sample []session.DriverEvent) error {
+	var events []executionuc.DriverEvent
+	collect := func(ctx context.Context, sample []executionuc.DriverEvent) error {
 		events = append(events, sample...)
 		return ctx.Err()
 	}
@@ -72,13 +72,13 @@ func (h *handle) interruptActive(ctx context.Context, sink observationSink) erro
 			if _, err := h.waitReady(ctx); err != nil {
 				return err
 			}
-			event := session.NewSettlementEvent(h.epoch, execution.Settlement{
+			event := executionuc.NewSettlementEvent(h.epoch, execution.Settlement{
 				Response:     "",
 				Failure:      nil,
 				Stopped:      true,
 				NonResumable: false,
 			})
-			if err := sink(ctx, []session.DriverEvent{event}); err != nil {
+			if err := sink(ctx, []executionuc.DriverEvent{event}); err != nil {
 				return err
 			}
 			h.active, h.interruptSent = nil, false
@@ -99,7 +99,7 @@ func (h *handle) sendInterrupt(ctx context.Context) error {
 	if _, err := h.terminal.livePane(ctx); err != nil {
 		return err
 	}
-	intent := session.NewBarrierEvent(session.InterruptIntent, h.epoch)
+	intent := executionuc.NewBarrierEvent(executionuc.InterruptIntent, h.epoch)
 	if err := intent.Publish(ctx, h.events); err != nil {
 		return err
 	}

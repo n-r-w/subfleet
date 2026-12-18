@@ -1,0 +1,332 @@
+//go:build !integration
+
+package execution
+
+import (
+	"context"
+	"testing"
+	"testing/synctest"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+)
+
+// TestShutdownDuringPreparation checks that Close cancels and joins even an unreserved Start.
+func TestShutdownDuringPreparation(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a probe that returns late after observing cancellation.
+		ctrl := gomock.NewController(t)
+		catalog, dirs := NewMockCatalogPolicy(ctrl), NewMockProjectDirResolver(ctrl)
+		repo, adapter := NewMockSessionRepository(ctrl), NewMockDriver(ctrl)
+		s := New(repo, nil, dirs, catalog, nil, newPublisher(t), map[driver.Kind]Driver{driver.PiRPC: adapter})
+		req := mcp.StartRequest{
+			Agent:       "worker",
+			CWD:         "/project",
+			Description: "work",
+			Prompt:      "start",
+		}
+		settings := testLaunchSettings()
+		catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, mo.None[workflow.Definition](), nil)
+		dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return(req.CWD, nil)
+		entered, unblock := make(chan context.Context, 1), make(chan struct{})
+		defer close(unblock)
+		adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, req.CWD).DoAndReturn(
+			func(ctx context.Context, _ LaunchSettings, _ string) (PreparedLaunch, error) {
+				entered <- ctx
+				<-unblock
+				return PreparedLaunch{}, ctx.Err()
+			})
+		repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil)
+		started, closed := make(chan error, 1), make(chan error, 1)
+		go func() { _, err := s.Start(t.Context(), "owner", testActor(), req); started <- err }()
+		probe := <-entered
+
+		// Act while the worker is still preparing the launch.
+		go func() { closed <- s.Close(t.Context()) }()
+		synctest.Wait()
+
+		// Assert shutdown cancels the probe but does not close storage under it.
+		require.ErrorIs(t, probe.Err(), context.Canceled)
+		require.Empty(t, closed)
+		unblock <- struct{}{}
+		require.ErrorIs(t, <-started, context.Canceled)
+		require.NoError(t, <-closed)
+		_, err := s.Start(t.Context(), "owner", testActor(), req)
+		require.ErrorIs(t, err, errClosing)
+	})
+}
+
+// TestStartCancellationAfterReservation distinguishes a disconnected caller from explicit cancellation.
+func TestStartCancellationAfterReservation(t *testing.T) {
+	t.Parallel()
+	for _, shutdown := range []bool{false, true} {
+		name := "Stop"
+		if shutdown {
+			name = "shutdown"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { checkLateStart(t, shutdown) })
+		})
+	}
+}
+
+// checkLateStart exercises both release paths with a late first handle.
+func checkLateStart(t *testing.T, shutdown bool) {
+	t.Helper()
+	// Arrange an initial launch that returns a handle only after cancellation.
+	ctrl := gomock.NewController(t)
+	catalog, dirs := NewMockCatalogPolicy(ctrl), NewMockProjectDirResolver(ctrl)
+	repo, queries := NewMockSessionRepository(ctrl), NewMockViewReader(ctrl)
+	adapter, handle := NewMockDriver(ctrl), NewMockAgentHandle(ctrl)
+	s := New(repo, queries, dirs, catalog, nil, newPublisher(t), map[driver.Kind]Driver{driver.PiRPC: adapter})
+	req := mcp.StartRequest{
+		Agent:       "worker",
+		CWD:         "/project",
+		Description: "work",
+		Prompt:      "start",
+	}
+	view := delegation.View{
+		State:       execution.Reserve("global"),
+		LocalID:     "local",
+		Agent:       req.Agent,
+		Description: req.Description,
+	}
+	settings, prepared := testLaunchSettings(), testPreparedLaunch()
+	catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, mo.None[workflow.Definition](), nil)
+	dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return(req.CWD, nil)
+	adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, req.CWD).Return(prepared, nil)
+	dirs.EXPECT().ResolveGitCommonDir(gomock.Any(), req.CWD).Return(mo.None[string](), nil)
+	repo.EXPECT().CreateSession(gomock.Any(), gomock.Any()).Return(view, nil)
+	entered, unblock := make(chan context.Context, 1), make(chan struct{})
+	defer close(unblock)
+	adapter.EXPECT().Launch(gomock.Any(), prepared, gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, _ PreparedLaunch, _ LaunchRequest, _ chan<- DriverEvent) (AgentHandle, error) {
+			entered <- ctx
+			<-unblock
+			return handle, nil
+		})
+	outcome := execution.Stopped
+	if shutdown {
+		outcome = execution.Failed
+		repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil)
+	} else {
+		queries.EXPECT().ReadSessions(gomock.Any(), "owner", view.LocalID).Return([]delegation.View{view}, nil)
+	}
+	handle.EXPECT().Close()
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
+		return u.Event == execution.TurnFinished && u.View.Version.AttemptID == 1 &&
+			u.View.Attempt == execution.Canceled && u.View.Outcome.OrEmpty() == outcome
+	}))
+
+	// Act by disconnecting just the Start caller after reservation.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	started := make(chan error, 1)
+	go func() { _, err := s.Start(ctx, "owner", testActor(), req); started <- err }()
+	lifetime := <-entered
+	cancel()
+
+	// Assert the caller has an unknown outcome and the launch is still active.
+	require.Equal(t, delegation.StartOutcomeUnknown.WithCause(context.Canceled), <-started)
+	require.NoError(t, lifetime.Err())
+
+	// Act by stopping the conversation or draining the daemon.
+	done := make(chan error, 1)
+	go func() {
+		if shutdown {
+			done <- s.Close(t.Context())
+		} else {
+			_, err := s.Stop(t.Context(), "owner", view.LocalID)
+			done <- err
+		}
+	}()
+	synctest.Wait()
+
+	// Assert the late handle is closed exactly once, with no attempt to submit or interrupt.
+	require.ErrorIs(t, lifetime.Err(), context.Canceled)
+	require.Empty(t, done)
+	unblock <- struct{}{}
+	require.NoError(t, <-done)
+}
+
+// testLaunchSettings supplies an authorized selection before the driver probe.
+func testLaunchSettings() LaunchSettings {
+	return LaunchSettings{
+		Initiator:      "owner",
+		Agent:          "worker",
+		Depth:          1,
+		IdleTTLSeconds: 0,
+		Role:           config.Agent{},
+		Backend: config.Backend{
+			Driver:    driver.PiRPC,
+			Profile:   "",
+			Bin:       "",
+			ExtraArgs: nil,
+			Env:       nil,
+			Settings:  nil,
+		},
+		ServerSettings: nil,
+		ManagedAgent:   "",
+	}
+}
+
+// testPreparedLaunch supplies a fully resolved selection.
+func testPreparedLaunch() PreparedLaunch {
+	return PreparedLaunch{
+		Driver:           driver.PiRPC,
+		HandlerID:        "handler",
+		InstalledVersion: "1",
+		Snapshot:         []byte("launch"),
+		ManagedAgent:     "",
+	}
+}
+
+// coldView represents a completed conversation without a resident handle.
+func coldView() delegation.View {
+	state := execution.Reserve("global").BeginTurn().Settle(execution.Settlement{})
+	state.Status = execution.Suspended
+	return delegation.View{
+		State:       state,
+		LocalID:     "local",
+		Agent:       "worker",
+		Description: "task",
+	}
+}
+
+// TestStopDuringColdRead cancels eligibility work before an unadmitted command can start a worker.
+func TestStopDuringColdRead(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a cold conversation whose saved launch has not been loaded yet.
+		ctrl := gomock.NewController(t)
+		repo, queries := NewMockSessionRepository(ctrl), NewMockViewReader(ctrl)
+		s := New(repo, queries, nil, nil, nil, newPublisher(t), nil)
+		view := coldView()
+		queries.EXPECT().ReadSessions(gomock.Any(), "owner", view.LocalID).Return([]delegation.View{view}, nil).Times(2)
+		read, unblock := make(chan context.Context, 1), make(chan struct{})
+		defer close(unblock)
+		repo.EXPECT().ReadLaunch(gomock.Any(), view.ID).DoAndReturn(
+			func(ctx context.Context, _ string) (SavedLaunch, string, error) {
+				read <- ctx
+				<-unblock
+				// Return success late to prove the actor also checks its load lifetime.
+				return SavedLaunch{}, "", nil
+			})
+		sent := make(chan error, 1)
+		go func() { sent <- s.Send(t.Context(), "owner", view.LocalID, "follow-up") }()
+		load := <-read
+
+		// Act before the actor has enough information to admit the candidate.
+		stopped := make(chan commandResult, 1)
+		go func() {
+			outcome, err := s.Stop(t.Context(), "owner", view.LocalID)
+			stopped <- commandResult{
+				outcome: outcome,
+				err:     err,
+			}
+		}()
+		synctest.Wait()
+
+		// Assert Stop only needs the prior result and the canceled read cannot dispatch.
+		require.ErrorIs(t, load.Err(), context.Canceled)
+		require.Len(t, stopped, 1)
+		result := <-stopped
+		require.NoError(t, result.err)
+		require.Equal(t, execution.Completed, result.outcome)
+		unblock <- struct{}{}
+		require.ErrorIs(t, <-sent, context.Canceled)
+	})
+}
+
+// TestStopDuringColdLaunch fences a late handle and overtakes waiting, unadmitted sends.
+func TestStopDuringColdLaunch(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a suspended conversation and a launch that ignores cancellation until released.
+		ctrl := gomock.NewController(t)
+		repo, queries := NewMockSessionRepository(ctrl), NewMockViewReader(ctrl)
+		adapter, handle := NewMockDriver(ctrl), NewMockAgentHandle(ctrl)
+		flows := NewMockWorkflowSupport(ctrl)
+		s := New(repo, queries, nil, nil, flows, newPublisher(t), map[driver.Kind]Driver{driver.PiRPC: adapter})
+		view := coldView()
+		saved := SavedLaunch{
+			Accepted:       true,
+			PromptNumber:   1,
+			GitCommonDir:   mo.None[string](),
+			CleanupBlocked: false,
+			Backend:        "",
+			Initiator:      "",
+			Model:          "",
+			Thinking:       "",
+			IdleTTLSeconds: 0,
+			Request: LaunchRequest{
+				ID:          view.ID,
+				BackendID:   "native",
+				PhysicalCWD: "",
+				Agent:       view.Agent,
+				Depth:       1,
+				Epoch:       0,
+				Observation: "",
+			},
+			Prepared: testPreparedLaunch(),
+		}
+		queries.EXPECT().ReadSessions(gomock.Any(), "owner", view.LocalID).Return([]delegation.View{view}, nil).Times(3)
+		repo.EXPECT().ReadLaunch(gomock.Any(), view.ID).Return(saved, "", nil)
+		launch, unblock := make(chan context.Context, 1), make(chan struct{})
+		defer close(unblock)
+		gomock.InOrder(
+			repo.EXPECT().AdmitAttempt(gomock.Any(), view.Admit(), int64(2)),
+			flows.EXPECT().Guidance(gomock.Any(), view.ID, saved.origin(), mo.None[workflow.Run]()),
+			adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, "").Return(saved.Prepared, nil),
+			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
+				return u.Event == execution.LaunchBound && u.View.Version.AttemptID == 2
+			})),
+			adapter.EXPECT().Launch(gomock.Any(), saved.Prepared, gomock.Any(), gomock.Any()).DoAndReturn(
+				func(ctx context.Context, _ PreparedLaunch, _ LaunchRequest, _ chan<- DriverEvent) (AgentHandle, error) {
+					launch <- ctx
+					<-unblock
+					return handle, nil
+				}),
+		)
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
+			return u.Event == execution.SubmissionFailed && u.View.Version.AttemptID == 2 &&
+				u.View.Attempt == execution.Canceled && !u.SubmissionFailure.OrEmpty().Uncertain
+		}))
+		handle.EXPECT().Close()
+		first, next := make(chan error, 1), make(chan error, 1)
+		go func() { first <- s.Send(t.Context(), "owner", view.LocalID, "first") }()
+		lifetime := <-launch
+
+		// Act by queueing another send, followed by an explicit Stop.
+		go func() { next <- s.Send(t.Context(), "owner", view.LocalID, "second") }()
+		synctest.Wait()
+		stopped := make(chan commandResult, 1)
+		go func() {
+			outcome, err := s.Stop(t.Context(), "owner", view.LocalID)
+			stopped <- commandResult{
+				outcome: outcome,
+				err:     err,
+			}
+		}()
+		synctest.Wait()
+
+		// Assert cancellation reaches Launch before it returns. No confirmation or submission follows.
+		require.ErrorIs(t, lifetime.Err(), context.Canceled)
+		unblock <- struct{}{}
+		require.ErrorIs(t, <-first, context.Canceled)
+		require.ErrorIs(t, <-next, context.Canceled)
+		result := <-stopped
+		require.NoError(t, result.err)
+		require.Equal(t, execution.Completed, result.outcome)
+	})
+}

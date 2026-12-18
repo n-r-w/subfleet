@@ -9,17 +9,17 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // Submit accepts only a native transcript acknowledgment beyond the pre-input boundary.
-func (h *handle) Submit(ctx context.Context, input session.Input, followUp bool) (failure error) {
+func (h *handle) Submit(ctx context.Context, input executionuc.Input, followUp bool) (failure error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	defer func() { failure = h.captureSubmissionExit(ctx, failure) }()
 	command, err := h.session.ClassifyPrompt(input.Text)
 	if err != nil {
-		return session.RefusalError{Cause: err}
+		return executionuc.RefusalError{Cause: err}
 	}
 	if followUp {
 		if prepareErr := h.prepareFollowUp(ctx); prepareErr != nil {
@@ -153,7 +153,7 @@ func (h *handle) captureSubmissionExit(ctx context.Context, cause error) error {
 		return cause
 	}
 	screen, err := h.terminal.capture(context.WithoutCancel(ctx))
-	return session.SubmissionExitError{
+	return executionuc.SubmissionExitError{
 		Cause:      errors.Join(cause, err),
 		PaneScreen: screen,
 	}
@@ -161,7 +161,7 @@ func (h *handle) captureSubmissionExit(ctx context.Context, cause error) error {
 
 // acceptInput transfers ownership only after identity, checkpoint and cleared intent commit together.
 func (h *handle) acceptInput(ctx context.Context, observer Observer, id, checkpoint string) error {
-	event, err := h.runtimeEvent(session.TurnAccepted, false)
+	event, err := h.runtimeEvent(executionuc.TurnAccepted, false)
 	if err != nil {
 		return err
 	}

@@ -36,9 +36,13 @@ func TestIdentifyReservation(t *testing.T) {
 		MayHaveEffects: false,
 	}
 	turnState := execution.State{
-		ID:         id,
-		Status:     "",
-		Revision:   1,
+		ID:     id,
+		Status: "",
+		Version: execution.Version{
+			Revision:  1,
+			AttemptID: 1,
+		},
+		Attempt:    execution.Acknowledged,
 		LastSeq:    0,
 		HasRuntime: false,
 		Outcome:    mo.None[execution.Outcome](),
@@ -52,12 +56,12 @@ func TestIdentifyReservation(t *testing.T) {
 		Description: "",
 	}
 	gomock.InOrder(
-		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, int64(1), nil),
+		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, turnState.Version, nil),
 		faults.EXPECT().WriteFault(id).Return(delegation.View{}, false),
-		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, int64(1), nil),
+		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, turnState.Version, nil),
 		faults.EXPECT().WriteFault(id).Return(fault, true),
-		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, true, int64(1), nil),
-		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-8").Return(delegation.Identity{}, false, int64(1), nil),
+		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, true, turnState.Version, nil),
+		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-8").Return(delegation.Identity{}, false, turnState.Version, nil),
 	)
 	// Act before acceptance.
 	_, pending := svc.Identify(t.Context(), actor.SessionID)
@@ -97,9 +101,13 @@ func TestIdentifyForDiscoveryReservation(t *testing.T) {
 		MayHaveEffects: false,
 	}
 	turnState := execution.State{
-		ID:         id,
-		Status:     "",
-		Revision:   1,
+		ID:     id,
+		Status: "",
+		Version: execution.Version{
+			Revision:  1,
+			AttemptID: 1,
+		},
+		Attempt:    execution.Acknowledged,
 		LastSeq:    0,
 		HasRuntime: false,
 		Outcome:    mo.None[execution.Outcome](),
@@ -113,11 +121,13 @@ func TestIdentifyForDiscoveryReservation(t *testing.T) {
 		Description: "",
 	}
 	gomock.InOrder(
-		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, int64(1), nil),
+		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, turnState.Version, nil),
 		faults.EXPECT().WriteFault(id).Return(delegation.View{}, false),
-		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, int64(1), nil),
+		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, turnState.Version, nil),
 		faults.EXPECT().WriteFault(id).Return(fault, true),
-		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-missing").Return(delegation.Identity{}, false, int64(1), nil),
+		repo.EXPECT().
+			ReadIdentity(gomock.Any(), "sf-missing").
+			Return(delegation.Identity{}, false, turnState.Version, nil),
 	)
 	// Act by identifying an external caller.
 	external, err := svc.IdentifyForDiscovery(t.Context(), mo.None[string]())
@@ -284,7 +294,10 @@ func TestInitializeRecordsRootOrchestratorOrigin(t *testing.T) {
 			SessionID:      sid,
 			OrchestratorID: mo.None[string](),
 			Depth:          1,
-		}, true, int64(1), nil)
+		}, true, execution.Version{
+			Revision:  1,
+			AttemptID: 1,
+		}, nil)
 		var saved NewOrchestrator
 		repo.EXPECT().CreateOrchestrator(gomock.Any(), gomock.Any()).DoAndReturn(
 			func(_ context.Context, record NewOrchestrator) error {

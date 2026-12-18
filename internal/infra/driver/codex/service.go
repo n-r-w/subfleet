@@ -12,7 +12,7 @@ import (
 	codexsession "github.com/n-r-w/subfleet/internal/infra/driver/codex/session"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // operations groups the independent Codex app-server lifecycle stages for one version route.
@@ -21,12 +21,12 @@ type operations struct {
 	launch            func(
 		ctx context.Context,
 		snapshot launch.Snapshot,
-		req session.LaunchRequest,
-		events chan<- session.DriverEvent,
+		req executionuc.LaunchRequest,
+		events chan<- executionuc.DriverEvent,
 		ops operations,
 	) (*handle, error)
 	acquire       func(s *protocol, ctx context.Context, saved string) error
-	submit        func(s *protocol, handleCtx, ctx context.Context, input session.Input) error
+	submit        func(s *protocol, handleCtx, ctx context.Context, input executionuc.Input) error
 	observe       func(s *protocol, ctx context.Context) func(framing.Envelope) error
 	answerRequest func(method string) map[string]any
 	interrupt     func(s *protocol, ctx context.Context) error
@@ -39,7 +39,7 @@ type Service struct {
 
 var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
-	_ session.Driver                = (*Service)(nil)
+	_ executionuc.Driver            = (*Service)(nil)
 )
 
 // New constructs the Codex adapter with its production CLI compatibility routes and client version.
@@ -108,7 +108,7 @@ func defaultOperations(clientVersion string) operations {
 			s.thread = id
 			return nil
 		},
-		submit: func(s *protocol, handleCtx, ctx context.Context, input session.Input) error {
+		submit: func(s *protocol, handleCtx, ctx context.Context, input executionuc.Input) error {
 			return s.submission.Submit(handleCtx, ctx, input)
 		},
 		observe: func(s *protocol, ctx context.Context) func(framing.Envelope) error {

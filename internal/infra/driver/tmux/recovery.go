@@ -8,14 +8,14 @@ import (
 	"regexp"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // savedTarget matches the random tmux target allocated for one owned launch.
 var savedTarget = regexp.MustCompile(`^sf-[a-z2-7]{26}$`)
 
 // ValidateSaved checks the terminal snapshot and the saved native handler without a CLI probe.
-func (s *Service) ValidateSaved(saved session.PreparedLaunch) error {
+func (s *Service) ValidateSaved(saved executionuc.PreparedLaunch) error {
 	snapshot, managed, err := decodeLaunch(saved)
 	if err != nil {
 		return err
@@ -36,17 +36,17 @@ func (s *Service) ValidateSaved(saved session.PreparedLaunch) error {
 
 // Recover checks the original pane, then resolves the saved profile before restoring observation.
 func (s *Service) Recover(
-	ctx context.Context, request session.RecoveryRequest, events chan<- session.DriverEvent,
-) (session.RecoveredHandle, error) {
+	ctx context.Context, request executionuc.RecoveryRequest, events chan<- executionuc.DriverEvent,
+) (executionuc.RecoveredHandle, error) {
 	saved, err := s.savedHandle(request.Resource)
 	if err != nil {
-		return session.RecoveredHandle{}, err
+		return executionuc.RecoveredHandle{}, err
 	}
 	h := saved.handle
 	p, err := h.terminal.readPane(ctx)
 	if err != nil {
 		gone := missingTarget(err) || errors.Is(err, errOwnedPaneChanged)
-		return session.RecoveredHandle{
+		return executionuc.RecoveredHandle{
 			Handle:           nil,
 			Activate:         nil,
 			Observations:     nil,
@@ -57,7 +57,7 @@ func (s *Service) Recover(
 			Exited:           false,
 		}, err
 	}
-	result := session.RecoveredHandle{
+	result := executionuc.RecoveredHandle{
 		Handle:           h,
 		Activate:         nil,
 		Observations:     nil,
@@ -73,7 +73,7 @@ func (s *Service) Recover(
 		result.PaneScreen, captureErr = h.terminal.capture(ctx)
 		return result, errors.Join(exit, captureErr)
 	}
-	if request.Operation == session.InspectRetained {
+	if request.Operation == executionuc.InspectRetained {
 		return result, nil
 	}
 	if saved.inputPending {
@@ -98,10 +98,10 @@ func (s *Service) Recover(
 	}
 	h.session = sess
 	h.epoch, h.events, h.id, h.checkpoint = request.Epoch, events, request.BackendID, request.Checkpoint
-	if observeErr := h.restoreObservation(ctx, p, request.Operation != session.ReattachSettled); observeErr != nil {
+	if observeErr := h.restoreObservation(ctx, p, request.Operation != executionuc.ReattachSettled); observeErr != nil {
 		return result, observeErr
 	}
-	if request.Operation == session.DrainInterrupted {
+	if request.Operation == executionuc.DrainInterrupted {
 		return h.observeInterrupted(ctx, result)
 	}
 	result.Activate = h.watchRecovered
@@ -110,15 +110,15 @@ func (s *Service) Recover(
 
 // observeInterrupted drains terminal evidence without repeating a potentially delivered interrupt key.
 func (h *handle) observeInterrupted(
-	ctx context.Context, result session.RecoveredHandle,
-) (session.RecoveredHandle, error) {
-	collect := func(_ context.Context, events []session.DriverEvent) error {
+	ctx context.Context, result executionuc.RecoveredHandle,
+) (executionuc.RecoveredHandle, error) {
+	collect := func(_ context.Context, events []executionuc.DriverEvent) error {
 		for i := range events {
 			event := &events[i]
-			if event.Kind == session.ObservationLost || event.Kind == session.ProcessExit {
+			if event.Kind == executionuc.ObservationLost || event.Kind == executionuc.ProcessExit {
 				result.LossProgress = event.ProgressBatch
 				result.PaneScreen = event.PaneScreen
-				result.Exited = event.Kind == session.ProcessExit
+				result.Exited = event.Kind == executionuc.ProcessExit
 				continue
 			}
 			result.Observations = append(result.Observations, *event)
@@ -128,7 +128,7 @@ func (h *handle) observeInterrupted(
 	for {
 		if _, err := h.terminal.livePane(ctx); err != nil {
 			loss := h.lossEvent(ctx, nil, err)
-			result.PaneScreen, result.Exited = loss.PaneScreen, loss.Kind == session.ProcessExit
+			result.PaneScreen, result.Exited = loss.PaneScreen, loss.Kind == executionuc.ProcessExit
 			return result, loss.Cause
 		}
 		idle, err := h.sample(ctx, false, false, collect)
@@ -152,7 +152,7 @@ func (h *handle) watchRecovered(ctx context.Context) {
 }
 
 // ReleaseResource closes a verified retained pane without attaching a watcher or sending keys.
-func (s *Service) ReleaseResource(ctx context.Context, resource session.RetainedResource) error {
+func (s *Service) ReleaseResource(ctx context.Context, resource executionuc.RetainedResource) error {
 	saved, err := s.savedHandle(resource)
 	if err != nil {
 		return err
@@ -169,7 +169,7 @@ type recoveredTarget struct {
 }
 
 // savedHandle decodes the original target without using the currently configured terminal socket.
-func (s *Service) savedHandle(resource session.RetainedResource) (recoveredTarget, error) {
+func (s *Service) savedHandle(resource executionuc.RetainedResource) (recoveredTarget, error) {
 	snapshot, _, err := decodeLaunch(resource.Launch)
 	if err != nil {
 		return recoveredTarget{}, err
@@ -201,7 +201,7 @@ func (s *Service) savedHandle(resource session.RetainedResource) (recoveredTarge
 		nil,
 		releaseRuntime,
 		runtime.Target,
-		session.LaunchRequest{},
+		executionuc.LaunchRequest{},
 		nil,
 	)
 	h.terminal.owned, h.terminal.endpoint = identity, runtime.SocketPath
@@ -216,7 +216,7 @@ func (s *Service) savedHandle(resource session.RetainedResource) (recoveredTarge
 // validateAndBindRelease resolves the saved compatibility route (falling back to default for removed handlers),
 // validates persisted profile runtime state, and builds its release cleanup hook.
 func (s *Service) validateAndBindRelease(
-	kind driver.ProfileKind, launch session.PreparedLaunch, runtime retainedRuntime,
+	kind driver.ProfileKind, launch executionuc.PreparedLaunch, runtime retainedRuntime,
 ) (func() error, error) {
 	noop := func() error { return nil }
 	reg, ok := s.profiles[kind]

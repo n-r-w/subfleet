@@ -496,9 +496,13 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 		}, nil)
 		wfs.EXPECT().Inspect(gomock.Any(), actor, "run-active").Return(activeRun, nil)
 		runningState := execution.State{
-			ID:         "sf-1",
-			Status:     execution.Running,
-			Revision:   1,
+			ID:     "sf-1",
+			Status: execution.Running,
+			Version: execution.Version{
+				Revision:  1,
+				AttemptID: 1,
+			},
+			Attempt:    execution.Acknowledged,
 			LastSeq:    1,
 			HasRuntime: true,
 			Outcome:    mo.None[execution.Outcome](),
@@ -506,9 +510,13 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Failure:    mo.None[execution.FailureError](),
 		}
 		suspendedState := execution.State{
-			ID:         "sf-2",
-			Status:     execution.Suspended,
-			Revision:   1,
+			ID:     "sf-2",
+			Status: execution.Suspended,
+			Version: execution.Version{
+				Revision:  1,
+				AttemptID: 1,
+			},
+			Attempt:    execution.Acknowledged,
 			LastSeq:    1,
 			HasRuntime: false,
 			Outcome:    mo.None[execution.Outcome](),
@@ -516,9 +524,13 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Failure:    mo.None[execution.FailureError](),
 		}
 		failedState := execution.State{
-			ID:         "sf-3",
-			Status:     execution.Error,
-			Revision:   1,
+			ID:     "sf-3",
+			Status: execution.Error,
+			Version: execution.Version{
+				Revision:  1,
+				AttemptID: 1,
+			},
+			Attempt:    execution.Acknowledged,
 			LastSeq:    1,
 			HasRuntime: false,
 			Outcome:    mo.None[execution.Outcome](),
@@ -702,9 +714,13 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 				Token:     "sfo_del",
 			}).Return(verified, nil)
 			childState := execution.State{
-				ID:         "sf-child",
-				Status:     execution.Running,
-				Revision:   1,
+				ID:     "sf-child",
+				Status: execution.Running,
+				Version: execution.Version{
+					Revision:  1,
+					AttemptID: 1,
+				},
+				Attempt:    execution.Acknowledged,
 				LastSeq:    1,
 				HasRuntime: true,
 				Outcome:    mo.None[execution.Outcome](),

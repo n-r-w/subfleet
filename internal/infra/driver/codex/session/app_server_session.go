@@ -15,7 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // DenyApproval keeps native execution non-interactive.
@@ -158,8 +158,8 @@ func Acquire(
 	ctx context.Context,
 	t *Transport,
 	plan launch.Snapshot,
-	req session.LaunchRequest,
-	events chan<- session.DriverEvent,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
 	saved string,
 	clientVersion string,
 ) (string, error) {
@@ -215,7 +215,7 @@ func Acquire(
 		}
 		return id, nil
 	}
-	bound := session.NewBackendBoundEvent(req.Epoch, id)
+	bound := executionuc.NewBackendBoundEvent(req.Epoch, id)
 	if bindErr := bound.Publish(ctx, events); bindErr != nil {
 		return "", bindErr
 	}

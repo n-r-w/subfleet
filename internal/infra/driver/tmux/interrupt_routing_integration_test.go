@@ -16,7 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestTwoRouteTmuxInterruptAndTimeout verifies routed InterruptKey, empty-key guard, and label cancellation.
@@ -71,7 +71,7 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 	prepared, err := svc.PrepareLaunch(t.Context(), f.launchSettings(nil), f.dir)
 	require.NoError(t, err)
 
-	events := make(chan session.DriverEvent, 16)
+	events := make(chan executionuc.DriverEvent, 16)
 	var intentCount atomic.Int32
 	drainCtx, stopDrain := context.WithCancel(t.Context())
 	defer stopDrain()
@@ -81,7 +81,7 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 			case <-drainCtx.Done():
 				return
 			case ev := <-events:
-				if ev.Kind == session.InterruptIntent {
+				if ev.Kind == executionuc.InterruptIntent {
 					intentCount.Add(1)
 				}
 				if ev.Ack != nil {
@@ -91,7 +91,7 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 		}
 	}()
 
-	rawHandle, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+	rawHandle, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sf-int",
 		Agent:       "worker",
 		Depth:       1,
@@ -194,12 +194,12 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	prepared, err := svc.PrepareLaunch(t.Context(), f.launchSettings(nil), f.dir)
 	require.NoError(t, err)
 
-	events := make(chan session.DriverEvent, 16)
+	events := make(chan executionuc.DriverEvent, 16)
 	drainCtx, stopDrain := context.WithCancel(t.Context())
 	defer stopDrain()
 	drainEvents(drainCtx, t, events)
 
-	rawHandle, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+	rawHandle, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sf-ready",
 		Agent:       "worker",
 		Depth:       1,
@@ -267,8 +267,8 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	h.active = obs
 	h.mu.Unlock()
 
-	var emitted []session.DriverEvent
-	collect := func(_ context.Context, batch []session.DriverEvent) error {
+	var emitted []executionuc.DriverEvent
+	collect := func(_ context.Context, batch []executionuc.DriverEvent) error {
 		emitted = append(emitted, batch...)
 		return nil
 	}
@@ -281,7 +281,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	require.False(t, idle)
 	require.NotNil(t, h.active)
 	require.Len(t, emitted, 1)
-	require.Equal(t, session.CheckpointSaved, emitted[0].Kind)
+	require.Equal(t, executionuc.CheckpointSaved, emitted[0].Kind)
 	require.Len(t, emitted[0].ProgressBatch, 1)
 	require.Equal(t, "cp-retry", h.checkpoint)
 
@@ -294,7 +294,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	require.True(t, idle)
 	require.Nil(t, h.active)
 	require.Len(t, emitted, 2)
-	require.Equal(t, session.TurnSettled, emitted[1].Kind)
+	require.Equal(t, executionuc.TurnSettled, emitted[1].Kind)
 	require.Len(t, emitted[1].ProgressBatch, 1)
 	require.Equal(t, execution.ToolResult, emitted[1].ProgressBatch[0].Kind)
 	require.Equal(t, "bg-1", emitted[1].ProgressBatch[0].ToolID)
@@ -327,7 +327,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	require.True(t, idle)
 	require.Nil(t, h.active)
 	require.Len(t, emitted, 3)
-	require.Equal(t, session.TurnSettled, emitted[2].Kind)
+	require.Equal(t, executionuc.TurnSettled, emitted[2].Kind)
 	deadRes, ok := emitted[2].Result.Get()
 	require.True(t, ok)
 	require.Equal(t, "answer before exit", deadRes.Response)

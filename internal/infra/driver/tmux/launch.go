@@ -14,7 +14,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // launchSnapshot freezes the terminal and opaque profile options selected for a conversation.
@@ -36,22 +36,22 @@ type launchSnapshot struct {
 // PrepareLaunch binds the CLI handler and captures its immutable role and terminal configuration.
 func (s *Service) PrepareLaunch(
 	ctx context.Context,
-	settings session.LaunchSettings,
+	settings executionuc.LaunchSettings,
 	physicalCWD string,
-) (session.PreparedLaunch, error) {
+) (executionuc.PreparedLaunch, error) {
 	reg, ok := s.profiles[settings.Backend.Profile]
 	if !ok {
-		return session.PreparedLaunch{}, fmt.Errorf("unknown terminal profile %q", settings.Backend.Profile)
+		return executionuc.PreparedLaunch{}, fmt.Errorf("unknown terminal profile %q", settings.Backend.Profile)
 	}
 	snapshot, err := captureLaunch(settings, reg.DefaultEnv, physicalCWD)
 	if err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	data, err := json.Marshal(snapshot)
 	if err != nil {
-		return session.PreparedLaunch{}, fmt.Errorf("encode terminal launch: %w", err)
+		return executionuc.PreparedLaunch{}, fmt.Errorf("encode terminal launch: %w", err)
 	}
-	prepared := session.PreparedLaunch{
+	prepared := executionuc.PreparedLaunch{
 		Driver:           driver.TmuxSession,
 		HandlerID:        "",
 		InstalledVersion: "",
@@ -63,7 +63,7 @@ func (s *Service) PrepareLaunch(
 
 // captureLaunch freezes the selected server, installation, and opaque profile settings.
 func captureLaunch(
-	settings session.LaunchSettings,
+	settings executionuc.LaunchSettings,
 	defaults map[string]string,
 	physical string,
 ) (launchSnapshot, error) {
@@ -131,12 +131,12 @@ func terminalEnv(defaults, authored map[string]string) map[string]string {
 // PrepareResume probes the saved installation without reading updated configuration or definition sources.
 func (s *Service) PrepareResume(
 	ctx context.Context,
-	saved session.PreparedLaunch,
+	saved executionuc.PreparedLaunch,
 	_ string,
-) (session.PreparedLaunch, error) {
+) (executionuc.PreparedLaunch, error) {
 	snapshot, _, err := decodeLaunch(saved)
 	if err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	return s.bind(ctx, saved, snapshot)
 }
@@ -144,38 +144,38 @@ func (s *Service) PrepareResume(
 // bind verifies tmux, probes the terminal CLI, and validates launch selections with the selected profile route.
 func (s *Service) bind(
 	ctx context.Context,
-	saved session.PreparedLaunch,
+	saved executionuc.PreparedLaunch,
 	snapshot launchSnapshot,
-) (session.PreparedLaunch, error) {
+) (executionuc.PreparedLaunch, error) {
 	reg, ok := s.profiles[snapshot.Profile]
 	if !ok {
-		return session.PreparedLaunch{}, fmt.Errorf("unknown terminal profile %q", snapshot.Profile)
+		return executionuc.PreparedLaunch{}, fmt.Errorf("unknown terminal profile %q", snapshot.Profile)
 	}
 	if _, err := compat.LookPath(snapshot.Terminal, snapshot.Env); err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	binding, profile := compat.ProbeExecutable(ctx, snapshot.Executable, snapshot.CWD, snapshot.Env, reg.Compatibility)
 	if binding.Failure != nil {
-		return session.PreparedLaunch{}, binding.Failure
+		return executionuc.PreparedLaunch{}, binding.Failure
 	}
 	if saved.ManagedAgent != "" {
 		managed, decodeErr := decodeDefinition(saved.ManagedAgent)
 		if decodeErr != nil {
-			return session.PreparedLaunch{}, decodeErr
+			return executionuc.PreparedLaunch{}, decodeErr
 		}
 		if dirErr := validateManagedDir(profile, snapshot, managed); dirErr != nil {
-			return session.PreparedLaunch{}, dirErr
+			return executionuc.PreparedLaunch{}, dirErr
 		}
 	}
 	if err := profile.ValidateLaunch(snapshot.launchContext("")); err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	saved.HandlerID, saved.InstalledVersion = binding.HandlerID, binding.Version
 	return saved, nil
 }
 
 // decodeLaunch checks saved terminal selections without applying YAML defaults.
-func decodeLaunch(prepared session.PreparedLaunch) (launchSnapshot, definition, error) {
+func decodeLaunch(prepared executionuc.PreparedLaunch) (launchSnapshot, definition, error) {
 	var snapshot launchSnapshot
 	if err := json.Unmarshal(prepared.Snapshot, &snapshot); err != nil {
 		return launchSnapshot{}, definition{}, fmt.Errorf("decode terminal launch snapshot: %w", err)
@@ -245,8 +245,11 @@ func (s launchSnapshot) launchContext(backendID string) LaunchContext {
 
 // Launch records the exact owned target before it can create a pane.
 func (s *Service) Launch(
-	ctx context.Context, prepared session.PreparedLaunch, req session.LaunchRequest, events chan<- session.DriverEvent,
-) (session.AgentHandle, error) {
+	ctx context.Context,
+	prepared executionuc.PreparedLaunch,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
+) (executionuc.AgentHandle, error) {
 	snapshot, managed, err := decodeLaunch(prepared)
 	if err != nil {
 		return nil, err
@@ -279,13 +282,13 @@ func (s *Service) Launch(
 		return nil, errors.Join(writeErr, sess.Close())
 	}
 	h := newHandle(snapshot, s.profileLabel(snapshot.Profile), sess, nil, name, req, events)
-	if bindErr := h.publishRuntime(ctx, session.RuntimeBound, false); bindErr != nil {
+	if bindErr := h.publishRuntime(ctx, executionuc.RuntimeBound, false); bindErr != nil {
 		return nil, errors.Join(bindErr, sess.Close())
 	}
 	if spawnErr := h.terminal.create(ctx, snapshot, req, args); spawnErr != nil {
 		return h, spawnErr
 	}
-	if identifyErr := h.publishRuntime(ctx, session.RuntimeBound, false); identifyErr != nil {
+	if identifyErr := h.publishRuntime(ctx, executionuc.RuntimeBound, false); identifyErr != nil {
 		return h, identifyErr
 	}
 	h.startWatcher(ctx)

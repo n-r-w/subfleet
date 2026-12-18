@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
+	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
@@ -51,10 +51,10 @@ roots AS (
 	rootSessionSeededCTE = rootSessionsCTEHead + "\n    WHERE s.id = ?" + rootSessionsCTETail
 
 	faultOverrideJoin = `LEFT JOIN fault_overrides fo
- ON fo.session_id = s.id AND fo.expected_revision = s.execution_revision`
+ ON fo.session_id = s.id AND fo.expected_revision = s.execution_revision AND fo.attempt_id = s.attempt_id`
 
-	emptyFaultOverridesCTE = `fault_overrides(session_id, expected_revision, status) AS (
-    SELECT '', -1, '' WHERE 0
+	emptyFaultOverridesCTE = `fault_overrides(session_id, expected_revision, attempt_id, status) AS (
+    SELECT '', -1, -1, '' WHERE 0
 )`
 
 	webSessionBaseColumns = viewrow.Columns + `, s.orchestrator_id, rt.root_orchestrator_id, so.parent_session_id,

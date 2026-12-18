@@ -7,18 +7,51 @@ import (
 )
 
 // Attempt tracks how far the current input has progressed toward acceptance.
-type Attempt uint8
+type Attempt string
 
-// Attempt phases distinguish possible delivery from committed acceptance.
+// An admitted candidate remains pending until acceptance or a separate disposition.
 const (
-	Preparing    Attempt = iota // Preparing has not crossed the input barrier.
-	Dispatching                 // Dispatching may have reached the backend.
-	Acknowledged                // Acknowledged has a committed acceptance.
+	Preparing    Attempt = "preparing"
+	Dispatching  Attempt = "dispatching"
+	Queued       Attempt = "queued"
+	Acknowledged Attempt = "acknowledged"
+	Refused      Attempt = "refused"
+	Canceled     Attempt = "canceled"
+	Uncertain    Attempt = "uncertain"
+	unsuccessful Attempt = "unsuccessful"
 )
+
+// Pending reports whether the candidate still needs a disposition before another admission.
+func (a Attempt) Pending() bool {
+	return a == Preparing || a == Dispatching || a == Queued
+}
+
+// Admit advances candidate identity without transferring ownership of the accepted result.
+func (s State) Admit() State {
+	s.Version.AttemptID++
+	s.Version.Revision++
+	s.Attempt = Preparing
+	return s
+}
+
+// Disposition classifies an unsuccessful candidate independently of the current turn.
+func (f FailureError) Disposition() Attempt {
+	switch {
+	case f.Code == CodeShutdown:
+		return Canceled
+	case f.Uncertain:
+		return Uncertain
+	case f.Code == CodeRefused:
+		return Refused
+	default:
+		return unsuccessful
+	}
+}
 
 // Failure codes for input delivery and terminal observations.
 const (
 	CodeLaunch     = "launch_failed"
+	CodeShutdown   = "daemon_shutdown"
 	CodeSubmission = "submission_uncertain"
 	CodeQueued     = "prompt_queued"
 	CodeRefused    = "prompt_refused"
@@ -64,6 +97,7 @@ func (s State) NextPrompt(number int64) int64 {
 
 // BeginTurn replaces the previous result only on acceptance.
 func (s State) BeginTurn() State {
+	s.Attempt = Acknowledged
 	s.Status = Running
 	s.Outcome = mo.None[Outcome]()
 	s.Response = mo.None[string]()
@@ -75,6 +109,9 @@ func (s State) BeginTurn() State {
 func (s State) Fail(status Status, failure FailureError) State {
 	if s.Outcome.IsSome() {
 		return s
+	}
+	if s.Status == Starting {
+		s.Attempt = failure.Disposition()
 	}
 	s.Status = status
 	s.Outcome = mo.Some(Failed)
@@ -103,12 +140,15 @@ func (s State) Settle(result Settlement) State {
 }
 
 // Stop settles only unfinished work after draining the retiring handle.
-func (s State) Stop(status Status, attempt Attempt) State {
+func (s State) Stop(status Status) State {
 	if s.Outcome.IsSome() {
 		return s
 	}
-	if s.Status == Starting && attempt == Dispatching {
-		s.Failure = mo.Some(attempt.Failure(CodeSubmission, errors.New("stopped before backend acceptance")))
+	if s.Status == Starting {
+		if s.Attempt == Dispatching {
+			s.Failure = mo.Some(s.Attempt.Failure(CodeSubmission, errors.New("stopped before backend acceptance")))
+		}
+		s.Attempt = Canceled
 	}
 	s.Status, s.Outcome = status, mo.Some(Stopped)
 	return s

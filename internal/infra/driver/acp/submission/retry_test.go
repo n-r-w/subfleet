@@ -16,7 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestInTurnRetryLifecycleAndSteeringDuringBackoff verifies retry planning, replay/continue, cancel, and steering.
@@ -24,7 +24,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 	t.Parallel()
 
 	newPendingRetryState := func(
-		epoch uint64, supportsSteering bool, buf *bytes.Buffer, emitted *[]session.DriverEvent,
+		epoch uint64, supportsSteering bool, buf *bytes.Buffer, emitted *[]executionuc.DriverEvent,
 	) submission.State {
 		var nextID int64
 		return submission.State{
@@ -46,7 +46,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			BeforeTurn: nil,
 			NextID:     func() int64 { nextID++; return nextID },
 			Write:      buf,
-			Emit: func(_ context.Context, ev session.DriverEvent) error {
+			Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
 				*emitted = append(*emitted, ev)
 				return nil
 			},
@@ -58,7 +58,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 
 		// Arrange a submission state with fallback instructions and a two-retry planner.
 		var buf bytes.Buffer
-		var emitted []session.DriverEvent
+		var emitted []executionuc.DriverEvent
 		var requests []submission.TurnRetryRequest
 		var nextID int64
 		beforeTurns := 0
@@ -86,14 +86,14 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			BeforeTurn: func() { beforeTurns++ },
 			NextID:     func() int64 { nextID++; return nextID },
 			Write:      &buf,
-			Emit: func(_ context.Context, ev session.DriverEvent) error {
+			Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
 				emitted = append(emitted, ev)
 				return nil
 			},
 		}
 
 		// Act: submit initial prompt (id=1), observe thinking-only output, fail, and dispatch retry 1 (id=2).
-		require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 			Text:    "initial task",
 			Context: "",
 		}, false))
@@ -170,7 +170,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		require.True(t, handled)
 		require.False(t, retry3.Retry)
 		require.False(t, st.Active())
-		require.Equal(t, session.TurnSettled, emitted[len(emitted)-1].Kind)
+		require.Equal(t, executionuc.TurnSettled, emitted[len(emitted)-1].Kind)
 		require.NoError(t, emitted[len(emitted)-1].Result.MustGet().Failure)
 	})
 
@@ -179,9 +179,9 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 
 		// Arrange a turn paused in RetryPending state.
 		var buf bytes.Buffer
-		var emitted []session.DriverEvent
+		var emitted []executionuc.DriverEvent
 		st := newPendingRetryState(5, false, &buf, &emitted)
-		require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 			Text:    "task",
 			Context: "",
 		}, false))
@@ -197,7 +197,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		require.True(t, retry.Retry)
 
 		// Act: refuse steer when steering is unsupported (keeping retry pending), then cancel pending retry.
-		steerErr := st.Submit(t.Context(), "s1", session.Input{
+		steerErr := st.Submit(t.Context(), "s1", executionuc.Input{
 			Text:    "steer",
 			Context: "",
 		}, false)
@@ -209,7 +209,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		require.False(t, st.Active())
 		require.False(t, st.RetryPending())
 		last := emitted[len(emitted)-1]
-		require.Equal(t, session.TurnSettled, last.Kind)
+		require.Equal(t, executionuc.TurnSettled, last.Kind)
 		require.True(t, last.Result.MustGet().Stopped)
 		require.NoError(t, last.Result.MustGet().Failure)
 	})
@@ -219,9 +219,9 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 
 		// Arrange a steering-capable state paused in RetryPending state.
 		var buf bytes.Buffer
-		var emitted []session.DriverEvent
+		var emitted []executionuc.DriverEvent
 		st := newPendingRetryState(6, true, &buf, &emitted)
-		require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 			Text:    "task",
 			Context: "",
 		}, false))
@@ -238,7 +238,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		buf.Reset()
 
 		// Act: submit a steering prompt while retry backoff is pending.
-		require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 			Text:    "new direction",
 			Context: "",
 		}, false))
@@ -248,11 +248,11 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		require.True(t, st.InFlight())
 		require.Contains(t, buf.String(), "new direction")
 		n := len(emitted)
-		require.Equal(t, []session.DriverEventKind{
-			session.InputSent,
-			session.SteeringQueued,
-			session.SteeringDelivered,
-		}, []session.DriverEventKind{emitted[n-3].Kind, emitted[n-2].Kind, emitted[n-1].Kind})
+		require.Equal(t, []executionuc.DriverEventKind{
+			executionuc.InputSent,
+			executionuc.SteeringQueued,
+			executionuc.SteeringDelivered,
+		}, []executionuc.DriverEventKind{emitted[n-3].Kind, emitted[n-2].Kind, emitted[n-1].Kind})
 	})
 
 	t.Run("queued steer skips retry planner and diagnostic emit failure leaves state consistent", func(t *testing.T) {
@@ -282,13 +282,13 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			BeforeTurn: nil,
 			NextID:     func() int64 { nextID++; return nextID },
 			Write:      &buf,
-			Emit:       func(context.Context, session.DriverEvent) error { return nil },
+			Emit:       func(context.Context, executionuc.DriverEvent) error { return nil },
 		}
-		require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 			Text:    "turn1",
 			Context: "",
 		}, false))
-		require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 			Text:    "steer2",
 			Context: "",
 		}, false))
@@ -312,13 +312,13 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 
 		// Arrange a turn whose retry diagnostic emit fails.
 		sentinel := errors.New("emit canceled")
-		st.Emit = func(_ context.Context, ev session.DriverEvent) error {
-			if ev.Kind == session.Output {
+		st.Emit = func(_ context.Context, ev executionuc.DriverEvent) error {
+			if ev.Kind == executionuc.Output {
 				return sentinel
 			}
 			return nil
 		}
-		require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+		require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 			Text:    "turn2",
 			Context: "",
 		}, false))

@@ -16,7 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 const (
@@ -104,7 +104,7 @@ func (t *ObservedTurn) Observe(
 	thread string,
 	epoch uint64,
 	frame framing.Envelope,
-	emit func(context.Context, session.DriverEvent) error,
+	emit func(context.Context, executionuc.DriverEvent) error,
 ) error {
 	if t.id == "" {
 		return nil
@@ -123,7 +123,7 @@ func (t *ObservedTurn) Observe(
 	if progress.Kind == "" {
 		return nil
 	}
-	event := session.NewOutputEvent(epoch, progress)
+	event := executionuc.NewOutputEvent(epoch, progress)
 	event.PriorTurns = prior
 	return emit(ctx, event)
 }
@@ -200,7 +200,7 @@ func (t *ObservedTurn) settle(
 	ctx context.Context,
 	epoch uint64,
 	turn framing.NativeTurn,
-	emit func(context.Context, session.DriverEvent) error,
+	emit func(context.Context, executionuc.DriverEvent) error,
 ) error {
 	var result execution.Settlement
 	var note error
@@ -222,7 +222,7 @@ func (t *ObservedTurn) settle(
 		return nil
 	}
 	*t = ObservedTurn{}
-	event := session.NewSettlementEvent(epoch, result)
+	event := executionuc.NewSettlementEvent(epoch, result)
 	event.Cause = note
 	return emit(ctx, event)
 }

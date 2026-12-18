@@ -31,6 +31,9 @@
     {"id":"refusal-read","kind":"action","handler":"ReadHistory","request":{"name":"refusal","count":1}},
     // Assert the exact payload members of the production-written record.
     {"id":"check-refusal-wire","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refusal-read.response.frames.0.data.payload}}","expected":{"is_error":false,"failure":{"code":"prompt_refused","message":"request Codex turn/steer: JSON-RPC error -32000: no active turn!\nsecond line.\n{\"detail\":\"original!\"}","uncertain":false,"may_have_effects":false}}}},
+    // Assert refusal belongs to a separate admission tied to the exact failure event.
+    {"id":"attempt","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT a.attempt_id||':'||a.phase||':'||e.kind FROM execution_attempts a JOIN session_events e ON e.session_id=a.session_id AND e.seq=a.evidence_seq ORDER BY a.attempt_id"}},
+    {"id":"check-attempt","kind":"verify","handler":"Verify","request":{"actual":"{{steps.attempt.response}}","expected":{"values":["1:acknowledged:turn_accepted","2:refused:submission_failed"]}}},
     {"id":"diagnosis","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.may_have_effects')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
     {"id":"check-diagnosis","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnosis.response}}","expected":{"values":[{"$matches":"^prompt_refused:0:0:.*-32000: no active turn!\\nsecond line\\.\\n\\{\"detail\":\"original!\"\\}$"}]}}}
   ],

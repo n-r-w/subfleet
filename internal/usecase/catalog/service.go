@@ -10,9 +10,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
@@ -27,7 +27,7 @@ var (
 	_ workflow.Catalog              = (*Service)(nil)
 	_ mcpuc.Catalog                 = (*Service)(nil)
 	_ httpcontroller.CatalogUsecase = (*Service)(nil)
-	_ session.CatalogPolicy         = (*Service)(nil)
+	_ executionuc.CatalogPolicy     = (*Service)(nil)
 	_ daemon.CatalogLifecycle       = (*Service)(nil)
 	_ hook.Catalog                  = (*Service)(nil)
 )

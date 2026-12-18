@@ -7,6 +7,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 //go:generate go tool mockgen -destination=interfaces_mock_test.go -package=orchestrator -build_constraint=!integration . Repository,ProjectDirResolver,WriteFaultReader
@@ -16,7 +17,7 @@ type Repository interface {
 	ReadIdentity(
 		ctx context.Context,
 		id string,
-	) (identity delegation.Identity, accepted bool, revision int64, err error)
+	) (identity delegation.Identity, accepted bool, version execution.Version, err error)
 	CreateOrchestrator(ctx context.Context, data NewOrchestrator) error
 	OrchestratorID(ctx context.Context, tokenHash string, parentSessionID mo.Option[string]) (string, error)
 }

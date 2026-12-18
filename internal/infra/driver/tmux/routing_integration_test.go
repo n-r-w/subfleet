@@ -25,7 +25,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 const testProfileKind driver.ProfileKind = "custom-term"
@@ -203,8 +203,8 @@ exit 0
 }
 
 // launchSettings builds LaunchSettings for this fixture with the provided extra_args.
-func (f *fakeTmuxFixture) launchSettings(extraArgs []string) session.LaunchSettings {
-	return session.LaunchSettings{
+func (f *fakeTmuxFixture) launchSettings(extraArgs []string) executionuc.LaunchSettings {
+	return executionuc.LaunchSettings{
 		Initiator:      "default",
 		Agent:          "worker",
 		Depth:          1,
@@ -249,7 +249,7 @@ func (f *fakeTmuxFixture) displayCount(t *testing.T) int {
 }
 
 // drainEvents consumes DriverEvents and acknowledges durability barriers until stopped.
-func drainEvents(ctx context.Context, t *testing.T, events <-chan session.DriverEvent) {
+func drainEvents(ctx context.Context, t *testing.T, events <-chan executionuc.DriverEvent) {
 	t.Helper()
 	go func() {
 		for {
@@ -382,12 +382,12 @@ func TestTwoRouteTmuxProbingAndValidation(t *testing.T) {
 	require.Equal(t, "v2-term", resumedV2.HandlerID)
 	require.NoError(t, svc.ValidateSaved(resumedV2))
 
-	events := make(chan session.DriverEvent, 16)
+	events := make(chan executionuc.DriverEvent, 16)
 	drainCtx, stopDrain := context.WithCancel(t.Context())
 	defer stopDrain()
 	drainEvents(drainCtx, t, events)
 
-	h, err := svc.Launch(t.Context(), resumedV2, session.LaunchRequest{
+	h, err := svc.Launch(t.Context(), resumedV2, executionuc.LaunchRequest{
 		ID:          "sf-launch",
 		Agent:       "worker",
 		Depth:       1,
@@ -481,12 +481,12 @@ func TestProfileDefaultEnvMergedIntoProbeAndLaunch(t *testing.T) {
 	require.Equal(t, "false", overrideSnap.Env["PROFILE_FLAG"])
 
 	// Assert Launch passes both snapshot Env and the SUBFLEET_TMUX_LAUNCH marker to tmux new-session.
-	events := make(chan session.DriverEvent, 16)
+	events := make(chan executionuc.DriverEvent, 16)
 	drainCtx, stopDrain := context.WithCancel(t.Context())
 	defer stopDrain()
 	drainEvents(drainCtx, t, events)
 
-	h, err := svc.Launch(t.Context(), preparedDefault, session.LaunchRequest{
+	h, err := svc.Launch(t.Context(), preparedDefault, executionuc.LaunchRequest{
 		ID:          "sf-env",
 		Agent:       "worker",
 		Depth:       1,

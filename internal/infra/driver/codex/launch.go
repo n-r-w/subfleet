@@ -9,24 +9,24 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // PrepareLaunch resolves the configured executable and binds the protocol before spawn.
 func (s *Service) PrepareLaunch(
 	ctx context.Context,
-	settings session.LaunchSettings,
+	settings executionuc.LaunchSettings,
 	physicalCWD string,
-) (session.PreparedLaunch, error) {
+) (executionuc.PreparedLaunch, error) {
 	snapshot, err := launch.Capture(settings)
 	if err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	data, err := json.Marshal(snapshot)
 	if err != nil {
-		return session.PreparedLaunch{}, fmt.Errorf("encode Codex launch: %w", err)
+		return executionuc.PreparedLaunch{}, fmt.Errorf("encode Codex launch: %w", err)
 	}
-	saved := session.PreparedLaunch{
+	saved := executionuc.PreparedLaunch{
 		Driver:           driver.CodexAppServer,
 		HandlerID:        "",
 		InstalledVersion: "",
@@ -39,12 +39,12 @@ func (s *Service) PrepareLaunch(
 // PrepareResume reprobes the saved executable without selecting current role options.
 func (s *Service) PrepareResume(
 	ctx context.Context,
-	saved session.PreparedLaunch,
+	saved executionuc.PreparedLaunch,
 	physicalCWD string,
-) (session.PreparedLaunch, error) {
+) (executionuc.PreparedLaunch, error) {
 	snapshot, err := launch.Decode(saved)
 	if err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	return s.bind(ctx, snapshot, saved, physicalCWD)
 }
@@ -53,22 +53,22 @@ func (s *Service) PrepareResume(
 func (s *Service) bind(
 	ctx context.Context,
 	snapshot launch.Snapshot,
-	saved session.PreparedLaunch,
+	saved executionuc.PreparedLaunch,
 	cwd string,
-) (session.PreparedLaunch, error) {
+) (executionuc.PreparedLaunch, error) {
 	binding, ops := compat.ProbeExecutable(ctx, snapshot.Executable, cwd, snapshot.Env, s.compatibility)
 	if binding.Failure != nil {
-		return session.PreparedLaunch{}, binding.Failure
+		return executionuc.PreparedLaunch{}, binding.Failure
 	}
 	if err := ops.validateExtraArgs(snapshot.ExtraArgs); err != nil {
-		return session.PreparedLaunch{}, err
+		return executionuc.PreparedLaunch{}, err
 	}
 	saved.HandlerID, saved.InstalledVersion = binding.HandlerID, binding.Version
 	return saved, nil
 }
 
 // ValidateSaved checks the persisted Codex launch without probing or starting the executable.
-func (s *Service) ValidateSaved(saved session.PreparedLaunch) error {
+func (s *Service) ValidateSaved(saved executionuc.PreparedLaunch) error {
 	snapshot, err := launch.Decode(saved)
 	ops, bindErr := s.compatibility.ResolveBinding(saved.HandlerID, saved.InstalledVersion)
 	if bindErr != nil {
@@ -79,8 +79,11 @@ func (s *Service) ValidateSaved(saved session.PreparedLaunch) error {
 
 // Launch opens the owned app-server pipes; acquisition uses the worker's cancellable command context.
 func (s *Service) Launch(
-	ctx context.Context, prepared session.PreparedLaunch, req session.LaunchRequest, events chan<- session.DriverEvent,
-) (session.AgentHandle, error) {
+	ctx context.Context,
+	prepared executionuc.PreparedLaunch,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
+) (executionuc.AgentHandle, error) {
 	ops, err := s.compatibility.ResolveBinding(prepared.HandlerID, prepared.InstalledVersion)
 	if err != nil {
 		return nil, err
@@ -103,8 +106,8 @@ func (s *Service) Launch(
 func launchProcess(
 	ctx context.Context,
 	snapshot launch.Snapshot,
-	req session.LaunchRequest,
-	events chan<- session.DriverEvent,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
 	ops operations,
 ) (*handle, error) {
 	process, spawnErr := launch.StartAppServer(ctx, snapshot, req)

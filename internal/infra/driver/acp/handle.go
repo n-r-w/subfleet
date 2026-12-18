@@ -10,7 +10,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // handle owns the ACP subprocess and its serialized two-goroutine protocol loop.
@@ -21,8 +21,8 @@ type handle struct {
 	scanDone  chan struct{}
 	done      chan struct{}
 	cancel    context.CancelFunc
-	request   session.LaunchRequest
-	events    chan<- session.DriverEvent
+	request   executionuc.LaunchRequest
+	events    chan<- executionuc.DriverEvent
 	session   Session
 	closeOnce sync.Once
 	closeErr  error
@@ -30,7 +30,7 @@ type handle struct {
 	endErr    error // endErr is published by closing done.
 }
 
-var _ session.AgentHandle = (*handle)(nil)
+var _ executionuc.AgentHandle = (*handle)(nil)
 
 // commandKind identifies one serialized worker operation handled by the protocol loop.
 type commandKind uint8
@@ -46,13 +46,13 @@ type command struct {
 	ctx       context.Context
 	kind      commandKind
 	backendID string
-	input     session.Input
+	input     executionuc.Input
 	result    chan commandResult
 }
 
 // commandResult carries drained events and any error back to the caller.
 type commandResult struct {
-	drained []session.DriverEvent
+	drained []executionuc.DriverEvent
 	err     error
 }
 
@@ -61,8 +61,8 @@ func startHandle(
 	ctx context.Context,
 	process *proc.Process,
 	snapshot LaunchSnapshot,
-	req session.LaunchRequest,
-	events chan<- session.DriverEvent,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
 	profile Profile,
 	sess Session,
 	limits timeouts,
@@ -90,18 +90,18 @@ func startHandle(
 }
 
 // ConfirmResume initializes ACP and reopens the saved session before any follow-up is submitted.
-func (h *handle) ConfirmResume(ctx context.Context, req session.LaunchRequest) error {
-	return h.execute(ctx, resumeCommand, req.BackendID, session.Input{}).err
+func (h *handle) ConfirmResume(ctx context.Context, req executionuc.LaunchRequest) error {
+	return h.execute(ctx, resumeCommand, req.BackendID, executionuc.Input{}).err
 }
 
 // Submit opens a new session lazily on first turn and dispatches or steers the prompt non-blockingly.
-func (h *handle) Submit(ctx context.Context, input session.Input, _ bool) error {
+func (h *handle) Submit(ctx context.Context, input executionuc.Input, _ bool) error {
 	return h.execute(ctx, submitCommand, "", input).err
 }
 
 // Interrupt sends session/cancel and drains frames up to deadline without closing the subprocess.
-func (h *handle) Interrupt(ctx context.Context) ([]session.DriverEvent, error) {
-	result := h.execute(ctx, interruptCommand, "", session.Input{})
+func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, error) {
+	result := h.execute(ctx, interruptCommand, "", executionuc.Input{})
 	return result.drained, result.err
 }
 
@@ -118,7 +118,12 @@ func (h *handle) Close() error {
 }
 
 // execute hands one command to the protocol-owner goroutine and waits for its ordered result.
-func (h *handle) execute(ctx context.Context, kind commandKind, backendID string, input session.Input) commandResult {
+func (h *handle) execute(
+	ctx context.Context,
+	kind commandKind,
+	backendID string,
+	input executionuc.Input,
+) commandResult {
 	cmd := command{
 		ctx:       ctx,
 		kind:      kind,

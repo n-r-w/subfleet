@@ -27,7 +27,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/requests"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestTwoRouteDispatch verifies Codex version routing across probing, cold resume, launch, and saved-binding checks.
@@ -94,7 +94,7 @@ done
 		acquireCalls.Add(1)
 		return v1Ops.acquire(s, ctx, saved)
 	}
-	v2Ops.submit = func(s *protocol, handleCtx, ctx context.Context, input session.Input) error {
+	v2Ops.submit = func(s *protocol, handleCtx, ctx context.Context, input executionuc.Input) error {
 		submitCalls.Add(1)
 		return v1Ops.submit(s, handleCtx, ctx, input)
 	}
@@ -138,7 +138,7 @@ done
 		Env:       map[string]string{"CODEX_HOME": dir},
 		Settings:  []byte(`{}`),
 	}
-	settings := session.LaunchSettings{
+	settings := executionuc.LaunchSettings{
 		Initiator:      "default",
 		Agent:          "worker",
 		Depth:          1,
@@ -239,7 +239,7 @@ done
 	require.Equal(t, "v2-rpc", resumedV2.HandlerID)
 	require.Equal(t, "0.200.0", resumedV2.InstalledVersion)
 
-	events := make(chan session.DriverEvent, 16)
+	events := make(chan executionuc.DriverEvent, 16)
 	drainCtx, stopDrain := context.WithCancel(t.Context())
 	defer stopDrain()
 	go func() {
@@ -256,7 +256,7 @@ done
 	}()
 
 	// Act by launching fresh (BackendID == "") so Submit invokes ops.acquire, ops.observe, and ops.answerRequest.
-	req := session.LaunchRequest{
+	req := executionuc.LaunchRequest{
 		ID:          "sf-1",
 		Agent:       "worker",
 		Depth:       1,
@@ -270,7 +270,7 @@ done
 	h := rawHandle.(*handle)
 	t.Cleanup(func() { _ = h.Close() })
 
-	require.NoError(t, h.Submit(t.Context(), session.Input{
+	require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 		Text:    "hello",
 		Context: "",
 	}, false))
@@ -332,7 +332,7 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 	bin := filepath.Join(dir, "codex-ephemeral")
 	require.NoError(t, testfs.WriteExecutable(bin, []byte("#!/bin/sh\necho 'codex-cli 0.172.0'\n")))
 	svc := New("test")
-	prepared, err := svc.PrepareLaunch(t.Context(), session.LaunchSettings{
+	prepared, err := svc.PrepareLaunch(t.Context(), executionuc.LaunchSettings{
 		Initiator: "default",
 		Agent:     "worker",
 		Depth:     0,
@@ -367,8 +367,8 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 	require.NoError(t, os.Remove(bin))
 
 	// Act by launching against the removed executable.
-	events := make(chan session.DriverEvent, 4)
-	handle, launchErr := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+	events := make(chan executionuc.DriverEvent, 4)
+	handle, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sf-missing",
 		Agent:       "worker",
 		Depth:       0,
@@ -378,8 +378,8 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 		Observation: "",
 	}, events)
 
-	// Assert Launch returns an error and an untyped nil session.AgentHandle interface.
+	// Assert Launch returns an error and an untyped nil executionuc.AgentHandle interface.
 	require.Error(t, launchErr)
-	var wantNil session.AgentHandle
+	var wantNil executionuc.AgentHandle
 	require.Equal(t, wantNil, handle)
 }

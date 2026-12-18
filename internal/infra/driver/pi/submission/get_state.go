@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // nativeState identifies the transcript Pi loaded, rather than the ID requested at startup.
@@ -32,7 +32,7 @@ type nativeHeader struct {
 }
 
 // ConfirmResume implements Pi's get_state resume verification.
-func ConfirmResume(ctx context.Context, t *Transport, req session.LaunchRequest) error {
+func ConfirmResume(ctx context.Context, t *Transport, req executionuc.LaunchRequest) error {
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
 	call, err := newRPCCall(framing.CommandGetState, "", "", "")

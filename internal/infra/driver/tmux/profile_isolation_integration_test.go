@@ -21,7 +21,7 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestManagedDefinitionIsolation verifies non-.md extensions, two-pass hash naming, rematerialization, and pruning.
@@ -200,18 +200,18 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(d.Path()))
-	events := make(chan session.DriverEvent, 8)
+	events := make(chan executionuc.DriverEvent, 8)
 	drainCtx, stopDrain := context.WithCancel(t.Context())
 	defer stopDrain()
 	drainEvents(drainCtx, t, events)
 
-	coldHandle, err := launchSvc.Launch(t.Context(), session.PreparedLaunch{
+	coldHandle, err := launchSvc.Launch(t.Context(), executionuc.PreparedLaunch{
 		Driver:           driver.TmuxSession,
 		HandlerID:        "h1",
 		InstalledVersion: "1.0.0",
 		Snapshot:         launchSnapBytes,
 		ManagedAgent:     rawDef,
-	}, session.LaunchRequest{
+	}, executionuc.LaunchRequest{
 		ID:          "sf-cold-def",
 		Agent:       "Worker Role",
 		Depth:       1,
@@ -373,13 +373,13 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 	snap.ManagedAgent = ""
 	snapBytes, err := json.Marshal(snap)
 	require.NoError(t, err)
-	_, err = svc.Launch(t.Context(), session.PreparedLaunch{
+	_, err = svc.Launch(t.Context(), executionuc.PreparedLaunch{
 		Driver:           driver.TmuxSession,
 		HandlerID:        "h1",
 		InstalledVersion: "1.0.0",
 		Snapshot:         snapBytes,
 		ManagedAgent:     "",
-	}, session.LaunchRequest{
+	}, executionuc.LaunchRequest{
 		ID:          "sf-fail-args",
 		Agent:       "worker",
 		Depth:       1,
@@ -387,6 +387,6 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		PhysicalCWD: f.dir,
 		BackendID:   "",
 		Observation: "",
-	}, make(chan session.DriverEvent, 4))
+	}, make(chan executionuc.DriverEvent, 4))
 	require.ErrorContains(t, err, "argv build failed")
 }

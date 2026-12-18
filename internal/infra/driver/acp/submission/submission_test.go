@@ -15,7 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestSubmitFirstPromptAndRefusalWithoutSteering verifies first-prompt instructions and RefusalError when active.
@@ -24,7 +24,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 
 	// Arrange a submission state without steering support and with standing instructions.
 	var buf bytes.Buffer
-	var emitted []session.DriverEvent
+	var emitted []executionuc.DriverEvent
 	var nextID int64
 	st := submission.State{
 		Epoch:            1,
@@ -38,14 +38,14 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 		BeforeTurn:       nil,
 		NextID:           func() int64 { nextID++; return nextID },
 		Write:            &buf,
-		Emit: func(_ context.Context, ev session.DriverEvent) error {
+		Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
 			emitted = append(emitted, ev)
 			return nil
 		},
 	}
 
 	// Act by submitting the first prompt.
-	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 		Text:    "hello",
 		Context: "",
 	}, false))
@@ -53,22 +53,22 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 	// Assert InputSent and TurnAccepted were emitted and <system_instructions> was prepended.
 	require.True(t, st.Active())
 	require.Len(t, emitted, 2)
-	require.Equal(t, session.InputSent, emitted[0].Kind)
-	require.Equal(t, session.TurnAccepted, emitted[1].Kind)
+	require.Equal(t, executionuc.InputSent, emitted[0].Kind)
+	require.Equal(t, executionuc.TurnAccepted, emitted[1].Kind)
 	require.Contains(t, buf.String(), "<system_instructions>\\nbe concise\\n</system_instructions>")
 
 	// Act by submitting an overlapping prompt while active without steering.
-	err := st.Submit(t.Context(), "s1", session.Input{
+	err := st.Submit(t.Context(), "s1", executionuc.Input{
 		Text:    "overlap",
 		Context: "",
 	}, false)
 
 	// Assert RefusalError is returned and SubmissionRejected was emitted while turn stays active.
 	require.Error(t, err)
-	_, isRefusal := errors.AsType[session.RefusalError](err)
+	_, isRefusal := errors.AsType[executionuc.RefusalError](err)
 	require.True(t, isRefusal)
 	require.True(t, st.Active())
-	require.Equal(t, session.SubmissionRejected, emitted[len(emitted)-1].Kind)
+	require.Equal(t, executionuc.SubmissionRejected, emitted[len(emitted)-1].Kind)
 }
 
 // TestConcurrentSteeringLifecycle verifies SteeringQueued, SteeringDelivered, retired pre-steer RPC, and settlement.
@@ -77,7 +77,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 
 	// Arrange a submission state with steering enabled.
 	var buf bytes.Buffer
-	var emitted []session.DriverEvent
+	var emitted []executionuc.DriverEvent
 	var nextID int64
 	st := submission.State{
 		Epoch:            2,
@@ -91,18 +91,18 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		BeforeTurn:       nil,
 		NextID:           func() int64 { nextID++; return nextID },
 		Write:            &buf,
-		Emit: func(_ context.Context, ev session.DriverEvent) error {
+		Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
 			emitted = append(emitted, ev)
 			return nil
 		},
 	}
 
 	// Act: submit turn 1 (id=1), queue steer (id=2), deliver on step boundary, retire id=1, settle id=2.
-	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 		Text:    "turn1",
 		Context: "",
 	}, false))
-	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 		Text:    "steer2",
 		Context: "",
 	}, false))
@@ -135,17 +135,17 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 	require.False(t, st.Active())
 
 	// Assert exact event sequence.
-	kinds := make([]session.DriverEventKind, 0, len(emitted))
+	kinds := make([]executionuc.DriverEventKind, 0, len(emitted))
 	for _, ev := range emitted {
 		kinds = append(kinds, ev.Kind)
 	}
-	require.Equal(t, []session.DriverEventKind{
-		session.InputSent,
-		session.TurnAccepted,
-		session.InputSent,
-		session.SteeringQueued,
-		session.SteeringDelivered,
-		session.TurnSettled,
+	require.Equal(t, []executionuc.DriverEventKind{
+		executionuc.InputSent,
+		executionuc.TurnAccepted,
+		executionuc.InputSent,
+		executionuc.SteeringQueued,
+		executionuc.SteeringDelivered,
+		executionuc.TurnSettled,
 	}, kinds)
 }
 
@@ -155,7 +155,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 
 	// Arrange an active turn (id=1) with a queued steer (id=2).
 	var buf bytes.Buffer
-	var emitted []session.DriverEvent
+	var emitted []executionuc.DriverEvent
 	var nextID int64
 	st := submission.State{
 		Epoch:            3,
@@ -173,17 +173,17 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 		BeforeTurn: nil,
 		NextID:     func() int64 { nextID++; return nextID },
 		Write:      &buf,
-		Emit: func(_ context.Context, ev session.DriverEvent) error {
+		Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
 			emitted = append(emitted, ev)
 			return nil
 		},
 	}
 
-	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 		Text:    "turn1",
 		Context: "",
 	}, false))
-	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 		Text:    "steer2",
 		Context: "",
 	}, false))
@@ -218,10 +218,10 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	require.False(t, st.Active())
 
 	// Assert Diagnostic for steer error was emitted, Turn 1 pre-settlement Diagnostic was emitted before TurnSettled.
-	require.Equal(t, session.Output, emitted[len(emitted)-3].Kind)
+	require.Equal(t, executionuc.Output, emitted[len(emitted)-3].Kind)
 	require.Equal(t, execution.Diagnostic, emitted[len(emitted)-3].Progress.MustGet().Kind)
 	require.Contains(t, emitted[len(emitted)-3].Progress.MustGet().Text, "steer rejected")
-	require.Equal(t, session.Output, emitted[len(emitted)-2].Kind)
+	require.Equal(t, executionuc.Output, emitted[len(emitted)-2].Kind)
 	require.Equal(t, "turn1-diag", emitted[len(emitted)-2].Progress.MustGet().Text)
-	require.Equal(t, session.TurnSettled, emitted[len(emitted)-1].Kind)
+	require.Equal(t, executionuc.TurnSettled, emitted[len(emitted)-1].Kind)
 }

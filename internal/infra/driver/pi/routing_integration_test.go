@@ -29,7 +29,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestTwoRouteDispatch verifies Pi version routing across probing, cold resume, launch, and saved-binding checks.
@@ -83,22 +83,22 @@ done
 	v2Ops.launch = func(
 		ctx context.Context,
 		snapshot launch.Snapshot,
-		req session.LaunchRequest,
-		events chan<- session.DriverEvent,
+		req executionuc.LaunchRequest,
+		events chan<- executionuc.DriverEvent,
 		ops operations,
 	) (*handle, error) {
 		launchCalls.Add(1)
 		return launchHandle(ctx, snapshot, req, events, ops)
 	}
-	v2Ops.confirmResume = func(context.Context, *submission.Transport, session.LaunchRequest) error {
+	v2Ops.confirmResume = func(context.Context, *submission.Transport, executionuc.LaunchRequest) error {
 		confirmCalls.Add(1)
 		return nil
 	}
-	v2Ops.submit = func(ctx context.Context, t *submission.Transport, input session.Input, followUp bool) error {
+	v2Ops.submit = func(ctx context.Context, t *submission.Transport, input executionuc.Input, followUp bool) error {
 		submitCalls.Add(1)
 		return submission.SubmitPrompt(ctx, t, input, followUp)
 	}
-	v2Ops.interrupt = func(_ context.Context, _ *submission.Transport) ([]session.DriverEvent, error) {
+	v2Ops.interrupt = func(_ context.Context, _ *submission.Transport) ([]executionuc.DriverEvent, error) {
 		interruptCalls.Add(1)
 		return nil, nil
 	}
@@ -127,7 +127,7 @@ done
 		Env:       nil,
 		Settings:  []byte(`{"session_dir":"/tmp/pi-native"}`),
 	}
-	settings := session.LaunchSettings{
+	settings := executionuc.LaunchSettings{
 		Initiator:      "default",
 		Agent:          "worker",
 		Depth:          1,
@@ -222,7 +222,7 @@ done
 	require.Equal(t, "v2-rpc", resumed.HandlerID)
 	require.Equal(t, "2.0.0", resumed.InstalledVersion)
 
-	events := make(chan session.DriverEvent, 16)
+	events := make(chan executionuc.DriverEvent, 16)
 	var settledResponse atomic.Value
 	var boundMu sync.Mutex
 	var boundIDs []string
@@ -234,12 +234,12 @@ done
 			case <-drainCtx.Done():
 				return
 			case ev := <-events:
-				if ev.Kind == session.TurnSettled {
+				if ev.Kind == executionuc.TurnSettled {
 					if settled, ok := ev.Result.Get(); ok {
 						settledResponse.Store(settled.Response)
 					}
 				}
-				if ev.Kind == session.BackendSessionBound {
+				if ev.Kind == executionuc.BackendSessionBound {
 					if id, ok := ev.BackendID.Get(); ok {
 						boundMu.Lock()
 						boundIDs = append(boundIDs, id)
@@ -253,7 +253,7 @@ done
 		}
 	}()
 
-	req := session.LaunchRequest{
+	req := executionuc.LaunchRequest{
 		ID:          "sf-1",
 		Agent:       "worker",
 		Depth:       1,
@@ -269,7 +269,7 @@ done
 
 	// Assert v2 operations (launch, confirmResume, submit, observeRecord, interrupt) execute and settle the turn.
 	require.NoError(t, h.ConfirmResume(t.Context(), req))
-	require.NoError(t, h.Submit(t.Context(), session.Input{
+	require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 		Text:    "hello",
 		Context: "",
 	}, false))
@@ -330,14 +330,15 @@ done
 	altOps.launch = func(
 		ctx context.Context,
 		snapshot launch.Snapshot,
-		altReq session.LaunchRequest,
-		altEvents chan<- session.DriverEvent,
+		altReq executionuc.LaunchRequest,
+		altEvents chan<- executionuc.DriverEvent,
 		ops operations,
 	) (*handle, error) {
 		native := altReq.BackendID
 		if native == "" {
 			native = "custom-non-uuid-id"
-			if bindErr := session.NewBackendBoundEvent(altReq.Epoch, native).Publish(ctx, altEvents); bindErr != nil {
+			if bindErr := executionuc.NewBackendBoundEvent(altReq.Epoch, native).
+				Publish(ctx, altEvents); bindErr != nil {
 				return nil, bindErr
 			}
 		}
@@ -372,14 +373,14 @@ done
 		ReplaceSystemPrompt: false,
 	})
 	require.NoError(t, err)
-	altPrepared := session.PreparedLaunch{
+	altPrepared := executionuc.PreparedLaunch{
 		Driver:           "",
 		HandlerID:        "v3-custom-id",
 		InstalledVersion: "3.0.0",
 		Snapshot:         altSnap,
 		ManagedAgent:     "",
 	}
-	altHandle, err := altSvc.Launch(t.Context(), altPrepared, session.LaunchRequest{
+	altHandle, err := altSvc.Launch(t.Context(), altPrepared, executionuc.LaunchRequest{
 		ID:          "sf-alt",
 		Agent:       "worker",
 		Depth:       1,
@@ -398,7 +399,7 @@ done
 
 	// Act and Assert cold Launch with the same non-UUID BackendID reaches launch and child argv.
 	require.NoError(t, os.Remove(argvFile))
-	altColdHandle, err := altSvc.Launch(t.Context(), altPrepared, session.LaunchRequest{
+	altColdHandle, err := altSvc.Launch(t.Context(), altPrepared, executionuc.LaunchRequest{
 		ID:          "sf-alt-cold",
 		Agent:       "worker",
 		Depth:       1,

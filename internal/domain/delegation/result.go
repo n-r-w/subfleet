@@ -8,7 +8,7 @@ import (
 
 // WithFault lets status show a matching write fault while wait preserves an already settled result.
 func (v View) WithFault(fault View, includeSettled bool) View {
-	if v.Revision == fault.Revision && (includeSettled || v.Outcome.IsNone()) {
+	if v.Version == fault.Version && (includeSettled || v.Outcome.IsNone()) {
 		v.Status, v.Outcome, v.Failure = fault.Status, fault.Outcome, fault.Failure
 	}
 	return v

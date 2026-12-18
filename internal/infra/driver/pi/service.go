@@ -12,7 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/settlement"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // operations groups the independent Pi CLI lifecycle operations for one version route.
@@ -22,13 +22,13 @@ type operations struct {
 	launch            func(
 		ctx context.Context,
 		snapshot launch.Snapshot,
-		req session.LaunchRequest,
-		events chan<- session.DriverEvent,
+		req executionuc.LaunchRequest,
+		events chan<- executionuc.DriverEvent,
 		ops operations,
 	) (*handle, error)
-	confirmResume func(ctx context.Context, t *submission.Transport, req session.LaunchRequest) error
-	submit        func(ctx context.Context, t *submission.Transport, input session.Input, followUp bool) error
-	interrupt     func(ctx context.Context, t *submission.Transport) ([]session.DriverEvent, error)
+	confirmResume func(ctx context.Context, t *submission.Transport, req executionuc.LaunchRequest) error
+	submit        func(ctx context.Context, t *submission.Transport, input executionuc.Input, followUp bool) error
+	interrupt     func(ctx context.Context, t *submission.Transport) ([]executionuc.DriverEvent, error)
 	observeRecord func(
 		ctx context.Context,
 		s *submission.Stream,
@@ -46,7 +46,7 @@ type Service struct {
 // Service supplies Pi prerequisite checks to the catalog.
 var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
-	_ session.Driver                = (*Service)(nil)
+	_ executionuc.Driver            = (*Service)(nil)
 )
 
 // New constructs the Pi adapter with its production CLI compatibility routes.

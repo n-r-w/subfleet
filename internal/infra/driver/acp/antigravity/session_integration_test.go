@@ -22,7 +22,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // TestOpenNewSessionStartupRetryLifecycle verifies Antigravity's per-launch session retries transient model catalog
@@ -103,7 +103,7 @@ done
 		t *testing.T,
 		mode string,
 		retry startupRetrySettings,
-	) (session.AgentHandle, <-chan session.DriverEvent) {
+	) (executionuc.AgentHandle, <-chan executionuc.DriverEvent) {
 		t.Helper()
 		snapBytes, err := json.Marshal(acp.LaunchSnapshot{
 			Profile:         driver.Antigravity,
@@ -122,14 +122,14 @@ done
 		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
 		}, "test")
-		events := make(chan session.DriverEvent, 16)
-		h, err := svc.Launch(t.Context(), session.PreparedLaunch{
+		events := make(chan executionuc.DriverEvent, 16)
+		h, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
 			Driver:           driver.ACP,
 			HandlerID:        HandlerID,
 			InstalledVersion: verifiedCLIVersion,
 			Snapshot:         snapBytes,
 			ManagedAgent:     "",
-		}, session.LaunchRequest{
+		}, executionuc.LaunchRequest{
 			ID:          "sess-startup",
 			PhysicalCWD: dir,
 			Agent:       "worker",
@@ -164,21 +164,21 @@ done
 					ev.Ack <- nil
 				}
 				switch ev.Kind {
-				case session.BackendSessionBound:
+				case executionuc.BackendSessionBound:
 					boundCh <- ev.BackendID.MustGet()
-				case session.TurnSettled:
+				case executionuc.TurnSettled:
 					close(settled)
 					return
-				case session.LaunchBound, session.RuntimeBound, session.CheckpointSaved,
-					session.InputSent, session.GuidedInputSent, session.InterruptIntent, session.TurnAccepted,
-					session.SteeringQueued, session.SteeringDelivered, session.TurnConflict, session.OverlappingStart,
-					session.SubmissionRejected, session.Output, session.ProcessExit, session.ObservationLost:
+				case executionuc.LaunchBound, executionuc.RuntimeBound, executionuc.CheckpointSaved,
+					executionuc.InputSent, executionuc.GuidedInputSent, executionuc.InterruptIntent, executionuc.TurnAccepted,
+					executionuc.SteeringQueued, executionuc.SteeringDelivered, executionuc.TurnConflict, executionuc.OverlappingStart,
+					executionuc.SubmissionRejected, executionuc.Output, executionuc.ProcessExit, executionuc.ObservationLost:
 				}
 			}
 		}()
 
 		// Act: submit the first prompt, triggering startup retry recovery.
-		require.NoError(t, h.Submit(t.Context(), session.Input{
+		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			Text:    "hello",
 			Context: "",
 		}, false))
@@ -211,7 +211,7 @@ done
 		defer func() { _ = h.Close() }()
 
 		// Act: submit fails in ApplyOptions without retrying or binding a backend session.
-		err := h.Submit(t.Context(), session.Input{
+		err := h.Submit(t.Context(), executionuc.Input{
 			Text:    "hello",
 			Context: "",
 		}, false)
@@ -236,7 +236,7 @@ done
 		start := time.Now()
 
 		// Act: submit runs once and fails immediately without sleeping.
-		err := h.Submit(t.Context(), session.Input{
+		err := h.Submit(t.Context(), executionuc.Input{
 			Text:    "hello",
 			Context: "",
 		}, false)
@@ -278,14 +278,14 @@ done
 		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
 		}, "test")
-		events := make(chan session.DriverEvent, 8)
-		h, err := svc.Launch(t.Context(), session.PreparedLaunch{
+		events := make(chan executionuc.DriverEvent, 8)
+		h, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
 			Driver:           driver.ACP,
 			HandlerID:        HandlerID,
 			InstalledVersion: verifiedCLIVersion,
 			Snapshot:         snapBytes,
 			ManagedAgent:     "",
-		}, session.LaunchRequest{
+		}, executionuc.LaunchRequest{
 			ID:          "sess-offset-advance",
 			PhysicalCWD: dir,
 			Agent:       "worker",
@@ -298,7 +298,7 @@ done
 		defer func() { _ = h.Close() }()
 
 		// Act: submit retries once after attempt 1's timeout, then stops on attempt 2 and fails in ApplyOptions.
-		err = h.Submit(t.Context(), session.Input{
+		err = h.Submit(t.Context(), executionuc.Input{
 			Text:    "hello",
 			Context: "",
 		}, false)
@@ -391,8 +391,8 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 			return nextID
 		},
 		Write: &out,
-		Emit: func(_ context.Context, ev session.DriverEvent) error {
-			if ev.Kind == session.TurnSettled {
+		Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
+			if ev.Kind == executionuc.TurnSettled {
 				if res, ok := ev.Result.Get(); ok {
 					settled = append(settled, res)
 				}
@@ -402,7 +402,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	}
 
 	// Act: submit Turn 1, stream a suppressed failure notice, queue a steer, cross usage_update, then settle Turn 2.
-	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 		Text:    "turn 1",
 		Context: "",
 	}, false))
@@ -410,7 +410,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
 			`"content":{"type":"text","text":"⚠ agent executor error: stale turn 1 notice"}}}`,
 	), st.Active())
-	require.NoError(t, st.Submit(t.Context(), "s1", session.Input{
+	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
 		Text:    "steered turn 2",
 		Context: "",
 	}, false))
@@ -499,7 +499,7 @@ done
 	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 		driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
 	}, "test")
-	prepared := session.PreparedLaunch{
+	prepared := executionuc.PreparedLaunch{
 		Driver:           driver.ACP,
 		HandlerID:        HandlerID,
 		InstalledVersion: verifiedCLIVersion,
@@ -508,7 +508,7 @@ done
 	}
 
 	// Act 1: openNewSession via first Submit.
-	events := make(chan session.DriverEvent, 16)
+	events := make(chan executionuc.DriverEvent, 16)
 	doneCh := make(chan struct{})
 	go func() {
 		defer close(doneCh)
@@ -516,12 +516,12 @@ done
 			if ev.Ack != nil {
 				ev.Ack <- nil
 			}
-			if ev.Kind == session.TurnSettled {
+			if ev.Kind == executionuc.TurnSettled {
 				return
 			}
 		}
 	}()
-	h1, err := svc.Launch(t.Context(), prepared, session.LaunchRequest{
+	h1, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sess-open-think",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -531,7 +531,7 @@ done
 		Observation: "",
 	}, events)
 	require.NoError(t, err)
-	require.NoError(t, h1.Submit(t.Context(), session.Input{
+	require.NoError(t, h1.Submit(t.Context(), executionuc.Input{
 		Text:    "hi",
 		Context: "",
 	}, false))
@@ -543,7 +543,7 @@ done
 	require.NoError(t, h1.Close())
 
 	// Act 2: confirmResume on a fresh handle.
-	resumeReq := session.LaunchRequest{
+	resumeReq := executionuc.LaunchRequest{
 		ID:          "sess-resume-think",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -552,7 +552,7 @@ done
 		BackendID:   "s-fallback",
 		Observation: "",
 	}
-	h2, err := svc.Launch(t.Context(), prepared, resumeReq, make(chan session.DriverEvent, 8))
+	h2, err := svc.Launch(t.Context(), prepared, resumeReq, make(chan executionuc.DriverEvent, 8))
 	require.NoError(t, err)
 	require.NoError(t, h2.ConfirmResume(t.Context(), resumeReq))
 	require.NoError(t, h2.Close())

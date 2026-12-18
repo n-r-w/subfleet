@@ -2,7 +2,7 @@
 package workflow
 
 import (
-	"github.com/n-r-w/subfleet/internal/repository/session"
+	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
@@ -13,9 +13,9 @@ type Service struct{ db *sqlite.Service }
 
 // Service persists and locates owner-scoped tasks.
 var (
-	_ operator.RunQueryRepository = (*Service)(nil)
-	_ usecase.Repository          = (*Service)(nil)
-	_ session.AssignmentWriter    = (*Service)(nil)
+	_ operator.RunQueryRepository    = (*Service)(nil)
+	_ usecase.Repository             = (*Service)(nil)
+	_ executionrepo.AssignmentWriter = (*Service)(nil)
 )
 
 // New binds run persistence to the daemon database.

@@ -12,7 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // Service owns terminal installations and selects their native profiles.
@@ -23,8 +23,8 @@ type Service struct {
 
 var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
-	_ session.Driver                = (*Service)(nil)
-	_ session.RetainedDriver        = (*Service)(nil)
+	_ executionuc.Driver            = (*Service)(nil)
+	_ executionuc.RetainedDriver    = (*Service)(nil)
 	_ daemon.ManagedAgentManager    = (*Service)(nil)
 )
 

@@ -36,9 +36,13 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 				live, notify, _ := newLiveObserverMock(ctrl)
 				svc := New(repo, live, nil, time.Now)
 				turnState := execution.State{
-					ID:         "sf-7",
-					Status:     execution.Starting,
-					Revision:   3,
+					ID:     "sf-7",
+					Status: execution.Starting,
+					Version: execution.Version{
+						Revision:  3,
+						AttemptID: 1,
+					},
+					Attempt:    execution.Preparing,
 					LastSeq:    3,
 					HasRuntime: false,
 					Outcome:    mo.None[execution.Outcome](),
@@ -165,9 +169,13 @@ func TestWaitProgress(t *testing.T) {
 	live, notify, publishFault := newLiveObserverMock(ctrl)
 	svc := New(repo, live, nil, time.Now)
 	turnState := execution.State{
-		ID:         "sf-8",
-		Status:     execution.Running,
-		Revision:   4,
+		ID:     "sf-8",
+		Status: execution.Running,
+		Version: execution.Version{
+			Revision:  4,
+			AttemptID: 1,
+		},
+		Attempt:    execution.Acknowledged,
 		LastSeq:    4,
 		HasRuntime: true,
 		Outcome:    mo.None[execution.Outcome](),
@@ -256,9 +264,13 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 		MayHaveEffects: false,
 	}
 	turnState := execution.State{
-		ID:         "sf-7",
-		Status:     execution.Idle,
-		Revision:   7,
+		ID:     "sf-7",
+		Status: execution.Idle,
+		Version: execution.Version{
+			Revision:  7,
+			AttemptID: 1,
+		},
+		Attempt:    execution.Acknowledged,
 		LastSeq:    7,
 		HasRuntime: false,
 		Outcome:    mo.Some(execution.Failed),
@@ -313,9 +325,13 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	live, notify, publishFault := newLiveObserverMock(ctrl)
 	svc := New(repo, live, nil, time.Now)
 	turnState := execution.State{
-		ID:         "sf-7",
-		Status:     execution.Running,
-		Revision:   6,
+		ID:     "sf-7",
+		Status: execution.Running,
+		Version: execution.Version{
+			Revision:  6,
+			AttemptID: 1,
+		},
+		Attempt:    execution.Acknowledged,
 		LastSeq:    6,
 		HasRuntime: false,
 		Outcome:    mo.None[execution.Outcome](),
@@ -330,7 +346,7 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	}
 	settled := running
 	settled.Status = execution.Idle
-	settled.Revision++
+	settled.Version.Revision++
 	settled.LastSeq++
 	settled.Outcome = mo.Some(execution.Failed)
 	settled.Failure = mo.Some(
@@ -418,9 +434,13 @@ func TestWaitStopsOnShutdown(t *testing.T) {
 	shutdown := make(chan struct{})
 	svc := New(repo, live, shutdown, time.Now)
 	turnState := execution.State{
-		ID:         "sf-7",
-		Status:     execution.Running,
-		Revision:   1,
+		ID:     "sf-7",
+		Status: execution.Running,
+		Version: execution.Version{
+			Revision:  1,
+			AttemptID: 1,
+		},
+		Attempt:    execution.Acknowledged,
 		LastSeq:    1,
 		HasRuntime: true,
 		Outcome:    mo.None[execution.Outcome](),

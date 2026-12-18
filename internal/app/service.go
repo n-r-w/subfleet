@@ -31,18 +31,18 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
-	repository "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
@@ -129,7 +129,7 @@ func New(
 	})
 	dirs := projectdir.New()
 	runs := runstore.New(db)
-	repo := repository.New(db, runs)
+	executionStore := executionrepo.New(db, runs)
 	queries := inspection.New(db.Reader)
 	observations := live.New()
 	workflows := workflow.New(runs, observations, dirs, agents, workflow.ActivationText{
@@ -137,10 +137,18 @@ func New(
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
 
-	sessions := session.New(repo, queries, dirs, agents, workflows, observations, map[driver.Kind]session.Driver{
-		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
-		driver.TmuxSession: terminal, driver.ACP: acpDriver,
-	})
+	executor := executionuc.New(
+		executionStore,
+		queries,
+		dirs,
+		agents,
+		workflows,
+		observations,
+		map[driver.Kind]executionuc.Driver{
+			driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
+			driver.TmuxSession: terminal, driver.ACP: acpDriver,
+		},
+	)
 	operatorService := operator.New(queries, observations, dirs, workflows, runs, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
@@ -159,7 +167,7 @@ func New(
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir)
-	lifecycle, err := daemon.New(ctx, cfg, load, agents, sessions,
+	lifecycle, err := daemon.New(ctx, cfg, load, agents, executor,
 		map[driver.Kind]daemon.ManagedAgentManager{
 			driver.TmuxSession: terminal,
 			driver.ACP:         acpDriver,
@@ -167,12 +175,12 @@ func New(
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), closeStartup())
 	}
-	if restoreErr := sessions.Restore(ctx); restoreErr != nil {
+	if restoreErr := executor.Restore(ctx); restoreErr != nil {
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr), closeStartup())
 	}
 	orchestrators := orchestrator.New(registration.New(db), dirs, observations, time.Now)
-	statuses := status.New(queries, observations, sessions.Shutdown(), time.Now)
-	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, sessions, workflows)
+	statuses := status.New(queries, observations, executor.Shutdown(), time.Now)
+	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, executor, workflows)
 	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
 	webCtrl := webcontroller.New(webMode, webAddr, monitor, webFiles, lifecycle)

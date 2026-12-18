@@ -51,9 +51,13 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 	t.Parallel()
 	// Arrange an empty committed response and a later live storage diagnostic.
 	turnState := execution.State{
-		ID:         "sf-7",
-		Status:     execution.Error,
-		Revision:   7,
+		ID:     "sf-7",
+		Status: execution.Error,
+		Version: execution.Version{
+			Revision:  7,
+			AttemptID: 1,
+		},
+		Attempt:    execution.Acknowledged,
 		LastSeq:    7,
 		HasRuntime: false,
 		Outcome:    mo.Some(execution.Completed),
