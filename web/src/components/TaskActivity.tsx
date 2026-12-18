@@ -2,10 +2,12 @@ import { Button } from 'antd';
 import { useState } from 'react';
 import type { TaskSnapshot, WebSessionStatus } from '../api/types';
 import type { Workbench } from '../state/useWorkbench';
+import { attributed } from '../utils/format';
 import { Composer } from './Composer';
 import { ActivityItem, History, type HistoryPositions } from './History';
 import { ManageChat } from './ManagedControls';
 import { SessionsPane } from './SessionsPane';
+import { useStop } from './Stop';
 
 interface ActivityProps {
   snapshot: TaskSnapshot;
@@ -101,6 +103,8 @@ export function Timeline({
 }) {
   const { task, sessions, workflows } = snapshot;
   const chat = task.kind === 'managed' ? snapshot.chat : undefined;
+  const stop = useStop(work, task.id, onSelect, chat);
+  const writable = current && !stop.stopping;
   const hasEvents = snapshot.timeline.length > 0;
   return (
     <>
@@ -109,8 +113,15 @@ export function Timeline({
           <strong>{task.title}</strong>
           <span data-state={task.status}>{task.status}</span>
           {chat && (
-            <ManageChat id={task.id} title={task.title} chat={chat} work={work} current={current} />
+            <ManageChat
+              id={task.id}
+              title={task.title}
+              chat={chat}
+              work={work}
+              current={writable}
+            />
           )}
+          {chat && stop.button}
           {task.kind === 'external' && <b>View only</b>}
         </div>
         <div>
@@ -132,6 +143,7 @@ export function Timeline({
           </div>
         )}
       </header>
+      {chat && stop.status}
       {snapshot.has_more && (
         <Button size="small" disabled={busy || !work.live} onClick={loadOlder}>
           Earlier activity
@@ -144,7 +156,7 @@ export function Timeline({
           ) : (
             <div className="sf-empty-pad sf-history">No messages yet</div>
           )}
-          <Composer snapshot={snapshot} work={work} chat={chat} current={current} />
+          <Composer snapshot={snapshot} work={work} chat={chat} current={writable} stop={stop} />
         </>
       ) : (
         <div className="sf-scroll sf-timeline">
@@ -167,7 +179,7 @@ export function Timeline({
                   <Button type="link" onClick={() => onSelect(s.id)}>
                     {s.agent} · {s.id}
                   </Button>
-                  {s.description} · {s.status} {s.outcome}
+                  {s.description} · {s.status} {attributed(s.outcome, s.stopped_by)}
                 </div>
               ))}
             </details>

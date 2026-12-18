@@ -3,6 +3,7 @@ import { Button, Input } from 'antd';
 import { useState } from 'react';
 import type { Chat } from '../api/types';
 import type { Operation, Workbench } from '../state/useWorkbench';
+import { attributed } from '../utils/format';
 import { Attachments } from './Attachments';
 
 function Recovery({
@@ -156,6 +157,9 @@ export function ManageChat({ work, id, chat, current, title }: Props & { title: 
         onClick={() => setRename(title)}
       />
       <span data-state={chat.status}>{chat.status}</span>
+      {chat.outcome === 'stopped' && (
+        <span data-state={chat.outcome}>{attributed(chat.outcome, chat.stopped_by)}</span>
+      )}
       {chat.can_open && (
         <Button
           size="small"

@@ -35,6 +35,71 @@ describe('Managed composer', () => {
   const working = { ...ready, status: 'working', can_send: false, attempt_id: 11, controls };
   const changed = () => act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
 
+  it('reviews a cascade, cancels and reconfirms changed work through /stop without sending images', async () => {
+    const stops: unknown[] = [];
+    let paused = false;
+    const scope = {
+      name: 'Plan migration',
+      available: true,
+      descendants: 2,
+      scope_token: 'first',
+      stopping: false,
+      operations: [],
+    };
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: { ...working, controls: { ...controls, paused } },
+        });
+      if (path.endsWith('/stop-scope')) return Response.json({ ...scope, available: !paused });
+      if (path === 'stops') {
+        stops.push(body);
+        if (stops.length === 1)
+          return Response.json(
+            { error: 'Scope changed', scope: { ...scope, descendants: 3, scope_token: 'updated' } },
+            { status: 409 },
+          );
+        paused = true;
+        return Response.json({
+          task_id: task.id,
+          operation_id: body.operation_id,
+          kind: 'stop',
+          disposition: 'completed',
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    const field = await screen.findByLabelText('Instruction');
+    await connect();
+    const stop = screen.getByRole('button', { name: 'Stop' });
+    await waitFor(() => expect(stop).toBeEnabled());
+    fireEvent.click(stop);
+    expect(screen.getByRole('dialog')).toHaveTextContent(/Plan migration.*2 active/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(stops).toHaveLength(0);
+    fireEvent.paste(field, {
+      clipboardData: { files: [new File(['bad'], 'bad.gif', { type: 'image/gif' })] },
+    });
+    typeText(field, '/stop');
+    fireEvent.click(screen.getByRole('button', { name: /Review stop/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop chat' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(/3 active/));
+    expect(stops).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop chat' }));
+    await screen.findByText(/Paused · 2/);
+    expect(stops).toEqual(
+      ['first', 'updated'].map((scope_token) => ({
+        scope_token,
+        task_id: task.id,
+        operation_id: expect.any(String),
+      })),
+    );
+    expect(screen.getByLabelText('Remove image 1')).toBeInTheDocument();
+    expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('');
+    await waitFor(() => expect(stop).toBeDisabled());
+  });
+
   it('keeps queue edits inline and versioned, rejecting a stale edit from another tab', async () => {
     let version = 7;
     const mutations: unknown[] = [];

@@ -37,9 +37,15 @@ type Local = {
   edits: Record<string, Edit>;
   pending: Record<string, Operation>;
   created?: string;
+  stops?: Record<string, string>;
   failed?: Record<string, Operation[]>;
 };
+// Interruptions must remain available even while a submission is unanswered.
+export function stopKey(task: string, session?: string) {
+  return JSON.stringify(['stop', task, session]);
+}
 function keyOf(intent: Intent) {
+  if (intent.kind === 'stop') return stopKey(intent.task, intent.body.session_id);
   return intent.kind === 'create' ? 'create' : intent.task;
 }
 
@@ -262,6 +268,20 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
       const key = keyOf(intent);
       const state = current.current;
       if (state.pending[op.id] !== op) return;
+      if (intent.kind === 'stop') {
+        const pending = { ...state.pending };
+        delete pending[op.id];
+        const drafts = { ...state.drafts };
+        if (op.source && drafts[intent.task] === op.source)
+          drafts[intent.task] = { text: '', images: op.source.images };
+        client.setQueryData(['stopReceipt', op.id], receipt);
+        report(key);
+        void save({ ...state, pending, drafts, stops: { ...state.stops, [key]: op.id } });
+        void client.invalidateQueries({ queryKey: ['stopScope', intent.task] });
+        void client.invalidateQueries({ queryKey: ['task', intent.task] });
+        void client.invalidateQueries({ queryKey: ['tasks'] });
+        return;
+      }
       const pending = { ...state.pending };
       const drafts = { ...state.drafts };
       const edits = { ...state.edits };
@@ -384,9 +404,11 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
       ? retry.source
       : intent.kind === 'edit'
         ? current.current.edits[key]
-        : 'images' in intent || intent.kind === 'workflow'
-          ? current.current.drafts[key]
-          : undefined;
+        : intent.kind === 'stop' && intent.command
+          ? current.current.drafts[intent.task]
+          : 'images' in intent || intent.kind === 'workflow'
+            ? current.current.drafts[key]
+            : undefined;
     const op: Operation = { id: retry?.id ?? randomId(), intent, source };
     sending.current.add(op.id);
     report(key);
@@ -413,9 +435,14 @@ export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
       let failed = state.failed;
       if (error instanceof ApiError && (error.status === 400 || error.status === 409)) {
         delete pending[op.id];
-        if (op.source) failed = failures(state, key, { ...op, error: error.message }, true);
+        if (intent.kind === 'stop') {
+          report(key, error);
+          void client.invalidateQueries({ queryKey: ['stopScope', intent.task] });
+        } else if (op.source) failed = failures(state, key, { ...op, error: error.message }, true);
         else report(key, error);
-        void client.invalidateQueries({ queryKey: ['task', key] });
+        void client.invalidateQueries({
+          queryKey: ['task', intent.kind === 'stop' ? intent.task : key],
+        });
       } else pending[op.id] = { ...op, error: String(error) };
       void save({ ...state, pending, failed });
     } finally {

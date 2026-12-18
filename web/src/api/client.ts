@@ -6,6 +6,7 @@ import type {
   ReloadResult,
   Resolution,
   SessionDetailResponse,
+  StopScope,
   TaskFilters,
   TaskOutcomes,
   TaskPage,
@@ -24,6 +25,7 @@ export class ApiError extends Error {
     status: number,
     detail: string,
     readonly field?: string,
+    readonly scope?: StopScope,
   ) {
     super(detail);
     this.name = 'ApiError';
@@ -33,7 +35,7 @@ export class ApiError extends Error {
 }
 
 type ParsedError = ErrorDetail &
-  Partial<WebFileErrorDetail> & { field?: string; recovery?: string };
+  Partial<WebFileErrorDetail> & { field?: string; recovery?: string; scope?: StopScope };
 
 function parseErrorDetail(response: Response, body: string): ParsedError {
   const fallback = `HTTP ${response.status} ${response.statusText || 'Error'}`.trim();
@@ -64,6 +66,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       response.status,
       [detail.error, detail.recovery].filter(Boolean).join(' '),
       detail.field,
+      detail.scope,
     );
   }
   return (await response.json()) as T;
@@ -97,6 +100,14 @@ export function imageUrl(task: string, part: string) {
   return `${tasksUrl}/${encodeURIComponent(task)}/images/${encodeURIComponent(part)}`;
 }
 
+export function fetchStopScope(id: string, session: string | undefined, signal: AbortSignal) {
+  const query = session ? `?${new URLSearchParams({ session_id: session })}` : '';
+  return requestJson<StopScope>(`${tasksUrl}/${encodeURIComponent(id)}/stop-scope${query}`, {
+    signal,
+    cache: 'no-store',
+  });
+}
+
 export function submit(intent: Intent, operation_id: string) {
   const task = intent.kind === 'create' ? '' : `/${encodeURIComponent(intent.task)}`;
   const url = tasksUrl + task;
@@ -115,6 +126,11 @@ export function submit(intent: Intent, operation_id: string) {
     });
   }
   const signal = AbortSignal.timeout(15000);
+  if (intent.kind === 'stop')
+    return requestJson<Receipt>('/api/v1/web/stops', {
+      ...jsonBody({ ...metadata, task_id: intent.task }),
+      signal,
+    });
   if (intent.kind === 'withdraw') {
     const query = new URLSearchParams({ operation_id, revision: String(intent.body.revision) });
     return requestJson<Receipt>(`${url}/queue/${intent.item}?${query}`, {

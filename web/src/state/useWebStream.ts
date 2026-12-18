@@ -177,7 +177,10 @@ export function useWebStream({
     };
 
     const onTaskChanged = () => {
-      if (!disposed && taskId) fleetRefreshRef.current?.requestFamily('task');
+      if (!disposed && taskId) {
+        fleetRefreshRef.current?.requestFamily('task');
+        fleetRefreshRef.current?.requestFamily('stopScope');
+      }
     };
     const onTaskReset = async () => {
       if (disposed || !taskId) return;

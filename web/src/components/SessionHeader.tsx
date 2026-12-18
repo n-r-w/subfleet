@@ -2,7 +2,12 @@ import { BranchesOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, Tag } from 'antd';
 import type { WebSessionDetail } from '../api/types';
 import type { ActiveWorkflowState } from '../state/sessionCache';
-import { formatTimestamp, sessionOutcomeColor, sessionStatusColor } from '../utils/format';
+import {
+  attributed,
+  formatTimestamp,
+  sessionOutcomeColor,
+  sessionStatusColor,
+} from '../utils/format';
 
 export interface SessionHeaderProps {
   session: WebSessionDetail;
@@ -25,7 +30,9 @@ export function SessionHeader({ session, activeWorkflow, onSelectSession }: Sess
           <code className="sf-detail-id">{session.id}</code>
           <Tag color={sessionStatusColor(session.status)}>{session.status}</Tag>
           {session.outcome ? (
-            <Tag color={sessionOutcomeColor(session.outcome)}>{session.outcome}</Tag>
+            <Tag color={sessionOutcomeColor(session.outcome)}>
+              {attributed(session.outcome, session.stopped_by)}
+            </Tag>
           ) : null}
           <Tag color="purple">{session.agent}</Tag>
           {activeWorkflow ? (

@@ -1,0 +1,182 @@
+import { type Query, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Button, Modal } from 'antd';
+import { useState } from 'react';
+import { ApiError, fetchReceipt, fetchStopScope } from '../api/client';
+import type { Chat, Receipt, StopScope } from '../api/types';
+import { stopKey, type Workbench } from '../state/useWorkbench';
+import { attributed } from '../utils/format';
+
+export function useStop(
+  work: Workbench,
+  task: string,
+  onSelect: (id: string) => void,
+  chat?: Chat,
+  session?: string,
+) {
+  const client = useQueryClient();
+  const key = stopKey(task, session);
+  const pending = work.pending(key);
+  const error = work.errors[key];
+  const scope = useQuery({
+    queryKey: ['stopScope', task, session],
+    enabled: !!chat && work.live,
+    queryFn: ({ signal }) => fetchStopScope(task, session, signal),
+    retry: false,
+  });
+  const preview = scope.data;
+  const [review, setReview] = useState<StopScope>();
+  const [command, setCommand] = useState<(typeof work.local.drafts)[string]>();
+  const updated = error instanceof ApiError ? error.scope : undefined;
+  const dialog = updated?.available && !updated.stopping ? updated : review;
+  // Keep following operations discovered on another tab even after the fence disappears.
+  const last = work.local.stops?.[key];
+  const [observed, setObserved] = useState<{ last?: string; ids: string[] }>({ ids: [] });
+  const operations = preview?.operations;
+  if (operations?.length && operations !== observed.ids) setObserved({ last, ids: operations });
+  const following = operations?.length ? operations : observed.last === last ? observed.ids : [];
+  const ids = Array.from(new Set(last ? [last, ...following] : following));
+  const results = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['stopReceipt', id],
+      enabled: work.live,
+      staleTime: Infinity,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const receipt = await fetchReceipt(id, signal);
+        if (receipt.disposition !== 'stopping') {
+          void client.invalidateQueries({ queryKey: ['stopScope', task] });
+          void client.invalidateQueries({ queryKey: ['task', task] });
+          void client.invalidateQueries({ queryKey: ['tasks'] });
+          for (const member of receipt.members ?? [])
+            if (member.id !== task)
+              void client.invalidateQueries({ queryKey: ['sessionDetail', member.id] });
+        }
+        return receipt;
+      },
+      refetchInterval: (query: Query<Receipt>) =>
+        !query.state.data || query.state.data.disposition === 'stopping' ? 1000 : false,
+    })),
+  });
+  const stopping =
+    preview?.stopping ||
+    (!session && chat?.stopping) ||
+    results.some((r) => r.data?.disposition === 'stopping');
+  const blocked = !chat || !work.enabled || !!pending || !!stopping || !!scope.error;
+  const disabled = blocked || !preview?.available;
+  function close() {
+    setReview(undefined);
+    work.report(key);
+  }
+  function submit(scope: StopScope, fromCommand: boolean) {
+    close();
+    void work.run({
+      kind: 'stop',
+      task,
+      command: fromCommand,
+      body: { session_id: session, scope_token: scope.scope_token },
+    });
+  }
+  function request(fromCommand = false) {
+    if (disabled || !preview) return;
+    setCommand(fromCommand ? work.local.drafts[task] : undefined);
+    if (preview.descendants) setReview(preview);
+    else submit(preview, fromCommand);
+  }
+  const retry = results.some((r) => r.data?.disposition === 'failed');
+  const button = (
+    <Button danger size="small" disabled={disabled} onClick={() => request()}>
+      {stopping ? 'Stopping…' : retry && preview?.available ? 'Retry stop' : 'Stop'}
+    </Button>
+  );
+  const status = (
+    <>
+      {dialog && (
+        <Modal open title={session ? 'Stop branch?' : 'Stop chat?'} onCancel={close} footer={null}>
+          {updated && <div role="alert">{error?.message}</div>}
+          <p>
+            {dialog.name} · {dialog.descendants} active subagent
+            {dialog.descendants === 1 ? '' : 's'}.{' '}
+            {!session && !!chat?.controls?.queue.length && 'Queued messages will be paused.'}{' '}
+            Changes will not be undone.
+          </p>
+          <div className="sf-row">
+            <Button onClick={close}>Cancel</Button>
+            <Button
+              danger
+              disabled={blocked}
+              onClick={() => submit(dialog, !!command && command === work.local.drafts[task])}
+            >
+              {session ? 'Stop branch' : 'Stop chat'}
+            </Button>
+          </div>
+        </Modal>
+      )}
+      <div className="sf-stop-status" aria-live="polite">
+        {scope.error && (
+          <div role="alert">
+            {scope.error.message}{' '}
+            <Button size="small" disabled={!work.live} onClick={() => void scope.refetch()}>
+              Retry preview
+            </Button>
+          </div>
+        )}
+        {error && !dialog && <div role="alert">{error.message}</div>}
+        {pending && (
+          <div>
+            Unconfirmed stop · checking receipt. {pending.error}{' '}
+            {pending.error && (
+              <Button
+                size="small"
+                disabled={!work.enabled}
+                onClick={() => void work.run(pending.intent, pending)}
+              >
+                Retry original request
+              </Button>
+            )}
+          </div>
+        )}
+        {results.map((r, i) => (
+          <div key={ids[i]}>
+            {r.error && <div role="alert">{r.error.message}</div>}
+            {r.data?.error && <div role="alert">{r.data.error}</div>}
+            {r.data?.members?.map((m) => (
+              <div key={m.id} data-state={m.disposition}>
+                {m.name} · {m.id} · {attributed(m.disposition, m.stopped_by)}
+                {m.retained && ' · resource retained'} {m.error}
+                {m.id !== task &&
+                  m.id !== session &&
+                  (m.disposition === 'failed' || m.retained) && (
+                    <Button size="small" onClick={() => onSelect(m.id)}>
+                      Review branch {m.id}
+                    </Button>
+                  )}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+  return { button, status, disabled, request, stopping: !!stopping || !!pending };
+}
+
+export function BranchStop({
+  work,
+  task,
+  chat,
+  session,
+  onSelect,
+}: {
+  work: Workbench;
+  task: string;
+  chat: Chat;
+  session: string;
+  onSelect: (id: string) => void;
+}) {
+  const stop = useStop(work, task, onSelect, chat, session);
+  return (
+    <>
+      {stop.button}
+      {stop.status}
+    </>
+  );
+}

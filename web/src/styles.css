@@ -185,6 +185,18 @@ pre {
   flex: 1;
   min-width: 0;
 }
+.sf-stop-status {
+  max-height: 18vh;
+  overflow: auto;
+  padding-inline: 12px;
+}
+.sf-review .sf-stop-status {
+  order: 1;
+  flex-basis: 100%;
+}
+.sf-stop-status:empty {
+  display: none;
+}
 .sf-row time {
   margin-left: auto;
   color: var(--sf-text-muted);

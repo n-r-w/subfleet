@@ -23,6 +23,7 @@ import type { HistoryPositions } from './History';
 import { Launch } from './Launch';
 import { Panel } from './Panel';
 import { SessionHeader } from './SessionHeader';
+import { BranchStop } from './Stop';
 import { Inspector, Timeline } from './TaskActivity';
 
 import { TopBar } from './TopBar';
@@ -160,7 +161,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   }, [sessionId]);
   useEffect(() => {
     function handleEscape(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented || fileStack.length) return;
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        fileStack.length ||
+        document.querySelector('[role="dialog"]')
+      )
+        return;
       if (overlay) closeOverlay();
       else if (sessionId) closeReview();
     }
@@ -168,6 +175,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     return () => window.removeEventListener('keydown', handleEscape);
   });
   const sessionIsNotFound = isSessionMissing || detailNotFound;
+  const branchChat =
+    snapshot?.task.kind === 'managed' && owner === snapshot.task.id && !sessionIsNotFound
+      ? snapshot.chat
+      : undefined;
   const sessionErrorMessage = sessionDetailQuery.error?.message;
   const renderDetailPane = () => {
     if (taskId && owner && taskId !== owner)
@@ -331,7 +342,17 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 <Button size="small" onClick={closeReview}>
                   Back
                 </Button>
-                <strong>Session · View only</strong>
+                <strong>{branchChat ? 'Session' : 'Session · View only'}</strong>
+                {branchChat && id && (
+                  <BranchStop
+                    key={sessionId}
+                    work={work}
+                    task={id}
+                    session={sessionId}
+                    onSelect={handleSelectSession}
+                    chat={branchChat}
+                  />
+                )}
                 <Button
                   size="small"
                   aria-label="Close session"

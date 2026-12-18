@@ -18,6 +18,149 @@ describe('Managed workbench', () => {
     created_at: PRIOR_DAY_ISO,
     chat: { attempt_id: attempt, item_id: item, text, delta },
   });
+  it('stops only a managed leaf, recovers a lost reply and exposes retained work for explicit retry', async () => {
+    const posts: Record<string, string>[] = [];
+    const session = {
+      id: 'sf-1',
+      root_orchestrator_id: task.id,
+      agent: 'Lead',
+      status: 'running',
+      created_at: PRIOR_DAY_ISO,
+      latest_activity_at: PRIOR_DAY_ISO,
+    };
+    const member = {
+      id: session.id,
+      name: 'Lead',
+      attempt_id: 1,
+      disposition: 'stopping',
+      retained: false,
+    };
+    let failed = false;
+    peer((path, body) => {
+      if (!path)
+        return Response.json({ session, entries: [], last_event_seq: 1, subagent_roles: {} });
+      if (path === 'tasks/orch-alpha/stop-scope?session_id=sf-1')
+        return Response.json({
+          name: 'Lead',
+          available: true,
+          descendants: 0,
+          scope_token: 'leaf',
+          stopping: false,
+          operations: [],
+        });
+      if (path === 'stops') {
+        posts.push(body);
+        if (posts.length === 1) throw Error('lost');
+        return Response.json({
+          task_id: task.id,
+          kind: 'stop',
+          operation_id: body.operation_id,
+          disposition: 'completed',
+          members: [{ ...member, disposition: 'stopped', stopped_by: 'user' }],
+        });
+      }
+      if (path === `operations/${posts[0]?.operation_id}`)
+        return Response.json({
+          task_id: task.id,
+          kind: 'stop',
+          operation_id: posts[0]?.operation_id,
+          disposition: failed ? 'failed' : 'stopping',
+          members: [
+            failed
+              ? { ...member, disposition: 'failed', error: 'interrupt refused', retained: true }
+              : member,
+          ],
+        });
+    });
+    const path = '/tasks/orch-alpha/sessions/sf-1';
+    const first = browse(path);
+    await screen.findByText('sf-1');
+    await connect();
+    const pane = within(screen.getByLabelText('Session detail'));
+    const button = await pane.findByRole('button', { name: 'Stop' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await pane.findByText(/Stopping/);
+    expect(posts).toEqual([
+      {
+        operation_id: expect.any(String),
+        task_id: task.id,
+        session_id: 'sf-1',
+        scope_token: 'leaf',
+      },
+    ]);
+    first.unmount();
+    failed = true;
+    browse(path);
+    await screen.findByText('sf-1');
+    await connect();
+    const restored = within(screen.getByLabelText('Session detail'));
+    expect(await restored.findByText(/interrupt refused/)).toHaveTextContent(/sf-1.*retained/i);
+    expect(posts).toHaveLength(1);
+    fireEvent.click(restored.getByRole('button', { name: 'Retry stop' }));
+    await restored.findByText(/stopped by you/i);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]?.operation_id).not.toEqual(posts[0]?.operation_id);
+  });
+
+  it('follows an existing stop to settlement without replay and separates chat state from attribution', async () => {
+    let finished = false;
+    const posts: string[] = [];
+    peer((path, body) => {
+      if (body.operation_id) posts.push(path);
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: finished
+            ? { ...ready, status: 'released', outcome: 'stopped', stopped_by: 'user' }
+            : { ...ready, stopping: true },
+        });
+      if (path.endsWith('/stop-scope'))
+        return Response.json({
+          name: task.title,
+          available: false,
+          descendants: 0,
+          scope_token: 'scope',
+          stopping: !finished,
+          operations: finished ? [] : ['existing'],
+        });
+      if (path === 'operations/existing')
+        return Response.json({
+          task_id: task.id,
+          operation_id: 'existing',
+          kind: 'stop',
+          disposition: finished ? 'failed' : 'stopping',
+          members: [
+            {
+              id: 'sf-failed',
+              name: 'Lead',
+              disposition: 'failed',
+              error: 'cannot cancel',
+              retained: true,
+            },
+            {
+              id: 'sf-two',
+              name: 'Review',
+              disposition: finished ? 'completed' : 'stopping',
+              retained: false,
+            },
+          ],
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await screen.findByLabelText('Instruction');
+    await connect();
+    expect(await screen.findByRole('button', { name: 'Stopping…' })).toBeDisabled();
+    await screen.findByText(/sf-two.*stopping/);
+    finished = true;
+    await screen.findByText(/sf-two.*completed/, {}, { timeout: 3000 });
+    expect(await screen.findByText('stopped by you')).toBeVisible();
+    expect(screen.getByText('released')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Review branch sf-failed' })).toBeEnabled();
+    expect(posts).toHaveLength(0);
+  });
+
   it('reviews host resolution and permitted workflow before launch, retaining choices on rejection', async () => {
     const launches: Record<string, string>[] = [];
     peer((path, body) => {

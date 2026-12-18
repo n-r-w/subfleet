@@ -14,6 +14,7 @@ import {
   type SessionTreeNode,
 } from '../state/sessionTree';
 import {
+  attributed,
   formatShortTime,
   formatTimestamp,
   sessionOutcomeColor,
@@ -315,7 +316,7 @@ export function SessionsPane({
               </Tag>
               {session.outcome ? (
                 <Tag color={sessionOutcomeColor(session.outcome)} className="sf-mini-tag">
-                  {session.outcome}
+                  {attributed(session.outcome, session.stopped_by)}
                 </Tag>
               ) : null}
               <Tag color="purple" className="sf-mini-tag">

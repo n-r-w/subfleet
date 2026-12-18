@@ -11,6 +11,7 @@ import { IntentButton } from './IntentButton';
 import { OperationStatus } from './ManagedControls';
 import { Queue } from './Queue';
 import { Settings } from './Settings';
+import type { useStop } from './Stop';
 import { WorkflowPicker } from './WorkflowPicker';
 
 const empty: Draft = { text: '', images: [] };
@@ -27,11 +28,13 @@ export function Composer({
   snapshot,
   chat,
   current,
+  stop,
 }: {
   work: Workbench;
   snapshot: TaskSnapshot;
   chat: Chat;
   current: boolean;
+  stop: ReturnType<typeof useStop>;
 }) {
   const { id, physical_cwd, cwd } = snapshot.task;
   const dir = physical_cwd || cwd;
@@ -75,7 +78,12 @@ export function Composer({
         run: () => setWorkflow(true),
       };
     if (local === '/stop')
-      return { label: 'Review stop', intent: local, disabled: true, run: () => {} };
+      return {
+        label: 'Review stop',
+        intent: local,
+        disabled: stop.disabled,
+        run: () => stop.request(true),
+      };
     if (command) {
       const stale =
         command.epoch !== epoch ||

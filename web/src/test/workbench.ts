@@ -54,6 +54,15 @@ export function peer(
     const body = init?.body instanceof FormData ? init.body.get('metadata') : init?.body;
     const response = handle(path, JSON.parse(String(body ?? '{}')));
     if (response) return response;
+    if (path.endsWith('/stop-scope'))
+      return Response.json({
+        name: task.title,
+        available: false,
+        descendants: 0,
+        scope_token: 'idle',
+        stopping: false,
+        operations: [],
+      });
     if (path === 'launch-options') return Response.json(options);
     if (path === 'tasks/outcomes') return Response.json({ outcomes: [] });
     if (path.startsWith('tasks?')) return Response.json(page);

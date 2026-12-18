@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { renderSafeMarkdown } from '../markdown/render';
-import { formatShortTime, formatTimestamp } from '../utils/format';
+import { attributed, formatShortTime, formatTimestamp } from '../utils/format';
 import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
 import { WorkflowEventBody } from './WorkflowEventBody';
@@ -81,7 +81,7 @@ export function ActivityItem({ row, snapshot, onSelect }: Props & { row: Activit
           </Button>
         )}
         {row.prompt_number && <span>#{row.prompt_number}</span>}
-        <b data-state={row.outcome}>{row.outcome}</b>
+        <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
         <span className="sf-message-time">
           <time title={formatTimestamp(row.created_at)}>{formatShortTime(row.created_at)}</time>
           {(prompt || answer) && text && <CopyButton message text={text} />}

@@ -10,7 +10,7 @@ export function localCommand(text: string) {
 
 export function palette(commands: NonNullable<Chat['controls']>['commands'] = []) {
   return [
-    ...local.filter((name) => name !== '/stop').map((name) => ({ name, source: 'Subfleet' })),
+    ...local.map((name) => ({ name, source: 'Subfleet' })),
     ...commands.filter((c) => !local.includes(c.name)),
   ];
 }

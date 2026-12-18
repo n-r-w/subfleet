@@ -83,6 +83,10 @@ export function sessionStatusColor(status: WebSessionStatus): string {
   }
 }
 
+export function attributed(outcome?: string, by?: string) {
+  return by ? `${outcome || 'stopped'} by ${by === 'user' ? 'you' : by}` : outcome;
+}
+
 export function sessionOutcomeColor(outcome: WebSessionOutcome): string {
   switch (outcome) {
     case 'completed':

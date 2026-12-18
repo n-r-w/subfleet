@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-const TRACKED_FAMILIES = ['tasks', 'task', 'outcomes'] as const;
+const TRACKED_FAMILIES = ['tasks', 'task', 'outcomes', 'stopScope'] as const;
 type FleetQueryFamily = (typeof TRACKED_FAMILIES)[number];
 
 function isTrackedFamily(key: unknown): key is FleetQueryFamily {
