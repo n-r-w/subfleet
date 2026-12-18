@@ -85,14 +85,13 @@ func TestListProjectsDerivesIdentityAndSortsDeterministically(t *testing.T) {
 	source := NewMockSessionSource(ctrl)
 
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	source.EXPECT().InspectLiveSessions().Return(
+	source.EXPECT().InspectLiveFaults().Return(
 		map[string]state.View{
 			"sf-fault": makeSessionView(
 				"sf-fault", "", "", "", state.Error, 7, false,
 				mo.None[state.Outcome](), mo.None[string](), mo.None[state.FailureError](),
 			),
 		},
-		map[string]state.AttachHint{},
 	)
 	repo.EXPECT().ListProjects(gomock.Any(), []FaultOverride{
 		{SessionID: "sf-fault", ExpectedLastSeq: 7, Status: state.Error},
@@ -194,7 +193,7 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 		),
 	}
 
-	source.EXPECT().InspectLiveSessions().Return(faultMap, map[string]state.AttachHint{})
+	source.EXPECT().InspectLiveFaults().Return(faultMap)
 	repo.EXPECT().ListProjects(gomock.Any(), gomock.Any()).Return([]ProjectRow{
 		{
 			ProjectGitDir:    gitDir,
@@ -207,7 +206,7 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 		},
 	}, nil)
 
-	source.EXPECT().InspectLiveSessions().Return(faultMap, map[string]state.AttachHint{})
+	source.EXPECT().InspectLiveFaults().Return(faultMap)
 	repo.EXPECT().ListProjects(gomock.Any(), gomock.Any()).Return([]ProjectRow{
 		{
 			ProjectGitDir:    gitDir,
@@ -376,7 +375,12 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 			HasManagedAgent: false,
 		},
 	}, true, nil)
-	source.EXPECT().InspectLiveSessions().Return(map[string]state.View{}, map[string]state.AttachHint{})
+	source.EXPECT().InspectLiveFaults().Return(map[string]state.View{
+		"sf-1": makeSessionView(
+			"", "", "", "", state.Error, 3, false,
+			mo.Some(state.Failed), mo.None[string](), mo.None[state.FailureError](),
+		),
+	})
 
 	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
 		ID:    "sf-1",
@@ -457,6 +461,11 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	require.Equal(t, mo.Some("claude-sonnet"), detail.Session.Model)
 	require.Equal(t, mo.Some("high"), detail.Session.Thinking)
 	require.Equal(t, mo.Some(""), detail.Session.Response)
+	// Assert a matching fault without diagnostics still marks the session and preserves its outcome.
+	require.True(t, detail.Session.Summary.HasWriteFault)
+	require.True(t, detail.Session.Summary.WriteFault.IsNone())
+	require.Equal(t, state.Error, detail.Session.Summary.Status)
+	require.Equal(t, mo.Some(state.Completed), detail.Session.Summary.Outcome)
 	require.Equal(t, map[string]string{"sf-child-1": "investigator"}, detail.SubagentRoles)
 	require.Len(t, detail.Entries, 2)
 	require.Equal(t, "prompt", detail.Entries[0].Kind)
@@ -555,7 +564,7 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 	source := NewMockSessionSource(ctrl)
 
 	repoErr := errors.New("sqlite busy")
-	source.EXPECT().InspectLiveSessions().Return(map[string]state.View{}, map[string]state.AttachHint{})
+	source.EXPECT().InspectLiveFaults().Return(map[string]state.View{})
 	repo.EXPECT().ListProjects(gomock.Any(), nil).Return(nil, repoErr)
 
 	svc := New(repo, source, map[driver.Kind]LaunchReader{

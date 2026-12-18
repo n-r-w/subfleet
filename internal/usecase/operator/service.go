@@ -13,7 +13,7 @@ import (
 
 	controller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	sessionprojection "github.com/n-r-w/subfleet/internal/pkg/projection/session"
 )
 
 // Project inspection limits only inactive sessions, not ongoing work or explicit history.
@@ -74,16 +74,7 @@ func (s *Service) ListSessions(
 	sessions := make([]controller.SessionSummary, 0, len(rows))
 	for i := range rows {
 		row := &rows[i]
-		view := row.View
-		var writeFault mo.Option[state.FailureError]
-		if fault, found := faults[view.ID]; found && fault.LastSeq == view.LastSeq {
-			// A failed write changes live state but cannot replace committed result or runtime facts.
-			view.Status = fault.Status
-			if view.Outcome.IsNone() {
-				view.Outcome = fault.Outcome
-			}
-			writeFault = fault.Failure
-		}
+		view, writeFault, _ := sessionprojection.OverlayWriteFault(row.View, faults)
 		launch := s.inspectLaunch(ctx, row)
 		sessions = append(sessions, controller.SessionSummary{
 			View:             view,

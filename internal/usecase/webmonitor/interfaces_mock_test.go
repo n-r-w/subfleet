@@ -128,19 +128,18 @@ func (m *MockSessionSource) EXPECT() *MockSessionSourceMockRecorder {
 	return m.recorder
 }
 
-// InspectLiveSessions mocks base method.
-func (m *MockSessionSource) InspectLiveSessions() (map[string]session.View, map[string]session.AttachHint) {
+// InspectLiveFaults mocks base method.
+func (m *MockSessionSource) InspectLiveFaults() map[string]session.View {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InspectLiveSessions")
+	ret := m.ctrl.Call(m, "InspectLiveFaults")
 	ret0, _ := ret[0].(map[string]session.View)
-	ret1, _ := ret[1].(map[string]session.AttachHint)
-	return ret0, ret1
+	return ret0
 }
 
-// InspectLiveSessions indicates an expected call of InspectLiveSessions.
-func (mr *MockSessionSourceMockRecorder) InspectLiveSessions() *gomock.Call {
+// InspectLiveFaults indicates an expected call of InspectLiveFaults.
+func (mr *MockSessionSourceMockRecorder) InspectLiveFaults() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectLiveSessions", reflect.TypeOf((*MockSessionSource)(nil).InspectLiveSessions))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectLiveFaults", reflect.TypeOf((*MockSessionSource)(nil).InspectLiveFaults))
 }
 
 // SubscribeChanges mocks base method.

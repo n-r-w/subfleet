@@ -96,7 +96,7 @@ type SessionQueryRepository interface {
 
 // SessionSource exposes live write faults and fleet/session notification subscriptions.
 type SessionSource interface {
-	InspectLiveSessions() (map[string]state.View, map[string]state.AttachHint)
+	InspectLiveFaults() map[string]state.View
 	SubscribeChanges() <-chan struct{}
 	SubscribeHistory(id string) (<-chan struct{}, func())
 }

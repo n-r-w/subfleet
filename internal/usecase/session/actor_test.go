@@ -86,13 +86,19 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 	a.applyEvent(t.Context(), stale)
 	// Assert exit diagnostics accompany, rather than replace, the committed answer.
 	require.EqualError(t, err, "original write fault!")
-	failure := a.manager.faults["sf-7"]
+	snapshot := a.manager.InspectLiveFaults()
+	failure := snapshot["sf-7"]
 	require.Equal(t, int64(7), failure.LastSeq)
 	require.Equal(t, state.Completed, failure.Outcome.OrEmpty())
 	require.Equal(t, "settled answer", failure.Response.OrEmpty())
 	require.Equal(t, "original write fault!\noriginal backend exit!", failure.Failure.OrEmpty().Error())
 	require.ErrorIs(t, failure.Failure.OrEmpty(), exit)
 	require.ErrorIs(t, <-stale.Ack, ErrStaleHandle)
+
+	// Act by removing the fault from the Web snapshot.
+	delete(snapshot, "sf-7")
+	// Assert subsequent inspections still see the original fault.
+	require.Equal(t, failure, a.manager.InspectLiveFaults()["sf-7"])
 }
 
 // TestAcknowledgmentCommitWinsSubmissionDeadline preserves an accepted turn despite a racing waiter timeout.

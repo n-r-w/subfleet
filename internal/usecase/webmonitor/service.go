@@ -17,6 +17,7 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	sessionprojection "github.com/n-r-w/subfleet/internal/pkg/projection/session"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
@@ -66,7 +67,7 @@ func New(
 
 // ListProjects returns all canonical projects ordered active-first, then newest activity, then key ascending.
 func (s *Service) ListProjects(ctx context.Context) ([]webcontroller.ProjectSummary, error) {
-	faults, _ := s.source.InspectLiveSessions()
+	faults := s.source.InspectLiveFaults()
 	rows, err := s.repo.ListProjects(ctx, buildFaultOverrides(faults))
 	if err != nil {
 		return nil, err
@@ -84,7 +85,7 @@ func (s *Service) ListProjectSessions(
 	ctx context.Context,
 	query webcontroller.ProjectSessionsQuery,
 ) (webcontroller.ProjectSessionsPage, error) {
-	faults, _ := s.source.InspectLiveSessions()
+	faults := s.source.InspectLiveFaults()
 	overrides := buildFaultOverrides(faults)
 
 	rows, err := s.repo.ListProjects(ctx, overrides)
@@ -207,7 +208,7 @@ func (s *Service) loadSessionDetail(
 	if !found {
 		return webcontroller.SessionDetail{}, "", false, nil
 	}
-	faults, _ := s.source.InspectLiveSessions()
+	faults := s.source.InspectLiveFaults()
 	summary := buildSessionSummary(&record, faults)
 	launch := s.inspectLaunch(ctx, &record)
 	key = projectKey(record.ProjectGitDir, record.ProjectDir)
@@ -257,18 +258,7 @@ func buildFaultOverrides(faults map[string]state.View) []FaultOverride {
 }
 
 func buildSessionSummary(record *SessionRecord, faults map[string]state.View) webcontroller.SessionSummary {
-	view := record.View
-	hasWriteFault := record.HasWriteFault
-	var writeFault mo.Option[state.FailureError]
-	if fault, found := faults[view.ID]; found && fault.LastSeq == view.LastSeq {
-		// Mirror operator/service.go: overlay live fault status/outcome without replacing committed Failure.
-		view.Status = fault.Status
-		if view.Outcome.IsNone() {
-			view.Outcome = fault.Outcome
-		}
-		writeFault = fault.Failure
-		hasWriteFault = true
-	}
+	view, writeFault, matched := sessionprojection.OverlayWriteFault(record.View, faults)
 
 	var lastActivity mo.Option[time.Time]
 	if !record.LastActivityAt.IsZero() {
@@ -288,7 +278,7 @@ func buildSessionSummary(record *SessionRecord, faults map[string]state.View) we
 		Status:             view.Status,
 		Outcome:            view.Outcome,
 		Description:        view.Description,
-		HasWriteFault:      hasWriteFault,
+		HasWriteFault:      record.HasWriteFault || matched,
 		WriteFault:         writeFault,
 		Failure:            view.Failure,
 		CreatedAt:          record.CreatedAt,

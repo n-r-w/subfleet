@@ -9,6 +9,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+// InspectLiveFaults snapshots write faults without copying attach hints.
+func (s *Service) InspectLiveFaults() map[string]state.View {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.faults)
+}
+
 // InspectLiveSessions snapshots overlays without accessing mutable actor state.
 func (s *Service) InspectLiveSessions() (faults map[string]state.View, hints map[string]state.AttachHint) {
 	s.mu.Lock()

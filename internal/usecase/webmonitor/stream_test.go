@@ -208,7 +208,7 @@ func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T
 		}, nil
 	}).AnyTimes()
 	repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(baseRec, true, nil)
-	source.EXPECT().InspectLiveSessions().Return(map[string]state.View{}, map[string]state.AttachHint{})
+	source.EXPECT().InspectLiveFaults().Return(map[string]state.View{})
 
 	// After seq 3, ReadNext reads empty page before waiting for throttle timer.
 	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
@@ -233,17 +233,11 @@ func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T
 	gomock.InOrder(
 		source.EXPECT().SubscribeChanges().Return(changes2),
 		repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(faultRec, true, nil),
-		source.EXPECT().InspectLiveSessions().Return(
-			map[string]state.View{"sf-live": faultView},
-			map[string]state.AttachHint{},
-		),
+		source.EXPECT().InspectLiveFaults().Return(map[string]state.View{"sf-live": faultView}),
 		// Throttle fires #2: state unchanged -> fleet_changed ONLY, no duplicate session_updated!
 		source.EXPECT().SubscribeChanges().Return(changes3),
 		repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(faultRec, true, nil),
-		source.EXPECT().InspectLiveSessions().Return(
-			map[string]state.View{"sf-live": faultView},
-			map[string]state.AttachHint{},
-		),
+		source.EXPECT().InspectLiveFaults().Return(map[string]state.View{"sf-live": faultView}),
 	)
 
 	grants := NewMockFileGrantIssuer(ctrl)
