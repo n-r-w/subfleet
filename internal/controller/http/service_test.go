@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestServeHTTPPreservesHistoryPathValue verifies loopback routing keeps PathValue("id") intact for history routes.
@@ -24,7 +24,7 @@ func TestServeHTTPPreservesHistoryPathValue(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	inspection := NewMockOperatorUsecase(ctrl)
 	stream := NewMockHistoryStream(ctrl)
-	stream.EXPECT().Next(gomock.Any()).Return(state.HistoryEvent{}, io.EOF).AnyTimes()
+	stream.EXPECT().Next(gomock.Any()).Return(execution.HistoryEvent{}, io.EOF).AnyTimes()
 	stream.EXPECT().Close().Times(1)
 
 	var gotReq HistoryRequest

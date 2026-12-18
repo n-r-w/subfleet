@@ -8,7 +8,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -109,7 +109,7 @@ func parseHookSessionID(raw string) (mo.Option[string], error) {
 	if raw == "" {
 		return mo.None[string](), nil
 	}
-	if !state.ValidID(raw) {
+	if !delegation.ValidID(raw) {
 		return mo.None[string](), errors.New("invalid session_id")
 	}
 	return mo.Some(raw), nil

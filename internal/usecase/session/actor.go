@@ -7,41 +7,36 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 const (
-	codeStorage    = "storage_write_failed" // codeStorage classifies a failed commit.
-	codeLaunch     = "launch_failed"        // codeLaunch classifies failure before prompt write.
-	codeSubmission = "submission_uncertain" // codeSubmission classifies unconfirmed input.
-	codeQueued     = "prompt_queued"        // codeQueued classifies input queued on an existing run.
-	codeRefused    = "prompt_refused"       // codeRefused classifies a known backend refusal.
-	codeExit       = "backend_exited"       // codeExit classifies exit without a settlement.
-	codeTurn       = "turn_failed"          // codeTurn classifies a backend-reported failed turn.
-	codeCorrupted  = "session_corrupted"    // codeCorrupted marks a non-resumable failure.
-	codeShutdown   = "daemon_shutdown"      // codeShutdown classifies a turn interrupted by shutdown.
+	codeStorage  = "storage_write_failed" // codeStorage classifies a failed commit.
+	codeExit     = "backend_exited"       // codeExit classifies exit without a settlement.
+	codeShutdown = "daemon_shutdown"      // codeShutdown classifies a turn interrupted by shutdown.
 )
 
 // failJob distinguishes a refusal from ambiguous prompt delivery and pre-input launch failure.
 func (a *actor) failJob(ctx context.Context, err error) {
 	// A submission deadline can race with the driver's receipt of our committed acknowledgment.
-	if a.accepted {
+	if a.attempt == execution.Acknowledged {
 		return
 	}
 	failure := a.submissionFailure(err)
 	exit, _ := errors.AsType[SubmissionExitError](err)
-	if a.view.Status != state.Starting {
+	if a.view.Status != execution.Starting {
 		if a.recordSubmissionFailure(ctx, failure, exit.PaneScreen) != nil {
 			return
 		}
-		if failure.Code == codeRefused && a.view.Status != state.Suspended {
+		if a.view.RetainsHandle(failure) {
 			return
 		}
-		failure = a.turnFailure(codeTurn, err)
+		failure = a.turnFailure(execution.CodeTurn, err)
 		exit.PaneScreen = ""
 	}
 	if a.view.Outcome.IsNone() {
-		update := a.failedTurn(state.Error, failure)
+		update := a.failedTurn(execution.Error, failure)
 		update.PaneScreen = exit.PaneScreen
 		_ = a.commitFailure(ctx, update, failure)
 	}
@@ -49,54 +44,45 @@ func (a *actor) failJob(ctx context.Context, err error) {
 }
 
 // submissionFailure distinguishes an explicit refusal from ambiguous or non-turn input.
-func (a *actor) submissionFailure(err error) state.FailureError {
+func (a *actor) submissionFailure(err error) execution.FailureError {
 	var refusal RefusalError
 	var handled HandledInputError
 	var queued QueuedInputError
 	var notSent InputNotSentError
-	code := codeLaunch
+	code := execution.CodeLaunch
 	switch {
 	case errors.As(err, &handled):
-		code = state.CodePromptHandled
+		code = execution.CodePromptHandled
 	case errors.As(err, &queued):
-		code = codeQueued
+		code = execution.CodeQueued
 	case errors.As(err, &refusal):
-		code = codeRefused
-	case a.attempted && !errors.As(err, &notSent):
-		code = codeSubmission
+		code = execution.CodeRefused
+	case errors.As(err, &notSent):
+		return execution.Preparing.Failure(execution.CodeLaunch, err)
 	}
-	return state.FailureError{
-		Code:           code,
-		Cause:          err,
-		Uncertain:      code == codeSubmission,
-		MayHaveEffects: code == state.CodePromptHandled || code == codeQueued,
-	}
+	return a.attempt.SubmissionFailure(code, err)
 }
 
 // turnFailure describes delivery of the turn in the committed view, not a later attempt.
-func (a *actor) turnFailure(code string, cause error) state.FailureError {
-	return state.FailureError{
-		Code:           code,
-		Cause:          cause,
-		MayHaveEffects: false,
-		Uncertain:      a.view.Status == state.Starting && a.attempted && !a.accepted,
+func (a *actor) turnFailure(code string, cause error) execution.FailureError {
+	if a.view.Status == execution.Starting {
+		return a.attempt.Failure(code, cause)
 	}
+	return execution.Acknowledged.Failure(code, cause)
 }
 
 // candidateFailure describes delivery of the separate follow-up still awaiting a reply.
-func (a *actor) candidateFailure(code string, cause error) state.FailureError {
-	return state.FailureError{
-		Code:           code,
-		Cause:          cause,
-		MayHaveEffects: false,
-		Uncertain:      a.startReply != nil && a.attempted && !a.accepted,
+func (a *actor) candidateFailure(code string, cause error) execution.FailureError {
+	if a.startReply == nil {
+		return execution.Preparing.Failure(code, cause)
 	}
+	return a.attempt.Failure(code, cause)
 }
 
 // recordSubmissionFailure journals a rejected candidate without replacing the committed turn.
-func (a *actor) recordSubmissionFailure(ctx context.Context, failure state.FailureError, paneScreen string) error {
-	update := a.update(state.SubmissionFailed)
-	update.EventPromptNumber = update.nextPromptNumber()
+func (a *actor) recordSubmissionFailure(ctx context.Context, failure execution.FailureError, paneScreen string) error {
+	update := a.update(execution.SubmissionFailed)
+	update.EventPromptNumber = update.View.NextPrompt(update.PromptNumber)
 	update.SubmissionFailure = mo.Some(failure)
 	update.PaneScreen = paneScreen
 	if err := a.commit(ctx, update); err != nil {
@@ -118,7 +104,7 @@ func (a *actor) replyStart(err error) {
 }
 
 // finishFailure settles an unfinished turn with its actual cause and delivery uncertainty.
-func (a *actor) finishFailure(ctx context.Context, status state.Status, failure state.FailureError) error {
+func (a *actor) finishFailure(ctx context.Context, status execution.Status, failure execution.FailureError) error {
 	if a.view.Outcome.IsSome() {
 		return nil
 	}
@@ -126,7 +112,7 @@ func (a *actor) finishFailure(ctx context.Context, status state.Status, failure 
 }
 
 // commitFailure journals the already constructed failure and preserves its operator evidence.
-func (a *actor) commitFailure(ctx context.Context, update TurnUpdate, failure state.FailureError) error {
+func (a *actor) commitFailure(ctx context.Context, update TurnUpdate, failure execution.FailureError) error {
 	if a.queued {
 		return a.finishQueued(ctx, update, failure)
 	}
@@ -138,40 +124,38 @@ func (a *actor) commitFailure(ctx context.Context, update TurnUpdate, failure st
 }
 
 // reportFailure delivers and logs a committed turn failure.
-func (a *actor) reportFailure(ctx context.Context, failure state.FailureError) {
+func (a *actor) reportFailure(ctx context.Context, failure execution.FailureError) {
 	a.replyStart(failure)
 	a.logTurnFailure(ctx, failure)
 }
 
 // failedTurn creates a terminal transition without changing the last committed view.
-func (a *actor) failedTurn(status state.Status, failure state.FailureError) TurnUpdate {
-	return a.update(state.TurnFinished).failed(status, failure)
+func (a *actor) failedTurn(status execution.Status, failure execution.FailureError) TurnUpdate {
+	return a.update(execution.TurnFinished).failed(status, failure)
 }
 
 // update starts a transition from the actor's last committed view.
-func (a *actor) update(kind state.EventKind) TurnUpdate {
+func (a *actor) update(kind execution.EventKind) TurnUpdate {
 	update := newTurnUpdate(a.view, a.saved.PromptNumber, a.startedAt, kind)
-	if kind == state.TurnFinished {
+	if kind == execution.TurnFinished {
 		update.FailedAssignment = a.pendingRunID
 	}
 	return update
 }
 
 // followedBy builds a later transition from the result of an earlier one in the same decision.
-func (u TurnUpdate) followedBy(kind state.EventKind) TurnUpdate {
+func (u TurnUpdate) followedBy(kind execution.EventKind) TurnUpdate {
 	return newTurnUpdate(u.View, u.PromptNumber, u.StartedAt, kind)
 }
 
 // failed gives a terminal update its failure and lifecycle state.
-func (u TurnUpdate) failed(status state.Status, failure state.FailureError) TurnUpdate {
-	u.View.Status = status
-	u.View.Outcome = mo.Some(state.Failed)
-	u.View.Failure = mo.Some(failure)
+func (u TurnUpdate) failed(status execution.Status, failure execution.FailureError) TurnUpdate {
+	u.View.State = u.View.Fail(status, failure)
 	return u
 }
 
 // newTurnUpdate appends the next ordered event to its predecessor without publishing it.
-func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind state.EventKind) TurnUpdate {
+func newTurnUpdate(view delegation.View, number int64, startedAt time.Time, kind execution.EventKind) TurnUpdate {
 	view.Revision++
 	update := TurnUpdate{
 		FailedAssignment:  mo.None[string](),
@@ -180,9 +164,9 @@ func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind stat
 		BackendID:         "",
 		Prompt:            "",
 		Assignment:        AssignmentKeep,
-		Progress:          state.Progress{},
+		Progress:          execution.Progress{},
 		Detail:            nil,
-		SubmissionFailure: mo.None[state.FailureError](),
+		SubmissionFailure: mo.None[execution.FailureError](),
 		Binding:           PreparedLaunch{},
 		DriverState:       DriverState{},
 		PaneScreen:        "",
@@ -198,7 +182,7 @@ func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind stat
 }
 
 // writeFaults preserves the write and protocol causes without sharing delivery facts across prompts.
-func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply state.FailureError, combined error) {
+func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply execution.FailureError, combined error) {
 	current = a.turnFailure(codeStorage, cause)
 	reply = a.candidateFailure(codeStorage, cause)
 	if candidate, recorded := update.SubmissionFailure.Get(); recorded {
@@ -214,7 +198,7 @@ func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply stat
 		cause = errors.Join(cause, update.Detail)
 	}
 	current.Cause, reply.Cause = cause, cause
-	if a.view.Status == state.Starting {
+	if a.view.Status == execution.Starting {
 		return current, current, cause
 	}
 	return current, reply, cause
@@ -225,7 +209,7 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 	lastSeq, err := a.manager.repo.CommitTurn(ctx, update, following...)
 	if err != nil {
 		diagnostic := update
-		if update.Event == state.Output && len(following) != 0 {
+		if update.Event == execution.Output && len(following) != 0 {
 			// A native batch can carry its failure or terminal details after its progress.
 			diagnostic = following[len(following)-1]
 		}
@@ -239,11 +223,7 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 			a.release.writeFault = cause
 		}
 		a.detach()
-		a.view.Status = state.Error
-		if a.view.Outcome.IsNone() {
-			a.view.Outcome = mo.Some(state.Failed)
-		}
-		a.view.Failure = mo.Some(failure)
+		a.view.State = a.view.WithWriteFault(failure)
 		a.manager.live.PublishFault(a.view)
 		a.replyStart(reply)
 		a.logWriteFault(ctx, update.Event, cause)
@@ -258,7 +238,7 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 	}
 	a.view = update.View
 	a.view.LastSeq = lastSeq
-	if a.view.Status != state.Starting {
+	if a.view.Status != execution.Starting {
 		a.pendingRunID = mo.None[string]()
 	}
 	a.saved.PromptNumber = update.PromptNumber
@@ -272,7 +252,7 @@ func (a *actor) rememberDriverState(update TurnUpdate) {
 	if update.Event.RecordsTurnAcceptance() {
 		a.saved.Accepted = true
 	}
-	if update.Event == state.RuntimeCleanupBlocked {
+	if update.Event == execution.RuntimeCleanupBlocked {
 		a.saved.CleanupBlocked = true
 	}
 	if update.DriverState.Observation != "" {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -71,7 +72,7 @@ func (h *handle) interruptActive(ctx context.Context, sink observationSink) erro
 			if _, err := h.waitReady(ctx); err != nil {
 				return err
 			}
-			event := session.NewSettlementEvent(h.epoch, session.Settlement{
+			event := session.NewSettlementEvent(h.epoch, execution.Settlement{
 				Response:     "",
 				Failure:      nil,
 				Stopped:      true,

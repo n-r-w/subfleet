@@ -9,7 +9,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -28,15 +28,15 @@ func (s *Service) ReadRecovery(ctx context.Context) (_ []session.RecoveryRecord,
 	rows, err := s.db.Reader.QueryContext(
 		ctx,
 		selectRecovery,
-		state.Running,
-		state.InterruptIntent,
-		state.Starting,
-		state.InputSent,
-		state.InputQueued,
-		state.SubmissionFailed,
-		state.Starting,
-		state.Running,
-		state.Idle,
+		execution.Running,
+		execution.InterruptIntent,
+		execution.Starting,
+		execution.InputSent,
+		execution.InputQueued,
+		execution.SubmissionFailed,
+		execution.Starting,
+		execution.Running,
+		execution.Idle,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("select sessions for recovery: %w", err)

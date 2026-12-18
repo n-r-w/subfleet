@@ -13,7 +13,7 @@ import (
 	"github.com/cenkalti/backoff/v7"
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
@@ -551,7 +551,7 @@ func TestVerificationRetrySettingsAndPlanner(t *testing.T) {
 			lastTransientVerification: false,
 		}
 		filter1 := sess.NewBlockFilter()
-		_, kept1 := filter1(state.Text, "verification required example prose from attempt 1")
+		_, kept1 := filter1(execution.Text, "verification required example prose from attempt 1")
 		require.True(t, kept1)
 
 		// Act: reset filter for Attempt 2 (empty output) and classify a textless StopReasonRefusal.
@@ -569,10 +569,10 @@ func TestVerificationRetrySettingsAndPlanner(t *testing.T) {
 
 		// Act: leave an unclosed Markdown fence in Attempt 1, reset filter for Attempt 2, and emit Verification Required.
 		filterFence1 := sess.NewBlockFilter()
-		_, keptFence := filterFence1(state.Text, "```text\npartial code")
+		_, keptFence := filterFence1(execution.Text, "```text\npartial code")
 		require.True(t, keptFence)
 		filterFence2 := sess.NewBlockFilter()
-		_, keptNotice := filterFence2(state.Text, verificationRequiredNotice)
+		_, keptNotice := filterFence2(execution.Text, verificationRequiredNotice)
 
 		// Assert Attempt 2's fresh fence tracker filtered and classified the verification notice.
 		require.False(t, keptNotice)

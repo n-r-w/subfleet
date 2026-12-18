@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	store "github.com/n-r-w/subfleet/internal/repository/session"
 
 	"github.com/pressly/goose/v3"
@@ -20,7 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"modernc.org/sqlite"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	dbstate "github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
@@ -99,8 +100,8 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	}, history)
 
 	// Act by issuing two credentials through the fresh repository.
-	first := issueCredential(t, store.New(repo, nil))
-	second := issueCredential(t, store.New(repo, nil))
+	first := issueCredential(t, registration.New(repo))
+	second := issueCredential(t, registration.New(repo))
 
 	// Assert that the tokens differ and both credentials are committed for their allocated owners.
 	require.NotEqual(t, first, second)
@@ -118,7 +119,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	requireCredential(t, db, second, "orch-2")
 
 	// Act by issuing a third credential through the reopened repository.
-	third := issueCredential(t, store.New(reopened, nil))
+	third := issueCredential(t, registration.New(reopened))
 
 	// Assert that allocation continues from the committed sequence and version bookkeeping is unchanged.
 	requireCredential(t, db, third, "orch-3")
@@ -129,7 +130,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 }
 
 // issueCredential invokes the initialization use case with the migrated repository.
-func issueCredential(t *testing.T, repo *store.Service) string {
+func issueCredential(t *testing.T, repo *registration.Service) string {
 	t.Helper()
 	issuer := orchestrator.New(repo, nil, nil, time.Now)
 	issued, err := issuer.InitializeForStartup(t.Context(), mo.None[string](), mo.None[string]())
@@ -162,7 +163,7 @@ func TestOpenUpgradesExecutionRevision(t *testing.T) {
 	_, err = provider.UpTo(t.Context(), 5)
 	require.NoError(t, err)
 	seedOrchestrator(t, writer, "orch-1", mo.None[string]())
-	seedOperatorSession(t, writer, "sf-1", "owner", "/project", state.Suspended, time.Unix(20, 0))
+	seedOperatorSession(t, writer, "sf-1", "owner", "/project", execution.Suspended, time.Unix(20, 0))
 	_, err = writer.ExecContext(t.Context(), `UPDATE sessions SET last_event_seq=2, outcome='completed',
  launch_settings_json='{"model":"saved-model","depth":1}', driver_launch_json='{"selection":"original"}',
  backend_session_id='saved-backend-session',turn_started_at_ms=1;
@@ -215,7 +216,7 @@ func TestOpenUpgradesWorkflowActivity(t *testing.T) {
 	_, err = provider.UpTo(t.Context(), 6)
 	require.NoError(t, err)
 	seedOrchestrator(t, writer, "orch-1", mo.None[string]())
-	seedOperatorSession(t, writer, "sf-1", "owner", "/project", state.Suspended, time.Unix(20, 0))
+	seedOperatorSession(t, writer, "sf-1", "owner", "/project", execution.Suspended, time.Unix(20, 0))
 	const seed = `UPDATE sessions SET last_event_seq=5, execution_revision=3;
  INSERT INTO workflow_runs(id,workflow_id,session_id,initiator,cwd,physical_cwd,definition_json,route_json,
  visited_json,stage_id,revision,status,created_at_ms,updated_at_ms,successor_id) VALUES
@@ -368,7 +369,7 @@ func TestOpenRollsBackMigration(t *testing.T) {
 	recovered, err := dbstate.New(t.Context(), dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, recovered.Close()) })
-	token := issueCredential(t, store.New(recovered, nil))
+	token := issueCredential(t, registration.New(recovered))
 
 	// Assert that Goose applied both migrations once and that allocation starts at the first owner.
 	require.Equal(t, []schemaVersion{
@@ -442,12 +443,12 @@ func TestCreateOrchestratorRollsBackCommit(t *testing.T) {
 	}
 
 	// Act by attempting a write, then remove the guard and retry the same verifier.
-	writeErr := store.New(repo, nil).CreateOrchestrator(t.Context(), owner)
+	writeErr := registration.New(repo).CreateOrchestrator(t.Context(), owner)
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM orchestrators`).Scan(&count))
 	_, err = db.ExecContext(t.Context(), `DROP TRIGGER reject_owner`)
 	require.NoError(t, err)
-	retryErr := store.New(repo, nil).CreateOrchestrator(t.Context(), owner)
+	retryErr := registration.New(repo).CreateOrchestrator(t.Context(), owner)
 
 	// Assert the deferred constraint cause, no failed row, and no consumed allocation.
 	require.ErrorContains(t, writeErr, "commit SQLite write")

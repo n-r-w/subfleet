@@ -8,7 +8,8 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -17,30 +18,30 @@ import (
 // Catalog exposes caller-scoped configuration snapshots, tool access, and available subagents.
 type Catalog interface {
 	WorkflowCatalog() config.WorkflowCatalog
-	ToolAccess(actor session.Identity) ToolAccess
-	InitCatalog(ctx context.Context, actor session.Identity) (CatalogSnapshot, error)
-	ListSubagents(ctx context.Context, actor session.Identity) ([]Subagent, error)
+	ToolAccess(actor delegation.Identity) ToolAccess
+	InitCatalog(ctx context.Context, actor delegation.Identity) (CatalogSnapshot, error)
+	ListSubagents(ctx context.Context, actor delegation.Identity) ([]Subagent, error)
 }
 
 // Orchestrators identifies callers, issues orchestrator credentials, and verifies credentials.
 type Orchestrators interface {
-	Identify(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error)
-	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error)
-	Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (string, session.Identity, error)
-	VerifyOrchestrator(ctx context.Context, creds session.Credentials) (session.Identity, error)
+	Identify(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error)
+	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error)
+	Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (string, delegation.Identity, error)
+	VerifyOrchestrator(ctx context.Context, creds delegation.Credentials) (delegation.Identity, error)
 }
 
 // Sessions controls owner-scoped subagents and reports current residency.
 type Sessions interface {
-	Start(ctx context.Context, owner string, actor session.Identity, req StartRequest) (string, error)
+	Start(ctx context.Context, owner string, actor delegation.Identity, req StartRequest) (string, error)
 	Send(ctx context.Context, owner, localID, message string) error
-	Stop(ctx context.Context, owner, localID string) (session.Outcome, error)
+	Stop(ctx context.Context, owner, localID string) (execution.Outcome, error)
 	Resident(sessionID string) bool
 }
 
 // Status reads owner-scoped session state and observes settled turns.
 type Status interface {
-	Status(ctx context.Context, owner, localID string) ([]session.View, error)
+	Status(ctx context.Context, owner, localID string) ([]delegation.View, error)
 	Wait(
 		ctx context.Context,
 		owner string,
@@ -52,8 +53,8 @@ type Status interface {
 // Workflows authorizes and updates workflow runs and reports identity failures.
 type Workflows interface {
 	Activate(ctx context.Context, caller WorkflowCaller, req Activation) (workflow.Run, error)
-	Find(ctx context.Context, actor session.Identity, cwd string) ([]Candidate, error)
-	Inspect(ctx context.Context, actor session.Identity, runID string) (workflow.Run, error)
+	Find(ctx context.Context, actor delegation.Identity, cwd string) ([]Candidate, error)
+	Inspect(ctx context.Context, actor delegation.Identity, runID string) (workflow.Run, error)
 	Transition(ctx context.Context, caller WorkflowCaller, req Move) (WorkflowTransition, error)
 	Exit(ctx context.Context, caller WorkflowCaller, run Selection, reason string) (workflow.Run, error)
 	ReportIdentityFailure(ctx context.Context, cause error) error
@@ -81,7 +82,7 @@ type CatalogSnapshot struct {
 
 // WorkflowCaller carries the authorized identity and an observation for last-activity accounting only.
 type WorkflowCaller struct {
-	Identity session.Identity
+	Identity delegation.Identity
 	Resident bool
 }
 
@@ -143,5 +144,5 @@ type WaitProgress struct {
 // WaitResult returns committed results and any live write-fault outcomes.
 type WaitResult struct {
 	TimedOut bool
-	Results  []session.View
+	Results  []delegation.View
 }

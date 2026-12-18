@@ -9,7 +9,8 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestHistoryWakeupsCoalesceIndependently verifies neither slow readers nor unrelated sessions block the publisher.
@@ -49,20 +50,23 @@ func TestObservationLifetime(t *testing.T) {
 	fleet := service.SubscribeChanges()
 	history, release := service.SubscribeHistory("sf-1")
 	defer release()
-	view := state.View{
-		ID:          "sf-1",
+	turnState := execution.State{
+		ID:         "sf-1",
+		Status:     execution.Error,
+		Revision:   3,
+		LastSeq:    5,
+		HasRuntime: false,
+		Outcome:    mo.Some(execution.Failed),
+		Response:   mo.None[string](),
+		Failure:    mo.None[execution.FailureError](),
+	}
+	view := delegation.View{
+		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "fault",
-		Status:      state.Error,
-		Revision:    3,
-		LastSeq:     5,
-		HasRuntime:  false,
-		Outcome:     mo.Some(state.Failed),
-		Response:    mo.None[string](),
-		Failure:     mo.None[state.FailureError](),
 	}
-	hint := state.AttachHint{
+	hint := execution.AttachHint{
 		SocketPath: "socket",
 		PaneID:     "%3",
 	}
@@ -104,7 +108,7 @@ func TestObservationLifetime(t *testing.T) {
 
 	// Act on execution progress and detach.
 	service.ExecutionCommitted(view.ID)
-	service.SetAttachHint(view.ID, state.AttachHint{})
+	service.SetAttachHint(view.ID, execution.AttachHint{})
 
 	// Assert both overlays have retired.
 	faults, hints = service.InspectLiveSessions()

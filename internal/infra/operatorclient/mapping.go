@@ -4,7 +4,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	watchuc "github.com/n-r-w/subfleet/internal/usecase/watch"
 )
@@ -142,23 +142,23 @@ func mapWorkflowErrors(items []operator.WorkflowError) []watchuc.WorkflowError {
 	return out
 }
 
-func mapHistoryEvent(ev *operator.HistoryEvent) session.HistoryEvent {
+func mapHistoryEvent(ev *operator.HistoryEvent) execution.HistoryEvent {
 	p := &ev.Payload
-	var outputKind mo.Option[session.OutputKind]
+	var outputKind mo.Option[execution.OutputKind]
 	if p.Kind != nil {
-		outputKind = mo.Some(session.OutputKind(*p.Kind))
+		outputKind = mo.Some(execution.OutputKind(*p.Kind))
 	}
-	var outcome mo.Option[session.Outcome]
+	var outcome mo.Option[execution.Outcome]
 	if p.Outcome != nil {
-		outcome = mo.Some(session.Outcome(*p.Outcome))
+		outcome = mo.Some(execution.Outcome(*p.Outcome))
 	}
-	return session.HistoryEvent{
+	return execution.HistoryEvent{
 		CreatedAt:    ev.CreatedAt,
-		Kind:         session.EventKind(ev.Kind),
+		Kind:         execution.EventKind(ev.Kind),
 		PromptNumber: ev.PromptNumber,
 		Seq:          ev.Seq,
 		SessionID:    ev.SessionId,
-		Facts: session.HistoryFacts{
+		Facts: execution.HistoryFacts{
 			// Watch does not project backend identities, terminal screens or launch metadata.
 			BackendID:        mo.None[string](),
 			PaneScreen:       mo.None[string](),
@@ -181,11 +181,11 @@ func mapHistoryEvent(ev *operator.HistoryEvent) session.HistoryEvent {
 	}
 }
 
-func mapHistoryFailure(src *operator.Failure) mo.Option[session.HistoryFailure] {
+func mapHistoryFailure(src *operator.Failure) mo.Option[execution.HistoryFailure] {
 	if src == nil {
-		return mo.None[session.HistoryFailure]()
+		return mo.None[execution.HistoryFailure]()
 	}
-	return mo.Some(session.HistoryFailure{
+	return mo.Some(execution.HistoryFailure{
 		Code:           src.Code,
 		Message:        src.Message,
 		Uncertain:      src.Uncertain,

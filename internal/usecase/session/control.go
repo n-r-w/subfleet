@@ -7,7 +7,8 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -30,7 +31,7 @@ type command struct {
 
 // commandResult reports a committed acknowledgment or stop outcome.
 type commandResult struct {
-	outcome state.Outcome
+	outcome execution.Outcome
 	err     error
 }
 
@@ -45,7 +46,7 @@ func newCommand(kind commandKind, prompt string) command {
 }
 
 // wait observes command completion without tying admitted backend work to the request context.
-func (c command) wait(ctx context.Context) (state.Outcome, error) {
+func (c command) wait(ctx context.Context) (execution.Outcome, error) {
 	select {
 	case result := <-c.reply:
 		return result.outcome, result.err
@@ -53,11 +54,11 @@ func (c command) wait(ctx context.Context) (state.Outcome, error) {
 		// An admitted command can finish after its caller stops waiting.
 		switch c.kind {
 		case startCommand:
-			return "", state.StartOutcomeUnknown.WithCause(ctx.Err())
+			return "", delegation.StartOutcomeUnknown.WithCause(ctx.Err())
 		case stopCommand:
-			return "", state.StopOutcomeUnknown.WithCause(ctx.Err())
+			return "", delegation.StopOutcomeUnknown.WithCause(ctx.Err())
 		case sendCommand:
-			return "", state.SendDeliveryUnknown.WithCause(ctx.Err())
+			return "", delegation.SendDeliveryUnknown.WithCause(ctx.Err())
 		}
 		return "", ctx.Err()
 	}
@@ -70,7 +71,7 @@ func (s *Service) Send(ctx context.Context, owner, localID, message string) erro
 }
 
 // Stop releases owned work and returns its preserved or newly settled outcome.
-func (s *Service) Stop(ctx context.Context, owner, localID string) (state.Outcome, error) {
+func (s *Service) Stop(ctx context.Context, owner, localID string) (execution.Outcome, error) {
 	return s.control(ctx, owner, localID, newCommand(stopCommand, ""))
 }
 
@@ -80,14 +81,14 @@ func (s *Service) control(
 	owner string,
 	localID string,
 	cmd command,
-) (state.Outcome, error) {
+) (execution.Outcome, error) {
 	if strings.TrimSpace(localID) == "" {
 		const blankID = "session_id must not be blank"
-		return "", state.BlankSessionID.WithDiagnostic(blankID)
+		return "", delegation.BlankSessionID.WithDiagnostic(blankID)
 	}
 	if cmd.kind == sendCommand && strings.TrimSpace(cmd.prompt) == "" {
 		const blankMessage = "message must not be blank"
-		return "", state.BlankMessage.WithDiagnostic(blankMessage)
+		return "", delegation.BlankMessage.WithDiagnostic(blankMessage)
 	}
 	for {
 		observed := s.registrySnapshot()
@@ -96,7 +97,7 @@ func (s *Service) control(
 			return "", readErr
 		}
 		if len(views) == 0 {
-			return "", unknownSession(localID)
+			return "", delegation.UnknownOwnedSession(localID)
 		}
 		wait, enqueueErr := s.enqueue(ctx, observed, views[0], cmd)
 		if enqueueErr != nil {
@@ -116,16 +117,11 @@ func (s *Service) control(
 	}
 }
 
-// unknownSession does not distinguish an absent ID from an ID owned by someone else.
-func unknownSession(id string) error {
-	return state.UnknownSession.WithCause(fmt.Errorf("unknown owned session %q", id))
-}
-
 // enqueue serializes handoff with registration and eviction under the registry lock.
 func (s *Service) enqueue(
 	ctx context.Context,
 	observed <-chan struct{},
-	view state.View,
+	view delegation.View,
 	cmd command,
 ) (mo.Option[<-chan struct{}], error) {
 	s.mu.Lock()
@@ -142,7 +138,7 @@ func (s *Service) enqueue(
 			// A prior actor may have committed between the read and its eviction.
 			return mo.Some(observed), nil
 		}
-		if view.Status == state.Starting && s.reserving != 0 {
+		if view.Status == execution.Starting && s.reserving != 0 {
 			// The reservation can become readable just before Start installs its actor.
 			return mo.Some[<-chan struct{}](s.registryChanged), nil
 		}
@@ -163,7 +159,7 @@ func (s *Service) enqueue(
 }
 
 // finishColdStop returns the saved result without acquiring a backend.
-func (c command) finishColdStop(view state.View) error {
+func (c command) finishColdStop(view delegation.View) error {
 	outcome, ok := view.Outcome.Get()
 	if !ok {
 		return fmt.Errorf("session %q has no owned handle", view.LocalID)
@@ -206,7 +202,7 @@ func (a *actor) nextCommand() (command, bool) {
 	}
 	cmd := a.pending[0]
 	if a.busy {
-		if cmd.kind == stopCommand && a.cancelSubmit != nil && !a.accepted {
+		if cmd.kind == stopCommand && a.cancelSubmit != nil && a.attempt != execution.Acknowledged {
 			a.stopCanceled = true
 			a.cancelSubmit()
 		}

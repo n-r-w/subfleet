@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 )
 
@@ -26,8 +26,8 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 		},
 		nil,
 		func() updates.BlockFilter {
-			return func(kind state.OutputKind, text string) (string, bool) {
-				if kind == state.Text && text == "skip-me" {
+			return func(kind execution.OutputKind, text string) (string, bool) {
+				if kind == execution.Text && text == "skip-me" {
 					return "", false
 				}
 				return text, true
@@ -66,7 +66,7 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"skip-me"}}}`,
 	), true)
 	require.Len(t, ev3.Outputs, 1)
-	require.Equal(t, state.Thinking, ev3.Outputs[0].Kind)
+	require.Equal(t, execution.Thinking, ev3.Outputs[0].Kind)
 	require.Equal(t, "step one", ev3.Outputs[0].Text)
 
 	// Act: tool_call flushes filtered text (dropped) and emits normalized ToolCall with Subject.
@@ -74,7 +74,7 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 		`"title":"run_command","rawInput":{"CommandLine":"ls -la"}}}`
 	ev4 := c.Handle(jsontext.Value(toolCallJSON), true)
 	require.Len(t, ev4.Outputs, 1)
-	require.Equal(t, state.ToolCall, ev4.Outputs[0].Kind)
+	require.Equal(t, execution.ToolCall, ev4.Outputs[0].Kind)
 	require.Equal(t, "run_command", ev4.Outputs[0].Tool)
 	require.Equal(t, "tc-1", ev4.Outputs[0].ToolID)
 	require.Equal(t, "ls -la", ev4.Outputs[0].Subject)
@@ -89,7 +89,7 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 		`"status":"completed","rawOutput":"ok"}}`
 	ev6 := c.Handle(jsontext.Value(toolResultJSON), true)
 	require.Len(t, ev6.Outputs, 1)
-	require.Equal(t, state.ToolResult, ev6.Outputs[0].Kind)
+	require.Equal(t, execution.ToolResult, ev6.Outputs[0].Kind)
 	require.Equal(t, "run_command", ev6.Outputs[0].Tool)
 	require.Equal(t, "ok", ev6.Outputs[0].Text)
 	require.False(t, ev6.Outputs[0].Failed)
@@ -108,7 +108,7 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 	// Assert coalesced text and accumulated response.
 	require.True(t, ev7.StepBoundary)
 	require.Len(t, ev7.Outputs, 1)
-	require.Equal(t, state.Text, ev7.Outputs[0].Kind)
+	require.Equal(t, execution.Text, ev7.Outputs[0].Kind)
 	require.Equal(t, "Hello world", ev7.Outputs[0].Text)
 	require.Equal(t, "Hello world", c.AccumulatedText())
 }
@@ -127,9 +127,9 @@ func TestCoalescerInitialTerminalToolCallAndPartialPatches(t *testing.T) {
 
 	// Assert both ToolCall and ToolResult are emitted immediately.
 	require.Len(t, ev1.Outputs, 2)
-	require.Equal(t, state.ToolCall, ev1.Outputs[0].Kind)
+	require.Equal(t, execution.ToolCall, ev1.Outputs[0].Kind)
 	require.Equal(t, "a.go", ev1.Outputs[0].Subject)
-	require.Equal(t, state.ToolResult, ev1.Outputs[1].Kind)
+	require.Equal(t, execution.ToolResult, ev1.Outputs[1].Kind)
 	require.Equal(t, "read_file", ev1.Outputs[1].Tool)
 	require.Equal(t, "file-body", ev1.Outputs[1].Text)
 	require.False(t, ev1.Outputs[1].Failed)
@@ -153,7 +153,7 @@ func TestCoalescerInitialTerminalToolCallAndPartialPatches(t *testing.T) {
 
 	// Assert failed ToolResult carries the merged output from the earlier patch.
 	require.Len(t, evFail.Outputs, 1)
-	require.Equal(t, state.ToolResult, evFail.Outputs[0].Kind)
+	require.Equal(t, execution.ToolResult, evFail.Outputs[0].Kind)
 	require.Equal(t, "bash", evFail.Outputs[0].Tool)
 	require.Equal(t, "stderr: boom", evFail.Outputs[0].Text)
 	require.True(t, evFail.Outputs[0].Failed)
@@ -172,7 +172,7 @@ func TestCoalescerInitialTerminalToolCallAndPartialPatches(t *testing.T) {
 
 	// Assert preserved rawOutput is emitted on completion.
 	require.Len(t, evKeep.Outputs, 1)
-	require.Equal(t, state.ToolResult, evKeep.Outputs[0].Kind)
+	require.Equal(t, execution.ToolResult, evKeep.Outputs[0].Kind)
 	require.Equal(t, "matched-line", evKeep.Outputs[0].Text)
 	require.False(t, evKeep.Outputs[0].Failed)
 }
@@ -224,8 +224,8 @@ func TestCoalescerPrepareRetryPreservesAnswersAndResetsFilter(t *testing.T) {
 	filterCreations := 0
 	newFilter := func() updates.BlockFilter {
 		filterCreations++
-		return func(kind state.OutputKind, text string) (string, bool) {
-			if kind == state.Text && text == "DROP" {
+		return func(kind execution.OutputKind, text string) (string, bool) {
+			if kind == execution.Text && text == "DROP" {
 				return "", false
 			}
 			return text, true

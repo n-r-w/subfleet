@@ -9,7 +9,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
@@ -87,7 +87,7 @@ SELECT
     rt.project_dir,
     COUNT(*) AS total_count,
     COALESCE(SUM(CASE WHEN COALESCE(fo.status, s.status) IN ` + activeStatuses + ` THEN 1 ELSE 0 END), 0),
-    COALESCE(SUM(CASE WHEN COALESCE(fo.status, s.status) = '` + string(state.Error) + `' THEN 1 ELSE 0 END), 0),
+    COALESCE(SUM(CASE WHEN COALESCE(fo.status, s.status) = '` + string(execution.Error) + `' THEN 1 ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN fo.session_id IS NOT NULL THEN 1 ELSE 0 END), 0),
     MAX(COALESCE(s.last_turn_at_ms, s.updated_at_ms))
 FROM sessions s
@@ -205,6 +205,6 @@ WHERE s.id = ?`
 func (s *Service) ReadWebEventPage(
 	ctx context.Context,
 	query webmonitor.WebEventQuery,
-) ([]state.HistoryEvent, error) {
+) ([]execution.HistoryEvent, error) {
 	return s.ReadEventPage(ctx, operator.EventQuery(query))
 }

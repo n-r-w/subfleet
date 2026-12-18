@@ -9,7 +9,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -102,22 +102,22 @@ func testWorkflowCatalog(enabled bool) config.WorkflowCatalog {
 	}
 }
 
-func testStandaloneActor() session.Identity {
-	return session.Identity{
+func testStandaloneActor() delegation.Identity {
+	return delegation.Identity{
 		SessionID:      mo.None[string](),
 		OrchestratorID: mo.Some("orch-1"),
 		Agent:          config.Orchestrator,
 		Depth:          0,
-		Origin:         session.Origin{},
+		Origin:         delegation.Origin{},
 	}
 }
 
-func testDelegatedActor() session.Identity {
-	return session.Identity{
+func testDelegatedActor() delegation.Identity {
+	return delegation.Identity{
 		SessionID:      mo.Some("sess-1"),
 		OrchestratorID: mo.Some("orch-delegated"),
 		Agent:          "worker",
 		Depth:          1,
-		Origin:         session.Origin{},
+		Origin:         delegation.Origin{},
 	}
 }

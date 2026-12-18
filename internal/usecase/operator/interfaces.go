@@ -6,8 +6,9 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -20,7 +21,7 @@ type RunQueryRepository interface {
 
 // RunRecord pairs saved progress with the original workspace and ownership.
 type RunRecord struct {
-	Origin                             state.Origin
+	Origin                             delegation.Origin
 	RunID, WorkflowID, StageID, Status string
 	StageSummary, Description          mo.Option[string]
 	OrchestratorID, Agent, SessionID   mo.Option[string]
@@ -37,7 +38,7 @@ type WorkflowDiagnostics interface {
 
 // WorkflowFailure is an operational error with the context known at failure time.
 type WorkflowFailure struct {
-	Origin           state.Origin
+	Origin           delegation.Origin
 	SessionID, RunID mo.Option[string]
 	OccurredAt       time.Time
 	Operation        string
@@ -46,7 +47,7 @@ type WorkflowFailure struct {
 
 // SessionSource exposes live state independently of the lifetime of a particular actor.
 type SessionSource interface {
-	InspectLiveSessions() (map[string]state.View, map[string]state.AttachHint)
+	InspectLiveSessions() (map[string]delegation.View, map[string]execution.AttachHint)
 	SubscribeHistory(id string) (<-chan struct{}, func())
 }
 
@@ -54,7 +55,7 @@ type SessionSource interface {
 type SessionQueryRepository interface {
 	ListOperatorSessions(context.Context, ListQuery) ([]SessionRecord, error)
 	FindHistoryBoundary(context.Context, string, Scope) (mo.Option[int64], error)
-	ReadEventPage(context.Context, EventQuery) ([]state.HistoryEvent, error)
+	ReadEventPage(context.Context, EventQuery) ([]execution.HistoryEvent, error)
 }
 
 // ProjectDirResolver resolves operator input to a physical directory.
@@ -74,7 +75,7 @@ type LaunchReader func(driver.SavedLaunch) (driver.LaunchSelection, error)
 
 // SessionRecord contains the committed fields selected for the Operator list.
 type SessionRecord struct {
-	View                                                state.View
+	View                                                delegation.View
 	Owner, Initiator, Backend, Driver, CWD, PhysicalCWD string
 	BackendID, HandlerID, InstalledVersion              string
 	PromptNumber                                        int64

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
@@ -374,7 +375,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	coalescer := updates.NewCoalescer(nil, nil, sess.NewBlockFilter)
 	var nextID int64
 	var out bytes.Buffer
-	var settled []session.Settlement
+	var settled []execution.Settlement
 	st := submission.State{
 		Epoch:            1,
 		SupportsSteering: true,

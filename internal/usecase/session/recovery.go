@@ -9,7 +9,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 const (
@@ -135,7 +135,7 @@ func (a *actor) validateSaved(saved PreparedLaunch) error {
 // recoverHandle bounds verification and skips all process I/O for cold sessions.
 func (a *actor) recoverHandle(ctx context.Context, record RecoveryRecord) (RecoveredHandle, error) {
 	if a.runtime == "" {
-		if record.View.Outcome.IsNone() && record.View.Status == state.Running {
+		if record.View.Outcome.IsNone() && record.View.Status == execution.Running {
 			return RecoveredHandle{}, errors.New(stdioLost)
 		}
 		return RecoveredHandle{}, nil
@@ -163,9 +163,9 @@ func (r RecoveryRecord) recoveryOperation() RecoveryOperation {
 	switch {
 	case r.LaunchError != nil || r.inputPending():
 		return InspectRetained
-	case r.View.Status == state.Idle:
+	case r.View.Status == execution.Idle:
 		return ReattachSettled
-	case r.View.Status != state.Running:
+	case r.View.Status != execution.Running:
 		return InspectRetained
 	case r.Interrupted:
 		return DrainInterrupted
@@ -176,7 +176,7 @@ func (r RecoveryRecord) recoveryOperation() RecoveryOperation {
 
 // inputPending distinguishes unresolved inputs from an already recorded submission failure.
 func (r RecoveryRecord) inputPending() bool {
-	return r.Pending == state.InputSent || r.Pending == state.InputQueued
+	return r.Pending == execution.InputSent || r.Pending == execution.InputQueued
 }
 
 // recordRecovery commits the failure before releasing the resource and preserves prior outcomes.
@@ -189,18 +189,15 @@ func (a *actor) recordRecovery(
 	update := a.recoveryTransition(record, recovered, cause)
 	var following []TurnUpdate
 	switch {
-	case record.Pending == state.InputQueued:
+	case record.Pending == execution.InputQueued:
 		following = append(following, update.queuedFailure(errors.Join(errors.New(pendingCause), cause)))
-	case record.Pending == state.InputSent && a.view.Status != state.Starting:
-		candidate := update.followedBy(state.SubmissionFailed)
-		candidate.EventPromptNumber = a.saved.PromptNumber + 1
+	case record.Pending == execution.InputSent && a.view.Status != execution.Starting:
+		candidate := update.followedBy(execution.SubmissionFailed)
+		candidate.EventPromptNumber = a.view.NextPrompt(a.saved.PromptNumber)
 		candidate.PaneScreen = recovered.PaneScreen
-		candidate.SubmissionFailure = mo.Some(state.FailureError{
-			Code:           codeSubmission,
-			Cause:          errors.Join(errors.New(pendingCause), cause),
-			Uncertain:      true,
-			MayHaveEffects: false,
-		})
+		candidate.SubmissionFailure = mo.Some(execution.Dispatching.Failure(
+			execution.CodeSubmission, errors.Join(errors.New(pendingCause), cause),
+		))
 		following = append(following, candidate)
 	}
 	if a.recoveryCleanupBlocked(record, recovered) {
@@ -208,12 +205,12 @@ func (a *actor) recordRecovery(
 		if len(following) != 0 {
 			last = following[len(following)-1]
 		}
-		blocked := last.followedBy(state.RuntimeCleanupBlocked)
-		blocked.View.Status = state.Error
+		blocked := last.followedBy(execution.RuntimeCleanupBlocked)
+		blocked.View.Status = execution.Error
 		blocked.Detail = cause
 		following = append(following, blocked)
 	}
-	if len(following) == 0 && update.Event == state.SessionSuspended && update.View.Status == a.view.Status {
+	if len(following) == 0 && update.Event == execution.SessionSuspended && update.View.Status == a.view.Status {
 		return nil
 	}
 	return a.commitObservation(ctx, recovered.LossProgress, update, following...)
@@ -222,7 +219,7 @@ func (a *actor) recordRecovery(
 // recoveryCleanupBlocked distinguishes a verified creation record with a temporary inspection failure.
 func (a *actor) recoveryCleanupBlocked(record RecoveryRecord, recovered RecoveredHandle) bool {
 	return recovered.InspectionFailed && record.LaunchError == nil && a.saved.Request.BackendID != "" &&
-		(a.view.Status == state.Idle || a.view.Status == state.Running || a.view.Status == state.Suspended)
+		(a.view.Status == execution.Idle || a.view.Status == execution.Running || a.view.Status == execution.Suspended)
 }
 
 // recoveryTransition records the unfinished turn or just the reason a settled session lost its handle.
@@ -234,47 +231,42 @@ func (a *actor) recoveryTransition(record RecoveryRecord, recovered RecoveredHan
 		update.PaneScreen = recovered.PaneScreen
 		return update
 	}
-	update := a.update(state.SessionSuspended)
+	update := a.update(execution.SessionSuspended)
 	update.View.Status = status
 	update.Detail = errors.New(recoveryCause)
 	if cause != nil && !record.inputPending() {
-		update.Event, update.Detail = state.ObservationLost, cause
+		update.Event, update.Detail = execution.ObservationLost, cause
 		update.PaneScreen = recovered.PaneScreen
 		if recovered.Exited {
-			update.Event = state.ProcessExited
+			update.Event = execution.ProcessExited
 		}
 	}
 	return update
 }
 
 // recoveryStatus permits explicit continuation only if the conversation and resource state allow it.
-func (a *actor) recoveryStatus(record RecoveryRecord, recovered RecoveredHandle) state.Status {
-	if a.view.Status == state.Error || a.view.Status == state.Starting ||
+func (a *actor) recoveryStatus(record RecoveryRecord, recovered RecoveredHandle) execution.Status {
+	if a.view.Status == execution.Error || a.view.Status == execution.Starting ||
 		a.saved.Request.BackendID == "" || record.LaunchError != nil ||
 		(a.runtime != "" && recovered.Handle == nil && !recovered.Gone) {
-		return state.Error
+		return execution.Error
 	}
-	return state.Suspended
+	return execution.Suspended
 }
 
 // recoveryFailure classifies a known accepted turn separately from a never-acknowledged start.
-func (a *actor) recoveryFailure(record RecoveryRecord, recovered RecoveredHandle, cause error) state.FailureError {
-	code, detail := codeTurn, recoveryCause
-	pendingStart := a.view.Status == state.Starting && record.Pending == state.InputSent
+func (a *actor) recoveryFailure(record RecoveryRecord, recovered RecoveredHandle, cause error) execution.FailureError {
+	attempt := execution.Acknowledged
+	code, detail := execution.CodeTurn, recoveryCause
 	switch {
-	case pendingStart:
-		code, detail = codeSubmission, pendingCause
-	case a.view.Status == state.Starting:
-		code = codeLaunch
+	case a.view.Status == execution.Starting && record.Pending == execution.InputSent:
+		attempt, code, detail = execution.Dispatching, execution.CodeSubmission, pendingCause
+	case a.view.Status == execution.Starting:
+		attempt, code = execution.Preparing, execution.CodeLaunch
 	case recovered.Exited:
 		code = codeExit
 	}
-	return state.FailureError{
-		Code:           code,
-		Cause:          errors.Join(errors.New(detail), cause),
-		Uncertain:      pendingStart,
-		MayHaveEffects: false,
-	}
+	return attempt.Failure(code, errors.Join(errors.New(detail), cause))
 }
 
 // releaseColdResources retries a retained resource after resident actors have drained.

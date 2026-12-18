@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 )
 
@@ -34,10 +34,10 @@ func TestNativeToolProgressKeepsStatus(t *testing.T) {
 	finished, _ := turn.progress(n, framing.ItemCompleted)
 
 	// Assert correlation and useful failure details at the progress boundary.
-	require.Equal(t, state.ToolCall, started.Kind)
+	require.Equal(t, execution.ToolCall, started.Kind)
 	require.Equal(t, "cmd", started.ToolID)
 	require.Equal(t, "fixture", started.Text)
-	require.Equal(t, state.ToolResult, finished.Kind)
+	require.Equal(t, execution.ToolResult, finished.Kind)
 	require.Equal(t, started.ToolID, finished.ToolID)
 	require.True(t, finished.Failed)
 	require.Contains(t, finished.Text, "code 2\nnative detail")
@@ -167,7 +167,7 @@ func TestMCPCompletion(t *testing.T) {
 			repeat, _ := turn.progress(n, framing.ItemCompleted)
 
 			// Assert each item supplies at most one result and the status survives intact.
-			require.Equal(t, state.ToolResult, result.Kind)
+			require.Equal(t, execution.ToolResult, result.Kind)
 			require.Equal(t, tc.want, result.Text)
 			require.Equal(t, tc.status == "failed", result.Failed)
 			require.Empty(t, repeat.Kind)

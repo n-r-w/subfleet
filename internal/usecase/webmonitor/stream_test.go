@@ -14,8 +14,9 @@ import (
 	"go.uber.org/mock/gomock"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestOpenStreamFleetOnlyEmitsThrottledFleetChanged checks fleet-only streams with no watched session.
@@ -120,8 +121,8 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
 	baseRec := SessionRecord{
 		View: makeSessionView(
-			"sf-live", "loc-live", "coder", "", state.Running, 2, false,
-			mo.None[state.Outcome](), mo.None[string](), mo.None[state.FailureError](),
+			"sf-live", "loc-live", "coder", "", execution.Running, 2, false,
+			mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),
 		),
 		Owner:              "orch-1",
 		RootOrchestratorID: "orch-1",
@@ -160,15 +161,15 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 		After: 0,
 		Upper: 1,
 		Limit: historyPageSize,
-	}).Return([]state.HistoryEvent{
+	}).Return([]execution.HistoryEvent{
 		{
 			SessionID:    "sf-live",
 			Seq:          1,
 			PromptNumber: 1,
-			Kind:         state.TurnAccepted,
+			Kind:         execution.TurnAccepted,
 			CreatedAt:    now,
 			Facts: makeHistoryFacts(
-				mo.Some("initial prompt"), mo.None[state.OutputKind](),
+				mo.Some("initial prompt"), mo.None[execution.OutputKind](),
 				mo.None[string](), mo.None[string](), mo.None[string](), nil,
 			),
 		},
@@ -180,16 +181,16 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 		After: 1,
 		Upper: math.MaxInt64,
 		Limit: historyPageSize,
-	}).Return([]state.HistoryEvent{
+	}).Return([]execution.HistoryEvent{
 		{
 			SessionID:    "sf-live",
 			Seq:          2,
 			PromptNumber: 1,
-			Kind:         state.Output,
+			Kind:         execution.Output,
 			CreatedAt:    now.Add(time.Second),
 			Facts: makeHistoryFacts(
 				mo.None[string](),
-				mo.Some(state.ToolCall),
+				mo.Some(execution.ToolCall),
 				mo.None[string](),
 				mo.Some("read"),
 				mo.Some("tc"),
@@ -205,26 +206,26 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 		After: 2,
 		Upper: math.MaxInt64,
 		Limit: historyPageSize,
-	}).DoAndReturn(func(_ context.Context, _ WebEventQuery) ([]state.HistoryEvent, error) {
+	}).DoAndReturn(func(_ context.Context, _ WebEventQuery) ([]execution.HistoryEvent, error) {
 		if !seq3Committed.Load() {
 			return nil, nil
 		}
-		return []state.HistoryEvent{
+		return []execution.HistoryEvent{
 			{
 				SessionID:    "sf-live",
 				Seq:          3,
 				PromptNumber: 1,
-				Kind:         state.Output,
+				Kind:         execution.Output,
 				CreatedAt:    now.Add(2 * time.Second),
 				Facts: makeHistoryFacts(
-					mo.None[string](), mo.Some(state.ToolResult),
+					mo.None[string](), mo.Some(execution.ToolResult),
 					mo.Some("ok"), mo.Some("read"), mo.Some("tc"), nil,
 				),
 			},
 		}, nil
 	}).AnyTimes()
 	repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(baseRec, true, nil)
-	source.EXPECT().InspectLiveFaults().Return(map[string]state.View{})
+	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{})
 
 	// After seq 3, ReadNext reads empty page before waiting for throttle timer.
 	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
@@ -239,8 +240,8 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	faultRec.View.LastSeq = 3
 	faultRec.View.Revision = 3
 	faultView := makeSessionView(
-		"sf-live", "", "", "", state.Error, 3, false,
-		mo.Some(state.Failed), mo.None[string](), mo.Some(state.FailureError{
+		"sf-live", "", "", "", execution.Error, 3, false,
+		mo.Some(execution.Failed), mo.None[string](), mo.Some(execution.FailureError{
 			Code:           "storage_error",
 			Cause:          uncomparableError{tags: []string{"disk"}},
 			Uncertain:      true,
@@ -250,11 +251,11 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	gomock.InOrder(
 		source.EXPECT().SubscribeChanges().Return(changes2),
 		repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(faultRec, true, nil),
-		source.EXPECT().InspectLiveFaults().Return(map[string]state.View{"sf-live": faultView}),
+		source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{"sf-live": faultView}),
 		// Throttle fires #2: state unchanged -> fleet_changed ONLY, no duplicate session_updated!
 		source.EXPECT().SubscribeChanges().Return(changes3),
 		repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(faultRec, true, nil),
-		source.EXPECT().InspectLiveFaults().Return(map[string]state.View{"sf-live": faultView}),
+		source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{"sf-live": faultView}),
 	)
 
 	grants := NewMockFileGrantIssuer(ctrl)
@@ -281,7 +282,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	evInitSummary, err := stream.ReadNext(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, webcontroller.StreamEventSessionUpdated, evInitSummary.Kind)
-	require.Equal(t, state.Running, evInitSummary.Session.MustGet().Summary.Status)
+	require.Equal(t, execution.Running, evInitSummary.Session.MustGet().Summary.Status)
 
 	// 3. Close changes1 to arm throttle timer, then trigger an intervening keepalive timeout AND historyWake!
 	close(changes1)
@@ -316,7 +317,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	require.NoError(t, err)
 	require.Equal(t, webcontroller.StreamEventSessionUpdated, evFaultSummary.Kind)
 	require.True(t, evFaultSummary.Session.MustGet().Summary.HasWriteFault)
-	require.Equal(t, state.Error, evFaultSummary.Session.MustGet().Summary.Status)
+	require.Equal(t, execution.Error, evFaultSummary.Session.MustGet().Summary.Status)
 
 	// 5. Close changes2 with identical state: emits fleet_changed (rev 2) and does NOT emit duplicate session_updated.
 	close(changes2)

@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -15,7 +15,7 @@ type AssignmentWriter interface {
 		ctx context.Context,
 		tx *sql.Tx,
 		sessionID string,
-		origin session.Origin,
+		origin delegation.Origin,
 		run workflow.Run,
 		at time.Time,
 	) (int64, error)

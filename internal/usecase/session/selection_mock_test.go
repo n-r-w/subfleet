@@ -15,7 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
-	session "github.com/n-r-w/subfleet/internal/domain/session"
+	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
@@ -46,7 +46,7 @@ func (m *MockCatalogPolicy) EXPECT() *MockCatalogPolicyMockRecorder {
 }
 
 // SelectLaunch mocks base method.
-func (m *MockCatalogPolicy) SelectLaunch(actor session.Identity, agent string) (LaunchSettings, mo.Option[workflow.Definition], error) {
+func (m *MockCatalogPolicy) SelectLaunch(actor delegation.Identity, agent string) (LaunchSettings, mo.Option[workflow.Definition], error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SelectLaunch", actor, agent)
 	ret0, _ := ret[0].(LaunchSettings)

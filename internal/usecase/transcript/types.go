@@ -6,7 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -156,8 +156,8 @@ type Entry struct {
 	TurnNumber int64
 	CreatedAt  time.Time
 	Settlement string
-	EventKind  session.EventKind
-	Outcome    session.Outcome
+	EventKind  execution.EventKind
+	Outcome    execution.Outcome
 	ToolName   string
 	ToolState  ToolState
 	Text       string

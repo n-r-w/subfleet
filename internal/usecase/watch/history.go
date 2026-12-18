@@ -8,7 +8,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
@@ -60,7 +60,7 @@ func (h *history) Revision() uint64 { return h.projector.Revision() }
 func (h *history) ReflowRevision() uint64 { return h.projector.ReflowRevision() }
 
 // Apply projects one committed Operator event through transcript.Projector and applies its patches locally.
-func (h *history) Apply(event *session.HistoryEvent) {
+func (h *history) Apply(event *execution.HistoryEvent) {
 	if event == nil {
 		return
 	}
@@ -337,7 +337,7 @@ func mapSubagentStatusSessions(items []transcript.SubagentStatusSession) []viewd
 }
 
 // eventLabel turns an Operator event name into a readable diagnostic heading.
-func eventLabel(kind session.EventKind) string {
+func eventLabel(kind execution.EventKind) string {
 	return collapseWhitespace(strings.ReplaceAll(string(kind), "_", " "))
 }
 

@@ -10,7 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
@@ -25,7 +25,7 @@ type transcriptStream struct {
 	projector             transcript.Projector
 	historyWake           <-chan struct{}
 	releaseHistory        func()
-	eventPage             []state.HistoryEvent
+	eventPage             []execution.HistoryEvent
 	initialSummaryPending bool
 	lastSummary           mo.Option[normalizedSessionSummary]
 
@@ -214,7 +214,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 		}
 
 		ev := s.eventPage[0]
-		s.eventPage[0] = state.HistoryEvent{}
+		s.eventPage[0] = execution.HistoryEvent{}
 		s.eventPage = s.eventPage[1:]
 		s.cursor = ev.Seq
 

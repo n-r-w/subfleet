@@ -13,7 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 
-	session "github.com/n-r-w/subfleet/internal/domain/session"
+	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -138,10 +138,10 @@ func (mr *MockHistoryStreamMockRecorder) Close() *gomock.Call {
 }
 
 // Next mocks base method.
-func (m *MockHistoryStream) Next(arg0 context.Context) (session.HistoryEvent, error) {
+func (m *MockHistoryStream) Next(arg0 context.Context) (execution.HistoryEvent, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Next", arg0)
-	ret0, _ := ret[0].(session.HistoryEvent)
+	ret0, _ := ret[0].(execution.HistoryEvent)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

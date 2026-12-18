@@ -8,7 +8,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/session/viewrow"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
@@ -19,22 +19,22 @@ const (
 
 // eventRecord holds the optional facts of one normalized history event.
 type eventRecord struct {
-	BackendID        string           `json:"backend_session_id,omitempty"`
-	Prompt           string           `json:"prompt,omitempty"`
-	Kind             state.OutputKind `json:"kind,omitempty"`
-	Text             string           `json:"text,omitempty"`
-	Tool             string           `json:"tool,omitempty"`
-	ToolID           string           `json:"tool_id,omitempty"`
-	ToolSubject      string           `json:"tool_subject,omitempty"`
-	ToolArgs         map[string]any   `json:"tool_args,omitzero"`
-	Failed           bool             `json:"is_error,omitempty"`
-	Outcome          state.Outcome    `json:"outcome,omitempty"`
-	Response         *string          `json:"response,omitempty"`
-	Failure          *viewrow.Failure `json:"failure,omitempty"`
-	Detail           string           `json:"detail,omitempty"`
-	PaneScreen       string           `json:"pane_screen,omitempty"`
-	HandlerID        string           `json:"handler_id,omitempty"`
-	InstalledVersion string           `json:"installed_version,omitempty"`
+	BackendID        string               `json:"backend_session_id,omitempty"`
+	Prompt           string               `json:"prompt,omitempty"`
+	Kind             execution.OutputKind `json:"kind,omitempty"`
+	Text             string               `json:"text,omitempty"`
+	Tool             string               `json:"tool,omitempty"`
+	ToolID           string               `json:"tool_id,omitempty"`
+	ToolSubject      string               `json:"tool_subject,omitempty"`
+	ToolArgs         map[string]any       `json:"tool_args,omitzero"`
+	Failed           bool                 `json:"is_error,omitempty"`
+	Outcome          execution.Outcome    `json:"outcome,omitempty"`
+	Response         *string              `json:"response,omitempty"`
+	Failure          *viewrow.Failure     `json:"failure,omitempty"`
+	Detail           string               `json:"detail,omitempty"`
+	PaneScreen       string               `json:"pane_screen,omitempty"`
+	HandlerID        string               `json:"handler_id,omitempty"`
+	InstalledVersion string               `json:"installed_version,omitempty"`
 }
 
 // encodeEvent stores only the facts of the event, not the whole session view.
@@ -45,12 +45,12 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 		row.Detail = update.Detail.Error()
 	}
 	switch update.Event {
-	case state.BackendBound:
+	case execution.BackendBound:
 		row.BackendID = update.BackendID
-	case state.TurnAccepted, state.TurnSteered, state.InputQueued:
+	case execution.TurnAccepted, execution.TurnSteered, execution.InputQueued:
 		row.Prompt = update.Prompt
 		row.BackendID = update.BackendID
-	case state.Output:
+	case execution.Output:
 		row.Kind = update.Progress.Kind
 		row.Text = update.Progress.Text
 		row.Tool = update.Progress.Tool
@@ -58,31 +58,35 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 		row.ToolSubject = update.Progress.Subject
 		row.ToolArgs = update.Progress.Args
 		row.Failed = update.Progress.Failed
-	case state.TurnFinished, state.SteeringFailed:
+	case execution.TurnFinished, execution.SteeringFailed:
 		row.Outcome = update.View.Outcome.OrEmpty()
 		row.Response = update.View.Response.ToPointer()
 		if failure, ok := update.View.Failure.Get(); ok {
 			record := viewrow.NewFailure(failure)
 			row.Failure = &record
 		}
-	case state.LaunchBound:
+	case execution.LaunchBound:
 		row.HandlerID = update.Binding.HandlerID
 		row.InstalledVersion = update.Binding.InstalledVersion
-	case state.ObservationLost,
-		state.ProcessExited,
-		state.SessionSuspended,
-		state.RuntimeReleased,
-		state.RuntimeReleaseFailed,
-		state.RuntimeCleanupBlocked:
+	case execution.ObservationLost,
+		execution.ProcessExited,
+		execution.SessionSuspended,
+		execution.RuntimeReleased,
+		execution.RuntimeReleaseFailed,
+		execution.RuntimeCleanupBlocked:
 		// Only the common details apply.
-	case state.SubmissionFailed:
+	case execution.SubmissionFailed:
 		if failure, ok := update.SubmissionFailure.Get(); ok {
 			record := viewrow.NewFailure(failure)
 			row.Failure = &record
 		}
-	case state.WorkflowEvent:
+	case execution.WorkflowEvent:
 		return "", errors.New("workflow events are not execution updates")
-	case state.SessionCreated, state.InputSent, state.InterruptIntent, state.RuntimeBound, state.CheckpointSaved:
+	case execution.SessionCreated,
+		execution.InputSent,
+		execution.InterruptIntent,
+		execution.RuntimeBound,
+		execution.CheckpointSaved:
 		return emptyPayload, nil
 	}
 	body, err := json.Marshal(row)
@@ -90,7 +94,7 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 }
 
 // encodeFailure stores nullable failure facts without losing the original text.
-func encodeFailure(value mo.Option[state.FailureError]) (sql.NullString, error) {
+func encodeFailure(value mo.Option[execution.FailureError]) (sql.NullString, error) {
 	failure, ok := value.Get()
 	if !ok {
 		return sql.NullString{}, nil

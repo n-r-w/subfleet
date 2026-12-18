@@ -14,27 +14,27 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/watch/render"
 	"github.com/n-r-w/subfleet/internal/controller/watch/theme"
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 func testToolFacts(
-	kind session.OutputKind,
+	kind execution.OutputKind,
 	tool, toolID, subject, text string,
 	args map[string]any,
 	isError mo.Option[bool],
-) session.HistoryFacts {
-	return session.HistoryFacts{
+) execution.HistoryFacts {
+	return execution.HistoryFacts{
 		BackendID:        mo.None[string](),
 		PaneScreen:       mo.None[string](),
 		HandlerID:        mo.None[string](),
 		InstalledVersion: mo.None[string](),
 		ToolArgs:         args,
 		Detail:           mo.None[string](),
-		Failure:          mo.None[session.HistoryFailure](),
+		Failure:          mo.None[execution.HistoryFailure](),
 		Failed:           isError,
 		OutputKind:       mo.Some(kind),
-		Outcome:          mo.None[session.Outcome](),
+		Outcome:          mo.None[execution.Outcome](),
 		Prompt:           mo.None[string](),
 		Response:         mo.None[string](),
 		ToolSubject:      mo.Some(subject),
@@ -53,15 +53,15 @@ func TestHistoryRevisionsAndTokenRedaction(t *testing.T) {
 	require.Equal(t, uint64(0), h.Revision())
 	require.Equal(t, uint64(0), h.ReflowRevision())
 
-	applyHistoryRecord(&h, 1, session.TurnAccepted, mo.Some("hello\r\nworld"))
+	applyHistoryRecord(&h, 1, execution.TurnAccepted, mo.Some("hello\r\nworld"))
 	revAfterPrompt := h.Revision()
 	require.Equal(t, uint64(1), revAfterPrompt)
 	require.Equal(t, uint64(0), h.ReflowRevision())
 	require.Equal(t, "hello\nworld", h.Entries()[0].Detail)
 
-	var call session.HistoryEvent
-	call.Kind, call.PromptNumber = session.Output, 1
-	call.Facts.OutputKind = mo.Some(session.ToolCall)
+	var call execution.HistoryEvent
+	call.Kind, call.PromptNumber = execution.Output, 1
+	call.Facts.OutputKind = mo.Some(execution.ToolCall)
 	call.Facts.ToolName = mo.Some("mcp_subfleet_workflow_transition")
 	call.Facts.ToolCallID = mo.Some("t-1")
 	call.Facts.ToolArgs = map[string]any{
@@ -82,8 +82,8 @@ func TestHistoryRevisionsAndTokenRedaction(t *testing.T) {
 	}
 
 	// Act by applying the matching workflow event, which suppresses the raw tool call in place.
-	var wf session.HistoryEvent
-	wf.Kind, wf.PromptNumber = session.WorkflowEvent, 1
+	var wf execution.HistoryEvent
+	wf.Kind, wf.PromptNumber = execution.WorkflowEvent, 1
 	wf.Facts.Workflow = mo.Some(workflow.Event{
 		RunID:             "run-1",
 		WorkflowID:        "coding",
@@ -116,23 +116,23 @@ func TestHistoryRevisionsAndTokenRedaction(t *testing.T) {
 func TestHistoryJoinsToolAndResult(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed call with multiline detail and a paired failed result with a terminal control.
-	call := session.HistoryEvent{
+	call := execution.HistoryEvent{
 		Seq:          1,
 		SessionID:    "sf-1",
 		PromptNumber: 1,
-		Kind:         session.Output,
+		Kind:         execution.Output,
 		CreatedAt:    time.Time{},
-		Facts: session.HistoryFacts{
+		Facts: execution.HistoryFacts{
 			BackendID:        mo.None[string](),
 			PaneScreen:       mo.None[string](),
 			HandlerID:        mo.None[string](),
 			InstalledVersion: mo.None[string](),
 			ToolArgs:         nil,
 			Detail:           mo.None[string](),
-			Failure:          mo.None[session.HistoryFailure](),
+			Failure:          mo.None[execution.HistoryFailure](),
 			Failed:           mo.None[bool](),
-			OutputKind:       mo.Some(session.ToolCall),
-			Outcome:          mo.None[session.Outcome](),
+			OutputKind:       mo.Some(execution.ToolCall),
+			Outcome:          mo.None[execution.Outcome](),
 			Prompt:           mo.None[string](),
 			Response:         mo.None[string](),
 			ToolSubject:      mo.None[string](),
@@ -144,7 +144,7 @@ func TestHistoryJoinsToolAndResult(t *testing.T) {
 	}
 	result := call
 	result.Seq = 2
-	result.Facts.OutputKind = mo.Some(session.ToolResult)
+	result.Facts.OutputKind = mo.Some(execution.ToolResult)
 	result.Facts.ToolName = mo.None[string]()
 	result.Facts.Failed = mo.Some(true)
 	result.Facts.Text = mo.Some("failed!\x1b[2J")
@@ -177,14 +177,14 @@ func TestHistoryRefinedInput(t *testing.T) {
 	t.Parallel()
 	// Arrange a call whose argument object changes before completion.
 	var replay history
-	var call session.HistoryEvent
-	call.Kind = session.Output
-	call.Facts.OutputKind = mo.Some(session.ToolCall)
+	var call execution.HistoryEvent
+	call.Kind = execution.Output
+	call.Facts.OutputKind = mo.Some(execution.ToolCall)
 	call.Facts.ToolCallID = mo.Some("id")
 	call.Facts.ToolSubject = mo.Some("draft")
 	call.Facts.ToolArgs = map[string]any{"query": "draft"}
 	result := call
-	result.Facts.OutputKind = mo.Some(session.ToolResult)
+	result.Facts.OutputKind = mo.Some(execution.ToolResult)
 	result.Facts.ToolSubject = mo.Some("final")
 	result.Facts.ToolArgs = map[string]any{"query": "final", "scope": "all"}
 	result.Facts.Text = mo.Some("found")
@@ -208,10 +208,10 @@ func TestHistoryCorrelatesReusedID(t *testing.T) {
 	t.Parallel()
 	// Arrange two pending calls with the same native ID in different recorded prompts.
 	var replay history
-	var call session.HistoryEvent
-	call.Kind = session.Output
+	var call execution.HistoryEvent
+	call.Kind = execution.Output
 	call.PromptNumber = 1
-	call.Facts.OutputKind = mo.Some(session.ToolCall)
+	call.Facts.OutputKind = mo.Some(execution.ToolCall)
 	call.Facts.ToolCallID = mo.Some("reused-id")
 	call.Facts.ToolName = mo.Some("first")
 	replay.Apply(&call)
@@ -222,7 +222,7 @@ func TestHistoryCorrelatesReusedID(t *testing.T) {
 	// Act by observing the first result after the second prompt's call, then its own result.
 	result := call
 	result.PromptNumber = 1
-	result.Facts.OutputKind = mo.Some(session.ToolResult)
+	result.Facts.OutputKind = mo.Some(execution.ToolResult)
 	result.Facts.ToolName = mo.None[string]()
 	result.Facts.Failed = mo.Some(true)
 	replay.Apply(&result)
@@ -243,9 +243,9 @@ func TestHistoryWrapsUnmatchedToolFailure(t *testing.T) {
 	t.Parallel()
 	// Arrange a failure with a long first line and a distinct second line.
 	var replay history
-	var result session.HistoryEvent
-	result.Kind = session.Output
-	result.Facts.OutputKind = mo.Some(session.ToolResult)
+	var result execution.HistoryEvent
+	result.Kind = execution.Output
+	result.Facts.OutputKind = mo.Some(execution.ToolResult)
 	result.Facts.Failed = mo.Some(true)
 	result.Facts.Text = mo.Some("The native failure extends beyond this narrow pane. Tail.\nSecond line.")
 

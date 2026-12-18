@@ -7,7 +7,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/status"
@@ -66,8 +66,8 @@ func (o *Observer) finalizeFailure(
 	enriched, nonResumable := formatFailureDiagnostic(primary, sources, validationURL, logTail)
 	res.Failure = errors.New(enriched)
 	res.NonResumable = nonResumable
-	res.Progress = append(res.Progress, state.Progress{
-		Kind:    state.Diagnostic,
+	res.Progress = append(res.Progress, execution.Progress{
+		Kind:    execution.Diagnostic,
 		Text:    enriched,
 		Tool:    "",
 		ToolID:  "",

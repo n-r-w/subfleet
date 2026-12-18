@@ -10,7 +10,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/repository/activity"
 	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
@@ -40,7 +40,7 @@ func (s *Service) CreateAssignment(
 	ctx context.Context,
 	tx *sql.Tx,
 	sessionID string,
-	origin session.Origin,
+	origin delegation.Origin,
 	run workflow.Run,
 	at time.Time,
 ) (int64, error) {
@@ -98,7 +98,7 @@ func insert(
 	ctx context.Context,
 	tx *sql.Tx,
 	owner usecase.Owner,
-	origin session.Origin,
+	origin delegation.Origin,
 	description string,
 	run workflow.Run,
 ) (bool, error) {

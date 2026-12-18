@@ -6,7 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
@@ -34,7 +34,7 @@ func (s *Service) Activate(ctx context.Context, caller mcp.WorkflowCaller, in mc
 				workflow.ErrWorkflowDirectory,
 			)
 		}
-		actor.Origin = session.Origin{
+		actor.Origin = delegation.Origin{
 			Initiator:    actor.Agent,
 			CWD:          dir,
 			PhysicalCWD:  physical,

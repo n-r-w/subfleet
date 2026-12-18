@@ -5,7 +5,7 @@ import (
 
 	watchctrl "github.com/n-r-w/subfleet/internal/controller/watch"
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // Service resolves watch project scopes and opens scoped Operator watch sessions.
@@ -105,7 +105,7 @@ func (j *sessionJournal) Subscribe(ctx context.Context) watchctrl.Subscription {
 	}
 }
 
-func (j *sessionJournal) applyEvents(events []session.HistoryEvent) {
+func (j *sessionJournal) applyEvents(events []execution.HistoryEvent) {
 	for i := range events {
 		ev := &events[i]
 		if ev.Seq <= j.cursor {

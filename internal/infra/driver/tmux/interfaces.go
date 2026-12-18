@@ -8,7 +8,7 @@ import (
 	configfields "github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
@@ -104,7 +104,7 @@ type Observer interface {
 
 // Observation carries attributable native progress and an optional result with its checkpoint.
 type Observation struct {
-	Progress   []state.Progress
+	Progress   []execution.Progress
 	Result     mo.Option[Result]
 	Checkpoint string
 	Idle       bool
@@ -116,5 +116,5 @@ type Result struct {
 	Failure      error
 	Stopped      bool
 	NonResumable bool
-	Progress     []state.Progress // Progress carries settlement-only entries committed once settlement is confirmed.
+	Progress     []execution.Progress // Progress carries settlement-only entries committed once settlement is confirmed.
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -22,7 +22,7 @@ func TestServiceWorkflowsDisabled(t *testing.T) {
 
 	// Arrange a disabled workflow catalog.
 	m := newTestMocks(t)
-	creds := session.Credentials{
+	creds := delegation.Credentials{
 		SessionID: mo.None[string](),
 		Token:     "sfo_tok",
 	}
@@ -60,11 +60,11 @@ func TestServiceWorkflowOperations(t *testing.T) {
 	cat := testWorkflowCatalog(true)
 	standalone := testStandaloneActor()
 	delegated := testDelegatedActor()
-	standaloneCreds := session.Credentials{
+	standaloneCreds := delegation.Credentials{
 		SessionID: mo.None[string](),
 		Token:     "sfo_tok",
 	}
-	delegatedCreds := session.Credentials{
+	delegatedCreds := delegation.Credentials{
 		SessionID: delegated.SessionID,
 		Token:     "",
 	}
@@ -280,7 +280,9 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			Current: mo.None[workflow.Run](),
 		}
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat)
-		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds).Return(session.Identity{}, storageErr)
+		m.orchestrators.EXPECT().
+			VerifyOrchestrator(t.Context(), standaloneCreds).
+			Return(delegation.Identity{}, storageErr)
 		m.workflows.EXPECT().ReportIdentityFailure(t.Context(), storageErr).Return(reported)
 
 		// Act by inspecting a run.
@@ -295,9 +297,11 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		t.Parallel()
 		// Arrange an invalid token rejection during VerifyOrchestrator.
 		m := newTestMocks(t)
-		rejected := session.InvalidOrchestratorToken.WithDiagnostic("bad token")
+		rejected := delegation.InvalidOrchestratorToken.WithDiagnostic("bad token")
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat)
-		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds).Return(session.Identity{}, rejected)
+		m.orchestrators.EXPECT().
+			VerifyOrchestrator(t.Context(), standaloneCreds).
+			Return(delegation.Identity{}, rejected)
 
 		// Act by inspecting a run.
 		_, err := m.service.InspectWorkflow(t.Context(), standaloneCreds, "run-1")

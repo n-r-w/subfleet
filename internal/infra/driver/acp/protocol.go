@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
@@ -400,8 +400,8 @@ func (p *protocol) dispatchFrame(ctx context.Context, frame framing.Envelope) {
 		defer cancel()
 		diag, err := requests.Handle(replyCtx, p.handle.process.Input, frame, resolver)
 		if diag != "" {
-			_ = p.emit(ctx, session.NewOutputEvent(p.handle.request.Epoch, state.Progress{
-				Kind:    state.Diagnostic,
+			_ = p.emit(ctx, session.NewOutputEvent(p.handle.request.Epoch, execution.Progress{
+				Kind:    execution.Diagnostic,
 				Text:    diag,
 				Tool:    "",
 				ToolID:  "",

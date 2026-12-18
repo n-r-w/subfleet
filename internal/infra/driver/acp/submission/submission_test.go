@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
@@ -219,7 +219,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 
 	// Assert Diagnostic for steer error was emitted, Turn 1 pre-settlement Diagnostic was emitted before TurnSettled.
 	require.Equal(t, session.Output, emitted[len(emitted)-3].Kind)
-	require.Equal(t, state.Diagnostic, emitted[len(emitted)-3].Progress.MustGet().Kind)
+	require.Equal(t, execution.Diagnostic, emitted[len(emitted)-3].Progress.MustGet().Kind)
 	require.Contains(t, emitted[len(emitted)-3].Progress.MustGet().Text, "steer rejected")
 	require.Equal(t, session.Output, emitted[len(emitted)-2].Kind)
 	require.Equal(t, "turn1-diag", emitted[len(emitted)-2].Progress.MustGet().Text)

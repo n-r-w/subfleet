@@ -15,7 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
-	session "github.com/n-r-w/subfleet/internal/domain/session"
+	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -125,10 +125,10 @@ func (m *MockAttachableHandle) EXPECT() *MockAttachableHandleMockRecorder {
 }
 
 // AttachHint mocks base method.
-func (m *MockAttachableHandle) AttachHint() session.AttachHint {
+func (m *MockAttachableHandle) AttachHint() execution.AttachHint {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "AttachHint")
-	ret0, _ := ret[0].(session.AttachHint)
+	ret0, _ := ret[0].(execution.AttachHint)
 	return ret0
 }
 

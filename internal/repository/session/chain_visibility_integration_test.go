@@ -13,7 +13,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
@@ -34,7 +34,7 @@ func TestOperatorChainVisibilityDirectAndNested(t *testing.T) {
 		"orchestrator",
 		"/repo-b",
 		mo.Some("/repo-b/.git"),
-		state.Running,
+		execution.Running,
 		now,
 	)
 	seedOrchestratorRow(t, writer, "orch-b", "hash-b", mo.Some("sf-1"), mo.None[string](), mo.None[string]())
@@ -46,7 +46,7 @@ func TestOperatorChainVisibilityDirectAndNested(t *testing.T) {
 		"investigator",
 		"/repo-c",
 		mo.Some("/repo-c/.git"),
-		state.Running,
+		execution.Running,
 		now.Add(time.Second),
 	)
 
@@ -143,10 +143,30 @@ func TestOperatorChainVisibilityNullOriginFallback(t *testing.T) {
 
 	seedOrchestratorRow(t, writer, "orch-wf", "hash-wf", mo.None[string](), mo.None[string](), mo.None[string]())
 	seedStandaloneWorkflowRun(t, writer, "wf-a", "orch-wf", "/repo-a", mo.Some("/repo-a/.git"))
-	seedChainSession(t, writer, "sf-wf", "orch-wf", "orchestrator", "/repo-b", mo.None[string](), state.Running, now)
+	seedChainSession(
+		t,
+		writer,
+		"sf-wf",
+		"orch-wf",
+		"orchestrator",
+		"/repo-b",
+		mo.None[string](),
+		execution.Running,
+		now,
+	)
 
 	seedOrchestratorRow(t, writer, "orch-sib", "hash-sib", mo.None[string](), mo.None[string](), mo.None[string]())
-	seedChainSession(t, writer, "sf-sib-a", "orch-sib", "orchestrator", "/repo-a", mo.None[string](), state.Idle, now)
+	seedChainSession(
+		t,
+		writer,
+		"sf-sib-a",
+		"orch-sib",
+		"orchestrator",
+		"/repo-a",
+		mo.None[string](),
+		execution.Idle,
+		now,
+	)
 	seedChainSession(
 		t,
 		writer,
@@ -155,7 +175,7 @@ func TestOperatorChainVisibilityNullOriginFallback(t *testing.T) {
 		"orchestrator",
 		"/repo-b",
 		mo.None[string](),
-		state.Running,
+		execution.Running,
 		now.Add(time.Second),
 	)
 
@@ -169,7 +189,7 @@ func TestOperatorChainVisibilityNullOriginFallback(t *testing.T) {
 		"orchestrator",
 		"/repo-b",
 		mo.None[string](),
-		state.Running,
+		execution.Running,
 		now.Add(2*time.Second),
 	)
 
@@ -197,7 +217,7 @@ func TestOperatorChainVisibilityInitiatorAndInactiveCap(t *testing.T) {
 	repo, writer := openEmptyOperatorRepo(t)
 	now := time.UnixMilli(500_000).UTC()
 	seedOrchestratorRow(t, writer, "orch-a", "hash-a", mo.None[string](), mo.Some("/repo-a"), mo.None[string]())
-	seedChainSession(t, writer, "sf-1", "orch-a", "orchestrator", "/repo-b", mo.None[string](), state.Running, now)
+	seedChainSession(t, writer, "sf-1", "orch-a", "orchestrator", "/repo-b", mo.None[string](), execution.Running, now)
 	seedOrchestratorRow(t, writer, "orch-b", "hash-b", mo.Some("sf-1"), mo.None[string](), mo.None[string]())
 	seedChainSession(
 		t,
@@ -207,7 +227,7 @@ func TestOperatorChainVisibilityInitiatorAndInactiveCap(t *testing.T) {
 		"investigator",
 		"/repo-c",
 		mo.None[string](),
-		state.Running,
+		execution.Running,
 		now.Add(time.Second),
 	)
 	for i := range 25 {
@@ -219,7 +239,7 @@ func TestOperatorChainVisibilityInitiatorAndInactiveCap(t *testing.T) {
 			"orchestrator",
 			"/repo-a",
 			mo.None[string](),
-			state.Idle,
+			execution.Idle,
 			now.Add(time.Duration(i+2)*time.Second),
 		)
 	}
@@ -264,7 +284,7 @@ func TestOperatorChainVisibilityCycleSafety(t *testing.T) {
 	repo, writer := openEmptyOperatorRepo(t)
 	now := time.UnixMilli(300_000).UTC()
 	seedOrchestratorRow(t, writer, "orch-1", "hash-1", mo.None[string](), mo.Some("/repo-a"), mo.None[string]())
-	seedChainSession(t, writer, "sf-1", "orch-1", "orchestrator", "/repo-b", mo.None[string](), state.Running, now)
+	seedChainSession(t, writer, "sf-1", "orch-1", "orchestrator", "/repo-b", mo.None[string](), execution.Running, now)
 	seedOrchestratorRow(t, writer, "orch-2", "hash-2", mo.Some("sf-1"), mo.None[string](), mo.None[string]())
 	seedChainSession(
 		t,
@@ -274,7 +294,7 @@ func TestOperatorChainVisibilityCycleSafety(t *testing.T) {
 		"orchestrator",
 		"/repo-c",
 		mo.None[string](),
-		state.Running,
+		execution.Running,
 		now.Add(time.Second),
 	)
 	_, err := writer.ExecContext(t.Context(), `UPDATE orchestrators SET parent_session_id='sf-2' WHERE id='orch-1'`)
@@ -338,7 +358,7 @@ func seedChainSession(
 	writer *sql.DB,
 	id, orchestratorID, initiator, directory string,
 	gitCommonDir mo.Option[string],
-	status state.Status,
+	status execution.Status,
 	last time.Time,
 ) {
 	t.Helper()

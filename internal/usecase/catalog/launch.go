@@ -5,14 +5,14 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // SelectLaunch checks bound authorization and selects the role and backend from one snapshot.
 func (s *Service) SelectLaunch(
-	actor state.Identity,
+	actor delegation.Identity,
 	agent string,
 ) (session.LaunchSettings, mo.Option[workflow.Definition], error) {
 	initial := mo.None[workflow.Definition]()
@@ -22,18 +22,18 @@ func (s *Service) SelectLaunch(
 		return session.LaunchSettings{}, initial, err
 	}
 	if !policy.Allows(agent) {
-		return session.LaunchSettings{}, initial, state.UnavailableRole.WithCause(
+		return session.LaunchSettings{}, initial, delegation.UnavailableRole.WithCause(
 			fmt.Errorf("agent %q is not permitted to start subagent %q", actor.Agent, agent),
 		)
 	}
 	role, ok := cfg.Agents[agent]
 	if !ok {
-		return session.LaunchSettings{}, initial, state.UnavailableRole.WithCause(
+		return session.LaunchSettings{}, initial, delegation.UnavailableRole.WithCause(
 			fmt.Errorf("subagent %q is not configured", agent),
 		)
 	}
 	if actor.Depth >= cfg.MaxDepth {
-		return session.LaunchSettings{}, initial, state.DelegationDepthExceeded.WithCause(
+		return session.LaunchSettings{}, initial, delegation.DelegationDepthExceeded.WithCause(
 			fmt.Errorf("maximum delegation depth %d reached (acting agent depth %d)", cfg.MaxDepth, actor.Depth),
 		)
 	}

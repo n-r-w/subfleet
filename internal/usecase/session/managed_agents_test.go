@@ -14,8 +14,8 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
@@ -110,10 +110,10 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 					reservation.Prepared.ManagedAgent == selected.Definition &&
 					string(reservation.Prepared.Snapshot) == selected.Launch
 			})).DoAndReturn(
-				func(context.Context, NewSession) (state.View, error) {
+				func(context.Context, NewSession) (delegation.View, error) {
 					writeEntered <- struct{}{}
 					<-finishWrite
-					return state.View{}, writeErr
+					return delegation.View{}, writeErr
 				},
 			),
 		)

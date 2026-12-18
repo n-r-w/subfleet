@@ -22,7 +22,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -33,7 +33,7 @@ func TestHistoryReportsTruncation(t *testing.T) {
 	inspection, stream := mockHistory(t, false)
 	gomock.InOrder(
 		stream.EXPECT().Next(gomock.Any()).Return(testEvent("first"), nil),
-		stream.EXPECT().Next(gomock.Any()).Return(state.HistoryEvent{}, errors.New("test reader failed")),
+		stream.EXPECT().Next(gomock.Any()).Return(execution.HistoryEvent{}, errors.New("test reader failed")),
 		stream.EXPECT().Close(),
 	)
 	server := startHistoryServer(t, t.Context(), inspection)
@@ -88,7 +88,7 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 			}
 			calls = append(
 				calls,
-				stream.EXPECT().Next(gomock.Any()).Return(state.HistoryEvent{}, io.EOF),
+				stream.EXPECT().Next(gomock.Any()).Return(execution.HistoryEvent{}, io.EOF),
 				stream.EXPECT().Close(),
 			)
 			gomock.InOrder(calls...)
@@ -179,18 +179,18 @@ func TestHistoryClosesWhenPeerDisconnects(t *testing.T) {
 	inspection, stream := mockHistory(t, true)
 	publish, waiting, closed := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	gomock.InOrder(
-		stream.EXPECT().Next(gomock.Any()).DoAndReturn(func(ctx context.Context) (state.HistoryEvent, error) {
+		stream.EXPECT().Next(gomock.Any()).DoAndReturn(func(ctx context.Context) (execution.HistoryEvent, error) {
 			select {
 			case <-publish:
 				return testEvent("first"), nil
 			case <-ctx.Done():
-				return state.HistoryEvent{}, ctx.Err()
+				return execution.HistoryEvent{}, ctx.Err()
 			}
 		}),
-		stream.EXPECT().Next(gomock.Any()).DoAndReturn(func(ctx context.Context) (state.HistoryEvent, error) {
+		stream.EXPECT().Next(gomock.Any()).DoAndReturn(func(ctx context.Context) (execution.HistoryEvent, error) {
 			close(waiting)
 			<-ctx.Done()
-			return state.HistoryEvent{}, ctx.Err()
+			return execution.HistoryEvent{}, ctx.Err()
 		}),
 		stream.EXPECT().Close().Do(func() { close(closed) }),
 	)
@@ -244,7 +244,7 @@ func TestHistorySlowPeerReleasesWithoutReadingAhead(t *testing.T) {
 	event := testEvent(strings.Repeat("a", 512*1024))
 	fetched, closed := make(chan struct{}), make(chan struct{})
 	gomock.InOrder(
-		stream.EXPECT().Next(gomock.Any()).DoAndReturn(func(context.Context) (state.HistoryEvent, error) {
+		stream.EXPECT().Next(gomock.Any()).DoAndReturn(func(context.Context) (execution.HistoryEvent, error) {
 			close(fetched)
 			return event, nil
 		}),
@@ -326,26 +326,26 @@ func startHistoryServer(t *testing.T, ctx context.Context, inspection *MockOpera
 }
 
 // testEvent supplies a committed record to the transport.
-func testEvent(text string) state.HistoryEvent {
-	return state.HistoryEvent{
+func testEvent(text string) execution.HistoryEvent {
+	return execution.HistoryEvent{
 		SessionID:    "sf-1",
 		Seq:          1,
 		PromptNumber: 1,
-		Kind:         state.Output,
+		Kind:         execution.Output,
 		CreatedAt:    time.UnixMilli(1).UTC(),
-		Facts: state.HistoryFacts{
+		Facts: execution.HistoryFacts{
 			Text:             mo.Some(text),
 			BackendID:        mo.None[string](),
 			Prompt:           mo.None[string](),
-			OutputKind:       mo.None[state.OutputKind](),
+			OutputKind:       mo.None[execution.OutputKind](),
 			ToolName:         mo.None[string](),
 			ToolCallID:       mo.None[string](),
 			ToolSubject:      mo.None[string](),
 			ToolArgs:         nil,
 			Failed:           mo.None[bool](),
-			Outcome:          mo.None[state.Outcome](),
+			Outcome:          mo.None[execution.Outcome](),
 			Response:         mo.None[string](),
-			Failure:          mo.None[state.HistoryFailure](),
+			Failure:          mo.None[execution.HistoryFailure](),
 			Detail:           mo.None[string](),
 			PaneScreen:       mo.None[string](),
 			HandlerID:        mo.None[string](),

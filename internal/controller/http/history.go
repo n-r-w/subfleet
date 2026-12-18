@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet/api/operator"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // History transfer bounds network stalls without imposing a maximum stream lifetime.
@@ -131,7 +131,7 @@ func historyFrame(ctx context.Context, stream HistoryStream, live bool) ([]byte,
 }
 
 // encodeHistoryEvent places one JSON record on a physical line in either representation.
-func encodeHistoryEvent(event state.HistoryEvent, live bool) ([]byte, error) {
+func encodeHistoryEvent(event execution.HistoryEvent, live bool) ([]byte, error) {
 	data, err := json.Marshal(operator.HistoryEvent{
 		CreatedAt:    event.CreatedAt,
 		Kind:         operator.HistoryEventKind(event.Kind),
@@ -153,7 +153,7 @@ func encodeHistoryEvent(event state.HistoryEvent, live bool) ([]byte, error) {
 }
 
 // historyPayload projects recorded members into the public payload without replacing absence with a zero value.
-func historyPayload(facts *state.HistoryFacts) operator.HistoryPayload {
+func historyPayload(facts *execution.HistoryFacts) operator.HistoryPayload {
 	var failure *operator.Failure
 	if value, ok := facts.Failure.Get(); ok {
 		failure = &operator.Failure{

@@ -1,4 +1,4 @@
-package session
+package registration
 
 import (
 	"context"
@@ -8,7 +8,8 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 )
 
@@ -25,8 +26,8 @@ const (
 	// verifyOrchestrator checks the indexed verifier without exposing it.
 	verifyOrchestrator = `SELECT id FROM orchestrators WHERE token_hash = ? AND parent_session_id IS ?`
 
-	// acceptedSession identifies a durable first acceptance independent of current status.
-	acceptedSession = `turn_started_at_ms IS NOT NULL`
+	// AcceptedSession identifies a durable first acceptance independent of current status.
+	AcceptedSession = `turn_started_at_ms IS NOT NULL`
 
 	// orchestratorID formats the public owner identifier.
 	orchestratorID = "orch-%d"
@@ -78,18 +79,18 @@ func (s *Service) OrchestratorID(
 // ReadIdentity returns an accepted or still-starting session and its first acceptance evidence.
 func (s *Service) ReadIdentity(
 	ctx context.Context, id string,
-) (actor state.Identity, accepted bool, revision int64, err error) {
+) (actor delegation.Identity, accepted bool, revision int64, err error) {
 	const lookup = `SELECT agent,initiator,cwd,physical_cwd,git_common_dir,
- json_extract(launch_settings_json,'$.depth'),` + acceptedSession + `,execution_revision
- FROM sessions WHERE id=? AND (status=? OR ` + acceptedSession + `)`
-	err = s.db.Reader.QueryRowContext(ctx, lookup, id, state.Starting).Scan(&actor.Agent,
+ json_extract(launch_settings_json,'$.depth'),` + AcceptedSession + `,execution_revision
+ FROM sessions WHERE id=? AND (status=? OR ` + AcceptedSession + `)`
+	err = s.db.Reader.QueryRowContext(ctx, lookup, id, execution.Starting).Scan(&actor.Agent,
 		&actor.Origin.Initiator, &actor.Origin.CWD, &actor.Origin.PhysicalCWD, &actor.Origin.GitCommonDir,
 		&actor.Depth, &accepted, &revision)
 	if errors.Is(err, sql.ErrNoRows) {
-		return state.Identity{}, false, 0, nil
+		return delegation.Identity{}, false, 0, nil
 	}
 	if err != nil {
-		return state.Identity{}, false, 0, fmt.Errorf("lookup session identity: %w", err)
+		return delegation.Identity{}, false, 0, fmt.Errorf("lookup session identity: %w", err)
 	}
 	actor.SessionID = mo.Some(id)
 	return actor, accepted, revision, nil

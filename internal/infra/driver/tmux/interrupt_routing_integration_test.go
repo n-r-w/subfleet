@@ -14,7 +14,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
@@ -215,8 +215,8 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	obs := NewMockObserver(ctrl)
 	gomock.InOrder(
 		obs.EXPECT().Observe(gomock.Any(), false).Return(Observation{
-			Progress: []state.Progress{{
-				Kind:    state.Diagnostic,
+			Progress: []execution.Progress{{
+				Kind:    execution.Diagnostic,
 				Text:    "API error (attempt 1): HTTP 503",
 				Tool:    "",
 				ToolID:  "",
@@ -229,8 +229,8 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 				Failure:      errors.New("API error (attempt 1): HTTP 503"),
 				Stopped:      false,
 				NonResumable: false,
-				Progress: []state.Progress{{
-					Kind:    state.ToolResult,
+				Progress: []execution.Progress{{
+					Kind:    execution.ToolResult,
 					Text:    "settled while busy",
 					Tool:    "",
 					ToolID:  "bg-1",
@@ -249,8 +249,8 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 				Failure:      nil,
 				Stopped:      false,
 				NonResumable: false,
-				Progress: []state.Progress{{
-					Kind:    state.ToolResult,
+				Progress: []execution.Progress{{
+					Kind:    execution.ToolResult,
 					Text:    "closed on settlement",
 					Tool:    "",
 					ToolID:  "bg-1",
@@ -296,7 +296,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	require.Len(t, emitted, 2)
 	require.Equal(t, session.TurnSettled, emitted[1].Kind)
 	require.Len(t, emitted[1].ProgressBatch, 1)
-	require.Equal(t, state.ToolResult, emitted[1].ProgressBatch[0].Kind)
+	require.Equal(t, execution.ToolResult, emitted[1].ProgressBatch[0].Kind)
 	require.Equal(t, "bg-1", emitted[1].ProgressBatch[0].ToolID)
 	gotRes, ok := emitted[1].Result.Get()
 	require.True(t, ok)

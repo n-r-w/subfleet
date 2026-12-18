@@ -6,14 +6,17 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
 //go:generate go tool mockgen -destination=interfaces_mock_test.go -package=orchestrator -build_constraint=!integration . Repository,ProjectDirResolver,WriteFaultReader
 
 // Repository persists orchestrator verifiers and reads durable delegated session identities.
 type Repository interface {
-	ReadIdentity(ctx context.Context, id string) (identity state.Identity, accepted bool, revision int64, err error)
+	ReadIdentity(
+		ctx context.Context,
+		id string,
+	) (identity delegation.Identity, accepted bool, revision int64, err error)
 	CreateOrchestrator(ctx context.Context, data NewOrchestrator) error
 	OrchestratorID(ctx context.Context, tokenHash string, parentSessionID mo.Option[string]) (string, error)
 }
@@ -26,7 +29,7 @@ type ProjectDirResolver interface {
 
 // WriteFaultReader exposes live write-fault snapshots for unaccepted sessions.
 type WriteFaultReader interface {
-	WriteFault(sessionID string) (state.View, bool)
+	WriteFault(sessionID string) (delegation.View, bool)
 }
 
 // NewOrchestrator holds the durable credential verifier and optional workspace origin of an owner.

@@ -12,7 +12,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
@@ -129,7 +129,7 @@ func (t *ObservedTurn) Observe(
 }
 
 // progress associates an item with the prompt that first observed it.
-func (t *ObservedTurn) progress(n framing.Notification, method string) (progress state.Progress, priorTurns int64) {
+func (t *ObservedTurn) progress(n framing.Notification, method string) (progress execution.Progress, priorTurns int64) {
 	switch method {
 	case framing.TurnDiagnostic:
 		return diagnostic(n), 0
@@ -139,21 +139,21 @@ func (t *ObservedTurn) progress(n framing.Notification, method string) (progress
 			return t.recordItem(item, method == framing.ItemStarted)
 		}
 	}
-	return state.Progress{}, 0
+	return execution.Progress{}, 0
 }
 
 // diagnostic retains transient native errors without settling a turn.
-func diagnostic(n framing.Notification) state.Progress {
+func diagnostic(n framing.Notification) execution.Progress {
 	message := n.Error.Text()
 	if message == "" {
-		return state.Progress{}
+		return execution.Progress{}
 	}
 	if n.WillRetry {
 		const retrying = "Retrying: "
 		message = retrying + message
 	}
-	return state.Progress{
-		Kind:    state.Diagnostic,
+	return execution.Progress{
+		Kind:    execution.Diagnostic,
 		Text:    message,
 		Tool:    "",
 		ToolID:  "",
@@ -164,17 +164,17 @@ func diagnostic(n framing.Notification) state.Progress {
 }
 
 // recordItem keeps a late completion on the prompt that observed its start and ignores repeats.
-func (t *ObservedTurn) recordItem(item nativeItem, start bool) (progress state.Progress, priorTurns int64) {
+func (t *ObservedTurn) recordItem(item nativeItem, start bool) (progress execution.Progress, priorTurns int64) {
 	if t.partitioned && item.ID == "" {
-		return state.Progress{}, 0
+		return execution.Progress{}, 0
 	}
 	existing, seen := t.items[item.ID]
 	if seen && (start || existing.completed) {
-		return state.Progress{}, 0
+		return execution.Progress{}, 0
 	}
 	// A steered answer needs the item's start on the same side of the delivery boundary.
 	if !seen && !start && t.segment > 0 && item.Type == agentMessage {
-		return state.Progress{}, 0
+		return execution.Progress{}, 0
 	}
 	owner := t.segment
 	if seen {
@@ -202,7 +202,7 @@ func (t *ObservedTurn) settle(
 	turn framing.NativeTurn,
 	emit func(context.Context, session.DriverEvent) error,
 ) error {
-	var result session.Settlement
+	var result execution.Settlement
 	var note error
 	switch turn.Status {
 	case completed:
@@ -342,13 +342,13 @@ type nativeItem struct {
 }
 
 // progress translates native items without assigning a turn outcome to tool or assistant progress.
-func (i nativeItem) progress(start bool) state.Progress {
+func (i nativeItem) progress(start bool) execution.Progress {
 	const reasoning = "reasoning"
 	switch i.Type {
 	case agentMessage:
 		if !start && i.Text != "" {
-			return state.Progress{
-				Kind:    state.Text,
+			return execution.Progress{
+				Kind:    execution.Text,
 				Text:    i.Text,
 				Tool:    "",
 				ToolID:  "",
@@ -359,8 +359,8 @@ func (i nativeItem) progress(start bool) state.Progress {
 		}
 	case reasoning:
 		if text := strings.Join(append(slices.Clone(i.Summary), i.Content...), "\n"); !start && text != "" {
-			return state.Progress{
-				Kind:    state.Thinking,
+			return execution.Progress{
+				Kind:    execution.Thinking,
 				Text:    text,
 				Tool:    "",
 				ToolID:  "",
@@ -372,18 +372,18 @@ func (i nativeItem) progress(start bool) state.Progress {
 	default:
 		return i.toolProgress(start)
 	}
-	return state.Progress{}
+	return execution.Progress{}
 }
 
 // toolProgress reports effects within a run without making a tool failure a terminal turn result.
-func (i nativeItem) toolProgress(start bool) state.Progress {
+func (i nativeItem) toolProgress(start bool) execution.Progress {
 	const (
 		commandTool = "commandExecution"
 		fileTool    = "fileChange"
 		mcpTool     = "mcpToolCall"
 		searchTool  = "webSearch"
 	)
-	var p state.Progress
+	var p execution.Progress
 	switch i.Type {
 	case commandTool:
 		p.Tool, p.Text = i.Type, i.Command
@@ -424,9 +424,9 @@ func (i nativeItem) toolProgress(start bool) state.Progress {
 	default:
 		return p
 	}
-	p.ToolID, p.Kind = i.ID, state.ToolCall
+	p.ToolID, p.Kind = i.ID, execution.ToolCall
 	if !start {
-		p.Kind = state.ToolResult
+		p.Kind = execution.ToolResult
 		p.Failed = i.Status == failed || i.Status == declined || i.ExitCode != 0 || i.Error.Text() != ""
 	}
 	return p

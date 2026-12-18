@@ -10,7 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
 // ownerPrefix identifies issued orchestrator tokens.
@@ -27,12 +27,12 @@ func newBearer() string {
 }
 
 // Identify resolves the bridge binding against durable session facts before each privileged call.
-func (s *Service) Identify(ctx context.Context, sessionID mo.Option[string]) (state.Identity, error) {
+func (s *Service) Identify(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error) {
 	return s.identify(ctx, sessionID, true)
 }
 
 // IdentifyForDiscovery resolves the caller identity for capability discovery, including starting delegated sessions.
-func (s *Service) IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (state.Identity, error) {
+func (s *Service) IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error) {
 	return s.identify(ctx, sessionID, false)
 }
 
@@ -41,12 +41,12 @@ func (s *Service) identify(
 	ctx context.Context,
 	sessionID mo.Option[string],
 	requireAccepted bool,
-) (state.Identity, error) {
+) (delegation.Identity, error) {
 	id, delegated := sessionID.Get()
 	if !delegated {
-		return state.Identity{
+		return delegation.Identity{
 			Agent:          config.Orchestrator,
-			Origin:         state.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      mo.None[string](),
 			OrchestratorID: mo.None[string](),
 			Depth:          0,
@@ -54,50 +54,54 @@ func (s *Service) identify(
 	}
 	identity, accepted, revision, err := s.repo.ReadIdentity(ctx, id)
 	if err != nil {
-		return state.Identity{}, fmt.Errorf("read delegated identity: %w", err)
+		return delegation.Identity{}, fmt.Errorf("read delegated identity: %w", err)
 	}
 	if identity.SessionID.IsNone() {
-		return state.Identity{}, state.InvalidSession.WithDiagnostic("unknown or unaccepted delegated session")
+		return delegation.Identity{}, delegation.InvalidSession.WithDiagnostic(
+			"unknown or unaccepted delegated session",
+		)
 	}
 	if !accepted {
 		// A failed acceptance write leaves the reservation unchanged until recovery.
 		fault, failed := s.faults.WriteFault(id)
 		if failed && fault.Revision == revision {
-			return state.Identity{}, state.InvalidSession.WithCause(fault.Failure.OrEmpty())
+			return delegation.Identity{}, delegation.InvalidSession.WithCause(fault.Failure.OrEmpty())
 		}
 		if requireAccepted {
-			return state.Identity{}, state.PendingSession.WithDiagnostic("first input not accepted yet")
+			return delegation.Identity{}, delegation.PendingSession.WithDiagnostic("first input not accepted yet")
 		}
 	}
 	return identity, nil
 }
 
 // VerifyOrchestrator returns the acting identity only when it owns the supplied credential.
-func (s *Service) VerifyOrchestrator(ctx context.Context, credentials state.Credentials) (state.Identity, error) {
+func (s *Service) VerifyOrchestrator(
+	ctx context.Context, credentials delegation.Credentials,
+) (delegation.Identity, error) {
 	id, actor, err := s.owner(ctx, credentials)
 	if err != nil {
-		return state.Identity{}, err
+		return delegation.Identity{}, err
 	}
 	actor.OrchestratorID = mo.Some(id)
 	return actor, nil
 }
 
 // owner resolves a verifier within the exact external or delegated binding.
-func (s *Service) owner(ctx context.Context, credentials state.Credentials) (string, state.Identity, error) {
+func (s *Service) owner(ctx context.Context, credentials delegation.Credentials) (string, delegation.Identity, error) {
 	const invalid = "invalid orchestrator token"
 	actor, err := s.Identify(ctx, credentials.SessionID)
 	if err != nil {
-		return "", state.Identity{}, err
+		return "", delegation.Identity{}, err
 	}
 	if credentials.Token == "" {
-		return "", state.Identity{}, state.InvalidOrchestratorToken.WithDiagnostic(invalid)
+		return "", delegation.Identity{}, delegation.InvalidOrchestratorToken.WithDiagnostic(invalid)
 	}
 	id, err := s.repo.OrchestratorID(ctx, tokenVerifier(credentials.Token), actor.SessionID)
 	if err != nil {
-		return "", state.Identity{}, fmt.Errorf("verify orchestrator: %w", err)
+		return "", delegation.Identity{}, fmt.Errorf("verify orchestrator: %w", err)
 	}
 	if id == "" {
-		return "", state.Identity{}, state.InvalidOrchestratorToken.WithDiagnostic(invalid)
+		return "", delegation.Identity{}, delegation.InvalidOrchestratorToken.WithDiagnostic(invalid)
 	}
 	return id, actor, nil
 }

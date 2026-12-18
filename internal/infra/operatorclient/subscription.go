@@ -8,7 +8,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	watchuc "github.com/n-r-w/subfleet/internal/usecase/watch"
 )
 
@@ -25,7 +25,7 @@ var _ watchuc.Subscription = (*Subscription)(nil)
 
 // delivery carries one SSE frame, a quiet-journal admission signal, or a terminal stream error.
 type delivery struct {
-	event mo.Option[session.HistoryEvent]
+	event mo.Option[execution.HistoryEvent]
 	err   error
 }
 
@@ -39,7 +39,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionID string, afterSeq int64
 	go func() {
 		defer close(s.queue)
 		_ = s.send(ctx, delivery{
-			event: mo.None[session.HistoryEvent](),
+			event: mo.None[execution.HistoryEvent](),
 			err:   c.readJournal(ctx, s, sessionID, afterSeq),
 		})
 	}()

@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestMisplacedOwnerToken checks the lookup uses the original ID and preserves it in the diagnostic.
@@ -31,7 +32,7 @@ func TestMisplacedOwnerToken(t *testing.T) {
 
 	// Assert the rejection uses UnknownSession and retains the complete identifier for the operator.
 	require.Error(t, err)
-	require.Equal(t, state.UnknownSession.WithCause(errors.Unwrap(err)), err)
+	require.Equal(t, delegation.UnknownSession.WithCause(errors.Unwrap(err)), err)
 	require.ErrorContains(t, err, credential)
 }
 
@@ -43,29 +44,32 @@ func TestStatusOverlaysLiveFault(t *testing.T) {
 	repo := NewMockSessionReader(ctrl)
 	live := NewMockLiveObserver(ctrl)
 	svc := New(repo, live, nil, time.Now)
-	view := state.View{
-		ID:          "sf-7",
+	turnState := execution.State{
+		ID:         "sf-7",
+		Status:     execution.Idle,
+		Revision:   7,
+		LastSeq:    7,
+		HasRuntime: false,
+		Outcome:    mo.Some(execution.Completed),
+		Response:   mo.Some("done"),
+		Failure:    mo.None[execution.FailureError](),
+	}
+	view := delegation.View{
+		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
-		Status:      state.Idle,
-		Revision:    7,
-		LastSeq:     7,
-		HasRuntime:  false,
-		Outcome:     mo.Some(state.Completed),
-		Response:    mo.Some("done"),
-		Failure:     mo.None[state.FailureError](),
 	}
 	fault := view
 	view.LastSeq++ // History advanced independently after the write fault.
-	fault.Status = state.Error
-	fault.Failure = mo.Some(state.FailureError{
+	fault.Status = execution.Error
+	fault.Failure = mo.Some(execution.FailureError{
 		Code:           "storage_write_failed",
 		Cause:          errors.New("exit write failed"),
 		Uncertain:      false,
 		MayHaveEffects: false,
 	})
-	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "sf-1").Return([]state.View{view}, nil)
+	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "sf-1").Return([]delegation.View{view}, nil)
 	live.EXPECT().WriteFault("sf-7").Return(fault, true)
 
 	// Act by querying status for the session.
@@ -74,5 +78,5 @@ func TestStatusOverlaysLiveFault(t *testing.T) {
 	// Assert the live fault replaces the committed view.
 	require.NoError(t, err)
 	fault.LastSeq = view.LastSeq
-	require.Equal(t, []state.View{fault}, got)
+	require.Equal(t, []delegation.View{fault}, got)
 }

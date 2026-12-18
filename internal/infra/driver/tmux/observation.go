@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -129,7 +130,7 @@ func (h *handle) sample(ctx context.Context, interrupted, paneDead bool, sink ob
 		event := session.NewBarrierEvent(session.CheckpointSaved, h.epoch)
 		batch := sample.Progress
 		if settled {
-			terminal := session.Settlement{
+			terminal := execution.Settlement{
 				Response:     result.Response,
 				Failure:      result.Failure,
 				Stopped:      result.Stopped,

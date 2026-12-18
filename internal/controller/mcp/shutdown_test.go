@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
@@ -53,7 +53,7 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 		usecase.EXPECT().
 			WaitSubagents(
 				gomock.Any(),
-				state.Credentials{
+				delegation.Credentials{
 					SessionID: mo.None[string](),
 					Token:     "token",
 				},
@@ -63,7 +63,7 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 			DoAndReturn(
 				func(
 					ctx context.Context,
-					_ state.Credentials,
+					_ delegation.Credentials,
 					_ WaitRequest,
 					_ func(context.Context, WaitProgress),
 				) (WaitResult, error) {

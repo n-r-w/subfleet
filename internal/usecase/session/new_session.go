@@ -5,7 +5,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -23,8 +23,8 @@ type NewSession struct {
 }
 
 // Origin identifies the immediate initiator and workspace even when reservation fails.
-func (n NewSession) Origin() state.Origin {
-	return state.Origin{
+func (n NewSession) Origin() delegation.Origin {
+	return delegation.Origin{
 		Initiator:    n.Settings.Initiator,
 		CWD:          n.CWD,
 		PhysicalCWD:  n.PhysicalCWD,

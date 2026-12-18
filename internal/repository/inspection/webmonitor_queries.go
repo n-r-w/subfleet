@@ -14,7 +14,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -30,7 +30,7 @@ func queryProjectSummaryTx(
 SELECT
     COUNT(*),
     COALESCE(SUM(CASE WHEN COALESCE(fo.status, s.status) IN ` + activeStatuses + ` THEN 1 ELSE 0 END), 0),
-    COALESCE(SUM(CASE WHEN COALESCE(fo.status, s.status) = '` + string(state.Error) + `' THEN 1 ELSE 0 END), 0),
+    COALESCE(SUM(CASE WHEN COALESCE(fo.status, s.status) = '` + string(execution.Error) + `' THEN 1 ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN fo.session_id IS NOT NULL THEN 1 ELSE 0 END), 0),
     COALESCE(MAX(COALESCE(s.last_turn_at_ms, s.updated_at_ms)), 0)
 FROM sessions s

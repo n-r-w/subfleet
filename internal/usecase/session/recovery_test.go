@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestCleanupKeepsUnacceptedStartPending preserves the first input for recovery after a failed terminal write.
@@ -23,22 +24,24 @@ func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
 	service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
 	record := RecoveryRecord{
 		PendingRunID: mo.Some("run"),
-		View: state.View{
-			ID:          "sf-1",
+		View: delegation.View{
+			State: execution.State{
+				ID:         "sf-1",
+				Status:     execution.Starting,
+				Revision:   4,
+				LastSeq:    4,
+				HasRuntime: true,
+				Outcome:    mo.None[execution.Outcome](),
+				Response:   mo.None[string](),
+				Failure:    mo.None[execution.FailureError](),
+			},
 			LocalID:     "sf-1",
 			Agent:       "worker",
 			Description: "task",
-			Status:      state.Starting,
-			Revision:    4,
-			LastSeq:     4,
-			HasRuntime:  true,
-			Outcome:     mo.None[state.Outcome](),
-			Response:    mo.None[string](),
-			Failure:     mo.None[state.FailureError](),
 		},
 		Saved:       SavedLaunch{},
 		Runtime:     "retained",
-		Pending:     state.InputSent,
+		Pending:     execution.InputSent,
 		Interrupted: false,
 		StartedAt:   time.Time{},
 		IdleSince:   time.Time{},
@@ -53,8 +56,8 @@ func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
 	err := service.Close(t.Context())
 	// Assert the cleanup failure is journaled without settling the start or moving recovery to the next prompt.
 	require.Error(t, err)
-	require.Equal(t, state.RuntimeReleaseFailed, cleanup.Event)
-	require.Equal(t, state.Starting, cleanup.View.Status)
+	require.Equal(t, execution.RuntimeReleaseFailed, cleanup.Event)
+	require.Equal(t, execution.Starting, cleanup.View.Status)
 	require.True(t, cleanup.View.Outcome.IsNone())
 	require.True(t, cleanup.FailedAssignment.IsNone())
 }
@@ -65,18 +68,21 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	// Arrange a committed accepted turn whose driver is unavailable.
 	repo := NewMockSessionRepository(gomock.NewController(t))
 	service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
-	view := state.View{
-		ID:          "sf-8",
+	turnState := execution.State{
+		ID:         "sf-8",
+		Status:     execution.Running,
+		Revision:   13,
+		LastSeq:    13,
+		HasRuntime: false,
+		Outcome:    mo.None[execution.Outcome](),
+		Response:   mo.None[string](),
+		Failure:    mo.None[execution.FailureError](),
+	}
+	view := delegation.View{
+		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "accepted task",
-		Status:      state.Running,
-		Revision:    13,
-		LastSeq:     13,
-		HasRuntime:  false,
-		Outcome:     mo.None[state.Outcome](),
-		Response:    mo.None[string](),
-		Failure:     mo.None[state.FailureError](),
 	}
 	started := time.Unix(100, 0)
 	saved := SavedLaunch{
@@ -106,7 +112,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 		View:         view,
 		Saved:        saved,
 		Runtime:      "",
-		Pending:      state.InputSent,
+		Pending:      execution.InputSent,
 		Interrupted:  false,
 		StartedAt:    started,
 		IdleSince:    started,
@@ -126,18 +132,18 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 
 	// Assert startup failed the original turn and recorded the candidate separately in the same commit.
 	require.NoError(t, err)
-	require.Equal(t, state.TurnFinished, current.Event)
+	require.Equal(t, execution.TurnFinished, current.Event)
 	require.Equal(t, AssignmentClearPending, current.Assignment)
 	require.Equal(t, int64(2), current.PromptNumber)
 	require.Equal(t, view.Revision+1, current.View.Revision)
 	require.Equal(t, started, current.StartedAt)
-	require.Equal(t, state.Error, current.View.Status)
-	require.Equal(t, state.Failed, current.View.Outcome.OrEmpty())
+	require.Equal(t, execution.Error, current.View.Status)
+	require.Equal(t, execution.Failed, current.View.Outcome.OrEmpty())
 	require.False(t, current.View.Failure.OrEmpty().Uncertain)
 	require.ErrorContains(t, current.View.Failure.OrEmpty(), original.Error())
 	require.ErrorIs(t, current.View.Failure.OrEmpty(), original)
 	require.ErrorIs(t, candidate.SubmissionFailure.OrEmpty(), original)
-	require.Equal(t, state.SubmissionFailed, candidate.Event)
+	require.Equal(t, execution.SubmissionFailed, candidate.Event)
 	require.Equal(t, AssignmentKeep, candidate.Assignment)
 	require.Equal(t, int64(2), candidate.PromptNumber)
 	require.Equal(t, int64(3), candidate.EventPromptNumber)
@@ -155,18 +161,21 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		ctrl := gomock.NewController(t)
 		repo := NewMockSessionRepository(ctrl)
 		service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
-		a := newActor(service, state.View{
-			ID:          "sf-12",
+		turnState := execution.State{
+			ID:         "sf-12",
+			Status:     execution.Suspended,
+			Revision:   4,
+			LastSeq:    4,
+			HasRuntime: true,
+			Outcome:    mo.Some(execution.Completed),
+			Response:   mo.None[string](),
+			Failure:    mo.None[execution.FailureError](),
+		}
+		a := newActor(service, delegation.View{
+			State:       turnState,
 			LocalID:     "sf-1",
 			Agent:       "worker",
 			Description: "recovered plain",
-			Status:      state.Suspended,
-			Revision:    4,
-			LastSeq:     4,
-			HasRuntime:  true,
-			Outcome:     mo.Some(state.Completed),
-			Response:    mo.None[string](),
-			Failure:     mo.None[state.FailureError](),
 		})
 		handle := NewMockAgentHandle(ctrl)
 		handle.EXPECT().Close().Return(nil)
@@ -199,27 +208,30 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		repo := NewMockSessionRepository(ctrl)
 		publisher := NewMockLivePublisher(ctrl)
 		service := New(repo, nil, nil, nil, nil, publisher, nil)
-		a := newActor(service, state.View{
-			ID:          "sf-13",
+		turnState := execution.State{
+			ID:         "sf-13",
+			Status:     execution.Suspended,
+			Revision:   4,
+			LastSeq:    4,
+			HasRuntime: true,
+			Outcome:    mo.Some(execution.Completed),
+			Response:   mo.None[string](),
+			Failure:    mo.None[execution.FailureError](),
+		}
+		a := newActor(service, delegation.View{
+			State:       turnState,
 			LocalID:     "sf-2",
 			Agent:       "worker",
 			Description: "recovered attachable",
-			Status:      state.Suspended,
-			Revision:    4,
-			LastSeq:     4,
-			HasRuntime:  true,
-			Outcome:     mo.Some(state.Completed),
-			Response:    mo.None[string](),
-			Failure:     mo.None[state.FailureError](),
 		})
-		expected := state.AttachHint{
+		expected := execution.AttachHint{
 			SocketPath: "/tmp/tmux-rec.sock",
 			PaneID:     "%9",
 		}
 		publisher.EXPECT().ExecutionCommitted(a.view.ID)
 		gomock.InOrder(
 			publisher.EXPECT().SetAttachHint(a.view.ID, expected),
-			publisher.EXPECT().SetAttachHint(a.view.ID, state.AttachHint{}).MinTimes(1),
+			publisher.EXPECT().SetAttachHint(a.view.ID, execution.AttachHint{}).MinTimes(1),
 		)
 		attachable := NewMockAttachableHandle(ctrl)
 		attachable.EXPECT().AttachHint().Return(expected)

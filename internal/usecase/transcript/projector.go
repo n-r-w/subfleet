@@ -8,7 +8,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -64,51 +64,51 @@ func (p *Projector) Revision() uint64 { return p.revision }
 func (p *Projector) ReflowRevision() uint64 { return p.reflowRevision }
 
 // Apply projects one committed session history event and returns the resulting incremental patches.
-func (p *Projector) Apply(ev session.HistoryEvent) ApplyResult {
+func (p *Projector) Apply(ev execution.HistoryEvent) ApplyResult {
 	facts := &ev.Facts
 	prompt := ev.PromptNumber
 	switch ev.Kind {
-	case session.TurnAccepted, session.TurnSteered:
+	case execution.TurnAccepted, execution.TurnSteered:
 		return singlePatch(p.acceptPrompt(&ev, facts.Prompt.OrEmpty()))
-	case session.InputQueued:
+	case execution.InputQueued:
 		if p.queued == nil {
 			p.queued = make(map[int64]string)
 		}
 		p.queued[prompt] = facts.Prompt.OrEmpty()
 		return ApplyResult{}
-	case session.Output:
+	case execution.Output:
 		return p.output(&ev)
-	case session.WorkflowEvent:
+	case execution.WorkflowEvent:
 		if wf, ok := facts.Workflow.Get(); ok {
 			return p.workflowEvent(&ev, &wf)
 		}
 		return ApplyResult{}
-	case session.TurnFinished:
+	case execution.TurnFinished:
 		return p.finish(&ev)
-	case session.SessionCreated:
+	case execution.SessionCreated:
 		return singlePatch(p.appendEntry(newEntry(
 			SessionStarted, prompt, ev.CreatedAt, ev.Kind, "", "", StatusNeutral,
 		), entryMeta{}))
-	case session.SessionSuspended:
+	case execution.SessionSuspended:
 		return singlePatch(p.appendEntry(newEntry(
 			SessionSuspended, prompt, ev.CreatedAt, ev.Kind,
 			"", formatSuspendedDetail(facts.Detail.OrEmpty()), StatusNeutral,
 		), entryMeta{}))
-	case session.SubmissionFailed, session.ObservationLost, session.SteeringFailed,
-		session.RuntimeCleanupBlocked, session.RuntimeReleaseFailed, session.ProcessExited:
-		if ev.Kind == session.SteeringFailed {
+	case execution.SubmissionFailed, execution.ObservationLost, execution.SteeringFailed,
+		execution.RuntimeCleanupBlocked, execution.RuntimeReleaseFailed, execution.ProcessExited:
+		if ev.Kind == execution.SteeringFailed {
 			delete(p.queued, prompt)
 		}
 		return singlePatch(p.appendEntry(newEntry(
 			LifecycleFailure, prompt, ev.CreatedAt, ev.Kind, "", diagnostic(facts), StatusFailure,
 		), entryMeta{}))
-	case session.BackendBound,
-		session.InputSent,
-		session.LaunchBound,
-		session.RuntimeBound,
-		session.RuntimeReleased,
-		session.CheckpointSaved,
-		session.InterruptIntent:
+	case execution.BackendBound,
+		execution.InputSent,
+		execution.LaunchBound,
+		execution.RuntimeBound,
+		execution.RuntimeReleased,
+		execution.CheckpointSaved,
+		execution.InterruptIntent:
 		// These records are internal lifecycle markers, not transcript content.
 		return ApplyResult{}
 	default:
@@ -119,7 +119,7 @@ func (p *Projector) Apply(ev session.HistoryEvent) ApplyResult {
 }
 
 // acceptPrompt adds an acknowledged prompt and transfers answer ownership to it.
-func (p *Projector) acceptPrompt(ev *session.HistoryEvent, text string) Patch {
+func (p *Projector) acceptPrompt(ev *execution.HistoryEvent, text string) Patch {
 	prompt := ev.PromptNumber
 	delete(p.queued, prompt)
 	p.answerPrompt, p.answer = prompt, nil
@@ -131,12 +131,12 @@ func (p *Projector) acceptPrompt(ev *session.HistoryEvent, text string) Patch {
 }
 
 // output groups observed tool results with their calls and retains recorded text.
-func (p *Projector) output(ev *session.HistoryEvent) ApplyResult {
+func (p *Projector) output(ev *execution.HistoryEvent) ApplyResult {
 	facts := &ev.Facts
 	prompt := ev.PromptNumber
 	text := facts.Text.OrEmpty()
 	switch facts.OutputKind.OrEmpty() {
-	case session.Text:
+	case execution.Text:
 		if prompt == p.answerPrompt {
 			p.answer = append(p.answer, text)
 		}
@@ -144,19 +144,19 @@ func (p *Projector) output(ev *session.HistoryEvent) ApplyResult {
 			newEntry(Answer, prompt, ev.CreatedAt, ev.Kind, text, "", StatusAssistant),
 			entryMeta{},
 		))
-	case session.Thinking:
+	case execution.Thinking:
 		return singlePatch(p.appendEntry(
 			newEntry(Thinking, prompt, ev.CreatedAt, ev.Kind, text, "", StatusNeutral),
 			entryMeta{},
 		))
-	case session.Diagnostic:
+	case execution.Diagnostic:
 		return singlePatch(p.appendEntry(
 			newEntry(Diagnostic, prompt, ev.CreatedAt, ev.Kind, text, "", StatusFailure),
 			entryMeta{},
 		))
-	case session.ToolCall:
+	case execution.ToolCall:
 		return singlePatch(p.appendToolCall(ev, text))
-	case session.ToolResult:
+	case execution.ToolResult:
 		return p.setToolResult(ev, text)
 	default:
 		return ApplyResult{}
@@ -164,11 +164,11 @@ func (p *Projector) output(ev *session.HistoryEvent) ApplyResult {
 }
 
 // finish preserves settlement errors and shows a final answer only when it was not already observed.
-func (p *Projector) finish(ev *session.HistoryEvent) ApplyResult {
+func (p *Projector) finish(ev *execution.HistoryEvent) ApplyResult {
 	facts := &ev.Facts
 	prompt := ev.PromptNumber
 	outcome := facts.Outcome.OrEmpty()
-	if outcome == session.Failed {
+	if outcome == execution.Failed {
 		entry := newEntry(TurnFailed, prompt, ev.CreatedAt, ev.Kind, "", diagnostic(facts), StatusFailure)
 		entry.Outcome = outcome
 		return singlePatch(p.appendEntry(entry, entryMeta{}))
@@ -185,9 +185,9 @@ func (p *Projector) finish(ev *session.HistoryEvent) ApplyResult {
 			entryMeta{},
 		))
 	}
-	if outcome == session.Stopped {
+	if outcome == execution.Stopped {
 		patches = append(patches, p.stopPrompt(ev, diagnostic(facts))...)
-	} else if outcome != session.Completed {
+	} else if outcome != execution.Completed {
 		entry := newEntry(TurnFinishedOther, prompt, ev.CreatedAt, ev.Kind, "", "", StatusWarning)
 		entry.Outcome = outcome
 		patches = append(patches, p.appendEntry(entry, entryMeta{}))
@@ -199,7 +199,7 @@ func (p *Projector) finish(ev *session.HistoryEvent) ApplyResult {
 }
 
 // stopPrompt annotates an accepted prompt or displays the queued prompt that never started.
-func (p *Projector) stopPrompt(ev *session.HistoryEvent, detail string) []Patch {
+func (p *Projector) stopPrompt(ev *execution.HistoryEvent, detail string) []Patch {
 	prompt := ev.PromptNumber
 	var patches []Patch
 	if row, ok := p.promptRows[prompt]; ok {
@@ -235,7 +235,7 @@ func formatSuspendedDetail(detail string) string {
 }
 
 // diagnostic retains the failure message when present without displaying a separate saved pane.
-func diagnostic(facts *session.HistoryFacts) string {
+func diagnostic(facts *execution.HistoryFacts) string {
 	if failure, ok := facts.Failure.Get(); ok && failure.Message != "" {
 		return failure.Message
 	}
@@ -246,7 +246,7 @@ func newEntry(
 	kind EntryKind,
 	turnNumber int64,
 	createdAt time.Time,
-	eventKind session.EventKind,
+	eventKind execution.EventKind,
 	text, detail string,
 	status EntryStatus,
 ) Entry {

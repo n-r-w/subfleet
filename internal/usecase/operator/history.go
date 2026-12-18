@@ -7,7 +7,7 @@ import (
 	"math"
 
 	controller "github.com/n-r-w/subfleet/internal/controller/http"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // historyPageSize bounds a single reader transaction and the records staged for a client.
@@ -23,7 +23,7 @@ type history struct {
 	wake   <-chan struct{}
 
 	release func()
-	page    []state.HistoryEvent
+	page    []execution.HistoryEvent
 }
 
 var _ controller.HistoryStream = (*history)(nil)
@@ -86,15 +86,15 @@ func (h *history) Close() {
 }
 
 // Next returns the next committed record, blocking only at the live tail.
-func (h *history) Next(ctx context.Context) (state.HistoryEvent, error) {
+func (h *history) Next(ctx context.Context) (execution.HistoryEvent, error) {
 	for {
 		if err := ctx.Err(); err != nil {
-			return state.HistoryEvent{}, err
+			return execution.HistoryEvent{}, err
 		}
 
 		if len(h.page) != 0 {
 			event := h.page[0]
-			h.page[0] = state.HistoryEvent{}
+			h.page[0] = execution.HistoryEvent{}
 			h.page = h.page[1:]
 			h.cursor.After = event.Seq
 			return event, nil
@@ -102,7 +102,7 @@ func (h *history) Next(ctx context.Context) (state.HistoryEvent, error) {
 		if h.cursor.After < h.cursor.Upper {
 			page, err := h.service.repo.ReadEventPage(ctx, h.cursor)
 			if err != nil {
-				return state.HistoryEvent{}, err
+				return execution.HistoryEvent{}, err
 			}
 			if len(page) != 0 {
 				h.page = page
@@ -110,7 +110,7 @@ func (h *history) Next(ctx context.Context) (state.HistoryEvent, error) {
 			}
 		}
 		if !h.live {
-			return state.HistoryEvent{}, io.EOF
+			return execution.HistoryEvent{}, io.EOF
 		}
 		select {
 		case <-ctx.Done():

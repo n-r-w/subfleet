@@ -8,17 +8,15 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/activity"
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 const (
-	sessionID      = state.IDPrefix + "%d" // sessionID formats both global and owner-local session identifiers.
-	firstTurn      = 1                     // firstTurn is the prompt number for initial submission.
-	allocateGlobal = `INSERT INTO sequences(name,last_value) VALUES('session',1)
- ON CONFLICT(name) DO UPDATE SET last_value=last_value+1 RETURNING last_value`
-	allocateLocal = `UPDATE orchestrators SET last_local_seq=last_local_seq+1 WHERE id=? RETURNING last_local_seq`
+	firstTurn     = 1 // firstTurn is the prompt number for initial submission.
 	insertSession = `INSERT INTO sessions(
  id,orchestrator_id,local_session_id,agent,backend,driver,initiator,pending_run_id,
  cwd,physical_cwd,git_common_dir,description,
@@ -59,7 +57,7 @@ type launchRecord struct {
 }
 
 // CreateSession atomically reserves owner-local and global identities and the first history entry.
-func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (state.View, error) {
+func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (delegation.View, error) {
 	role := data.Settings.Role
 	settings, err := json.Marshal(
 		launchRecord{
@@ -76,30 +74,20 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 		},
 	)
 	if err != nil {
-		return state.View{}, fmt.Errorf("encode immutable launch settings: %w", err)
+		return delegation.View{}, fmt.Errorf("encode immutable launch settings: %w", err)
 	}
-	var view state.View
+	var view delegation.View
 	err = s.db.Transact(ctx, func(tx *sql.Tx) error {
-		var global, local int64
-		if allocationErr := tx.QueryRowContext(ctx, allocateGlobal).Scan(&global); allocationErr != nil {
-			return fmt.Errorf("allocate global session ID: %w", allocationErr)
-		}
-		if allocationErr := tx.QueryRowContext(ctx, allocateLocal, data.Owner).Scan(&local); allocationErr != nil {
-			return fmt.Errorf("allocate owner-local session ID: %w", allocationErr)
+		globalID, localID, allocationErr := registration.ReserveSessionIDs(ctx, tx, data.Owner)
+		if allocationErr != nil {
+			return allocationErr
 		}
 		run, assigned := data.Assignment.Get()
-		view = state.View{
-			ID:          fmt.Sprintf(sessionID, global),
-			LocalID:     fmt.Sprintf(sessionID, local),
+		view = delegation.View{
+			State:       execution.Reserve(globalID),
+			LocalID:     localID,
 			Agent:       data.Settings.Agent,
 			Description: data.Description,
-			Status:      state.Starting,
-			Revision:    0,
-			LastSeq:     0,
-			HasRuntime:  false,
-			Outcome:     mo.None[state.Outcome](),
-			Response:    mo.None[string](),
-			Failure:     mo.None[state.FailureError](),
 		}
 		ms := data.CreatedAt.UnixMilli()
 		insertErr := tx.QueryRowContext(
@@ -132,7 +120,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 		if insertErr != nil {
 			return fmt.Errorf("insert session %s: %w", view.ID, insertErr)
 		}
-		view.LastSeq, insertErr = appendEvent(ctx, tx, view.ID, firstTurn, state.SessionCreated, emptyPayload, ms)
+		view.LastSeq, insertErr = appendEvent(ctx, tx, view.ID, firstTurn, execution.SessionCreated, emptyPayload, ms)
 		if insertErr != nil {
 			return insertErr
 		}
@@ -149,7 +137,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 		return insertErr
 	})
 	if err != nil {
-		return state.View{}, err
+		return delegation.View{}, err
 	}
 	return view, nil
 }
@@ -283,7 +271,7 @@ func appendEvent(
 	tx *sql.Tx,
 	id string,
 	promptNumber int64,
-	kind state.EventKind,
+	kind execution.EventKind,
 	body string,
 	ms int64,
 ) (int64, error) {

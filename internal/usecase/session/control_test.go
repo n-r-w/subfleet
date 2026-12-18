@@ -12,16 +12,17 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestCanceledAdmittedCommand distinguishes an unknown outcome from a rejected command.
 func TestCanceledAdmittedCommand(t *testing.T) {
 	t.Parallel()
-	for kind, reason := range map[commandKind]state.RejectionReason{
-		startCommand: state.StartOutcomeUnknown,
-		sendCommand:  state.SendDeliveryUnknown,
-		stopCommand:  state.StopOutcomeUnknown,
+	for kind, reason := range map[commandKind]delegation.RejectionReason{
+		startCommand: delegation.StartOutcomeUnknown,
+		sendCommand:  delegation.SendDeliveryUnknown,
+		stopCommand:  delegation.StopOutcomeUnknown,
 	} {
 		// Arrange an admitted command that can complete after its caller disconnects.
 		cmd := newCommand(kind, "follow-up")
@@ -60,58 +61,64 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 	repo := NewMockSessionRepository(gomock.NewController(t))
 	queries := NewMockViewReader(gomock.NewController(t))
 	service := New(repo, queries, nil, nil, nil, newPublisher(t), nil)
-	view := state.View{
-		ID:          "sf-7",
+	turnState := execution.State{
+		ID:         "sf-7",
+		Status:     execution.Suspended,
+		Revision:   8,
+		LastSeq:    8,
+		HasRuntime: false,
+		Outcome:    mo.Some(execution.Completed),
+		Response:   mo.Some("first"),
+		Failure:    mo.None[execution.FailureError](),
+	}
+	view := delegation.View{
+		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
-		Status:      state.Suspended,
-		Revision:    8,
-		LastSeq:     8,
-		HasRuntime:  false,
-		Outcome:     mo.Some(state.Completed),
-		Response:    mo.Some("first"),
-		Failure:     mo.None[state.FailureError](),
 	}
 	// Arrange an older read that races with the last actor's commit and eviction.
 	stale := view
 	stale.Revision--
 	stale.LastSeq--
-	stale.Outcome = mo.Some(state.Failed)
+	stale.Outcome = mo.Some(execution.Failed)
 	stale.Response = mo.None[string]()
 	a := newActor(service, view)
 	service.resident[view.ID] = a
 	gomock.InOrder(
 		queries.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").DoAndReturn(
-			func(context.Context, string, string) ([]state.View, error) {
+			func(context.Context, string, string) ([]delegation.View, error) {
 				require.True(t, a.evict(false))
-				return []state.View{stale}, nil
+				return []delegation.View{stale}, nil
 			}),
-		queries.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").Return([]state.View{view}, nil),
+		queries.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").Return([]delegation.View{view}, nil),
 	)
 	// Act on an already released conversation.
 	outcome, err := service.Stop(t.Context(), "orch-1", "sf-1")
 	// Assert the committed result is still authoritative for stop.
 	require.NoError(t, err)
-	require.Equal(t, state.Completed, outcome)
+	require.Equal(t, execution.Completed, outcome)
 }
 
 // TestStopDrainRejectsObsoleteSettlement verifies that draining one handle cannot apply another handle's result.
 func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 	t.Parallel()
 	// Arrange an accepted turn and a drain containing an obsolete settlement before valid progress.
-	a, repo, _ := newFaultActor(t, state.View{
-		ID:          "sf-7",
+	turnState := execution.State{
+		ID:         "sf-7",
+		Status:     execution.Running,
+		Revision:   5,
+		LastSeq:    5,
+		HasRuntime: false,
+		Outcome:    mo.None[execution.Outcome](),
+		Response:   mo.None[string](),
+		Failure:    mo.None[execution.FailureError](),
+	}
+	a, repo, _ := newFaultActor(t, delegation.View{
+		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
-		Status:      state.Running,
-		Revision:    5,
-		LastSeq:     5,
-		HasRuntime:  false,
-		Outcome:     mo.None[state.Outcome](),
-		Response:    mo.None[string](),
-		Failure:     mo.None[state.FailureError](),
 	})
 	oldEpoch := a.epoch
 	a.epoch = a.manager.epochs.Add(1)
@@ -125,8 +132,8 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		loss:       nil,
 		writeFault: nil,
 	}
-	progress := state.Progress{
-		Kind:    state.Text,
+	progress := execution.Progress{
+		Kind:    execution.Text,
 		Text:    "partial output",
 		Tool:    "",
 		ToolID:  "",
@@ -136,10 +143,11 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 	}
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.Output && reflect.DeepEqual(u.Progress, progress) && u.View.Revision == 6
+			return u.Event == execution.Output && reflect.DeepEqual(u.Progress, progress) && u.View.Revision == 6
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnFinished && u.View.Outcome.OrEmpty() == state.Stopped && u.View.Revision == 7
+			return u.Event == execution.TurnFinished && u.View.Outcome.OrEmpty() == execution.Stopped &&
+				u.View.Revision == 7
 		})),
 	)
 	// Act on the drain and on a delayed commit barrier from the released handle.
@@ -150,7 +158,7 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		err:      nil,
 		closeErr: nil,
 		drained: []DriverEvent{
-			NewSettlementEvent(oldEpoch, Settlement{
+			NewSettlementEvent(oldEpoch, execution.Settlement{
 				Response:     "old answer",
 				Failure:      nil,
 				Stopped:      false,
@@ -164,8 +172,8 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 	// Assert the stop kept only the current generation's events and settled without an answer.
 	outcome, err := stop.wait(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, state.Stopped, outcome)
-	require.Equal(t, state.Suspended, a.view.Status)
+	require.Equal(t, execution.Stopped, outcome)
+	require.Equal(t, execution.Suspended, a.view.Status)
 	require.True(t, a.view.Response.IsNone())
 	require.ErrorIs(t, <-stale.Ack, ErrStaleHandle)
 }
@@ -174,36 +182,39 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 	t.Parallel()
 	// Arrange stop after the current backend emitted a result but before the actor received it.
-	a, repo, _ := newFaultActor(t, state.View{
-		ID:          "sf-7",
+	turnState := execution.State{
+		ID:         "sf-7",
+		Status:     execution.Running,
+		Revision:   5,
+		LastSeq:    5,
+		HasRuntime: false,
+		Outcome:    mo.None[execution.Outcome](),
+		Response:   mo.None[string](),
+		Failure:    mo.None[execution.FailureError](),
+	}
+	a, repo, _ := newFaultActor(t, delegation.View{
+		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
-		Status:      state.Running,
-		Revision:    5,
-		LastSeq:     5,
-		HasRuntime:  false,
-		Outcome:     mo.None[state.Outcome](),
-		Response:    mo.None[string](),
-		Failure:     mo.None[state.FailureError](),
 	})
 	a.saved.Request.Epoch, a.saved.Request.BackendID = a.epoch, "native"
-	a.accepted, a.stopCanceled = true, true
+	a.attempt, a.stopCanceled = execution.Acknowledged, true
 	retiring := a.epoch
 	stop := newCommand(stopCommand, "")
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnFinished && u.View.Response.OrEmpty() == "natural answer"
+			return u.Event == execution.TurnFinished && u.View.Response.OrEmpty() == "natural answer"
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.SessionSuspended && u.View.Outcome.OrEmpty() == state.Completed
+			return u.Event == execution.SessionSuspended && u.View.Outcome.OrEmpty() == execution.Completed
 		})),
 	)
 	// Act on both the pending natural result and a late submission barrier during the handoff.
 	a.dispatch(t.Context(), nil, stop)
 	a.applyEvent(
 		t.Context(),
-		NewSettlementEvent(retiring, Settlement{
+		NewSettlementEvent(retiring, execution.Settlement{
 			Response:     "natural answer",
 			Failure:      nil,
 			Stopped:      false,
@@ -223,7 +234,7 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 	// Assert the same retiring generation can finish, but cannot start any more input.
 	outcome, err := stop.wait(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, state.Completed, outcome)
+	require.Equal(t, execution.Completed, outcome)
 	require.Equal(t, "natural answer", a.view.Response.OrEmpty())
 	require.ErrorIs(t, <-late.Ack, ErrStaleHandle)
 }
@@ -232,27 +243,30 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 	t.Parallel()
 	// Arrange a retiring handle whose terminal covers its interrupt refusal, but whose close fails.
-	a, repo, _ := newFaultActor(t, state.View{
-		ID:          "sf-7",
+	turnState := execution.State{
+		ID:         "sf-7",
+		Status:     execution.Running,
+		Revision:   5,
+		LastSeq:    5,
+		HasRuntime: false,
+		Outcome:    mo.None[execution.Outcome](),
+		Response:   mo.None[string](),
+		Failure:    mo.None[execution.FailureError](),
+	}
+	a, repo, _ := newFaultActor(t, delegation.View{
+		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
-		Status:      state.Running,
-		Revision:    5,
-		LastSeq:     5,
-		HasRuntime:  false,
-		Outcome:     mo.None[state.Outcome](),
-		Response:    mo.None[string](),
-		Failure:     mo.None[state.FailureError](),
 	})
 	a.saved.Request.Epoch, a.saved.Request.BackendID = a.epoch, "native"
-	a.accepted, a.stopCanceled = true, true
+	a.attempt, a.stopCanceled = execution.Acknowledged, true
 	stop := newCommand(stopCommand, "")
 	a.dispatch(t.Context(), nil, stop)
 	refusal, closeErr := errors.New("covered interrupt refusal"), errors.New("independent process cleanup failure")
 	terminal := NewSettlementEvent(
 		a.saved.Request.Epoch,
-		Settlement{
+		execution.Settlement{
 			Response:     "natural answer",
 			Failure:      nil,
 			Stopped:      false,
@@ -262,12 +276,12 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 	terminal.Cause = refusal
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnFinished && u.Detail.Error() == refusal.Error() &&
-				u.View.Outcome.OrEmpty() == state.Completed
+			return u.Event == execution.TurnFinished && u.Detail.Error() == refusal.Error() &&
+				u.View.Outcome.OrEmpty() == execution.Completed
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.SessionSuspended && u.Detail.Error() == "stop: "+closeErr.Error() &&
-				u.View.Status == state.Error
+			return u.Event == execution.SessionSuspended && u.Detail.Error() == "stop: "+closeErr.Error() &&
+				u.View.Status == execution.Error
 		})),
 	)
 
@@ -285,7 +299,7 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 	outcome, err := stop.wait(t.Context())
 	require.ErrorIs(t, err, closeErr)
 	require.NotErrorIs(t, err, refusal)
-	require.Equal(t, state.Completed, outcome)
+	require.Equal(t, execution.Completed, outcome)
 	require.Equal(t, "natural answer", a.view.Response.OrEmpty())
 }
 
@@ -293,18 +307,21 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 	t.Parallel()
 	// Arrange stop after the fence but before the worker owns the reader drain.
-	a, repo, _ := newFaultActor(t, state.View{
-		ID:          "sf-7",
+	turnState := execution.State{
+		ID:         "sf-7",
+		Status:     execution.Running,
+		Revision:   5,
+		LastSeq:    5,
+		HasRuntime: false,
+		Outcome:    mo.None[execution.Outcome](),
+		Response:   mo.None[string](),
+		Failure:    mo.None[execution.FailureError](),
+	}
+	a, repo, _ := newFaultActor(t, delegation.View{
+		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
-		Status:      state.Running,
-		Revision:    5,
-		LastSeq:     5,
-		HasRuntime:  false,
-		Outcome:     mo.None[state.Outcome](),
-		Response:    mo.None[string](),
-		Failure:     mo.None[state.FailureError](),
 	})
 	a.startReply = nil
 	a.saved.Request.Epoch, a.saved.Request.BackendID = a.epoch, "native"
@@ -316,12 +333,14 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 	closeErr := errors.New("independent process close failure")
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnFinished && u.View.Revision == 6 && u.View.Outcome.OrEmpty() == state.Failed &&
-				u.View.Failure.OrEmpty().Code == codeTurn && u.View.Failure.OrEmpty().Error() == readerErr.Error() &&
+			return u.Event == execution.TurnFinished && u.View.Revision == 6 &&
+				u.View.Outcome.OrEmpty() == execution.Failed &&
+				u.View.Failure.OrEmpty().Code == execution.CodeTurn &&
+				u.View.Failure.OrEmpty().Error() == readerErr.Error() &&
 				!u.View.Failure.OrEmpty().Uncertain
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.SessionSuspended && u.View.Revision == 7 &&
+			return u.Event == execution.SessionSuspended && u.View.Revision == 7 &&
 				u.Detail.Error() == "stop: independent interrupt write failure\nindependent process close failure"
 		})),
 	)
@@ -339,7 +358,7 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 	})
 	// Assert the recorded turn keeps its own cause and stop exposes each original cause once.
 	outcome, err := stop.wait(t.Context())
-	require.Equal(t, state.Failed, outcome)
+	require.Equal(t, execution.Failed, outcome)
 	require.EqualError(
 		t,
 		err,
@@ -354,27 +373,30 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 	t.Parallel()
 	// Arrange a cold conversation whose previous answer was already committed.
-	a, repo, reply := newFaultActor(t, state.View{
-		ID:          "sf-7",
+	turnState := execution.State{
+		ID:         "sf-7",
+		Status:     execution.Suspended,
+		Revision:   8,
+		LastSeq:    8,
+		HasRuntime: false,
+		Outcome:    mo.Some(execution.Completed),
+		Response:   mo.Some("first"),
+		Failure:    mo.None[execution.FailureError](),
+	}
+	a, repo, reply := newFaultActor(t, delegation.View{
+		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
-		Status:      state.Suspended,
-		Revision:    8,
-		LastSeq:     8,
-		HasRuntime:  false,
-		Outcome:     mo.Some(state.Completed),
-		Response:    mo.Some("first"),
-		Failure:     mo.None[state.FailureError](),
 	})
 	oldEpoch := a.epoch
 	a.epoch = a.manager.epochs.Add(1)
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnAccepted && u.PromptNumber == 2 && u.View.Outcome.IsNone()
+			return u.Event == execution.TurnAccepted && u.PromptNumber == 2 && u.View.Outcome.IsNone()
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnFinished && u.PromptNumber == 2 && u.View.Response.OrEmpty() == "second"
+			return u.Event == execution.TurnFinished && u.PromptNumber == 2 && u.View.Response.OrEmpty() == "second"
 		})),
 	)
 	// Act on the next handle's acknowledgment while the previous handle has late records.
@@ -382,13 +404,13 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 	a.applyEvent(t.Context(), accepted)
 	late := NewBarrierEvent(TurnAccepted, oldEpoch)
 	a.applyEvent(t.Context(), late)
-	a.applyEvent(t.Context(), NewSettlementEvent(oldEpoch, Settlement{
+	a.applyEvent(t.Context(), NewSettlementEvent(oldEpoch, execution.Settlement{
 		Response:     "stale",
 		Failure:      nil,
 		Stopped:      false,
 		NonResumable: false,
 	}))
-	a.applyEvent(t.Context(), NewSettlementEvent(a.epoch, Settlement{
+	a.applyEvent(t.Context(), NewSettlementEvent(a.epoch, execution.Settlement{
 		Response:     "second",
 		Failure:      nil,
 		Stopped:      false,

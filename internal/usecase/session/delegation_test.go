@@ -11,7 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestUnacceptedRelease checks a bound native ID cannot make an interrupted first submission resumable.
@@ -21,18 +22,21 @@ func TestUnacceptedRelease(t *testing.T) {
 		t.Run(string(reason), func(t *testing.T) {
 			t.Parallel()
 			// Arrange an attempted submission with a native ID but no accepted input.
-			a, repo, _ := newFaultActor(t, state.View{
-				ID:          "sf-1",
+			turnState := execution.State{
+				ID:         "sf-1",
+				Status:     execution.Starting,
+				Revision:   3,
+				LastSeq:    3,
+				HasRuntime: false,
+				Outcome:    mo.None[execution.Outcome](),
+				Response:   mo.None[string](),
+				Failure:    mo.None[execution.FailureError](),
+			}
+			a, repo, _ := newFaultActor(t, delegation.View{
+				State:       turnState,
 				LocalID:     "sf-1",
 				Agent:       "a",
 				Description: "task",
-				Status:      state.Starting,
-				Revision:    3,
-				LastSeq:     3,
-				HasRuntime:  false,
-				Outcome:     mo.None[state.Outcome](),
-				Response:    mo.None[string](),
-				Failure:     mo.None[state.FailureError](),
 			})
 			a.saved.Request.BackendID = "native"
 			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any())
@@ -40,11 +44,11 @@ func TestUnacceptedRelease(t *testing.T) {
 			err := a.commitRelease(t.Context(), reason, nil, workerResult{})
 			// Assert the actual terminal outcome survives without allowing continuation.
 			require.NoError(t, err)
-			require.Equal(t, state.Error, a.view.Status)
+			require.Equal(t, execution.Error, a.view.Status)
 			if reason == releaseStop {
-				require.Equal(t, state.Stopped, a.view.Outcome.OrEmpty())
+				require.Equal(t, execution.Stopped, a.view.Outcome.OrEmpty())
 			} else {
-				require.Equal(t, state.Failed, a.view.Outcome.OrEmpty())
+				require.Equal(t, execution.Failed, a.view.Outcome.OrEmpty())
 			}
 		})
 	}
@@ -54,12 +58,12 @@ func TestUnacceptedRelease(t *testing.T) {
 func TestToolObservations(t *testing.T) {
 	t.Parallel()
 	// Arrange a structured observation with nested secrets and a tool result echoing credentials.
-	a, repo, _ := newFaultActor(t, state.View{})
-	a.view.Status = state.Running
+	a, repo, _ := newFaultActor(t, delegation.View{})
+	a.view.Status = execution.Running
 	credential := "sfo_" + strings.Repeat("a", 64)
 	owner := "sfo_" + strings.Repeat("b", 64)
-	progress := state.Progress{
-		Kind:    state.ToolCall,
+	progress := execution.Progress{
+		Kind:    execution.ToolCall,
 		Text:    owner,
 		Tool:    "subagent_start-" + owner,
 		ToolID:  "t-" + credential,
@@ -81,8 +85,8 @@ func TestToolObservations(t *testing.T) {
 		})
 	// Act through the batch path shared with recovery.
 	result := progress
-	result.Kind = state.ToolResult
-	err := a.commitObservation(t.Context(), []state.Progress{progress, result}, a.update(state.CheckpointSaved))
+	result.Kind = execution.ToolResult
+	err := a.commitObservation(t.Context(), []execution.Progress{progress, result}, a.update(execution.CheckpointSaved))
 	// Assert both updates retain labels, nested fields, values and original result text.
 	require.NoError(t, err)
 	require.Len(t, saved, 2)
@@ -95,9 +99,9 @@ func TestToolObservations(t *testing.T) {
 }
 
 // testActor is the external initiator.
-func testActor() state.Identity {
-	return state.Identity{
-		Origin:         state.Origin{},
+func testActor() delegation.Identity {
+	return delegation.Identity{
+		Origin:         delegation.Origin{},
 		Agent:          "orchestrator",
 		Depth:          0,
 		SessionID:      mo.None[string](),

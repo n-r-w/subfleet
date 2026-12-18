@@ -10,7 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // GetSessions returns the operator's selected session summaries.
@@ -55,7 +55,7 @@ func sessionResponse(summary *SessionSummary) operator.Session {
 		outcome = new(operator.SessionOutcome(value))
 	}
 	var attach *operator.AttachHint
-	if value := summary.AttachHint; value != (state.AttachHint{}) {
+	if value := summary.AttachHint; value != (execution.AttachHint{}) {
 		attach = &operator.AttachHint{
 			SocketPath: value.SocketPath,
 			PaneId:     value.PaneID,
@@ -94,7 +94,7 @@ func sessionResponse(summary *SessionSummary) operator.Session {
 }
 
 // failureResponse keeps the original classified cause if one is present.
-func failureResponse(failure mo.Option[state.FailureError]) *operator.Failure {
+func failureResponse(failure mo.Option[execution.FailureError]) *operator.Failure {
 	value, ok := failure.Get()
 	if !ok {
 		return nil

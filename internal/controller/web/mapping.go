@@ -6,7 +6,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -99,7 +99,7 @@ func mapWebSessionDetail(d *SessionDetail) webapi.WebSessionDetail {
 	}
 }
 
-func mapFailure(failure mo.Option[state.FailureError]) *webapi.Failure {
+func mapFailure(failure mo.Option[execution.FailureError]) *webapi.Failure {
 	val, ok := failure.Get()
 	if !ok {
 		return nil

@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 )
 
@@ -38,7 +38,7 @@ func TestToolResultContent(t *testing.T) {
 
 			// Assert the result belongs to that call, not the turn answer.
 			require.Len(t, progress, 1)
-			require.Equal(t, state.ToolResult, progress[0].Kind)
+			require.Equal(t, execution.ToolResult, progress[0].Kind)
 			require.Equal(t, "17", progress[0].ToolID)
 			require.Equal(t, tc.want, progress[0].Text)
 			require.Empty(t, turn.Settle(nil).Settlement.Response)
@@ -66,8 +66,8 @@ func TestObservationDiscardsFailedAttemptText(t *testing.T) {
 	require.NoError(t, turn.failure)
 	require.Empty(t, turn.text)
 	require.Len(t, progress, 2)
-	require.Equal(t, state.Thinking, progress[0].Kind)
-	require.Equal(t, state.ToolCall, progress[1].Kind)
+	require.Equal(t, execution.Thinking, progress[0].Kind)
+	require.Equal(t, execution.ToolCall, progress[1].Kind)
 }
 
 // finalMessage wraps an assistant or tool result in Pi's final message event.

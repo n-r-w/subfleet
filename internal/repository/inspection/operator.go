@@ -11,7 +11,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/visibility"
 	"github.com/n-r-w/subfleet/internal/repository/workflow/eventrow"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
@@ -22,7 +22,7 @@ const (
 	operatorColumns = viewrow.Columns + `, s.orchestrator_id,s.initiator,s.backend,s.driver,s.cwd,s.physical_cwd,
  coalesce(s.backend_session_id,''),s.handler_id,s.installed_version,s.prompt_number,
  s.created_at_ms,s.updated_at_ms,s.last_turn_at_ms,s.driver_launch_json,coalesce(s.managed_agent_json,'')<>''`
-	activeStatuses   = `('` + string(state.Starting) + `','` + string(state.Running) + `')`
+	activeStatuses   = `('` + string(execution.Starting) + `','` + string(execution.Running) + `')`
 	listOrder        = ` ORDER BY COALESCE(s.last_turn_at_ms,s.updated_at_ms) DESC,s.updated_at_ms DESC,s.rowid DESC`
 	projectSelection = `WITH visible AS (
     SELECT s.rowid,s.status,COALESCE(s.last_turn_at_ms,s.updated_at_ms) AS activity_at_ms,s.updated_at_ms
@@ -38,7 +38,7 @@ const (
 		`COALESCE(s.last_turn_at_ms,s.updated_at_ms) DESC,s.updated_at_ms DESC,s.rowid DESC`
 	selectBoundary = `SELECT s.last_event_seq FROM sessions s WHERE s.id=? AND `
 	selectEvents   = `SELECT a.seq,coalesce(x.prompt_number,a.prompt_number),
- coalesce(x.kind,'` + string(state.WorkflowEvent) + `'),
+ coalesce(x.kind,'` + string(execution.WorkflowEvent) + `'),
  coalesce(x.created_at_ms,a.created_at_ms),x.payload_json,coalesce(a.workflow_subms_ns,0),` + eventrow.Columns + `
  FROM session_activity a
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
@@ -108,15 +108,17 @@ func (s *Service) FindHistoryBoundary(ctx context.Context, id string, scope oper
 }
 
 // ReadEventPage fully releases the SQLite result set before returning events to a network reader.
-func (s *Service) ReadEventPage(ctx context.Context, query operator.EventQuery) (_ []state.HistoryEvent, err error) {
+func (s *Service) ReadEventPage(
+	ctx context.Context, query operator.EventQuery,
+) (_ []execution.HistoryEvent, err error) {
 	rows, err := s.reader.QueryContext(ctx, selectEvents, query.ID, query.After, query.Upper, query.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("query history for %s: %w", query.ID, err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	events := make([]state.HistoryEvent, 0, query.Limit)
+	events := make([]execution.HistoryEvent, 0, query.Limit)
 	for rows.Next() {
-		var event state.HistoryEvent
+		var event execution.HistoryEvent
 		var created, subms int64
 		var stored []byte
 		selected, scanErr := eventrow.Scan(

@@ -6,7 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -35,7 +35,7 @@ type ProjectSummary struct {
 // ProjectSessionsQuery filters and paginates sessions within one selected project.
 type ProjectSessionsQuery struct {
 	ProjectKey string
-	Status     mo.Option[state.Status]
+	Status     mo.Option[execution.Status]
 	Role       mo.Option[string]
 	Query      mo.Option[string]
 	Limit      int
@@ -61,12 +61,12 @@ type SessionSummary struct {
 	Initiator          string
 	CWD                string
 	PhysicalCWD        string
-	Status             state.Status
-	Outcome            mo.Option[state.Outcome]
+	Status             execution.Status
+	Outcome            mo.Option[execution.Outcome]
 	Description        string
 	HasWriteFault      bool
-	WriteFault         mo.Option[state.FailureError]
-	Failure            mo.Option[state.FailureError]
+	WriteFault         mo.Option[execution.FailureError]
+	Failure            mo.Option[execution.FailureError]
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	LastTurnAt         mo.Option[time.Time]

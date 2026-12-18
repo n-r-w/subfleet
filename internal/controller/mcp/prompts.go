@@ -11,7 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
 const (
@@ -51,7 +51,7 @@ func (s *Service) listTools(
 	defer release()
 	access, err := s.usecase.ToolAccess(admitted, boundSession(admitted))
 	if err != nil {
-		if rejected, ok := errors.AsType[session.RejectionError](err); ok {
+		if rejected, ok := errors.AsType[delegation.RejectionError](err); ok {
 			return nil, protocolAdvice(jsonrpc.CodeInvalidParams, rejectionAgentAdvice(rejected.Reason()))
 		}
 		const failed = "resolve tool access"
@@ -173,7 +173,7 @@ func (s *Service) getPrompt(
 
 // previewProtocolError translates workflow preview authorization errors into JSON-RPC advice.
 func previewProtocolError(err error) error {
-	if rejected, ok := errors.AsType[session.RejectionError](err); ok {
+	if rejected, ok := errors.AsType[delegation.RejectionError](err); ok {
 		return protocolAdvice(jsonrpc.CodeInvalidParams, rejectionAgentAdvice(rejected.Reason()))
 	}
 	return protocolAdvice(jsonrpc.CodeInternalError, previewUnavailable)

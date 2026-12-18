@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -89,30 +89,30 @@ func TestParseSequencePreservesNumericCause(t *testing.T) {
 func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 	t.Parallel()
 	// Arrange neutral facts with explicit zeros and original multiline text.
-	event := state.HistoryEvent{
+	event := execution.HistoryEvent{
 		SessionID:    "sf-7",
 		Seq:          9,
 		PromptNumber: 3,
-		Kind:         state.TurnFinished,
+		Kind:         execution.TurnFinished,
 		CreatedAt:    time.UnixMilli(17).UTC(),
-		Facts: state.HistoryFacts{
+		Facts: execution.HistoryFacts{
 			BackendID:        mo.Some("conversation"),
 			Prompt:           mo.Some("question"),
-			OutputKind:       mo.Some(state.ToolResult),
+			OutputKind:       mo.Some(execution.ToolResult),
 			Text:             mo.Some("result\nline two"),
 			ToolName:         mo.Some("Inspect"),
 			ToolCallID:       mo.Some("native-id"),
 			ToolSubject:      mo.None[string](),
 			ToolArgs:         nil,
 			Failed:           mo.Some(false),
-			Outcome:          mo.Some(state.Failed),
+			Outcome:          mo.Some(execution.Failed),
 			Response:         mo.Some(""),
 			Detail:           mo.None[string](),
 			PaneScreen:       mo.Some("screen\nlast line  "),
 			HandlerID:        mo.Some("handler"),
 			InstalledVersion: mo.Some("1.2.3"),
 			Workflow:         mo.None[workflow.Event](),
-			Failure: mo.Some(state.HistoryFailure{
+			Failure: mo.Some(execution.HistoryFailure{
 				Code:           "turn_failed",
 				Message:        "outer: inner!\nsecond line.\n{\"original\":true}",
 				Uncertain:      false,
@@ -141,8 +141,8 @@ func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 	require.Equal(t, "id: 9\ndata: "+string(snapshot)+"\n", string(replay))
 
 	// Act by projecting an event without recorded facts.
-	event.Facts = state.HistoryFacts{}
-	event.Kind = state.SessionCreated
+	event.Facts = execution.HistoryFacts{}
+	event.Kind = execution.SessionCreated
 	snapshot, err = encodeHistoryEvent(event, false)
 	require.NoError(t, err)
 
@@ -155,8 +155,8 @@ func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 func TestHistoryFramesProjectToolArguments(t *testing.T) {
 	t.Parallel()
 	// Arrange facts for one recorded call and one explicitly empty call.
-	var event state.HistoryEvent
-	event.Kind = state.Output
+	var event execution.HistoryEvent
+	event.Kind = execution.Output
 	event.Seq = 1
 	event.Facts.ToolSubject = mo.Some("docs/report.md")
 	event.Facts.ToolArgs = map[string]any{"options": []any{17, false, nil}}
@@ -187,9 +187,9 @@ func TestLiveHistorySendsKeepalive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Arrange an idle stream whose next read waits for the bounded observation context.
 		stream := NewMockHistoryStream(gomock.NewController(t))
-		stream.EXPECT().Next(gomock.Any()).DoAndReturn(func(ctx context.Context) (state.HistoryEvent, error) {
+		stream.EXPECT().Next(gomock.Any()).DoAndReturn(func(ctx context.Context) (execution.HistoryEvent, error) {
 			<-ctx.Done()
-			return state.HistoryEvent{}, ctx.Err()
+			return execution.HistoryEvent{}, ctx.Err()
 		})
 
 		// Act by waiting for the next SSE frame under the fake clock.

@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -47,8 +47,10 @@ func TestServiceToolAccess(t *testing.T) {
 		t.Parallel()
 		// Arrange a discovery identification rejection.
 		m := newTestMocks(t)
-		wantErr := session.InvalidSession.WithDiagnostic("bad session")
-		m.orchestrators.EXPECT().IdentifyForDiscovery(t.Context(), mo.Some("bad")).Return(session.Identity{}, wantErr)
+		wantErr := delegation.InvalidSession.WithDiagnostic("bad session")
+		m.orchestrators.EXPECT().
+			IdentifyForDiscovery(t.Context(), mo.Some("bad")).
+			Return(delegation.Identity{}, wantErr)
 
 		// Act by requesting MCP tool access.
 		_, err := m.service.ToolAccess(t.Context(), mo.Some("bad"))
@@ -147,7 +149,7 @@ func TestServiceInitialize(t *testing.T) {
 		m := newTestMocks(t)
 		wantErr := errors.New("init failed")
 		m.orchestrators.EXPECT().Initialize(t.Context(), mo.None[string](), mo.None[string]()).
-			Return("", session.Identity{}, wantErr)
+			Return("", delegation.Identity{}, wantErr)
 
 		// Act by initializing.
 		_, err := m.service.Initialize(t.Context(), mo.None[string](), mo.None[string]())
@@ -264,8 +266,8 @@ func TestServiceWorkflowPreviews(t *testing.T) {
 		t.Parallel()
 		// Arrange a caller rejection during Identify.
 		m := newTestMocks(t)
-		rejected := session.PendingSession.WithDiagnostic("starting")
-		m.orchestrators.EXPECT().Identify(t.Context(), mo.Some("sess-1")).Return(session.Identity{}, rejected)
+		rejected := delegation.PendingSession.WithDiagnostic("starting")
+		m.orchestrators.EXPECT().Identify(t.Context(), mo.Some("sess-1")).Return(delegation.Identity{}, rejected)
 
 		// Act by requesting a workflow preview.
 		got, err := m.service.GetWorkflowPreview(t.Context(), mo.Some("sess-1"), "review")
@@ -285,7 +287,7 @@ func TestServiceWorkflowPreviews(t *testing.T) {
 			Cause:   storageErr,
 			Current: mo.None[workflow.Run](),
 		}
-		m.orchestrators.EXPECT().Identify(t.Context(), mo.Some("sess-1")).Return(session.Identity{}, storageErr)
+		m.orchestrators.EXPECT().Identify(t.Context(), mo.Some("sess-1")).Return(delegation.Identity{}, storageErr)
 		m.workflows.EXPECT().ReportIdentityFailure(t.Context(), storageErr).Return(reportedErr)
 
 		// Act by requesting a workflow preview.

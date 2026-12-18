@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestAcknowledgmentWaitsForCompleteRecord observes a flushed but unterminated native input record.
@@ -149,7 +149,7 @@ func TestObserveSettlesTerminalConversationDBError(t *testing.T) {
 	require.EqualError(t, res.Failure, errText)
 	require.Empty(t, first.Progress)
 	require.Len(t, res.Progress, 1)
-	require.Equal(t, state.Diagnostic, res.Progress[0].Kind)
+	require.Equal(t, execution.Diagnostic, res.Progress[0].Kind)
 	require.Equal(t, errText, res.Progress[0].Text)
 	require.Empty(t, second.Progress)
 
@@ -222,7 +222,7 @@ func TestObserveRetryableTranscriptErrorIsDiagnosticOnly(t *testing.T) {
 
 	// Assert the diagnostic is emitted without settling either the live turn or a restored interrupted drain.
 	require.Len(t, sample.Progress, 1)
-	require.Equal(t, state.Diagnostic, sample.Progress[0].Kind)
+	require.Equal(t, execution.Diagnostic, sample.Progress[0].Kind)
 	require.False(t, sample.Result.IsPresent())
 	require.False(t, afterRestart.Result.IsPresent())
 }
@@ -324,7 +324,7 @@ func TestObservePartialTextOverriddenByNewerTerminalDBError(t *testing.T) {
 	require.EqualError(t, res.Failure, errText)
 	require.False(t, res.NonResumable)
 	require.Len(t, res.Progress, 1)
-	require.Equal(t, state.Diagnostic, res.Progress[0].Kind)
+	require.Equal(t, execution.Diagnostic, res.Progress[0].Kind)
 	require.Equal(t, errText, res.Progress[0].Text)
 }
 
@@ -435,7 +435,7 @@ func TestObserveEnrichesValidationURLAndPoisonedLogTail(t *testing.T) {
 	require.ErrorContains(t, res1.Failure, "Verification URL: "+verifyURL)
 	require.NotContains(t, res1.Failure.Error(), staleURL)
 	require.Len(t, res1.Progress, 1)
-	require.Equal(t, state.Diagnostic, res1.Progress[0].Kind)
+	require.Equal(t, execution.Diagnostic, res1.Progress[0].Kind)
 	require.Equal(t, res1.Failure.Error(), res1.Progress[0].Text)
 
 	// Act (Turn 2): poisoned-session error written to launch log after Turn 2 Begin while marked killed.
@@ -480,5 +480,5 @@ func TestObserveEnrichesValidationURLAndPoisonedLogTail(t *testing.T) {
 	require.ErrorContains(t, res2.Failure, "cannot be resumed")
 	require.NotContains(t, res2.Failure.Error(), staleURL)
 	require.Len(t, res2.Progress, 1)
-	require.Equal(t, state.Diagnostic, res2.Progress[0].Kind)
+	require.Equal(t, execution.Diagnostic, res2.Progress[0].Kind)
 }

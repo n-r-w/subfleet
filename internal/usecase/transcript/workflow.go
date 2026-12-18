@@ -5,7 +5,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -78,7 +78,7 @@ func matchesToolOp(name, op string) bool {
 }
 
 // workflowEvent appends a structured workflow lifecycle entry and hides any matching raw MCP workflow tool call.
-func (p *Projector) workflowEvent(ev *session.HistoryEvent, wf *workflow.Event) ApplyResult {
+func (p *Projector) workflowEvent(ev *execution.HistoryEvent, wf *workflow.Event) ApplyResult {
 	if wf == nil {
 		return ApplyResult{}
 	}

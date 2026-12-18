@@ -9,11 +9,11 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-func makeWorkflowEvent(seq, prompt int64, kind workflow.EventKind) session.HistoryEvent {
+func makeWorkflowEvent(seq, prompt int64, kind workflow.EventKind) execution.HistoryEvent {
 	ts := time.Date(2026, 12, 15, 13, 0, 0, 0, time.UTC)
 	f := emptyFacts()
 	f.Workflow = mo.Some(workflow.Event{
@@ -37,7 +37,7 @@ func makeWorkflowEvent(seq, prompt int64, kind workflow.EventKind) session.Histo
 		SuccessorStage:    mo.None[workflow.StageRef](),
 		CreatedAt:         ts,
 	})
-	return makeEvent(seq, prompt, session.WorkflowEvent, ts, f)
+	return makeEvent(seq, prompt, execution.WorkflowEvent, ts, f)
 }
 
 // TestWorkflowMultiPatchSuppressesToolAndAppendsCard checks EventWorkflow emits PatchUpdate + PatchAppend.
@@ -47,7 +47,7 @@ func TestWorkflowMultiPatchSuppressesToolAndAppendsCard(t *testing.T) {
 	// Arrange a workflow_transition tool call followed by the matching EventWorkflow.
 	var p Projector
 	call := makeToolEvent(
-		1, 1, session.ToolCall, "mcp_subfleet_workflow_transition", "tc-1", "", "", nil, mo.None[bool](),
+		1, 1, execution.ToolCall, "mcp_subfleet_workflow_transition", "tc-1", "", "", nil, mo.None[bool](),
 	)
 	p.Apply(call)
 	reflowBefore := p.ReflowRevision()
@@ -82,7 +82,7 @@ func TestOrphanWorkflowToolResultEmitsSingleHiddenPatch(t *testing.T) {
 
 	// Act by applying an orphan OutputToolResult for workflow_exit with no prior ToolCall.
 	orphan := makeToolEvent(
-		2, 1, session.ToolResult, "mcp_subfleet_workflow_exit", "orphan-id", "", "ok",
+		2, 1, execution.ToolResult, "mcp_subfleet_workflow_exit", "orphan-id", "", "ok",
 		map[string]any{"orchestrator_token": "sfo_drop_me", "reason": "done"},
 		mo.Some(false),
 	)

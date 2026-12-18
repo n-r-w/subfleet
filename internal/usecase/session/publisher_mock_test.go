@@ -14,7 +14,8 @@ package session
 import (
 	reflect "reflect"
 
-	session "github.com/n-r-w/subfleet/internal/domain/session"
+	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
+	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -55,7 +56,7 @@ func (mr *MockLivePublisherMockRecorder) ExecutionCommitted(id any) *gomock.Call
 }
 
 // PublishFault mocks base method.
-func (m *MockLivePublisher) PublishFault(view session.View) {
+func (m *MockLivePublisher) PublishFault(view delegation.View) {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "PublishFault", view)
 }
@@ -67,7 +68,7 @@ func (mr *MockLivePublisherMockRecorder) PublishFault(view any) *gomock.Call {
 }
 
 // SetAttachHint mocks base method.
-func (m *MockLivePublisher) SetAttachHint(id string, hint session.AttachHint) {
+func (m *MockLivePublisher) SetAttachHint(id string, hint execution.AttachHint) {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "SetAttachHint", id, hint)
 }

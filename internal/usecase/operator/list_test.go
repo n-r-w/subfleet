@@ -12,8 +12,9 @@ import (
 	"go.uber.org/mock/gomock"
 
 	controller "github.com/n-r-w/subfleet/internal/controller/http"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestListResolvesProjectsAndKeepsTheCurrentResult verifies filtering, live overlays, and unreadable launch data.
@@ -48,34 +49,34 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	})
 
 	dirs.EXPECT().ResolveWorkingDirectory("/root-alias").Return("/root", nil)
-	row := operatorTestView("sf-1", 4, state.Idle)
-	another := operatorTestView("sf-2", 7, state.Idle)
-	fault := operatorTestView("sf-1", 4, state.Error)
+	row := operatorTestView("sf-1", 4, execution.Idle)
+	another := operatorTestView("sf-2", 7, execution.Idle)
+	fault := operatorTestView("sf-1", 4, execution.Error)
 	row.LastSeq++ // A workflow event followed the write fault.
-	stale := operatorTestView("sf-2", 6, state.Error)
+	stale := operatorTestView("sf-2", 6, execution.Error)
 	row.HasRuntime = true
-	row.Outcome, row.Response = mo.Some(state.Failed), mo.Some("original")
-	row.Failure = mo.Some(state.FailureError{
+	row.Outcome, row.Response = mo.Some(execution.Failed), mo.Some("original")
+	row.Failure = mo.Some(execution.FailureError{
 		Code:           "turn_failed",
 		Cause:          errors.New("original backend cause"),
 		Uncertain:      false,
 		MayHaveEffects: false,
 	})
-	another.Outcome = mo.Some(state.Failed)
-	another.Failure = mo.Some(state.FailureError{
+	another.Outcome = mo.Some(execution.Failed)
+	another.Failure = mo.Some(execution.FailureError{
 		Code:           "turn_failed",
 		Cause:          errors.New("another original backend cause"),
 		Uncertain:      true,
 		MayHaveEffects: false,
 	})
 	fault.Outcome, fault.Response = row.Outcome, row.Response
-	fault.Failure = mo.Some(state.FailureError{
+	fault.Failure = mo.Some(execution.FailureError{
 		Code:           "storage_write_failed",
 		Cause:          errors.New("original SQLite cause"),
 		Uncertain:      false,
 		MayHaveEffects: false,
 	})
-	hint := state.AttachHint{
+	hint := execution.AttachHint{
 		SocketPath: "/private/socket",
 		PaneID:     "%3",
 	}
@@ -129,7 +130,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 		},
 	}, nil)
 	source.EXPECT().InspectLiveSessions().Return(
-		map[string]state.View{fault.ID: fault, stale.ID: stale}, map[string]state.AttachHint{another.ID: hint},
+		map[string]delegation.View{fault.ID: fault, stale.ID: stale}, map[string]execution.AttachHint{another.ID: hint},
 	)
 
 	// Act by selecting the project with an exact initiating agent.
@@ -145,7 +146,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	require.Len(t, list.Sessions, 2)
 	require.Equal(t, 1, reads)
 	got := list.Sessions[0].View
-	require.Equal(t, state.Error, got.Status)
+	require.Equal(t, execution.Error, got.Status)
 	require.Equal(t, row.Outcome, got.Outcome)
 	require.Equal(t, row.Response, got.Response)
 	require.Equal(t, row.Failure, got.Failure)
@@ -169,7 +170,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 		Model:            mo.Some("fixture-model"),
 		Thinking:         mo.Some("high"),
 		WriteFault:       fault.Failure,
-		AttachHint:       state.AttachHint{},
+		AttachHint:       execution.AttachHint{},
 	}, list.Sessions[0])
 
 	// Assert that a reader error omits all selectors without removing the row or replacing its committed failure.
@@ -223,18 +224,21 @@ func TestListGitCommonDirValidationAndWindow(t *testing.T) {
 }
 
 // operatorTestView builds a committed or live test result at a specified event boundary.
-func operatorTestView(id string, seq int64, status state.Status) state.View {
-	return state.View{
-		ID:          id,
-		Revision:    seq,
-		LastSeq:     seq,
-		Status:      status,
+func operatorTestView(id string, seq int64, status execution.Status) delegation.View {
+	turnState := execution.State{
+		ID:         id,
+		Revision:   seq,
+		LastSeq:    seq,
+		Status:     status,
+		HasRuntime: false,
+		Outcome:    mo.None[execution.Outcome](),
+		Response:   mo.None[string](),
+		Failure:    mo.None[execution.FailureError](),
+	}
+	return delegation.View{
+		State:       turnState,
 		LocalID:     id,
 		Agent:       "",
 		Description: "",
-		HasRuntime:  false,
-		Outcome:     mo.None[state.Outcome](),
-		Response:    mo.None[string](),
-		Failure:     mo.None[state.FailureError](),
 	}
 }

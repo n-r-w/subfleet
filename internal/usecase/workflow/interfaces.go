@@ -7,7 +7,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -62,7 +62,7 @@ type Repository interface {
 
 // Record binds a saved run to its original initiating agent, workspace, and task description.
 type Record struct {
-	Origin      session.Origin
+	Origin      delegation.Origin
 	Description string
 	Run         workflow.Run
 }

@@ -9,7 +9,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/status"
@@ -135,7 +135,7 @@ func (c *checkpoint) settle(idle bool) mo.Option[tmux.Result] {
 }
 
 // applyRecord normalizes only records after the acknowledged input and keeps the latest candidate answer.
-func (c *checkpoint) applyRecord(r recordBody, at int64, progress *[]state.Progress) (bool, error) {
+func (c *checkpoint) applyRecord(r recordBody, at int64, progress *[]execution.Progress) (bool, error) {
 	c.recordStep(r.StepIndex)
 	switch {
 	case r.Type == recordTypePlanner && r.Source == recordSourceModel:
@@ -151,7 +151,7 @@ func (c *checkpoint) applyRecord(r recordBody, at int64, progress *[]state.Progr
 }
 
 // applyPlanner decodes text strictly and records step-indexed pending tool calls.
-func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]state.Progress) (bool, error) {
+func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]execution.Progress) (bool, error) {
 	var text string
 	if len(r.Content) != 0 {
 		if err := json.Unmarshal(r.Content, &text); err != nil {
@@ -163,8 +163,8 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]state.Prog
 	if r.Thinking != "" {
 		*progress = append(
 			*progress,
-			state.Progress{
-				Kind:    state.Thinking,
+			execution.Progress{
+				Kind:    execution.Thinking,
 				Text:    r.Thinking,
 				Tool:    "",
 				ToolID:  "",
@@ -197,8 +197,8 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]state.Prog
 		subject := common.ToolSubject(args,
 			"CommandLine", "command", "Path", "file_path", "path", "symbol_query", "query", "url", "ToolName",
 		)
-		*progress = append(*progress, state.Progress{
-			Kind:    state.ToolCall,
+		*progress = append(*progress, execution.Progress{
+			Kind:    execution.ToolCall,
 			Text:    "",
 			Tool:    call.Name,
 			ToolID:  id,
@@ -210,8 +210,8 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]state.Prog
 	if text != "" {
 		*progress = append(
 			*progress,
-			state.Progress{
-				Kind:    state.Text,
+			execution.Progress{
+				Kind:    execution.Text,
 				Text:    text,
 				Tool:    "",
 				ToolID:  "",
@@ -228,7 +228,7 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]state.Prog
 }
 
 // applySystemError emits retry notices immediately and records terminal errors for settlement finalization.
-func (c *checkpoint) applySystemError(r recordBody, progress *[]state.Progress) bool {
+func (c *checkpoint) applySystemError(r recordBody, progress *[]execution.Progress) bool {
 	detail := diagnosticText(r.Error)
 	if detail == "" {
 		detail = diagnosticText(r.Content)
@@ -239,8 +239,8 @@ func (c *checkpoint) applySystemError(r recordBody, progress *[]state.Progress) 
 	if strings.HasPrefix(detail, retryAPIErrorPrefix) {
 		*progress = append(
 			*progress,
-			state.Progress{
-				Kind:    state.Diagnostic,
+			execution.Progress{
+				Kind:    execution.Diagnostic,
 				Text:    detail,
 				Tool:    "",
 				ToolID:  "",

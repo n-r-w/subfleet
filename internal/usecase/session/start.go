@@ -10,8 +10,8 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
@@ -20,14 +20,16 @@ import (
 var errClosing = errors.New("session service is shutting down")
 
 // Start reserves durable identity and returns when the actor commits native acknowledgment.
-func (s *Service) Start(ctx context.Context, owner string, actor state.Identity, req mcp.StartRequest) (string, error) {
+func (s *Service) Start(
+	ctx context.Context, owner string, actor delegation.Identity, req mcp.StartRequest,
+) (string, error) {
 	if strings.TrimSpace(req.Description) == "" {
 		const blankDescription = "description must not be blank"
-		return "", state.BlankDescription.WithDiagnostic(blankDescription)
+		return "", delegation.BlankDescription.WithDiagnostic(blankDescription)
 	}
 	if strings.TrimSpace(req.Prompt) == "" {
 		const blankPrompt = "prompt must not be blank"
-		return "", state.BlankPrompt.WithDiagnostic(blankPrompt)
+		return "", delegation.BlankPrompt.WithDiagnostic(blankPrompt)
 	}
 	reservation, ref, err := s.prepareStart(ctx, req, owner, actor)
 	if err != nil {
@@ -102,7 +104,7 @@ func (s *Service) Start(ctx context.Context, owner string, actor state.Identity,
 
 // prepareStart registers the launch binding before releasing the selection gate.
 func (s *Service) prepareStart(
-	ctx context.Context, req mcp.StartRequest, owner string, actor state.Identity,
+	ctx context.Context, req mcp.StartRequest, owner string, actor delegation.Identity,
 ) (NewSession, driver.AgentReference, error) {
 	if err := s.acquireSelection(ctx); err != nil {
 		return NewSession{}, driver.AgentReference{}, err
@@ -121,7 +123,7 @@ func (s *Service) prepareStart(
 	}
 	physical, err := s.dirs.ResolveWorkingDirectory(req.CWD)
 	if err != nil {
-		return NewSession{}, driver.AgentReference{}, state.InvalidWorkingDirectory.WithCause(err)
+		return NewSession{}, driver.AgentReference{}, delegation.InvalidWorkingDirectory.WithCause(err)
 	}
 	prepared, err := adapter.PrepareLaunch(ctx, settings, physical)
 	if err != nil {

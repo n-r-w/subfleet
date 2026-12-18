@@ -12,8 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	store "github.com/n-r-w/subfleet/internal/repository/session"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
@@ -36,8 +38,8 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	view := reserveSession(t, repo)
 	input := inputUpdate(view)
 	accepted := input
-	accepted.Event = state.TurnAccepted
-	accepted.View.Status = state.Running
+	accepted.Event = execution.TurnAccepted
+	accepted.View.Status = execution.Running
 	accepted.View.Revision++
 	accepted.StartedAt = accepted.At
 	accepted.Prompt = "review"
@@ -45,7 +47,7 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	history, release := observations.SubscribeHistory(view.ID)
 	defer release()
 	fault := view
-	fault.Status = state.Error
+	fault.Status = execution.Error
 	observations.PublishFault(fault)
 
 	// Act through the workflow use case while the resident execution retains its prepared input.
@@ -72,7 +74,7 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, records, 1)
 	current := records[0].View
-	require.Equal(t, state.Running, current.Status)
+	require.Equal(t, execution.Running, current.Status)
 	require.Equal(t, view.Revision+2, current.Revision)
 	require.Equal(t, int64(4), current.LastSeq)
 	require.Equal(t, current.LastSeq, seq)
@@ -85,7 +87,9 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, events, 4)
 	require.Equal(t, activation, events[1].Facts.Workflow.MustGet())
-	kinds := []state.EventKind{state.SessionCreated, state.WorkflowEvent, state.InputSent, state.TurnAccepted}
+	kinds := []execution.EventKind{
+		execution.SessionCreated, execution.WorkflowEvent, execution.InputSent, execution.TurnAccepted,
+	}
 	for i, kind := range kinds {
 		require.Equal(t, int64(i+1), events[i].Seq)
 		require.Equal(t, kind, events[i].Kind)
@@ -93,7 +97,7 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 
 	// Act with a stale tail after a valid first update.
 	first := inputUpdate(current)
-	first.Event = state.CheckpointSaved
+	first.Event = execution.CheckpointSaved
 	seq, err = repo.CommitTurn(t.Context(), first, input)
 	require.Error(t, err)
 	require.Zero(t, seq)
@@ -101,7 +105,7 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	// Assert the rejected batch has not changed the session or consumed a history position.
 	views, err := queries.ReadSessions(t.Context(), "orch-1", view.LocalID)
 	require.NoError(t, err)
-	require.Equal(t, []state.View{current}, views)
+	require.Equal(t, []delegation.View{current}, views)
 }
 
 // TestStaleExecutionRejectsCurrentCursor verifies an up-to-date cursor cannot authorize an old execution.
@@ -142,7 +146,7 @@ func TestRecoveryFaultLifetime(t *testing.T) {
 	defer release()
 	sessions := session.New(repo, queries, nil, nil, nil, observations, nil)
 	reader := status.New(queries, observations, sessions.Shutdown(), time.Now)
-	identity := orchestrator.New(repo, nil, observations, time.Now)
+	identity := orchestrator.New(registration.New(db), nil, observations, time.Now)
 	_, err := writer.ExecContext(t.Context(), `CREATE TRIGGER reject_result BEFORE INSERT ON turn_results
  BEGIN SELECT RAISE(ABORT, 'recovery write rejected'); END`)
 	require.NoError(t, err)
@@ -217,7 +221,7 @@ func TestRecoveryFaultLifetime(t *testing.T) {
 	// Assert the stale fault cannot override the newer reservation or prevent discovery.
 	require.NoError(t, err)
 	require.Len(t, views, 1)
-	require.Equal(t, state.Starting, views[0].Status)
+	require.Equal(t, execution.Starting, views[0].Status)
 	require.True(t, views[0].Failure.IsNone())
 	_, err = identity.IdentifyForDiscovery(t.Context(), mo.Some(view.ID))
 	require.NoError(t, err)
@@ -231,18 +235,18 @@ func TestRecoveryFaultLifetime(t *testing.T) {
 	require.False(t, found)
 }
 
-func inputUpdate(view state.View) session.TurnUpdate {
+func inputUpdate(view delegation.View) session.TurnUpdate {
 	view.Revision++
 	return session.TurnUpdate{
 		FailedAssignment:  mo.None[string](),
 		View:              view,
-		Event:             state.InputSent,
+		Event:             execution.InputSent,
 		BackendID:         "",
 		Prompt:            "",
 		Assignment:        session.AssignmentKeep,
-		Progress:          state.Progress{},
+		Progress:          execution.Progress{},
 		Detail:            nil,
-		SubmissionFailure: mo.None[state.FailureError](),
+		SubmissionFailure: mo.None[execution.FailureError](),
 		Binding:           session.PreparedLaunch{},
 		DriverState:       session.DriverState{},
 		PaneScreen:        "",
@@ -272,12 +276,12 @@ func activate(
 	}}, nil)
 	require.NoError(t, err)
 	service := workflows.New(runs, observations, nil, nil, workflows.ActivationText{})
-	actor := state.Identity{
+	actor := delegation.Identity{
 		Agent:          config.Orchestrator,
 		SessionID:      mo.Some(id),
 		OrchestratorID: mo.None[string](),
 		Depth:          1,
-		Origin:         state.Origin{},
+		Origin:         delegation.Origin{},
 	}
 	change, err := service.Activate(
 		t.Context(),

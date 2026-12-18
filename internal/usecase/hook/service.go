@@ -8,7 +8,8 @@ import (
 
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -106,7 +107,7 @@ func (s *Service) restoreDelegated(
 		Sessions:                 nil,
 	}
 	if token != "" {
-		creds := session.Credentials{
+		creds := delegation.Credentials{
 			SessionID: sessionID,
 			Token:     token,
 		}
@@ -123,7 +124,7 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 	if token == "" {
 		return httpcontroller.HookRestoreResult{}, nil
 	}
-	creds := session.Credentials{
+	creds := delegation.Credentials{
 		SessionID: mo.None[string](),
 		Token:     token,
 	}
@@ -150,7 +151,7 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 // permittedCatalogs resolves permitted workflows and launchable subagent roles from one catalog snapshot.
 func permittedCatalogs(
 	snapshot CatalogSnapshot,
-	actor session.Identity,
+	actor delegation.Identity,
 	delegated bool,
 ) ([]httpcontroller.HookWorkflow, []httpcontroller.HookSubagent) {
 	workflows := permittedWorkflows(snapshot.Workflows, actor, snapshot.Access, delegated)
@@ -168,7 +169,7 @@ func permittedCatalogs(
 }
 
 // findActiveWorkflow returns the full active run for actor when one exists.
-func (s *Service) findActiveWorkflow(ctx context.Context, actor session.Identity) mo.Option[workflow.Run] {
+func (s *Service) findActiveWorkflow(ctx context.Context, actor delegation.Identity) mo.Option[workflow.Run] {
 	candidates, err := s.workflows.FindActiveRuns(ctx, actor, "")
 	if err != nil || len(candidates) == 0 {
 		return mo.None[workflow.Run]()
@@ -190,14 +191,14 @@ func (s *Service) activeSubagents(ctx context.Context, owner string) []httpcontr
 	for i := range views {
 		v := &views[i]
 		switch v.Status {
-		case session.Starting, session.Running, session.Idle, session.Suspended:
+		case execution.Starting, execution.Running, execution.Idle, execution.Suspended:
 			out = append(out, httpcontroller.HookSubagentStatus{
 				SessionID:   v.LocalID,
 				Agent:       v.Agent,
 				Status:      string(v.Status),
 				Description: v.Description,
 			})
-		case session.Error:
+		case execution.Error:
 		}
 	}
 	if len(out) == 0 {
@@ -209,7 +210,7 @@ func (s *Service) activeSubagents(ctx context.Context, owner string) []httpcontr
 // permittedWorkflows lists workflows allowed for actor, omitting initial_workflow for delegated roles.
 func permittedWorkflows(
 	catalog config.WorkflowCatalog,
-	actor session.Identity,
+	actor delegation.Identity,
 	access ToolAccess,
 	delegated bool,
 ) []httpcontroller.HookWorkflow {

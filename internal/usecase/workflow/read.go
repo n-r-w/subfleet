@@ -5,14 +5,14 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // ownerOf extracts the workflow ownership scope from the verified caller identity.
-func ownerOf(actor session.Identity) Owner {
+func ownerOf(actor delegation.Identity) Owner {
 	return Owner{
 		SessionID:      actor.SessionID,
 		OrchestratorID: actor.OrchestratorID,
@@ -20,7 +20,7 @@ func ownerOf(actor session.Identity) Owner {
 }
 
 // Find locates active tasks for the verified orchestrator (optionally filtered by directory) or delegated session.
-func (s *Service) Find(ctx context.Context, actor session.Identity, cwd string) ([]mcp.Candidate, error) {
+func (s *Service) Find(ctx context.Context, actor delegation.Identity, cwd string) ([]mcp.Candidate, error) {
 	rows, err := s.findCandidates(ctx, actor, cwd)
 	if err != nil {
 		return nil, err
@@ -33,7 +33,7 @@ func (s *Service) Find(ctx context.Context, actor session.Identity, cwd string) 
 }
 
 // FindActiveRuns locates active tasks for hook restoration without coupling hooks to MCP DTOs.
-func (s *Service) FindActiveRuns(ctx context.Context, actor session.Identity, cwd string) ([]hook.Candidate, error) {
+func (s *Service) FindActiveRuns(ctx context.Context, actor delegation.Identity, cwd string) ([]hook.Candidate, error) {
 	rows, err := s.findCandidates(ctx, actor, cwd)
 	if err != nil {
 		return nil, err
@@ -46,7 +46,7 @@ func (s *Service) FindActiveRuns(ctx context.Context, actor session.Identity, cw
 }
 
 // findCandidates resolves the optional directory filter and reads candidate runs from storage.
-func (s *Service) findCandidates(ctx context.Context, actor session.Identity, cwd string) ([]Candidate, error) {
+func (s *Service) findCandidates(ctx context.Context, actor delegation.Identity, cwd string) ([]Candidate, error) {
 	physicalCWD := mo.None[string]()
 	if actor.SessionID.IsNone() && cwd != "" {
 		dir, err := s.dirs.ResolveWorkingDirectory(cwd)
@@ -70,13 +70,13 @@ func (s *Service) findCandidates(ctx context.Context, actor session.Identity, cw
 }
 
 // Inspect reads a saved definition without consulting current start permissions.
-func (s *Service) Inspect(ctx context.Context, actor session.Identity, id string) (workflow.Run, error) {
+func (s *Service) Inspect(ctx context.Context, actor delegation.Identity, id string) (workflow.Run, error) {
 	record, err := s.load(ctx, actor, id)
 	return record.Run, err
 }
 
 // load returns the same refusal for an absent run and another owner's run.
-func (s *Service) load(ctx context.Context, actor session.Identity, id string) (Record, error) {
+func (s *Service) load(ctx context.Context, actor delegation.Identity, id string) (Record, error) {
 	result, err := s.repo.Read(ctx, ownerOf(actor), id)
 	record, found := result.Get()
 	if err != nil {
@@ -97,7 +97,7 @@ func (s *Service) load(ctx context.Context, actor session.Identity, id string) (
 func (s *Service) Guidance(
 	ctx context.Context,
 	id string,
-	origin session.Origin,
+	origin delegation.Origin,
 	initial mo.Option[workflow.Run],
 ) (string, error) {
 	if run, assigned := initial.Get(); assigned {
@@ -140,7 +140,7 @@ func (s *Service) Guidance(
 
 // assignmentGuidance presents the saved assignment with its full map and current stage.
 func (s *Service) assignmentGuidance(
-	ctx context.Context, id string, origin session.Origin, run workflow.Run,
+	ctx context.Context, id string, origin delegation.Origin, run workflow.Run,
 ) (string, error) {
 	text, err := s.activation.Activation(run)
 	if err != nil {

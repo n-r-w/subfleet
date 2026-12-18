@@ -15,7 +15,8 @@ import (
 	context "context"
 	reflect "reflect"
 
-	session "github.com/n-r-w/subfleet/internal/domain/session"
+	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
+	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -90,10 +91,10 @@ func (mr *MockSessionQueryRepositoryMockRecorder) ListProjects(ctx, faults any) 
 }
 
 // ReadWebEventPage mocks base method.
-func (m *MockSessionQueryRepository) ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]session.HistoryEvent, error) {
+func (m *MockSessionQueryRepository) ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]execution.HistoryEvent, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReadWebEventPage", ctx, query)
-	ret0, _ := ret[0].([]session.HistoryEvent)
+	ret0, _ := ret[0].([]execution.HistoryEvent)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -129,10 +130,10 @@ func (m *MockSessionSource) EXPECT() *MockSessionSourceMockRecorder {
 }
 
 // InspectLiveFaults mocks base method.
-func (m *MockSessionSource) InspectLiveFaults() map[string]session.View {
+func (m *MockSessionSource) InspectLiveFaults() map[string]delegation.View {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "InspectLiveFaults")
-	ret0, _ := ret[0].(map[string]session.View)
+	ret0, _ := ret[0].(map[string]delegation.View)
 	return ret0
 }
 

@@ -31,6 +31,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
@@ -169,7 +170,7 @@ func New(
 	if restoreErr := sessions.Restore(ctx); restoreErr != nil {
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr), closeStartup())
 	}
-	orchestrators := orchestrator.New(repo, dirs, observations, time.Now)
+	orchestrators := orchestrator.New(registration.New(db), dirs, observations, time.Now)
 	statuses := status.New(queries, observations, sessions.Shutdown(), time.Now)
 	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, sessions, workflows)
 	controller := mcpcontroller.New(mcpUsecase, appVersion)

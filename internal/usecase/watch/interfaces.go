@@ -7,7 +7,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=watch -build_constraint=!integration
@@ -47,7 +47,7 @@ type Subscription interface {
 
 // Batch collects ready events, quiet-journal admission, or terminal error from one Subscription.
 type Batch struct {
-	Events   []session.HistoryEvent
+	Events   []execution.HistoryEvent
 	Admitted bool
 	Err      error
 	Closed   bool

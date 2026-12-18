@@ -10,7 +10,7 @@ import (
 	"io"
 	"time"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
@@ -166,9 +166,9 @@ func (s *State) RetryPending() bool {
 }
 
 // NoteOutputs records concrete turn progress when emitted outputs include text or tool activity.
-func (s *State) NoteOutputs(outputs []state.Progress) {
+func (s *State) NoteOutputs(outputs []execution.Progress) {
 	for _, out := range outputs {
-		if out.Kind == state.Text || out.Kind == state.ToolCall || out.Kind == state.ToolResult {
+		if out.Kind == execution.Text || out.Kind == execution.ToolCall || out.Kind == execution.ToolResult {
 			s.hasProgress = true
 			return
 		}
@@ -334,7 +334,7 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnR
 		}
 	}
 	s.clearTurnState()
-	return TurnRetryDecision{}, s.Emit(ctx, session.NewSettlementEvent(s.Epoch, session.Settlement{
+	return TurnRetryDecision{}, s.Emit(ctx, session.NewSettlementEvent(s.Epoch, execution.Settlement{
 		Response:     outcome.Response,
 		Failure:      outcome.Failure,
 		Stopped:      outcome.Stopped,

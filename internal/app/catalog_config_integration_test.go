@@ -13,7 +13,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	model "github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
@@ -111,12 +111,12 @@ agents:
 
 	// Arrange a launch from the loaded generation before workflows are disabled.
 	agents := catalog.New(cfg, nil)
-	host := session.Identity{
+	host := delegation.Identity{
 		Agent:          "orchestrator",
 		SessionID:      mo.None[string](),
 		OrchestratorID: mo.None[string](),
 		Depth:          0,
-		Origin:         session.Origin{},
+		Origin:         delegation.Origin{},
 	}
 	launch, initial, err := agents.SelectLaunch(host, "review")
 	require.NoError(t, err)
@@ -129,9 +129,9 @@ agents:
 		FollowUp:   mcp.FormatFollowUp,
 	})
 	run := initial.MustGet().Start()
-	first, err := service.Guidance(t.Context(), "sf-1", session.Origin{}, mo.Some(run))
+	first, err := service.Guidance(t.Context(), "sf-1", delegation.Origin{}, mo.Some(run))
 	require.NoError(t, err)
-	next, err := service.Guidance(t.Context(), "sf-1", session.Origin{}, mo.None[model.Run]())
+	next, err := service.Guidance(t.Context(), "sf-1", delegation.Origin{}, mo.None[model.Run]())
 
 	// Assert only the selected first task still carries the activation.
 	require.NoError(t, err)

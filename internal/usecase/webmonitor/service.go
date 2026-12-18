@@ -15,8 +15,8 @@ import (
 	"github.com/samber/mo"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 	sessionprojection "github.com/n-r-w/subfleet/internal/pkg/projection/session"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
@@ -239,7 +239,7 @@ func (s *Service) inspectLaunch(ctx context.Context, record *SessionRecord) driv
 	return launch
 }
 
-func buildFaultOverrides(faults map[string]state.View) []FaultOverride {
+func buildFaultOverrides(faults map[string]delegation.View) []FaultOverride {
 	if len(faults) == 0 {
 		return nil
 	}
@@ -257,7 +257,7 @@ func buildFaultOverrides(faults map[string]state.View) []FaultOverride {
 	return overrides
 }
 
-func buildSessionSummary(record *SessionRecord, faults map[string]state.View) webcontroller.SessionSummary {
+func buildSessionSummary(record *SessionRecord, faults map[string]delegation.View) webcontroller.SessionSummary {
 	view, writeFault, matched := sessionprojection.OverlayWriteFault(record.View, faults)
 
 	var lastActivity mo.Option[time.Time]

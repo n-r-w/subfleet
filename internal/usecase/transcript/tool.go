@@ -5,11 +5,11 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-func (p *Projector) appendToolCall(ev *session.HistoryEvent, text string) Patch {
+func (p *Projector) appendToolCall(ev *execution.HistoryEvent, text string) Patch {
 	facts := &ev.Facts
 	prompt := ev.PromptNumber
 	if id := facts.ToolCallID.OrEmpty(); id != "" {
@@ -80,7 +80,7 @@ func (p *Projector) appendToolCall(ev *session.HistoryEvent, text string) Patch 
 }
 
 // setToolResult updates the original row when its prompt and call ID match the result, or appends an orphan row.
-func (p *Projector) setToolResult(ev *session.HistoryEvent, text string) ApplyResult {
+func (p *Projector) setToolResult(ev *execution.HistoryEvent, text string) ApplyResult {
 	facts := &ev.Facts
 	prompt := ev.PromptNumber
 	failed := facts.Failed.OrEmpty()
@@ -133,7 +133,7 @@ func (p *Projector) setToolResult(ev *session.HistoryEvent, text string) ApplyRe
 }
 
 func (p *Projector) appendOrphanToolResult(
-	ev *session.HistoryEvent,
+	ev *execution.HistoryEvent,
 	text string,
 	failed bool,
 	state ToolState,
@@ -212,7 +212,7 @@ func (p *Projector) appendOrphanToolResult(
 }
 
 // setToolEntryResult applies final call facts and keeps failure text in the result body.
-func setToolEntryResult(e *Entry, facts *session.HistoryFacts, text string, failed bool) {
+func setToolEntryResult(e *Entry, facts *execution.HistoryFacts, text string, failed bool) {
 	subject := facts.ToolSubject.OrEmpty()
 	preview := collapseWhitespace(subject)
 	if facts.ToolArgs != nil {

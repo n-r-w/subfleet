@@ -14,7 +14,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	watchuc "github.com/n-r-w/subfleet/internal/usecase/watch"
 )
 
@@ -32,8 +32,8 @@ func TestReadEventFrames(t *testing.T) {
 	// Assert that the heartbeat was skipped and the record's sequence and text survived framing.
 	require.NoError(t, err)
 	require.EqualValues(t, 19, event.Seq)
-	require.Equal(t, session.Output, event.Kind)
-	require.Equal(t, mo.Some(session.Text), event.Facts.OutputKind)
+	require.Equal(t, execution.Output, event.Kind)
+	require.Equal(t, mo.Some(execution.Text), event.Facts.OutputKind)
 	require.Equal(t, mo.Some(text), event.Facts.Text)
 	require.Equal(t, mo.Some(false), event.Facts.Failed)
 	require.True(t, event.Facts.Response.IsNone())

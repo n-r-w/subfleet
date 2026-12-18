@@ -5,7 +5,8 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // AssignmentDisposition specifies how one event changes outstanding workflow guidance.
@@ -25,14 +26,14 @@ const (
 // TurnUpdate commits one ordered event, the resulting view, and any terminal result together.
 type TurnUpdate struct {
 	FailedAssignment  mo.Option[string]
-	View              state.View
-	Event             state.EventKind
+	View              delegation.View
+	Event             execution.EventKind
 	BackendID         string
 	Prompt            string
 	Assignment        AssignmentDisposition
-	Progress          state.Progress
+	Progress          execution.Progress
 	Detail            error
-	SubmissionFailure mo.Option[state.FailureError]
+	SubmissionFailure mo.Option[execution.FailureError]
 	Binding           PreparedLaunch
 	DriverState       DriverState
 	PaneScreen        string
@@ -44,5 +45,5 @@ type TurnUpdate struct {
 
 // RecordsResult reports whether this update closes a prompt with a terminal result.
 func (u TurnUpdate) RecordsResult() bool {
-	return u.Event == state.TurnFinished || u.Event == state.SteeringFailed
+	return u.Event == execution.TurnFinished || u.Event == execution.SteeringFailed
 }

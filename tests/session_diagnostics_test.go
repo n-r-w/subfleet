@@ -9,14 +9,16 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
@@ -64,7 +66,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			dirs := projectdir.New()
 			cat := catalog.New(cfg, nil)
 			observations := live.New()
-			delegation := session.New(
+			sessions := session.New(
 				repo,
 				queries,
 				dirs,
@@ -75,13 +77,13 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 					driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New("test"),
 				},
 			)
-			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
-			orchestrators := orchestrator.New(repo, dirs, observations, time.Now)
-			statusSvc := statusuc.New(queries, observations, delegation.Shutdown(), time.Now)
+			t.Cleanup(func() { require.NoError(t, sessions.Close(t.Context())) })
+			orchestrators := orchestrator.New(registration.New(db), dirs, observations, time.Now)
+			statusSvc := statusuc.New(queries, observations, sessions.Shutdown(), time.Now)
 			access := mo.None[string]()
 			token, _, err := orchestrators.Initialize(ctx, access, mo.None[string]())
 			require.NoError(t, err)
-			actor, err := orchestrators.VerifyOrchestrator(ctx, state.Credentials{
+			actor, err := orchestrators.VerifyOrchestrator(ctx, delegation.Credentials{
 				SessionID: access,
 				Token:     token,
 			})
@@ -93,7 +95,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 
 			// Act through the session use case and read both live and committed state after the failed start.
 			ownerID := actor.OrchestratorID.MustGet()
-			id, startErr := delegation.Start(ctx, ownerID, actor, mcp.StartRequest{
+			id, startErr := sessions.Start(ctx, ownerID, actor, mcp.StartRequest{
 				Agent:       "worker",
 				CWD:         cwd,
 				Description: "rollback",
@@ -108,10 +110,10 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			require.Error(t, startErr)
 			require.Empty(t, id)
 			require.Len(t, committed, 1)
-			require.Equal(t, state.Starting, committed[0].Status)
+			require.Equal(t, execution.Starting, committed[0].Status)
 			require.Equal(t, tc.lastSeq, committed[0].LastSeq)
 			require.Len(t, live, 1)
-			require.Equal(t, state.Error, live[0].Status)
+			require.Equal(t, execution.Error, live[0].Status)
 			require.Equal(t, committed[0].LastSeq, live[0].LastSeq)
 			failure, ok := live[0].Failure.Get()
 			require.True(t, ok)

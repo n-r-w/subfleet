@@ -15,7 +15,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	controller "github.com/n-r-w/subfleet/internal/controller/http"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestSnapshotKeepsItsOpeningBoundary ensures later pages cannot include new commits.
@@ -25,7 +25,7 @@ func TestSnapshotKeepsItsOpeningBoundary(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	svc := New(repo, nil, nil, nil, nil, nil)
-	first := make([]state.HistoryEvent, historyPageSize)
+	first := make([]execution.HistoryEvent, historyPageSize)
 	for i := range first {
 		first[i] = historyEvent(int64(i + 1))
 	}
@@ -46,7 +46,7 @@ func TestSnapshotKeepsItsOpeningBoundary(t *testing.T) {
 			After: historyPageSize,
 			Upper: upper,
 			Limit: historyPageSize,
-		}).Return([]state.HistoryEvent{last}, nil),
+		}).Return([]execution.HistoryEvent{last}, nil),
 	)
 	stream, err := svc.OpenHistory(t.Context(), requestHistory(false))
 	require.NoError(t, err)
@@ -89,18 +89,18 @@ func TestLiveHistoryRereadsAfterCommitRaces(t *testing.T) {
 	replayed := historyEvent(2)
 	third := historyEvent(3)
 	fourth := historyEvent(4)
-	replay := repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]state.HistoryEvent{replayed}, nil)
+	replay := repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]execution.HistoryEvent{replayed}, nil)
 	cursor.After = 2
 	gomock.InOrder(
 		source.EXPECT().SubscribeHistory("sf-1").Return((<-chan struct{})(wake), func() { close(released) }),
 		repo.EXPECT().FindHistoryBoundary(gomock.Any(), "sf-1", Scope{}).Return(mo.Some(int64(2)), nil),
 		replay,
 		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).
-			DoAndReturn(func(context.Context, EventQuery) ([]state.HistoryEvent, error) {
+			DoAndReturn(func(context.Context, EventQuery) ([]execution.HistoryEvent, error) {
 				wake <- struct{}{}
 				return nil, nil
 			}),
-		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]state.HistoryEvent{third, fourth}, nil),
+		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]execution.HistoryEvent{third, fourth}, nil),
 	)
 	request := requestHistory(true)
 	request.After = 1
@@ -110,7 +110,7 @@ func TestLiveHistoryRereadsAfterCommitRaces(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act by reading replay followed by live rows after the concurrent wakeup.
-	var seen []state.HistoryEvent
+	var seen []execution.HistoryEvent
 	for range 3 {
 		event, err := stream.Next(ctx)
 		require.NoError(t, err)
@@ -119,7 +119,7 @@ func TestLiveHistoryRereadsAfterCommitRaces(t *testing.T) {
 	stream.Close()
 
 	// Assert order, exclusive resume and release of the source registration.
-	require.Equal(t, []state.HistoryEvent{replayed, third, fourth}, seen)
+	require.Equal(t, []execution.HistoryEvent{replayed, third, fourth}, seen)
 	requireClosed(t, released)
 }
 
@@ -168,7 +168,7 @@ func TestLiveHistoryMatchesInitiatorAndGitCommonDir(t *testing.T) {
 			GitCommonDir: gitDir,
 			Initiator:    mo.Some("requested"),
 		}).Return(mo.Some(second.Seq), nil),
-		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]state.HistoryEvent{first, second}, nil),
+		repo.EXPECT().ReadEventPage(gomock.Any(), cursor).Return([]execution.HistoryEvent{first, second}, nil),
 	)
 	request := requestHistory(true)
 	request.Selection.Initiator = mo.Some("requested")
@@ -199,14 +199,14 @@ func requestHistory(live bool) controller.HistoryRequest {
 }
 
 // historyEvent constructs a record at the specified committed sequence.
-func historyEvent(seq int64) state.HistoryEvent {
-	return state.HistoryEvent{
+func historyEvent(seq int64) execution.HistoryEvent {
+	return execution.HistoryEvent{
 		SessionID:    "sf-1",
 		Seq:          seq,
 		PromptNumber: 1,
-		Kind:         state.Output,
+		Kind:         execution.Output,
 		CreatedAt:    time.Time{},
-		Facts:        state.HistoryFacts{},
+		Facts:        execution.HistoryFacts{},
 	}
 }
 

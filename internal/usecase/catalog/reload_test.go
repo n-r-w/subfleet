@@ -9,7 +9,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -45,8 +45,8 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 
 		// Act by publishing during the first discovery call and listing again after its probe completes.
 		go func() {
-			agents, err := service.ListSubagents(t.Context(), state.Identity{
-				Origin:         state.Origin{},
+			agents, err := service.ListSubagents(t.Context(), delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "orchestrator",
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
@@ -60,8 +60,8 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		close(release)
 		initialResult := <-listed
 		require.NoError(t, <-failures)
-		current, err := service.ListSubagents(t.Context(), state.Identity{
-			Origin:         state.Origin{},
+		current, err := service.ListSubagents(t.Context(), delegation.Identity{
+			Origin:         delegation.Origin{},
 			Agent:          "orchestrator",
 			SessionID:      mo.None[string](),
 			OrchestratorID: mo.None[string](),
@@ -99,8 +99,8 @@ func TestInitCatalogKeepsOneSnapshotAcrossPublication(t *testing.T) {
 			},
 		)
 		service := New(initial, map[driver.Kind]AvailabilityChecker{driver.PiRPC: checker})
-		actor := state.Identity{
-			Origin:         state.Origin{},
+		actor := delegation.Identity{
+			Origin:         delegation.Origin{},
 			Agent:          config.Orchestrator,
 			SessionID:      mo.None[string](),
 			OrchestratorID: mo.None[string](),

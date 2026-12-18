@@ -15,7 +15,7 @@ import (
 
 	watchctrl "github.com/n-r-w/subfleet/internal/controller/watch"
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -158,7 +158,7 @@ func TestScopedSessionMapsSnapshotsErrorsAndJournalCursors(t *testing.T) {
 	sub2 := NewMockSubscription(ctrl)
 	client.EXPECT().Subscribe(gomock.Any(), "sf-1", int64(0)).Return(sub1)
 	sub1.EXPECT().Receive().Return(Batch{
-		Events:   []session.HistoryEvent{testTextHistoryEvent(now, 7, "first answer")},
+		Events:   []execution.HistoryEvent{testTextHistoryEvent(now, 7, "first answer")},
 		Admitted: false,
 		Err:      io.ErrUnexpectedEOF,
 		Closed:   false,
@@ -181,7 +181,7 @@ func TestScopedSessionMapsSnapshotsErrorsAndJournalCursors(t *testing.T) {
 	// Act by re-subscribing and asserting the journal resumes from cursor 7 and deduplicates repeated seq 7.
 	client.EXPECT().Subscribe(gomock.Any(), "sf-1", int64(7)).Return(sub2)
 	sub2.EXPECT().Receive().Return(Batch{
-		Events: []session.HistoryEvent{
+		Events: []execution.HistoryEvent{
 			testTextHistoryEvent(now, 7, "duplicate answer"),
 			testTextHistoryEvent(now, 8, "second answer"),
 		},
@@ -201,24 +201,24 @@ func TestScopedSessionMapsSnapshotsErrorsAndJournalCursors(t *testing.T) {
 	require.Equal(t, "second answer", journal.Snapshot().Entries[1].Detail)
 }
 
-func testTextHistoryEvent(at time.Time, seq int64, text string) session.HistoryEvent {
-	return session.HistoryEvent{
+func testTextHistoryEvent(at time.Time, seq int64, text string) execution.HistoryEvent {
+	return execution.HistoryEvent{
 		CreatedAt:    at,
-		Kind:         session.Output,
+		Kind:         execution.Output,
 		PromptNumber: 1,
 		Seq:          seq,
 		SessionID:    "sf-1",
-		Facts: session.HistoryFacts{
+		Facts: execution.HistoryFacts{
 			BackendID:        mo.None[string](),
 			PaneScreen:       mo.None[string](),
 			HandlerID:        mo.None[string](),
 			InstalledVersion: mo.None[string](),
 			ToolArgs:         nil,
 			Detail:           mo.None[string](),
-			Failure:          mo.None[session.HistoryFailure](),
+			Failure:          mo.None[execution.HistoryFailure](),
 			Failed:           mo.None[bool](),
-			OutputKind:       mo.Some(session.Text),
-			Outcome:          mo.None[session.Outcome](),
+			OutputKind:       mo.Some(execution.Text),
+			Outcome:          mo.None[execution.Outcome](),
 			Prompt:           mo.None[string](),
 			Response:         mo.None[string](),
 			ToolSubject:      mo.None[string](),

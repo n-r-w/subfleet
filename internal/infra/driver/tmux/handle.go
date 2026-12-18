@@ -10,7 +10,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
@@ -49,8 +49,8 @@ var (
 )
 
 // AttachHint identifies the pane verified at launch or recovery.
-func (h *handle) AttachHint() state.AttachHint {
-	return state.AttachHint{
+func (h *handle) AttachHint() execution.AttachHint {
+	return execution.AttachHint{
 		SocketPath: h.terminal.endpoint,
 		PaneID:     h.terminal.owned.id,
 	}

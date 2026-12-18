@@ -7,7 +7,7 @@ import (
 	"slices"
 	"sync"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 
 	operator "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
@@ -29,7 +29,7 @@ const (
 )
 
 // ListSubagents probes only permitted roles and returns those currently available.
-func (s *Service) ListSubagents(ctx context.Context, actor state.Identity) ([]mcpuc.Subagent, error) {
+func (s *Service) ListSubagents(ctx context.Context, actor delegation.Identity) ([]mcpuc.Subagent, error) {
 	cfg, names, err := s.availableSubagentNames(ctx, actor)
 	if err != nil {
 		return nil, err
@@ -54,7 +54,7 @@ type discoverySnapshot struct {
 }
 
 // loadDiscoverySnapshot evaluates tool access, workflow catalog, and available subagents from one active snapshot.
-func (s *Service) loadDiscoverySnapshot(ctx context.Context, actor state.Identity) (discoverySnapshot, error) {
+func (s *Service) loadDiscoverySnapshot(ctx context.Context, actor delegation.Identity) (discoverySnapshot, error) {
 	cfg := s.active.Load()
 	subagentsAccess, workflowsAccess, initNeeded := toolAccessFrom(cfg, actor)
 	snapshot := discoverySnapshot{
@@ -88,7 +88,7 @@ func mapDiscoverySubagents[T any](snap discoverySnapshot, build func(name, descr
 }
 
 // StartupCatalog resolves hook tool access, workflow catalog, and available subagents from one configuration snapshot.
-func (s *Service) StartupCatalog(ctx context.Context, actor state.Identity) (hook.CatalogSnapshot, error) {
+func (s *Service) StartupCatalog(ctx context.Context, actor delegation.Identity) (hook.CatalogSnapshot, error) {
 	snap, err := s.loadDiscoverySnapshot(ctx, actor)
 	if err != nil {
 		return hook.CatalogSnapshot{}, err
@@ -111,7 +111,7 @@ func (s *Service) StartupCatalog(ctx context.Context, actor state.Identity) (hoo
 }
 
 // InitCatalog resolves MCP tool access, workflow catalog, and available subagents from one configuration snapshot.
-func (s *Service) InitCatalog(ctx context.Context, actor state.Identity) (mcpuc.CatalogSnapshot, error) {
+func (s *Service) InitCatalog(ctx context.Context, actor delegation.Identity) (mcpuc.CatalogSnapshot, error) {
 	snap, err := s.loadDiscoverySnapshot(ctx, actor)
 	if err != nil {
 		return mcpuc.CatalogSnapshot{}, err
@@ -133,7 +133,9 @@ func (s *Service) InitCatalog(ctx context.Context, actor state.Identity) (mcpuc.
 }
 
 // availableSubagentNames resolves the sorted names of permitted roles whose backends are currently available.
-func (s *Service) availableSubagentNames(ctx context.Context, actor state.Identity) (*config.Config, []string, error) {
+func (s *Service) availableSubagentNames(
+	ctx context.Context, actor delegation.Identity,
+) (*config.Config, []string, error) {
 	cfg := s.active.Load()
 	available, err := s.availableSubagentNamesFrom(ctx, cfg, actor)
 	if err != nil {
@@ -146,7 +148,7 @@ func (s *Service) availableSubagentNames(ctx context.Context, actor state.Identi
 func (s *Service) availableSubagentNamesFrom(
 	ctx context.Context,
 	cfg *config.Config,
-	actor state.Identity,
+	actor delegation.Identity,
 ) ([]string, error) {
 	allowed, err := grants(cfg, actor)
 	if err != nil {

@@ -5,29 +5,29 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 )
 
 // savedHistoryRecord reads optional members without changing the existing event writer's omission rules.
 type savedHistoryRecord struct {
-	BackendID        *string              `json:"backend_session_id"`
-	Prompt           *string              `json:"prompt"`
-	Kind             *state.OutputKind    `json:"kind"`
-	Text             *string              `json:"text"`
-	Tool             *string              `json:"tool"`
-	ToolID           *string              `json:"tool_id"`
-	ToolSubject      *string              `json:"tool_subject"`
-	ToolArgs         map[string]any       `json:"tool_args"`
-	Failed           *bool                `json:"is_error"`
-	Outcome          *state.Outcome       `json:"outcome"`
-	Response         *string              `json:"response"`
-	Failure          *savedHistoryFailure `json:"failure"`
-	Detail           *string              `json:"detail"`
-	PaneScreen       *string              `json:"pane_screen"`
-	HandlerID        *string              `json:"handler_id"`
-	InstalledVersion *string              `json:"installed_version"`
+	BackendID        *string               `json:"backend_session_id"`
+	Prompt           *string               `json:"prompt"`
+	Kind             *execution.OutputKind `json:"kind"`
+	Text             *string               `json:"text"`
+	Tool             *string               `json:"tool"`
+	ToolID           *string               `json:"tool_id"`
+	ToolSubject      *string               `json:"tool_subject"`
+	ToolArgs         map[string]any        `json:"tool_args"`
+	Failed           *bool                 `json:"is_error"`
+	Outcome          *execution.Outcome    `json:"outcome"`
+	Response         *string               `json:"response"`
+	Failure          *savedHistoryFailure  `json:"failure"`
+	Detail           *string               `json:"detail"`
+	PaneScreen       *string               `json:"pane_screen"`
+	HandlerID        *string               `json:"handler_id"`
+	InstalledVersion *string               `json:"installed_version"`
 }
 
 // savedHistoryFailure reads the original diagnostic and retains the presence of its optional classification.
@@ -39,14 +39,14 @@ type savedHistoryFailure struct {
 }
 
 // decodeHistoryFacts converts the persisted representation to neutral values for inspection.
-func decodeHistoryFacts(data []byte) (state.HistoryFacts, error) {
+func decodeHistoryFacts(data []byte) (execution.HistoryFacts, error) {
 	var record savedHistoryRecord
 	if err := json.Unmarshal(data, &record, jsonopts.PreserveNumbers()); err != nil {
-		return state.HistoryFacts{}, err
+		return execution.HistoryFacts{}, err
 	}
-	var failure mo.Option[state.HistoryFailure]
+	var failure mo.Option[execution.HistoryFailure]
 	if saved := record.Failure; saved != nil {
-		failure = mo.Some(state.HistoryFailure{
+		failure = mo.Some(execution.HistoryFailure{
 			Code:           saved.Code,
 			Message:        saved.Message,
 			Uncertain:      saved.Uncertain,
@@ -54,7 +54,7 @@ func decodeHistoryFacts(data []byte) (state.HistoryFacts, error) {
 		})
 	}
 
-	return state.HistoryFacts{
+	return execution.HistoryFacts{
 		BackendID:        mo.PointerToOption(record.BackendID),
 		Prompt:           mo.PointerToOption(record.Prompt),
 		OutputKind:       mo.PointerToOption(record.Kind),

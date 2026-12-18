@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestStepIndexedToolTrackingAndBackgroundLifecycle verifies SCN.07 and SCN.08 correlation rules.
@@ -17,7 +17,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 
 	// Arrange a checkpoint that receives a backgrounded command followed by out-of-order foreground calls.
 	var c checkpoint
-	var progress []state.Progress
+	var progress []execution.Progress
 
 	// Act by emitting a single run_command at step 36 that transitions to background at step 37.
 	_, err := c.applyRecord(recordBody{
@@ -57,7 +57,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	require.Equal(t, "conv-1/task-37", c.BackgroundTasks[0].TaskID)
 	require.Equal(t, "100:0", c.BackgroundTasks[0].ToolID)
 	require.Len(t, progress, 1)
-	require.Equal(t, state.ToolCall, progress[0].Kind)
+	require.Equal(t, execution.ToolCall, progress[0].Kind)
 
 	// Act by emitting two parallel foreground calls at step 38 whose GENERIC records arrive out of order (40 before 39).
 	progress = nil
@@ -117,9 +117,9 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	require.NoError(t, err)
 
 	// Assert each ToolResult pairs to its exact step-indexed tool_id and CANCELED falls back to status text.
-	var results []state.Progress
+	var results []execution.Progress
 	for _, p := range progress {
-		if p.Kind == state.ToolResult {
+		if p.Kind == execution.ToolResult {
 			results = append(results, p)
 		}
 	}
@@ -173,7 +173,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	// Assert the background task is closed with Failed=true and exit-code text.
 	require.Empty(t, c.BackgroundTasks)
 	require.Len(t, progress, 1)
-	require.Equal(t, state.ToolResult, progress[0].Kind)
+	require.Equal(t, execution.ToolResult, progress[0].Kind)
 	require.Equal(t, "100:0", progress[0].ToolID)
 	require.True(t, progress[0].Failed)
 	require.Contains(t, progress[0].Text, "code 2")
@@ -186,7 +186,7 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 
 	// Arrange two active background tasks and one unresolved foreground call.
 	var c checkpoint
-	var progress []state.Progress
+	var progress []execution.Progress
 	c.BackgroundTasks = []backgroundTask{
 		{TaskID: "conv-1/task-10", ToolID: "10:0"},
 		{TaskID: "conv-1/task-11", ToolID: "11:0"},
@@ -227,7 +227,7 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 	require.Equal(t, "conv-1/task-11", c.BackgroundTasks[0].TaskID)
 	var toolResults []string
 	for _, p := range progress {
-		if p.Kind == state.ToolResult {
+		if p.Kind == execution.ToolResult {
 			toolResults = append(toolResults, p.ToolID)
 		}
 	}
@@ -242,7 +242,7 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 	require.True(t, ok)
 	require.True(t, res.Stopped)
 	require.Len(t, res.Progress, 1)
-	require.Equal(t, state.ToolResult, res.Progress[0].Kind)
+	require.Equal(t, execution.ToolResult, res.Progress[0].Kind)
 	require.Equal(t, "11:0", res.Progress[0].ToolID)
 	require.False(t, res.Progress[0].Failed)
 	require.Len(t, c.BackgroundTasks, 1)

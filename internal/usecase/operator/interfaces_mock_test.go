@@ -15,7 +15,8 @@ import (
 	context "context"
 	reflect "reflect"
 
-	session "github.com/n-r-w/subfleet/internal/domain/session"
+	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
+	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -45,11 +46,11 @@ func (m *MockSessionSource) EXPECT() *MockSessionSourceMockRecorder {
 }
 
 // InspectLiveSessions mocks base method.
-func (m *MockSessionSource) InspectLiveSessions() (map[string]session.View, map[string]session.AttachHint) {
+func (m *MockSessionSource) InspectLiveSessions() (map[string]delegation.View, map[string]execution.AttachHint) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "InspectLiveSessions")
-	ret0, _ := ret[0].(map[string]session.View)
-	ret1, _ := ret[1].(map[string]session.AttachHint)
+	ret0, _ := ret[0].(map[string]delegation.View)
+	ret1, _ := ret[1].(map[string]execution.AttachHint)
 	return ret0, ret1
 }
 
@@ -129,10 +130,10 @@ func (mr *MockSessionQueryRepositoryMockRecorder) ListOperatorSessions(arg0, arg
 }
 
 // ReadEventPage mocks base method.
-func (m *MockSessionQueryRepository) ReadEventPage(arg0 context.Context, arg1 EventQuery) ([]session.HistoryEvent, error) {
+func (m *MockSessionQueryRepository) ReadEventPage(arg0 context.Context, arg1 EventQuery) ([]execution.HistoryEvent, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReadEventPage", arg0, arg1)
-	ret0, _ := ret[0].([]session.HistoryEvent)
+	ret0, _ := ret[0].([]execution.HistoryEvent)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

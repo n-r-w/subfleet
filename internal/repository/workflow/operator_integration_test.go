@@ -10,7 +10,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
@@ -114,7 +114,7 @@ func TestRunEventsHistory(t *testing.T) {
 		nil,
 	)
 	require.NoError(t, err)
-	origin := session.Origin{
+	origin := delegation.Origin{
 		Initiator:    "orchestrator",
 		CWD:          "/repo",
 		PhysicalCWD:  "/repo",

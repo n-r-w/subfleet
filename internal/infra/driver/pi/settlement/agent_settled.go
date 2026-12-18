@@ -8,10 +8,9 @@ import (
 	"errors"
 	"strings"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
-	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 const (
@@ -28,7 +27,7 @@ const (
 
 // Result holds the terminal settlement and failure classification for one Pi turn.
 type Result struct {
-	Settlement session.Settlement
+	Settlement execution.Settlement
 	Aborted    bool
 	HasFailure bool
 }
@@ -106,7 +105,7 @@ func (o *Observation) Reset() {
 }
 
 // Observe decodes a message_end envelope and normalizes final messages in block order.
-func (o *Observation) Observe(record framing.Envelope) []state.Progress {
+func (o *Observation) Observe(record framing.Envelope) []execution.Progress {
 	var m message
 	if err := json.Unmarshal(record.Message, &m); err != nil {
 		return nil
@@ -125,7 +124,7 @@ func (o *Observation) Settle(flag *bool) Result {
 		}
 	}
 	return Result{
-		Settlement: session.Settlement{
+		Settlement: execution.Settlement{
 			Response:     o.text,
 			Failure:      failure,
 			Stopped:      false,
@@ -137,16 +136,16 @@ func (o *Observation) Settle(flag *bool) Result {
 }
 
 // observeMessage normalizes final messages in block order and tracks assistant retries.
-func (o *Observation) observeMessage(m message) []state.Progress {
+func (o *Observation) observeMessage(m message) []execution.Progress {
 	switch m.Role {
 	case roleToolResult:
 		var id string
 		if err := json.Unmarshal(m.ToolCallID, &id); err != nil && m.ToolCallID.Kind() == '0' {
 			id = string(m.ToolCallID)
 		}
-		return []state.Progress{
+		return []execution.Progress{
 			{
-				Kind:    state.ToolResult,
+				Kind:    execution.ToolResult,
 				Text:    m.text(),
 				Tool:    "",
 				ToolID:  id,
@@ -163,12 +162,12 @@ func (o *Observation) observeMessage(m message) []state.Progress {
 }
 
 // observeAssistant clears failed-attempt text when a later successful message establishes recovery.
-func (o *Observation) observeAssistant(m message) []state.Progress {
+func (o *Observation) observeAssistant(m message) []execution.Progress {
 	var blocks []block
 	if len(m.Content) != 0 && json.Unmarshal(m.Content, &blocks) != nil {
 		return nil
 	}
-	progress := make([]state.Progress, 0, len(blocks))
+	progress := make([]execution.Progress, 0, len(blocks))
 	var text []string
 	valid, tools := true, false
 	for _, b := range blocks {
@@ -176,8 +175,8 @@ func (o *Observation) observeAssistant(m message) []state.Progress {
 		case blockText:
 			progress = append(
 				progress,
-				state.Progress{
-					Kind:    state.Text,
+				execution.Progress{
+					Kind:    execution.Text,
 					Text:    b.Text,
 					Tool:    "",
 					ToolID:  "",
@@ -190,8 +189,8 @@ func (o *Observation) observeAssistant(m message) []state.Progress {
 		case blockThinking:
 			progress = append(
 				progress,
-				state.Progress{
-					Kind:    state.Thinking,
+				execution.Progress{
+					Kind:    execution.Thinking,
 					Text:    b.Thinking,
 					Tool:    "",
 					ToolID:  "",
@@ -204,8 +203,8 @@ func (o *Observation) observeAssistant(m message) []state.Progress {
 			tools = true
 			args := common.ToolArguments(b.Arguments)
 			subject := common.DefaultToolSubject(args)
-			progress = append(progress, state.Progress{
-				Kind:    state.ToolCall,
+			progress = append(progress, execution.Progress{
+				Kind:    execution.ToolCall,
 				Text:    "",
 				Tool:    b.Name,
 				ToolID:  b.ID,
@@ -216,8 +215,8 @@ func (o *Observation) observeAssistant(m message) []state.Progress {
 			if m.failed() {
 				progress = append(
 					progress,
-					state.Progress{
-						Kind:    state.ToolResult,
+					execution.Progress{
+						Kind:    execution.ToolResult,
 						Text:    "Pi did not execute the tool",
 						Tool:    "",
 						ToolID:  b.ID,
@@ -241,8 +240,8 @@ func (o *Observation) observeAssistant(m message) []state.Progress {
 		}
 		progress = append(
 			progress,
-			state.Progress{
-				Kind:    state.Diagnostic,
+			execution.Progress{
+				Kind:    execution.Diagnostic,
 				Text:    cause.Error(),
 				Tool:    "",
 				ToolID:  "",

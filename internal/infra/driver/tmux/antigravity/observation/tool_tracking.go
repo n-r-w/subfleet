@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 const (
@@ -57,14 +57,14 @@ type backgroundTask struct {
 }
 
 // closingBackgroundProgress builds settlement-only ToolResult entries for still-open backgrounded calls.
-func (c *checkpoint) closingBackgroundProgress() []state.Progress {
+func (c *checkpoint) closingBackgroundProgress() []execution.Progress {
 	if len(c.BackgroundTasks) == 0 {
 		return nil
 	}
-	entries := make([]state.Progress, 0, len(c.BackgroundTasks))
+	entries := make([]execution.Progress, 0, len(c.BackgroundTasks))
 	for _, task := range c.BackgroundTasks {
-		entries = append(entries, state.Progress{
-			Kind:    state.ToolResult,
+		entries = append(entries, execution.Progress{
+			Kind:    execution.ToolResult,
 			Text:    backgroundSettledNote,
 			Tool:    "",
 			ToolID:  task.ToolID,
@@ -77,7 +77,7 @@ func (c *checkpoint) closingBackgroundProgress() []state.Progress {
 }
 
 // applyGeneric pairs a GENERIC tool record by step index (falling back only when step_index is absent).
-func (c *checkpoint) applyGeneric(r recordBody, progress *[]state.Progress) {
+func (c *checkpoint) applyGeneric(r recordBody, progress *[]execution.Progress) {
 	if !isHandledGenericStatus(r.Status) || len(c.PendingCalls) == 0 {
 		return
 	}
@@ -106,8 +106,8 @@ func (c *checkpoint) applyGeneric(r recordBody, progress *[]state.Progress) {
 	if detail != "" && content != "" {
 		detail += "\n"
 	}
-	*progress = append(*progress, state.Progress{
-		Kind:    state.ToolResult,
+	*progress = append(*progress, execution.Progress{
+		Kind:    execution.ToolResult,
 		Text:    detail + content,
 		Tool:    "",
 		ToolID:  matched.ToolID,
@@ -164,7 +164,7 @@ func extractBackgroundTaskID(content string, stepIndex *int64, toolID string) st
 }
 
 // applySystemMessage closes tracked background tasks when completion or bulk-stop notices arrive.
-func (c *checkpoint) applySystemMessage(r recordBody, progress *[]state.Progress) {
+func (c *checkpoint) applySystemMessage(r recordBody, progress *[]execution.Progress) {
 	if len(c.BackgroundTasks) == 0 {
 		return
 	}
@@ -174,8 +174,8 @@ func (c *checkpoint) applySystemMessage(r recordBody, progress *[]state.Progress
 	}
 	if sender == systemSenderName && bulkTasksStoppedPattern.MatchString(body) {
 		for _, task := range c.BackgroundTasks {
-			*progress = append(*progress, state.Progress{
-				Kind:    state.ToolResult,
+			*progress = append(*progress, execution.Progress{
+				Kind:    execution.ToolResult,
 				Text:    "",
 				Tool:    "",
 				ToolID:  task.ToolID,
@@ -195,13 +195,13 @@ func (c *checkpoint) applySystemMessage(r recordBody, progress *[]state.Progress
 }
 
 // resolveBackgroundTask removes a tracked background task by exact ID or "/<target>" suffix and emits ToolResult.
-func (c *checkpoint) resolveBackgroundTask(target string, failed bool, text string, progress *[]state.Progress) {
+func (c *checkpoint) resolveBackgroundTask(target string, failed bool, text string, progress *[]execution.Progress) {
 	for i := range c.BackgroundTasks {
 		task := c.BackgroundTasks[i]
 		if task.TaskID == target || strings.HasSuffix(task.TaskID, "/"+target) {
 			c.BackgroundTasks = slices.Delete(c.BackgroundTasks, i, i+1)
-			*progress = append(*progress, state.Progress{
-				Kind:    state.ToolResult,
+			*progress = append(*progress, execution.Progress{
+				Kind:    execution.ToolResult,
 				Text:    text,
 				Tool:    "",
 				ToolID:  task.ToolID,

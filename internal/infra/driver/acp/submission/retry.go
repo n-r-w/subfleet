@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
@@ -91,7 +91,7 @@ func (s *State) CancelPendingRetry(ctx context.Context) error {
 		return nil
 	}
 	s.clearTurnState()
-	return s.Emit(ctx, session.NewSettlementEvent(s.Epoch, session.Settlement{
+	return s.Emit(ctx, session.NewSettlementEvent(s.Epoch, execution.Settlement{
 		Response:     "",
 		Failure:      nil,
 		Stopped:      true,
@@ -141,8 +141,8 @@ func (s *State) clearTurnState() {
 
 // emitDiagnostic publishes one user-facing diagnostic progress event.
 func (s *State) emitDiagnostic(ctx context.Context, msg string) error {
-	diag := state.Progress{
-		Kind:    state.Diagnostic,
+	diag := execution.Progress{
+		Kind:    execution.Diagnostic,
 		Text:    msg,
 		Tool:    "",
 		ToolID:  "",

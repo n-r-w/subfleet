@@ -8,12 +8,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 )
 
 // filterBlock applies a fresh turn-scoped block filter to a single text block.
-func filterBlock(kind state.OutputKind, text string) (string, bool) {
+func filterBlock(kind execution.OutputKind, text string) (string, bool) {
 	return newBlockFilter()(kind, text)
 }
 
@@ -22,27 +22,27 @@ func TestFilterBlockAndRetryNotice(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a standalone retry notice and a mixed block containing a retry notice plus answer text.
-	filtered, keep := filterBlock(state.Text, "⚠ Model produced invalid output.")
+	filtered, keep := filterBlock(execution.Text, "⚠ Model produced invalid output.")
 	require.False(t, keep)
 	require.Empty(t, filtered)
 
-	filtered, keep = filterBlock(state.Text, "⚠ Model produced invalid output.\nFinal answer.")
+	filtered, keep = filterBlock(execution.Text, "⚠ Model produced invalid output.\nFinal answer.")
 	require.True(t, keep)
 	require.Equal(t, "Final answer.", filtered)
 
 	// Assert thinking blocks are never filtered.
-	filtered, keep = filterBlock(state.Thinking, "⚠ Model produced invalid output.")
+	filtered, keep = filterBlock(execution.Thinking, "⚠ Model produced invalid output.")
 	require.True(t, keep)
 	require.Equal(t, "⚠ Model produced invalid output.", filtered)
 
 	// Arrange indented Markdown code blocks with and without a retry notice line.
 	indented := "    func main() {\n        println(\"hi\")\n    }\n"
-	keptPlain, okPlain := filterBlock(state.Text, indented)
+	keptPlain, okPlain := filterBlock(execution.Text, indented)
 	require.True(t, okPlain)
 	require.Equal(t, indented, keptPlain)
 
 	withRetry := "⚠ Model produced invalid output.\n" + indented
-	keptRetry, okRetry := filterBlock(state.Text, withRetry)
+	keptRetry, okRetry := filterBlock(execution.Text, withRetry)
 	require.True(t, okRetry)
 	require.Equal(t, indented, keptRetry)
 
@@ -92,7 +92,7 @@ func TestClassifyUpstreamFailurePrefixes(t *testing.T) {
 	for _, notice := range notices {
 		t.Run(notice, func(t *testing.T) {
 			t.Parallel()
-			filtered, keep := filterBlock(state.Text, notice)
+			filtered, keep := filterBlock(execution.Text, notice)
 			require.False(t, keep)
 			require.Empty(t, filtered)
 
@@ -205,7 +205,7 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 
 	// Negative control: ordinary non-warning assistant prose discussing poison terms settles as completed.
 	prose := "The error INVALID_THINKING_SIGNATURE or Failed to rebuild agent means the session is poisoned."
-	kept, ok := filterBlock(state.Text, prose)
+	kept, ok := filterBlock(execution.Text, prose)
 	require.True(t, ok)
 	require.Equal(t, prose, kept)
 	normalRes := classifyTurn(submission.TurnInput{
@@ -270,8 +270,8 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 
 	// Act: stream a fenced code block split across two filterBlock flushes within one turn.
 	turnFilter := newBlockFilter()
-	part1, keep1 := turnFilter(state.Text, "Example:\n```text")
-	part2, keep2 := turnFilter(state.Text, standalone+"\n```")
+	part1, keep1 := turnFilter(execution.Text, "Example:\n```text")
+	part2, keep2 := turnFilter(execution.Text, standalone+"\n```")
 
 	// Assert both parts are preserved verbatim and the completed turn settles without failure.
 	require.True(t, keep1)
@@ -291,7 +291,7 @@ func TestFencedCodeBlocksPreserveWarningExamples(t *testing.T) {
 
 	// Assert tilde fences also protect warning examples and a fresh turn filter does not inherit open fences.
 	tildeBlock := "~~~\n⚠ Individual quota reached\n~~~"
-	keptTilde, okTilde := filterBlock(state.Text, tildeBlock)
+	keptTilde, okTilde := filterBlock(execution.Text, tildeBlock)
 	require.True(t, okTilde)
 	require.Equal(t, tildeBlock, keptTilde)
 	tildeRes := classifyTurn(submission.TurnInput{

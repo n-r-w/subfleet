@@ -10,7 +10,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestSubscriptionReceiveBatchesAdmissionEventsAndClosure verifies transport-native batching semantics.
@@ -35,14 +35,14 @@ func TestSubscriptionReceiveBatchesAdmissionEventsAndClosure(t *testing.T) {
 	require.False(t, admitted.Closed)
 
 	// Act on buffered event followed immediately by a trailing read failure.
-	var ev session.HistoryEvent
+	var ev execution.HistoryEvent
 	ev.Seq = 7
 	sub.queue <- delivery{
 		event: mo.Some(ev),
 		err:   nil,
 	}
 	sub.queue <- delivery{
-		event: mo.None[session.HistoryEvent](),
+		event: mo.None[execution.HistoryEvent](),
 		err:   io.ErrUnexpectedEOF,
 	}
 	batch := sub.Receive()

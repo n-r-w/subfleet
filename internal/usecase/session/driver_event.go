@@ -6,7 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // DriverEventKind discriminates messages on the actor's ordered driver stream.
@@ -36,14 +36,6 @@ const (
 // ErrStaleHandle indicates that the actor detached this handle generation.
 var ErrStaleHandle = errors.New("stale session handle")
 
-// Settlement is the outcome produced by the backend's terminal observation.
-type Settlement struct {
-	Response     string
-	Failure      error
-	Stopped      bool
-	NonResumable bool
-}
-
 // DriverState carries opaque JSON updates; an explicitly empty runtime removes the retained resource.
 type DriverState struct {
 	Runtime     mo.Option[string]
@@ -57,10 +49,10 @@ type DriverEvent struct {
 	Ack           chan error
 	BackendID     mo.Option[string]
 	Binding       PreparedLaunch
-	Progress      mo.Option[state.Progress]
-	ProgressBatch []state.Progress // ProgressBatch shares the checkpoint or outcome of one observation.
-	PriorTurns    int64            // PriorTurns attributes delayed output to an earlier prompt on the same handle.
-	Result        mo.Option[Settlement]
+	Progress      mo.Option[execution.Progress]
+	ProgressBatch []execution.Progress // ProgressBatch shares the checkpoint or outcome of one observation.
+	PriorTurns    int64                // PriorTurns attributes delayed output to an earlier prompt on the same handle.
+	Result        mo.Option[execution.Settlement]
 	Cause         error
 	DriverState   DriverState
 	PaneScreen    string
@@ -74,10 +66,10 @@ func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 		Ack:           make(chan error, 1),
 		BackendID:     mo.None[string](),
 		Binding:       PreparedLaunch{},
-		Progress:      mo.None[state.Progress](),
+		Progress:      mo.None[execution.Progress](),
 		ProgressBatch: nil,
 		PriorTurns:    0,
-		Result:        mo.None[Settlement](),
+		Result:        mo.None[execution.Settlement](),
 		Cause:         nil,
 		DriverState:   DriverState{},
 		PaneScreen:    "",
@@ -99,7 +91,7 @@ func NewLaunchBoundEvent(epoch uint64, binding PreparedLaunch) DriverEvent {
 }
 
 // NewOutputEvent constructs normalized progress for the active turn.
-func NewOutputEvent(epoch uint64, progress state.Progress) DriverEvent {
+func NewOutputEvent(epoch uint64, progress execution.Progress) DriverEvent {
 	return DriverEvent{
 		Kind:          Output,
 		HandleEpoch:   epoch,
@@ -109,7 +101,7 @@ func NewOutputEvent(epoch uint64, progress state.Progress) DriverEvent {
 		Progress:      mo.Some(progress),
 		ProgressBatch: nil,
 		PriorTurns:    0,
-		Result:        mo.None[Settlement](),
+		Result:        mo.None[execution.Settlement](),
 		Cause:         nil,
 		DriverState:   DriverState{},
 		PaneScreen:    "",
@@ -117,14 +109,14 @@ func NewOutputEvent(epoch uint64, progress state.Progress) DriverEvent {
 }
 
 // NewSettlementEvent reports a terminal observation after all preceding outputs.
-func NewSettlementEvent(epoch uint64, result Settlement) DriverEvent {
+func NewSettlementEvent(epoch uint64, result execution.Settlement) DriverEvent {
 	return DriverEvent{
 		Kind:          TurnSettled,
 		HandleEpoch:   epoch,
 		Ack:           nil,
 		BackendID:     mo.None[string](),
 		Binding:       PreparedLaunch{},
-		Progress:      mo.None[state.Progress](),
+		Progress:      mo.None[execution.Progress](),
 		ProgressBatch: nil,
 		PriorTurns:    0,
 		Result:        mo.Some(result),
@@ -152,10 +144,10 @@ func newDriverFailure(kind DriverEventKind, epoch uint64, cause error) DriverEve
 		Ack:           nil,
 		BackendID:     mo.None[string](),
 		Binding:       PreparedLaunch{},
-		Progress:      mo.None[state.Progress](),
+		Progress:      mo.None[execution.Progress](),
 		ProgressBatch: nil,
 		PriorTurns:    0,
-		Result:        mo.None[Settlement](),
+		Result:        mo.None[execution.Settlement](),
 		Cause:         cause,
 		DriverState:   DriverState{},
 		PaneScreen:    "",

@@ -8,7 +8,7 @@ import (
 
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -31,7 +31,7 @@ func (s *Service) ListWorkflows(
 // ActivateWorkflow starts or replaces a workflow run against one enabled catalog snapshot.
 func (s *Service) ActivateWorkflow(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 	req mcpcontroller.Activation,
 ) (workflow.Run, error) {
 	catalog, err := s.requireWorkflowCatalog()
@@ -58,7 +58,7 @@ func (s *Service) ActivateWorkflow(
 // FindWorkflows returns unfinished workflow runs accessible to the authorized caller.
 func (s *Service) FindWorkflows(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 	cwd string,
 ) ([]mcpcontroller.Candidate, error) {
 	if _, err := s.requireWorkflowCatalog(); err != nil {
@@ -82,7 +82,7 @@ func (s *Service) FindWorkflows(
 // InspectWorkflow returns the current state and guidance for one authorized workflow run.
 func (s *Service) InspectWorkflow(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 	runID string,
 ) (workflow.Run, error) {
 	if _, err := s.requireWorkflowCatalog(); err != nil {
@@ -98,7 +98,7 @@ func (s *Service) InspectWorkflow(
 // TransitionWorkflow moves an authorized workflow run to a permitted destination stage.
 func (s *Service) TransitionWorkflow(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 	req mcpcontroller.Move,
 ) (workflow.Run, bool, error) {
 	if _, err := s.requireWorkflowCatalog(); err != nil {
@@ -123,7 +123,7 @@ func (s *Service) TransitionWorkflow(
 // ExitWorkflow ends an authorized workflow run at the observed revision.
 func (s *Service) ExitWorkflow(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 	run mcpcontroller.Selection,
 	reason string,
 ) (workflow.Run, error) {
@@ -138,7 +138,7 @@ func (s *Service) ExitWorkflow(
 }
 
 // workflowWriter observes residency only to preserve last-activity accounting.
-func (s *Service) workflowWriter(actor session.Identity) WorkflowCaller {
+func (s *Service) workflowWriter(actor delegation.Identity) WorkflowCaller {
 	id, delegated := actor.SessionID.Get()
 	return WorkflowCaller{
 		Identity: actor,
@@ -159,11 +159,11 @@ func (s *Service) requireWorkflowCatalog() (config.WorkflowCatalog, error) {
 func (s *Service) workflowCaller(
 	ctx context.Context,
 	sessionID mo.Option[string],
-) (session.Identity, error) {
+) (delegation.Identity, error) {
 	actor, err := s.orchestrators.Identify(ctx, sessionID)
 	if err != nil {
-		if _, refused := errors.AsType[session.RejectionError](err); !refused {
-			return session.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)
+		if _, refused := errors.AsType[delegation.RejectionError](err); !refused {
+			return delegation.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)
 		}
 	}
 	return actor, err
@@ -172,15 +172,15 @@ func (s *Service) workflowCaller(
 // workflowAuthorizedCaller resolves a delegated caller by bound session or a standalone caller by orchestrator token.
 func (s *Service) workflowAuthorizedCaller(
 	ctx context.Context,
-	creds session.Credentials,
-) (session.Identity, error) {
+	creds delegation.Credentials,
+) (delegation.Identity, error) {
 	if creds.SessionID.IsSome() {
 		return s.workflowCaller(ctx, creds.SessionID)
 	}
 	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
 	if err != nil {
-		if _, refused := errors.AsType[session.RejectionError](err); !refused {
-			return session.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)
+		if _, refused := errors.AsType[delegation.RejectionError](err); !refused {
+			return delegation.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)
 		}
 	}
 	return actor, err

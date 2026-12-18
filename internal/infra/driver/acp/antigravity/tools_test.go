@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 )
 
@@ -206,12 +206,12 @@ func TestCoalescerPreservesNormalizedExecuteToolOnUpdate(t *testing.T) {
 
 	// Assert both ToolCall and ToolResult keep Tool="execute", Subject="echo ok", and normalized JSON output.
 	require.Len(t, ev1.Outputs, 1)
-	require.Equal(t, state.ToolCall, ev1.Outputs[0].Kind)
+	require.Equal(t, execution.ToolCall, ev1.Outputs[0].Kind)
 	require.Equal(t, "execute", ev1.Outputs[0].Tool)
 	require.Equal(t, "echo ok", ev1.Outputs[0].Subject)
 
 	require.Len(t, ev2.Outputs, 1)
-	require.Equal(t, state.ToolResult, ev2.Outputs[0].Kind)
+	require.Equal(t, execution.ToolResult, ev2.Outputs[0].Kind)
 	require.Equal(t, "execute", ev2.Outputs[0].Tool)
 	require.JSONEq(t, `{"exit_code":0,"output":"ok"}`, ev2.Outputs[0].Text)
 }
@@ -236,13 +236,13 @@ func TestCoalescerPreservesNormalizedOtherToolOnUpdate(t *testing.T) {
 
 	// Assert both ToolCall and ToolResult keep the stripped MCP tool name and ToolCall records toolSummary as Subject.
 	require.Len(t, ev1.Outputs, 1)
-	require.Equal(t, state.ToolCall, ev1.Outputs[0].Kind)
+	require.Equal(t, execution.ToolCall, ev1.Outputs[0].Kind)
 	require.Equal(t, "mcp_pi-workflows_workflow_transition", ev1.Outputs[0].Tool)
 	require.Equal(t, "Advance workflow to verify_implementation", ev1.Outputs[0].Subject)
 	require.Equal(t, "verify_implementation", ev1.Outputs[0].Args["stage_id"])
 
 	require.Len(t, ev2.Outputs, 1)
-	require.Equal(t, state.ToolResult, ev2.Outputs[0].Kind)
+	require.Equal(t, execution.ToolResult, ev2.Outputs[0].Kind)
 	require.Equal(t, "mcp_pi-workflows_workflow_transition", ev2.Outputs[0].Tool)
 	require.Equal(t, "stage activated", ev2.Outputs[0].Text)
 }

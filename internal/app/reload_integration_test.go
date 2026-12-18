@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
 
 	"github.com/samber/mo"
@@ -150,9 +151,10 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	now := time.Now()
 	const hash = "reload-fixture"
 	repo := repository.New(service.db, nil)
+	owners := registration.New(service.db)
 	require.NoError(
 		t,
-		repo.CreateOrchestrator(ctx, orchestrator.NewOrchestrator{
+		owners.CreateOrchestrator(ctx, orchestrator.NewOrchestrator{
 			ParentSessionID: mo.None[string](),
 			TokenHash:       hash,
 			InitializedAt:   now,
@@ -161,7 +163,7 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 			GitCommonDir:    mo.None[string](),
 		}),
 	)
-	owner, err := repo.OrchestratorID(ctx, hash, mo.None[string]())
+	owner, err := owners.OrchestratorID(ctx, hash, mo.None[string]())
 	require.NoError(t, err)
 	launch, err := repo.CreateSession(ctx, session.NewSession{
 		Assignment: mo.None[workflow.Run](),

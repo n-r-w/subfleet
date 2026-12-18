@@ -15,7 +15,8 @@ import (
 	context "context"
 	reflect "reflect"
 
-	session "github.com/n-r-w/subfleet/internal/domain/session"
+	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
+	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
@@ -46,7 +47,7 @@ func (m *MockUsecase) EXPECT() *MockUsecaseMockRecorder {
 }
 
 // ActivateWorkflow mocks base method.
-func (m *MockUsecase) ActivateWorkflow(ctx context.Context, creds session.Credentials, req Activation) (workflow.Run, error) {
+func (m *MockUsecase) ActivateWorkflow(ctx context.Context, creds delegation.Credentials, req Activation) (workflow.Run, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ActivateWorkflow", ctx, creds, req)
 	ret0, _ := ret[0].(workflow.Run)
@@ -61,7 +62,7 @@ func (mr *MockUsecaseMockRecorder) ActivateWorkflow(ctx, creds, req any) *gomock
 }
 
 // ExitWorkflow mocks base method.
-func (m *MockUsecase) ExitWorkflow(ctx context.Context, creds session.Credentials, run Selection, reason string) (workflow.Run, error) {
+func (m *MockUsecase) ExitWorkflow(ctx context.Context, creds delegation.Credentials, run Selection, reason string) (workflow.Run, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ExitWorkflow", ctx, creds, run, reason)
 	ret0, _ := ret[0].(workflow.Run)
@@ -76,7 +77,7 @@ func (mr *MockUsecaseMockRecorder) ExitWorkflow(ctx, creds, run, reason any) *go
 }
 
 // FindWorkflows mocks base method.
-func (m *MockUsecase) FindWorkflows(ctx context.Context, creds session.Credentials, cwd string) ([]Candidate, error) {
+func (m *MockUsecase) FindWorkflows(ctx context.Context, creds delegation.Credentials, cwd string) ([]Candidate, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "FindWorkflows", ctx, creds, cwd)
 	ret0, _ := ret[0].([]Candidate)
@@ -121,7 +122,7 @@ func (mr *MockUsecaseMockRecorder) Initialize(ctx, sessionID, cwd any) *gomock.C
 }
 
 // InspectWorkflow mocks base method.
-func (m *MockUsecase) InspectWorkflow(ctx context.Context, creds session.Credentials, runID string) (workflow.Run, error) {
+func (m *MockUsecase) InspectWorkflow(ctx context.Context, creds delegation.Credentials, runID string) (workflow.Run, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "InspectWorkflow", ctx, creds, runID)
 	ret0, _ := ret[0].(workflow.Run)
@@ -136,7 +137,7 @@ func (mr *MockUsecaseMockRecorder) InspectWorkflow(ctx, creds, runID any) *gomoc
 }
 
 // ListSubagents mocks base method.
-func (m *MockUsecase) ListSubagents(ctx context.Context, creds session.Credentials) ([]Subagent, error) {
+func (m *MockUsecase) ListSubagents(ctx context.Context, creds delegation.Credentials) ([]Subagent, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListSubagents", ctx, creds)
 	ret0, _ := ret[0].([]Subagent)
@@ -181,7 +182,7 @@ func (mr *MockUsecaseMockRecorder) ListWorkflows(ctx, sessionID any) *gomock.Cal
 }
 
 // SendSubagent mocks base method.
-func (m *MockUsecase) SendSubagent(ctx context.Context, creds session.Credentials, localID, message string) error {
+func (m *MockUsecase) SendSubagent(ctx context.Context, creds delegation.Credentials, localID, message string) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SendSubagent", ctx, creds, localID, message)
 	ret0, _ := ret[0].(error)
@@ -195,7 +196,7 @@ func (mr *MockUsecaseMockRecorder) SendSubagent(ctx, creds, localID, message any
 }
 
 // StartSubagent mocks base method.
-func (m *MockUsecase) StartSubagent(ctx context.Context, creds session.Credentials, req StartRequest) (string, error) {
+func (m *MockUsecase) StartSubagent(ctx context.Context, creds delegation.Credentials, req StartRequest) (string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "StartSubagent", ctx, creds, req)
 	ret0, _ := ret[0].(string)
@@ -210,10 +211,10 @@ func (mr *MockUsecaseMockRecorder) StartSubagent(ctx, creds, req any) *gomock.Ca
 }
 
 // StopSubagent mocks base method.
-func (m *MockUsecase) StopSubagent(ctx context.Context, creds session.Credentials, localID string) (session.Outcome, error) {
+func (m *MockUsecase) StopSubagent(ctx context.Context, creds delegation.Credentials, localID string) (execution.Outcome, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "StopSubagent", ctx, creds, localID)
-	ret0, _ := ret[0].(session.Outcome)
+	ret0, _ := ret[0].(execution.Outcome)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -225,10 +226,10 @@ func (mr *MockUsecaseMockRecorder) StopSubagent(ctx, creds, localID any) *gomock
 }
 
 // SubagentStatus mocks base method.
-func (m *MockUsecase) SubagentStatus(ctx context.Context, creds session.Credentials, localID string) ([]session.View, error) {
+func (m *MockUsecase) SubagentStatus(ctx context.Context, creds delegation.Credentials, localID string) ([]delegation.View, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SubagentStatus", ctx, creds, localID)
-	ret0, _ := ret[0].([]session.View)
+	ret0, _ := ret[0].([]delegation.View)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -255,7 +256,7 @@ func (mr *MockUsecaseMockRecorder) ToolAccess(ctx, sessionID any) *gomock.Call {
 }
 
 // TransitionWorkflow mocks base method.
-func (m *MockUsecase) TransitionWorkflow(ctx context.Context, creds session.Credentials, req Move) (workflow.Run, bool, error) {
+func (m *MockUsecase) TransitionWorkflow(ctx context.Context, creds delegation.Credentials, req Move) (workflow.Run, bool, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "TransitionWorkflow", ctx, creds, req)
 	ret0, _ := ret[0].(workflow.Run)
@@ -271,7 +272,7 @@ func (mr *MockUsecaseMockRecorder) TransitionWorkflow(ctx, creds, req any) *gomo
 }
 
 // WaitSubagents mocks base method.
-func (m *MockUsecase) WaitSubagents(ctx context.Context, creds session.Credentials, req WaitRequest, onProgress func(context.Context, WaitProgress)) (WaitResult, error) {
+func (m *MockUsecase) WaitSubagents(ctx context.Context, creds delegation.Credentials, req WaitRequest, onProgress func(context.Context, WaitProgress)) (WaitResult, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "WaitSubagents", ctx, creds, req, onProgress)
 	ret0, _ := ret[0].(WaitResult)

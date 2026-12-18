@@ -6,14 +6,14 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // SettlementResult carries the calculated turn outcome from the selected settlement algorithm.
 type SettlementResult struct {
-	Settlement session.Settlement
+	Settlement execution.Settlement
 	Aborted    bool
 	HasFailure bool
 }
@@ -21,7 +21,7 @@ type SettlementResult struct {
 // SettlementCallbacks decouples RPC stream dispatch from the selected settlement implementation.
 type SettlementCallbacks struct {
 	Reset   func()
-	Observe func(record framing.Envelope) []state.Progress
+	Observe func(record framing.Envelope) []execution.Progress
 	Settle  func(aborted *bool) SettlementResult
 }
 

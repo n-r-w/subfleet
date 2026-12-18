@@ -15,7 +15,8 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
@@ -49,19 +50,16 @@ func TestWaitDefaultsToAllForThirtyMinutes(t *testing.T) {
 func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 	t.Parallel()
 	// Arrange an empty committed response and a later live storage diagnostic.
-	view := session.View{
-		ID:          "sf-7",
-		LocalID:     "sf-1",
-		Agent:       "worker",
-		Description: "test",
-		Status:      session.Error,
-		Revision:    7,
-		LastSeq:     7,
-		HasRuntime:  false,
-		Outcome:     mo.Some(session.Completed),
-		Response:    mo.Some(""),
+	turnState := execution.State{
+		ID:         "sf-7",
+		Status:     execution.Error,
+		Revision:   7,
+		LastSeq:    7,
+		HasRuntime: false,
+		Outcome:    mo.Some(execution.Completed),
+		Response:   mo.Some(""),
 		Failure: mo.Some(
-			session.FailureError{
+			execution.FailureError{
 				Code:           "storage_write_failed",
 				Cause:          errors.New("original diagnostic write failure"),
 				Uncertain:      false,
@@ -69,13 +67,19 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 			},
 		),
 	}
+	view := delegation.View{
+		State:       turnState,
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "test",
+	}
 	// Act by formatting the wait result for that session.
 	output := formatWaitTurn(&view)
 	// Assert the committed result includes its empty answer but not the unrelated failure.
 	empty := ""
 	require.Equal(t, turnOutput{
 		ID:       "sf-1",
-		Outcome:  session.Completed,
+		Outcome:  execution.Completed,
 		Response: &empty,
 	}, output)
 }

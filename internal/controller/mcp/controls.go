@@ -5,7 +5,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 const (
@@ -31,7 +31,7 @@ type sendInput struct {
 
 // stopOutput returns the outcome after releasing work.
 type stopOutput struct {
-	Outcome session.Outcome `json:"outcome"`
+	Outcome execution.Outcome `json:"outcome"`
 }
 
 // registerControls exposes commands for existing conversations.

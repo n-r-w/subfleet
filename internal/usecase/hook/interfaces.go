@@ -8,7 +8,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -30,7 +30,7 @@ type Subagent struct {
 // Initialization holds the orchestrator credential and resolved actor returned at startup.
 type Initialization struct {
 	Token string
-	Actor session.Identity
+	Actor delegation.Identity
 }
 
 // Candidate identifies one unfinished workflow run owned by a hook caller.
@@ -49,23 +49,23 @@ type CatalogSnapshot struct {
 
 // Catalog supplies permitted subagents and workflows for a resolved caller identity from one configuration snapshot.
 type Catalog interface {
-	StartupCatalog(ctx context.Context, actor session.Identity) (CatalogSnapshot, error)
+	StartupCatalog(ctx context.Context, actor delegation.Identity) (CatalogSnapshot, error)
 }
 
 // Orchestrators identifies hook callers and initializes or verifies startup orchestrators.
 type Orchestrators interface {
-	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error)
+	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error)
 	InitializeForStartup(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error)
-	VerifyOrchestrator(ctx context.Context, credentials session.Credentials) (session.Identity, error)
+	VerifyOrchestrator(ctx context.Context, credentials delegation.Credentials) (delegation.Identity, error)
 }
 
 // SessionStatus reads owner-scoped child session summaries.
 type SessionStatus interface {
-	Status(ctx context.Context, owner, localID string) ([]session.View, error)
+	Status(ctx context.Context, owner, localID string) ([]delegation.View, error)
 }
 
 // Workflows locates and inspects active runs owned by a caller.
 type Workflows interface {
-	FindActiveRuns(context.Context, session.Identity, string) ([]Candidate, error)
-	Inspect(context.Context, session.Identity, string) (workflow.Run, error)
+	FindActiveRuns(context.Context, delegation.Identity, string) ([]Candidate, error)
+	Inspect(context.Context, delegation.Identity, string) (workflow.Run, error)
 }

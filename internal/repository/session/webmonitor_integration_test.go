@@ -11,7 +11,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -25,7 +25,7 @@ type webSeed struct {
 	physicalCWD   string
 	gitCommonDir  mo.Option[string]
 	description   string
-	status        state.Status
+	status        execution.Status
 	lastEventSeq  int64
 	createdAt     time.Time
 	updatedAt     time.Time
@@ -52,7 +52,7 @@ func TestWebMonitorProjectGroupingAndCycleSafety(t *testing.T) {
 		physicalCWD:   "/repos/alpha/pkg",
 		gitCommonDir:  mo.Some(gitDir),
 		description:   "root git session",
-		status:        state.Running,
+		status:        execution.Running,
 		lastEventSeq:  3,
 		createdAt:     now.Add(-2 * time.Hour),
 		updatedAt:     now.Add(-10 * time.Minute),
@@ -71,7 +71,7 @@ func TestWebMonitorProjectGroupingAndCycleSafety(t *testing.T) {
 		physicalCWD:   "/worktrees/alpha-wt",
 		gitCommonDir:  mo.Some(gitDir),
 		description:   "worktree session",
-		status:        state.Idle,
+		status:        execution.Idle,
 		lastEventSeq:  2,
 		createdAt:     now.Add(-3 * time.Hour),
 		updatedAt:     now.Add(-30 * time.Minute),
@@ -91,7 +91,7 @@ func TestWebMonitorProjectGroupingAndCycleSafety(t *testing.T) {
 		physicalCWD:   "/tmp/scratch",
 		gitCommonDir:  mo.None[string](),
 		description:   "nested child in scratch",
-		status:        state.Error,
+		status:        execution.Error,
 		lastEventSeq:  1,
 		createdAt:     now.Add(-1 * time.Hour),
 		updatedAt:     now.Add(-5 * time.Minute),
@@ -110,7 +110,7 @@ func TestWebMonitorProjectGroupingAndCycleSafety(t *testing.T) {
 		physicalCWD:   "/srv/plain",
 		gitCommonDir:  mo.None[string](),
 		description:   "non-git project",
-		status:        state.Idle,
+		status:        execution.Idle,
 		lastEventSeq:  1,
 		createdAt:     now.Add(-4 * time.Hour),
 		updatedAt:     now.Add(-1 * time.Hour),
@@ -131,7 +131,7 @@ func TestWebMonitorProjectGroupingAndCycleSafety(t *testing.T) {
 		physicalCWD:   "/srv/cycle",
 		gitCommonDir:  mo.None[string](),
 		description:   "cycle node 1",
-		status:        state.Idle,
+		status:        execution.Idle,
 		lastEventSeq:  1,
 		createdAt:     now.Add(-5 * time.Hour),
 		updatedAt:     now.Add(-2 * time.Hour),
@@ -149,7 +149,7 @@ func TestWebMonitorProjectGroupingAndCycleSafety(t *testing.T) {
 		physicalCWD:   "/srv/cycle",
 		gitCommonDir:  mo.None[string](),
 		description:   "cycle node 2",
-		status:        state.Idle,
+		status:        execution.Idle,
 		lastEventSeq:  1,
 		createdAt:     now.Add(-5 * time.Hour),
 		updatedAt:     now.Add(-2 * time.Hour),
@@ -219,7 +219,7 @@ func TestWebMonitorFaultOverridesOrderingAndNullLastTurn(t *testing.T) {
 		physicalCWD:   dir,
 		gitCommonDir:  mo.None[string](),
 		description:   "",
-		status:        state.Running,
+		status:        execution.Running,
 		lastEventSeq:  4,
 		createdAt:     now.Add(-2 * time.Hour),
 		updatedAt:     now.Add(-20 * time.Minute),
@@ -238,7 +238,7 @@ func TestWebMonitorFaultOverridesOrderingAndNullLastTurn(t *testing.T) {
 		physicalCWD:   dir,
 		gitCommonDir:  mo.None[string](),
 		description:   "",
-		status:        state.Running,
+		status:        execution.Running,
 		lastEventSeq:  5,
 		createdAt:     now.Add(-2 * time.Hour),
 		updatedAt:     now.Add(-30 * time.Minute),
@@ -257,7 +257,7 @@ func TestWebMonitorFaultOverridesOrderingAndNullLastTurn(t *testing.T) {
 		physicalCWD:   dir,
 		gitCommonDir:  mo.None[string](),
 		description:   "",
-		status:        state.Error,
+		status:        execution.Error,
 		lastEventSeq:  1,
 		createdAt:     now.Add(-1 * time.Hour),
 		updatedAt:     now.Add(-1 * time.Minute),
@@ -267,8 +267,8 @@ func TestWebMonitorFaultOverridesOrderingAndNullLastTurn(t *testing.T) {
 	})
 
 	faults := []webmonitor.FaultOverride{
-		{SessionID: "sf-running-faulted", ExpectedRevision: 1, Status: state.Error},
-		{SessionID: "sf-running-stale-fault", ExpectedRevision: 5, Status: state.Error},
+		{SessionID: "sf-running-faulted", ExpectedRevision: 1, Status: execution.Error},
+		{SessionID: "sf-running-stale-fault", ExpectedRevision: 5, Status: execution.Error},
 	}
 
 	// Act by listing projects, listing all sessions, and filtering by status=error with faults applied.
@@ -277,7 +277,7 @@ func TestWebMonitorFaultOverridesOrderingAndNullLastTurn(t *testing.T) {
 	allPage, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{
 		ProjectGitDir: "",
 		ProjectDir:    dir,
-		Status:        mo.None[state.Status](),
+		Status:        mo.None[execution.Status](),
 		Role:          mo.None[string](),
 		Query:         mo.None[string](),
 		Limit:         50,
@@ -288,7 +288,7 @@ func TestWebMonitorFaultOverridesOrderingAndNullLastTurn(t *testing.T) {
 	errPage, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{
 		ProjectGitDir: "",
 		ProjectDir:    dir,
-		Status:        mo.Some(state.Error),
+		Status:        mo.Some(execution.Error),
 		Role:          mo.None[string](),
 		Query:         mo.None[string](),
 		Limit:         50,
@@ -358,7 +358,7 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 			physicalCWD:   dir,
 			gitCommonDir:  mo.None[string](),
 			description:   desc,
-			status:        state.Idle,
+			status:        execution.Idle,
 			lastEventSeq:  3,
 			createdAt:     ts.Add(-time.Minute),
 			updatedAt:     ts,
@@ -386,7 +386,7 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 	searchPage, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{
 		ProjectGitDir: "",
 		ProjectDir:    dir,
-		Status:        mo.None[state.Status](),
+		Status:        mo.None[execution.Status](),
 		Role:          mo.Some("reviewer"),
 		Query:         mo.Some(`100%_done\path`),
 		Limit:         50,
@@ -398,7 +398,7 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 	page1, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{
 		ProjectGitDir: "",
 		ProjectDir:    dir,
-		Status:        mo.None[state.Status](),
+		Status:        mo.None[execution.Status](),
 		Role:          mo.None[string](),
 		Query:         mo.None[string](),
 		Limit:         10,
@@ -410,7 +410,7 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 	page3, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{
 		ProjectGitDir: "",
 		ProjectDir:    dir,
-		Status:        mo.None[state.Status](),
+		Status:        mo.None[execution.Status](),
 		Role:          mo.None[string](),
 		Query:         mo.None[string](),
 		Limit:         10,
@@ -422,7 +422,7 @@ func TestWebMonitorEscapedSearchPaginationAndEvents(t *testing.T) {
 	missingProj, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{
 		ProjectGitDir: "",
 		ProjectDir:    "/srv/does-not-exist",
-		Status:        mo.None[state.Status](),
+		Status:        mo.None[execution.Status](),
 		Role:          mo.None[string](),
 		Query:         mo.None[string](),
 		Limit:         10,
@@ -498,7 +498,7 @@ func TestWebMonitorRootOrchestratorTreeAndFilteredAncestors(t *testing.T) {
 		physicalCWD:   dir,
 		gitCommonDir:  mo.None[string](),
 		description:   "Root parent session",
-		status:        state.Idle,
+		status:        execution.Idle,
 		lastEventSeq:  1,
 		createdAt:     now.Add(-10 * time.Minute),
 		updatedAt:     now.Add(-5 * time.Minute),
@@ -516,7 +516,7 @@ func TestWebMonitorRootOrchestratorTreeAndFilteredAncestors(t *testing.T) {
 		physicalCWD:   dir,
 		gitCommonDir:  mo.None[string](),
 		description:   "Unrelated sibling",
-		status:        state.Idle,
+		status:        execution.Idle,
 		lastEventSeq:  1,
 		createdAt:     now.Add(-9 * time.Minute),
 		updatedAt:     now.Add(-4 * time.Minute),
@@ -534,7 +534,7 @@ func TestWebMonitorRootOrchestratorTreeAndFilteredAncestors(t *testing.T) {
 		physicalCWD:   dir,
 		gitCommonDir:  mo.None[string](),
 		description:   "Intermediate child",
-		status:        state.Idle,
+		status:        execution.Idle,
 		lastEventSeq:  1,
 		createdAt:     now.Add(-8 * time.Minute),
 		updatedAt:     now.Add(-3 * time.Minute),
@@ -552,7 +552,7 @@ func TestWebMonitorRootOrchestratorTreeAndFilteredAncestors(t *testing.T) {
 		physicalCWD:   dir,
 		gitCommonDir:  mo.None[string](),
 		description:   "Failed leaf task",
-		status:        state.Error,
+		status:        execution.Error,
 		lastEventSeq:  1,
 		createdAt:     now.Add(-7 * time.Minute),
 		updatedAt:     now.Add(-1 * time.Minute),
@@ -570,7 +570,7 @@ func TestWebMonitorRootOrchestratorTreeAndFilteredAncestors(t *testing.T) {
 		physicalCWD:   dir,
 		gitCommonDir:  mo.None[string](),
 		description:   "Older root orchestrator session",
-		status:        state.Idle,
+		status:        execution.Idle,
 		lastEventSeq:  1,
 		createdAt:     now.Add(-30 * time.Minute),
 		updatedAt:     now.Add(-20 * time.Minute),
@@ -583,7 +583,7 @@ func TestWebMonitorRootOrchestratorTreeAndFilteredAncestors(t *testing.T) {
 	page1, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{
 		ProjectGitDir: "",
 		ProjectDir:    dir,
-		Status:        mo.None[state.Status](),
+		Status:        mo.None[execution.Status](),
 		Role:          mo.None[string](),
 		Query:         mo.None[string](),
 		Limit:         1,
@@ -595,7 +595,7 @@ func TestWebMonitorRootOrchestratorTreeAndFilteredAncestors(t *testing.T) {
 	filtered, err := repo.ListProjectSessions(t.Context(), webmonitor.ProjectSessionsQuery{
 		ProjectGitDir: "",
 		ProjectDir:    dir,
-		Status:        mo.Some(state.Error),
+		Status:        mo.Some(execution.Error),
 		Role:          mo.None[string](),
 		Query:         mo.None[string](),
 		Limit:         10,

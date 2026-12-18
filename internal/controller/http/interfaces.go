@@ -8,8 +8,9 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -123,15 +124,15 @@ type SessionListing struct {
 
 // SessionSummary contains the fields needed to present an inspected session in the Operator list.
 type SessionSummary struct {
-	View                                                state.View
+	View                                                delegation.View
 	Owner, Initiator, Backend, Driver, CWD, PhysicalCWD string
 	BackendID, HandlerID, InstalledVersion              string
 	PromptNumber                                        int64
 	CreatedAt, UpdatedAt                                time.Time
 	LastTurnAt                                          mo.Option[time.Time]
 	BackendAgent, Model, Thinking                       mo.Option[string]
-	WriteFault                                          mo.Option[state.FailureError]
-	AttachHint                                          state.AttachHint
+	WriteFault                                          mo.Option[execution.FailureError]
+	AttachHint                                          execution.AttachHint
 }
 
 // HistoryRequest identifies a session by its global ID and opens an exclusive replay cursor.
@@ -144,7 +145,7 @@ type HistoryRequest struct {
 
 // HistoryStream reads committed events until snapshot EOF or cancellation.
 type HistoryStream interface {
-	Next(context.Context) (state.HistoryEvent, error)
+	Next(context.Context) (execution.HistoryEvent, error)
 	Close()
 }
 

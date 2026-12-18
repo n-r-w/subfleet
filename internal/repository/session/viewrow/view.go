@@ -9,7 +9,8 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 const (
@@ -30,7 +31,7 @@ type Failure struct {
 }
 
 // NewFailure captures the original diagnostic at the serialization boundary.
-func NewFailure(failure state.FailureError) Failure {
+func NewFailure(failure execution.FailureError) Failure {
 	return Failure{
 		Code:           failure.Code,
 		Message:        failure.Error(),
@@ -40,8 +41,8 @@ func NewFailure(failure state.FailureError) Failure {
 }
 
 // Scan decodes the common session view and any fields that the same query includes.
-func Scan(rows *sql.Rows, extra ...any) (state.View, error) {
-	var view state.View
+func Scan(rows *sql.Rows, extra ...any) (delegation.View, error) {
+	var view delegation.View
 	var outcome, response, failure sql.NullString
 	const viewColumnCount = 11
 	columns := make([]any, 0, viewColumnCount+len(extra))
@@ -51,16 +52,16 @@ func Scan(rows *sql.Rows, extra ...any) (state.View, error) {
 		&outcome, &response, &failure,
 	)
 	if err := rows.Scan(append(columns, extra...)...); err != nil {
-		return state.View{}, err
+		return delegation.View{}, err
 	}
-	view.Outcome = mo.TupleToOption(state.Outcome(outcome.String), outcome.Valid)
+	view.Outcome = mo.TupleToOption(execution.Outcome(outcome.String), outcome.Valid)
 	view.Response = mo.TupleToOption(response.String, response.Valid)
 	if failure.Valid {
 		var record Failure
 		if err := json.Unmarshal([]byte(failure.String), &record); err != nil {
-			return state.View{}, fmt.Errorf("decode session %s failure: %w", view.ID, err)
+			return delegation.View{}, fmt.Errorf("decode session %s failure: %w", view.ID, err)
 		}
-		view.Failure = mo.Some(state.FailureError{
+		view.Failure = mo.Some(execution.FailureError{
 			Code:           record.Code,
 			Cause:          errors.New(record.Message),
 			Uncertain:      record.Uncertain,

@@ -21,7 +21,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
@@ -33,7 +33,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 	type roleCase struct {
 		name      string
 		boundID   mo.Option[string]
-		actor     state.Identity
+		actor     delegation.Identity
 		access    ToolAccess
 		wantInit  bool
 		wantSub   bool
@@ -44,8 +44,8 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 		{
 			name:    "orchestrator",
 			boundID: mo.None[string](),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          config.Orchestrator,
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
@@ -64,8 +64,8 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 		{
 			name:    "analyst",
 			boundID: mo.Some("sf-1"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "analyst",
 				SessionID:      mo.Some("sf-1"),
 				OrchestratorID: mo.None[string](),
@@ -84,8 +84,8 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 		{
 			name:    "workflow_only",
 			boundID: mo.Some("sf-2"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "workflow_only",
 				SessionID:      mo.Some("sf-2"),
 				OrchestratorID: mo.None[string](),
@@ -104,8 +104,8 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 		{
 			name:    "agents_only",
 			boundID: mo.Some("sf-3"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "agents_only",
 				SessionID:      mo.Some("sf-3"),
 				OrchestratorID: mo.None[string](),
@@ -124,8 +124,8 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 		{
 			name:    "extractor",
 			boundID: mo.Some("sf-4"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "extractor",
 				SessionID:      mo.Some("sf-4"),
 				OrchestratorID: mo.None[string](),
@@ -215,8 +215,8 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 		{
 			name:    "orchestrator_workflows_only",
 			boundID: mo.None[string](),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          config.Orchestrator,
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
@@ -235,8 +235,8 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 		{
 			name:    "orchestrator_none",
 			boundID: mo.None[string](),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          config.Orchestrator,
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
@@ -296,7 +296,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 	type roleCase struct {
 		name      string
 		boundID   mo.Option[string]
-		actor     state.Identity
+		actor     delegation.Identity
 		access    ToolAccess
 		wantSub   bool
 		wantFlow  bool
@@ -306,8 +306,8 @@ func TestListToolsManagedByHooks(t *testing.T) {
 		{
 			name:    "orchestrator",
 			boundID: mo.None[string](),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          config.Orchestrator,
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
@@ -325,8 +325,8 @@ func TestListToolsManagedByHooks(t *testing.T) {
 		{
 			name:    "analyst",
 			boundID: mo.Some("sf-1"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "analyst",
 				SessionID:      mo.Some("sf-1"),
 				OrchestratorID: mo.None[string](),
@@ -344,8 +344,8 @@ func TestListToolsManagedByHooks(t *testing.T) {
 		{
 			name:    "workflow_only",
 			boundID: mo.Some("sf-2"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "workflow_only",
 				SessionID:      mo.Some("sf-2"),
 				OrchestratorID: mo.None[string](),
@@ -363,8 +363,8 @@ func TestListToolsManagedByHooks(t *testing.T) {
 		{
 			name:    "agents_only",
 			boundID: mo.Some("sf-3"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "agents_only",
 				SessionID:      mo.Some("sf-3"),
 				OrchestratorID: mo.None[string](),
@@ -382,8 +382,8 @@ func TestListToolsManagedByHooks(t *testing.T) {
 		{
 			name:    "orchestrator_workflows_only",
 			boundID: mo.None[string](),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          config.Orchestrator,
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
@@ -401,8 +401,8 @@ func TestListToolsManagedByHooks(t *testing.T) {
 		{
 			name:    "extractor",
 			boundID: mo.Some("sf-4"),
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "extractor",
 				SessionID:      mo.Some("sf-4"),
 				OrchestratorID: mo.None[string](),
@@ -502,7 +502,7 @@ func TestListToolsIdentityFailures(t *testing.T) {
 	const invalidID, brokenID = "sf-91", "sf-92"
 	usecase.EXPECT().
 		ToolAccess(gomock.Any(), mo.Some(invalidID)).
-		Return(ToolAccess{}, state.InvalidSession.WithDiagnostic("unknown session"))
+		Return(ToolAccess{}, delegation.InvalidSession.WithDiagnostic("unknown session"))
 	usecase.EXPECT().
 		ToolAccess(gomock.Any(), mo.Some(brokenID)).
 		Return(ToolAccess{}, errors.New("sqlite locked"))

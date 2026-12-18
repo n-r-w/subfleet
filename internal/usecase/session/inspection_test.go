@@ -9,7 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // attachableMockHandle combines generated mocks for handles that support optional terminal attachment.
@@ -25,18 +26,21 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 		t.Parallel()
 		// Arrange an actor whose submitted handle implements only AgentHandle.
 		ctrl := gomock.NewController(t)
-		a, _, _ := newFaultActor(t, state.View{
-			ID:          "sf-10",
+		turnState := execution.State{
+			ID:         "sf-10",
+			Status:     execution.Running,
+			Revision:   1,
+			LastSeq:    1,
+			HasRuntime: false,
+			Outcome:    mo.None[execution.Outcome](),
+			Response:   mo.None[string](),
+			Failure:    mo.None[execution.FailureError](),
+		}
+		a, _, _ := newFaultActor(t, delegation.View{
+			State:       turnState,
 			LocalID:     "sf-1",
 			Agent:       "worker",
 			Description: "plain handle",
-			Status:      state.Running,
-			Revision:    1,
-			LastSeq:     1,
-			HasRuntime:  false,
-			Outcome:     mo.None[state.Outcome](),
-			Response:    mo.None[string](),
-			Failure:     mo.None[state.FailureError](),
 		})
 		a.startReply = nil
 		handle := NewMockAgentHandle(ctrl)
@@ -59,21 +63,24 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 		t.Parallel()
 		// Arrange an actor whose submitted handle implements both AgentHandle and AttachableHandle.
 		ctrl := gomock.NewController(t)
-		a, _, _ := newFaultActor(t, state.View{
-			ID:          "sf-11",
+		turnState := execution.State{
+			ID:         "sf-11",
+			Status:     execution.Running,
+			Revision:   1,
+			LastSeq:    1,
+			HasRuntime: false,
+			Outcome:    mo.None[execution.Outcome](),
+			Response:   mo.None[string](),
+			Failure:    mo.None[execution.FailureError](),
+		}
+		a, _, _ := newFaultActor(t, delegation.View{
+			State:       turnState,
 			LocalID:     "sf-2",
 			Agent:       "worker",
 			Description: "attachable handle",
-			Status:      state.Running,
-			Revision:    1,
-			LastSeq:     1,
-			HasRuntime:  false,
-			Outcome:     mo.None[state.Outcome](),
-			Response:    mo.None[string](),
-			Failure:     mo.None[state.FailureError](),
 		})
 		a.startReply = nil
-		expected := state.AttachHint{
+		expected := execution.AttachHint{
 			SocketPath: "/tmp/tmux.sock",
 			PaneID:     "%3",
 		}
@@ -100,7 +107,7 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 		require.True(t, ctrl.Satisfied())
 
 		// Act and assert detach removes the hint.
-		publisher.EXPECT().SetAttachHint(a.view.ID, state.AttachHint{})
+		publisher.EXPECT().SetAttachHint(a.view.ID, execution.AttachHint{})
 		a.detach()
 		require.True(t, ctrl.Satisfied())
 	})

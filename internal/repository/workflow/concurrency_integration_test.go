@@ -15,7 +15,7 @@ import (
 
 	loader "github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
@@ -57,19 +57,19 @@ transitions: [{from: first, to: last, type: advance}]
 		return execErr
 	}))
 	s := usecase.New(New(db), nil, projectdir.New(), nil, usecase.ActivationText{})
-	actor := session.Identity{
+	actor := delegation.Identity{
 		Agent:          config.Orchestrator,
 		SessionID:      mo.None[string](),
 		OrchestratorID: mo.Some("orch-1"),
 		Depth:          0,
-		Origin:         session.Origin{},
+		Origin:         delegation.Origin{},
 	}
-	peer := session.Identity{
+	peer := delegation.Identity{
 		Agent:          config.Orchestrator,
 		SessionID:      mo.None[string](),
 		OrchestratorID: mo.Some("orch-2"),
 		Depth:          0,
-		Origin:         session.Origin{},
+		Origin:         delegation.Origin{},
 	}
 	alias := filepath.Join(root, "link")
 	require.NoError(t, os.Symlink(root, alias))

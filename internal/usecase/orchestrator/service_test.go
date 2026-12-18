@@ -14,7 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestIdentifyReservation distinguishes retryable startup from a failed write and a committed acceptance.
@@ -28,43 +29,46 @@ func TestIdentifyReservation(t *testing.T) {
 	const id = "sf-7"
 	actor := testActor()
 	actor.Agent, actor.SessionID, actor.Depth = "worker", mo.Some(id), 1
-	failure := state.FailureError{
+	failure := execution.FailureError{
 		Code:           "",
 		Cause:          errors.New("acceptance write failed"),
 		Uncertain:      false,
 		MayHaveEffects: false,
 	}
-	fault := state.View{
-		ID:          id,
+	turnState := execution.State{
+		ID:         id,
+		Status:     "",
+		Revision:   1,
+		LastSeq:    0,
+		HasRuntime: false,
+		Outcome:    mo.None[execution.Outcome](),
+		Response:   mo.None[string](),
+		Failure:    mo.Some(failure),
+	}
+	fault := delegation.View{
+		State:       turnState,
 		LocalID:     "",
 		Agent:       "",
 		Description: "",
-		Status:      "",
-		Revision:    1,
-		LastSeq:     0,
-		HasRuntime:  false,
-		Outcome:     mo.None[state.Outcome](),
-		Response:    mo.None[string](),
-		Failure:     mo.Some(failure),
 	}
 	gomock.InOrder(
 		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, int64(1), nil),
-		faults.EXPECT().WriteFault(id).Return(state.View{}, false),
+		faults.EXPECT().WriteFault(id).Return(delegation.View{}, false),
 		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, int64(1), nil),
 		faults.EXPECT().WriteFault(id).Return(fault, true),
 		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, true, int64(1), nil),
-		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-8").Return(state.Identity{}, false, int64(1), nil),
+		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-8").Return(delegation.Identity{}, false, int64(1), nil),
 	)
 	// Act before acceptance.
 	_, pending := svc.Identify(t.Context(), actor.SessionID)
 	// Assert the caller can retry while startup is pending.
 	require.Error(t, pending)
-	require.Equal(t, state.PendingSession.WithDiagnostic(pending.Error()), pending)
+	require.Equal(t, delegation.PendingSession.WithDiagnostic(pending.Error()), pending)
 	// Act after the write fault.
 	_, failed := svc.Identify(t.Context(), actor.SessionID)
 	// Assert the refusal is permanent and operators retain the write cause.
 	require.ErrorIs(t, failed, failure)
-	require.Equal(t, state.InvalidSession.WithCause(failure), failed)
+	require.Equal(t, delegation.InvalidSession.WithCause(failure), failed)
 	// Act and assert: a later write fault does not invalidate an accepted identity.
 	actual, err := svc.Identify(t.Context(), actor.SessionID)
 	require.NoError(t, err)
@@ -72,7 +76,7 @@ func TestIdentifyReservation(t *testing.T) {
 	// Act and assert: an unknown ID cannot become an external caller.
 	_, err = svc.Identify(t.Context(), mo.Some("sf-8"))
 	require.Error(t, err)
-	require.Equal(t, state.InvalidSession.WithDiagnostic(err.Error()), err)
+	require.Equal(t, delegation.InvalidSession.WithDiagnostic(err.Error()), err)
 }
 
 // TestIdentifyForDiscoveryReservation verifies that discovery resolves a starting delegated session before acceptance.
@@ -86,31 +90,34 @@ func TestIdentifyForDiscoveryReservation(t *testing.T) {
 	const id = "sf-9"
 	actor := testActor()
 	actor.Agent, actor.SessionID, actor.Depth = "analyst", mo.Some(id), 1
-	failure := state.FailureError{
+	failure := execution.FailureError{
 		Code:           "",
 		Cause:          errors.New("acceptance write failed"),
 		Uncertain:      false,
 		MayHaveEffects: false,
 	}
-	fault := state.View{
-		ID:          id,
+	turnState := execution.State{
+		ID:         id,
+		Status:     "",
+		Revision:   1,
+		LastSeq:    0,
+		HasRuntime: false,
+		Outcome:    mo.None[execution.Outcome](),
+		Response:   mo.None[string](),
+		Failure:    mo.Some(failure),
+	}
+	fault := delegation.View{
+		State:       turnState,
 		LocalID:     "",
 		Agent:       "",
 		Description: "",
-		Status:      "",
-		Revision:    1,
-		LastSeq:     0,
-		HasRuntime:  false,
-		Outcome:     mo.None[state.Outcome](),
-		Response:    mo.None[string](),
-		Failure:     mo.Some(failure),
 	}
 	gomock.InOrder(
 		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, int64(1), nil),
-		faults.EXPECT().WriteFault(id).Return(state.View{}, false),
+		faults.EXPECT().WriteFault(id).Return(delegation.View{}, false),
 		repo.EXPECT().ReadIdentity(gomock.Any(), id).Return(actor, false, int64(1), nil),
 		faults.EXPECT().WriteFault(id).Return(fault, true),
-		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-missing").Return(state.Identity{}, false, int64(1), nil),
+		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-missing").Return(delegation.Identity{}, false, int64(1), nil),
 	)
 	// Act by identifying an external caller.
 	external, err := svc.IdentifyForDiscovery(t.Context(), mo.None[string]())
@@ -129,9 +136,9 @@ func TestIdentifyForDiscoveryReservation(t *testing.T) {
 	_, unknown := svc.IdentifyForDiscovery(t.Context(), mo.Some("sf-missing"))
 	// Assert both are rejected as invalid sessions.
 	require.ErrorIs(t, failed, failure)
-	require.Equal(t, state.InvalidSession.WithCause(failure), failed)
+	require.Equal(t, delegation.InvalidSession.WithCause(failure), failed)
 	require.Error(t, unknown)
-	require.Equal(t, state.InvalidSession.WithDiagnostic(unknown.Error()), unknown)
+	require.Equal(t, delegation.InvalidSession.WithDiagnostic(unknown.Error()), unknown)
 }
 
 // TestShortOrchestratorToken verifies compact 20-character token generation and SHA-256 verification.
@@ -174,10 +181,10 @@ func TestShortOrchestratorToken(t *testing.T) {
 	require.Equal(t, expected, actor)
 	_, rejected := svc.VerifyOrchestrator(t.Context(), testCredentials("sfo_0000000000000000"))
 	require.Error(t, rejected)
-	require.Equal(t, state.InvalidOrchestratorToken.WithDiagnostic(rejected.Error()), rejected)
+	require.Equal(t, delegation.InvalidOrchestratorToken.WithDiagnostic(rejected.Error()), rejected)
 	_, emptyErr := svc.VerifyOrchestrator(t.Context(), testCredentials(""))
 	require.Error(t, emptyErr)
-	require.Equal(t, state.InvalidOrchestratorToken.WithDiagnostic(emptyErr.Error()), emptyErr)
+	require.Equal(t, delegation.InvalidOrchestratorToken.WithDiagnostic(emptyErr.Error()), emptyErr)
 }
 
 // TestInitializeRecordsRootOrchestratorOrigin verifies root cwd resolution, non-fatal failures, and delegated omission.
@@ -271,9 +278,9 @@ func TestInitializeRecordsRootOrchestratorOrigin(t *testing.T) {
 		svc := New(repo, dirs, nil, time.Now)
 
 		sid := mo.Some("sf-parent")
-		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-parent").Return(state.Identity{
+		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-parent").Return(delegation.Identity{
 			Agent:          "analyst",
-			Origin:         state.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      sid,
 			OrchestratorID: mo.None[string](),
 			Depth:          1,
@@ -299,17 +306,17 @@ func TestInitializeRecordsRootOrchestratorOrigin(t *testing.T) {
 }
 
 // testCredentials pairs an owner token with the external connection used in orchestrator tests.
-func testCredentials(token string) state.Credentials {
-	return state.Credentials{
+func testCredentials(token string) delegation.Credentials {
+	return delegation.Credentials{
 		SessionID: mo.None[string](),
 		Token:     token,
 	}
 }
 
 // testActor is the external initiator.
-func testActor() state.Identity {
-	return state.Identity{
-		Origin:         state.Origin{},
+func testActor() delegation.Identity {
+	return delegation.Identity{
+		Origin:         delegation.Origin{},
 		Agent:          "orchestrator",
 		Depth:          0,
 		SessionID:      mo.None[string](),

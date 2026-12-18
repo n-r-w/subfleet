@@ -1,5 +1,5 @@
-// Package session defines durable turn state and normalized history.
-package session
+// Package execution defines conversation state, turn transitions and normalized history.
+package execution
 
 import "github.com/samber/mo"
 
@@ -42,19 +42,30 @@ func (f FailureError) Error() string { return f.Cause.Error() }
 // Unwrap exposes the original failure to internal callers.
 func (f FailureError) Unwrap() error { return f.Cause }
 
-// View is a committed session summary or its live write-fault replacement.
-type View struct {
-	ID          string
-	LocalID     string
-	Agent       string
-	Description string
-	Status      Status
-	Revision    int64 // Optimistic version of the execution state.
-	LastSeq     int64 // History cursor; workflow entries can advance it independently.
-	HasRuntime  bool
-	Outcome     mo.Option[Outcome]
-	Response    mo.Option[string]
-	Failure     mo.Option[FailureError]
+// State is the current conversation and its most recent turn, independent of ownership.
+type State struct {
+	ID         string
+	Status     Status
+	Revision   int64 // Optimistic version of the execution state.
+	LastSeq    int64 // History cursor; workflow entries can advance it independently.
+	HasRuntime bool
+	Outcome    mo.Option[Outcome]
+	Response   mo.Option[string]
+	Failure    mo.Option[FailureError]
+}
+
+// Reserve initializes a conversation before the first prompt is acknowledged.
+func Reserve(id string) State {
+	return State{
+		ID:         id,
+		Status:     Starting,
+		Revision:   0,
+		LastSeq:    0,
+		HasRuntime: false,
+		Outcome:    mo.None[Outcome](),
+		Response:   mo.None[string](),
+		Failure:    mo.None[FailureError](),
+	}
 }
 
 // EventKind identifies a normalized history entry.

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
@@ -124,8 +124,8 @@ func isClosingFence(trimmed string, ch byte, minLen int) bool {
 // newBlockFilter constructs a turn-scoped filter that removes unquoted Antigravity retry and failure notices.
 func newBlockFilter() updates.BlockFilter {
 	var fences fenceTracker
-	return func(kind state.OutputKind, text string) (string, bool) {
-		if kind != state.Text {
+	return func(kind execution.OutputKind, text string) (string, bool) {
+		if kind != execution.Text {
 			return text, true
 		}
 		lines := strings.Split(text, "\n")

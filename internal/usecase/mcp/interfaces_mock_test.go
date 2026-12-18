@@ -16,7 +16,8 @@ import (
 	reflect "reflect"
 
 	config "github.com/n-r-w/subfleet/internal/domain/config"
-	session "github.com/n-r-w/subfleet/internal/domain/session"
+	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
+	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
@@ -47,7 +48,7 @@ func (m *MockCatalog) EXPECT() *MockCatalogMockRecorder {
 }
 
 // InitCatalog mocks base method.
-func (m *MockCatalog) InitCatalog(ctx context.Context, actor session.Identity) (CatalogSnapshot, error) {
+func (m *MockCatalog) InitCatalog(ctx context.Context, actor delegation.Identity) (CatalogSnapshot, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "InitCatalog", ctx, actor)
 	ret0, _ := ret[0].(CatalogSnapshot)
@@ -62,7 +63,7 @@ func (mr *MockCatalogMockRecorder) InitCatalog(ctx, actor any) *gomock.Call {
 }
 
 // ListSubagents mocks base method.
-func (m *MockCatalog) ListSubagents(ctx context.Context, actor session.Identity) ([]Subagent, error) {
+func (m *MockCatalog) ListSubagents(ctx context.Context, actor delegation.Identity) ([]Subagent, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListSubagents", ctx, actor)
 	ret0, _ := ret[0].([]Subagent)
@@ -77,7 +78,7 @@ func (mr *MockCatalogMockRecorder) ListSubagents(ctx, actor any) *gomock.Call {
 }
 
 // ToolAccess mocks base method.
-func (m *MockCatalog) ToolAccess(actor session.Identity) ToolAccess {
+func (m *MockCatalog) ToolAccess(actor delegation.Identity) ToolAccess {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ToolAccess", actor)
 	ret0, _ := ret[0].(ToolAccess)
@@ -129,10 +130,10 @@ func (m *MockOrchestrators) EXPECT() *MockOrchestratorsMockRecorder {
 }
 
 // Identify mocks base method.
-func (m *MockOrchestrators) Identify(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error) {
+func (m *MockOrchestrators) Identify(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Identify", ctx, sessionID)
-	ret0, _ := ret[0].(session.Identity)
+	ret0, _ := ret[0].(delegation.Identity)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -144,10 +145,10 @@ func (mr *MockOrchestratorsMockRecorder) Identify(ctx, sessionID any) *gomock.Ca
 }
 
 // IdentifyForDiscovery mocks base method.
-func (m *MockOrchestrators) IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error) {
+func (m *MockOrchestrators) IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IdentifyForDiscovery", ctx, sessionID)
-	ret0, _ := ret[0].(session.Identity)
+	ret0, _ := ret[0].(delegation.Identity)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -159,11 +160,11 @@ func (mr *MockOrchestratorsMockRecorder) IdentifyForDiscovery(ctx, sessionID any
 }
 
 // Initialize mocks base method.
-func (m *MockOrchestrators) Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (string, session.Identity, error) {
+func (m *MockOrchestrators) Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (string, delegation.Identity, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Initialize", ctx, sessionID, cwd)
 	ret0, _ := ret[0].(string)
-	ret1, _ := ret[1].(session.Identity)
+	ret1, _ := ret[1].(delegation.Identity)
 	ret2, _ := ret[2].(error)
 	return ret0, ret1, ret2
 }
@@ -175,10 +176,10 @@ func (mr *MockOrchestratorsMockRecorder) Initialize(ctx, sessionID, cwd any) *go
 }
 
 // VerifyOrchestrator mocks base method.
-func (m *MockOrchestrators) VerifyOrchestrator(ctx context.Context, creds session.Credentials) (session.Identity, error) {
+func (m *MockOrchestrators) VerifyOrchestrator(ctx context.Context, creds delegation.Credentials) (delegation.Identity, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "VerifyOrchestrator", ctx, creds)
-	ret0, _ := ret[0].(session.Identity)
+	ret0, _ := ret[0].(delegation.Identity)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -242,7 +243,7 @@ func (mr *MockSessionsMockRecorder) Send(ctx, owner, localID, message any) *gomo
 }
 
 // Start mocks base method.
-func (m *MockSessions) Start(ctx context.Context, owner string, actor session.Identity, req StartRequest) (string, error) {
+func (m *MockSessions) Start(ctx context.Context, owner string, actor delegation.Identity, req StartRequest) (string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Start", ctx, owner, actor, req)
 	ret0, _ := ret[0].(string)
@@ -257,10 +258,10 @@ func (mr *MockSessionsMockRecorder) Start(ctx, owner, actor, req any) *gomock.Ca
 }
 
 // Stop mocks base method.
-func (m *MockSessions) Stop(ctx context.Context, owner, localID string) (session.Outcome, error) {
+func (m *MockSessions) Stop(ctx context.Context, owner, localID string) (execution.Outcome, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Stop", ctx, owner, localID)
-	ret0, _ := ret[0].(session.Outcome)
+	ret0, _ := ret[0].(execution.Outcome)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -296,10 +297,10 @@ func (m *MockStatus) EXPECT() *MockStatusMockRecorder {
 }
 
 // Status mocks base method.
-func (m *MockStatus) Status(ctx context.Context, owner, localID string) ([]session.View, error) {
+func (m *MockStatus) Status(ctx context.Context, owner, localID string) ([]delegation.View, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Status", ctx, owner, localID)
-	ret0, _ := ret[0].([]session.View)
+	ret0, _ := ret[0].([]delegation.View)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -380,7 +381,7 @@ func (mr *MockWorkflowsMockRecorder) Exit(ctx, caller, run, reason any) *gomock.
 }
 
 // Find mocks base method.
-func (m *MockWorkflows) Find(ctx context.Context, actor session.Identity, cwd string) ([]Candidate, error) {
+func (m *MockWorkflows) Find(ctx context.Context, actor delegation.Identity, cwd string) ([]Candidate, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Find", ctx, actor, cwd)
 	ret0, _ := ret[0].([]Candidate)
@@ -395,7 +396,7 @@ func (mr *MockWorkflowsMockRecorder) Find(ctx, actor, cwd any) *gomock.Call {
 }
 
 // Inspect mocks base method.
-func (m *MockWorkflows) Inspect(ctx context.Context, actor session.Identity, runID string) (workflow.Run, error) {
+func (m *MockWorkflows) Inspect(ctx context.Context, actor delegation.Identity, runID string) (workflow.Run, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Inspect", ctx, actor, runID)
 	ret0, _ := ret[0].(workflow.Run)

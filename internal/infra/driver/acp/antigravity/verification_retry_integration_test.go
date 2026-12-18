@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
@@ -223,7 +223,7 @@ done
 	}
 
 	type collectedTurn struct {
-		result session.Settlement
+		result execution.Settlement
 		diags  []string
 		kinds  []session.DriverEventKind
 	}
@@ -238,7 +238,7 @@ done
 				}
 				out.kinds = append(out.kinds, ev.Kind)
 				if ev.Kind == session.Output {
-					if prog, ok := ev.Progress.Get(); ok && prog.Kind == state.Diagnostic {
+					if prog, ok := ev.Progress.Get(); ok && prog.Kind == execution.Diagnostic {
 						out.diags = append(out.diags, prog.Text)
 					}
 				}
@@ -420,7 +420,7 @@ done
 				}
 				if ev.Kind == session.Output {
 					if prog, ok := ev.Progress.Get(); ok &&
-						prog.Kind == state.Diagnostic &&
+						prog.Kind == execution.Diagnostic &&
 						strings.Contains(prog.Text, "attempt 1/2") {
 						close(retryScheduled)
 						return
@@ -468,7 +468,7 @@ done
 		defer func() { _ = h.Close() }()
 
 		retryScheduled := make(chan struct{})
-		settledCh := make(chan session.Settlement, 1)
+		settledCh := make(chan execution.Settlement, 1)
 		kindsCh := make(chan []session.DriverEventKind, 1)
 		go func() {
 			var kinds []session.DriverEventKind
@@ -480,7 +480,7 @@ done
 				kinds = append(kinds, ev.Kind)
 				if !signaled && ev.Kind == session.Output {
 					if prog, ok := ev.Progress.Get(); ok &&
-						prog.Kind == state.Diagnostic &&
+						prog.Kind == execution.Diagnostic &&
 						strings.Contains(prog.Text, "attempt 1/2") {
 						signaled = true
 						close(retryScheduled)
@@ -511,7 +511,7 @@ done
 			Context: "",
 		}, false))
 
-		var res session.Settlement
+		var res execution.Settlement
 		select {
 		case res = <-settledCh:
 		case <-time.After(5 * time.Second):
@@ -614,7 +614,7 @@ done
 					ev.Ack <- nil
 				}
 				if ev.Kind == session.Output {
-					if prog, ok := ev.Progress.Get(); ok && prog.Kind == state.ToolCall {
+					if prog, ok := ev.Progress.Get(); ok && prog.Kind == execution.ToolCall {
 						close(toolSeen)
 						return
 					}
@@ -639,7 +639,7 @@ done
 		// Assert draining settled the turn immediately without arming a retry or sending a second prompt.
 		require.NoError(t, err)
 		require.Len(t, readPrompts(t, promptsFile), 1)
-		var settled *session.Settlement
+		var settled *execution.Settlement
 		for _, ev := range drained {
 			if ev.Kind == session.TurnSettled {
 				res := ev.Result.MustGet()

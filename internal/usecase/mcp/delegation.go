@@ -4,13 +4,14 @@ import (
 	"context"
 
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // ListSubagents verifies the caller credential and returns currently available permitted subagents.
 func (s *Service) ListSubagents(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 ) ([]mcpcontroller.Subagent, error) {
 	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
 	if err != nil {
@@ -26,7 +27,7 @@ func (s *Service) ListSubagents(
 // StartSubagent verifies the caller credential and launches a new owned subagent session.
 func (s *Service) StartSubagent(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 	req mcpcontroller.StartRequest,
 ) (string, error) {
 	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
@@ -39,7 +40,7 @@ func (s *Service) StartSubagent(
 // SendSubagent verifies the caller credential and delivers a follow-up message to an owned session.
 func (s *Service) SendSubagent(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 	localID, message string,
 ) error {
 	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
@@ -52,9 +53,9 @@ func (s *Service) SendSubagent(
 // StopSubagent verifies the caller credential and stops an owned subagent session.
 func (s *Service) StopSubagent(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 	localID string,
-) (session.Outcome, error) {
+) (execution.Outcome, error) {
 	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
 	if err != nil {
 		return "", err
@@ -65,9 +66,9 @@ func (s *Service) StopSubagent(
 // SubagentStatus verifies the caller credential and reads owned session status views.
 func (s *Service) SubagentStatus(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 	localID string,
-) ([]session.View, error) {
+) ([]delegation.View, error) {
 	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
 	if err != nil {
 		return nil, err
@@ -78,7 +79,7 @@ func (s *Service) SubagentStatus(
 // WaitSubagents verifies the caller credential and observes owned subagent sessions until settled or timed out.
 func (s *Service) WaitSubagents(
 	ctx context.Context,
-	creds session.Credentials,
+	creds delegation.Credentials,
 	req mcpcontroller.WaitRequest,
 	onProgress func(context.Context, mcpcontroller.WaitProgress),
 ) (mcpcontroller.WaitResult, error) {

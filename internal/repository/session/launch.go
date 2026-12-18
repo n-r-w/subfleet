@@ -5,24 +5,26 @@ import (
 	"encoding/json/v2"
 	"fmt"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
 
 // launchColumns read the bound physical workspace, immutable settings and the latest handler binding.
-const launchColumns = `s.physical_cwd,s.git_common_dir,s.agent,s.backend,s.initiator,s.` + acceptedSession + `,
+const launchColumns = `s.physical_cwd,s.git_common_dir,s.agent,s.backend,s.initiator,
+ s.` + registration.AcceptedSession + `,
  coalesce(s.backend_session_id,''),
  s.driver,coalesce(s.handler_id,''),coalesce(s.installed_version,''),s.driver_launch_json,s.launch_settings_json,
  s.prompt_number,coalesce(s.managed_agent_json,''),coalesce(s.observation_json,''),
  s.runtime_json IS NOT NULL AND coalesce((SELECT b.kind FROM session_events b
    WHERE b.session_id=s.id
      AND b.kind IN ('` + string(
-	state.RuntimeCleanupBlocked,
+	execution.RuntimeCleanupBlocked,
 ) + `','` + string(
-	state.RuntimeBound,
+	execution.RuntimeBound,
 ) + `')
    ORDER BY b.seq DESC LIMIT 1) = '` + string(
-	state.RuntimeCleanupBlocked,
+	execution.RuntimeCleanupBlocked,
 ) + `',0)`
 
 // selectLaunch reads the saved launch for an authorized global identity.

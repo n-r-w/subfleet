@@ -8,7 +8,7 @@ import (
 
 	"github.com/cenkalti/backoff/v7"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
@@ -125,12 +125,12 @@ func (s *launchSession) NewBlockFilter() updates.BlockFilter {
 	s.hasBlockFilter = true
 	s.lastTransientVerification = false
 	inner := newBlockFilter()
-	return func(kind state.OutputKind, text string) (string, bool) {
-		if kind == state.Text {
+	return func(kind execution.OutputKind, text string) (string, bool) {
+		if kind == execution.Text {
 			s.rawTexts = append(s.rawTexts, text)
 		}
 		filtered, keep := inner(kind, text)
-		if kind == state.Text && keep {
+		if kind == execution.Text && keep {
 			s.keptTexts = append(s.keptTexts, filtered)
 		}
 		return filtered, keep

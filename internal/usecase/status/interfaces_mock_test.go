@@ -15,7 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
-	session "github.com/n-r-w/subfleet/internal/domain/session"
+	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -44,10 +44,10 @@ func (m *MockSessionReader) EXPECT() *MockSessionReaderMockRecorder {
 }
 
 // ReadSessions mocks base method.
-func (m *MockSessionReader) ReadSessions(ctx context.Context, owner, localID string) ([]session.View, error) {
+func (m *MockSessionReader) ReadSessions(ctx context.Context, owner, localID string) ([]delegation.View, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReadSessions", ctx, owner, localID)
-	ret0, _ := ret[0].([]session.View)
+	ret0, _ := ret[0].([]delegation.View)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -97,10 +97,10 @@ func (mr *MockLiveObserverMockRecorder) SubscribeChanges() *gomock.Call {
 }
 
 // WriteFault mocks base method.
-func (m *MockLiveObserver) WriteFault(sessionID string) (session.View, bool) {
+func (m *MockLiveObserver) WriteFault(sessionID string) (delegation.View, bool) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "WriteFault", sessionID)
-	ret0, _ := ret[0].(session.View)
+	ret0, _ := ret[0].(delegation.View)
 	ret1, _ := ret[1].(bool)
 	return ret0, ret1
 }

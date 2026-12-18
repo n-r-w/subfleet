@@ -13,14 +13,15 @@ import (
 	"go.uber.org/mock/gomock"
 
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestServiceDelegation verifies verification, owner extraction, and progress forwarding for subagent tools.
 func TestServiceDelegation(t *testing.T) {
 	t.Parallel()
 
-	creds := session.Credentials{
+	creds := delegation.Credentials{
 		SessionID: mo.None[string](),
 		Token:     "sfo_tok",
 	}
@@ -56,19 +57,22 @@ func TestServiceDelegation(t *testing.T) {
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(actor, nil).Times(4)
 		m.sessions.EXPECT().Start(t.Context(), "orch-1", actor, StartRequest(startReq)).Return("local-1", nil)
 		m.sessions.EXPECT().Send(t.Context(), "orch-1", "local-1", "follow-up").Return(nil)
-		m.sessions.EXPECT().Stop(t.Context(), "orch-1", "local-1").Return(session.Stopped, nil)
-		views := []session.View{{
-			ID:          "sf-1",
+		m.sessions.EXPECT().Stop(t.Context(), "orch-1", "local-1").Return(execution.Stopped, nil)
+		turnState := execution.State{
+			ID:         "sf-1",
+			Status:     execution.Idle,
+			Revision:   1,
+			LastSeq:    1,
+			HasRuntime: false,
+			Outcome:    mo.None[execution.Outcome](),
+			Response:   mo.None[string](),
+			Failure:    mo.None[execution.FailureError](),
+		}
+		views := []delegation.View{{
+			State:       turnState,
 			LocalID:     "local-1",
 			Agent:       "worker",
 			Description: "Task",
-			Status:      session.Idle,
-			Revision:    1,
-			LastSeq:     1,
-			HasRuntime:  false,
-			Outcome:     mo.None[session.Outcome](),
-			Response:    mo.None[string](),
-			Failure:     mo.None[session.FailureError](),
 		}}
 		m.status.EXPECT().Status(t.Context(), "orch-1", "local-1").Return(views, nil)
 
@@ -81,7 +85,7 @@ func TestServiceDelegation(t *testing.T) {
 
 		outcome, err := m.service.StopSubagent(t.Context(), creds, "local-1")
 		require.NoError(t, err)
-		assert.Equal(t, session.Stopped, outcome)
+		assert.Equal(t, execution.Stopped, outcome)
 
 		gotViews, err := m.service.SubagentStatus(t.Context(), creds, "local-1")
 		require.NoError(t, err)
@@ -109,20 +113,23 @@ func TestServiceDelegation(t *testing.T) {
 					Settled: 1,
 					Total:   2,
 				})
+				turnState := execution.State{
+					ID:         "sf-1",
+					Status:     execution.Idle,
+					Revision:   1,
+					LastSeq:    1,
+					HasRuntime: false,
+					Outcome:    mo.None[execution.Outcome](),
+					Response:   mo.None[string](),
+					Failure:    mo.None[execution.FailureError](),
+				}
 				return WaitResult{
 					TimedOut: false,
-					Results: []session.View{{
-						ID:          "sf-1",
+					Results: []delegation.View{{
+						State:       turnState,
 						LocalID:     "local-1",
 						Agent:       "worker",
 						Description: "Task",
-						Status:      session.Idle,
-						Revision:    1,
-						LastSeq:     1,
-						HasRuntime:  false,
-						Outcome:     mo.None[session.Outcome](),
-						Response:    mo.None[string](),
-						Failure:     mo.None[session.FailureError](),
 					}},
 				}, nil
 			})
@@ -150,8 +157,8 @@ func TestServiceDelegation(t *testing.T) {
 		t.Parallel()
 		// Arrange a credential rejection.
 		m := newTestMocks(t)
-		rejected := session.InvalidOrchestratorToken.WithDiagnostic("bad token")
-		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(session.Identity{}, rejected)
+		rejected := delegation.InvalidOrchestratorToken.WithDiagnostic("bad token")
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(delegation.Identity{}, rejected)
 
 		// Act by attempting to start a subagent.
 		_, err := m.service.StartSubagent(t.Context(), creds, mcpcontroller.StartRequest{})

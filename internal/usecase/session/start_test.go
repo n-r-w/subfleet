@@ -12,8 +12,8 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
@@ -114,7 +114,7 @@ func TestStartGitCommonDirHandling(t *testing.T) {
 			if !tc.cancelCtx {
 				repo.EXPECT().CreateSession(gomock.Any(), gomock.Cond(func(ns NewSession) bool {
 					return ns.PhysicalCWD == "/physical/project" && ns.GitCommonDir == tc.wantGit
-				})).Return(state.View{}, createErr)
+				})).Return(delegation.View{}, createErr)
 			}
 
 			// Act by starting the session.

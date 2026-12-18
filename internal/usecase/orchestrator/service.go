@@ -9,7 +9,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
@@ -47,14 +47,14 @@ func (s *Service) Initialize(
 	ctx context.Context,
 	sessionID mo.Option[string],
 	cwd mo.Option[string],
-) (string, state.Identity, error) {
+) (string, delegation.Identity, error) {
 	actor, err := s.Identify(ctx, sessionID)
 	if err != nil {
-		return "", state.Identity{}, err
+		return "", delegation.Identity{}, err
 	}
 	token, err := s.createOrchestrator(ctx, actor, cwd)
 	if err != nil {
-		return "", state.Identity{}, err
+		return "", delegation.Identity{}, err
 	}
 	return token, actor, nil
 }
@@ -82,7 +82,7 @@ func (s *Service) InitializeForStartup(
 // createOrchestrator commits a fresh bearer verifier and optional root workspace origin for the resolved actor.
 func (s *Service) createOrchestrator(
 	ctx context.Context,
-	actor state.Identity,
+	actor delegation.Identity,
 	cwd mo.Option[string],
 ) (string, error) {
 	token := newBearer()

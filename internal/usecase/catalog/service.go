@@ -7,8 +7,8 @@ import (
 
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
@@ -56,7 +56,7 @@ func (s *Service) WorkflowCatalog() config.WorkflowCatalog {
 }
 
 // ToolAccess reports which tool families the caller may discover under the active configuration.
-func (s *Service) ToolAccess(actor state.Identity) mcpuc.ToolAccess {
+func (s *Service) ToolAccess(actor delegation.Identity) mcpuc.ToolAccess {
 	subagents, workflows, initNeeded := s.toolAccess(actor)
 	return mcpuc.ToolAccess{
 		Subagents: subagents,
@@ -66,12 +66,12 @@ func (s *Service) ToolAccess(actor state.Identity) mcpuc.ToolAccess {
 }
 
 // toolAccess evaluates subagent, workflow, and init discovery permissions for actor under the active configuration.
-func (s *Service) toolAccess(actor state.Identity) (subagents, workflows, initNeeded bool) {
+func (s *Service) toolAccess(actor delegation.Identity) (subagents, workflows, initNeeded bool) {
 	return toolAccessFrom(s.active.Load(), actor)
 }
 
 // toolAccessFrom evaluates subagent, workflow, and init discovery permissions for actor against one snapshot.
-func toolAccessFrom(cfg *config.Config, actor state.Identity) (subagents, workflows, initNeeded bool) {
+func toolAccessFrom(cfg *config.Config, actor delegation.Identity) (subagents, workflows, initNeeded bool) {
 	catalog := cfg.Catalog()
 	permissions, ok := catalog.PermissionsFor(actor.Agent)
 	if !ok {
@@ -84,7 +84,7 @@ func toolAccessFrom(cfg *config.Config, actor state.Identity) (subagents, workfl
 }
 
 // grants returns only the current permissions of the acting identity.
-func grants(cfg *config.Config, actor state.Identity) (config.Grants, error) {
+func grants(cfg *config.Config, actor delegation.Identity) (config.Grants, error) {
 	permissions, ok := cfg.Catalog().PermissionsFor(actor.Agent)
 	if !ok {
 		return config.Grants{}, fmt.Errorf("agent %q is no longer configured", actor.Agent)

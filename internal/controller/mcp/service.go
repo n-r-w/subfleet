@@ -15,7 +15,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
@@ -167,7 +167,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id := mo.None[string]()
 	if values := r.Header.Values(mcpwire.DelegatedSessionHeader); len(values) > 0 {
-		if len(values) != 1 || !session.ValidID(values[0]) {
+		if len(values) != 1 || !delegation.ValidID(values[0]) {
 			http.Error(w, invalidBinding, http.StatusBadRequest)
 			return
 		}

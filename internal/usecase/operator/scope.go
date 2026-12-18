@@ -5,7 +5,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
 // Scope limits durable data by a physical root, a Git common directory, and the initiating agent.
@@ -16,7 +16,7 @@ type Scope struct {
 }
 
 // includes applies exact attribution, Git identity and the physical path boundary together.
-func (scope Scope) includes(origin state.Origin) bool {
+func (scope Scope) includes(origin delegation.Origin) bool {
 	if name, ok := scope.Initiator.Get(); ok && name != origin.Initiator {
 		return false
 	}

@@ -5,7 +5,8 @@ import (
 	"maps"
 	"sync"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
@@ -18,8 +19,8 @@ import (
 type Service struct {
 	mu      sync.Mutex
 	wake    chan struct{}
-	faults  map[string]state.View
-	hints   map[string]state.AttachHint
+	faults  map[string]delegation.View
+	hints   map[string]execution.AttachHint
 	history map[string]map[chan struct{}]struct{}
 }
 
@@ -37,14 +38,14 @@ func New() *Service {
 	return &Service{
 		mu:      sync.Mutex{},
 		wake:    make(chan struct{}),
-		faults:  make(map[string]state.View),
-		hints:   make(map[string]state.AttachHint),
+		faults:  make(map[string]delegation.View),
+		hints:   make(map[string]execution.AttachHint),
 		history: make(map[string]map[chan struct{}]struct{}),
 	}
 }
 
 // WriteFault returns the live write-fault snapshot for sessionID, if one is active.
-func (s *Service) WriteFault(sessionID string) (state.View, bool) {
+func (s *Service) WriteFault(sessionID string) (delegation.View, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	fault, ok := s.faults[sessionID]
@@ -76,7 +77,7 @@ func (s *Service) WorkflowCommitted(id string) {
 }
 
 // PublishFault broadcasts an active write fault at its last committed execution revision.
-func (s *Service) PublishFault(view state.View) {
+func (s *Service) PublishFault(view delegation.View) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.faults[view.ID] = view
@@ -90,14 +91,14 @@ func (s *Service) broadcastLocked() {
 }
 
 // InspectLiveFaults snapshots write faults without copying attach hints.
-func (s *Service) InspectLiveFaults() map[string]state.View {
+func (s *Service) InspectLiveFaults() map[string]delegation.View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return maps.Clone(s.faults)
 }
 
 // InspectLiveSessions snapshots overlays without accessing mutable actor state.
-func (s *Service) InspectLiveSessions() (faults map[string]state.View, hints map[string]state.AttachHint) {
+func (s *Service) InspectLiveSessions() (faults map[string]delegation.View, hints map[string]execution.AttachHint) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return maps.Clone(s.faults), maps.Clone(s.hints)
@@ -133,10 +134,10 @@ func (s *Service) signalHistoryLocked(id string) {
 }
 
 // SetAttachHint publishes only the safe attach target while the actor holds the handle.
-func (s *Service) SetAttachHint(id string, hint state.AttachHint) {
+func (s *Service) SetAttachHint(id string, hint execution.AttachHint) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if hint == (state.AttachHint{}) {
+	if hint == (execution.AttachHint{}) {
 		delete(s.hints, id)
 		return
 	}

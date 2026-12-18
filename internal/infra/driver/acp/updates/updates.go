@@ -7,7 +7,7 @@ import (
 	"encoding/json/v2"
 	"strings"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
@@ -43,14 +43,14 @@ type ToolNormalizer func(ToolCallPayload) ToolCallPayload
 type ToolResultNormalizer func(jsontext.Value) string
 
 // BlockFilter inspects a coalesced text or thinking block and returns whether to emit it.
-type BlockFilter func(kind state.OutputKind, text string) (filtered string, keep bool)
+type BlockFilter func(kind execution.OutputKind, text string) (filtered string, keep bool)
 
 // BlockFilterFactory constructs a fresh turn-scoped BlockFilter on initialization and turn reset.
 type BlockFilterFactory func() BlockFilter
 
 // Event summarizes the outputs and control signals derived from one session/update frame.
 type Event struct {
-	Outputs      []state.Progress
+	Outputs      []execution.Progress
 	StepBoundary bool
 }
 
@@ -70,7 +70,7 @@ type Coalescer struct {
 	normalizeResult ToolResultNormalizer
 	newFilter       BlockFilterFactory
 	filter          BlockFilter
-	bufKind         state.OutputKind
+	bufKind         execution.OutputKind
 	buf             strings.Builder
 	answers         []string
 	tools           map[string]*toolState
@@ -124,7 +124,7 @@ func (c *Coalescer) AccumulatedText() string {
 }
 
 // Flush emits any buffered text or thinking block and resets the active buffer.
-func (c *Coalescer) Flush() []state.Progress {
+func (c *Coalescer) Flush() []execution.Progress {
 	if c.bufKind == "" || c.buf.Len() == 0 {
 		c.bufKind = ""
 		c.buf.Reset()
@@ -141,10 +141,10 @@ func (c *Coalescer) Flush() []state.Progress {
 		}
 		text = filtered
 	}
-	if kind == state.Text {
+	if kind == execution.Text {
 		c.answers = append(c.answers, text)
 	}
-	return []state.Progress{{
+	return []execution.Progress{{
 		Kind:    kind,
 		Text:    text,
 		Tool:    "",
@@ -222,12 +222,12 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 	switch body.SessionUpdate {
 	case KindAgentMessageChunk:
 		return Event{
-			Outputs:      c.appendChunk(state.Text, extractTextContent(body.Content)),
+			Outputs:      c.appendChunk(execution.Text, extractTextContent(body.Content)),
 			StepBoundary: false,
 		}
 	case KindAgentThoughtChunk:
 		return Event{
-			Outputs:      c.appendChunk(state.Thinking, extractTextContent(body.Content)),
+			Outputs:      c.appendChunk(execution.Thinking, extractTextContent(body.Content)),
 			StepBoundary: false,
 		}
 	case KindToolCall, KindToolCallUpdate:
@@ -249,11 +249,11 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 }
 
 // appendChunk appends text to the active buffer, flushing first on kind transitions.
-func (c *Coalescer) appendChunk(kind state.OutputKind, text string) []state.Progress {
+func (c *Coalescer) appendChunk(kind execution.OutputKind, text string) []execution.Progress {
 	if text == "" {
 		return nil
 	}
-	var flushed []state.Progress
+	var flushed []execution.Progress
 	if c.bufKind != "" && c.bufKind != kind {
 		flushed = c.Flush()
 	}
@@ -263,13 +263,13 @@ func (c *Coalescer) appendChunk(kind state.OutputKind, text string) []state.Prog
 }
 
 // handleToolCall publishes the initial call immediately and its merged result once at settlement.
-func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []state.Progress {
+func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execution.Progress {
 	payload := c.toolPayload(body, raw)
 	st := c.mergeToolState(body, payload)
-	var out []state.Progress
+	var out []execution.Progress
 	if body.SessionUpdate == KindToolCall {
-		out = append(c.Flush(), state.Progress{
-			Kind:    state.ToolCall,
+		out = append(c.Flush(), execution.Progress{
+			Kind:    execution.ToolCall,
 			Text:    "",
 			Tool:    payload.Tool,
 			ToolID:  payload.ToolID,
@@ -289,8 +289,8 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []state.
 	if st.updatedArgs != nil {
 		subject = st.subject
 	}
-	return append(out, state.Progress{
-		Kind:    state.ToolResult,
+	return append(out, execution.Progress{
+		Kind:    execution.ToolResult,
 		Text:    cmp.Or(st.rawOutput, st.contentOutput),
 		Tool:    st.name,
 		ToolID:  payload.ToolID,

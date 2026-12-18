@@ -16,7 +16,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -35,12 +35,12 @@ func makeSessionSummary(id string, now time.Time) SessionSummary {
 		Initiator:          "orchestrator",
 		CWD:                "/repos/demo",
 		PhysicalCWD:        "/repos/demo",
-		Status:             state.Idle,
-		Outcome:            mo.Some(state.Completed),
+		Status:             execution.Idle,
+		Outcome:            mo.Some(execution.Completed),
 		Description:        "test session",
 		HasWriteFault:      false,
-		WriteFault:         mo.None[state.FailureError](),
-		Failure:            mo.None[state.FailureError](),
+		WriteFault:         mo.None[execution.FailureError](),
+		Failure:            mo.None[execution.FailureError](),
 		CreatedAt:          now,
 		UpdatedAt:          now,
 		LastTurnAt:         mo.Some(now),
@@ -169,7 +169,7 @@ func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
 	parentContextSummary := makeSessionSummary("sf-parent", now)
 	parentContextSummary.OrchestratorID = "orch-1"
 	parentContextSummary.RootOrchestratorID = "orch-1"
-	parentContextSummary.Status = state.Suspended
+	parentContextSummary.Status = execution.Suspended
 	parentContextSummary.ContextOnly = true
 
 	faultedSummary := makeSessionSummary("sf-child", now)
@@ -177,13 +177,13 @@ func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
 	faultedSummary.RootOrchestratorID = "orch-1"
 	faultedSummary.ParentSessionID = mo.Some("sf-parent")
 	faultedSummary.HasWriteFault = true
-	faultedSummary.Failure = mo.Some(state.FailureError{
+	faultedSummary.Failure = mo.Some(execution.FailureError{
 		Code:           "turn_failed",
 		Cause:          errors.New("boom"),
 		Uncertain:      false,
 		MayHaveEffects: false,
 	})
-	faultedSummary.WriteFault = mo.Some(state.FailureError{
+	faultedSummary.WriteFault = mo.Some(execution.FailureError{
 		Code:           "storage_error",
 		Cause:          errors.New("disk full"),
 		Uncertain:      true,
@@ -192,7 +192,7 @@ func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
 
 	monitor.EXPECT().ListProjectSessions(gomock.Any(), ProjectSessionsQuery{
 		ProjectKey: "p_missing",
-		Status:     mo.None[state.Status](),
+		Status:     mo.None[execution.Status](),
 		Role:       mo.None[string](),
 		Query:      mo.None[string](),
 		Limit:      50,
@@ -201,7 +201,7 @@ func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
 
 	monitor.EXPECT().ListProjectSessions(gomock.Any(), ProjectSessionsQuery{
 		ProjectKey: "p_err",
-		Status:     mo.None[state.Status](),
+		Status:     mo.None[execution.Status](),
 		Role:       mo.None[string](),
 		Query:      mo.None[string](),
 		Limit:      50,
@@ -210,7 +210,7 @@ func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
 
 	monitor.EXPECT().ListProjectSessions(gomock.Any(), ProjectSessionsQuery{
 		ProjectKey: "p_ok",
-		Status:     mo.Some(state.Error),
+		Status:     mo.Some(execution.Error),
 		Role:       mo.Some("coder"),
 		Query:      mo.Some("bug"),
 		Limit:      20,

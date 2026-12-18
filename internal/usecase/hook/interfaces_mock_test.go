@@ -15,7 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
-	session "github.com/n-r-w/subfleet/internal/domain/session"
+	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
@@ -46,7 +46,7 @@ func (m *MockCatalog) EXPECT() *MockCatalogMockRecorder {
 }
 
 // StartupCatalog mocks base method.
-func (m *MockCatalog) StartupCatalog(ctx context.Context, actor session.Identity) (CatalogSnapshot, error) {
+func (m *MockCatalog) StartupCatalog(ctx context.Context, actor delegation.Identity) (CatalogSnapshot, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "StartupCatalog", ctx, actor)
 	ret0, _ := ret[0].(CatalogSnapshot)
@@ -85,10 +85,10 @@ func (m *MockOrchestrators) EXPECT() *MockOrchestratorsMockRecorder {
 }
 
 // IdentifyForDiscovery mocks base method.
-func (m *MockOrchestrators) IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (session.Identity, error) {
+func (m *MockOrchestrators) IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IdentifyForDiscovery", ctx, sessionID)
-	ret0, _ := ret[0].(session.Identity)
+	ret0, _ := ret[0].(delegation.Identity)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -115,10 +115,10 @@ func (mr *MockOrchestratorsMockRecorder) InitializeForStartup(ctx, sessionID, cw
 }
 
 // VerifyOrchestrator mocks base method.
-func (m *MockOrchestrators) VerifyOrchestrator(ctx context.Context, credentials session.Credentials) (session.Identity, error) {
+func (m *MockOrchestrators) VerifyOrchestrator(ctx context.Context, credentials delegation.Credentials) (delegation.Identity, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "VerifyOrchestrator", ctx, credentials)
-	ret0, _ := ret[0].(session.Identity)
+	ret0, _ := ret[0].(delegation.Identity)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -154,10 +154,10 @@ func (m *MockSessionStatus) EXPECT() *MockSessionStatusMockRecorder {
 }
 
 // Status mocks base method.
-func (m *MockSessionStatus) Status(ctx context.Context, owner, localID string) ([]session.View, error) {
+func (m *MockSessionStatus) Status(ctx context.Context, owner, localID string) ([]delegation.View, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Status", ctx, owner, localID)
-	ret0, _ := ret[0].([]session.View)
+	ret0, _ := ret[0].([]delegation.View)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -193,7 +193,7 @@ func (m *MockWorkflows) EXPECT() *MockWorkflowsMockRecorder {
 }
 
 // FindActiveRuns mocks base method.
-func (m *MockWorkflows) FindActiveRuns(arg0 context.Context, arg1 session.Identity, arg2 string) ([]Candidate, error) {
+func (m *MockWorkflows) FindActiveRuns(arg0 context.Context, arg1 delegation.Identity, arg2 string) ([]Candidate, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "FindActiveRuns", arg0, arg1, arg2)
 	ret0, _ := ret[0].([]Candidate)
@@ -208,7 +208,7 @@ func (mr *MockWorkflowsMockRecorder) FindActiveRuns(arg0, arg1, arg2 any) *gomoc
 }
 
 // Inspect mocks base method.
-func (m *MockWorkflows) Inspect(arg0 context.Context, arg1 session.Identity, arg2 string) (workflow.Run, error) {
+func (m *MockWorkflows) Inspect(arg0 context.Context, arg1 delegation.Identity, arg2 string) (workflow.Run, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Inspect", arg0, arg1, arg2)
 	ret0, _ := ret[0].(workflow.Run)

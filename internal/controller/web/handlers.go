@@ -9,7 +9,7 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 const (
@@ -158,7 +158,7 @@ func buildProjectSessionsQuery(req webapi.GetProjectSessionsRequestObject) (Proj
 		}
 	}
 
-	var status mo.Option[state.Status]
+	var status mo.Option[execution.Status]
 	if req.Params.Status != nil {
 		parsed, ok := parseSessionStatus(string(*req.Params.Status))
 		if !ok {
@@ -187,10 +187,10 @@ func buildProjectSessionsQuery(req webapi.GetProjectSessionsRequestObject) (Proj
 	}, nil
 }
 
-func parseSessionStatus(raw string) (state.Status, bool) {
-	switch state.Status(raw) {
-	case state.Starting, state.Running, state.Idle, state.Suspended, state.Error:
-		return state.Status(raw), true
+func parseSessionStatus(raw string) (execution.Status, bool) {
+	switch execution.Status(raw) {
+	case execution.Starting, execution.Running, execution.Idle, execution.Suspended, execution.Error:
+		return execution.Status(raw), true
 	default:
 		return "", false
 	}

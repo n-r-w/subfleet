@@ -6,7 +6,8 @@ import (
 	"log/slog"
 	"time"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 const (
@@ -144,7 +145,7 @@ func (a *actor) logTurnQueued(ctx context.Context, turn int64) {
 // logSettledOutcome logs a committed settlement and, when present, any failed queued steering turn.
 func (a *actor) logSettledOutcome(
 	ctx context.Context,
-	view state.View,
+	view delegation.View,
 	failed bool,
 	startedAt, settledAt time.Time,
 ) {
@@ -156,7 +157,7 @@ func (a *actor) logSettledOutcome(
 }
 
 // logTurnSettled emits the operator record for a completed or stopped turn.
-func (a *actor) logTurnSettled(ctx context.Context, view state.View, startedAt, settledAt time.Time) {
+func (a *actor) logTurnSettled(ctx context.Context, view delegation.View, startedAt, settledAt time.Time) {
 	attrs := a.baseLogAttrs()
 	attrs = append(attrs,
 		slog.Int64(logKeyTurn, a.saved.PromptNumber),
@@ -168,7 +169,7 @@ func (a *actor) logTurnSettled(ctx context.Context, view state.View, startedAt, 
 }
 
 // logSettledFailure emits the operator warning log for a committed failed turn.
-func (a *actor) logSettledFailure(ctx context.Context, view state.View, startedAt, settledAt time.Time) {
+func (a *actor) logSettledFailure(ctx context.Context, view delegation.View, startedAt, settledAt time.Time) {
 	failure := view.Failure.OrEmpty()
 	attrs := a.baseLogAttrs()
 	attrs = append(attrs,
@@ -182,7 +183,7 @@ func (a *actor) logSettledFailure(ctx context.Context, view state.View, startedA
 }
 
 // logTurnFailure emits the operator warning log for a failed submission or interrupted turn.
-func (a *actor) logTurnFailure(ctx context.Context, failure state.FailureError) {
+func (a *actor) logTurnFailure(ctx context.Context, failure execution.FailureError) {
 	attrs := a.baseLogAttrs()
 	attrs = append(attrs,
 		slog.Int64(logKeyTurn, a.saved.PromptNumber),
@@ -202,7 +203,7 @@ func (a *actor) logBackendBound(ctx context.Context, id string) {
 }
 
 // logBackendLoss records an unexpected process exit or observation drop after a turn already settled.
-func (a *actor) logBackendLoss(ctx context.Context, kind state.EventKind, cause error) {
+func (a *actor) logBackendLoss(ctx context.Context, kind execution.EventKind, cause error) {
 	attrs := a.baseLogAttrs()
 	attrs = append(attrs,
 		slog.String(logKeyEvent, string(kind)),
@@ -231,7 +232,7 @@ func (a *actor) logReleased(ctx context.Context, reason releaseReason, cause err
 }
 
 // logWriteFault emits the operator error record when SQLite rejects a turn transition.
-func (a *actor) logWriteFault(ctx context.Context, event state.EventKind, cause error) {
+func (a *actor) logWriteFault(ctx context.Context, event execution.EventKind, cause error) {
 	attrs := a.baseLogAttrs()
 	attrs = append(attrs,
 		slog.Int64(logKeyTurn, a.saved.PromptNumber),

@@ -1,4 +1,5 @@
-package session
+// Package delegation defines ownership, prompt delivery and the result a parent can observe.
+package delegation
 
 import (
 	"strconv"

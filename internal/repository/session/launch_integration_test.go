@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	store "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
@@ -43,7 +43,7 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 }
 
 // reserveSession creates a starting session with a saved launch.
-func reserveSession(t *testing.T, repo *store.Service) state.View {
+func reserveSession(t *testing.T, repo *store.Service) delegation.View {
 	t.Helper()
 	created, err := repo.CreateSession(t.Context(), session.NewSession{
 		Assignment: mo.None[workflow.Run](),

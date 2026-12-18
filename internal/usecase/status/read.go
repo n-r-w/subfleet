@@ -3,11 +3,10 @@ package status
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/samber/lo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
@@ -15,10 +14,10 @@ import (
 var errClosing = errors.New("session service is shutting down")
 
 // Status reads the authenticated owner's committed view, overlaid with any live fault.
-func (s *Service) Status(ctx context.Context, owner, localID string) ([]state.View, error) {
+func (s *Service) Status(ctx context.Context, owner, localID string) ([]delegation.View, error) {
 	views, err := s.read(ctx, owner, localID, true)
 	if err == nil && localID != "" && len(views) == 0 {
-		err = unknownSession(localID)
+		err = delegation.UnknownOwnedSession(localID)
 	}
 	return views, err
 }
@@ -31,12 +30,12 @@ func (s *Service) Wait(
 	onProgress func(context.Context, mcp.WaitProgress),
 ) (mcp.WaitResult, error) {
 	ids := lo.Uniq(req.LocalIDs)
-	previous := make(map[string]state.View, len(ids))
+	previous := make(map[string]delegation.View, len(ids))
 	observation, cancel := context.WithTimeout(ctx, req.Timeout)
 	defer cancel()
 	last := mcp.WaitResult{
 		TimedOut: true,
-		Results:  make([]state.View, 0, len(ids)),
+		Results:  make([]delegation.View, 0, len(ids)),
 	}
 	for s.canObserve(observation) {
 		wake := s.live.SubscribeChanges()
@@ -82,7 +81,7 @@ func (s *Service) readWaitBatch(
 	parent, observation context.Context,
 	owner string,
 	ids []string,
-) ([]state.View, bool, error) {
+) ([]delegation.View, bool, error) {
 	batch, err := s.readBatch(observation, owner, ids)
 	if parentErr := parent.Err(); parentErr != nil {
 		return nil, false, parentErr
@@ -103,7 +102,7 @@ func (s *Service) canObserve(ctx context.Context) bool {
 }
 
 // readBatch resolves the requested batch against one owned snapshot.
-func (s *Service) readBatch(ctx context.Context, owner string, ids []string) ([]state.View, error) {
+func (s *Service) readBatch(ctx context.Context, owner string, ids []string) ([]delegation.View, error) {
 	views, err := s.read(ctx, owner, "", false)
 	if err != nil {
 		return nil, err
@@ -112,8 +111,8 @@ func (s *Service) readBatch(ctx context.Context, owner string, ids []string) ([]
 }
 
 // observeBatch returns settled views and records whether the batch has new committed progress or a live fault.
-func observeBatch(batch []state.View, previous map[string]state.View) ([]state.View, bool) {
-	results := make([]state.View, 0, len(batch))
+func observeBatch(batch []delegation.View, previous map[string]delegation.View) ([]delegation.View, bool) {
+	results := make([]delegation.View, 0, len(batch))
 	changed := false
 	for i := range batch {
 		view := &batch[i]
@@ -131,29 +130,26 @@ func observeBatch(batch []state.View, previous map[string]state.View) ([]state.V
 }
 
 // selectBatch resolves every requested local ID before exposing progress or results.
-func selectBatch(views []state.View, ids []string) ([]state.View, error) {
-	owned := make(map[string]state.View, len(views))
+func selectBatch(views []delegation.View, ids []string) ([]delegation.View, error) {
+	owned := make(map[string]delegation.View, len(views))
 	for i := range views {
 		owned[views[i].LocalID] = views[i]
 	}
-	batch := make([]state.View, 0, len(ids))
+	batch := make([]delegation.View, 0, len(ids))
 	for _, id := range ids {
 		view, ok := owned[id]
 		if !ok {
-			return nil, unknownSession(id)
+			return nil, delegation.UnknownOwnedSession(id)
 		}
 		batch = append(batch, view)
 	}
 	return batch, nil
 }
 
-// unknownSession does not distinguish an absent ID from an ID owned by someone else.
-func unknownSession(id string) error {
-	return state.UnknownSession.WithCause(fmt.Errorf("unknown owned session %q", id))
-}
-
 // read applies owner-scoped live faults, leaving settled turns authoritative for wait.
-func (s *Service) read(ctx context.Context, owner, localID string, includeSettledFaults bool) ([]state.View, error) {
+func (s *Service) read(
+	ctx context.Context, owner, localID string, includeSettledFaults bool,
+) ([]delegation.View, error) {
 	views, err := s.repo.ReadSessions(ctx, owner, localID)
 	if err != nil {
 		return nil, err
@@ -162,8 +158,8 @@ func (s *Service) read(ctx context.Context, owner, localID string, includeSettle
 		view := &views[i]
 		fault, ok := s.live.WriteFault(view.ID)
 		// A later fault cannot settle an older snapshot; the subscribed wake lets wait reread it.
-		if ok && view.Revision == fault.Revision && (includeSettledFaults || view.Outcome.IsNone()) {
-			view.Status, view.Outcome, view.Failure = fault.Status, fault.Outcome, fault.Failure
+		if ok {
+			*view = view.WithFault(fault, includeSettledFaults)
 		}
 	}
 	return views, nil

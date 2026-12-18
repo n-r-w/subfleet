@@ -8,14 +8,15 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // actor owns transitions and the handle; only pending is shared under the manager lock.
 type actor struct {
 	pendingRunID mo.Option[string]
 	manager      *Service
-	view         state.View
+	view         delegation.View
 	saved        SavedLaunch
 	adapter      Driver
 	pending      []command
@@ -31,8 +32,7 @@ type actor struct {
 	prompt       string
 	withContext  bool
 	turnKind     string
-	attempted    bool
-	accepted     bool
+	attempt      execution.Attempt
 	stopCanceled bool
 	queued       bool
 	startedAt    time.Time
@@ -41,7 +41,7 @@ type actor struct {
 }
 
 // newActor allocates the actor mailbox and its lifetime event stream.
-func newActor(manager *Service, view state.View) *actor {
+func newActor(manager *Service, view delegation.View) *actor {
 	return &actor{
 		pendingRunID: mo.None[string](),
 		manager:      manager,
@@ -61,8 +61,7 @@ func newActor(manager *Service, view state.View) *actor {
 		prompt:       "",
 		withContext:  false,
 		turnKind:     "",
-		attempted:    false,
-		accepted:     false,
+		attempt:      execution.Preparing,
 		stopCanceled: false,
 		queued:       false,
 		startedAt:    time.Time{},
@@ -115,7 +114,7 @@ func (a *actor) waitForActivity(
 	shutdown chan struct{},
 ) chan struct{} {
 	var deadline <-chan time.Time
-	if a.handle != nil && !a.busy && a.view.Status == state.Idle && a.saved.IdleTTLSeconds > 0 {
+	if a.handle != nil && !a.busy && a.view.Status == execution.Idle && a.saved.IdleTTLSeconds > 0 {
 		timer := time.NewTimer(time.Until(a.idleSince.Add(time.Duration(a.saved.IdleTTLSeconds) * time.Second)))
 		defer timer.Stop()
 		deadline = timer.C
@@ -166,7 +165,7 @@ func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, c
 				}
 				return
 			}
-			if a.view.Status == state.Suspended || a.view.Status == state.Error {
+			if a.view.Status == execution.Suspended || a.view.Status == execution.Error {
 				cmd.reply <- commandResult{
 					outcome: a.view.Outcome.OrEmpty(),
 					err:     a.storageFault(),
@@ -196,38 +195,38 @@ func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, c
 // canSubmit rejects unsafe continuation before any external input.
 func (a *actor) canSubmit(kind commandKind) error {
 	if a.queued {
-		return state.PreviousMessagePending.WithCause(
+		return delegation.PreviousMessagePending.WithCause(
 			errors.New("the backend has not delivered the preceding steering input"),
 		)
 	}
 	if a.runtime != "" && a.handle == nil {
-		return state.SessionNotResumable.WithCause(
+		return delegation.SessionNotResumable.WithCause(
 			fmt.Errorf("session %q retains an unreleased resource", a.view.LocalID),
 		)
 	}
 	if a.adapter == nil {
 		return fmt.Errorf("no driver for saved launch %q", a.saved.Prepared.Driver)
 	}
-	if kind != startCommand && a.view.Status == state.Error {
+	if kind != startCommand && a.view.Status == execution.Error {
 		if cause, ok := a.view.Failure.Get(); ok {
-			return state.SessionNotResumable.WithCause(
+			return delegation.SessionNotResumable.WithCause(
 				fmt.Errorf("session %q cannot be resumed: %w", a.view.LocalID, cause),
 			)
 		}
-		return state.SessionNotResumable.WithCause(fmt.Errorf("session %q is in error state", a.view.LocalID))
+		return delegation.SessionNotResumable.WithCause(fmt.Errorf("session %q is in error state", a.view.LocalID))
 	}
 	if kind == startCommand || a.handle != nil {
 		return nil
 	}
-	if a.view.Status == state.Suspended && a.saved.Accepted && a.saved.Request.BackendID != "" {
+	if a.view.CanResume(a.saved.Accepted, a.saved.Request.BackendID) {
 		return nil
 	}
 	if cause, ok := a.view.Failure.Get(); ok {
-		return state.SessionNotResumable.WithCause(
+		return delegation.SessionNotResumable.WithCause(
 			fmt.Errorf("session %q cannot be resumed: %w", a.view.LocalID, cause),
 		)
 	}
-	return state.SessionNotResumable.WithCause(fmt.Errorf("session %q has no resumable handle", a.view.LocalID))
+	return delegation.SessionNotResumable.WithCause(fmt.Errorf("session %q has no resumable handle", a.view.LocalID))
 }
 
 // submit snapshots the next worker operation without giving it ownership of actor state.
@@ -242,7 +241,7 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 	submitCtx, cancel := context.WithCancel(ctx)
 	a.cancelSubmit = cancel
 	a.prompt, a.startReply = cmd.prompt, cmd.reply
-	a.attempted, a.accepted, a.stopCanceled = false, false, false
+	a.attempt, a.stopCanceled = execution.Preparing, false
 	a.withContext = false
 	a.busy = true
 	handle, adapter, saved, events := a.handle, a.adapter, a.saved, a.events
@@ -252,8 +251,8 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 		a.logReserved(ctx)
 	case resuming:
 		a.turnKind = turnKindResume
-		a.logResuming(ctx, a.saved.PromptNumber+1)
-	case a.view.Status == state.Running:
+		a.logResuming(ctx, a.view.NextPrompt(a.saved.PromptNumber))
+	case a.view.Status == execution.Running:
 		a.turnKind = turnKindSteer
 	default:
 		a.turnKind = turnKindSend
@@ -287,7 +286,7 @@ func (a *actor) finishSubmit(ctx context.Context, result workerResult) {
 		if !exited && a.stopCanceled &&
 			(errors.Is(result.err, context.Canceled) || errors.Is(result.err, ErrStaleHandle)) {
 			failure := a.submissionFailure(result.err)
-			if a.view.Status == state.Starting {
+			if a.view.Status == execution.Starting {
 				a.replyStart(failure)
 			} else {
 				_ = a.recordSubmissionFailure(ctx, failure, "")
@@ -304,7 +303,7 @@ func (a *actor) fenceHandle() { a.epoch = a.manager.epochs.Add(1) }
 // detach invalidates the epoch and cancels outstanding protocol work.
 func (a *actor) detach() {
 	a.fenceHandle()
-	a.manager.live.SetAttachHint(a.view.ID, state.AttachHint{})
+	a.manager.live.SetAttachHint(a.view.ID, execution.AttachHint{})
 	if a.cancelSubmit != nil {
 		a.cancelSubmit()
 	}

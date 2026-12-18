@@ -12,8 +12,9 @@ import (
 	"go.uber.org/mock/gomock"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
@@ -28,35 +29,38 @@ func (e uncomparableError) Error() string {
 
 func makeSessionView(
 	id, localID, agent, desc string,
-	status state.Status,
+	status execution.Status,
 	lastSeq int64,
 	hasRuntime bool,
-	outcome mo.Option[state.Outcome],
+	outcome mo.Option[execution.Outcome],
 	response mo.Option[string],
-	failure mo.Option[state.FailureError],
-) state.View {
-	return state.View{
-		ID:          id,
+	failure mo.Option[execution.FailureError],
+) delegation.View {
+	turnState := execution.State{
+		ID:         id,
+		Status:     status,
+		Revision:   lastSeq,
+		LastSeq:    lastSeq,
+		HasRuntime: hasRuntime,
+		Outcome:    outcome,
+		Response:   response,
+		Failure:    failure,
+	}
+	return delegation.View{
+		State:       turnState,
 		LocalID:     localID,
 		Agent:       agent,
 		Description: desc,
-		Status:      status,
-		Revision:    lastSeq,
-		LastSeq:     lastSeq,
-		HasRuntime:  hasRuntime,
-		Outcome:     outcome,
-		Response:    response,
-		Failure:     failure,
 	}
 }
 
 func makeHistoryFacts(
 	prompt mo.Option[string],
-	outputKind mo.Option[state.OutputKind],
+	outputKind mo.Option[execution.OutputKind],
 	text, toolName, toolCallID mo.Option[string],
 	toolArgs map[string]any,
-) state.HistoryFacts {
-	return state.HistoryFacts{
+) execution.HistoryFacts {
+	return execution.HistoryFacts{
 		BackendID:        mo.None[string](),
 		Prompt:           prompt,
 		OutputKind:       outputKind,
@@ -66,9 +70,9 @@ func makeHistoryFacts(
 		ToolSubject:      mo.None[string](),
 		ToolArgs:         toolArgs,
 		Failed:           mo.None[bool](),
-		Outcome:          mo.None[state.Outcome](),
+		Outcome:          mo.None[execution.Outcome](),
 		Response:         mo.None[string](),
-		Failure:          mo.None[state.HistoryFailure](),
+		Failure:          mo.None[execution.HistoryFailure](),
 		Detail:           mo.None[string](),
 		PaneScreen:       mo.None[string](),
 		HandlerID:        mo.None[string](),
@@ -87,15 +91,15 @@ func TestListProjectsDerivesIdentityAndSortsDeterministically(t *testing.T) {
 
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	source.EXPECT().InspectLiveFaults().Return(
-		map[string]state.View{
+		map[string]delegation.View{
 			"sf-fault": makeSessionView(
-				"sf-fault", "", "", "", state.Error, 7, false,
-				mo.None[state.Outcome](), mo.None[string](), mo.None[state.FailureError](),
+				"sf-fault", "", "", "", execution.Error, 7, false,
+				mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),
 			),
 		},
 	)
 	repo.EXPECT().ListProjects(gomock.Any(), []FaultOverride{
-		{SessionID: "sf-fault", ExpectedRevision: 7, Status: state.Error},
+		{SessionID: "sf-fault", ExpectedRevision: 7, Status: execution.Error},
 	}).Return([]ProjectRow{
 		{
 			ProjectGitDir:    "",
@@ -170,27 +174,27 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 	gitDir := "/repos/demo/.git"
 	key := projectKey(gitDir, "")
 
-	committedErr := state.FailureError{
+	committedErr := execution.FailureError{
 		Code:           "turn_failed",
 		Cause:          errors.New("original turn failure"),
 		Uncertain:      false,
 		MayHaveEffects: false,
 	}
-	writeFaultErr := state.FailureError{
+	writeFaultErr := execution.FailureError{
 		Code:           "storage_error",
 		Cause:          errors.New("disk full"),
 		Uncertain:      true,
 		MayHaveEffects: true,
 	}
 
-	faultMap := map[string]state.View{
+	faultMap := map[string]delegation.View{
 		"sf-1": makeSessionView(
-			"sf-1", "", "", "", state.Error, 3, false,
-			mo.Some(state.Failed), mo.None[string](), mo.Some(writeFaultErr),
+			"sf-1", "", "", "", execution.Error, 3, false,
+			mo.Some(execution.Failed), mo.None[string](), mo.Some(writeFaultErr),
 		),
 		"sf-2": makeSessionView(
-			"sf-2", "", "", "", state.Error, 2, false,
-			mo.Some(state.Failed), mo.None[string](), mo.Some(writeFaultErr),
+			"sf-2", "", "", "", execution.Error, 2, false,
+			mo.Some(execution.Failed), mo.None[string](), mo.Some(writeFaultErr),
 		),
 	}
 
@@ -242,8 +246,8 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 				Sessions: []SessionRecord{
 					{
 						View: makeSessionView(
-							"sf-1", "loc-1", "coder", "task 1", state.Running, 3, false,
-							mo.None[state.Outcome](), mo.None[string](), mo.Some(committedErr),
+							"sf-1", "loc-1", "coder", "task 1", execution.Running, 3, false,
+							mo.None[execution.Outcome](), mo.None[string](), mo.Some(committedErr),
 						),
 						Owner:              "orch-1",
 						RootOrchestratorID: "orch-1",
@@ -267,8 +271,8 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 					},
 					{
 						View: makeSessionView(
-							"sf-2", "loc-2", "reviewer", "task 2", state.Idle, 2, false,
-							mo.Some(state.Completed), mo.None[string](), mo.None[state.FailureError](),
+							"sf-2", "loc-2", "reviewer", "task 2", execution.Idle, 2, false,
+							mo.Some(execution.Completed), mo.None[string](), mo.None[execution.FailureError](),
 						),
 						Owner:              "orch-1",
 						RootOrchestratorID: "orch-1",
@@ -300,7 +304,7 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 	// Act for unknown project and known project.
 	_, unknownErr := svc.ListProjectSessions(t.Context(), webcontroller.ProjectSessionsQuery{
 		ProjectKey: "p_0000000000000000",
-		Status:     mo.None[state.Status](),
+		Status:     mo.None[execution.Status](),
 		Role:       mo.None[string](),
 		Query:      mo.None[string](),
 		Limit:      50,
@@ -308,7 +312,7 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 	})
 	page, err := svc.ListProjectSessions(t.Context(), webcontroller.ProjectSessionsQuery{
 		ProjectKey: key,
-		Status:     mo.None[state.Status](),
+		Status:     mo.None[execution.Status](),
 		Role:       mo.None[string](),
 		Query:      mo.None[string](),
 		Limit:      50,
@@ -325,14 +329,14 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 	require.Equal(t, []string{"coder", "reviewer"}, page.AvailableRoles)
 	require.Len(t, page.Sessions, 2)
 
-	require.Equal(t, state.Error, page.Sessions[0].Status)
-	require.Equal(t, mo.Some(state.Failed), page.Sessions[0].Outcome)
+	require.Equal(t, execution.Error, page.Sessions[0].Status)
+	require.Equal(t, mo.Some(execution.Failed), page.Sessions[0].Outcome)
 	require.True(t, page.Sessions[0].HasWriteFault)
 	require.Equal(t, "turn_failed", page.Sessions[0].Failure.MustGet().Code)
 	require.Equal(t, "storage_error", page.Sessions[0].WriteFault.MustGet().Code)
 
-	require.Equal(t, state.Error, page.Sessions[1].Status)
-	require.Equal(t, mo.Some(state.Completed), page.Sessions[1].Outcome)
+	require.Equal(t, execution.Error, page.Sessions[1].Status)
+	require.Equal(t, mo.Some(execution.Completed), page.Sessions[1].Outcome)
 	require.True(t, page.Sessions[1].HasWriteFault)
 }
 
@@ -350,8 +354,8 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	repo.EXPECT().GetWebSession(gomock.Any(), "sf-missing").Return(SessionRecord{}, false, nil)
 	repo.EXPECT().GetWebSession(gomock.Any(), "sf-1").Return(SessionRecord{
 		View: makeSessionView(
-			"sf-1", "loc-1", "coder", "implement feature", state.Idle, 3, true,
-			mo.Some(state.Completed), mo.Some(""), mo.None[state.FailureError](),
+			"sf-1", "loc-1", "coder", "implement feature", execution.Idle, 3, true,
+			mo.Some(execution.Completed), mo.Some(""), mo.None[execution.FailureError](),
 		),
 		Owner:              "orch-1",
 		RootOrchestratorID: "orch-1",
@@ -376,10 +380,10 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 			HasManagedAgent: false,
 		},
 	}, true, nil)
-	source.EXPECT().InspectLiveFaults().Return(map[string]state.View{
+	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{
 		"sf-1": makeSessionView(
-			"", "", "", "", state.Error, 3, false,
-			mo.Some(state.Failed), mo.None[string](), mo.None[state.FailureError](),
+			"", "", "", "", execution.Error, 3, false,
+			mo.Some(execution.Failed), mo.None[string](), mo.None[execution.FailureError](),
 		),
 	})
 
@@ -388,15 +392,15 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 		After: 0,
 		Upper: 3,
 		Limit: historyPageSize,
-	}).Return([]state.HistoryEvent{
+	}).Return([]execution.HistoryEvent{
 		{
 			SessionID:    "sf-1",
 			Seq:          1,
 			PromptNumber: 1,
-			Kind:         state.TurnAccepted,
+			Kind:         execution.TurnAccepted,
 			CreatedAt:    now.Add(-9 * time.Second),
 			Facts: makeHistoryFacts(
-				mo.Some("hello world file:///notes.md ~/home.md"), mo.None[state.OutputKind](),
+				mo.Some("hello world file:///notes.md ~/home.md"), mo.None[execution.OutputKind](),
 				mo.None[string](), mo.None[string](), mo.None[string](), nil,
 			),
 		},
@@ -404,10 +408,10 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 			SessionID:    "sf-1",
 			Seq:          2,
 			PromptNumber: 1,
-			Kind:         state.Output,
+			Kind:         execution.Output,
 			CreatedAt:    now.Add(-8 * time.Second),
 			Facts: makeHistoryFacts(
-				mo.None[string](), mo.Some(state.ToolCall),
+				mo.None[string](), mo.Some(execution.ToolCall),
 				mo.None[string](), mo.Some("subagent_start"), mo.Some("tc-1"),
 				map[string]any{
 					"subagent":           "investigator",
@@ -422,15 +426,15 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 		After: 2,
 		Upper: 3,
 		Limit: historyPageSize,
-	}).Return([]state.HistoryEvent{
+	}).Return([]execution.HistoryEvent{
 		{
 			SessionID:    "sf-1",
 			Seq:          3,
 			PromptNumber: 1,
-			Kind:         state.Output,
+			Kind:         execution.Output,
 			CreatedAt:    now.Add(-7 * time.Second),
 			Facts: makeHistoryFacts(
-				mo.None[string](), mo.Some(state.ToolResult),
+				mo.None[string](), mo.Some(execution.ToolResult),
 				mo.Some(`{"session_id":"sf-child-1"}`), mo.Some("subagent_start"), mo.Some("tc-1"), nil,
 			),
 		},
@@ -465,8 +469,8 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	// Assert a matching fault without diagnostics still marks the session and preserves its outcome.
 	require.True(t, detail.Session.Summary.HasWriteFault)
 	require.True(t, detail.Session.Summary.WriteFault.IsNone())
-	require.Equal(t, state.Error, detail.Session.Summary.Status)
-	require.Equal(t, mo.Some(state.Completed), detail.Session.Summary.Outcome)
+	require.Equal(t, execution.Error, detail.Session.Summary.Status)
+	require.Equal(t, mo.Some(execution.Completed), detail.Session.Summary.Outcome)
 	require.Equal(t, map[string]string{"sf-child-1": "investigator"}, detail.SubagentRoles)
 	require.Len(t, detail.Entries, 2)
 	require.Equal(t, "prompt", detail.Entries[0].Kind)
@@ -491,8 +495,8 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 		TurnNumber: 2,
 		CreatedAt:  now,
 		Settlement: transcript.SettlementInterrupted,
-		EventKind:  state.Output,
-		Outcome:    state.Stopped,
+		EventKind:  execution.Output,
+		Outcome:    execution.Stopped,
 		ToolName:   "subagent_wait",
 		ToolState:  transcript.ToolSucceeded,
 		Text:       "text",
@@ -565,7 +569,7 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 	source := NewMockSessionSource(ctrl)
 
 	repoErr := errors.New("sqlite busy")
-	source.EXPECT().InspectLiveFaults().Return(map[string]state.View{})
+	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{})
 	repo.EXPECT().ListProjects(gomock.Any(), nil).Return(nil, repoErr)
 
 	svc := New(repo, source, map[driver.Kind]LaunchReader{
@@ -577,8 +581,8 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 	// Act by inspecting launch on a corrupted record and calling ListProjects on repo error.
 	sel := svc.inspectLaunch(t.Context(), &SessionRecord{
 		View: makeSessionView(
-			"sf-bad", "", "", "", state.Idle, 0, false,
-			mo.None[state.Outcome](), mo.None[string](), mo.None[state.FailureError](),
+			"sf-bad", "", "", "", execution.Idle, 0, false,
+			mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),
 		),
 		Owner:              "",
 		RootOrchestratorID: "",

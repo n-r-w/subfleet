@@ -8,7 +8,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // releaseReason identifies why the owned handle is being closed.
@@ -33,7 +33,7 @@ type releaseRequest struct {
 // releaseHandle schedules interruption and cleanup of the exact owned handle.
 func (a *actor) releaseHandle(ctx context.Context, jobs chan<- func() workerResult) {
 	handle, cancel, epoch := a.handle, a.cancelHandle, a.saved.Request.Epoch
-	a.manager.live.SetAttachHint(a.view.ID, state.AttachHint{})
+	a.manager.live.SetAttachHint(a.view.ID, execution.AttachHint{})
 	adapter, prepared, runtime := a.adapter, a.saved.Prepared, a.runtime
 	interrupt := a.release.reason == releaseStop && a.view.Outcome.IsNone()
 	a.busy = true
@@ -184,10 +184,7 @@ func unreported(cause, recorded error) error {
 
 // commitRelease persists the final state of a closed conversation.
 func (a *actor) commitRelease(ctx context.Context, reason releaseReason, cause error, result workerResult) error {
-	status := state.Suspended
-	if a.view.Status == state.Starting || a.saved.Request.BackendID == "" || result.closeErr != nil {
-		status = state.Error
-	}
+	status := a.view.AfterRelease(a.saved.Request.BackendID, result.closeErr)
 	if reason == releaseShutdown {
 		if err := a.finishShutdown(ctx, status, cause); err != nil {
 			return err
@@ -201,27 +198,27 @@ func (a *actor) commitRelease(ctx context.Context, reason releaseReason, cause e
 		update.Detail = releaseDetail(reason, joinDistinct(result.closeErr, cause))
 		return a.commit(ctx, update)
 	}
-	if a.view.Status == state.Error || a.view.Status == status {
+	if a.view.Status == execution.Error || a.view.Status == status {
 		return nil
 	}
-	update := a.update(state.SessionSuspended)
+	update := a.update(execution.SessionSuspended)
 	update.View.Status = status
 	update.Detail = releaseDetail(reason, cause)
 	return a.commit(ctx, update)
 }
 
 // retainedReleaseUpdate resolves runtime retention and continuation eligibility after verified cleanup.
-func (a *actor) retainedReleaseUpdate(status state.Status, closeErr error) TurnUpdate {
-	update := a.update(state.RuntimeReleased)
+func (a *actor) retainedReleaseUpdate(status execution.Status, closeErr error) TurnUpdate {
+	update := a.update(execution.RuntimeReleased)
 	if closeErr != nil {
-		update.Event = state.RuntimeReleaseFailed
-		if (a.view.Status == state.Idle || a.view.Status == state.Suspended) &&
+		update.Event = execution.RuntimeReleaseFailed
+		if (a.view.Status == execution.Idle || a.view.Status == execution.Suspended) &&
 			a.view.Outcome.IsSome() && a.hasResumableBinding() {
-			update.Event = state.RuntimeCleanupBlocked
+			update.Event = execution.RuntimeCleanupBlocked
 		}
 		// Recovery locates an unaccepted input by the current prompt while the session is starting.
-		if a.view.Status != state.Starting {
-			update.View.Status = state.Error
+		if a.view.Status != execution.Starting {
+			update.View.Status = execution.Error
 		}
 		update.Detail = closeErr
 		return update
@@ -229,12 +226,12 @@ func (a *actor) retainedReleaseUpdate(status state.Status, closeErr error) TurnU
 	a.clearReleasedRuntime(&update, closeErr)
 	switch {
 	case a.canResumeAfterCleanup():
-		update.View.Status = state.Suspended
-	case a.view.Status != state.Error:
+		update.View.Status = execution.Suspended
+	case a.view.Status != execution.Error:
 		update.View.Status = status
 	}
 	if update.View.Status != a.view.Status {
-		update.Event = state.SessionSuspended
+		update.Event = execution.SessionSuspended
 	}
 	return update
 }
@@ -258,17 +255,14 @@ func releaseDetail(reason releaseReason, cause error) error {
 }
 
 // commitStop records the outcome of an unfinished turn after explicit interruption and cleanup.
-func (a *actor) commitStop(ctx context.Context, status state.Status, cause error, result workerResult) error {
-	update := a.update(state.TurnFinished)
+func (a *actor) commitStop(ctx context.Context, status execution.Status, cause error, result workerResult) error {
+	update := a.update(execution.TurnFinished)
 	a.clearReleasedRuntime(&update, result.closeErr)
 	if result.err != nil {
-		failure := a.turnFailure(codeTurn, cause)
+		failure := a.turnFailure(execution.CodeTurn, cause)
 		return a.commitFailure(ctx, update.failed(status, failure), failure)
 	}
-	update.View.Status, update.View.Outcome = status, mo.Some(state.Stopped)
-	if a.view.Status == state.Starting && a.attempted {
-		update.View.Failure = mo.Some(a.turnFailure(codeSubmission, errors.New("stopped before backend acceptance")))
-	}
+	update.View.State = update.View.Stop(status, a.attempt)
 	update.Detail = cause
 	if a.queued {
 		return a.finishQueued(ctx, update, cause)
@@ -284,10 +278,10 @@ func (a *actor) clearReleasedRuntime(update *TurnUpdate, closeErr error) {
 }
 
 // finishShutdown records a canceled candidate independently of an already accepted or settled turn.
-func (a *actor) finishShutdown(ctx context.Context, status state.Status, cause error) error {
+func (a *actor) finishShutdown(ctx context.Context, status execution.Status, cause error) error {
 	shutdownCause := errors.Join(errClosing, cause)
 	candidate := a.candidateFailure(codeShutdown, shutdownCause)
-	if a.view.Status != state.Starting && candidate.Uncertain {
+	if a.view.Status != execution.Starting && candidate.Uncertain {
 		if err := a.recordSubmissionFailure(ctx, candidate, ""); err != nil {
 			return err
 		}

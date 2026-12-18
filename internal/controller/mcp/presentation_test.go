@@ -16,7 +16,8 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -74,7 +75,7 @@ func TestMisplacedBearerAdvice(t *testing.T) {
 	token := "sfo_" + strings.Repeat("b", 64)
 	id := "private-session-" + token
 	original := errors.New("unknown session " + id)
-	cause := session.UnknownSession.WithCause(original)
+	cause := delegation.UnknownSession.WithCause(original)
 
 	// Act through the same rejection path as an authenticated status lookup.
 	result := reportToolFailure(t.Context(), toolStatus, cause)
@@ -97,7 +98,7 @@ func TestDelegationRejectionWithoutCause(t *testing.T) {
 	t.Parallel()
 	// Arrange a cause-less application rejection whose diagnostic is not agent advice.
 	const diagnostic = "application rejected an empty follow-up"
-	rejection := session.BlankMessage.WithDiagnostic(diagnostic)
+	rejection := delegation.BlankMessage.WithDiagnostic(diagnostic)
 
 	// Act by presenting that rejection.
 	result := reportToolFailure(t.Context(), toolSend, rejection)
@@ -115,8 +116,8 @@ func TestDelegationRejectionWithoutCause(t *testing.T) {
 func TestPresentSendErrorWithKnownEffects(t *testing.T) {
 	t.Parallel()
 	// Arrange a follow-up handled without starting a managed task.
-	failure := session.FailureError{
-		Code:           session.CodePromptHandled,
+	failure := execution.FailureError{
+		Code:           execution.CodePromptHandled,
 		Cause:          errors.New("original extension diagnostic"),
 		Uncertain:      false,
 		MayHaveEffects: true,

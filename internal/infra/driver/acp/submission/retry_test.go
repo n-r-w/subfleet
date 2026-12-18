@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
@@ -97,8 +97,8 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Text:    "initial task",
 			Context: "",
 		}, false))
-		st.NoteOutputs([]state.Progress{{
-			Kind:    state.Thinking,
+		st.NoteOutputs([]execution.Progress{{
+			Kind:    execution.Thinking,
 			Text:    "planning...",
 			Tool:    "",
 			ToolID:  "",
@@ -132,8 +132,8 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		require.False(t, requests[0].HasProgress)
 
 		// Act: observe concrete tool progress during attempt 2, fail again, dispatch retry 2 (id=3), then succeed.
-		st.NoteOutputs([]state.Progress{{
-			Kind:    state.ToolCall,
+		st.NoteOutputs([]execution.Progress{{
+			Kind:    execution.ToolCall,
 			Text:    "",
 			Tool:    "read_file",
 			ToolID:  "tc-1",

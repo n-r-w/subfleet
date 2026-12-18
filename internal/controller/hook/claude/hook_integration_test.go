@@ -30,13 +30,15 @@ import (
 	domaincat "github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/client"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/infra/hookclient"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	"github.com/n-r-w/subfleet/internal/repository/hookstate"
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	sessionrepo "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
@@ -256,7 +258,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 	})
 
 	sessions := sessionuc.New(repo, queries, dirs, agents, workflows, observations, map[driver.Kind]sessionuc.Driver{})
-	orchestrators := orchestratoruc.New(repo, dirs, observations, time.Now)
+	orchestrators := orchestratoruc.New(registration.New(db), dirs, observations, time.Now)
 	statusSvc := statusuc.New(queries, observations, sessions.Shutdown(), time.Now)
 	hooks := hookuc.New(agents, orchestrators, statusSvc, workflows)
 
@@ -307,7 +309,7 @@ func (h *hookHarness) createStartingSession(
 	t *testing.T,
 	owner, agent, desc string,
 	assignment mo.Option[workflow.Run],
-) state.View {
+) delegation.View {
 	t.Helper()
 	view, err := h.repo.CreateSession(t.Context(), sessionuc.NewSession{
 		Assignment:   assignment,
@@ -390,7 +392,7 @@ func TestClaudeHookSessionStartClearForkAndRestore(t *testing.T) {
 	}
 
 	// Arrange active workflow and child session under claude-main orchestrator.
-	mainActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), state.Credentials{
+	mainActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), delegation.Credentials{
 		SessionID: mo.None[string](),
 		Token:     saved.OrchestratorToken,
 	})
@@ -588,7 +590,7 @@ func TestClaudeHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	)
 	parentState, err := h.store.Load("parent")
 	require.NoError(t, err)
-	parentActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), state.Credentials{
+	parentActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), delegation.Credentials{
 		SessionID: mo.None[string](),
 		Token:     parentState.OrchestratorToken,
 	})
@@ -631,18 +633,18 @@ func TestClaudeHookDelegatedSessionsAndFailOpen(t *testing.T) {
 
 	// Arrange first-turn acceptance and active delegated workflow run for analyst.
 	acceptedView := analyst
-	acceptedView.Status = state.Running
+	acceptedView.Status = execution.Running
 	acceptedView.Revision++
 	_, err = h.repo.CommitTurn(t.Context(), sessionuc.TurnUpdate{
 		FailedAssignment:  mo.None[string](),
 		View:              acceptedView,
-		Event:             state.TurnAccepted,
+		Event:             execution.TurnAccepted,
 		BackendID:         "",
 		Prompt:            "",
 		Assignment:        sessionuc.AssignmentDeferPending,
-		Progress:          state.Progress{},
+		Progress:          execution.Progress{},
 		Detail:            nil,
-		SubmissionFailure: mo.None[state.FailureError](),
+		SubmissionFailure: mo.None[execution.FailureError](),
 		Binding:           sessionuc.PreparedLaunch{},
 		DriverState:       sessionuc.DriverState{},
 		PaneScreen:        "",

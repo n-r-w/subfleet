@@ -11,7 +11,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 const (
@@ -64,11 +65,11 @@ type statusOutput struct {
 
 // sessionOutput exposes status without returning backend identifiers or settings.
 type sessionOutput struct {
-	ID          string          `json:"session_id"`
-	Agent       string          `json:"subagent"`
-	Description string          `json:"description"`
-	Status      session.Status  `json:"status"`
-	Outcome     session.Outcome `json:"outcome,omitempty"`
+	ID          string            `json:"session_id"`
+	Agent       string            `json:"subagent"`
+	Description string            `json:"description"`
+	Status      execution.Status  `json:"status"`
+	Outcome     execution.Outcome `json:"outcome,omitempty"`
 }
 
 // waitInputSchema excludes null for the session list and for optional arguments when present.
@@ -100,9 +101,9 @@ type waitOutput struct {
 
 // turnOutput includes the unmodified answer only for completed tasks, even when it is empty.
 type turnOutput struct {
-	ID       string          `json:"session_id"`
-	Outcome  session.Outcome `json:"outcome"`
-	Response *string         `json:"response,omitempty"`
+	ID       string            `json:"session_id"`
+	Outcome  execution.Outcome `json:"outcome"`
+	Response *string           `json:"response,omitempty"`
 }
 
 // registerTurns exposes only operations supported by the current runtime.
@@ -218,16 +219,11 @@ func (s *Service) waitTurns(
 }
 
 // formatWaitTurn maps a settled turn separately from its session summary.
-func formatWaitTurn(view *session.View) turnOutput {
-	outcome := view.Outcome.OrEmpty()
-	var response *string
-	if outcome == session.Completed {
-		response = view.Response.ToPointer()
-	}
+func formatWaitTurn(view *delegation.View) turnOutput {
 	return turnOutput{
 		ID:       view.LocalID,
-		Outcome:  outcome,
-		Response: response,
+		Outcome:  view.Outcome.OrEmpty(),
+		Response: view.WaitResponse().ToPointer(),
 	}
 }
 

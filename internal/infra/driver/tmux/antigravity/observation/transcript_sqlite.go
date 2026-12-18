@@ -11,7 +11,7 @@ import (
 
 	"github.com/samber/mo"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/status"
@@ -189,7 +189,7 @@ func (o *Observer) shouldCheckTerminalDBError(drainedIdle bool) bool {
 }
 
 // readProgress rejects a second explicit input that the handle cannot attribute to this turn.
-func (o *Observer) readProgress(progress *[]state.Progress) (bool, error) {
+func (o *Observer) readProgress(progress *[]execution.Progress) (bool, error) {
 	var terminal bool
 	var recordErr error
 	scanErr := o.log.scan(func(record recordBody, at int64) bool {

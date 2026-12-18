@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 
 	"github.com/samber/mo"
@@ -26,9 +27,10 @@ func TestSavedAgentReferences(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	repo := New(db, nil)
+	owners := registration.New(db)
 	now := time.Now()
 	const tokenHash = "reference-fixture"
-	require.NoError(t, repo.CreateOrchestrator(ctx, orchestrator.NewOrchestrator{
+	require.NoError(t, owners.CreateOrchestrator(ctx, orchestrator.NewOrchestrator{
 		ParentSessionID: mo.None[string](),
 		TokenHash:       tokenHash,
 		InitializedAt:   now,
@@ -36,7 +38,7 @@ func TestSavedAgentReferences(t *testing.T) {
 		PhysicalCWD:     mo.None[string](),
 		GitCommonDir:    mo.None[string](),
 	}))
-	owner, err := repo.OrchestratorID(ctx, tokenHash, mo.None[string]())
+	owner, err := owners.OrchestratorID(ctx, tokenHash, mo.None[string]())
 	require.NoError(t, err)
 	generated := driver.AgentReference{
 		Driver:     driver.TmuxSession,

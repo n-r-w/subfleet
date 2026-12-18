@@ -20,7 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
@@ -69,7 +69,7 @@ func newBaselineMockProfile(t *testing.T) *MockProfile {
 		sess := NewMockSession(ctrl)
 		sess.EXPECT().LaunchArgs().Return(nil, nil).AnyTimes()
 		sess.EXPECT().BeforeTurn().AnyTimes()
-		sess.EXPECT().NewBlockFilter().Return(func(_ state.OutputKind, text string) (string, bool) {
+		sess.EXPECT().NewBlockFilter().Return(func(_ execution.OutputKind, text string) (string, bool) {
 			return text, true
 		}).AnyTimes()
 		sess.EXPECT().ClassifyTurn(gomock.Any()).DoAndReturn(
@@ -322,7 +322,7 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 	var foundOutput, foundExit bool
 	for _, ev := range collected {
 		if ev.Kind == session.Output && ev.Progress.IsPresent() &&
-			ev.Progress.MustGet().Kind == state.Text &&
+			ev.Progress.MustGet().Kind == execution.Text &&
 			strings.Contains(ev.Progress.MustGet().Text, "partial-before-crash") {
 			foundOutput = true
 		}

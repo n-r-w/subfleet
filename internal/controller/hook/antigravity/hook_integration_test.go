@@ -30,14 +30,16 @@ import (
 	domaincat "github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/client"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity/checkpoint"
 	"github.com/n-r-w/subfleet/internal/infra/hookclient"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	"github.com/n-r-w/subfleet/internal/repository/hookstate"
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	sessionrepo "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
@@ -260,7 +262,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 	})
 
 	sessions := sessionuc.New(repo, queries, dirs, agents, workflows, observations, map[driver.Kind]sessionuc.Driver{})
-	orchestrators := orchestratoruc.New(repo, dirs, observations, time.Now)
+	orchestrators := orchestratoruc.New(registration.New(db), dirs, observations, time.Now)
 	statusSvc := statusuc.New(queries, observations, sessions.Shutdown(), time.Now)
 	hooks := hookuc.New(agents, orchestrators, statusSvc, workflows)
 
@@ -309,7 +311,7 @@ func (h *hookHarness) runHook(
 	return out.String()
 }
 
-func (h *hookHarness) createStartingSession(t *testing.T, owner, agent, desc string) state.View {
+func (h *hookHarness) createStartingSession(t *testing.T, owner, agent, desc string) delegation.View {
 	t.Helper()
 	view, err := h.repo.CreateSession(t.Context(), sessionuc.NewSession{
 		Assignment:   mo.None[workflow.Run](),
@@ -386,7 +388,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	require.Contains(t, mainMsg, "</subfleet>")
 
 	// Resolve main orchestrator identity to create a standalone workflow run and child sessions.
-	mainActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), state.Credentials{
+	mainActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), delegation.Credentials{
 		SessionID: mo.None[string](),
 		Token:     mainState.OrchestratorToken,
 	})
@@ -395,7 +397,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// --- 2. SessionStart for delegated analyst in `starting` status (before first-turn acceptance) ---
 	// Arrange a delegated analyst session created in starting state (not yet TurnAccepted).
 	analystView := h.createStartingSession(t, mainActor.OrchestratorID.MustGet(), "analyst", "analyze design")
-	require.Equal(t, state.Starting, analystView.Status)
+	require.Equal(t, execution.Starting, analystView.Status)
 
 	// Act: trigger session-start for starting delegated analyst.
 	analystReply := h.runHook(
@@ -569,18 +571,18 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// --- 7. PreInvocation compaction recovery for delegated analyst (line-number fallback) ---
 	// Arrange first-turn acceptance and an active delegated workflow run for analyst.
 	acceptedView := analystView
-	acceptedView.Status = state.Running
+	acceptedView.Status = execution.Running
 	acceptedView.Revision++
 	_, err = h.repo.CommitTurn(t.Context(), sessionuc.TurnUpdate{
 		FailedAssignment:  mo.None[string](),
 		View:              acceptedView,
-		Event:             state.TurnAccepted,
+		Event:             execution.TurnAccepted,
 		BackendID:         "",
 		Prompt:            "",
 		Assignment:        sessionuc.AssignmentDeferPending,
-		Progress:          state.Progress{},
+		Progress:          execution.Progress{},
 		Detail:            nil,
-		SubmissionFailure: mo.None[state.FailureError](),
+		SubmissionFailure: mo.None[execution.FailureError](),
 		Binding:           sessionuc.PreparedLaunch{},
 		DriverState:       sessionuc.DriverState{},
 		PaneScreen:        "",
@@ -694,7 +696,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 
 	savedState, err := h.store.Load("conv-cross")
 	require.NoError(t, err)
-	mainActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), state.Credentials{
+	mainActor, err := h.orchestrators.VerifyOrchestrator(t.Context(), delegation.Credentials{
 		SessionID: mo.None[string](),
 		Token:     savedState.OrchestratorToken,
 	})

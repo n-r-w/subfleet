@@ -7,7 +7,7 @@ import (
 	"github.com/samber/mo"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
@@ -182,8 +182,8 @@ type normalizedSessionSummary struct {
 	Initiator          string
 	CWD                string
 	PhysicalCWD        string
-	Status             state.Status
-	Outcome            mo.Option[state.Outcome]
+	Status             execution.Status
+	Outcome            mo.Option[execution.Outcome]
 	Description        string
 	HasWriteFault      bool
 	WriteFault         mo.Option[normalizedFailure]
@@ -238,7 +238,7 @@ func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSess
 	}
 }
 
-func normalizeFailure(failure mo.Option[state.FailureError]) mo.Option[normalizedFailure] {
+func normalizeFailure(failure mo.Option[execution.FailureError]) mo.Option[normalizedFailure] {
 	val, ok := failure.Get()
 	if !ok {
 		return mo.None[normalizedFailure]()

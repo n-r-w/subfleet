@@ -17,7 +17,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/loopbackhttp"
 	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 	watchuc "github.com/n-r-w/subfleet/internal/usecase/watch"
@@ -253,7 +253,7 @@ func hasMedia(value, expected string) bool {
 }
 
 // readEvent reads an Operator SSE frame with one JSON data line, ignoring heartbeats and metadata.
-func readEvent(reader *bufio.Reader) (session.HistoryEvent, error) {
+func readEvent(reader *bufio.Reader) (execution.HistoryEvent, error) {
 	const dataField = "data:"
 	var data string
 	for {
@@ -262,7 +262,7 @@ func readEvent(reader *bufio.Reader) (session.HistoryEvent, error) {
 			if errors.Is(err, io.EOF) && (line != "" || data != "") {
 				err = io.ErrUnexpectedEOF
 			}
-			return session.HistoryEvent{}, err
+			return execution.HistoryEvent{}, err
 		}
 		line = strings.TrimRight(line, "\r\n")
 		if value, found := strings.CutPrefix(line, dataField); found {
@@ -273,7 +273,7 @@ func readEvent(reader *bufio.Reader) (session.HistoryEvent, error) {
 		}
 		var event operator.HistoryEvent
 		if decodeErr := json.Unmarshal([]byte(data), &event, jsonopts.PreserveNumbers()); decodeErr != nil {
-			return session.HistoryEvent{}, fmt.Errorf("decode history frame: %w", decodeErr)
+			return execution.HistoryEvent{}, fmt.Errorf("decode history frame: %w", decodeErr)
 		}
 		return mapHistoryEvent(&event), nil
 	}

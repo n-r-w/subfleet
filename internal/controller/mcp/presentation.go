@@ -11,7 +11,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
@@ -203,10 +204,10 @@ func toolErrorMessage(tool string, cause error) string {
 		const unavailable = "Workflows are unavailable."
 		return unavailable
 	}
-	if rejection, ok := errors.AsType[session.RejectionError](cause); ok {
+	if rejection, ok := errors.AsType[delegation.RejectionError](cause); ok {
 		return rejectionAgentAdvice(rejection.Reason())
 	}
-	if failure, ok := errors.AsType[session.FailureError](cause); ok {
+	if failure, ok := errors.AsType[execution.FailureError](cause); ok {
 		const verifySentEffects = "The message may have taken effect without starting a new task. " +
 			"Check for effects before repeating it."
 		switch {
@@ -222,7 +223,7 @@ func toolErrorMessage(tool string, cause error) string {
 }
 
 // rejectionAgentAdvice translates delegation reasons into instructions for the MCP caller.
-func rejectionAgentAdvice(reason session.RejectionReason) string {
+func rejectionAgentAdvice(reason delegation.RejectionReason) string {
 	const (
 		invalidToken   = "Invalid orchestrator_token. Use the token returned by init."
 		unknownSession = "Unknown session. Use a session_id returned by subagent_start with this orchestrator_token."
@@ -241,22 +242,22 @@ func rejectionAgentAdvice(reason session.RejectionReason) string {
 		pendingSession = "Task acceptance is pending. Wait briefly, then retry this call."
 	)
 	advice := [...]string{
-		session.InvalidSession:           invalidSession,
-		session.PendingSession:           pendingSession,
-		session.InvalidOrchestratorToken: invalidToken,
-		session.UnknownSession:           unknownSession,
-		session.UnavailableRole:          chooseRole,
-		session.DelegationDepthExceeded:  depthReached,
-		session.InvalidWorkingDirectory:  invalidCWD,
-		session.BlankDescription:         emptySummary,
-		session.BlankPrompt:              emptyPrompt,
-		session.BlankSessionID:           emptySessionID,
-		session.BlankMessage:             emptyMessage,
-		session.SessionNotResumable:      cannotResume,
-		session.PreviousMessagePending:   pendingMessage,
-		session.SendDeliveryUnknown:      uncertainSendAdvice,
-		session.StartOutcomeUnknown:      uncertainStartAdvice,
-		session.StopOutcomeUnknown:       uncertainStopAdvice,
+		delegation.InvalidSession:           invalidSession,
+		delegation.PendingSession:           pendingSession,
+		delegation.InvalidOrchestratorToken: invalidToken,
+		delegation.UnknownSession:           unknownSession,
+		delegation.UnavailableRole:          chooseRole,
+		delegation.DelegationDepthExceeded:  depthReached,
+		delegation.InvalidWorkingDirectory:  invalidCWD,
+		delegation.BlankDescription:         emptySummary,
+		delegation.BlankPrompt:              emptyPrompt,
+		delegation.BlankSessionID:           emptySessionID,
+		delegation.BlankMessage:             emptyMessage,
+		delegation.SessionNotResumable:      cannotResume,
+		delegation.PreviousMessagePending:   pendingMessage,
+		delegation.SendDeliveryUnknown:      uncertainSendAdvice,
+		delegation.StartOutcomeUnknown:      uncertainStartAdvice,
+		delegation.StopOutcomeUnknown:       uncertainStopAdvice,
 	}
 	if reason == 0 || int(reason) >= len(advice) {
 		return callFailed

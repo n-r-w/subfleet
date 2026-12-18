@@ -9,28 +9,28 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-func testWorkflowHistoryEvent(seq int64, ev *workflow.Event) session.HistoryEvent {
-	return session.HistoryEvent{
+func testWorkflowHistoryEvent(seq int64, ev *workflow.Event) execution.HistoryEvent {
+	return execution.HistoryEvent{
 		SessionID:    "sf-1",
 		Seq:          seq,
 		PromptNumber: 1,
-		Kind:         session.WorkflowEvent,
+		Kind:         execution.WorkflowEvent,
 		CreatedAt:    ev.CreatedAt,
-		Facts: session.HistoryFacts{
+		Facts: execution.HistoryFacts{
 			BackendID:        mo.None[string](),
 			PaneScreen:       mo.None[string](),
 			HandlerID:        mo.None[string](),
 			InstalledVersion: mo.None[string](),
 			ToolArgs:         nil,
 			Detail:           mo.None[string](),
-			Failure:          mo.None[session.HistoryFailure](),
+			Failure:          mo.None[execution.HistoryFailure](),
 			Failed:           mo.None[bool](),
-			OutputKind:       mo.None[session.OutputKind](),
-			Outcome:          mo.None[session.Outcome](),
+			OutputKind:       mo.None[execution.OutputKind](),
+			Outcome:          mo.None[execution.Outcome](),
 			Prompt:           mo.None[string](),
 			Response:         mo.None[string](),
 			ToolSubject:      mo.None[string](),
@@ -44,16 +44,16 @@ func testWorkflowHistoryEvent(seq int64, ev *workflow.Event) session.HistoryEven
 
 func testToolHistoryEvent(
 	seq int64,
-	kind session.OutputKind,
+	kind execution.OutputKind,
 	tool, toolID, subject, text string,
 	isError mo.Option[bool],
 	at time.Time,
-) session.HistoryEvent {
-	return session.HistoryEvent{
+) execution.HistoryEvent {
+	return execution.HistoryEvent{
 		SessionID:    "sf-1",
 		Seq:          seq,
 		PromptNumber: 1,
-		Kind:         session.Output,
+		Kind:         execution.Output,
 		CreatedAt:    at,
 		Facts:        testToolFacts(kind, tool, toolID, subject, text, nil, isError),
 	}
@@ -273,7 +273,7 @@ func TestHistoryWorkflowDeduplication(t *testing.T) {
 			}
 			callEvent := testToolHistoryEvent(
 				1,
-				session.ToolCall,
+				execution.ToolCall,
 				tc.tool,
 				"tc-ok",
 				tc.subject,
@@ -282,7 +282,7 @@ func TestHistoryWorkflowDeduplication(t *testing.T) {
 				ts,
 			)
 			cardEvent := testWorkflowHistoryEvent(2, &wfEvent)
-			resEvent := testToolHistoryEvent(3, session.ToolResult, tc.tool, "tc-ok", "", "ok", mo.Some(false), ts)
+			resEvent := testToolHistoryEvent(3, execution.ToolResult, tc.tool, "tc-ok", "", "ok", mo.Some(false), ts)
 
 			// Act by applying the events in the case's order, plus a workflow_list call and a failed transition.
 			if tc.afterCard {
@@ -296,7 +296,7 @@ func TestHistoryWorkflowDeduplication(t *testing.T) {
 			}
 			listCall := testToolHistoryEvent(
 				4,
-				session.ToolCall,
+				execution.ToolCall,
 				"mcp_subfleet_workflow_list",
 				"tc-list",
 				"",
@@ -306,7 +306,7 @@ func TestHistoryWorkflowDeduplication(t *testing.T) {
 			)
 			listRes := testToolHistoryEvent(
 				5,
-				session.ToolResult,
+				execution.ToolResult,
 				"mcp_subfleet_workflow_list",
 				"tc-list",
 				"",
@@ -314,10 +314,19 @@ func TestHistoryWorkflowDeduplication(t *testing.T) {
 				mo.Some(false),
 				ts,
 			)
-			errCall := testToolHistoryEvent(6, session.ToolCall, tc.tool, "tc-err", tc.subject, "", mo.None[bool](), ts)
+			errCall := testToolHistoryEvent(
+				6,
+				execution.ToolCall,
+				tc.tool,
+				"tc-err",
+				tc.subject,
+				"",
+				mo.None[bool](),
+				ts,
+			)
 			errRes := testToolHistoryEvent(
 				7,
-				session.ToolResult,
+				execution.ToolResult,
 				tc.tool,
 				"tc-err",
 				"",

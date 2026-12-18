@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // TestHistoryStopsDeliveredSteering marks the delivered prompt and keeps the partial answer and diagnostics.
@@ -17,32 +17,32 @@ func TestHistoryStopsDeliveredSteering(t *testing.T) {
 	t.Parallel()
 	var replay history
 	// Arrange an accepted turn and then transfer ownership to the delivered steering prompt.
-	applyHistoryRecord(&replay, 1, session.TurnAccepted, mo.Some("Original request"))
-	applyHistoryRecord(&replay, 2, session.InputQueued, mo.Some("Steering request"))
-	applyHistoryRecord(&replay, 2, session.TurnSteered, mo.Some("Steering request"))
-	var output session.HistoryEvent
-	output.Kind, output.PromptNumber = session.Output, 2
-	output.Facts.OutputKind, output.Facts.Text = mo.Some(session.Text), mo.Some("Partial answer")
+	applyHistoryRecord(&replay, 1, execution.TurnAccepted, mo.Some("Original request"))
+	applyHistoryRecord(&replay, 2, execution.InputQueued, mo.Some("Steering request"))
+	applyHistoryRecord(&replay, 2, execution.TurnSteered, mo.Some("Steering request"))
+	var output execution.HistoryEvent
+	output.Kind, output.PromptNumber = execution.Output, 2
+	output.Facts.OutputKind, output.Facts.Text = mo.Some(execution.Text), mo.Some("Partial answer")
 	replay.Apply(&output)
 	reflowBeforeStop := replay.ReflowRevision()
 
 	// Act by stopping the steered turn and releasing its retained runtime. Then record a later failure and suspension.
-	var finished session.HistoryEvent
-	finished.Kind, finished.PromptNumber = session.TurnFinished, 2
-	finished.Facts.Outcome, finished.Facts.Detail = mo.Some(session.Stopped), mo.Some("original interrupt fault")
+	var finished execution.HistoryEvent
+	finished.Kind, finished.PromptNumber = execution.TurnFinished, 2
+	finished.Facts.Outcome, finished.Facts.Detail = mo.Some(execution.Stopped), mo.Some("original interrupt fault")
 	replay.Apply(&finished)
-	applyHistoryRecord(&replay, 2, session.SessionSuspended, mo.Some("stop"))
-	applyHistoryRecord(&replay, 2, session.RuntimeReleased, mo.Some("stop"))
-	applyHistoryRecord(&replay, 3, session.TurnAccepted, mo.Some("Another request"))
+	applyHistoryRecord(&replay, 2, execution.SessionSuspended, mo.Some("stop"))
+	applyHistoryRecord(&replay, 2, execution.RuntimeReleased, mo.Some("stop"))
+	applyHistoryRecord(&replay, 3, execution.TurnAccepted, mo.Some("Another request"))
 	finished.PromptNumber = 3
-	finished.Facts.Outcome, finished.Facts.Detail = mo.Some(session.Failed), mo.Some("provider failed")
+	finished.Facts.Outcome, finished.Facts.Detail = mo.Some(execution.Failed), mo.Some("provider failed")
 	replay.Apply(&finished)
-	applyHistoryRecord(&replay, 3, session.SessionSuspended, mo.Some("idle_ttl"))
-	applyHistoryRecord(&replay, 3, session.SessionSuspended, mo.Some("daemon_shutdown"))
-	applyHistoryRecord(&replay, 3, session.SessionSuspended, mo.Some("backend_detached"))
-	applyHistoryRecord(&replay, 3, session.SessionSuspended, mo.Some("stop: original drain fault"))
-	applyHistoryRecord(&replay, 3, session.RuntimeCleanupBlocked, mo.Some("retained pane could not close"))
-	applyHistoryRecord(&replay, 3, session.ProcessExited, mo.Some("backend exited with status 24"))
+	applyHistoryRecord(&replay, 3, execution.SessionSuspended, mo.Some("idle_ttl"))
+	applyHistoryRecord(&replay, 3, execution.SessionSuspended, mo.Some("daemon_shutdown"))
+	applyHistoryRecord(&replay, 3, execution.SessionSuspended, mo.Some("backend_detached"))
+	applyHistoryRecord(&replay, 3, execution.SessionSuspended, mo.Some("stop: original drain fault"))
+	applyHistoryRecord(&replay, 3, execution.RuntimeCleanupBlocked, mo.Some("retained pane could not close"))
+	applyHistoryRecord(&replay, 3, execution.ProcessExited, mo.Some("backend exited with status 24"))
 
 	// Assert that only the delivered prompt is interrupted, routine release codes stay hidden, and diagnostics survive.
 	require.Greater(t, replay.ReflowRevision(), reflowBeforeStop)
@@ -86,20 +86,20 @@ func TestHistoryKeepsAnswerAcrossQueuedInput(t *testing.T) {
 	t.Parallel()
 	var replay history
 	// Arrange an accepted prompt with an observed answer and a separate queued follow-up.
-	applyHistoryRecord(&replay, 1, session.TurnAccepted, mo.Some("Original request"))
-	var output session.HistoryEvent
-	output.Kind, output.PromptNumber = session.Output, 1
-	output.Facts.OutputKind, output.Facts.Text = mo.Some(session.Text), mo.Some("Observed answer")
+	applyHistoryRecord(&replay, 1, execution.TurnAccepted, mo.Some("Original request"))
+	var output execution.HistoryEvent
+	output.Kind, output.PromptNumber = execution.Output, 1
+	output.Facts.OutputKind, output.Facts.Text = mo.Some(execution.Text), mo.Some("Observed answer")
 	replay.Apply(&output)
-	applyHistoryRecord(&replay, 2, session.InputSent, mo.None[string]())
-	applyHistoryRecord(&replay, 2, session.InputQueued, mo.Some("Undelivered input"))
+	applyHistoryRecord(&replay, 2, execution.InputSent, mo.None[string]())
+	applyHistoryRecord(&replay, 2, execution.InputQueued, mo.Some("Undelivered input"))
 
 	// Act by completing the original turn and recording the unconfirmed delivery as a failure, not a stop.
-	var finished session.HistoryEvent
-	finished.Kind, finished.PromptNumber = session.TurnFinished, 1
-	finished.Facts.Outcome, finished.Facts.Response = mo.Some(session.Completed), mo.Some("Observed answer")
+	var finished execution.HistoryEvent
+	finished.Kind, finished.PromptNumber = execution.TurnFinished, 1
+	finished.Facts.Outcome, finished.Facts.Response = mo.Some(execution.Completed), mo.Some("Observed answer")
 	replay.Apply(&finished)
-	applyHistoryRecord(&replay, 2, session.SteeringFailed, mo.Some("Pi did not confirm delivery"))
+	applyHistoryRecord(&replay, 2, execution.SteeringFailed, mo.Some("Pi did not confirm delivery"))
 
 	// Assert that neither queue metadata nor a separate failure changes the original answer or reports acceptance.
 	var answerCount int
@@ -118,10 +118,10 @@ func TestHistoryKeepsAnswerAcrossQueuedInput(t *testing.T) {
 }
 
 // applyHistoryRecord projects a journal marker whose text is a prompt or a diagnostic detail.
-func applyHistoryRecord(h *history, prompt int64, kind session.EventKind, text mo.Option[string]) {
-	var event session.HistoryEvent
+func applyHistoryRecord(h *history, prompt int64, kind execution.EventKind, text mo.Option[string]) {
+	var event execution.HistoryEvent
 	event.Kind, event.PromptNumber = kind, prompt
-	if kind == session.TurnAccepted || kind == session.TurnSteered || kind == session.InputQueued {
+	if kind == execution.TurnAccepted || kind == execution.TurnSteered || kind == execution.InputQueued {
 		event.Facts.Prompt = text
 	} else {
 		event.Facts.Detail = text

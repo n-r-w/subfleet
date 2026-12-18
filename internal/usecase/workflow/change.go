@@ -5,13 +5,13 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // selected requires an owned active run at the caller's observed revision.
-func (s *Service) selected(ctx context.Context, actor session.Identity, selection mcp.Selection) (Record, error) {
+func (s *Service) selected(ctx context.Context, actor delegation.Identity, selection mcp.Selection) (Record, error) {
 	record, err := s.load(ctx, actor, selection.ID)
 	if err != nil {
 		return Record{}, err

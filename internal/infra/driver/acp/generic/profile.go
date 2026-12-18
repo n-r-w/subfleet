@@ -13,7 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
@@ -235,7 +235,7 @@ func (*launchSession) BeforeTurn() {}
 
 // NewBlockFilter returns a pass-through block filter for standard ACP sessions.
 func (*launchSession) NewBlockFilter() updates.BlockFilter {
-	return func(_ state.OutputKind, text string) (string, bool) {
+	return func(_ execution.OutputKind, text string) (string, bool) {
 		return text, true
 	}
 }

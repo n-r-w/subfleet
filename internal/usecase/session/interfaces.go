@@ -6,8 +6,9 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -22,8 +23,8 @@ import (
 // LivePublisher receives observations after execution decisions and journal writes.
 type LivePublisher interface {
 	ExecutionCommitted(id string)
-	PublishFault(view state.View)
-	SetAttachHint(id string, hint state.AttachHint)
+	PublishFault(view delegation.View)
+	SetAttachHint(id string, hint execution.AttachHint)
 }
 
 // ProjectDirResolver validates working directories and identifies shared Git repositories.
@@ -34,14 +35,14 @@ type ProjectDirResolver interface {
 
 // ViewReader resolves a delegated session for command admission.
 type ViewReader interface {
-	ReadSessions(ctx context.Context, owner, localID string) ([]state.View, error)
+	ReadSessions(ctx context.Context, owner, localID string) ([]delegation.View, error)
 }
 
 // SessionRepository owns durable session reservations and ordered turn state.
 //
 //nolint:revive // SessionRepository is the architecture's named storage port.
 type SessionRepository interface {
-	CreateSession(ctx context.Context, data NewSession) (state.View, error)
+	CreateSession(ctx context.Context, data NewSession) (delegation.View, error)
 	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) (lastSeq int64, err error)
 	ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error)
 	ReadRecovery(ctx context.Context) ([]RecoveryRecord, error)
@@ -53,26 +54,26 @@ type WorkflowSupport interface {
 	ReportWorkflowFailure(
 		ctx context.Context,
 		operation string,
-		origin state.Origin,
+		origin delegation.Origin,
 		sessionID mo.Option[string],
 		runID string,
 		cause error,
 	)
-	Guidance(context.Context, string, state.Origin, mo.Option[workflow.Run]) (string, error)
+	Guidance(context.Context, string, delegation.Origin, mo.Option[workflow.Run]) (string, error)
 }
 
 // CatalogPolicy selects launches against the active configuration.
 type CatalogPolicy interface {
-	SelectLaunch(actor state.Identity, agent string) (LaunchSettings, mo.Option[workflow.Definition], error)
+	SelectLaunch(actor delegation.Identity, agent string) (LaunchSettings, mo.Option[workflow.Definition], error)
 }
 
 // RecoveryRecord combines the last committed turn with the facts needed for startup disposition.
 type RecoveryRecord struct {
 	PendingRunID mo.Option[string]
-	View         state.View
+	View         delegation.View
 	Saved        SavedLaunch
 	Runtime      string
-	Pending      state.EventKind
+	Pending      execution.EventKind
 	Interrupted  bool
 	StartedAt    time.Time
 	IdleSince    time.Time

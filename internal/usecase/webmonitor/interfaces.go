@@ -7,8 +7,9 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=webmonitor -build_constraint=!integration
@@ -17,7 +18,7 @@ import (
 type FaultOverride struct {
 	SessionID        string
 	ExpectedRevision int64
-	Status           state.Status
+	Status           execution.Status
 }
 
 // ProjectRow aggregates durable session counts for one canonical root project.
@@ -35,7 +36,7 @@ type ProjectRow struct {
 type ProjectSessionsQuery struct {
 	ProjectGitDir string
 	ProjectDir    string
-	Status        mo.Option[state.Status]
+	Status        mo.Option[execution.Status]
 	Role          mo.Option[string]
 	Query         mo.Option[string]
 	Limit         int
@@ -45,7 +46,7 @@ type ProjectSessionsQuery struct {
 
 // SessionRecord holds durable session metadata together with its resolved root project and hierarchy identity.
 type SessionRecord struct {
-	View               state.View
+	View               delegation.View
 	Owner              string
 	RootOrchestratorID string
 	ParentSessionID    mo.Option[string]
@@ -91,12 +92,12 @@ type SessionQueryRepository interface {
 	ListProjects(ctx context.Context, faults []FaultOverride) ([]ProjectRow, error)
 	ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsResult, error)
 	GetWebSession(ctx context.Context, sessionID string) (SessionRecord, bool, error)
-	ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]state.HistoryEvent, error)
+	ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]execution.HistoryEvent, error)
 }
 
 // SessionSource exposes live write faults and fleet/session notification subscriptions.
 type SessionSource interface {
-	InspectLiveFaults() map[string]state.View
+	InspectLiveFaults() map[string]delegation.View
 	SubscribeChanges() <-chan struct{}
 	SubscribeHistory(id string) (<-chan struct{}, func())
 }

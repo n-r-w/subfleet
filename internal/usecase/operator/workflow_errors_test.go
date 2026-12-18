@@ -12,7 +12,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	controller "github.com/n-r-w/subfleet/internal/controller/http"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
 // TestWorkflowErrorsIncludesCrossRepoDelegatedSessions verifies chain fallback, caching, and initiator strictness.
@@ -32,7 +32,7 @@ func TestWorkflowErrorsIncludesCrossRepoDelegatedSessions(t *testing.T) {
 	dirs.EXPECT().ResolveWorkingDirectory("/repo-a").Return("/repo-a", nil)
 	workflows.EXPECT().RecentFailures().Return([]WorkflowFailure{
 		{
-			Origin: state.Origin{
+			Origin: delegation.Origin{
 				Initiator:    "orchestrator",
 				CWD:          "/repo-a",
 				PhysicalCWD:  "/repo-a",
@@ -45,7 +45,7 @@ func TestWorkflowErrorsIncludesCrossRepoDelegatedSessions(t *testing.T) {
 			Cause:      errors.New("local failure"),
 		},
 		{
-			Origin: state.Origin{
+			Origin: delegation.Origin{
 				Initiator:    "orchestrator",
 				CWD:          "/repo-b",
 				PhysicalCWD:  "/repo-b",
@@ -58,7 +58,7 @@ func TestWorkflowErrorsIncludesCrossRepoDelegatedSessions(t *testing.T) {
 			Cause:      errors.New("child failure 1"),
 		},
 		{
-			Origin: state.Origin{
+			Origin: delegation.Origin{
 				Initiator:    "orchestrator",
 				CWD:          "/repo-b",
 				PhysicalCWD:  "/repo-b",
@@ -71,7 +71,7 @@ func TestWorkflowErrorsIncludesCrossRepoDelegatedSessions(t *testing.T) {
 			Cause:      errors.New("child failure 2"),
 		},
 		{
-			Origin: state.Origin{
+			Origin: delegation.Origin{
 				Initiator:    "orchestrator",
 				CWD:          "/repo-c",
 				PhysicalCWD:  "/repo-c",
@@ -84,7 +84,7 @@ func TestWorkflowErrorsIncludesCrossRepoDelegatedSessions(t *testing.T) {
 			Cause:      errors.New("unrelated failure"),
 		},
 		{
-			Origin: state.Origin{
+			Origin: delegation.Origin{
 				Initiator:    "orchestrator",
 				CWD:          "/repo-c",
 				PhysicalCWD:  "/repo-c",
@@ -97,7 +97,7 @@ func TestWorkflowErrorsIncludesCrossRepoDelegatedSessions(t *testing.T) {
 			Cause:      errors.New("standalone other"),
 		},
 		{
-			Origin: state.Origin{
+			Origin: delegation.Origin{
 				Initiator:    "other-agent",
 				CWD:          "/repo-b",
 				PhysicalCWD:  "/repo-b",

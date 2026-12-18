@@ -15,8 +15,8 @@ import (
 	context "context"
 	reflect "reflect"
 
+	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	driver "github.com/n-r-w/subfleet/internal/domain/driver"
-	session "github.com/n-r-w/subfleet/internal/domain/session"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -65,10 +65,10 @@ func (mr *MockSessionRepositoryMockRecorder) CommitTurn(ctx, update any, followi
 }
 
 // CreateSession mocks base method.
-func (m *MockSessionRepository) CreateSession(ctx context.Context, data NewSession) (session.View, error) {
+func (m *MockSessionRepository) CreateSession(ctx context.Context, data NewSession) (delegation.View, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "CreateSession", ctx, data)
-	ret0, _ := ret[0].(session.View)
+	ret0, _ := ret[0].(delegation.View)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -150,10 +150,10 @@ func (m *MockViewReader) EXPECT() *MockViewReaderMockRecorder {
 }
 
 // ReadSessions mocks base method.
-func (m *MockViewReader) ReadSessions(ctx context.Context, owner, localID string) ([]session.View, error) {
+func (m *MockViewReader) ReadSessions(ctx context.Context, owner, localID string) ([]delegation.View, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReadSessions", ctx, owner, localID)
-	ret0, _ := ret[0].([]session.View)
+	ret0, _ := ret[0].([]delegation.View)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

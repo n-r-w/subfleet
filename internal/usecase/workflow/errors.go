@@ -8,7 +8,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
@@ -43,14 +43,14 @@ func deny(reason error) error { return refused(reason, mo.None[workflow.Run]()) 
 
 // ReportIdentityFailure records a storage failure before any ownership was established.
 func (s *Service) ReportIdentityFailure(ctx context.Context, cause error) error {
-	return s.failure(ctx, opVerify, session.Identity{}, "", cause, workflow.ErrWorkflowAccess)
+	return s.failure(ctx, opVerify, delegation.Identity{}, "", cause, workflow.ErrWorkflowAccess)
 }
 
 // failure reports the original cause once and identifies the failed operation for the caller.
 func (s *Service) failure(
 	ctx context.Context,
 	op string,
-	actor session.Identity,
+	actor delegation.Identity,
 	id string,
 	cause, reason error,
 ) error {
@@ -70,7 +70,7 @@ func (s *Service) failure(
 func (s *Service) ReportWorkflowFailure(
 	ctx context.Context,
 	op string,
-	origin session.Origin,
+	origin delegation.Origin,
 	sessionID mo.Option[string],
 	id string,
 	cause error,

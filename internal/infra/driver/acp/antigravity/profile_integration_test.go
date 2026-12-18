@@ -12,7 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
@@ -309,7 +309,7 @@ func TestPrivateLogFileAndTailEnrichment(t *testing.T) {
 	runTurn := func(rawBlocks []string, accumulated string) submission.TurnOutcome {
 		filter := sess.NewBlockFilter()
 		for _, block := range rawBlocks {
-			_, _ = filter(state.Text, block)
+			_, _ = filter(execution.Text, block)
 		}
 		return sess.ClassifyTurn(submission.TurnInput{
 			StopReason:      submission.StopReasonEndTurn,

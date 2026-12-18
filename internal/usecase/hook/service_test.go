@@ -13,7 +13,8 @@ import (
 
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -144,9 +145,9 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		wfs := NewMockWorkflows(ctrl)
 		svc := New(cat, orchs, statusSvc, wfs)
 
-		actor := session.Identity{
+		actor := delegation.Identity{
 			Agent:          config.Orchestrator,
-			Origin:         session.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      mo.None[string](),
 			OrchestratorID: mo.None[string](),
 			Depth:          0,
@@ -192,9 +193,9 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		wfs := NewMockWorkflows(ctrl)
 		svc := New(cat, orchs, statusSvc, wfs)
 
-		actor := session.Identity{
+		actor := delegation.Identity{
 			Agent:          config.Orchestrator,
-			Origin:         session.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      mo.None[string](),
 			OrchestratorID: mo.None[string](),
 			Depth:          0,
@@ -234,9 +235,9 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		svc := New(cat, orchs, statusSvc, wfs)
 
 		sid := mo.Some("sf-aaaaaaaaaaaaaaaaaaaaaaaaaa")
-		actor := session.Identity{
+		actor := delegation.Identity{
 			Agent:          "analyst",
-			Origin:         session.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      sid,
 			OrchestratorID: mo.None[string](),
 			Depth:          1,
@@ -285,9 +286,9 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		svc := New(cat, orchs, statusSvc, wfs)
 
 		sid := mo.Some("sf-bbbbbbbbbbbbbbbbbbbbbbbbbb")
-		actor := session.Identity{
+		actor := delegation.Identity{
 			Agent:          "wf-only",
-			Origin:         session.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      sid,
 			OrchestratorID: mo.None[string](),
 			Depth:          1,
@@ -323,9 +324,9 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		svc := New(cat, orchs, statusSvc, wfs)
 
 		sid := mo.Some("sf-cccccccccccccccccccccccccc")
-		actor := session.Identity{
+		actor := delegation.Identity{
 			Agent:          "initial-only",
-			Origin:         session.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      sid,
 			OrchestratorID: mo.None[string](),
 			Depth:          1,
@@ -360,16 +361,16 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		svc := New(cat, orchs, statusSvc, wfs)
 
 		sid := mo.Some("sf-dddddddddddddddddddddddddd")
-		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(session.Identity{}, errors.New("unknown"))
+		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(delegation.Identity{}, errors.New("unknown"))
 
 		// Act & Assert forbidden error classification.
 		_, err := svc.SessionStart(t.Context(), sid, mo.None[string]())
 		require.ErrorIs(t, err, httpcontroller.ErrHookForbidden)
 
 		// Arrange failing ListSubagents.
-		actor := session.Identity{
+		actor := delegation.Identity{
 			Agent:          config.Orchestrator,
-			Origin:         session.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      mo.None[string](),
 			OrchestratorID: mo.None[string](),
 			Depth:          0,
@@ -436,10 +437,10 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 		// Arrange invalid token rejection.
 		orchs := NewMockOrchestrators(ctrl)
 		svc2 := New(NewMockCatalog(ctrl), orchs, NewMockSessionStatus(ctrl), NewMockWorkflows(ctrl))
-		orchs.EXPECT().VerifyOrchestrator(gomock.Any(), session.Credentials{
+		orchs.EXPECT().VerifyOrchestrator(gomock.Any(), delegation.Credentials{
 			SessionID: mo.None[string](),
 			Token:     "sfo_stale",
-		}).Return(session.Identity{}, errors.New("invalid token"))
+		}).Return(delegation.Identity{}, errors.New("invalid token"))
 
 		// Act & Assert stale token returns empty without error.
 		got, err = svc2.Restore(t.Context(), mo.None[string](), "sfo_stale")
@@ -458,13 +459,13 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 		wfs := NewMockWorkflows(ctrl)
 		svc := New(cat, orchs, statusSvc, wfs)
 
-		creds := session.Credentials{
+		creds := delegation.Credentials{
 			SessionID: mo.None[string](),
 			Token:     "sfo_valid",
 		}
-		actor := session.Identity{
+		actor := delegation.Identity{
 			Agent:          config.Orchestrator,
-			Origin:         session.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      mo.None[string](),
 			OrchestratorID: mo.Some("orch-1"),
 			Depth:          0,
@@ -494,45 +495,54 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			},
 		}, nil)
 		wfs.EXPECT().Inspect(gomock.Any(), actor, "run-active").Return(activeRun, nil)
-		statusSvc.EXPECT().Status(gomock.Any(), "orch-1", "").Return([]session.View{
+		runningState := execution.State{
+			ID:         "sf-1",
+			Status:     execution.Running,
+			Revision:   1,
+			LastSeq:    1,
+			HasRuntime: true,
+			Outcome:    mo.None[execution.Outcome](),
+			Response:   mo.None[string](),
+			Failure:    mo.None[execution.FailureError](),
+		}
+		suspendedState := execution.State{
+			ID:         "sf-2",
+			Status:     execution.Suspended,
+			Revision:   1,
+			LastSeq:    1,
+			HasRuntime: false,
+			Outcome:    mo.None[execution.Outcome](),
+			Response:   mo.None[string](),
+			Failure:    mo.None[execution.FailureError](),
+		}
+		failedState := execution.State{
+			ID:         "sf-3",
+			Status:     execution.Error,
+			Revision:   1,
+			LastSeq:    1,
+			HasRuntime: false,
+			Outcome:    mo.None[execution.Outcome](),
+			Response:   mo.None[string](),
+			Failure:    mo.None[execution.FailureError](),
+		}
+		statusSvc.EXPECT().Status(gomock.Any(), "orch-1", "").Return([]delegation.View{
 			{
-				ID:          "sf-1",
+				State:       runningState,
 				LocalID:     "s1",
 				Agent:       "analyst",
 				Description: "running task",
-				Status:      session.Running,
-				Revision:    1,
-				LastSeq:     1,
-				HasRuntime:  true,
-				Outcome:     mo.None[session.Outcome](),
-				Response:    mo.None[string](),
-				Failure:     mo.None[session.FailureError](),
 			},
 			{
-				ID:          "sf-2",
+				State:       suspendedState,
 				LocalID:     "s2",
 				Agent:       "coder",
 				Description: "suspended task",
-				Status:      session.Suspended,
-				Revision:    1,
-				LastSeq:     1,
-				HasRuntime:  false,
-				Outcome:     mo.None[session.Outcome](),
-				Response:    mo.None[string](),
-				Failure:     mo.None[session.FailureError](),
 			},
 			{
-				ID:          "sf-3",
+				State:       failedState,
 				LocalID:     "s3",
 				Agent:       "extractor",
 				Description: "failed task",
-				Status:      session.Error,
-				Revision:    1,
-				LastSeq:     1,
-				HasRuntime:  false,
-				Outcome:     mo.None[session.Outcome](),
-				Response:    mo.None[string](),
-				Failure:     mo.None[session.FailureError](),
 			},
 		}, nil)
 
@@ -566,13 +576,13 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 		wfs := NewMockWorkflows(ctrl)
 		svc := New(cat, orchs, statusSvc, wfs)
 
-		creds := session.Credentials{
+		creds := delegation.Credentials{
 			SessionID: mo.None[string](),
 			Token:     "sfo_idle",
 		}
-		actor := session.Identity{
+		actor := delegation.Identity{
 			Agent:          config.Orchestrator,
-			Origin:         session.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      mo.None[string](),
 			OrchestratorID: mo.Some("orch-idle"),
 			Depth:          0,
@@ -619,9 +629,9 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			svc := New(cat, orchs, statusSvc, wfs)
 
 			sid := mo.Some("sf-eeeeeeeeeeeeeeeeeeeeeeeeee")
-			actor := session.Identity{
+			actor := delegation.Identity{
 				Agent:          "analyst",
-				Origin:         session.Origin{},
+				Origin:         delegation.Origin{},
 				SessionID:      sid,
 				OrchestratorID: mo.None[string](),
 				Depth:          1,
@@ -650,10 +660,10 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 				},
 			}, nil)
 			wfs.EXPECT().Inspect(gomock.Any(), actor, "run-active").Return(activeRun, nil)
-			orchs.EXPECT().VerifyOrchestrator(gomock.Any(), session.Credentials{
+			orchs.EXPECT().VerifyOrchestrator(gomock.Any(), delegation.Credentials{
 				SessionID: sid,
 				Token:     "sfo_bad",
-			}).Return(session.Identity{}, errors.New("stale"))
+			}).Return(delegation.Identity{}, errors.New("stale"))
 
 			// Act: restore delegated state.
 			got, err := svc.Restore(t.Context(), sid, "sfo_bad")
@@ -687,23 +697,26 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 				},
 			}, nil)
 			wfs.EXPECT().FindActiveRuns(gomock.Any(), actor, "").Return(nil, nil)
-			orchs.EXPECT().VerifyOrchestrator(gomock.Any(), session.Credentials{
+			orchs.EXPECT().VerifyOrchestrator(gomock.Any(), delegation.Credentials{
 				SessionID: sid,
 				Token:     "sfo_del",
 			}).Return(verified, nil)
-			statusSvc.EXPECT().Status(gomock.Any(), "orch-del", "").Return([]session.View{
+			childState := execution.State{
+				ID:         "sf-child",
+				Status:     execution.Running,
+				Revision:   1,
+				LastSeq:    1,
+				HasRuntime: true,
+				Outcome:    mo.None[execution.Outcome](),
+				Response:   mo.None[string](),
+				Failure:    mo.None[execution.FailureError](),
+			}
+			statusSvc.EXPECT().Status(gomock.Any(), "orch-del", "").Return([]delegation.View{
 				{
-					ID:          "sf-child",
+					State:       childState,
 					LocalID:     "c1",
 					Agent:       "extractor",
 					Description: "child task",
-					Status:      session.Running,
-					Revision:    1,
-					LastSeq:     1,
-					HasRuntime:  true,
-					Outcome:     mo.None[session.Outcome](),
-					Response:    mo.None[string](),
-					Failure:     mo.None[session.FailureError](),
 				},
 			}, nil)
 			got, err = svc.Restore(t.Context(), sid, "sfo_del")
@@ -714,7 +727,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			}, got.Sessions)
 
 			// Arrange unknown delegated session returning ErrHookForbidden.
-			orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(session.Identity{}, errors.New("missing"))
+			orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(delegation.Identity{}, errors.New("missing"))
 			_, err = svc.Restore(t.Context(), sid, "")
 			require.ErrorIs(t, err, httpcontroller.ErrHookForbidden)
 		},
@@ -732,9 +745,9 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 		svc := New(cat, orchs, statusSvc, wfs)
 
 		sid := mo.Some("sf-ffffffffffffffffffffffffff")
-		actor := session.Identity{
+		actor := delegation.Identity{
 			Agent:          "extractor",
-			Origin:         session.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      sid,
 			OrchestratorID: mo.None[string](),
 			Depth:          1,
@@ -771,13 +784,13 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 		wfs := NewMockWorkflows(ctrl)
 		svc := New(cat, orchs, statusSvc, wfs)
 
-		creds := session.Credentials{
+		creds := delegation.Credentials{
 			SessionID: mo.None[string](),
 			Token:     "sfo_err",
 		}
-		actor := session.Identity{
+		actor := delegation.Identity{
 			Agent:          config.Orchestrator,
-			Origin:         session.Origin{},
+			Origin:         delegation.Origin{},
 			SessionID:      mo.None[string](),
 			OrchestratorID: mo.Some("orch-err"),
 			Depth:          0,

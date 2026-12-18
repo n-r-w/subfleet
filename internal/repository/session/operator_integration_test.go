@@ -15,7 +15,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
@@ -33,7 +33,7 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 			fmt.Sprintf("visible-%02d", i),
 			"selected",
 			"/project/nested",
-			state.Suspended,
+			execution.Suspended,
 			last,
 		)
 		seedOperatorSession(
@@ -42,14 +42,14 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 			fmt.Sprintf("outside-%02d", i),
 			"selected",
 			"/project-elsewhere",
-			state.Idle,
+			execution.Idle,
 			now,
 		)
-		seedOperatorSession(t, writer, fmt.Sprintf("hidden-%02d", i), "other", "/project", state.Idle, now)
+		seedOperatorSession(t, writer, fmt.Sprintf("hidden-%02d", i), "other", "/project", execution.Idle, now)
 	}
-	seedOperatorSession(t, writer, "starting", "selected", "/project", state.Starting, now.Add(-48*time.Hour))
-	seedOperatorSession(t, writer, "running", "selected", "/project/nested", state.Running, now.Add(-48*time.Hour))
-	seedOperatorSession(t, writer, "too-old", "selected", "/project", state.Error, now.Add(-48*time.Hour))
+	seedOperatorSession(t, writer, "starting", "selected", "/project", execution.Starting, now.Add(-48*time.Hour))
+	seedOperatorSession(t, writer, "running", "selected", "/project/nested", execution.Running, now.Add(-48*time.Hour))
+	seedOperatorSession(t, writer, "too-old", "selected", "/project", execution.Error, now.Add(-48*time.Hour))
 
 	// Act by querying the project window, an unrestricted archive and history by an explicit global ID.
 	scope := operator.Scope{
@@ -100,18 +100,26 @@ func TestOperatorListOrdersAndWindowsNullLastTurnByUpdatedAt(t *testing.T) {
 	// Arrange settled sessions alongside SubmissionFailed-style sessions whose last_turn_at_ms is NULL.
 	repo, writer := openOperatorRepo(t)
 	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	seedOperatorSession(t, writer, "settled-newest", "selected", "/project", state.Idle, now.Add(-5*time.Minute))
+	seedOperatorSession(t, writer, "settled-newest", "selected", "/project", execution.Idle, now.Add(-5*time.Minute))
 	seedOperatorSessionNullLastTurn(
 		t,
 		writer,
 		"null-recent",
 		"selected",
 		"/project",
-		state.Error,
+		execution.Error,
 		now.Add(-10*time.Minute),
 	)
-	seedOperatorSession(t, writer, "settled-older", "selected", "/project", state.Idle, now.Add(-20*time.Minute))
-	seedOperatorSessionNullLastTurn(t, writer, "null-old", "selected", "/project", state.Error, now.Add(-48*time.Hour))
+	seedOperatorSession(t, writer, "settled-older", "selected", "/project", execution.Idle, now.Add(-20*time.Minute))
+	seedOperatorSessionNullLastTurn(
+		t,
+		writer,
+		"null-old",
+		"selected",
+		"/project",
+		execution.Error,
+		now.Add(-48*time.Hour),
+	)
 
 	// Act by querying both the unfiltered Operator listing and the workspace-scoped 24-hour inactive window.
 	all, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{})
@@ -151,28 +159,28 @@ func TestOperatorListAndHistoryFilterByGitCommonDir(t *testing.T) {
 		last := now.Add(-time.Duration(i) * time.Minute)
 		seedOperatorSessionWithGit(
 			t, writer, fmt.Sprintf("repo-%02d", i), "selected", "/worktrees/a",
-			mo.Some(targetRepo), state.Suspended, last,
+			mo.Some(targetRepo), execution.Suspended, last,
 		)
 		seedOperatorSessionWithGit(
 			t, writer, fmt.Sprintf("other-repo-%02d", i), "selected", "/repos/other",
-			mo.Some(otherRepo), state.Idle, now,
+			mo.Some(otherRepo), execution.Idle, now,
 		)
 		seedOperatorSessionWithGit(
 			t, writer, fmt.Sprintf("non-git-%02d", i), "selected", "/worktrees/a",
-			mo.None[string](), state.Idle, now,
+			mo.None[string](), execution.Idle, now,
 		)
 		seedOperatorSessionWithGit(
 			t, writer, fmt.Sprintf("other-initiator-%02d", i), "other", "/worktrees/b",
-			mo.Some(targetRepo), state.Idle, now,
+			mo.Some(targetRepo), execution.Idle, now,
 		)
 	}
 	seedOperatorSessionWithGit(
 		t, writer, "active-worktree", "selected", "/worktrees/b",
-		mo.Some(targetRepo), state.Running, now.Add(-48*time.Hour),
+		mo.Some(targetRepo), execution.Running, now.Add(-48*time.Hour),
 	)
 	seedOperatorSessionWithGit(
 		t, writer, "old-repo", "selected", "/worktrees/b",
-		mo.Some(targetRepo), state.Error, now.Add(-48*time.Hour),
+		mo.Some(targetRepo), execution.Error, now.Add(-48*time.Hour),
 	)
 
 	// Act by querying the repository scope with a 24-hour window and checking history boundaries.
@@ -213,7 +221,7 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	t.Parallel()
 	// Arrange one journal with a known upper bound followed by a later committed event.
 	repo, writer := openOperatorRepo(t)
-	seedOperatorSession(t, writer, "sf-1", "selected", "/project", state.Running, time.UnixMilli(1))
+	seedOperatorSession(t, writer, "sf-1", "selected", "/project", execution.Running, time.UnixMilli(1))
 	const events = `INSERT INTO session_events VALUES ('sf-1',1,1,'session_created','{}',1),
  ('sf-1',2,1,'output','{"text":"hello","kind":"tool_result","tool_id":"call-2","is_error":false}',2),
  ('sf-1',3,1,'turn_finished','{"response":"","failure":
@@ -258,9 +266,9 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	require.Len(t, first, 2)
 	require.EqualValues(t, 1, first[0].Seq)
 	require.EqualValues(t, 2, first[1].Seq)
-	require.Equal(t, state.HistoryFacts{}, first[0].Facts)
+	require.Equal(t, execution.HistoryFacts{}, first[0].Facts)
 	require.Equal(t, mo.Some("hello"), first[1].Facts.Text)
-	require.Equal(t, mo.Some(state.ToolResult), first[1].Facts.OutputKind)
+	require.Equal(t, mo.Some(execution.ToolResult), first[1].Facts.OutputKind)
 	require.Equal(t, mo.Some("call-2"), first[1].Facts.ToolCallID)
 	require.Equal(t, mo.Some(false), first[1].Facts.Failed)
 	require.True(t, first[1].Facts.Response.IsAbsent())
@@ -270,7 +278,7 @@ func TestOperatorEventPagesReleaseWALReaders(t *testing.T) {
 	require.EqualValues(t, 3, next[0].Seq)
 	require.Equal(t, mo.Some(""), next[0].Facts.Response)
 	require.True(t, next[0].Facts.Failed.IsAbsent())
-	require.Equal(t, mo.Some(state.HistoryFailure{
+	require.Equal(t, mo.Some(execution.HistoryFailure{
 		Code:           "original",
 		Message:        "outer: inner!\nsecond line.",
 		Uncertain:      false,
@@ -310,7 +318,7 @@ func seedOperatorSession(
 	t *testing.T,
 	writer *sql.DB,
 	id, initiator, directory string,
-	status state.Status,
+	status execution.Status,
 	last time.Time,
 ) {
 	t.Helper()
@@ -323,7 +331,7 @@ func seedOperatorSessionWithGit(
 	writer *sql.DB,
 	id, initiator, directory string,
 	gitCommonDir mo.Option[string],
-	status state.Status,
+	status execution.Status,
 	last time.Time,
 ) {
 	t.Helper()
@@ -344,7 +352,7 @@ func seedOperatorSessionNullLastTurn(
 	t *testing.T,
 	writer *sql.DB,
 	id, initiator, directory string,
-	status state.Status,
+	status execution.Status,
 	updatedAt time.Time,
 ) {
 	t.Helper()

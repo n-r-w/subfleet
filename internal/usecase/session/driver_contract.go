@@ -5,7 +5,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // Driver prepares and launches an initial or saved conversation.
@@ -58,7 +58,7 @@ type RecoveredHandle struct {
 	Handle           AgentHandle
 	Activate         func(context.Context) // Activate starts local observations only after successful startup.
 	Observations     []DriverEvent         // Observations are the read-only drain of an interrupted turn.
-	LossProgress     []state.Progress      // LossProgress precedes the disposition without advancing the cursor.
+	LossProgress     []execution.Progress  // LossProgress precedes the disposition without advancing the cursor.
 	InspectionFailed bool                  // InspectionFailed distinguishes an I/O failure from missing identity.
 	Gone             bool
 	PaneScreen       string
@@ -75,7 +75,7 @@ type AgentHandle interface {
 
 // AttachableHandle exposes a verified live terminal target while the handle owns it.
 type AttachableHandle interface {
-	AttachHint() state.AttachHint
+	AttachHint() execution.AttachHint
 }
 
 // LaunchSettings contains the authorized role and installation settings.

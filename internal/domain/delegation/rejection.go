@@ -1,4 +1,6 @@
-package session
+package delegation
+
+import "fmt"
 
 // RejectionReason carries a delegation decision without operator text or agent advice.
 type RejectionReason uint8
@@ -22,6 +24,11 @@ const (
 	StartOutcomeUnknown
 	StopOutcomeUnknown
 )
+
+// UnknownOwnedSession does not distinguish an absent ID from an ID owned by someone else.
+func UnknownOwnedSession(id string) error {
+	return UnknownSession.WithCause(fmt.Errorf("unknown owned session %q", id))
+}
 
 // WithCause identifies the reason without altering the diagnostic or its chain.
 func (reason RejectionReason) WithCause(cause error) error {

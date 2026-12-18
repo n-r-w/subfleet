@@ -6,7 +6,8 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -23,24 +24,24 @@ type Usecase interface {
 		workflowID string,
 	) (mo.Option[WorkflowPreview], error)
 
-	ListSubagents(ctx context.Context, creds session.Credentials) ([]Subagent, error)
-	StartSubagent(ctx context.Context, creds session.Credentials, req StartRequest) (string, error)
-	SendSubagent(ctx context.Context, creds session.Credentials, localID, message string) error
-	StopSubagent(ctx context.Context, creds session.Credentials, localID string) (session.Outcome, error)
-	SubagentStatus(ctx context.Context, creds session.Credentials, localID string) ([]session.View, error)
+	ListSubagents(ctx context.Context, creds delegation.Credentials) ([]Subagent, error)
+	StartSubagent(ctx context.Context, creds delegation.Credentials, req StartRequest) (string, error)
+	SendSubagent(ctx context.Context, creds delegation.Credentials, localID, message string) error
+	StopSubagent(ctx context.Context, creds delegation.Credentials, localID string) (execution.Outcome, error)
+	SubagentStatus(ctx context.Context, creds delegation.Credentials, localID string) ([]delegation.View, error)
 	WaitSubagents(
 		ctx context.Context,
-		creds session.Credentials,
+		creds delegation.Credentials,
 		req WaitRequest,
 		onProgress func(context.Context, WaitProgress),
 	) (WaitResult, error)
 
 	ListWorkflows(ctx context.Context, sessionID mo.Option[string]) ([]workflow.Definition, error)
-	ActivateWorkflow(ctx context.Context, creds session.Credentials, req Activation) (workflow.Run, error)
-	FindWorkflows(ctx context.Context, creds session.Credentials, cwd string) ([]Candidate, error)
-	InspectWorkflow(ctx context.Context, creds session.Credentials, runID string) (workflow.Run, error)
-	TransitionWorkflow(ctx context.Context, creds session.Credentials, req Move) (workflow.Run, bool, error)
-	ExitWorkflow(ctx context.Context, creds session.Credentials, run Selection, reason string) (workflow.Run, error)
+	ActivateWorkflow(ctx context.Context, creds delegation.Credentials, req Activation) (workflow.Run, error)
+	FindWorkflows(ctx context.Context, creds delegation.Credentials, cwd string) ([]Candidate, error)
+	InspectWorkflow(ctx context.Context, creds delegation.Credentials, runID string) (workflow.Run, error)
+	TransitionWorkflow(ctx context.Context, creds delegation.Credentials, req Move) (workflow.Run, bool, error)
+	ExitWorkflow(ctx context.Context, creds delegation.Credentials, run Selection, reason string) (workflow.Run, error)
 }
 
 // ToolAccess reports which MCP tool families a caller may discover.
@@ -107,7 +108,7 @@ type WaitProgress struct {
 // WaitResult returns committed results and any live write-fault outcomes.
 type WaitResult struct {
 	TimedOut bool
-	Results  []session.View
+	Results  []delegation.View
 }
 
 // Initialization is the credential and embedded catalogs returned to an initializing caller.

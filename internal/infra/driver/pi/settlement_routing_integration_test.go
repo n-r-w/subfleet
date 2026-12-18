@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
@@ -49,16 +49,16 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 		var resets, obs int
 		return submission.SettlementCallbacks{
 			Reset: func() { resets++ },
-			Observe: func(framing.Envelope) []state.Progress {
+			Observe: func(framing.Envelope) []execution.Progress {
 				obs++
-				return []state.Progress{{
-					Kind: state.Text, Text: fmt.Sprintf("h%d-r%d-o%d", inst, resets, obs),
+				return []execution.Progress{{
+					Kind: execution.Text, Text: fmt.Sprintf("h%d-r%d-o%d", inst, resets, obs),
 					Tool: "", ToolID: "", Subject: "", Args: nil, Failed: false,
 				}}
 			},
 			Settle: func(*bool) submission.SettlementResult {
 				return submission.SettlementResult{
-					Settlement: session.Settlement{
+					Settlement: execution.Settlement{
 						Response:     fmt.Sprintf("settled-%d-%d-%d", inst, resets, obs),
 						Failure:      nil,
 						Stopped:      false,

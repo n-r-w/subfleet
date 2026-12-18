@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
@@ -22,8 +22,8 @@ func TestDiscoveryRequiresCurrentEligibility(t *testing.T) {
 	// Arrange a wildcard host and one delegatable role.
 	cfg := discoveryConfig("fixture")
 	svc := New(cfg, nil)
-	actor := state.Identity{
-		Origin:         state.Origin{},
+	actor := delegation.Identity{
+		Origin:         delegation.Origin{},
 		Agent:          "orchestrator",
 		SessionID:      mo.None[string](),
 		OrchestratorID: mo.None[string](),
@@ -103,13 +103,13 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 
 	cases := []struct {
 		name  string
-		actor state.Identity
+		actor delegation.Identity
 		want  mcpuc.ToolAccess
 	}{
 		{
 			name: "orchestrator",
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          config.Orchestrator,
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
@@ -123,8 +123,8 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		},
 		{
 			name: "analyst_below_max_depth",
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "analyst",
 				SessionID:      mo.Some("sf-1"),
 				OrchestratorID: mo.None[string](),
@@ -138,8 +138,8 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		},
 		{
 			name: "analyst_at_max_depth",
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "analyst",
 				SessionID:      mo.Some("sf-2"),
 				OrchestratorID: mo.None[string](),
@@ -153,8 +153,8 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		},
 		{
 			name: "workflow_only",
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "workflow_only",
 				SessionID:      mo.Some("sf-3"),
 				OrchestratorID: mo.None[string](),
@@ -168,8 +168,8 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		},
 		{
 			name: "top_level_workflow_only",
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "workflow_only",
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
@@ -183,8 +183,8 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		},
 		{
 			name: "agents_only",
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "agents_only",
 				SessionID:      mo.Some("sf-4"),
 				OrchestratorID: mo.None[string](),
@@ -198,8 +198,8 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		},
 		{
 			name: "extractor",
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "extractor",
 				SessionID:      mo.Some("sf-5"),
 				OrchestratorID: mo.None[string](),
@@ -213,8 +213,8 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		},
 		{
 			name: "removed_role",
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          "removed",
 				SessionID:      mo.Some("sf-6"),
 				OrchestratorID: mo.None[string](),
@@ -249,8 +249,8 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 			Workflows: false,
 			Init:      true,
 		},
-		svcDisabled.ToolAccess(state.Identity{
-			Origin:         state.Origin{},
+		svcDisabled.ToolAccess(delegation.Identity{
+			Origin:         delegation.Origin{},
 			Agent:          config.Orchestrator,
 			SessionID:      mo.None[string](),
 			OrchestratorID: mo.None[string](),
@@ -264,8 +264,8 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 			Workflows: false,
 			Init:      false,
 		},
-		svcDisabled.ToolAccess(state.Identity{
-			Origin:         state.Origin{},
+		svcDisabled.ToolAccess(delegation.Identity{
+			Origin:         delegation.Origin{},
 			Agent:          "workflow_only",
 			SessionID:      mo.Some("sf-7"),
 			OrchestratorID: mo.None[string](),
@@ -290,51 +290,51 @@ func TestSelectLaunchRejections(t *testing.T) {
 	cases := []struct {
 		name        string
 		cfg         config.Config
-		actor       state.Identity
+		actor       delegation.Identity
 		target      string
-		wantReason  state.RejectionReason
+		wantReason  delegation.RejectionReason
 		wantMessage string
 	}{
 		{
 			name: "unpermitted_agent",
 			cfg:  restricted,
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          config.Orchestrator,
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
 				Depth:          0,
 			},
 			target:      "other",
-			wantReason:  state.UnavailableRole,
+			wantReason:  delegation.UnavailableRole,
 			wantMessage: `agent "orchestrator" is not permitted to start subagent "other"`,
 		},
 		{
 			name: "unconfigured_agent",
 			cfg:  unconfigured,
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          config.Orchestrator,
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
 				Depth:          0,
 			},
 			target:      "missing",
-			wantReason:  state.UnavailableRole,
+			wantReason:  delegation.UnavailableRole,
 			wantMessage: `subagent "missing" is not configured`,
 		},
 		{
 			name: "depth_exceeded",
 			cfg:  depthLimited,
-			actor: state.Identity{
-				Origin:         state.Origin{},
+			actor: delegation.Identity{
+				Origin:         delegation.Origin{},
 				Agent:          config.Orchestrator,
 				SessionID:      mo.None[string](),
 				OrchestratorID: mo.None[string](),
 				Depth:          1,
 			},
 			target:      "worker",
-			wantReason:  state.DelegationDepthExceeded,
+			wantReason:  delegation.DelegationDepthExceeded,
 			wantMessage: "maximum delegation depth 1 reached (acting agent depth 1)",
 		},
 	}
@@ -350,7 +350,7 @@ func TestSelectLaunchRejections(t *testing.T) {
 
 			// Assert the domain rejection reason and diagnostic error message are preserved.
 			require.Error(t, err)
-			rejection, ok := errors.AsType[state.RejectionError](err)
+			rejection, ok := errors.AsType[delegation.RejectionError](err)
 			require.True(t, ok)
 			require.Equal(t, tc.wantReason, rejection.Reason())
 			require.EqualError(t, err, tc.wantMessage)

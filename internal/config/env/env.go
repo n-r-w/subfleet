@@ -13,7 +13,7 @@ import (
 	"github.com/samber/mo"
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
 const (
@@ -49,7 +49,7 @@ func ReadEnvironment() (Environment, error) {
 // BridgeSessionID distinguishes an external launch from a malformed delegated environment.
 func BridgeSessionID() (mo.Option[string], error) {
 	id, present := os.LookupEnv(SessionIDEnv)
-	if present && !session.ValidID(id) {
+	if present && !delegation.ValidID(id) {
 		return mo.None[string](), fmt.Errorf("%s must be absent or a valid global Subfleet session ID", SessionIDEnv)
 	}
 	return mo.TupleToOption(id, present), nil
