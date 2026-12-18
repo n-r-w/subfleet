@@ -113,11 +113,18 @@ while IFS= read -r line; do
           write_transient_log
           emit_text "⚠ Verification Required"
           ;;
-        steer-during-backoff)
+        steer-during-backoff|steer-on-cancel)
           if [ "$prompt_count" -eq 1 ]; then
             write_transient_log
             emit_text "⚠ Verification Required"
           else
+            if [ "$PEER_MODE" = steer-on-cancel ]; then
+              IFS= read -r cancel_line || exit 0
+              case "$cancel_line" in
+                *'"method":"session/cancel"'*) ;;
+                *) exit 1 ;;
+              esac
+            fi
             emit_text "steered answer"
           fi
           ;;
@@ -567,6 +574,109 @@ done
 		require.NoError(t, drained[0].Result.MustGet().Failure)
 		require.Len(t, readPrompts(t, promptsFile), 1)
 	})
+
+	for _, tc := range []struct {
+		name     string
+		shutdown bool
+	}{
+		{name: "Stop during backoff steering delivery drains the answer", shutdown: false},
+		{name: "shutdown during backoff steering delivery unblocks without ACK", shutdown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange a backoff replacement whose peer waits for session/cancel before answering.
+			longRetry := verificationRetrySettings{
+				MaxAttempts:         3,
+				InitialDelaySeconds: 10,
+				Multiplier:          2,
+			}
+			h, events, promptsFile := launch(t, "steer-on-cancel", longRetry)
+			defer func() { _ = h.Close() }()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			nextEvent := func() executionuc.DriverEvent {
+				t.Helper()
+				select {
+				case ev := <-events:
+					require.NotEqual(t, executionuc.RetryInput, ev.Kind)
+					return ev
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+					return executionuc.DriverEvent{}
+				}
+			}
+			submitted := make(chan error, 1)
+			go func() {
+				submitted <- h.Submit(ctx, executionuc.Input{
+					AttemptID: 71,
+					Text:      "initial",
+					Context:   "",
+				}, false)
+			}()
+			for {
+				ev := nextEvent()
+				if ev.Ack != nil {
+					ev.Ack <- nil
+				}
+				if prog, ok := ev.Progress.Get(); ok && prog.Kind == execution.Diagnostic {
+					break
+				}
+			}
+			require.NoError(t, <-submitted)
+
+			submitCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			go func() {
+				submitted <- h.Submit(submitCtx, executionuc.Input{
+					AttemptID: 82,
+					Text:      "replace",
+					Context:   "",
+				}, false)
+			}()
+			for _, kind := range []executionuc.DriverEventKind{executionuc.InputSent, executionuc.SteeringQueued} {
+				ev := nextEvent()
+				require.Equal(t, kind, ev.Kind)
+				ev.Ack <- nil
+			}
+			delivered := nextEvent()
+			require.Equal(t, executionuc.SteeringDelivered, delivered.Kind)
+			require.Equal(t, int64(82), delivered.AttemptID)
+
+			if tc.shutdown {
+				// Act: close the handle while delivery is still waiting for its decision.
+				require.NoError(t, h.Close())
+
+				// Assert the handle lifetime unblocked the submission without a decision or timeout.
+				require.ErrorIs(t, <-submitted, context.Canceled)
+				require.NoError(t, submitCtx.Err())
+				return
+			}
+
+			// Act: cancel the submission between committing delivery and returning its ACK.
+			stop()
+			delivered.Ack <- nil
+			submitErr := <-submitted
+			drained, err := h.Interrupt(ctx)
+
+			// Assert one completed settlement without a usage update, a duplicate write or a retry.
+			require.NoError(t, err)
+			var results []execution.Settlement
+			for _, ev := range drained {
+				if ev.Kind == executionuc.TurnSettled {
+					results = append(results, ev.Result.MustGet())
+				}
+			}
+			require.Len(t, results, 1)
+			require.False(t, results[0].Stopped)
+			require.NoError(t, results[0].Failure)
+			require.Equal(t, "steered answer", results[0].Response)
+			require.NoError(t, submitErr)
+			prompts := readPrompts(t, promptsFile)
+			require.Len(t, prompts, 2)
+			require.Contains(t, prompts[1], "replace")
+		})
+	}
 
 	t.Run("steering during long backoff wait replaces pending retry immediately", func(t *testing.T) {
 		t.Parallel()

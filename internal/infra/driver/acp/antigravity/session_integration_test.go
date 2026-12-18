@@ -454,7 +454,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	}
 
 	// Act: submit Turn 1, stream a suppressed failure notice, queue a steer, cross usage_update, then settle Turn 2.
-	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
+	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
 		AttemptID: 71,
 		Text:      "turn 1",
 		Context:   "",
@@ -463,7 +463,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
 			`"content":{"type":"text","text":"⚠ agent executor error: stale turn 1 notice"}}}`,
 	), st.Active())
-	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
+	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
 		AttemptID: 82,
 		Text:      "steered turn 2",
 		Context:   "",

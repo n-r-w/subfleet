@@ -186,9 +186,11 @@ func (s *State) NoteOutputs(outputs []execution.Progress) {
 }
 
 // Submit dispatches a prompt non-blockingly when idle or as a concurrent steer when active.
-func (s *State) Submit(ctx context.Context, sessionID string, input executionuc.Input, command bool) error {
+func (s *State) Submit(
+	observeCtx, ctx context.Context, sessionID string, input executionuc.Input, command bool,
+) error {
 	if s.Active() {
-		return s.submitSteer(ctx, sessionID, input, command)
+		return s.submitSteer(observeCtx, ctx, sessionID, input, command)
 	}
 	prompt, barrier := input.Message(command)
 	if err := s.Emit(ctx, executionuc.NewBarrierEvent(barrier, s.Epoch).ForAttempt(input.AttemptID)); err != nil {
@@ -226,7 +228,7 @@ func (s *State) Submit(ctx context.Context, sessionID string, input executionuc.
 
 // submitSteer handles a Submit arriving during an in-flight turn or retry backoff.
 func (s *State) submitSteer(
-	ctx context.Context, sessionID string, input executionuc.Input, command bool,
+	observeCtx, ctx context.Context, sessionID string, input executionuc.Input, command bool,
 ) error {
 	prompt, barrier := input.Message(command)
 	if !s.SupportsSteering {
@@ -269,14 +271,15 @@ func (s *State) submitSteer(
 	s.pendingSteerIsCommand = command
 	s.pendingSteerBlocks = blocks
 	queued := executionuc.NewBarrierEvent(executionuc.SteeringQueued, s.Epoch).ForAttempt(input.AttemptID)
-	if err := s.Emit(ctx, queued); err != nil {
+	if s.activeID != 0 {
+		return s.Emit(ctx, queued)
+	}
+	// Backoff has no prior RPC left to signal a step boundary. Stop can cancel submission
+	// after either commit, so observe both decisions on the handle lifetime before draining.
+	if err := s.Emit(observeCtx, queued); err != nil {
 		return err
 	}
-	if s.activeID == 0 {
-		// During backoff no native request remains to signal the next step boundary.
-		return s.HandleStepBoundary(ctx)
-	}
-	return nil
+	return s.HandleStepBoundary(observeCtx)
 }
 
 // HandleStepBoundary transitions a queued steer to active ownership after flushing prior output.

@@ -70,7 +70,7 @@ func (h *handle) run(
 			case resumeCommand:
 				err = p.confirmResume(cmd.ctx, cmd.backendID)
 			case submitCommand:
-				err = p.submit(cmd.ctx, cmd.input)
+				err = p.submit(ctx, cmd.ctx, cmd.input)
 			case interruptCommand:
 				p.draining = true
 				err = p.interrupt(cmd.ctx)
@@ -210,7 +210,7 @@ func (p *protocol) confirmResume(cmdCtx context.Context, savedID string) error {
 }
 
 // submit lazily initializes and opens a new session on first prompt, then dispatches or steers.
-func (p *protocol) submit(cmdCtx context.Context, input executionuc.Input) error {
+func (p *protocol) submit(ctx, cmdCtx context.Context, input executionuc.Input) error {
 	if p.sessionID == "" {
 		if err := p.openNewSession(cmdCtx); err != nil {
 			return err
@@ -220,7 +220,7 @@ func (p *protocol) submit(cmdCtx context.Context, input executionuc.Input) error
 	defer cancel()
 	profile, ok := p.profile.(CommandProfile)
 	command := (ok && profile.IsCommand(input.Text)) || p.coalescer.IsCommand(p.sessionID, input.Text)
-	err := p.sub.Submit(writeCtx, p.sessionID, input, command)
+	err := p.sub.Submit(ctx, writeCtx, p.sessionID, input, command)
 	if !p.sub.RetryPending() {
 		p.cancelRetryTimer()
 	}
