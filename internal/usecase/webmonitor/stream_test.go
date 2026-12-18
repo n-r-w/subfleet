@@ -96,6 +96,22 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 // and uncomparable FailureError comparison without panic.
 func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T) {
 	t.Parallel()
+
+	t.Run("cwd", func(t *testing.T) {
+		t.Parallel()
+
+		testStreamCatchUp(t, "report.md", "/repos/demo/report.md")
+	})
+	t.Run("home", func(t *testing.T) {
+		t.Parallel()
+
+		testStreamCatchUp(t, "~/report.md", "/injected/report.md")
+	})
+}
+
+func testStreamCatchUp(t *testing.T, path, wantPath string) {
+	t.Helper()
+
 	// Arrange a valid session at after_seq=1 with a catch-up event at seq=2, followed by a live fault update.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
@@ -177,7 +193,7 @@ func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T
 				mo.None[string](),
 				mo.Some("read"),
 				mo.Some("tc"),
-				map[string]any{"path": "report.md", "orchestrator_token": "hidden"},
+				map[string]any{"path": path, "orchestrator_token": "hidden"},
 			),
 		},
 	}, nil)
@@ -241,7 +257,7 @@ func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T
 	)
 
 	grants := NewMockFileGrantIssuer(ctrl)
-	grants.EXPECT().IssueGrant("sf-live", "/repos/demo/report.md").Return("live").Times(2)
+	grants.EXPECT().IssueGrant("sf-live", wantPath).Return("live").Times(2)
 	svc := New(repo, source, nil, grants, "/injected")
 	svc.throttleInterval = 40 * time.Millisecond
 

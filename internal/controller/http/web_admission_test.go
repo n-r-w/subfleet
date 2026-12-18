@@ -64,13 +64,16 @@ func TestPrimaryAdmission(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a primary listener with a recognizable fallback.
-	svc := New("80", "/mcp", http.NotFoundHandler(), nil, nil, nil, nil, http.NotFoundHandler())
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	svc := New("80", "/mcp", http.NotFoundHandler(), nil, nil, nil, nil, fallback)
 	for _, tc := range []struct {
 		host, origin string
 		want         int
 	}{
-		{"localhost", "http://127.0.0.1", http.StatusNotFound},
-		{"[localhost]:80", "http://[127.0.0.1]:80", http.StatusNotFound},
+		{"localhost", "http://127.0.0.1", http.StatusNoContent},
+		{"[localhost]:80", "http://[127.0.0.1]:80", http.StatusNoContent},
 		{"127.0.0.2", "http://localhost", http.StatusForbidden},
 		{"localhost", "http://[::1]:80", http.StatusForbidden},
 		{"localhost", "https://localhost", http.StatusForbidden},
