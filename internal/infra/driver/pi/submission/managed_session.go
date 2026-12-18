@@ -25,6 +25,7 @@ const (
 	clearQueue      = "clear_queue"
 	subfleetPrefix  = "mcp__subfleet__"
 	extensionSource = "extension"
+	mcpCommand      = "mcp"
 	imageBlock      = "image"
 	modelSeparator  = "/"
 )
@@ -253,7 +254,8 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Cap
 	}
 	for _, command := range r.Commands {
 		// Skills and templates expand to ordinary model turns, not standalone commands.
-		if command.Source == extensionSource && command.Name != "" {
+		// /mcp only reports status through UI notifications, which have no command result channel.
+		if command.Source == extensionSource && command.Name != "" && command.Name != mcpCommand {
 			caps.Commands = append(caps.Commands, chat.Command{
 				Name:   "/" + command.Name,
 				Source: command.Source,

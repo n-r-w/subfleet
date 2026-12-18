@@ -230,14 +230,15 @@ orchestrator:
 	c := view.Chat.Controls
 	require.False(t, c.Steer)
 	require.Equal(t, "local/fixture", c.Effective.Model)
-	require.Equal(t, []operator.WebNativeCommand{{Name: "/mcp", Source: "extension"}}, c.Commands)
+	// Assert the notification-only /mcp status command is absent but a standalone extension remains available.
+	require.Equal(t, []operator.WebNativeCommand{{Name: "/fixture", Source: "extension"}}, c.Commands)
 	require.NotNil(t, c.Images)
 	if scenario == "resume" || scenario == "clamp" || scenario == "changed-command" {
 		// Act on an extension command without sending a task or consuming workflow guidance.
 		sent, e := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
 			OperationId:        "command",
-			Command:            new("/mcp"),
-			Text:               "/mcp",
+			Command:            new("/fixture"),
+			Text:               "/fixture",
 			Epoch:              &view.Chat.Epoch,
 			CapabilityRevision: &c.CapabilityRevision,
 			SteerAttempt:       nil,

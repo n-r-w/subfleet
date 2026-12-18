@@ -27,7 +27,7 @@ func TestWorkbenchACP(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
 		"tool", "discovery", "disconnect", "refusal", "controls", "clamp", "load", "wrong-id",
-		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored", "command-failure", "echo",
+		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored", "command-failure", "echo", "switch",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
 	}
@@ -58,6 +58,7 @@ func checkWorkbenchACP(t *testing.T, scenario string) {
 	defer cancel()
 	dir := t.TempDir()
 	flows, worker := managedFixtures(t, dir)
+	require.NoError(t, os.Link(filepath.Join(flows, "review.yaml"), filepath.Join(flows, "build.yaml")))
 	exe, err := os.Executable()
 	require.NoError(t, err)
 	bin := filepath.Join(dir, "agy")
@@ -80,7 +81,7 @@ agents:
   worker: {backend: fixture, description: Worker}
 orchestrator:
   agents: [worker]
-  workflows: [review]
+  workflows: [review, build]
   managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
 `, flows, dir, worker, bin, scenario), 0o600))
 	client, stop := startACPDaemon(t, ctx, path)
@@ -180,6 +181,32 @@ orchestrator:
 		CapabilityRevision: nil,
 		Command:            nil,
 		SteerAttempt:       nil,
+	}
+	if scenario == "switch" {
+		// Act by replacing the workflow before the first turn and again on the same idle handle.
+		run := v.Workflows[0]
+		for i, name := range []string{"build", "review"} {
+			selected, e := client.SelectWorkflowWithResponse(ctx, id, operator.WebWorkflowChoice{
+				OperationId:     "select-" + name,
+				Workflow:        name,
+				CatalogRevision: options.JSON200.Revision,
+				RunId:           &run.RunId,
+				Revision:        &run.Revision,
+			})
+			require.NoError(t, e)
+			require.NotNil(t, selected.JSON202, string(selected.Body))
+			msg.OperationId = "send-" + name
+			sent, e := upload.SendMessage(ctx, t, client, id, msg)
+			require.NoError(t, e)
+			require.NotNil(t, sent.JSON202, string(sent.Body))
+			v = wait(settled)
+			// Assert the peer verified the active run on this turn, not a previous one.
+			require.EqualValues(t, i+1, *v.Chat.AttemptId)
+			require.Equal(t, "completed", string(*v.Chat.Outcome))
+			run.RunId = *selected.JSON202.RunId
+			run.Revision = *selected.JSON202.Revision
+		}
+		return
 	}
 	var images [][]byte
 	if scenario == "controls" || scenario == "clamp" || scenario == "command-failure" {
@@ -294,20 +321,49 @@ orchestrator:
 		require.Equal(t, "next", v.Chat.Controls.Effective.Model)
 		require.Equal(t, "low", v.Chat.Controls.Effective.Thinking)
 		require.False(t, v.Chat.Controls.Pending)
-		var sequence []string
+		// Assert each contiguous group of deltas owns one distinct position in History.
+		var blocks [][]string
+		seen := make(map[string]bool)
+		var lastID, finalID, finalText string
 		for _, item := range v.Timeline {
 			if item.Chat == nil {
 				continue
 			}
+			var value string
 			switch item.Kind {
-			case "text":
+			case "text", "thinking":
 				require.Equal(t, new(true), item.Chat.Delta)
-				sequence = append(sequence, *item.Chat.Text)
+				value = *item.Chat.Text
 			case "tool_call":
-				sequence = append(sequence, *item.Chat.Tool)
+				value = *item.Chat.Tool
+			case "turn_finished":
+				finalID, finalText = item.Chat.ItemId, *item.Chat.Text
+				continue
+			default:
+				continue
 			}
+			key := item.Chat.ItemId
+			require.NotEmpty(t, key)
+			if key != lastID {
+				require.False(t, seen[key], "reused item for %s", value)
+				seen[key] = true
+				lastID = key
+				blocks = append(blocks, []string{item.Kind})
+			}
+			blocks[len(blocks)-1] = append(blocks[len(blocks)-1], value)
 		}
-		require.Equal(t, []string{"part", "ial", "read", "done"}, sequence)
+		require.Equal(t, [][]string{
+			{"text", "part", "ial"},
+			{"tool_call", "read"},
+			{"text", "after"},
+			{"thinking", "plan", "ning"},
+			{"text", "more"},
+			{"thinking", "check"},
+			{"text", "do", "ne"},
+		}, blocks)
+		// Assert the terminal snapshot replaces just the last text block.
+		require.Equal(t, lastID, finalID)
+		require.Equal(t, "done", finalText)
 		return
 	}
 	// Act on a cold launch with a new loopback address, retaining the native conversation and workflow.

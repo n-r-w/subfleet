@@ -130,6 +130,14 @@ func (c *Coalescer) AccumulatedText() string {
 	return strings.Join(c.answers, "\n")
 }
 
+// LastAnswer returns the most recently completed assistant text block.
+func (c *Coalescer) LastAnswer() string {
+	if len(c.answers) == 0 {
+		return ""
+	}
+	return c.answers[len(c.answers)-1]
+}
+
 // Flush emits any buffered text or thinking block and resets the active buffer.
 func (c *Coalescer) Flush() []execution.Progress {
 	if c.bufKind == "" || c.buf.Len() == 0 {

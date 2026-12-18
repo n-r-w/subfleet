@@ -77,7 +77,8 @@ for await (const input of createInterface({input:process.stdin})) {
             pendingMessageCount:0, messageCount:resume && scenario !== 'missing' ? 2 : 0}); break;
         case 'get_available_models': reply({models:scenario === 'unavailable' ? [] : models}); break;
         case 'get_available_thinking_levels': reply({levels:['low','high']}); break;
-        case 'get_commands': reply({commands:[{name:'mcp', source:scenario === 'changed-command' && queries++ > 0 ? 'prompt' : 'extension'}, {name:'review',source:'prompt'},
+        case 'get_commands': reply({commands:[{name:'mcp', source:'extension'},
+            {name:'fixture', source:scenario === 'changed-command' && queries++ > 0 ? 'prompt' : 'extension'}, {name:'review',source:'prompt'},
             {name:'skill:review',source:'skill'}, {name:'stop',source:'extension'}]}); break;
         case 'set_model': assert.equal(req.provider,'local'); assert.equal(req.modelId,'next'); model = models[1]; reply(model); break;
         case 'set_thinking_level': assert.equal(req.level,'low'); if (scenario !== 'clamp') thinkingLevel = req.level; reply(); break;
@@ -99,7 +100,7 @@ for await (const input of createInterface({input:process.stdin})) {
                 break;
             }
             assert(!existsSync(sessionFile));
-            if (req.message === '/mcp') { reply({disposition:'handled'}); break; }
+            if (req.message === '/fixture') { reply({disposition:'handled'}); break; }
             const event = {messageType:'user', prompt:req.message, systemPromptOptions:{appendSystemPrompt:''}};
             await events.before_agent_start(event, context);
             assert(event.systemPromptOptions.appendSystemPrompt && !event.systemPromptOptions.appendSystemPrompt.includes(proof));

@@ -30,6 +30,7 @@ type protocol struct {
 	caps           handshake.AgentCapabilities
 	sessionID      string
 	commandActive  bool
+	items          managedItems
 	options        []handshake.ConfigOption
 	revision       int64
 	suppressReplay bool
@@ -122,6 +123,7 @@ func newProtocol(
 		options:        nil,
 		revision:       0,
 		commandActive:  false,
+		items:          managedItems{},
 		suppressReplay: false,
 		coalescer:      coalescer,
 		sub:            submission.State{},
@@ -485,6 +487,7 @@ func (p *protocol) dispatchNotification(ctx context.Context, frame framing.Envel
 		}
 	}
 	if ev.StepBoundary {
+		p.items.kind = ""
 		_ = p.sub.HandleStepBoundary(ctx)
 	}
 }
@@ -528,14 +531,8 @@ func (p *protocol) reportLoss(ctx context.Context) {
 
 // emit sends one DriverEvent to the actor stream or appends it to the interrupt drain slice.
 func (p *protocol) emit(ctx context.Context, event executionuc.DriverEvent) error {
-	if p.sub.Managed && (event.Kind == executionuc.Output || event.Kind == executionuc.TurnSettled) {
-		event.AttemptID = p.sub.AttemptID()
-		if progress, ok := event.Progress.Get(); ok {
-			event.Delta = progress.Kind == execution.Text || progress.Kind == execution.Thinking
-			if progress.ToolID != "" {
-				event.ItemID = string(progress.Kind) + ":" + progress.ToolID
-			}
-		}
+	if p.sub.Managed {
+		p.scopeManaged(&event)
 	}
 	if p.draining {
 		p.drained = append(p.drained, event)

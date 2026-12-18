@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -87,7 +88,8 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 	launch, cancel := context.WithTimeout(ctx, p.timeouts.Session)
 	defer cancel()
 	saved := open.Request.BackendID
-	p.snapshot.Instructions = open.Guidance
+	// Native instructions persist across workflow changes. Only the frozen
+	// configuration belongs here; each ordinary prompt carries fresh guidance.
 	system, meta, native := p.resolveInstructionDelivery(saved != "")
 	var result handshake.SessionResult
 	if saved == "" {
@@ -124,6 +126,53 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 	}
 	bound := executionuc.NewBackendBoundEvent(open.Request.Epoch, p.sessionID)
 	return p.emit(launch, bound.ForAttempt(open.Request.AttemptID))
+}
+
+// managedItems identifies contiguous blocks within one attempt, including
+// the last answer that a successful terminal snapshot replaces.
+type managedItems struct {
+	kind   execution.OutputKind
+	block  int
+	answer string
+}
+
+func (p *protocol) scopeManaged(event *executionuc.DriverEvent) {
+	if event.Kind == executionuc.GuidedInputSent {
+		p.items = managedItems{}
+	}
+	if event.Kind != executionuc.Output && event.Kind != executionuc.TurnSettled {
+		return
+	}
+	event.AttemptID = p.sub.AttemptID()
+	if progress, ok := event.Progress.Get(); ok {
+		event.ItemID, event.Delta = p.items.output(progress)
+		return
+	}
+	if result, ok := event.Result.Get(); ok && result.Failure == nil && !result.Stopped {
+		// Classification uses the whole turn, but earlier blocks already have their own items.
+		event.ItemID = p.items.answer
+		result.Response = p.coalescer.LastAnswer()
+		event.Result = mo.Some(result)
+	}
+}
+
+func (m *managedItems) output(progress execution.Progress) (id string, delta bool) {
+	if m.kind != progress.Kind {
+		m.kind = progress.Kind
+		m.block++
+	}
+	if progress.ToolID != "" {
+		return string(progress.Kind) + ":" + progress.ToolID, false
+	}
+	if m.kind != execution.Text && m.kind != execution.Thinking {
+		return "", false
+	}
+	const blockID = "%s:%d"
+	id = fmt.Sprintf(blockID, m.kind, m.block)
+	if m.kind == execution.Text {
+		m.answer = id
+	}
+	return id, true
 }
 
 func (p *protocol) command(ctx context.Context, action chat.Action) error {

@@ -98,8 +98,7 @@ func (call *rpcCall) attach(images []chat.ImageInput, caps chat.Capabilities, mo
 	return nil
 }
 
-// Command runs only live extension commands. In RPC mode /mcp without arguments is a
-// status query; its account and interactive manager actions do not belong in Workbench.
+// Command runs only live, advertised extension commands.
 func (t *Transport) Command(ctx context.Context, action chat.Action) error {
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
@@ -110,11 +109,10 @@ func (t *Transport) Command(ctx context.Context, action chat.Action) error {
 	if err = t.discover(ctx, state); err != nil {
 		return uc.RefusalError{Cause: err}
 	}
-	const mcpStatus = "/mcp"
-	name, args, _ := strings.Cut(action.Text, " ")
+	name, _, _ := strings.Cut(action.Text, " ")
 	caps := t.managed.caps
 	if action.CapabilityRevision != caps.Revision || !caps.Advertises(action.Text, name) ||
-		len(action.Images) > 0 || name == mcpStatus && strings.TrimSpace(args) != "" {
+		len(action.Images) > 0 {
 		return uc.RefusalError{Cause: errors.New("unsupported Pi command or arguments")}
 	}
 	command := strings.TrimPrefix(name, "/")

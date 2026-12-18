@@ -53,6 +53,18 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			"content":       map[string]string{"type": "text", "text": s},
 		})
 	}
+	thought := func(s string) {
+		update(map[string]any{
+			"sessionUpdate": "agent_thought_chunk",
+			"content":       map[string]string{"type": "text", "text": s},
+		})
+	}
+	var previousRun string
+	activeRun := func() string {
+		runs := managedCall(t, t.Context(), client, "workflow_find", map[string]any{})["runs"].([]any)
+		require.Len(t, runs, 1)
+		return runs[0].(map[string]any)["run_id"].(string)
+	}
 	model, thinking := "fixture", "low"
 	options := func() []any {
 		return []any{
@@ -127,6 +139,12 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			id := "native"
 			if req.Method == "session/new" {
 				require.NotNil(t, p["_meta"])
+				if scenario == "switch" {
+					// Assert only the frozen configuration is installed persistently.
+					previousRun = activeRun()
+					meta := p["_meta"].(map[string]any)["antigravity"].(map[string]any)
+					require.Equal(t, "Shared", meta["systemPrompt"].(map[string]any)["append"])
+				}
 			} else {
 				require.Equal(t, "native", p["sessionId"])
 				require.Equal(t, scenario == "load", req.Method == "session/load")
@@ -172,6 +190,17 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				}
 				update(map[string]any{"sessionUpdate": "config_option_update", "configOptions": options()})
 				update(map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": []any{}})
+				reply(map[string]string{"stopReason": "end_turn"})
+				continue
+			}
+			if scenario == "switch" {
+				// Assert run identity, independent of activation wording.
+				current := activeRun()
+				require.NotEqual(t, previousRun, current)
+				require.Contains(t, parts[0].(map[string]any)["text"], current)
+				require.NotContains(t, parts[0].(map[string]any)["text"], previousRun)
+				require.Equal(t, "message", parts[1].(map[string]any)["text"])
+				previousRun = current
 				reply(map[string]string{"stopReason": "end_turn"})
 				continue
 			}
@@ -235,7 +264,13 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				wait()
 				text("ial")
 				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "tool", "title": "read"})
-				text("done")
+				text("after")
+				thought("plan")
+				thought("ning")
+				text("more")
+				thought("check")
+				text("do")
+				text("ne")
 			case "clamp":
 				t.Fatal("sent unconfirmed selection")
 			}
