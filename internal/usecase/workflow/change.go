@@ -23,22 +23,24 @@ func (s *Service) selected(ctx context.Context, actor session.Identity, selectio
 }
 
 // Transition applies a move under the saved graph, independent of the current definition.
-func (s *Service) Transition(ctx context.Context, actor session.Identity, in mcp.Move) (workflow.Run, bool, error) {
+func (s *Service) Transition(ctx context.Context, actor session.Identity, in mcp.Move) (mcp.WorkflowTransition, error) {
 	record, err := s.selected(ctx, actor, in.Run)
 	if err != nil {
-		return workflow.Run{}, false, err
+		return mcp.WorkflowTransition{}, err
 	}
 	from := record.Run.Stage()
 	first, err := record.Run.Move(in.To, in.Basis, in.Ground)
 	if err != nil {
-		return workflow.Run{}, false, refused(err, mo.Some(record.Run))
+		return mcp.WorkflowTransition{}, refused(err, mo.Some(record.Run))
 	}
 	event := workflow.NewTransitionEvent(record.Run, from)
 	if saveErr := s.save(ctx, actor, record, event, mo.None[Successor]()); saveErr != nil {
-		return workflow.Run{}, false, saveErr
+		return mcp.WorkflowTransition{}, saveErr
 	}
-	s.emitSessionEvent(ctx, actor.SessionID, event)
-	return record.Run, first, nil
+	return mcp.WorkflowTransition{
+		Change:     mcp.WorkflowChange{Run: record.Run, Event: event},
+		FirstVisit: first,
+	}, nil
 }
 
 // Exit closes one active run without altering any other task.
@@ -47,20 +49,19 @@ func (s *Service) Exit(
 	actor session.Identity,
 	in mcp.Selection,
 	reason string,
-) (workflow.Run, error) {
+) (mcp.WorkflowChange, error) {
 	record, err := s.selected(ctx, actor, in)
 	if err != nil {
-		return workflow.Run{}, err
+		return mcp.WorkflowChange{}, err
 	}
 	if err = record.Run.Exit(reason); err != nil {
-		return workflow.Run{}, refused(err, mo.Some(record.Run))
+		return mcp.WorkflowChange{}, refused(err, mo.Some(record.Run))
 	}
 	event := workflow.NewExitEvent(record.Run)
 	if saveErr := s.save(ctx, actor, record, event, mo.None[Successor]()); saveErr != nil {
-		return workflow.Run{}, saveErr
+		return mcp.WorkflowChange{}, saveErr
 	}
-	s.emitSessionEvent(ctx, actor.SessionID, event)
-	return record.Run, nil
+	return mcp.WorkflowChange{Run: record.Run, Event: event}, nil
 }
 
 // save re-reads the winner after a lost race instead of presenting uncommitted state.

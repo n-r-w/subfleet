@@ -134,7 +134,19 @@ func TestRunEventsHistory(t *testing.T) {
 		OrchestratorID: mo.Some("orch-1"),
 	}
 	standalone := mainDef.Start()
-	created, err := repo.Create(t.Context(), owner, origin, "Analyze auth module", standalone)
+	record := usecase.Record{Origin: origin, Description: "Analyze auth module", Run: standalone}
+	activation := workflow.NewStartEvent(standalone, workflow.EventActivate)
+
+	// Act with a journal entry referencing an absent run.
+	invalid := activation
+	invalid.RunID = "missing"
+	created, err := repo.Create(t.Context(), owner, record, invalid)
+	// Assert the failed journal write also rolls back the run, allowing a retry.
+	require.Error(t, err)
+	require.False(t, created)
+
+	// Act by persisting the correct activation with its run.
+	created, err = repo.Create(t.Context(), owner, record, activation)
 	require.NoError(t, err)
 	require.True(t, created)
 
@@ -202,6 +214,8 @@ func TestRunEventsHistory(t *testing.T) {
 	require.Equal(t, mo.Some("Analyze auth module"), orig.Description)
 	require.Equal(t, mo.Some("Write answer"), orig.StageSummary)
 	require.Len(t, orig.Events, 3)
+	activation.CreatedAt = activation.CreatedAt.Truncate(time.Millisecond)
+	require.Equal(t, activation, orig.Events[0])
 	require.Equal(t, workflow.EventActivate, orig.Events[0].Kind)
 	require.Equal(t, mo.Some(workflow.StageRef{
 		ID:      "discover",

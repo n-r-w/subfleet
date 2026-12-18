@@ -46,13 +46,18 @@ func (s *Service) ActivateWorkflow(
 	if selected, ok := req.Replace.Get(); ok {
 		replace = mo.Some(Selection(selected))
 	}
-	return s.workflows.Activate(ctx, actor, Activation{
+	change, err := s.workflows.Activate(ctx, actor, Activation{
 		Catalog:     catalog,
 		WorkflowID:  req.WorkflowID,
 		CWD:         req.CWD,
 		Description: req.Description,
 		Replace:     replace,
 	})
+	if err != nil {
+		return workflow.Run{}, err
+	}
+	s.mirrorWorkflowEvent(ctx, actor.SessionID, change.Event)
+	return change.Run, nil
 }
 
 // FindWorkflows returns unfinished workflow runs accessible to the authorized caller.
@@ -108,12 +113,17 @@ func (s *Service) TransitionWorkflow(
 	if err != nil {
 		return workflow.Run{}, false, err
 	}
-	return s.workflows.Transition(ctx, actor, Move{
+	transition, err := s.workflows.Transition(ctx, actor, Move{
 		Run:    Selection(req.Run),
 		To:     req.To,
 		Basis:  req.Basis,
 		Ground: req.Ground,
 	})
+	if err != nil {
+		return workflow.Run{}, false, err
+	}
+	s.mirrorWorkflowEvent(ctx, actor.SessionID, transition.Change.Event)
+	return transition.Change.Run, transition.FirstVisit, nil
 }
 
 // ExitWorkflow ends an authorized workflow run at the observed revision.
@@ -130,7 +140,19 @@ func (s *Service) ExitWorkflow(
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	return s.workflows.Exit(ctx, actor, Selection(run), reason)
+	change, err := s.workflows.Exit(ctx, actor, Selection(run), reason)
+	if err != nil {
+		return workflow.Run{}, err
+	}
+	s.mirrorWorkflowEvent(ctx, actor.SessionID, change.Event)
+	return change.Run, nil
+}
+
+// mirrorWorkflowEvent records delegated changes best-effort after the workflow transaction commits.
+func (s *Service) mirrorWorkflowEvent(ctx context.Context, sessionID mo.Option[string], event workflow.Event) {
+	if id, delegated := sessionID.Get(); delegated {
+		s.sessions.RecordWorkflowEvent(ctx, id, event)
+	}
 }
 
 // requireWorkflowCatalog loads one active workflow catalog snapshot and fails when workflows are disabled.

@@ -15,22 +15,21 @@ import (
 	usecase "github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
-// Create declines an already occupied owner (orchestrator or delegated session).
+// Create commits the run and its activation together, declining an already occupied owner.
 func (s *Service) Create(
 	ctx context.Context,
 	owner usecase.Owner,
-	origin session.Origin,
-	description string,
-	run workflow.Run,
+	record usecase.Record,
+	event workflow.Event,
 ) (bool, error) {
 	var inserted bool
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		var writeErr error
-		inserted, writeErr = insert(ctx, tx, owner, origin, description, run)
+		inserted, writeErr = insert(ctx, tx, owner, record.Origin, record.Description, record.Run)
 		if writeErr != nil || !inserted {
 			return writeErr
 		}
-		return insertEvent(ctx, tx, workflow.NewStartEvent(run, workflow.EventActivate))
+		return insertEvent(ctx, tx, event)
 	})
 	return inserted && err == nil, err
 }

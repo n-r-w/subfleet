@@ -213,6 +213,18 @@ func (m *MockSessions) EXPECT() *MockSessionsMockRecorder {
 	return m.recorder
 }
 
+// RecordWorkflowEvent mocks base method.
+func (m *MockSessions) RecordWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "RecordWorkflowEvent", ctx, sessionID, event)
+}
+
+// RecordWorkflowEvent indicates an expected call of RecordWorkflowEvent.
+func (mr *MockSessionsMockRecorder) RecordWorkflowEvent(ctx, sessionID, event any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordWorkflowEvent", reflect.TypeOf((*MockSessions)(nil).RecordWorkflowEvent), ctx, sessionID, event)
+}
+
 // Send mocks base method.
 func (m *MockSessions) Send(ctx context.Context, owner, localID, message string) error {
 	m.ctrl.T.Helper()
@@ -336,10 +348,10 @@ func (m *MockWorkflows) EXPECT() *MockWorkflowsMockRecorder {
 }
 
 // Activate mocks base method.
-func (m *MockWorkflows) Activate(ctx context.Context, actor session.Identity, req Activation) (workflow.Run, error) {
+func (m *MockWorkflows) Activate(ctx context.Context, actor session.Identity, req Activation) (WorkflowChange, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Activate", ctx, actor, req)
-	ret0, _ := ret[0].(workflow.Run)
+	ret0, _ := ret[0].(WorkflowChange)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -351,10 +363,10 @@ func (mr *MockWorkflowsMockRecorder) Activate(ctx, actor, req any) *gomock.Call 
 }
 
 // Exit mocks base method.
-func (m *MockWorkflows) Exit(ctx context.Context, actor session.Identity, run Selection, reason string) (workflow.Run, error) {
+func (m *MockWorkflows) Exit(ctx context.Context, actor session.Identity, run Selection, reason string) (WorkflowChange, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Exit", ctx, actor, run, reason)
-	ret0, _ := ret[0].(workflow.Run)
+	ret0, _ := ret[0].(WorkflowChange)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -410,13 +422,12 @@ func (mr *MockWorkflowsMockRecorder) ReportIdentityFailure(ctx, cause any) *gomo
 }
 
 // Transition mocks base method.
-func (m *MockWorkflows) Transition(ctx context.Context, actor session.Identity, req Move) (workflow.Run, bool, error) {
+func (m *MockWorkflows) Transition(ctx context.Context, actor session.Identity, req Move) (WorkflowTransition, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Transition", ctx, actor, req)
-	ret0, _ := ret[0].(workflow.Run)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
+	ret0, _ := ret[0].(WorkflowTransition)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // Transition indicates an expected call of Transition.

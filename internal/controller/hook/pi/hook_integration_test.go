@@ -410,7 +410,7 @@ func TestPiHookSessionStartCompactResumeReloadAndFallback(t *testing.T) {
 	compactMsg := decodeHookContent(t, compactReply)
 	require.Contains(t, compactMsg, "<subfleet_restored")
 	require.Contains(t, compactMsg, "<orchestrator_token>"+saved.OrchestratorToken+"</orchestrator_token>")
-	require.Contains(t, compactMsg, `<active_workflow run_id="`+runState.ID+`"`)
+	require.Contains(t, compactMsg, `<active_workflow run_id="`+runState.Run.ID+`"`)
 	require.Contains(t, compactMsg, `<session id="`+child.LocalID+`" agent="extractor"`)
 
 	// Act & Assert resume restores active workflow and child sessions via Daemon.Restore.
@@ -419,7 +419,7 @@ func TestPiHookSessionStartCompactResumeReloadAndFallback(t *testing.T) {
 	resumeMsg := decodeHookContent(t, resumeReply)
 	require.Contains(t, resumeMsg, "<subfleet_restored")
 	require.Contains(t, resumeMsg, "<orchestrator_token>"+saved.OrchestratorToken+"</orchestrator_token>")
-	require.Contains(t, resumeMsg, `<active_workflow run_id="`+runState.ID+`"`)
+	require.Contains(t, resumeMsg, `<active_workflow run_id="`+runState.Run.ID+`"`)
 	require.Contains(t, resumeMsg, `<session id="`+child.LocalID+`" agent="extractor"`)
 
 	// Act & Assert reload fails open with "{}\n" and makes no daemon HTTP request.
@@ -666,7 +666,7 @@ func TestPiHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	analystCompactReply := h.runHook(t, domainclient.EventCompact, analystCompact, mo.Some(analyst.ID), h.daemon)
 	analystCompactMsg := decodeHookContent(t, analystCompactReply)
 	require.Contains(t, analystCompactMsg, "<subfleet_restored")
-	require.Contains(t, analystCompactMsg, `<active_workflow run_id="`+delegatedRun.ID+`"`)
+	require.Contains(t, analystCompactMsg, `<active_workflow run_id="`+delegatedRun.Run.ID+`"`)
 	require.Contains(
 		t,
 		analystCompactMsg,
@@ -685,7 +685,7 @@ func TestPiHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	delegatedUntrackedMsg := decodeHookContent(t, delegatedUntrackedReply)
 	require.Contains(t, delegatedUntrackedMsg, "<subfleet_restored")
 	require.NotContains(t, delegatedUntrackedMsg, "<subfleet>")
-	require.Contains(t, delegatedUntrackedMsg, `<active_workflow run_id="`+delegatedRun.ID+`"`)
+	require.Contains(t, delegatedUntrackedMsg, `<active_workflow run_id="`+delegatedRun.Run.ID+`"`)
 	untrackedState, err := h.store.Load("analyst-untracked")
 	require.NoError(t, err)
 	require.Empty(t, untrackedState.OrchestratorToken)

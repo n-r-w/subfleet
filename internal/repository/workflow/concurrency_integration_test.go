@@ -80,14 +80,14 @@ transitions: [{from: first, to: last, type: advance}]
 	}
 	ctx := t.Context()
 	const attempts = 8
-	var ids [attempts]string
+	var changes [attempts]mcp.WorkflowChange
+	var first [attempts]bool
 	var errs [attempts]error
 	var group sync.WaitGroup
 	// Act by racing concurrent activations for the same orchestrator.
 	for i := range attempts {
 		group.Go(func() {
-			run, activateErr := s.Activate(ctx, actor, start)
-			ids[i], errs[i] = run.ID, activateErr
+			changes[i], errs[i] = s.Activate(ctx, actor, start)
 		})
 	}
 	group.Wait()
@@ -97,9 +97,11 @@ transitions: [{from: first, to: last, type: advance}]
 	for i := range attempts {
 		if errs[i] == nil {
 			wins++
-			winnerID = ids[i]
+			winnerID = changes[i].Run.ID
+			require.Equal(t, workflow.NewStartEvent(changes[i].Run, workflow.EventActivate), changes[i].Event)
 			continue
 		}
+		require.Empty(t, changes[i])
 		var refused workflow.OperationError
 		require.ErrorAs(t, errs[i], &refused)
 		require.ErrorIs(t, errs[i], workflow.ErrActiveRun)
@@ -109,7 +111,7 @@ transitions: [{from: first, to: last, type: advance}]
 	require.NotEmpty(t, winnerID)
 
 	// Act by starting a parallel standalone run for a different orchestrator in the same directory.
-	peerRun, err := s.Activate(ctx, peer, mcp.Activation{
+	peerChange, err := s.Activate(ctx, peer, mcp.Activation{
 		Catalog:     cfg.Catalog(),
 		CWD:         mo.Some(alias),
 		WorkflowID:  "work",
@@ -117,7 +119,7 @@ transitions: [{from: first, to: last, type: advance}]
 		Replace:     mo.None[mcp.Selection](),
 	})
 	require.NoError(t, err)
-	require.NotEqual(t, winnerID, peerRun.ID)
+	require.NotEqual(t, winnerID, peerChange.Run.ID)
 
 	// Act by retargeting the alias and searching by physical directory or omitting cwd.
 	require.NoError(t, os.Remove(alias))
@@ -138,7 +140,7 @@ transitions: [{from: first, to: last, type: advance}]
 	require.Len(t, foundAll, 1)
 	require.Equal(t, winnerID, foundAll[0].ID)
 	require.Len(t, peerFound, 1)
-	require.Equal(t, peerRun.ID, peerFound[0].ID)
+	require.Equal(t, peerChange.Run.ID, peerFound[0].ID)
 	require.Equal(t, "Peer task", peerFound[0].Description)
 
 	selected := mcp.Selection{
@@ -180,7 +182,7 @@ transitions: [{from: first, to: last, type: advance}]
 	}
 
 	// Act on the owned revision with an inapplicable ground and a blank exit reason.
-	_, _, moveErr := s.Transition(ctx, actor, mcp.Move{
+	_, moveErr := s.Transition(ctx, actor, mcp.Move{
 		Run:    selected,
 		To:     "last",
 		Basis:  "ready",
@@ -201,7 +203,7 @@ transitions: [{from: first, to: last, type: advance}]
 		for i := range attempts {
 			group.Go(func() {
 				if replace {
-					_, errs[i] = s.Activate(ctx, actor, mcp.Activation{
+					changes[i], errs[i] = s.Activate(ctx, actor, mcp.Activation{
 						Catalog:     start.Catalog,
 						WorkflowID:  "other",
 						CWD:         mo.None[string](),
@@ -209,22 +211,34 @@ transitions: [{from: first, to: last, type: advance}]
 						Replace:     mo.Some(selected),
 					})
 				} else {
-					_, _, errs[i] = s.Transition(ctx, actor, mcp.Move{
+					move, moveErr := s.Transition(ctx, actor, mcp.Move{
 						Run:    selected,
 						To:     "last",
 						Basis:  "ready",
 						Ground: mo.None[string](),
 					})
+					changes[i], first[i], errs[i] = move.Change, move.FirstVisit, moveErr
 				}
 			})
 		}
 		group.Wait()
 		wins = 0
-		for _, failure := range errs {
+		for i, failure := range errs {
 			if failure == nil {
 				wins++
+				change := changes[i]
+				require.Equal(t, winnerID, change.Event.RunID)
+				require.Equal(t, selected.Revision+1, change.Event.Revision)
+				if replace {
+					require.Equal(t, workflow.EventReplace, change.Event.Kind)
+					require.Equal(t, mo.Some(change.Run.ID), change.Event.SuccessorID)
+				} else {
+					require.True(t, first[i])
+					require.Equal(t, workflow.EventTransition, change.Event.Kind)
+				}
 				continue
 			}
+			require.Empty(t, changes[i])
 			var refusal workflow.OperationError
 			require.ErrorAs(t, failure, &refusal)
 			require.ErrorIs(t, failure, workflow.ErrRevisionChanged)

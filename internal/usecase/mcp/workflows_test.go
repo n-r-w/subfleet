@@ -88,19 +88,12 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		t.Parallel()
 		// Arrange standalone verification and workflow activation expectation.
 		m := newTestMocks(t)
-		wantRun := workflow.Run{
-			ID:         "run-2",
-			Definition: workflow.Definition{},
-			Status:     workflow.Active,
-			Revision:   1,
-			Route:      nil,
-			Visited:    nil,
-			LastGround: mo.None[string](),
-			LastBasis:  mo.None[string](),
-			Reason:     mo.None[string](),
-			Successor:  mo.None[string](),
-			UpdatedAt:  time.Time{},
-		}
+		previous := cat.Definitions["review"].Start()
+		previous.ID = "run-1"
+		previous.Revision = 3
+		previous.Definition.ID = "original"
+		wantRun := previous.Replace(cat.Definitions["review"])
+		change := WorkflowChange{Run: wantRun, Event: workflow.NewReplaceEvent(previous, wantRun)}
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(1)
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds).Return(standalone, nil)
 		m.workflows.EXPECT().Activate(t.Context(), standalone, Activation{
@@ -112,7 +105,7 @@ func TestServiceWorkflowOperations(t *testing.T) {
 				ID:       "run-1",
 				Revision: 3,
 			}),
-		}).Return(wantRun, nil)
+		}).Return(change, nil)
 
 		// Act by activating a replacement run.
 		got, err := m.service.ActivateWorkflow(t.Context(), standaloneCreds, mcpcontroller.Activation{
@@ -125,9 +118,49 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			}),
 		})
 
-		// Assert the activated run is returned.
+		// Assert the successor is returned without recording a session event.
 		require.NoError(t, err)
 		assert.Equal(t, wantRun, got)
+	})
+
+	t.Run("delegated replacement mirrors only the old run and not a refused retry", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a successful replacement and a second request with the stale revision.
+		m := newTestMocks(t)
+		previous := cat.Definitions["review"].Start()
+		previous.Definition.ID = "original"
+		selected := Selection{ID: previous.ID, Revision: previous.Revision}
+		next := previous.Replace(cat.Definitions["review"])
+		change := WorkflowChange{Run: next, Event: workflow.NewReplaceEvent(previous, next)}
+		req := Activation{
+			Catalog:     cat,
+			WorkflowID:  "review",
+			CWD:         mo.None[string](),
+			Description: mo.None[string](),
+			Replace:     mo.Some(selected),
+		}
+		input := mcpcontroller.Activation{
+			WorkflowID:  req.WorkflowID,
+			CWD:         req.CWD,
+			Description: req.Description,
+			Replace:     mo.Some(mcpcontroller.Selection(selected)),
+		}
+		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(2)
+		m.orchestrators.EXPECT().Identify(t.Context(), delegated.SessionID).Return(delegated, nil).Times(2)
+		m.workflows.EXPECT().Activate(t.Context(), delegated, req).Return(change, nil)
+		m.sessions.EXPECT().RecordWorkflowEvent(t.Context(), delegated.SessionID.MustGet(), change.Event)
+		m.workflows.EXPECT().Activate(t.Context(), delegated, req).Return(WorkflowChange{}, workflow.ErrRevisionChanged)
+
+		// Act by replacing the delegated run.
+		got, err := m.service.ActivateWorkflow(t.Context(), delegatedCreds, input)
+		// Assert the response selects the successor, not the journaled predecessor.
+		require.NoError(t, err)
+		assert.Equal(t, next, got)
+
+		// Act by retrying the same replacement.
+		_, err = m.service.ActivateWorkflow(t.Context(), delegatedCreds, input)
+		// Assert the refusal is propagated without a second event.
+		require.ErrorIs(t, err, workflow.ErrRevisionChanged)
 	})
 
 	t.Run("delegated caller uses Identify instead of VerifyOrchestrator", func(t *testing.T) {
@@ -135,19 +168,16 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		// Arrange a delegated caller inspecting, finding, transitioning, and exiting a run.
 		m := newTestMocks(t)
 		now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
-		wantRun := workflow.Run{
-			ID:         "run-1",
-			Definition: workflow.Definition{},
-			Status:     workflow.Active,
-			Revision:   2,
-			Route:      nil,
-			Visited:    nil,
-			LastGround: mo.None[string](),
-			LastBasis:  mo.None[string](),
-			Reason:     mo.None[string](),
-			Successor:  mo.None[string](),
-			UpdatedAt:  time.Time{},
+		wantRun := cat.Definitions["review"].Start()
+		wantRun.ID = "run-1"
+		wantRun.Revision = 2
+		transition := WorkflowTransition{
+			Change:     WorkflowChange{Run: wantRun, Event: workflow.NewTransitionEvent(wantRun, wantRun.Stage())},
+			FirstVisit: true,
 		}
+		closed := wantRun
+		require.NoError(t, closed.Exit("finished"))
+		exit := WorkflowChange{Run: closed, Event: workflow.NewExitEvent(closed)}
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(4)
 		m.orchestrators.EXPECT().Identify(t.Context(), delegated.SessionID).Return(delegated, nil).Times(4)
 		m.workflows.EXPECT().Find(t.Context(), delegated, "").Return([]Candidate{{
@@ -167,15 +197,17 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			To:     "done",
 			Basis:  "verified",
 			Ground: mo.Some("ok"),
-		}).Return(wantRun, true, nil)
+		}).Return(transition, nil)
+		m.sessions.EXPECT().RecordWorkflowEvent(t.Context(), delegated.SessionID.MustGet(), transition.Change.Event)
 		m.workflows.EXPECT().Exit(t.Context(), delegated, Selection{
 			ID:       "run-1",
 			Revision: 2,
-		}, "finished").
-			Return(wantRun, nil)
+		}, "finished").Return(exit, nil)
+		m.sessions.EXPECT().RecordWorkflowEvent(t.Context(), delegated.SessionID.MustGet(), exit.Event)
 
-		// Act across delegated workflow operations.
+		// Act by finding the delegated workflow.
 		candidates, err := m.service.FindWorkflows(t.Context(), delegatedCreds, "")
+		// Assert the caller sees the matching candidate.
 		require.NoError(t, err)
 		assert.Equal(t, []mcpcontroller.Candidate{{
 			ID:          "run-1",
@@ -186,10 +218,13 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			UpdatedAt:   now,
 		}}, candidates)
 
+		// Act by inspecting the selected run.
 		inspected, err := m.service.InspectWorkflow(t.Context(), delegatedCreds, "run-1")
+		// Assert the read returns the run without recording a change.
 		require.NoError(t, err)
 		assert.Equal(t, wantRun, inspected)
 
+		// Act by moving to a new stage.
 		moved, first, err := m.service.TransitionWorkflow(t.Context(), delegatedCreds, mcpcontroller.Move{
 			Run: mcpcontroller.Selection{
 				ID:       "run-1",
@@ -199,10 +234,12 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			Basis:  "verified",
 			Ground: mo.Some("ok"),
 		})
+		// Assert the first visit flag and run survive event delivery.
 		require.NoError(t, err)
 		assert.True(t, first)
 		assert.Equal(t, wantRun, moved)
 
+		// Act by exiting the run.
 		exited, err := m.service.ExitWorkflow(
 			t.Context(),
 			delegatedCreds,
@@ -212,8 +249,9 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			},
 			"finished",
 		)
+		// Assert the closed run is returned after mirroring its exit.
 		require.NoError(t, err)
-		assert.Equal(t, wantRun, exited)
+		assert.Equal(t, closed, exited)
 	})
 
 	t.Run("standalone verification failure reports non-rejection errors via workflows", func(t *testing.T) {

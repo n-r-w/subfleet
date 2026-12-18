@@ -45,7 +45,7 @@ type Repository interface {
 	Read(context.Context, Owner, string) (mo.Option[Record], error)
 	Find(context.Context, Owner, mo.Option[string]) ([]Candidate, error)
 	Current(context.Context, string) (runID mo.Option[string], deferred bool, err error)
-	Create(context.Context, Owner, session.Origin, string, workflow.Run) (bool, error)
+	Create(context.Context, Owner, Record, workflow.Event) (bool, error)
 	Save(context.Context, Owner, Record, workflow.Event, mo.Option[Successor]) (bool, error)
 }
 

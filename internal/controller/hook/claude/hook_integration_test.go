@@ -412,7 +412,7 @@ func TestClaudeHookSessionStartClearForkAndRestore(t *testing.T) {
 		msg := decodeAdditionalContext(t, reply)
 		require.Contains(t, msg, "<subfleet_restored")
 		require.Contains(t, msg, "<orchestrator_token>"+saved.OrchestratorToken+"</orchestrator_token>")
-		require.Contains(t, msg, `<active_workflow run_id="`+runState.ID+`"`)
+		require.Contains(t, msg, `<active_workflow run_id="`+runState.Run.ID+`"`)
 		require.Contains(t, msg, `<session id="`+child.LocalID+`" agent="extractor"`)
 	}
 
@@ -658,7 +658,7 @@ func TestClaudeHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	analystCompactReply := h.runHook(t, client.EventSessionStart, analystCompact, mo.Some(analyst.ID), h.daemon)
 	analystCompactMsg := decodeAdditionalContext(t, analystCompactReply)
 	require.Contains(t, analystCompactMsg, "<subfleet_restored")
-	require.Contains(t, analystCompactMsg, `<active_workflow run_id="`+delegatedRun.ID+`"`)
+	require.Contains(t, analystCompactMsg, `<active_workflow run_id="`+delegatedRun.Run.ID+`"`)
 	require.Contains(
 		t,
 		analystCompactMsg,

@@ -30,11 +30,12 @@ type Orchestrators interface {
 	VerifyOrchestrator(ctx context.Context, creds session.Credentials) (session.Identity, error)
 }
 
-// Sessions starts and controls owner-scoped subagent sessions.
+// Sessions controls owner-scoped subagents and records their committed workflow changes.
 type Sessions interface {
 	Start(ctx context.Context, owner string, actor session.Identity, req StartRequest) (string, error)
 	Send(ctx context.Context, owner, localID, message string) error
 	Stop(ctx context.Context, owner, localID string) (session.Outcome, error)
+	RecordWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event)
 }
 
 // Status reads owner-scoped session state and observes settled turns.
@@ -50,11 +51,11 @@ type Status interface {
 
 // Workflows authorizes and updates workflow runs and reports identity failures.
 type Workflows interface {
-	Activate(ctx context.Context, actor session.Identity, req Activation) (workflow.Run, error)
+	Activate(ctx context.Context, actor session.Identity, req Activation) (WorkflowChange, error)
 	Find(ctx context.Context, actor session.Identity, cwd string) ([]Candidate, error)
 	Inspect(ctx context.Context, actor session.Identity, runID string) (workflow.Run, error)
-	Transition(ctx context.Context, actor session.Identity, req Move) (workflow.Run, bool, error)
-	Exit(ctx context.Context, actor session.Identity, run Selection, reason string) (workflow.Run, error)
+	Transition(ctx context.Context, actor session.Identity, req Move) (WorkflowTransition, error)
+	Exit(ctx context.Context, actor session.Identity, run Selection, reason string) (WorkflowChange, error)
 	ReportIdentityFailure(ctx context.Context, cause error) error
 }
 
@@ -76,6 +77,19 @@ type CatalogSnapshot struct {
 	Access    ToolAccess
 	Workflows config.WorkflowCatalog
 	Subagents []Subagent
+}
+
+// WorkflowChange pairs the resulting run with the committed event.
+// Replacement returns the successor but journals the previous run's replacement.
+type WorkflowChange struct {
+	Run   workflow.Run
+	Event workflow.Event
+}
+
+// WorkflowTransition also reports whether the destination was visited for the first time.
+type WorkflowTransition struct {
+	Change     WorkflowChange
+	FirstVisit bool
 }
 
 // Activation selects either a fresh task or one specific run to replace against one catalog snapshot.
