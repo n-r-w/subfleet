@@ -4,6 +4,7 @@ package fileref
 import (
 	"iter"
 	"net/url"
+	"os"
 	slashpath "path"
 	"path/filepath"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 const (
 	fileScheme    = "file://"
 	localFileHost = "localhost"
+	homePrefix    = "~/"
 	// MaxPathBytes bounds candidates from plain text and tool arguments.
 	MaxPathBytes = 4096
 )
@@ -120,14 +122,12 @@ func resolveRef(path, fragment, cwd string, decode bool) Ref {
 	if path == "" || strings.ContainsRune(path, 0) {
 		return Ref{}
 	}
-	if !filepath.IsAbs(path) {
-		if !filepath.IsAbs(cwd) {
-			return Ref{}
-		}
-		path = filepath.Join(cwd, path)
+	resolved := resolvePath(path, cwd)
+	if resolved == "" {
+		return Ref{}
 	}
 	ref := Ref{
-		Path:  filepath.Clean(path),
+		Path:  resolved,
 		Start: mo.None[int](),
 		End:   mo.None[int](),
 	}
@@ -136,10 +136,31 @@ func resolveRef(path, fragment, cwd string, decode bool) Ref {
 		if err == nil && start > 0 {
 			ref.Start = mo.Some(start)
 			end, endErr := strconv.Atoi(match[2])
-			ref.End = mo.TupleToOption(end, endErr == nil && end >= start)
+			ref.endFromMatch(end, endErr == nil && end >= start)
 		}
 	}
 	return ref
+}
+
+func (r *Ref) endFromMatch(end int, valid bool) {
+	r.End = mo.TupleToOption(end, valid)
+}
+
+func resolvePath(path, cwd string) string {
+	if rel, ok := strings.CutPrefix(path, homePrefix); ok {
+		home, err := os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(home) {
+			return ""
+		}
+		return filepath.Clean(filepath.Join(home, rel))
+	}
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+	if !filepath.IsAbs(cwd) {
+		return ""
+	}
+	return filepath.Clean(filepath.Join(cwd, path))
 }
 
 // PlainTargets excludes fenced and indented examples from plain text.
@@ -231,7 +252,8 @@ func eligibleFilePath(basePath string, hasLocator bool) bool {
 	case ".com", ".org", ".net", ".io", ".dev", ".edu", ".gov":
 		return false
 	}
-	if first == "" && hasLocator && strings.Count(basePath, "/") >= 2 {
+	if hasLocator && ((first == "" && strings.Count(basePath, "/") >= 2) ||
+		(first == "~" && strings.Count(basePath, "/") >= 1)) {
 		return true
 	}
 	return knownFileName(base)

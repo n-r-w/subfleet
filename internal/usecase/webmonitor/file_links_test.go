@@ -3,6 +3,8 @@
 package webmonitor
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -212,4 +214,42 @@ func TestToolLinks(t *testing.T) {
 		require.Len(t, got.ToolArgs[i+4].FileLinks, 1)
 		require.Equal(t, path, got.ToolArgs[i+4].FileLinks[0].RawTarget)
 	}
+}
+
+// TestTildeHomeExpansion resolves ~/ paths against the user's home directory across all entry kinds.
+func TestTildeHomeExpansion(t *testing.T) {
+	t.Parallel()
+	// Arrange answer, prompt, and tool references using ~/ paths.
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	cfgPath := filepath.Join(home, ".config", "subfleet", "config.yaml")
+	scriptPath := filepath.Join(home, "myscript")
+	grants := NewMockFileGrantIssuer(gomock.NewController(t))
+	grants.EXPECT().IssueGrant("s", cfgPath).Return("cfg").Times(3)
+	grants.EXPECT().IssueGrant("s", scriptPath).Return("scr")
+
+	answer := fileEntry(transcript.Answer, "See [cfg](~/.config/subfleet/config.yaml) and `~/myscript:42`.", nil)
+	prompt := fileEntry(transcript.Prompt, "Check `~/.config/subfleet/config.yaml`", nil)
+	tool := fileEntry(
+		transcript.Tool,
+		"",
+		[]transcript.ToolArgument{{Key: "path", Value: "~/.config/subfleet/config.yaml"}},
+	)
+
+	// Act by mapping each entry kind.
+	gotAnswer := mapTranscriptEntry(&answer, "s", "/cwd", grants)
+	gotPrompt := mapTranscriptEntry(&prompt, "s", "", grants)
+	gotTool := mapTranscriptEntry(&tool, "s", "", grants)
+
+	// Assert ~/ expands to the home directory instead of joining onto cwd.
+	require.Equal(t, []webcontroller.TranscriptFileLink{
+		{RawTarget: "~/.config/subfleet/config.yaml", Token: "cfg", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+		{RawTarget: "~/myscript:42", Token: "scr", LineStart: mo.Some(42), LineEnd: mo.None[int]()},
+	}, gotAnswer.FileLinks)
+	require.Equal(t, []webcontroller.TranscriptFileLink{
+		{RawTarget: "~/.config/subfleet/config.yaml", Token: "cfg", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+	}, gotPrompt.FileLinks)
+	require.Equal(t, []webcontroller.TranscriptFileLink{
+		{RawTarget: "~/.config/subfleet/config.yaml", Token: "cfg", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+	}, gotTool.ToolArgs[0].FileLinks)
 }

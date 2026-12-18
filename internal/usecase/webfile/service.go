@@ -3,7 +3,6 @@ package webfile
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"time"
 
@@ -125,17 +124,41 @@ func (s *Service) open(ctx context.Context, token string) (grantKey, HostFile, e
 	return key, file, nil
 }
 
+type mappedHostError struct {
+	kind  error
+	cause error
+}
+
+func (e mappedHostError) Error() string {
+	if joined, ok := e.cause.(interface{ Unwrap() []error }); ok {
+		if parts := joined.Unwrap(); len(parts) > 1 {
+			return parts[len(parts)-1].Error()
+		}
+	}
+	return e.kind.Error()
+}
+
+func (e mappedHostError) Unwrap() []error { return []error{e.kind, e.cause} }
+
 func (k grantKey) hostError(err error) error {
-	const grantFailure = "%w: %w"
 	switch {
 	case errors.Is(err, ErrDenied):
 		return web.ErrFileGrantInvalid
 	case errors.Is(err, ErrNotFound):
-		err = fmt.Errorf(grantFailure, web.ErrFileNotFound, err)
+		err = mappedHostError{
+			kind:  web.ErrFileNotFound,
+			cause: err,
+		}
 	case errors.Is(err, ErrPermission):
-		err = fmt.Errorf(grantFailure, web.ErrFilePermissionDenied, err)
+		err = mappedHostError{
+			kind:  web.ErrFilePermissionDenied,
+			cause: err,
+		}
 	case errors.Is(err, ErrNonRegular):
-		err = fmt.Errorf(grantFailure, web.ErrFileNonRegular, err)
+		err = mappedHostError{
+			kind:  web.ErrFileNonRegular,
+			cause: err,
+		}
 	}
 	return &web.FileGrantError{
 		Path:      k.path,
