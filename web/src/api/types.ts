@@ -1,5 +1,16 @@
 import type { components, operations } from './schema.gen';
 export type TaskFilters = NonNullable<operations['GetTasks']['parameters']['query']>;
+export type LaunchOptions = components['schemas']['WebLaunchOptions'];
+export type Workspace = components['schemas']['WebWorkspace'];
+export type Resolution = components['schemas']['WebResolution'];
+export type Receipt = components['schemas']['WebReceipt'];
+export type Activity = components['schemas']['WebTaskActivity'];
+export type Chat = components['schemas']['WebChat'];
+export type Intent =
+  | { kind: 'create'; body: Omit<components['schemas']['WebCreateTask'], 'operation_id'> }
+  | { kind: 'rename'; task: string; body: Omit<components['schemas']['WebTitle'], 'operation_id'> }
+  | { kind: 'send'; task: string; body: Omit<components['schemas']['WebMessage'], 'operation_id'> }
+  | { kind: 'open'; task: string; body?: never };
 export type TaskCard = components['schemas']['WebTask'];
 export type TaskPage = components['schemas']['WebTasksResponse'];
 export type TaskSnapshot = components['schemas']['WebTaskResponse'];

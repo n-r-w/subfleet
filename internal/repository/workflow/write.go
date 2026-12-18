@@ -30,9 +30,37 @@ func (s *Service) Create(
 		if writeErr != nil || !inserted {
 			return writeErr
 		}
+		if err := activity.Effect(ctx, tx, owner.OrchestratorID.OrEmpty(), record.Run.ID); err != nil {
+			return err
+		}
 		return appendChange(ctx, tx, owner, change)
 	})
 	return inserted && err == nil, err
+}
+
+// CreateStandalone activates the saved top-level graph inside chat creation.
+func (s *Service) CreateStandalone(
+	ctx context.Context,
+	tx *sql.Tx,
+	id string,
+	origin delegation.Origin,
+	run workflow.Run,
+) error {
+	owner := usecase.Owner{
+		SessionID:      mo.None[string](),
+		OrchestratorID: mo.Some(id),
+	}
+	ok, err := insert(ctx, tx, owner, origin, "", run)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return workflow.ErrActiveRun
+	}
+	return appendChange(ctx, tx, owner, usecase.Change{
+		Event:    workflow.NewStartEvent(run, workflow.EventActivate),
+		Resident: false,
+	})
 }
 
 // CreateAssignment adds the initial run to the session reservation.
@@ -71,6 +99,7 @@ func appendChange(ctx context.Context, tx *sql.Tx, owner usecase.Owner, change u
 		_, err := activity.Workflow(ctx, tx, id, change.Event, change.Event.CreatedAt, change.Resident)
 		return err
 	}
+
 	return activity.Standalone(ctx, tx, owner.OrchestratorID.OrEmpty(), change.Event)
 }
 
@@ -188,6 +217,9 @@ func (s *Service) Save(
 			return countErr
 		}
 		changed = true
+		if effectErr := activity.Effect(ctx, tx, owner.OrchestratorID.OrEmpty(), run.ID); effectErr != nil {
+			return effectErr
+		}
 		if eventErr := appendChange(ctx, tx, owner, change); eventErr != nil {
 			return eventErr
 		}

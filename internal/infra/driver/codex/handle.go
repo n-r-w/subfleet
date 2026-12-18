@@ -58,7 +58,7 @@ type commandResult struct {
 // protocol is the sole owner of RPC correlation, native identity and emitted event order.
 type protocol struct {
 	handle     *handle
-	plan       launch.Snapshot
+	plan       launch.Plan
 	ops        operations
 	transport  codexsession.Transport
 	submission submission.State
@@ -73,7 +73,7 @@ type protocol struct {
 
 // startHandle starts the stdout decoder and the protocol owner for one process.
 func startHandle(
-	ctx context.Context, process *proc.Process, plan launch.Snapshot, req executionuc.LaunchRequest,
+	ctx context.Context, process *proc.Process, plan launch.Plan, req executionuc.LaunchRequest,
 	events chan<- executionuc.DriverEvent, ops operations,
 ) *handle {
 	ctx, cancel := context.WithCancel(ctx)
@@ -173,7 +173,7 @@ func (h *handle) scan(ctx context.Context) {
 }
 
 // run keeps observation active even when the session worker is idle.
-func (h *handle) run(ctx context.Context, plan launch.Snapshot, ops operations) {
+func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 	defer close(h.done)
 	s := protocol{
 		handle:     h,
@@ -198,7 +198,7 @@ func (h *handle) run(ctx context.Context, plan launch.Snapshot, ops operations) 
 	}
 	s.submission = submission.State{
 		Transport: &s.transport,
-		Plan:      plan,
+		Plan:      plan.Snapshot,
 		Request:   h.request,
 		Events:    h.events,
 		Thread:    &s.thread,
@@ -209,6 +209,7 @@ func (h *handle) run(ctx context.Context, plan launch.Snapshot, ops operations) 
 		Acquire:   func(cmdCtx context.Context, saved string) error { return s.ops.acquire(&s, cmdCtx, saved) },
 		Callbacks: submission.TurnCallbacks{
 			StartTurn:        s.active.StartTurn,
+			StartManagedTurn: s.active.StartManagedTurn,
 			ActiveTurnID:     s.active.ActiveTurnID,
 			MarkPartitioned:  s.active.MarkPartitioned,
 			MarkTerminalOnly: s.active.MarkTerminalOnly,
@@ -233,7 +234,11 @@ func (h *handle) run(ctx context.Context, plan launch.Snapshot, ops operations) 
 			var err error
 			switch cmd.kind {
 			case resumeCommand:
-				err = s.ops.acquire(&s, cmd.ctx, cmd.backendID)
+				if s.thread == "" {
+					err = s.ops.acquire(&s, cmd.ctx, cmd.backendID)
+				} else if s.thread != cmd.backendID {
+					err = errors.New("managed Codex resume does not match the acquired thread")
+				}
 			case submitCommand:
 				err = s.ops.submit(&s, ctx, cmd.ctx, cmd.input)
 			case interruptCommand:

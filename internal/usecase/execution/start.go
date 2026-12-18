@@ -137,8 +137,17 @@ func (s *Service) installActor(ctx context.Context, reservation NewSession, star
 	s.resident[view.ID] = a
 	s.mu.Unlock()
 	s.live.ExecutionCommitted(view.ID)
+	if mcp.CallID(ctx) != "" {
+		s.managedNotify(reservation.Owner)
+	}
 	go a.run(context.WithoutCancel(ctx))
 	return view.LocalID, nil
+}
+
+func (s *Service) managedNotify(id string) {
+	if s.managed.services.Signals != nil {
+		s.managed.services.Signals.CallCommitted(id)
+	}
 }
 
 // prepareStart resolves the opaque binding without blocking unrelated admissions.

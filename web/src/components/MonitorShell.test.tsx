@@ -3,75 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
+import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
 import { formatTimestamp } from '../utils/format';
 import { MonitorShell } from './MonitorShell';
-
-class StubEventSource {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSED = 2;
-  static instances: StubEventSource[] = [];
-
-  readonly url: string;
-  readyState = StubEventSource.CONNECTING;
-  onopen: ((ev: Event) => void) | null = null;
-  onerror: ((ev: Event) => void) | null = null;
-  private listeners = new Map<string, Set<(ev: MessageEvent<string>) => void>>();
-
-  constructor(url: string) {
-    this.url = url;
-    StubEventSource.instances.push(this);
-  }
-
-  addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
-    const fn =
-      typeof listener === 'function'
-        ? (listener as (ev: MessageEvent<string>) => void)
-        : (ev: MessageEvent<string>) => listener.handleEvent(ev);
-    let set = this.listeners.get(type);
-    if (!set) {
-      set = new Set();
-      this.listeners.set(type, set);
-    }
-    set.add(fn);
-  }
-
-  removeEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
-    const set = this.listeners.get(type);
-    if (set && typeof listener === 'function') {
-      set.delete(listener as (ev: MessageEvent<string>) => void);
-    }
-  }
-
-  close(): void {
-    this.readyState = StubEventSource.CLOSED;
-  }
-
-  emitOpen(): void {
-    this.readyState = StubEventSource.OPEN;
-    this.onopen?.(new Event('open'));
-  }
-
-  emitError(): void {
-    this.readyState = StubEventSource.CONNECTING;
-    this.onerror?.(new Event('error'));
-  }
-
-  emitEvent(name: string, payload: unknown): void {
-    const event = new MessageEvent<string>(name, { data: JSON.stringify(payload) });
-    for (const fn of this.listeners.get(name) ?? []) {
-      fn(event);
-    }
-  }
-}
-
-const PRIOR_DAY_ISO = '2026-12-10T14:22:05Z';
-
-const ALPHA_PROJECT = {
-  key: 'p_alpha',
-  name: 'alpha-repo',
-  path: '/work/alpha-repo',
-};
 
 const SAMPLE_SESSIONS: WebSessionSummary[] = [
   {
@@ -322,7 +256,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(screen.getByText('switch session'));
     await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('session=other'));
     fireEvent.click(screen.getByText('return to session'));
-    fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
+    expect(await screen.findByText('Collapse all')).toBeVisible();
 
     // Assert the cached answer stays visible and its native anchor is renewed in place.
     expect(await screen.findByRole('link', { name: 'src' })).toHaveAttribute(
@@ -536,60 +470,27 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     },
   );
 
-  const task = {
-    id: 'orch-alpha',
-    title: 'Plan migration',
-    status: 'external',
-    kind: 'external',
-    origin: 'observed',
-    project: ALPHA_PROJECT,
-    active_count: 0,
-    latest_activity_at: PRIOR_DAY_ISO,
-  };
-  const page = {
-    tasks: [task],
-    projects: [ALPHA_PROJECT],
-    groups: [{ key: 'feed', count: 1 }],
-    has_more: false,
-    total: 1,
-    matching: 1,
-  };
-  const detail = {
-    task,
-    cursor: 9,
-    sessions: [],
-    workflows: [],
-    timeline: [
-      {
-        cursor: 7,
-        created_at: PRIOR_DAY_ISO,
-        kind: 'workflow',
-        workflow: {
-          workflow_id: 'planning',
-          kind: 'transition',
-          to: { id: 'research' },
-          basis: 'Check dependencies',
-        },
-      },
-    ],
-    has_more: false,
-  };
-
-  function browse(path = '/') {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route
-              path="/:section?/:taskId?/sessions?/:sessionId?"
-              element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-            />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
+  it('restores a paused, expanded transcript after switching sessions', async () => {
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json({
+        ...snapshot,
+        session: { ...snapshot.session, id: String(input).split('/').at(-1) },
+        entries: [original],
+      }),
     );
-  }
+    renderSession();
+    fireEvent.click(await screen.findByText('Expand all'));
+    const scroll = screen.getByTestId('transcript-scroll-container');
+    Object.defineProperty(scroll, 'scrollHeight', { value: 900 });
+    scroll.scrollTop = 118;
+    fireEvent.scroll(scroll);
+    fireEvent.click(screen.getByText('switch session'));
+    await screen.findByText('Expand all');
+    fireEvent.click(screen.getByText('return to session'));
+    expect(await screen.findByText('Jump to live tail')).toBeVisible();
+    expect(screen.getByTestId('transcript-scroll-container').scrollTop).toBe(118);
+    expect(screen.getByText('Collapse all')).toBeVisible();
+  });
 
   it('keeps cached cards and standalone workflow activity on failed refresh', async () => {
     let fail = false;
@@ -662,7 +563,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const older = url.searchParams.get('before') === '7';
       return Response.json({
         ...detail,
-        sessions: SAMPLE_SESSIONS,
+        sessions: SAMPLE_SESSIONS.map((s) => ({ ...s, local_id: 'compact-ref' })),
         has_more: !older,
         timeline: older
           ? [
@@ -677,9 +578,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
     });
     browse('/tasks/orch-alpha');
-    fireEvent.click(await screen.findByText('Earlier activity'));
+    const earlier = await screen.findByText('Earlier activity');
+    act(() => StubEventSource.instances.at(-1)?.emitOpen());
+    fireEvent.click(earlier);
     expect(await screen.findByText('session created')).toBeVisible();
     const inspector = screen.getByRole('complementary', { name: 'Activity' });
+    fireEvent.change(within(inspector).getByPlaceholderText(/Search ID/), {
+      target: { value: 'compact-ref' },
+    });
     fireEvent.click(within(inspector).getByText('sf-cached-1'));
     expect(await screen.findByRole('button', { name: /Expand all/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: /stop|send|steer/i })).toBeNull();
@@ -716,9 +622,41 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input) =>
       Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
     );
+    let resize: (width: number) => void = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(element: HTMLElement) {
+          if (element.classList.contains('sf-work'))
+            resize = (width) =>
+              this.callback([{ contentRect: { width } } as ResizeObserverEntry], this);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
     const first = browse();
+    for (const close of [
+      () => fireEvent.click(screen.getByLabelText('Close Activity')),
+      () => fireEvent.keyDown(window, { key: 'Escape' }),
+      () => fireEvent.click(screen.getByLabelText('Dismiss panel')),
+    ]) {
+      act(() => resize(700));
+      fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+      close();
+      act(() => resize(1200));
+      expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+    }
+    vi.unstubAllGlobals();
+    expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     fireEvent.click(screen.getByLabelText('Unpin Chats'));
-    fireEvent.click(screen.getByLabelText('Close Activity'));
     first.unmount();
     browse();
     expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(

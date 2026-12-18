@@ -5,6 +5,9 @@ import (
 	"maps"
 	"sync"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
@@ -19,14 +22,17 @@ import (
 
 // Service owns observation snapshots, never execution eligibility.
 type Service struct {
-	mu      sync.Mutex
-	wake    chan struct{}
-	faults  map[string]delegation.View
-	hints   map[string]execution.AttachHint
-	history map[string]map[chan struct{}]struct{}
+	mu         sync.Mutex
+	wake       chan struct{}
+	chatFaults map[string]chat.State
+	faults     map[string]delegation.View
+	hints      map[string]execution.AttachHint
+	history    map[string]map[chan struct{}]struct{}
 }
 
 var (
+	_ mcp.CallSignals               = (*Service)(nil)
+	_ executionuc.ChatSignals       = (*Service)(nil)
 	_ workflow.LivePublisher        = (*Service)(nil)
 	_ executionuc.LivePublisher     = (*Service)(nil)
 	_ operator.SessionSource        = (*Service)(nil)
@@ -38,12 +44,36 @@ var (
 // New creates a shared observation source for the daemon.
 func New() *Service {
 	return &Service{
-		mu:      sync.Mutex{},
-		wake:    make(chan struct{}),
-		faults:  make(map[string]delegation.View),
-		hints:   make(map[string]execution.AttachHint),
-		history: make(map[string]map[chan struct{}]struct{}),
+		mu:         sync.Mutex{},
+		wake:       make(chan struct{}),
+		chatFaults: make(map[string]chat.State),
+		faults:     make(map[string]delegation.View),
+		hints:      make(map[string]execution.AttachHint),
+		history:    make(map[string]map[chan struct{}]struct{}),
 	}
+}
+
+// CallCommitted wakes the managed actor and task readers without retiring a storage fault.
+func (s *Service) CallCommitted(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.broadcastLocked()
+	s.signalHistoryLocked(id)
+}
+
+// PublishChatFault pins a durability failure to its committed execution version.
+func (s *Service) PublishChatFault(state chat.State) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.chatFaults[state.ID] = state
+	s.broadcastLocked()
+}
+
+// ChatFaults returns a snapshot for task projections.
+func (s *Service) ChatFaults() map[string]chat.State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.chatFaults)
 }
 
 // WriteFault returns the live write-fault snapshot for sessionID, if one is active.

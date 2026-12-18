@@ -727,6 +727,8 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 	a.submit(t.Context(), jobs, newCommand(startCommand, "hello"))
 	<-jobs
 	require.NoError(t, a.acceptTurn(t.Context(), DriverEvent{
+		ItemID:        "",
+		Delta:         false,
 		Kind:          TurnAccepted,
 		HandleEpoch:   a.epoch,
 		AttemptID:     a.view.Version.AttemptID,

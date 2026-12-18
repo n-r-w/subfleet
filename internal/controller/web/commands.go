@@ -1,0 +1,246 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/samber/lo"
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+)
+
+func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
+	state, ok := c.Get()
+	if !ok {
+		return nil
+	}
+	return &webapi.WebChat{
+		Status:    state.Status,
+		Epoch:     state.Epoch,
+		Revision:  state.Version.Revision,
+		AttemptId: mo.EmptyableToOption(state.Version.AttemptID).ToPointer(),
+		Delivery:  mo.EmptyableToOption(string(state.Delivery)).ToPointer(),
+		Outcome:   mo.EmptyableToOption(webapi.WebSessionOutcome(state.Outcome.OrEmpty())).ToPointer(),
+		Error:     mo.EmptyableToOption(state.Diagnostic).ToPointer(),
+		CanSend:   state.CanSend(),
+		CanOpen:   state.CanOpen(),
+	}
+}
+
+func mapReceipt(r chat.Receipt) webapi.WebReceipt {
+	return webapi.WebReceipt{
+		OperationId: r.OperationID,
+		TaskId:      r.TaskID,
+		Kind:        r.Kind,
+		Epoch:       r.Epoch,
+		AttemptId:   mo.EmptyableToOption(r.AttemptID).ToPointer(),
+		Disposition: r.Disposition,
+		Error:       mo.EmptyableToOption(r.Diagnostic).ToPointer(),
+	}
+}
+
+func commandError(err error) (message webapi.WebCommandError, code int) {
+	const retry = "Check the cause and reconcile the operation before retrying."
+	detail := webapi.WebCommandError{
+		Error:    err.Error(),
+		Field:    nil,
+		Recovery: retry,
+		Current:  nil,
+	}
+	if e, ok := errors.AsType[CommandError](err); ok {
+		detail.Field = mo.EmptyableToOption(e.Field).ToPointer()
+		detail.Current = mapChat(e.Current)
+		detail.Recovery = e.Recovery
+		if e.Conflict {
+			return detail, http.StatusConflict
+		}
+		return detail, http.StatusBadRequest
+	}
+	return detail, http.StatusInternalServerError
+}
+
+// GetLaunchOptions returns named choices, never executable configuration.
+func (s *Service) GetLaunchOptions(
+	ctx context.Context,
+	_ webapi.GetLaunchOptionsRequestObject,
+) (webapi.GetLaunchOptionsResponseObject, error) {
+	v, err := s.workbench.LaunchOptions(ctx)
+	if err != nil {
+		d, _ := commandError(err)
+		return webapi.GetLaunchOptions500JSONResponse(d), nil
+	}
+	return webapi.GetLaunchOptions200JSONResponse{
+		Configurations: v.Configurations,
+		Directories:    v.Directories,
+		Revision:       v.Revision,
+		Workflows:      v.Workflows,
+	}, nil
+}
+
+// ResolveWorkspace reviews a host directory without starting an assistant.
+func (s *Service) ResolveWorkspace(
+	ctx context.Context,
+	req webapi.ResolveWorkspaceRequestObject,
+) (webapi.ResolveWorkspaceResponseObject, error) {
+	b := req.Body
+	v, err := s.workbench.ResolveWorkspace(ctx, Workspace{
+		CWD:           b.Cwd,
+		Configuration: b.Configuration,
+		Revision:      b.Revision,
+	})
+	if err == nil {
+		return webapi.ResolveWorkspace200JSONResponse{
+			Cwd:           v.CWD,
+			Configuration: v.Configuration,
+			Revision:      v.Revision,
+			PhysicalCwd:   v.PhysicalCWD,
+			Workflows:     v.Workflows,
+		}, nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.ResolveWorkspace400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.ResolveWorkspace409JSONResponse(detail), nil
+	default:
+		return webapi.ResolveWorkspace500JSONResponse(detail), nil
+	}
+}
+
+// GetOperation reconciles a lost reply independently of task creation.
+func (s *Service) GetOperation(
+	ctx context.Context,
+	req webapi.GetOperationRequestObject,
+) (webapi.GetOperationResponseObject, error) {
+	r, err := s.workbench.Operation(ctx, req.OperationId)
+	if err == nil {
+		return webapi.GetOperation200JSONResponse(mapReceipt(r)), nil
+	}
+	detail, _ := commandError(err)
+	if errors.Is(err, ErrUnknownTask) {
+		return webapi.GetOperation404JSONResponse(detail), nil
+	}
+	return webapi.GetOperation500JSONResponse(detail), nil
+}
+
+// CreateTask returns the durable command receipt, not a native acknowledgement.
+func (s *Service) CreateTask(
+	ctx context.Context,
+	req webapi.CreateTaskRequestObject,
+) (webapi.CreateTaskResponseObject, error) {
+	b := req.Body
+	if b.Workflow != nil && strings.TrimSpace(*b.Workflow) == "" {
+		const recovery = "Choose a workflow or leave it unselected."
+		return webapi.CreateTask400JSONResponse{
+			Error:    "empty workflow selection",
+			Field:    new("workflow"),
+			Recovery: recovery,
+			Current:  nil,
+		}, nil
+	}
+	receipt, err := s.workbench.Execute(ctx, Command{
+		ID:     b.OperationId,
+		Kind:   chat.Create,
+		Target: "",
+		Text:   "",
+		Workspace: Workspace{
+			CWD:           b.Cwd,
+			Configuration: b.Configuration,
+			Revision:      b.Revision,
+		},
+		PhysicalCWD: b.PhysicalCwd,
+		Workflow:    lo.FromPtr(b.Workflow),
+	})
+	if err == nil {
+		return webapi.CreateTask202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.CreateTask400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.CreateTask409JSONResponse(detail), nil
+	default:
+		return webapi.CreateTask500JSONResponse(detail), nil
+	}
+}
+
+func taskCommand(kind, id, target, text string) Command {
+	return Command{
+		Kind:        kind,
+		ID:          id,
+		Target:      target,
+		Text:        text,
+		Workspace:   Workspace{},
+		PhysicalCWD: "",
+		Workflow:    "",
+	}
+}
+
+// OpenTask returns the durable command receipt, not a native acknowledgement.
+func (s *Service) OpenTask(
+	ctx context.Context,
+	req webapi.OpenTaskRequestObject,
+) (webapi.OpenTaskResponseObject, error) {
+	b := req.Body
+	receipt, err := s.workbench.Execute(ctx, taskCommand(chat.Open, b.OperationId, req.Id, ""))
+	if err == nil {
+		return webapi.OpenTask202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.OpenTask400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.OpenTask409JSONResponse(detail), nil
+	default:
+		return webapi.OpenTask500JSONResponse(detail), nil
+	}
+}
+
+// RenameTask returns the durable command receipt, not a native acknowledgement.
+func (s *Service) RenameTask(
+	ctx context.Context,
+	req webapi.RenameTaskRequestObject,
+) (webapi.RenameTaskResponseObject, error) {
+	b := req.Body
+	receipt, err := s.workbench.Execute(ctx, taskCommand(chat.Rename, b.OperationId, req.Id, b.Title))
+	if err == nil {
+		return webapi.RenameTask202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.RenameTask400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.RenameTask409JSONResponse(detail), nil
+	default:
+		return webapi.RenameTask500JSONResponse(detail), nil
+	}
+}
+
+// SendMessage returns the durable command receipt, not a native acknowledgement.
+func (s *Service) SendMessage(
+	ctx context.Context,
+	req webapi.SendMessageRequestObject,
+) (webapi.SendMessageResponseObject, error) {
+	b := req.Body
+	receipt, err := s.workbench.Execute(ctx, taskCommand(chat.Send, b.OperationId, req.Id, b.Text))
+	if err == nil {
+		return webapi.SendMessage202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.SendMessage400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.SendMessage409JSONResponse(detail), nil
+	default:
+		return webapi.SendMessage500JSONResponse(detail), nil
+	}
+}

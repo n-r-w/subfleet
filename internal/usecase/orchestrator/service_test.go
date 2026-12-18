@@ -216,7 +216,7 @@ func TestRetiredDiscovery(t *testing.T) {
 	require.NoError(t, err)
 	// Act by releasing before the SDK has finished listing.
 	issued.Retire()
-	caller.ToolsListed()
+	caller.ToolsListed([]string{"init"})
 	// Assert neither readiness nor verification survives release.
 	select {
 	case <-issued.Ready:

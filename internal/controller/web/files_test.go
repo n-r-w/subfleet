@@ -23,7 +23,7 @@ func fileHandler(t *testing.T) (*Service, *MockFileUsecase) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	files := NewMockFileUsecase(ctrl)
-	return New("local", "localhost", NewMockMonitorUsecase(ctrl), files, NewMockReloadUsecase(ctrl)), files
+	return New("local", "localhost", NewMockMonitorUsecase(ctrl), files, NewMockReloadUsecase(ctrl), nil), files
 }
 
 func fileRequest(t *testing.T, svc *Service, method, target, byteRange string) *httptest.ResponseRecorder {

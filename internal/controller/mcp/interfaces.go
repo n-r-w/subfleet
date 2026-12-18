@@ -49,7 +49,7 @@ type Usecase interface {
 type ManagedPrincipal struct {
 	Binding              delegation.ManagedBinding
 	HasSessions, HasRuns bool
-	ToolsListed          func()
+	ToolsListed          func([]string)
 }
 
 // ToolAccess reports which MCP tool families a caller may discover.

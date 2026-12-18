@@ -16,12 +16,21 @@ func (s *Service) IssueBinding() executionuc.ManagedProof {
 	verifier := tokenVerifier(proof)
 	ready := make(chan struct{})
 	s.mu.Lock()
-	s.listings[verifier] = ready
+	var tools []string
+	s.listings[verifier] = func(names []string) { tools = names; close(ready) }
 	s.mu.Unlock()
 	return executionuc.ManagedProof{
 		Proof:    proof,
 		Verifier: verifier,
 		Ready:    ready,
+		ListedTools: func(ctx context.Context) ([]string, error) {
+			select {
+			case <-ready:
+				return tools, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
 		Retire: func() {
 			s.mu.Lock()
 			delete(s.listings, verifier)
@@ -30,12 +39,12 @@ func (s *Service) IssueBinding() executionuc.ManagedProof {
 	}
 }
 
-// toolsListed signals once while live. A nil channel marks an already listed binding.
-func (s *Service) toolsListed(verifier string) {
+// toolsListed signals once while live. A nil callback marks an already listed binding.
+func (s *Service) toolsListed(verifier string, names []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ready := s.listings[verifier]; ready != nil {
-		close(ready)
+	if publish := s.listings[verifier]; publish != nil {
+		publish(names)
 		s.listings[verifier] = nil
 	}
 }
@@ -61,6 +70,6 @@ func (s *Service) VerifyBinding(ctx context.Context, proof string) (mcp.Verified
 		Binding:     owner.Binding,
 		HasSessions: owner.HasSessions,
 		HasRuns:     owner.HasRuns,
-		ToolsListed: func() { s.toolsListed(verifier) },
+		ToolsListed: func(names []string) { s.toolsListed(verifier, names) },
 	}, nil
 }

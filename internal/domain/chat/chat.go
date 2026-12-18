@@ -1,0 +1,84 @@
+// Package chat defines managed conversation admission and native delivery facts.
+package chat
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+)
+
+// Handle status, command kinds and receipt dispositions.
+const (
+	Starting = "starting"
+	Ready    = "ready"
+	Working  = "working"
+	Failed   = "failed"
+	Released = "released"
+	Create   = "create"
+	Open     = "open"
+	Send     = "send"
+	Rename   = "rename"
+	Admitted = "admitted"
+	Done     = "completed"
+)
+
+// Admission failures preserve the distinction between conflicts and unavailable work.
+var (
+	ErrUnknown     = errors.New("not a managed conversation")
+	ErrConflict    = errors.New("operation ID was used for another intent")
+	ErrUnavailable = errors.New("conversation is not available for this operation")
+)
+
+// State separates handle readiness from the outcome of an instruction.
+type State struct {
+	ID         string
+	Epoch      int64
+	Version    execution.Version
+	Status     string
+	Delivery   execution.Attempt
+	Outcome    mo.Option[execution.Outcome]
+	Diagnostic string
+	Blocked    bool
+}
+
+// CanSend permits the first ordinary instruction or correction of a refusal.
+func (s State) CanSend() bool {
+	return s.Status == Ready && (s.Delivery == "" || s.Delivery == execution.Refused)
+}
+
+// CanOpen excludes lost continuity and live handles.
+func (s State) CanOpen() bool {
+	return !s.Blocked && (s.Status == Failed || s.Status == Released)
+}
+
+// InFlight includes admitted input before native acceptance.
+func (s State) InFlight() bool { return s.Status == Working }
+
+// Title bounds the first nonblank line without altering the message.
+func Title(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	const maxTitle = 96
+	runes := []rune(strings.TrimSpace(line))
+	return string(runes[:min(len(runes), maxTitle)])
+}
+
+// Intent identifies a single request across browser retries.
+type Intent struct{ ID, Kind, Target, Digest string }
+
+// Receipt identifies admission independently of native acceptance.
+type Receipt struct {
+	OperationID, TaskID, Kind string
+	Epoch, AttemptID          int64
+	Disposition, Diagnostic   string
+}
+
+// Item is a chronological update to a stable per-attempt message or verified call.
+type Item struct {
+	AttemptID                                    int64
+	ID, Text, CallID, Tool, TargetID, Diagnostic string
+	Delivery                                     execution.Attempt
+	Delta                                        bool
+}

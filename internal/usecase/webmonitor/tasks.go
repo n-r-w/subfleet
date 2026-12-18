@@ -10,7 +10,10 @@ import (
 	"github.com/samber/lo"
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -30,10 +33,12 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	if err != nil {
 		return web.TasksPage{}, err
 	}
+	chatFaults := s.source.ChatFaults()
 	projects := make(map[string]web.TaskProject)
 	matches := make([]web.Task, 0, len(rows))
 	search := strings.ToLower(strings.TrimSpace(query.Search.OrEmpty()))
 	for i := range rows {
+		applyChatFault(&rows[i], chatFaults)
 		card := taskCard(&rows[i])
 		projects[card.Project.Key] = card.Project
 		if query.HideExternal && card.Kind == web.TaskExternal ||
@@ -111,6 +116,12 @@ func matchesTask(card *web.Task, search string) bool {
 	return false
 }
 
+func applyChatFault(row *TaskRow, faults map[string]chat.State) {
+	if f, ok := faults[row.ID]; ok && f.Version == row.Chat.OrEmpty().Version {
+		row.Chat = mo.Some(f)
+	}
+}
+
 func taskCard(row *TaskRow) web.Task {
 	_, name, path := projectIdentity(row.GitCommonDir, row.PhysicalCWD)
 	origin := observedOrigin
@@ -131,8 +142,15 @@ func taskCard(row *TaskRow) web.Task {
 	if configuration, managed := row.Configuration.Get(); managed {
 		kind, status = web.TaskManaged, createdStatus
 		title = row.Title.OrElse(configuration)
-		if row.ActiveCount > 0 {
+		state := row.Chat.OrEmpty()
+		const finished = "finished"
+		switch {
+		case state.Status == chat.Failed || state.Outcome.OrEmpty() == execution.Failed:
+			status = chat.Failed
+		case row.ActiveCount > 0 || state.Status == chat.Working || state.Status == chat.Starting:
 			status = workingStatus
+		case state.Outcome.IsSome():
+			status = finished
 		}
 	}
 	return web.Task{
@@ -196,7 +214,9 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	for i := range record.Sessions {
 		sessions[i] = buildSessionSummary(&record.Sessions[i], faults)
 	}
+	applyChatFault(&record.Task, s.source.ChatFaults())
 	return web.TaskSnapshot{
+		Chat:      record.Task.Chat,
 		Task:      taskCard(&record.Task),
 		Cursor:    record.Task.Cursor,
 		Sessions:  sessions,

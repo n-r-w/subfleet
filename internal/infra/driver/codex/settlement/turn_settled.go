@@ -34,6 +34,7 @@ const (
 // ObservedTurn tracks observations across local prompts that share one native turn.
 type ObservedTurn struct {
 	id           string
+	attempt      int64
 	text         answerText
 	segment      int64
 	partitioned  bool
@@ -55,15 +56,17 @@ type asyncMessage struct {
 
 // answerText retains eligible messages without letting fallback text replace an explicit answer.
 type answerText struct {
-	async    []asyncMessage
-	final    string
-	unphased string
+	async               []asyncMessage
+	final               string
+	unphased            string
+	finalID, unphasedID string
 }
 
 // StartTurn initializes observation state for a newly accepted native turn.
 func (t *ObservedTurn) StartTurn(id string) {
 	*t = ObservedTurn{
 		id:           id,
+		attempt:      0,
 		text:         answerText{},
 		segment:      0,
 		partitioned:  false,
@@ -118,6 +121,9 @@ func (t *ObservedTurn) Observe(
 	}
 	if t.terminalOnly || n.TurnID != t.id {
 		return nil
+	}
+	if t.attempt != 0 {
+		return t.managedProgress(ctx, epoch, frame, n, emit)
 	}
 	progress, prior := t.progress(n, frame.Method)
 	if progress.Kind == "" {
@@ -202,11 +208,16 @@ func (t *ObservedTurn) settle(
 	turn framing.NativeTurn,
 	emit func(context.Context, executionuc.DriverEvent) error,
 ) error {
+	var itemID string
 	var result execution.Settlement
 	var note error
 	switch turn.Status {
 	case completed:
-		result.Response = t.answer(turn)
+		if t.attempt != 0 {
+			itemID, result.Response = t.answers(turn).managedAnswer()
+		} else {
+			result.Response = t.answer(turn)
+		}
 	case interrupted:
 		result.Stopped = true
 		if detail := turn.Error.Text(); detail != "" {
@@ -221,8 +232,9 @@ func (t *ObservedTurn) settle(
 	default:
 		return nil
 	}
+	event := executionuc.NewSettlementEvent(epoch, result).ForAttempt(t.attempt)
+	event.ItemID = itemID
 	*t = ObservedTurn{}
-	event := executionuc.NewSettlementEvent(epoch, result)
 	event.Cause = note
 	return emit(ctx, event)
 }
@@ -230,9 +242,11 @@ func (t *ObservedTurn) settle(
 // clone returns an independent copy of answerText so snapshot replay does not alias live slices.
 func (a answerText) clone() answerText {
 	return answerText{
-		async:    slices.Clone(a.async),
-		final:    a.final,
-		unphased: a.unphased,
+		async:      slices.Clone(a.async),
+		final:      a.final,
+		finalID:    a.finalID,
+		unphasedID: a.unphasedID,
+		unphased:   a.unphased,
 	}
 }
 
@@ -254,9 +268,9 @@ func (a *answerText) record(item nativeItem) {
 	}
 	switch item.Phase {
 	case finalAnswer:
-		a.final = item.Text
+		a.final, a.finalID = item.Text, item.ID
 	case "":
-		a.unphased = item.Text
+		a.unphased, a.unphasedID = item.Text, item.ID
 	}
 }
 
@@ -297,6 +311,10 @@ func (a answerText) response() string {
 
 // answer chooses from live items and, for an unpartitioned turn, a loaded terminal snapshot.
 func (t ObservedTurn) answer(terminal framing.NativeTurn) string {
+	return t.answers(terminal).response()
+}
+
+func (t ObservedTurn) answers(terminal framing.NativeTurn) answerText {
 	answer := t.text.clone()
 	if !t.partitioned && terminal.ItemsView != itemsUnloaded {
 		for _, raw := range terminal.Items {
@@ -306,7 +324,7 @@ func (t ObservedTurn) answer(terminal framing.NativeTurn) string {
 			}
 		}
 	}
-	return answer.response()
+	return answer
 }
 
 // fileChange pairs the operation on a path with any supplied diff.

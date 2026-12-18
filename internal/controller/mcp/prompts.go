@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/lo"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
@@ -63,7 +64,7 @@ func (s *Service) listTools(
 		principal, managed := admitted.Value(managedKey{}).(ManagedPrincipal)
 		list.Tools = filterTools(list.Tools, access, managedByHooks(admitted), principal)
 		if managed {
-			principal.ToolsListed()
+			principal.ToolsListed(lo.Map(list.Tools, func(tool *mcp.Tool, _ int) string { return tool.Name }))
 		}
 	}
 	return result, err

@@ -272,7 +272,23 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 	require.Len(t, snapshot.Sessions, 1)
 	require.Equal(t, sessionID, snapshot.Sessions[0].Id)
 	require.Equal(t, snapshot.Task.Id, snapshot.Sessions[0].RootOrchestratorId)
-	for _, path := range []string{taskURL + "/messages", taskURL + "/stops", tasksURL + "/" + sessionID + "/stops"} {
+	require.Nil(t, snapshot.Chat)
+	// Act with a valid managed command against an external task on the trusted LAN.
+	send, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		taskURL+"/messages",
+		strings.NewReader(`{"operation_id":"external","text":"ignored"}`),
+	)
+	require.NoError(t, err)
+	send.Host = lanHost
+	send.Header.Set("Content-Type", "application/json")
+	blocked, err := client.Do(send)
+	require.NoError(t, err)
+	closeBody(t, blocked)
+	// Assert the command reaches the web handler but cannot control an observed owner.
+	require.Equal(t, http.StatusConflict, blocked.StatusCode)
+	for _, path := range []string{taskURL + "/stops", tasksURL + "/" + sessionID + "/stops"} {
 		denied := doHTTPRequest(t, ctx, client, http.MethodPost, path, lanHost, nil)
 		closeBody(t, denied)
 		require.Equal(t, http.StatusNotFound, denied.StatusCode)
@@ -880,16 +896,25 @@ func parsePatchSeq(t *testing.T, frame sseFrame) int64 {
 }
 
 type bridgeTransport struct {
-	base http.RoundTripper
+	base  http.RoundTripper
+	proof string
 }
 
 func (b bridgeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
 	clone.Header.Set(mcpwire.AuthorizationHeader, mcpwire.BridgeMarker)
+	if b.proof != "" {
+		clone.Header.Set(mcpwire.ManagedProofHeader, b.proof)
+	}
 	return b.base.RoundTrip(clone)
 }
 
 func connectTestMCP(t *testing.T, ctx context.Context, endpoint string) *mcp.ClientSession {
+	t.Helper()
+	return connectManagedTestMCP(t, ctx, endpoint, "")
+}
+
+func connectManagedTestMCP(t *testing.T, ctx context.Context, endpoint, proof string) *mcp.ClientSession {
 	t.Helper()
 	//nolint:exhaustruct_v5 // Leave unrelated optional SDK implementation metadata at its defaults.
 	client := mcp.NewClient(&mcp.Implementation{Name: "web-monitor-test", Version: "1.0.0"}, nil)
@@ -897,7 +922,10 @@ func connectTestMCP(t *testing.T, ctx context.Context, endpoint string) *mcp.Cli
 	transport := &mcp.StreamableClientTransport{
 		Endpoint: endpoint,
 		HTTPClient: &http.Client{
-			Transport:     bridgeTransport{base: http.DefaultTransport},
+			Transport: bridgeTransport{
+				base:  http.DefaultTransport,
+				proof: proof,
+			},
 			CheckRedirect: nil,
 			Jar:           nil,
 			Timeout:       0,

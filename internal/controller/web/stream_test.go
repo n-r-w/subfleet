@@ -28,11 +28,12 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 	monitor := NewMockMonitorUsecase(ctrl)
 	reloader := NewMockReloadUsecase(ctrl)
 	monitor.EXPECT().OpenStream(gomock.Any(), StreamRequest{
+		TaskID:    mo.None[string](),
 		SessionID: mo.None[string](),
 		AfterSeq:  0,
 	}).Return(nil, errors.New("stream open failed"))
 
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader)
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader, nil)
 
 	// Act & Assert 406 on unsupported or q=0 Accept headers.
 	for _, accept := range []string{
@@ -105,6 +106,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	now := time.Date(2026, 12, 1, 16, 0, 0, 0, time.UTC)
 
 	monitor.EXPECT().OpenStream(gomock.Any(), StreamRequest{
+		TaskID:    mo.None[string](),
 		SessionID: mo.Some("sf-1"),
 		AfterSeq:  42, // Last-Event-ID takes precedence over after_seq=5.
 	}).Return(stream, nil)
@@ -128,6 +130,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	gomock.InOrder(
 		// 1. transcript_patches (ONLY event type that emits id: <seq>; omits init raw_result).
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
 			FleetRev:         0,
 			Session:          mo.None[SessionDetail](),
@@ -146,6 +149,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{}, context.DeadlineExceeded),
 		// 3. session_updated (NO id:, preserves explicit empty response: "").
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Activity: mo.None[TaskActivity](),
 			Kind:     StreamEventSessionUpdated,
 			FleetRev: 0,
 			Session: mo.Some(SessionDetail{
@@ -164,6 +168,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		}, nil),
 		// 4. fleet_changed (NO id:).
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Activity:          mo.None[TaskActivity](),
 			Kind:              StreamEventFleetChanged,
 			FleetRev:          7,
 			Session:           mo.None[SessionDetail](),
@@ -172,6 +177,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		}, nil),
 		// 5. session_missing (NO id:).
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Activity:          mo.None[TaskActivity](),
 			Kind:              StreamEventSessionMissing,
 			FleetRev:          0,
 			Session:           mo.None[SessionDetail](),
@@ -180,6 +186,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		}, nil),
 		// 6. A role-only update and an update without roles both carry empty patch arrays.
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
 			FleetRev:         0,
 			Session:          mo.None[SessionDetail](),
@@ -191,6 +198,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			}),
 		}, nil),
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
 			FleetRev:         0,
 			Session:          mo.None[SessionDetail](),
@@ -209,7 +217,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	)
 	stream.EXPECT().Close()
 
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader)
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader, nil)
 	svc.keepAliveInterval = 20 * time.Millisecond
 
 	req := httptest.NewRequestWithContext(

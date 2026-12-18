@@ -102,6 +102,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 		{id: 8, applied: true},
 		{id: 9, applied: true},
 		{id: 10, applied: true},
+		{id: 11, applied: true},
 	}, history)
 
 	// Act by issuing two credentials through the fresh repository.
@@ -473,6 +474,7 @@ func TestOpenRollsBackMigration(t *testing.T) {
 		{id: 8, applied: true},
 		{id: 9, applied: true},
 		{id: 10, applied: true},
+		{id: 11, applied: true},
 	}, readHistory(t, db))
 	requireCredential(t, db, token, "orch-1")
 }

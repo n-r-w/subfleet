@@ -23,6 +23,95 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// MockCallJournal is a mock of CallJournal interface.
+type MockCallJournal struct {
+	ctrl     *gomock.Controller
+	recorder *MockCallJournalMockRecorder
+	isgomock struct{}
+}
+
+// MockCallJournalMockRecorder is the mock recorder for MockCallJournal.
+type MockCallJournalMockRecorder struct {
+	mock *MockCallJournal
+}
+
+// NewMockCallJournal creates a new mock instance.
+func NewMockCallJournal(ctrl *gomock.Controller) *MockCallJournal {
+	mock := &MockCallJournal{ctrl: ctrl}
+	mock.recorder = &MockCallJournalMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockCallJournal) EXPECT() *MockCallJournalMockRecorder {
+	return m.recorder
+}
+
+// BeginCall mocks base method.
+func (m *MockCallJournal) BeginCall(arg0 context.Context, arg1 delegation.ManagedBinding, arg2, arg3 string) (delegation.Origin, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BeginCall", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(delegation.Origin)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// BeginCall indicates an expected call of BeginCall.
+func (mr *MockCallJournalMockRecorder) BeginCall(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginCall", reflect.TypeOf((*MockCallJournal)(nil).BeginCall), arg0, arg1, arg2, arg3)
+}
+
+// FinishCall mocks base method.
+func (m *MockCallJournal) FinishCall(arg0 context.Context, arg1 string, arg2 error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FinishCall", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// FinishCall indicates an expected call of FinishCall.
+func (mr *MockCallJournalMockRecorder) FinishCall(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishCall", reflect.TypeOf((*MockCallJournal)(nil).FinishCall), arg0, arg1, arg2)
+}
+
+// MockCallSignals is a mock of CallSignals interface.
+type MockCallSignals struct {
+	ctrl     *gomock.Controller
+	recorder *MockCallSignalsMockRecorder
+	isgomock struct{}
+}
+
+// MockCallSignalsMockRecorder is the mock recorder for MockCallSignals.
+type MockCallSignalsMockRecorder struct {
+	mock *MockCallSignals
+}
+
+// NewMockCallSignals creates a new mock instance.
+func NewMockCallSignals(ctrl *gomock.Controller) *MockCallSignals {
+	mock := &MockCallSignals{ctrl: ctrl}
+	mock.recorder = &MockCallSignalsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockCallSignals) EXPECT() *MockCallSignalsMockRecorder {
+	return m.recorder
+}
+
+// CallCommitted mocks base method.
+func (m *MockCallSignals) CallCommitted(arg0 string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "CallCommitted", arg0)
+}
+
+// CallCommitted indicates an expected call of CallCommitted.
+func (mr *MockCallSignalsMockRecorder) CallCommitted(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CallCommitted", reflect.TypeOf((*MockCallSignals)(nil).CallCommitted), arg0)
+}
+
 // MockCatalog is a mock of Catalog interface.
 type MockCatalog struct {
 	ctrl     *gomock.Controller

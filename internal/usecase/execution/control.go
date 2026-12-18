@@ -7,6 +7,8 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
@@ -23,6 +25,7 @@ const (
 
 // command holds one invocation and a reply that never blocks the actor.
 type command struct {
+	callID     string
 	assignment mo.Option[workflow.Run]
 	kind       commandKind
 	prompt     string
@@ -39,6 +42,7 @@ type commandResult struct {
 func newCommand(kind commandKind, prompt string) command {
 	return command{
 		assignment: mo.None[workflow.Run](),
+		callID:     "",
 		kind:       kind,
 		prompt:     prompt,
 		reply:      make(chan commandResult, 1),
@@ -66,7 +70,9 @@ func (c command) wait(ctx context.Context) (execution.Outcome, error) {
 
 // Send acknowledges a follow-up only after the backend accepts it durably.
 func (s *Service) Send(ctx context.Context, owner, localID, message string) error {
-	_, err := s.control(ctx, owner, localID, newCommand(sendCommand, message))
+	cmd := newCommand(sendCommand, message)
+	cmd.callID = mcp.CallID(ctx)
+	_, err := s.control(ctx, owner, localID, cmd)
 	return err
 }
 

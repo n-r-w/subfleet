@@ -21,6 +21,8 @@ type transcriptStream struct {
 
 	sessionID             string
 	hasSession            bool
+	task                  string
+	drainTask             bool
 	cursor                int64
 	projector             transcript.Projector
 	historyWake           <-chan struct{}
@@ -50,6 +52,8 @@ func (s *Service) OpenStream(
 		sessionID:             "",
 		sessionCWD:            "",
 		hasSession:            false,
+		task:                  req.TaskID.OrEmpty(),
+		drainTask:             req.TaskID.IsSome(),
 		cursor:                req.AfterSeq,
 		projector:             transcript.Projector{},
 		historyWake:           nil,
@@ -65,6 +69,14 @@ func (s *Service) OpenStream(
 		pending:               nil,
 	}
 
+	if stream.task != "" {
+		stream.pending = append(
+			stream.pending,
+			taskSignal(webcontroller.StreamEventTaskChanged),
+			taskSignal(webcontroller.StreamEventFleetChanged),
+		)
+		return stream, nil
+	}
 	sessionID, hasTarget := req.SessionID.Get()
 	if !hasTarget {
 		return stream, nil
@@ -101,10 +113,12 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 		if err := ctx.Err(); err != nil {
 			return webcontroller.StreamEvent{}, err
 		}
+		if err := s.drainActivity(ctx); err != nil {
+			return webcontroller.StreamEvent{}, err
+		}
 		if len(s.pending) > 0 {
 			return s.popPending(), nil
 		}
-
 		if s.hasSession {
 			ev, ready, err := s.nextTranscriptOrInitialSummary(ctx)
 			if err != nil {
@@ -115,10 +129,7 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 			}
 		}
 
-		var timerCh <-chan time.Time
-		if s.throttlePending && s.throttleTimer != nil {
-			timerCh = s.throttleTimer.C
-		}
+		timerCh := s.throttleChannel()
 
 		select {
 		case <-ctx.Done():
@@ -143,6 +154,13 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 			}
 		}
 	}
+}
+
+func (s *transcriptStream) throttleChannel() <-chan time.Time {
+	if s.throttlePending && s.throttleTimer != nil {
+		return s.throttleTimer.C
+	}
+	return nil
 }
 
 // Close releases the history subscription and stops any armed throttle timer.
@@ -228,6 +246,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 			roles = maps.Clone(s.projector.SubagentRoles())
 		}
 		return webcontroller.StreamEvent{
+			Activity:         mo.None[webcontroller.TaskActivity](),
 			Kind:             webcontroller.StreamEventTranscriptPatches,
 			FleetRev:         0,
 			Session:          mo.None[webcontroller.SessionDetail](),
@@ -262,6 +281,7 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 	s.fleetRev++
 
 	s.pending = append(s.pending, webcontroller.StreamEvent{
+		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventFleetChanged,
 		FleetRev:          s.fleetRev,
 		Session:           mo.None[webcontroller.SessionDetail](),
@@ -269,6 +289,10 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 		TranscriptPatches: mo.None[webcontroller.TranscriptPatchesEvent](),
 	})
 
+	if s.task != "" {
+		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventTaskChanged))
+		s.drainTask = true
+	}
 	if !s.hasSession {
 		return nil
 	}
@@ -299,6 +323,7 @@ func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontro
 	s.lastSummary = mo.Some(summary)
 
 	return webcontroller.StreamEvent{
+		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventSessionUpdated,
 		FleetRev:          0,
 		Session:           mo.Some(detail),
@@ -309,6 +334,7 @@ func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontro
 
 func missingSessionEvent(sessionID string) webcontroller.StreamEvent {
 	return webcontroller.StreamEvent{
+		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventSessionMissing,
 		FleetRev:          0,
 		Session:           mo.None[webcontroller.SessionDetail](),

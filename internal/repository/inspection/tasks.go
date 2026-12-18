@@ -9,6 +9,8 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
@@ -70,8 +72,13 @@ const taskNavigation = `, ` + taskRuns + `,
         coalesce(a.cursor,0) AS boundary,
         coalesce(p.id,''),coalesce(p.workflow_id,''),coalesce(p.stage_id,''),coalesce(p.status,''),
         coalesce(p.description,''),coalesce(p.cwd,''),coalesce(p.physical_cwd,''),p.stage_summary,p.session_id,p.reason,
-        coalesce(p.revision,0)
+        coalesce(p.revision,0),coalesce(c.status,''),coalesce(c.revision,0),coalesce(c.attempt_id,0),
+ coalesce(c.diagnostic,''),coalesce(c.blocked,0),coalesce(a1.delivery,''),a1.outcome,
+ coalesce(o.managed_epoch,0)
  FROM roots t LEFT JOIN members m ON m.task_id=t.id
+ LEFT JOIN orchestrators o ON o.id=t.id
+ LEFT JOIN managed_conversations c ON c.owner=t.id
+ LEFT JOIN managed_attempts a1 ON a1.owner=t.id AND a1.id=c.attempt_id
  LEFT JOIN session_activity a ON a.cursor=(SELECT max(cursor) FROM session_activity WHERE task_id=t.id)
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
  LEFT JOIN first_origin f ON f.task_id=t.id AND f.pos=1
@@ -97,6 +104,8 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 	for rows.Next() {
 		var row webmonitor.TaskRow
 		var latest int64
+		var state chat.State
+
 		var run webmonitor.RunRow
 		if err = rows.Scan(
 			&row.ID,
@@ -122,8 +131,20 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&run.SessionID,
 			&run.Reason,
 			&run.Revision,
+			&state.Status,
+			&state.Version.Revision,
+			&state.Version.AttemptID,
+			&state.Diagnostic,
+			&state.Blocked,
+			&state.Delivery,
+			&state.Outcome,
+			&state.Epoch,
 		); err != nil {
 			return nil, fmt.Errorf("scan task: %w", err)
+		}
+		if state.Status != "" {
+			state.ID = row.ID
+			row.Chat = mo.Some(state)
 		}
 		row.LatestActivityAt = time.UnixMilli(latest).UTC()
 		row.Workflow = mo.TupleToOption(run, run.ID != "")

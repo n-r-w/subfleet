@@ -1175,6 +1175,52 @@ type TranscriptToolArgument struct {
 // TranscriptToolState Execution lifecycle state of a projected generic tool entry.
 type TranscriptToolState string
 
+// WebChat defines model for WebChat.
+type WebChat struct {
+	AttemptId *int64  `json:"attempt_id,omitempty"`
+	CanOpen   bool    `json:"can_open"`
+	CanSend   bool    `json:"can_send"`
+	Delivery  *string `json:"delivery,omitempty"`
+	Epoch     int64   `json:"epoch"`
+	Error     *string `json:"error,omitempty"`
+
+	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
+	Outcome  *WebSessionOutcome `json:"outcome,omitempty"`
+	Revision int64              `json:"revision"`
+	Status   string             `json:"status"`
+}
+
+// WebChatItem Stable item coordinates within a managed attempt. A full update replaces prior deltas.
+type WebChatItem struct {
+	AttemptId int64   `json:"attempt_id"`
+	CallId    *string `json:"call_id,omitempty"`
+	Delivery  *string `json:"delivery,omitempty"`
+	Delta     *bool   `json:"delta,omitempty"`
+	Error     *string `json:"error,omitempty"`
+	ItemId    string  `json:"item_id"`
+	TargetId  *string `json:"target_id,omitempty"`
+	Text      *string `json:"text,omitempty"`
+	Tool      *string `json:"tool,omitempty"`
+}
+
+// WebCommandError defines model for WebCommandError.
+type WebCommandError struct {
+	Current  *WebChat `json:"current,omitempty"`
+	Error    string   `json:"error"`
+	Field    *string  `json:"field,omitempty"`
+	Recovery string   `json:"recovery"`
+}
+
+// WebCreateTask defines model for WebCreateTask.
+type WebCreateTask struct {
+	Configuration string  `json:"configuration"`
+	Cwd           string  `json:"cwd"`
+	OperationId   string  `json:"operation_id"`
+	PhysicalCwd   string  `json:"physical_cwd"`
+	Revision      string  `json:"revision"`
+	Workflow      *string `json:"workflow,omitempty"`
+}
+
 // WebFileErrorCode Machine-readable error code for Web Monitor file viewer failures.
 type WebFileErrorCode string
 
@@ -1221,8 +1267,47 @@ type WebFileResponse struct {
 // WebGrouping defines model for WebGrouping.
 type WebGrouping string
 
+// WebIntent defines model for WebIntent.
+type WebIntent struct {
+	OperationId string `json:"operation_id"`
+}
+
+// WebLaunchOptions defines model for WebLaunchOptions.
+type WebLaunchOptions struct {
+	Configurations []string `json:"configurations"`
+	Directories    []string `json:"directories"`
+	Revision       string   `json:"revision"`
+	Workflows      []string `json:"workflows"`
+}
+
+// WebMessage defines model for WebMessage.
+type WebMessage struct {
+	OperationId string `json:"operation_id"`
+	Text        string `json:"text"`
+}
+
 // WebMode Active web monitoring access mode reported by the listener.
 type WebMode string
+
+// WebReceipt Admission is not evidence that an assistant accepted input.
+type WebReceipt struct {
+	AttemptId   *int64  `json:"attempt_id,omitempty"`
+	Disposition string  `json:"disposition"`
+	Epoch       int64   `json:"epoch"`
+	Error       *string `json:"error,omitempty"`
+	Kind        string  `json:"kind"`
+	OperationId string  `json:"operation_id"`
+	TaskId      string  `json:"task_id"`
+}
+
+// WebResolution defines model for WebResolution.
+type WebResolution struct {
+	Configuration string   `json:"configuration"`
+	Cwd           string   `json:"cwd"`
+	PhysicalCwd   string   `json:"physical_cwd"`
+	Revision      string   `json:"revision"`
+	Workflows     []string `json:"workflows"`
+}
 
 // WebSessionDetail Full metadata for a selected session, including live storage fault overlay.
 type WebSessionDetail struct {
@@ -1346,9 +1431,11 @@ type WebTaskStatus string
 
 // WebTaskActivity defines model for WebTaskActivity.
 type WebTaskActivity struct {
-	CreatedAt time.Time `json:"created_at"`
-	Cursor    int64     `json:"cursor"`
-	Kind      string    `json:"kind"`
+	// Chat Stable item coordinates within a managed attempt. A full update replaces prior deltas.
+	Chat      *WebChatItem `json:"chat,omitempty"`
+	CreatedAt time.Time    `json:"created_at"`
+	Cursor    int64        `json:"cursor"`
+	Kind      string       `json:"kind"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
@@ -1391,6 +1478,8 @@ type WebTaskProject struct {
 
 // WebTaskResponse defines model for WebTaskResponse.
 type WebTaskResponse struct {
+	Chat *WebChat `json:"chat,omitempty"`
+
 	// Cursor Committed high-water mark, independent of the requested timeline page.
 	Cursor   int64               `json:"cursor"`
 	HasMore  bool                `json:"has_more"`
@@ -1433,6 +1522,19 @@ type WebTasksResponse struct {
 	Projects []WebTaskProject `json:"projects"`
 	Tasks    []WebTask        `json:"tasks"`
 	Total    int              `json:"total"`
+}
+
+// WebTitle defines model for WebTitle.
+type WebTitle struct {
+	OperationId string `json:"operation_id"`
+	Title       string `json:"title"`
+}
+
+// WebWorkspace defines model for WebWorkspace.
+type WebWorkspace struct {
+	Configuration string `json:"configuration"`
+	Cwd           string `json:"cwd"`
+	Revision      string `json:"revision"`
 }
 
 // WorkflowError A workflow operation that failed, with its known ownership and original diagnostic.
@@ -1582,6 +1684,7 @@ type GetWebFileContentParams struct {
 
 // GetWebStreamParams defines parameters for GetWebStream.
 type GetWebStreamParams struct {
+	Task        *string `form:"task,omitempty" json:"task,omitempty"`
 	Session     *string `form:"session,omitempty" json:"session,omitempty"`
 	AfterSeq    *int64  `form:"after_seq,omitempty" json:"after_seq,omitempty"`
 	LastEventID *string `json:"Last-Event-ID,omitempty"`
@@ -1625,3 +1728,18 @@ type PostHookRestoreJSONRequestBody = HookRestoreRequest
 
 // PostHookSessionStartJSONRequestBody defines body for PostHookSessionStart for application/json ContentType.
 type PostHookSessionStartJSONRequestBody = HookSessionStartRequest
+
+// CreateTaskJSONRequestBody defines body for CreateTask for application/json ContentType.
+type CreateTaskJSONRequestBody = WebCreateTask
+
+// RenameTaskJSONRequestBody defines body for RenameTask for application/json ContentType.
+type RenameTaskJSONRequestBody = WebTitle
+
+// SendMessageJSONRequestBody defines body for SendMessage for application/json ContentType.
+type SendMessageJSONRequestBody = WebMessage
+
+// OpenTaskJSONRequestBody defines body for OpenTask for application/json ContentType.
+type OpenTaskJSONRequestBody = WebIntent
+
+// ResolveWorkspaceJSONRequestBody defines body for ResolveWorkspace for application/json ContentType.
+type ResolveWorkspaceJSONRequestBody = WebWorkspace

@@ -1,0 +1,304 @@
+package execution
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
+)
+
+type managedRuntime struct {
+	services ManagedServices
+	drivers  map[driver.Kind]ManagedDriver
+	mu       sync.Mutex
+	handles  map[string]*chatActor
+	pending  []string
+}
+
+// ConfigureManaged installs the daemon's managed execution ports before restore.
+func (s *Service) ConfigureManaged(services ManagedServices) {
+	s.managed.services = services
+	s.managed.drivers = make(map[driver.Kind]ManagedDriver)
+	s.managed.handles = make(map[string]*chatActor)
+	for k, d := range s.drivers {
+		if capable, ok := d.(ManagedDriver); ok {
+			s.RegisterManaged(k, capable)
+		}
+	}
+}
+
+// RegisterManaged registers a content-free launch adapter during composition.
+func (s *Service) RegisterManaged(kind driver.Kind, d ManagedDriver) { s.managed.drivers[kind] = d }
+
+// enterChat joins daemon draining before doing any durable admission.
+func (s *Service) enterChat() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return errClosing
+	}
+	s.actors.Add(1)
+	return nil
+}
+
+// CreateChat returns after durable admission, before preparation or any process work.
+func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Create) (chat.Receipt, error) {
+	if err := s.enterChat(); err != nil {
+		return chat.Receipt{}, err
+	}
+	defer s.actors.Done()
+	m := &s.managed
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	services := m.services
+	settings, initial, err := services.Catalog.ManagedLaunch(in.Configuration, in.Revision, in.Workflow)
+	if err != nil {
+		return chat.Receipt{}, workbench.ConflictError{
+			Cause:   err,
+			Field:   "configuration",
+			Current: mo.None[chat.State](),
+		}
+	}
+	run := mo.None[workflow.Run]()
+	if def, ok := initial.Get(); ok {
+		run = mo.Some(services.Workflows.PrepareWorkflow(def))
+	}
+	proof := services.Bindings.IssueBinding()
+	receipt, replayed, err := services.Store.ReserveChat(ctx, i, Reservation{
+		Configuration: in.Configuration,
+		Origin:        in.Origin,
+		Settings:      settings,
+		Run:           run,
+		GitError:      in.GitError,
+	}, proof.Verifier)
+	if err != nil || replayed {
+		proof.Retire()
+		return receipt, err
+	}
+	s.startChat(ctx, receipt.TaskID, receipt.Epoch, proof)
+	return receipt, nil
+}
+
+func change(r ManagedRecord) ManagedChange {
+	return ManagedChange{
+		Record:      r,
+		Bind:        "",
+		Title:       "",
+		Revoke:      false,
+		Event:       "",
+		Item:        chat.Item{},
+		FinishOpen:  "",
+		FinishInput: "",
+	}
+}
+
+// CommandChat orders open and input admission with handle installation and retirement.
+func (s *Service) CommandChat(ctx context.Context, i chat.Intent, text string) (chat.Receipt, error) {
+	if err := s.enterChat(); err != nil {
+		return chat.Receipt{}, err
+	}
+	defer s.actors.Done()
+	m := &s.managed
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := m.handles[i.Target]
+	var proof ManagedProof
+	receipt, replayed, err := m.services.Store.ChangeChat(
+		ctx,
+		i.Target,
+		mo.Some(i),
+		func(r ManagedRecord) (ManagedChange, error) {
+			v := r.State
+			c := change(r)
+			switch i.Kind {
+			case chat.Rename:
+				c.Title = strings.TrimSpace(text)
+			case chat.Open:
+				if v.Status == chat.Starting && a != nil {
+					return ManagedChange{}, nil
+				}
+				if !v.CanOpen() {
+					return ManagedChange{}, unavailable(v)
+				}
+				proof = m.services.Bindings.IssueBinding()
+				c.Bind = proof.Verifier
+				c.Record.State.Status = chat.Starting
+				c.Record.State.Diagnostic = ""
+			case chat.Send:
+				return admitInput(r, a, text)
+			default:
+				return ManagedChange{}, unavailable(v)
+			}
+			return c, nil
+		},
+	)
+	if err != nil || replayed {
+		if proof.Retire != nil {
+			proof.Retire()
+		}
+		return receipt, err
+	}
+	if proof.Retire != nil {
+		s.startChat(ctx, i.Target, receipt.Epoch, proof)
+	} else {
+		s.live.ExecutionCommitted(i.Target)
+		if i.Kind == chat.Send {
+			a.input <- struct{}{}
+		}
+	}
+	return receipt, nil
+}
+
+func admitInput(r ManagedRecord, a *chatActor, text string) (ManagedChange, error) {
+	v := r.State
+	if !v.CanSend() || a == nil || a.epoch != v.Epoch {
+		return ManagedChange{}, unavailable(v)
+	}
+	c := change(r)
+	next := &c.Record.State
+	next.Status = chat.Working
+	next.Version.AttemptID++
+	next.Delivery = execution.Preparing
+	next.Outcome = mo.None[execution.Outcome]()
+	next.Diagnostic = ""
+	c.Record.Prompt = text
+	return c, nil
+}
+
+// startChat is called under the managed admission lock. A prior generation
+// must finish releasing its process before another can open the same native ID.
+func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof ManagedProof) {
+	m := &s.managed
+	prior := m.handles[id]
+	a := &chatActor{
+		manager: s,
+		id:      id,
+		epoch:   epoch,
+		proof:   proof,
+		events:  make(chan DriverEvent),
+		input:   make(chan struct{}, 1),
+		done:    make(chan struct{}),
+		record:  ManagedRecord{},
+		handle:  nil,
+		fault:   nil,
+		jobs:    make(chan chatJob, 1),
+		busy:    false,
+	}
+	m.handles[id] = a
+	s.live.ExecutionCommitted(id)
+	s.actors.Go(func() {
+		defer close(a.done)
+		defer func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.handles[id] == a {
+				delete(m.handles, id)
+			}
+		}()
+		if prior != nil {
+			<-prior.done
+		}
+		a.run(context.WithoutCancel(ctx))
+	})
+}
+
+// restoreChats runs before admission. Only a content-free launch or an input
+// known not to have reached its dispatch barrier can be scheduled again.
+func (s *Service) restoreChats(ctx context.Context) error {
+	m := &s.managed
+	if m.services.Store == nil {
+		return nil
+	}
+	ids, err := m.services.Store.ActiveChats(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		_, _, err = m.services.Store.ChangeChat(
+			ctx,
+			id,
+			mo.None[chat.Intent](),
+			func(r ManagedRecord) (ManagedChange, error) {
+				switch r.State.Status {
+				case chat.Starting, chat.Working:
+					if r.State.Status == chat.Starting || r.State.Delivery == execution.Preparing {
+						m.pending = append(m.pending, id)
+						return ManagedChange{}, nil
+					}
+					return failChat(r, errors.New(stdioLost), false), nil
+				default:
+					return releaseChat(r), nil
+				}
+			},
+		)
+		if err != nil {
+			return fmt.Errorf("restore managed conversation %s: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// ResumeChats runs after the primary MCP listener is serving, never during Restore.
+func (s *Service) ResumeChats(ctx context.Context) error {
+	m := &s.managed
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range m.pending {
+		proof := m.services.Bindings.IssueBinding()
+		var epoch int64
+		_, _, err := m.services.Store.ChangeChat(
+			ctx,
+			id,
+			mo.None[chat.Intent](),
+			func(r ManagedRecord) (ManagedChange, error) {
+				epoch = r.State.Epoch + 1
+				c := change(r)
+				c.Bind = proof.Verifier
+				c.Record.State.Status = chat.Starting
+				return c, nil
+			},
+		)
+		if err != nil {
+			proof.Retire()
+			return err
+		}
+		s.startChat(ctx, id, epoch, proof)
+	}
+	m.pending = nil
+	return nil
+}
+
+func releaseChat(r ManagedRecord) ManagedChange {
+	c := change(r)
+	c.Record.State.Status = chat.Released
+	c.Revoke = true
+	if r.NativeID == "" && r.State.Delivery != "" {
+		c.Record.State.Blocked = true
+		c.Record.State.Diagnostic = noContinuation
+	}
+	return c
+}
+
+const noContinuation = "no durable native conversation is available. Start a new chat"
+
+func (a *chatActor) storageFault(ctx context.Context, err error) {
+	a.fault = err
+	v := a.record.State
+	v.ID = a.id
+	v.Epoch = a.epoch
+	v.Status = chat.Failed
+	v.Blocked = true
+	v.Diagnostic = err.Error()
+	a.manager.managed.services.Signals.PublishChatFault(v)
+	slog.ErrorContext(ctx, "managed conversation storage failed", "task", a.id, "epoch", a.epoch, "error", err)
+}

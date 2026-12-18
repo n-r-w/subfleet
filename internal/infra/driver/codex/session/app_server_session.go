@@ -156,37 +156,45 @@ func (t *Transport) Dispatch(
 	return nil
 }
 
-// Acquire negotiates stdio, then persists a new thread ID or verifies the saved ID.
+const cwdKey = "cwd"
+
+// Acquire negotiates stdio and verifies the new or resumed native thread.
 func Acquire(
 	ctx context.Context,
 	t *Transport,
-	plan launch.Snapshot,
+	plan launch.Plan,
 	req executionuc.LaunchRequest,
 	events chan<- executionuc.DriverEvent,
 	saved string,
 	clientVersion string,
 ) (string, error) {
 	const clientName, clientTitle = "subfleet", "Subfleet"
-	noop := func(framing.Envelope) error { return nil }
 	params := map[string]any{
 		"clientInfo":   map[string]string{"name": clientName, "title": clientTitle, "version": clientVersion},
 		"capabilities": map[string]bool{"experimentalApi": true},
 	}
-	if _, err := t.Call(ctx, framing.Initialize, params, noop); err != nil {
+	if _, err := t.Call(ctx, framing.Initialize, params, ignoreNotification); err != nil {
 		return "", err
 	}
 	notice := map[string]string{
 		framing.RPCVersionKey: framing.RPCVersion,
 		framing.RPCMethodKey:  framing.Initialized,
 	}
-	if err := t.writeFrame(ctx, framing.Initialized, notice, noop); err != nil {
+	if err := t.writeFrame(ctx, framing.Initialized, notice, ignoreNotification); err != nil {
 		return "", err
 	}
 	method := framing.ThreadStart
 	params = map[string]any{
-		"cwd":            req.PhysicalCWD,
+		cwdKey:           req.PhysicalCWD,
 		"approvalPolicy": DenyApproval,
 		"sandbox":        plan.Mode,
+	}
+	bridge, managed := plan.Bridge.Get()
+	if managed {
+		if err := t.checkConfig(ctx, req.PhysicalCWD, bridge.Entry); err != nil {
+			return "", err
+		}
+		params["config"] = map[string]launch.Registration{launch.ServerKey: bridge.Entry}
 	}
 	if plan.Model != "" {
 		params["model"] = plan.Model
@@ -202,10 +210,31 @@ func Acquire(
 	if err := prepare.Publish(ctx, events); err != nil {
 		return "", err
 	}
-	raw, err := t.Call(ctx, method, params, noop)
+	raw, err := t.Call(ctx, method, params, ignoreNotification)
 	if err != nil {
 		return "", err
 	}
+	id, err := threadIdentity(raw, method, saved)
+	if err != nil {
+		return "", err
+	}
+	if managed {
+		// Codex materializes a fresh rollout only on user input, not thread/start.
+		if policyErr := checkThread(raw, req.PhysicalCWD, plan.Model); policyErr != nil {
+			return "", policyErr
+		}
+		return id, t.checkTools(ctx, id, bridge)
+	}
+	if saved == "" {
+		bound := executionuc.NewBackendBoundEvent(req.Epoch, id).ForAttempt(req.AttemptID)
+		if bindErr := bound.Publish(ctx, events); bindErr != nil {
+			return "", bindErr
+		}
+	}
+	return id, nil
+}
+
+func threadIdentity(raw jsontext.Value, method, saved string) (string, error) {
 	var reply struct {
 		Thread framing.NativeIdentity `json:"thread"`
 	}
@@ -216,15 +245,8 @@ func Acquire(
 	if strings.TrimSpace(id) == "" {
 		return "", fmt.Errorf("invalid Codex %s result without thread identity: %s", method, raw)
 	}
-	if saved != "" {
-		if id != saved {
-			return "", fmt.Errorf("invalid Codex %s thread %q, expected saved thread %q", method, id, saved)
-		}
-		return id, nil
-	}
-	bound := executionuc.NewBackendBoundEvent(req.Epoch, id).ForAttempt(req.AttemptID)
-	if bindErr := bound.Publish(ctx, events); bindErr != nil {
-		return "", bindErr
+	if saved != "" && id != saved {
+		return "", fmt.Errorf("invalid Codex %s thread %q, expected saved thread %q", method, id, saved)
 	}
 	return id, nil
 }

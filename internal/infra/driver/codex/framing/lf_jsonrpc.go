@@ -24,6 +24,8 @@ const (
 	TurnSteer = "turn/steer"
 	// TurnInterrupt requests cancellation of the identified turn.
 	TurnInterrupt = "turn/interrupt"
+	// AgentDelta appends text to a single live assistant item.
+	AgentDelta = "item/agentMessage/delta"
 	// ItemStarted reports native tool execution beginning.
 	ItemStarted = "item/started"
 	// ItemCompleted reports completed assistant and tool output.

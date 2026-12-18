@@ -73,18 +73,6 @@ func Env(backend config.Backend) (map[string]string, error) {
 
 // Capture resolves the selected role and installation without speaking to the native thread.
 func Capture(settings executionuc.LaunchSettings) (Snapshot, error) {
-	env, err := Env(settings.Backend)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	executable, err := compat.LookPath(settings.Backend.Bin, env)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	executable, err = filepath.Abs(executable)
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("resolve Codex executable: %w", err)
-	}
 	role := settings.Role
 	var options AgentSettings
 	if decodeErr := json.Unmarshal(role.Settings, &options); decodeErr != nil {
@@ -94,13 +82,34 @@ func Capture(settings executionuc.LaunchSettings) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("read Codex instructions: %w", err)
 	}
+	return capture(settings.Backend, options.Mode, role.Model, role.Thinking, instructions)
+}
+
+// CaptureManaged selects the workspace policy independently of delegated roles.
+func CaptureManaged(settings executionuc.ManagedSettings) (Snapshot, error) {
+	return capture(settings.Backend, WorkspaceWrite, settings.Choice.Model, settings.Choice.Thinking, "")
+}
+
+func capture(backend config.Backend, mode, model, effort, instructions string) (Snapshot, error) {
+	env, err := Env(backend)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	executable, err := compat.LookPath(backend.Bin, env)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	executable, err = filepath.Abs(executable)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("resolve Codex executable: %w", err)
+	}
 	return Snapshot{
 		Executable:   executable,
-		ExtraArgs:    settings.Backend.ExtraArgs,
+		ExtraArgs:    backend.ExtraArgs,
 		Env:          env,
-		Mode:         options.Mode,
-		Model:        role.Model,
-		Effort:       role.Thinking,
+		Mode:         mode,
+		Model:        model,
+		Effort:       effort,
 		Instructions: instructions,
 	}, nil
 }
@@ -123,7 +132,7 @@ func Decode(prepared executionuc.PreparedLaunch) (Snapshot, error) {
 }
 
 // StartAppServer starts the Codex stdio app-server subprocess.
-func StartAppServer(ctx context.Context, snapshot Snapshot, req executionuc.LaunchRequest) (*proc.Process, error) {
+func StartAppServer(ctx context.Context, snapshot Plan, req executionuc.LaunchRequest) (*proc.Process, error) {
 	const name, appServer, stdio = "Codex", "app-server", "--stdio"
 	args := append(append([]string(nil), snapshot.ExtraArgs...), appServer, stdio)
 	return proc.StartProcess(
@@ -134,7 +143,7 @@ func StartAppServer(ctx context.Context, snapshot Snapshot, req executionuc.Laun
 		req.PhysicalCWD,
 		args,
 		snapshot.Env,
-		proc.AgentEnv(req.Agent, req.ID, req.Depth),
+		snapshot.Binding,
 	)
 }
 

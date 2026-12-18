@@ -33,7 +33,15 @@ func newTestMocks(t *testing.T) testMocks {
 		workflows:     NewMockWorkflows(ctrl),
 		service:       nil,
 	}
-	m.service = New(m.catalog, m.orchestrators, m.status, m.sessions, m.workflows)
+	m.service = New(
+		m.catalog,
+		m.orchestrators,
+		m.status,
+		m.sessions,
+		m.workflows,
+		NewMockCallJournal(ctrl),
+		NewMockCallSignals(ctrl),
+	)
 	return m
 }
 

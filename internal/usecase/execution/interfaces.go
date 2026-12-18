@@ -29,6 +29,7 @@ type BindingIssuer interface {
 type ManagedProof struct {
 	Proof, Verifier string
 	Ready           <-chan struct{}
+	ListedTools     func(context.Context) ([]string, error)
 	Retire          func()
 }
 

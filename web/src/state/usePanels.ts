@@ -47,7 +47,7 @@ export function usePanels() {
     const fixed = docked.includes(side);
     const visible = fixed || side === overlay;
     function close() {
-      if (fixed) update({ ...layout, closed: [...layout.closed, side] });
+      if (pinned) update({ ...layout, closed: [...layout.closed, side] });
       if (side === overlay) setFloating(undefined);
     }
     function toggle() {

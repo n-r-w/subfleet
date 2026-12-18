@@ -8,6 +8,8 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
@@ -224,7 +226,11 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 	a.startReply = cmd.reply
 	if cmd.kind == sendCommand {
 		next := a.view.Admit()
-		if err := a.manager.repo.AdmitAttempt(ctx, next, a.view.NextPrompt(a.saved.PromptNumber)); err != nil {
+		if err := a.manager.repo.AdmitAttempt(
+			mcp.WithCall(ctx, cmd.callID),
+			next,
+			a.view.NextPrompt(a.saved.PromptNumber),
+		); err != nil {
 			const admission execution.EventKind = "admission"
 			a.writeFailed(ctx, a.update(admission), err)
 			return

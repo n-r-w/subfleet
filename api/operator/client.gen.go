@@ -164,13 +164,27 @@ type ClientInterface interface {
 	// Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file.
 	GetWebFileContent(ctx context.Context, token string, params *GetWebFileContentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetLaunchOptions performs a GET /api/v1/web/launch-options (the `GetLaunchOptions` operationId) request.
+	GetLaunchOptions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
+	GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
-	// Unified per-tab SSE stream delivering fleet_changed, session_updated, session_missing, and atomic transcript_patches events.
+	// Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
 	GetWebStream(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetTasks performs a GET /api/v1/web/tasks (the `GetTasks` operationId) request.
 	GetTasks(ctx context.Context, params *GetTasksParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateTaskWithBody performs a POST /api/v1/web/tasks (the `CreateTask` operationId) request,
+	// with any type of body and a specified content type.
+	CreateTaskWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateTask performs a POST /api/v1/web/tasks (the `CreateTask` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CreateTask(ctx context.Context, body CreateTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetTaskOutcomes performs a GET /api/v1/web/tasks/outcomes (the `GetTaskOutcomes` operationId) request.
 	//
@@ -179,6 +193,38 @@ type ClientInterface interface {
 
 	// GetTask performs a GET /api/v1/web/tasks/{id} (the `GetTask` operationId) request.
 	GetTask(ctx context.Context, id string, params *GetTaskParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RenameTaskWithBody performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request,
+	// with any type of body and a specified content type.
+	RenameTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RenameTask performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request.
+	// Takes a body of the `application/json` content type.
+	RenameTask(ctx context.Context, id string, body RenameTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SendMessageWithBody performs a POST /api/v1/web/tasks/{id}/messages (the `SendMessage` operationId) request,
+	// with any type of body and a specified content type.
+	SendMessageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SendMessage performs a POST /api/v1/web/tasks/{id}/messages (the `SendMessage` operationId) request.
+	// Takes a body of the `application/json` content type.
+	SendMessage(ctx context.Context, id string, body SendMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// OpenTaskWithBody performs a POST /api/v1/web/tasks/{id}/open (the `OpenTask` operationId) request,
+	// with any type of body and a specified content type.
+	OpenTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// OpenTask performs a POST /api/v1/web/tasks/{id}/open (the `OpenTask` operationId) request.
+	// Takes a body of the `application/json` content type.
+	OpenTask(ctx context.Context, id string, body OpenTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveWorkspaceWithBody performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request,
+	// with any type of body and a specified content type.
+	ResolveWorkspaceWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveWorkspace performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ResolveWorkspace(ctx context.Context, body ResolveWorkspaceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkflowErrors performs a GET /api/v1/workflow-errors (the `GetWorkflowErrors` operationId) request.
 	//
@@ -410,9 +456,35 @@ func (c *Client) GetWebFileContent(ctx context.Context, token string, params *Ge
 	return c.Client.Do(req)
 }
 
+// GetLaunchOptions performs a GET /api/v1/web/launch-options (the `GetLaunchOptions` operationId) request.
+func (c *Client) GetLaunchOptions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLaunchOptionsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
+func (c *Client) GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetOperationRequest(c.Server, operationId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 //
-// Unified per-tab SSE stream delivering fleet_changed, session_updated, session_missing, and atomic transcript_patches events.
+// Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
 func (c *Client) GetWebStream(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWebStreamRequest(c.Server, params)
 	if err != nil {
@@ -428,6 +500,34 @@ func (c *Client) GetWebStream(ctx context.Context, params *GetWebStreamParams, r
 // GetTasks performs a GET /api/v1/web/tasks (the `GetTasks` operationId) request.
 func (c *Client) GetTasks(ctx context.Context, params *GetTasksParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetTasksRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateTaskWithBody performs a POST /api/v1/web/tasks (the `CreateTask` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CreateTaskWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateTaskRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateTask performs a POST /api/v1/web/tasks (the `CreateTask` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CreateTask(ctx context.Context, body CreateTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateTaskRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -456,6 +556,118 @@ func (c *Client) GetTaskOutcomes(ctx context.Context, reqEditors ...RequestEdito
 // GetTask performs a GET /api/v1/web/tasks/{id} (the `GetTask` operationId) request.
 func (c *Client) GetTask(ctx context.Context, id string, params *GetTaskParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetTaskRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RenameTaskWithBody performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) RenameTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRenameTaskRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RenameTask performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) RenameTask(ctx context.Context, id string, body RenameTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRenameTaskRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SendMessageWithBody performs a POST /api/v1/web/tasks/{id}/messages (the `SendMessage` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) SendMessageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendMessageRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SendMessage performs a POST /api/v1/web/tasks/{id}/messages (the `SendMessage` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) SendMessage(ctx context.Context, id string, body SendMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendMessageRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// OpenTaskWithBody performs a POST /api/v1/web/tasks/{id}/open (the `OpenTask` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) OpenTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOpenTaskRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// OpenTask performs a POST /api/v1/web/tasks/{id}/open (the `OpenTask` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) OpenTask(ctx context.Context, id string, body OpenTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOpenTaskRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveWorkspaceWithBody performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ResolveWorkspaceWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveWorkspaceRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveWorkspace performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ResolveWorkspace(ctx context.Context, body ResolveWorkspaceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveWorkspaceRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1152,6 +1364,67 @@ func NewGetWebFileContentRequest(server string, token string, params *GetWebFile
 	return req, nil
 }
 
+// NewGetLaunchOptionsRequest constructs an http.Request for the GetLaunchOptions method
+func NewGetLaunchOptionsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/launch-options"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetOperationRequest constructs an http.Request for the GetOperation method
+func NewGetOperationRequest(server string, operationId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "operationId", operationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/operations/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetWebStreamRequest constructs an http.Request for the GetWebStream method
 func NewGetWebStreamRequest(server string, params *GetWebStreamParams) (*http.Request, error) {
 	var err error
@@ -1179,6 +1452,18 @@ func NewGetWebStreamRequest(server string, params *GetWebStreamParams) (*http.Re
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.Task != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "task", *params.Task, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.Session != nil {
 
@@ -1359,6 +1644,46 @@ func NewGetTasksRequest(server string, params *GetTasksParams) (*http.Request, e
 	return req, nil
 }
 
+// NewCreateTaskRequest calls the generic CreateTask builder with application/json body
+func NewCreateTaskRequest(server string, body CreateTaskJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateTaskRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateTaskRequestWithBody constructs an http.Request for the CreateTask method, with any body, and a specified content type
+func NewCreateTaskRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetTaskOutcomesRequest constructs an http.Request for the GetTaskOutcomes method
 func NewGetTaskOutcomesRequest(server string) (*http.Request, error) {
 	var err error
@@ -1455,6 +1780,187 @@ func NewGetTaskRequest(server string, id string, params *GetTaskParams) (*http.R
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewRenameTaskRequest calls the generic RenameTask builder with application/json body
+func NewRenameTaskRequest(server string, id string, body RenameTaskJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRenameTaskRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewRenameTaskRequestWithBody constructs an http.Request for the RenameTask method, with any body, and a specified content type
+func NewRenameTaskRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewSendMessageRequest calls the generic SendMessage builder with application/json body
+func NewSendMessageRequest(server string, id string, body SendMessageJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSendMessageRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewSendMessageRequestWithBody constructs an http.Request for the SendMessage method, with any body, and a specified content type
+func NewSendMessageRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/messages"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewOpenTaskRequest calls the generic OpenTask builder with application/json body
+func NewOpenTaskRequest(server string, id string, body OpenTaskJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewOpenTaskRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewOpenTaskRequestWithBody constructs an http.Request for the OpenTask method, with any body, and a specified content type
+func NewOpenTaskRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/open"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewResolveWorkspaceRequest calls the generic ResolveWorkspace builder with application/json body
+func NewResolveWorkspaceRequest(server string, body ResolveWorkspaceJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewResolveWorkspaceRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewResolveWorkspaceRequestWithBody constructs an http.Request for the ResolveWorkspace method, with any body, and a specified content type
+func NewResolveWorkspaceRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/workspace-resolution"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -1786,9 +2292,19 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetWebFileContentWithResponse(ctx context.Context, token string, params *GetWebFileContentParams, reqEditors ...RequestEditorFn) (*GetWebFileContentResponse, error)
 
+	// GetLaunchOptionsWithResponse performs a GET /api/v1/web/launch-options (the `GetLaunchOptions` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetLaunchOptionsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetLaunchOptionsResponse, error)
+
+	// GetOperationWithResponse performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetOperationWithResponse(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*GetOperationResponse, error)
+
 	// GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
-	// Unified per-tab SSE stream delivering fleet_changed, session_updated, session_missing, and atomic transcript_patches events.
+	// Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetWebStreamWithResponse(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*GetWebStreamResponse, error)
@@ -1797,6 +2313,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetTasksWithResponse(ctx context.Context, params *GetTasksParams, reqEditors ...RequestEditorFn) (*GetTasksResponse, error)
+
+	// CreateTaskWithBodyWithResponse performs a POST /api/v1/web/tasks (the `CreateTask` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateTaskWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateTaskResponse, error)
+
+	// CreateTaskWithResponse performs a POST /api/v1/web/tasks (the `CreateTask` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CreateTaskWithResponse(ctx context.Context, body CreateTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateTaskResponse, error)
 
 	// GetTaskOutcomesWithResponse performs a GET /api/v1/web/tasks/outcomes (the `GetTaskOutcomes` operationId) request.
 	//
@@ -1809,6 +2335,46 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetTaskWithResponse(ctx context.Context, id string, params *GetTaskParams, reqEditors ...RequestEditorFn) (*GetTaskResponse, error)
+
+	// RenameTaskWithBodyWithResponse performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RenameTaskWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RenameTaskResponse, error)
+
+	// RenameTaskWithResponse performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	RenameTaskWithResponse(ctx context.Context, id string, body RenameTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameTaskResponse, error)
+
+	// SendMessageWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/messages (the `SendMessage` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SendMessageWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageResponse, error)
+
+	// SendMessageWithResponse performs a POST /api/v1/web/tasks/{id}/messages (the `SendMessage` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	SendMessageWithResponse(ctx context.Context, id string, body SendMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*SendMessageResponse, error)
+
+	// OpenTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/open (the `OpenTask` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	OpenTaskWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OpenTaskResponse, error)
+
+	// OpenTaskWithResponse performs a POST /api/v1/web/tasks/{id}/open (the `OpenTask` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	OpenTaskWithResponse(ctx context.Context, id string, body OpenTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*OpenTaskResponse, error)
+
+	// ResolveWorkspaceWithBodyWithResponse performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ResolveWorkspaceWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveWorkspaceResponse, error)
+
+	// ResolveWorkspaceWithResponse performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ResolveWorkspaceWithResponse(ctx context.Context, body ResolveWorkspaceJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveWorkspaceResponse, error)
 
 	// GetWorkflowErrorsWithResponse performs a GET /api/v1/workflow-errors (the `GetWorkflowErrors` operationId) request.
 	//
@@ -2553,6 +3119,109 @@ func (r GetWebFileContentResponse) ContentType() string {
 	return ""
 }
 
+type GetLaunchOptionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebLaunchOptions
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetLaunchOptionsResponse) GetJSON200() *WebLaunchOptions {
+	return r.JSON200
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetLaunchOptionsResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetLaunchOptionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLaunchOptionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLaunchOptionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetLaunchOptionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetOperationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebReceipt
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetOperationResponse) GetJSON200() *WebReceipt {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetOperationResponse) GetJSON404() *WebCommandError {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetOperationResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetOperationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetOperationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetOperationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetOperationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetWebStreamResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2663,6 +3332,68 @@ func (r GetTasksResponse) ContentType() string {
 	return ""
 }
 
+type CreateTaskResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r CreateTaskResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateTaskResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateTaskResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateTaskResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateTaskResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateTaskResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateTaskResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateTaskResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetTaskOutcomesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2767,6 +3498,254 @@ func (r GetTaskResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetTaskResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RenameTaskResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r RenameTaskResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RenameTaskResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RenameTaskResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r RenameTaskResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r RenameTaskResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RenameTaskResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RenameTaskResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RenameTaskResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SendMessageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r SendMessageResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SendMessageResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SendMessageResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r SendMessageResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r SendMessageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SendMessageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SendMessageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SendMessageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type OpenTaskResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r OpenTaskResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r OpenTaskResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r OpenTaskResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r OpenTaskResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r OpenTaskResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r OpenTaskResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r OpenTaskResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r OpenTaskResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ResolveWorkspaceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebResolution
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ResolveWorkspaceResponse) GetJSON200() *WebResolution {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ResolveWorkspaceResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ResolveWorkspaceResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ResolveWorkspaceResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ResolveWorkspaceResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ResolveWorkspaceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResolveWorkspaceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ResolveWorkspaceResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -3115,9 +4094,31 @@ func (c *ClientWithResponses) GetWebFileContentWithResponse(ctx context.Context,
 	return ParseGetWebFileContentResponse(rsp)
 }
 
+// GetLaunchOptionsWithResponse performs a GET /api/v1/web/launch-options (the `GetLaunchOptions` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetLaunchOptionsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetLaunchOptionsResponse, error) {
+	rsp, err := c.GetLaunchOptions(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLaunchOptionsResponse(rsp)
+}
+
+// GetOperationWithResponse performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetOperationWithResponse(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*GetOperationResponse, error) {
+	rsp, err := c.GetOperation(ctx, operationId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetOperationResponse(rsp)
+}
+
 // GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 //
-// Unified per-tab SSE stream delivering fleet_changed, session_updated, session_missing, and atomic transcript_patches events.
+// Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetWebStreamWithResponse(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*GetWebStreamResponse, error) {
@@ -3137,6 +4138,28 @@ func (c *ClientWithResponses) GetTasksWithResponse(ctx context.Context, params *
 		return nil, err
 	}
 	return ParseGetTasksResponse(rsp)
+}
+
+// CreateTaskWithBodyWithResponse performs a POST /api/v1/web/tasks (the `CreateTask` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateTaskWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateTaskResponse, error) {
+	rsp, err := c.CreateTaskWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateTaskResponse(rsp)
+}
+
+// CreateTaskWithResponse performs a POST /api/v1/web/tasks (the `CreateTask` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateTaskWithResponse(ctx context.Context, body CreateTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateTaskResponse, error) {
+	rsp, err := c.CreateTask(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateTaskResponse(rsp)
 }
 
 // GetTaskOutcomesWithResponse performs a GET /api/v1/web/tasks/outcomes (the `GetTaskOutcomes` operationId) request.
@@ -3161,6 +4184,94 @@ func (c *ClientWithResponses) GetTaskWithResponse(ctx context.Context, id string
 		return nil, err
 	}
 	return ParseGetTaskResponse(rsp)
+}
+
+// RenameTaskWithBodyWithResponse performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RenameTaskWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RenameTaskResponse, error) {
+	rsp, err := c.RenameTaskWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRenameTaskResponse(rsp)
+}
+
+// RenameTaskWithResponse performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RenameTaskWithResponse(ctx context.Context, id string, body RenameTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameTaskResponse, error) {
+	rsp, err := c.RenameTask(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRenameTaskResponse(rsp)
+}
+
+// SendMessageWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/messages (the `SendMessage` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SendMessageWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageResponse, error) {
+	rsp, err := c.SendMessageWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSendMessageResponse(rsp)
+}
+
+// SendMessageWithResponse performs a POST /api/v1/web/tasks/{id}/messages (the `SendMessage` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SendMessageWithResponse(ctx context.Context, id string, body SendMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*SendMessageResponse, error) {
+	rsp, err := c.SendMessage(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSendMessageResponse(rsp)
+}
+
+// OpenTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/open (the `OpenTask` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) OpenTaskWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OpenTaskResponse, error) {
+	rsp, err := c.OpenTaskWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOpenTaskResponse(rsp)
+}
+
+// OpenTaskWithResponse performs a POST /api/v1/web/tasks/{id}/open (the `OpenTask` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) OpenTaskWithResponse(ctx context.Context, id string, body OpenTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*OpenTaskResponse, error) {
+	rsp, err := c.OpenTask(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOpenTaskResponse(rsp)
+}
+
+// ResolveWorkspaceWithBodyWithResponse performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ResolveWorkspaceWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveWorkspaceResponse, error) {
+	rsp, err := c.ResolveWorkspaceWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveWorkspaceResponse(rsp)
+}
+
+// ResolveWorkspaceWithResponse performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ResolveWorkspaceWithResponse(ctx context.Context, body ResolveWorkspaceJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveWorkspaceResponse, error) {
+	rsp, err := c.ResolveWorkspace(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveWorkspaceResponse(rsp)
 }
 
 // GetWorkflowErrorsWithResponse performs a GET /api/v1/workflow-errors (the `GetWorkflowErrors` operationId) request.
@@ -3743,6 +4854,79 @@ func ParseGetWebFileContentResponse(rsp *http.Response) (*GetWebFileContentRespo
 	return response, nil
 }
 
+// ParseGetLaunchOptionsResponse parses an HTTP response from a GetLaunchOptionsWithResponse call
+func ParseGetLaunchOptionsResponse(rsp *http.Response) (*GetLaunchOptionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLaunchOptionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebLaunchOptions
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetOperationResponse parses an HTTP response from a GetOperationWithResponse call
+func ParseGetOperationResponse(rsp *http.Response) (*GetOperationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetOperationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetWebStreamResponse parses an HTTP response from a GetWebStreamWithResponse call
 func ParseGetWebStreamResponse(rsp *http.Response) (*GetWebStreamResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -3823,6 +5007,53 @@ func ParseGetTasksResponse(rsp *http.Response) (*GetTasksResponse, error) {
 	return response, nil
 }
 
+// ParseCreateTaskResponse parses an HTTP response from a CreateTaskWithResponse call
+func ParseCreateTaskResponse(rsp *http.Response) (*CreateTaskResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateTaskResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetTaskOutcomesResponse parses an HTTP response from a GetTaskOutcomesWithResponse call
 func ParseGetTaskOutcomesResponse(rsp *http.Response) (*GetTaskOutcomesResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -3893,6 +5124,194 @@ func ParseGetTaskResponse(rsp *http.Response) (*GetTaskResponse, error) {
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRenameTaskResponse parses an HTTP response from a RenameTaskWithResponse call
+func ParseRenameTaskResponse(rsp *http.Response) (*RenameTaskResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RenameTaskResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSendMessageResponse parses an HTTP response from a SendMessageWithResponse call
+func ParseSendMessageResponse(rsp *http.Response) (*SendMessageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SendMessageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseOpenTaskResponse parses an HTTP response from a OpenTaskWithResponse call
+func ParseOpenTaskResponse(rsp *http.Response) (*OpenTaskResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &OpenTaskResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResolveWorkspaceResponse parses an HTTP response from a ResolveWorkspaceWithResponse call
+func ParseResolveWorkspaceResponse(rsp *http.Response) (*ResolveWorkspaceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResolveWorkspaceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebResolution
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

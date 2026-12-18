@@ -1,0 +1,101 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { fetchTask } from '../api/client';
+import type { Activity, TaskSnapshot } from '../api/types';
+
+function prepend(snapshot: TaskSnapshot, earlier: TaskSnapshot) {
+  return {
+    ...snapshot,
+    timeline: [...earlier.timeline, ...snapshot.timeline],
+    has_more: earlier.has_more,
+  };
+}
+
+// Snapshot reads can race a newer SSE frame. Preserve the tail and any pages
+// already being read, filling gaps backwards when returning after a long absence.
+function merge(previous: TaskSnapshot | undefined, latest: TaskSnapshot) {
+  if (!previous) return latest;
+  const first = latest.timeline[0]?.cursor ?? Infinity;
+  const prefix = latest.has_more ? previous.timeline.filter((row) => row.cursor < first) : [];
+  const tail = previous.timeline.filter((row) => row.cursor > latest.cursor);
+  return {
+    ...latest,
+    timeline: [...prefix, ...latest.timeline, ...tail],
+    cursor: Math.max(latest.cursor, previous.cursor),
+    has_more: prefix.length ? previous.has_more : latest.has_more,
+  };
+}
+
+export function appendActivity(snapshot: TaskSnapshot | undefined, row: Activity) {
+  if (!snapshot || row.cursor <= snapshot.cursor) return snapshot;
+  return { ...snapshot, cursor: row.cursor, timeline: [...snapshot.timeline, row] };
+}
+
+// A page boundary can split a stream of deltas, or separate an empty
+// acceptance update from the text reserved at input_sent.
+function missingStart(rows: Activity[]) {
+  const partial = rows.find((row) => row.chat && (row.chat.delta || row.kind === 'turn_accepted'));
+  return (
+    partial &&
+    !rows.some(
+      (row) => row.kind === 'input_sent' && row.chat?.attempt_id === partial.chat?.attempt_id,
+    )
+  );
+}
+
+export function useTask(id?: string) {
+  const client = useQueryClient();
+  const key = ['task', id];
+  const [reset] = useState(() => new Set<string>());
+  const [loading, setLoading] = useState<string>();
+  const [failure, setFailure] = useState<{ id: string; error: Error }>();
+  const current = () => client.getQueryData<TaskSnapshot>(key);
+  const query = useQuery({
+    queryKey: key,
+    enabled: !!id,
+    queryFn: async ({ signal }) => {
+      if (!id) throw new Error('No task selected');
+      let latest = await fetchTask(id, undefined, signal);
+      const replace = reset.has(id);
+      const previous = replace ? undefined : current();
+      while (
+        latest.has_more &&
+        latest.timeline[0] &&
+        (previous ? latest.timeline[0].cursor > previous.cursor : missingStart(latest.timeline))
+      ) {
+        latest = prepend(latest, await fetchTask(id, latest.timeline[0].cursor, signal));
+      }
+      if (replace) {
+        reset.delete(id);
+        return latest;
+      }
+      return merge(current(), latest);
+    },
+  });
+  async function loadOlder() {
+    const before = current()?.timeline[0]?.cursor;
+    if (!id || !before) return;
+    setLoading(id);
+    setFailure(undefined);
+    try {
+      const earlier = await client.fetchQuery({
+        queryKey: ['earlier', id, before],
+        queryFn: ({ signal }) => fetchTask(id, before, signal),
+      });
+      client.setQueryData<TaskSnapshot>(key, (snapshot) =>
+        snapshot?.timeline[0]?.cursor === before ? prepend(snapshot, earlier) : snapshot,
+      );
+    } catch (error) {
+      setFailure({ id, error: error as Error });
+    } finally {
+      setLoading((value) => (value === id ? undefined : value));
+    }
+  }
+  return {
+    query,
+    loadOlder,
+    loading: !!id && loading === id,
+    olderError: failure?.id === id ? failure?.error : undefined,
+    reset,
+  };
+}

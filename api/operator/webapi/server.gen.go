@@ -1184,6 +1184,52 @@ type TranscriptToolArgument struct {
 // TranscriptToolState Execution lifecycle state of a projected generic tool entry.
 type TranscriptToolState string
 
+// WebChat defines model for WebChat.
+type WebChat struct {
+	AttemptId *int64  `json:"attempt_id,omitempty"`
+	CanOpen   bool    `json:"can_open"`
+	CanSend   bool    `json:"can_send"`
+	Delivery  *string `json:"delivery,omitempty"`
+	Epoch     int64   `json:"epoch"`
+	Error     *string `json:"error,omitempty"`
+
+	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
+	Outcome  *WebSessionOutcome `json:"outcome,omitempty"`
+	Revision int64              `json:"revision"`
+	Status   string             `json:"status"`
+}
+
+// WebChatItem Stable item coordinates within a managed attempt. A full update replaces prior deltas.
+type WebChatItem struct {
+	AttemptId int64   `json:"attempt_id"`
+	CallId    *string `json:"call_id,omitempty"`
+	Delivery  *string `json:"delivery,omitempty"`
+	Delta     *bool   `json:"delta,omitempty"`
+	Error     *string `json:"error,omitempty"`
+	ItemId    string  `json:"item_id"`
+	TargetId  *string `json:"target_id,omitempty"`
+	Text      *string `json:"text,omitempty"`
+	Tool      *string `json:"tool,omitempty"`
+}
+
+// WebCommandError defines model for WebCommandError.
+type WebCommandError struct {
+	Current  *WebChat `json:"current,omitempty"`
+	Error    string   `json:"error"`
+	Field    *string  `json:"field,omitempty"`
+	Recovery string   `json:"recovery"`
+}
+
+// WebCreateTask defines model for WebCreateTask.
+type WebCreateTask struct {
+	Configuration string  `json:"configuration"`
+	Cwd           string  `json:"cwd"`
+	OperationId   string  `json:"operation_id"`
+	PhysicalCwd   string  `json:"physical_cwd"`
+	Revision      string  `json:"revision"`
+	Workflow      *string `json:"workflow,omitempty"`
+}
+
 // WebFileErrorCode Machine-readable error code for Web Monitor file viewer failures.
 type WebFileErrorCode string
 
@@ -1230,8 +1276,47 @@ type WebFileResponse struct {
 // WebGrouping defines model for WebGrouping.
 type WebGrouping string
 
+// WebIntent defines model for WebIntent.
+type WebIntent struct {
+	OperationId string `json:"operation_id"`
+}
+
+// WebLaunchOptions defines model for WebLaunchOptions.
+type WebLaunchOptions struct {
+	Configurations []string `json:"configurations"`
+	Directories    []string `json:"directories"`
+	Revision       string   `json:"revision"`
+	Workflows      []string `json:"workflows"`
+}
+
+// WebMessage defines model for WebMessage.
+type WebMessage struct {
+	OperationId string `json:"operation_id"`
+	Text        string `json:"text"`
+}
+
 // WebMode Active web monitoring access mode reported by the listener.
 type WebMode string
+
+// WebReceipt Admission is not evidence that an assistant accepted input.
+type WebReceipt struct {
+	AttemptId   *int64  `json:"attempt_id,omitempty"`
+	Disposition string  `json:"disposition"`
+	Epoch       int64   `json:"epoch"`
+	Error       *string `json:"error,omitempty"`
+	Kind        string  `json:"kind"`
+	OperationId string  `json:"operation_id"`
+	TaskId      string  `json:"task_id"`
+}
+
+// WebResolution defines model for WebResolution.
+type WebResolution struct {
+	Configuration string   `json:"configuration"`
+	Cwd           string   `json:"cwd"`
+	PhysicalCwd   string   `json:"physical_cwd"`
+	Revision      string   `json:"revision"`
+	Workflows     []string `json:"workflows"`
+}
 
 // WebSessionDetail Full metadata for a selected session, including live storage fault overlay.
 type WebSessionDetail struct {
@@ -1355,9 +1440,11 @@ type WebTaskStatus string
 
 // WebTaskActivity defines model for WebTaskActivity.
 type WebTaskActivity struct {
-	CreatedAt time.Time `json:"created_at"`
-	Cursor    int64     `json:"cursor"`
-	Kind      string    `json:"kind"`
+	// Chat Stable item coordinates within a managed attempt. A full update replaces prior deltas.
+	Chat      *WebChatItem `json:"chat,omitempty"`
+	CreatedAt time.Time    `json:"created_at"`
+	Cursor    int64        `json:"cursor"`
+	Kind      string       `json:"kind"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
@@ -1400,6 +1487,8 @@ type WebTaskProject struct {
 
 // WebTaskResponse defines model for WebTaskResponse.
 type WebTaskResponse struct {
+	Chat *WebChat `json:"chat,omitempty"`
+
 	// Cursor Committed high-water mark, independent of the requested timeline page.
 	Cursor   int64               `json:"cursor"`
 	HasMore  bool                `json:"has_more"`
@@ -1442,6 +1531,19 @@ type WebTasksResponse struct {
 	Projects []WebTaskProject `json:"projects"`
 	Tasks    []WebTask        `json:"tasks"`
 	Total    int              `json:"total"`
+}
+
+// WebTitle defines model for WebTitle.
+type WebTitle struct {
+	OperationId string `json:"operation_id"`
+	Title       string `json:"title"`
+}
+
+// WebWorkspace defines model for WebWorkspace.
+type WebWorkspace struct {
+	Configuration string `json:"configuration"`
+	Cwd           string `json:"cwd"`
+	Revision      string `json:"revision"`
 }
 
 // WorkflowError A workflow operation that failed, with its known ownership and original diagnostic.
@@ -1579,6 +1681,21 @@ type GetTaskParams struct {
 	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// CreateTaskJSONRequestBody defines body for CreateTask for application/json ContentType.
+type CreateTaskJSONRequestBody = WebCreateTask
+
+// RenameTaskJSONRequestBody defines body for RenameTask for application/json ContentType.
+type RenameTaskJSONRequestBody = WebTitle
+
+// SendMessageJSONRequestBody defines body for SendMessage for application/json ContentType.
+type SendMessageJSONRequestBody = WebMessage
+
+// OpenTaskJSONRequestBody defines body for OpenTask for application/json ContentType.
+type OpenTaskJSONRequestBody = WebIntent
+
+// ResolveWorkspaceJSONRequestBody defines body for ResolveWorkspace for application/json ContentType.
+type ResolveWorkspaceJSONRequestBody = WebWorkspace
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
@@ -1600,14 +1717,35 @@ type ServerInterface interface {
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(w http.ResponseWriter, r *http.Request, token string)
 
+	// (GET /api/v1/web/launch-options)
+	GetLaunchOptions(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/v1/web/operations/{operationId})
+	GetOperation(w http.ResponseWriter, r *http.Request, operationId string)
+
 	// (GET /api/v1/web/tasks)
 	GetTasks(w http.ResponseWriter, r *http.Request, params GetTasksParams)
+
+	// (POST /api/v1/web/tasks)
+	CreateTask(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/v1/web/tasks/outcomes)
 	GetTaskOutcomes(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/v1/web/tasks/{id})
 	GetTask(w http.ResponseWriter, r *http.Request, id string, params GetTaskParams)
+
+	// (PATCH /api/v1/web/tasks/{id})
+	RenameTask(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/messages)
+	SendMessage(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/open)
+	OpenTask(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/workspace-resolution)
+	ResolveWorkspace(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1826,6 +1964,46 @@ func (siw *ServerInterfaceWrapper) GetWebFile(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetLaunchOptions operation middleware
+func (siw *ServerInterfaceWrapper) GetLaunchOptions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLaunchOptions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", r.PathValue("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOperation(w, r, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTasks operation middleware
 func (siw *ServerInterfaceWrapper) GetTasks(w http.ResponseWriter, r *http.Request) {
 
@@ -1937,6 +2115,20 @@ func (siw *ServerInterfaceWrapper) GetTasks(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// CreateTask operation middleware
+func (siw *ServerInterfaceWrapper) CreateTask(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTask(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTaskOutcomes operation middleware
 func (siw *ServerInterfaceWrapper) GetTaskOutcomes(w http.ResponseWriter, r *http.Request) {
 
@@ -1997,6 +2189,98 @@ func (siw *ServerInterfaceWrapper) GetTask(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTask(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenameTask operation middleware
+func (siw *ServerInterfaceWrapper) RenameTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameTask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendMessage operation middleware
+func (siw *ServerInterfaceWrapper) SendMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendMessage(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// OpenTask operation middleware
+func (siw *ServerInterfaceWrapper) OpenTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.OpenTask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResolveWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) ResolveWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResolveWorkspace(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2132,9 +2416,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}", wrapper.GetSessionDetail)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/launch-options", wrapper.GetLaunchOptions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.GetTasks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/outcomes", wrapper.GetTaskOutcomes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.GetTask)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.RenameTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/messages", wrapper.SendMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/open", wrapper.OpenTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/workspace-resolution", wrapper.ResolveWorkspace)
 
 	return m
 }
@@ -2494,6 +2785,91 @@ func (response GetWebFile500JSONResponse) VisitGetWebFileResponse(w http.Respons
 	return err
 }
 
+type GetLaunchOptionsRequestObject struct {
+}
+
+type GetLaunchOptionsResponseObject interface {
+	VisitGetLaunchOptionsResponse(w http.ResponseWriter) error
+}
+
+type GetLaunchOptions200JSONResponse WebLaunchOptions
+
+func (response GetLaunchOptions200JSONResponse) VisitGetLaunchOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLaunchOptions500JSONResponse WebCommandError
+
+func (response GetLaunchOptions500JSONResponse) VisitGetLaunchOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOperationRequestObject struct {
+	OperationId string `json:"operationId"`
+}
+
+type GetOperationResponseObject interface {
+	VisitGetOperationResponse(w http.ResponseWriter) error
+}
+
+type GetOperation200JSONResponse WebReceipt
+
+func (response GetOperation200JSONResponse) VisitGetOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOperation404JSONResponse WebCommandError
+
+func (response GetOperation404JSONResponse) VisitGetOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOperation500JSONResponse WebCommandError
+
+func (response GetOperation500JSONResponse) VisitGetOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTasksRequestObject struct {
 	Params GetTasksParams
 }
@@ -2533,6 +2909,70 @@ func (response GetTasks400JSONResponse) VisitGetTasksResponse(w http.ResponseWri
 type GetTasks500JSONResponse ErrorDetail
 
 func (response GetTasks500JSONResponse) VisitGetTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTaskRequestObject struct {
+	Body *CreateTaskJSONRequestBody
+}
+
+type CreateTaskResponseObject interface {
+	VisitCreateTaskResponse(w http.ResponseWriter) error
+}
+
+type CreateTask202JSONResponse WebReceipt
+
+func (response CreateTask202JSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTask400JSONResponse WebCommandError
+
+func (response CreateTask400JSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTask409JSONResponse WebCommandError
+
+func (response CreateTask409JSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTask500JSONResponse WebCommandError
+
+func (response CreateTask500JSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -2644,6 +3084,265 @@ func (response GetTask500JSONResponse) VisitGetTaskResponse(w http.ResponseWrite
 	return err
 }
 
+type RenameTaskRequestObject struct {
+	Id   string `json:"id"`
+	Body *RenameTaskJSONRequestBody
+}
+
+type RenameTaskResponseObject interface {
+	VisitRenameTaskResponse(w http.ResponseWriter) error
+}
+
+type RenameTask202JSONResponse WebReceipt
+
+func (response RenameTask202JSONResponse) VisitRenameTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameTask400JSONResponse WebCommandError
+
+func (response RenameTask400JSONResponse) VisitRenameTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameTask409JSONResponse WebCommandError
+
+func (response RenameTask409JSONResponse) VisitRenameTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameTask500JSONResponse WebCommandError
+
+func (response RenameTask500JSONResponse) VisitRenameTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendMessageRequestObject struct {
+	Id   string `json:"id"`
+	Body *SendMessageJSONRequestBody
+}
+
+type SendMessageResponseObject interface {
+	VisitSendMessageResponse(w http.ResponseWriter) error
+}
+
+type SendMessage202JSONResponse WebReceipt
+
+func (response SendMessage202JSONResponse) VisitSendMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendMessage400JSONResponse WebCommandError
+
+func (response SendMessage400JSONResponse) VisitSendMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendMessage409JSONResponse WebCommandError
+
+func (response SendMessage409JSONResponse) VisitSendMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendMessage500JSONResponse WebCommandError
+
+func (response SendMessage500JSONResponse) VisitSendMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenTaskRequestObject struct {
+	Id   string `json:"id"`
+	Body *OpenTaskJSONRequestBody
+}
+
+type OpenTaskResponseObject interface {
+	VisitOpenTaskResponse(w http.ResponseWriter) error
+}
+
+type OpenTask202JSONResponse WebReceipt
+
+func (response OpenTask202JSONResponse) VisitOpenTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenTask400JSONResponse WebCommandError
+
+func (response OpenTask400JSONResponse) VisitOpenTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenTask409JSONResponse WebCommandError
+
+func (response OpenTask409JSONResponse) VisitOpenTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenTask500JSONResponse WebCommandError
+
+func (response OpenTask500JSONResponse) VisitOpenTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveWorkspaceRequestObject struct {
+	Body *ResolveWorkspaceJSONRequestBody
+}
+
+type ResolveWorkspaceResponseObject interface {
+	VisitResolveWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type ResolveWorkspace200JSONResponse WebResolution
+
+func (response ResolveWorkspace200JSONResponse) VisitResolveWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveWorkspace400JSONResponse WebCommandError
+
+func (response ResolveWorkspace400JSONResponse) VisitResolveWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveWorkspace409JSONResponse WebCommandError
+
+func (response ResolveWorkspace409JSONResponse) VisitResolveWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveWorkspace500JSONResponse WebCommandError
+
+func (response ResolveWorkspace500JSONResponse) VisitResolveWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
@@ -2665,14 +3364,35 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(ctx context.Context, request GetWebFileRequestObject) (GetWebFileResponseObject, error)
 
+	// (GET /api/v1/web/launch-options)
+	GetLaunchOptions(ctx context.Context, request GetLaunchOptionsRequestObject) (GetLaunchOptionsResponseObject, error)
+
+	// (GET /api/v1/web/operations/{operationId})
+	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
+
 	// (GET /api/v1/web/tasks)
 	GetTasks(ctx context.Context, request GetTasksRequestObject) (GetTasksResponseObject, error)
+
+	// (POST /api/v1/web/tasks)
+	CreateTask(ctx context.Context, request CreateTaskRequestObject) (CreateTaskResponseObject, error)
 
 	// (GET /api/v1/web/tasks/outcomes)
 	GetTaskOutcomes(ctx context.Context, request GetTaskOutcomesRequestObject) (GetTaskOutcomesResponseObject, error)
 
 	// (GET /api/v1/web/tasks/{id})
 	GetTask(ctx context.Context, request GetTaskRequestObject) (GetTaskResponseObject, error)
+
+	// (PATCH /api/v1/web/tasks/{id})
+	RenameTask(ctx context.Context, request RenameTaskRequestObject) (RenameTaskResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/messages)
+	SendMessage(ctx context.Context, request SendMessageRequestObject) (SendMessageResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/open)
+	OpenTask(ctx context.Context, request OpenTaskRequestObject) (OpenTaskResponseObject, error)
+
+	// (POST /api/v1/web/workspace-resolution)
+	ResolveWorkspace(ctx context.Context, request ResolveWorkspaceRequestObject) (ResolveWorkspaceResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -2870,6 +3590,56 @@ func (sh *strictHandler) GetWebFile(w http.ResponseWriter, r *http.Request, toke
 	}
 }
 
+// GetLaunchOptions operation middleware
+func (sh *strictHandler) GetLaunchOptions(w http.ResponseWriter, r *http.Request) {
+	var request GetLaunchOptionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetLaunchOptions(ctx, request.(GetLaunchOptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLaunchOptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLaunchOptionsResponseObject); ok {
+		if err := validResponse.VisitGetLaunchOptionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOperation operation middleware
+func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, operationId string) {
+	var request GetOperationRequestObject
+
+	request.OperationId = operationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOperation(ctx, request.(GetOperationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOperation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOperationResponseObject); ok {
+		if err := validResponse.VisitGetOperationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetTasks operation middleware
 func (sh *strictHandler) GetTasks(w http.ResponseWriter, r *http.Request, params GetTasksParams) {
 	var request GetTasksRequestObject
@@ -2889,6 +3659,37 @@ func (sh *strictHandler) GetTasks(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTasksResponseObject); ok {
 		if err := validResponse.VisitGetTasksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTask operation middleware
+func (sh *strictHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
+	var request CreateTaskRequestObject
+
+	var body CreateTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateTask(ctx, request.(CreateTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTaskResponseObject); ok {
+		if err := validResponse.VisitCreateTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -2940,6 +3741,136 @@ func (sh *strictHandler) GetTask(w http.ResponseWriter, r *http.Request, id stri
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTaskResponseObject); ok {
 		if err := validResponse.VisitGetTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenameTask operation middleware
+func (sh *strictHandler) RenameTask(w http.ResponseWriter, r *http.Request, id string) {
+	var request RenameTaskRequestObject
+
+	request.Id = id
+
+	var body RenameTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RenameTask(ctx, request.(RenameTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenameTaskResponseObject); ok {
+		if err := validResponse.VisitRenameTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendMessage operation middleware
+func (sh *strictHandler) SendMessage(w http.ResponseWriter, r *http.Request, id string) {
+	var request SendMessageRequestObject
+
+	request.Id = id
+
+	var body SendMessageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SendMessage(ctx, request.(SendMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendMessageResponseObject); ok {
+		if err := validResponse.VisitSendMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// OpenTask operation middleware
+func (sh *strictHandler) OpenTask(w http.ResponseWriter, r *http.Request, id string) {
+	var request OpenTaskRequestObject
+
+	request.Id = id
+
+	var body OpenTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.OpenTask(ctx, request.(OpenTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "OpenTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(OpenTaskResponseObject); ok {
+		if err := validResponse.VisitOpenTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResolveWorkspace operation middleware
+func (sh *strictHandler) ResolveWorkspace(w http.ResponseWriter, r *http.Request) {
+	var request ResolveWorkspaceRequestObject
+
+	var body ResolveWorkspaceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ResolveWorkspace(ctx, request.(ResolveWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResolveWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResolveWorkspaceResponseObject); ok {
+		if err := validResponse.VisitResolveWorkspaceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

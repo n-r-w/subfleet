@@ -21,7 +21,7 @@ func (s *Service) Activate(ctx context.Context, caller mcp.WorkflowCaller, in mc
 	if !ok {
 		return workflow.Run{}, deny(workflow.ErrWorkflowForbidden)
 	}
-	if actor.SessionID.IsNone() {
+	if actor.SessionID.IsNone() && mcp.CallID(ctx) == "" {
 		dir := in.CWD.OrEmpty()
 		physical, resolveErr := s.dirs.ResolveWorkingDirectory(dir)
 		if resolveErr != nil {

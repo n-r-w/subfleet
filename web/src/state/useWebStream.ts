@@ -2,13 +2,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildWebStreamUrl } from '../api/client';
 import type {
+  Activity,
   SessionDetailCache,
+  TaskSnapshot,
   WebSessionDetail,
   WebStreamSessionMissing,
   WebStreamTranscriptPatches,
 } from '../api/types';
 import { createFleetRefreshCoalescer, type FleetRefreshCoalescer } from './fleetRefresh';
 import { applySessionUpdated, applyTranscriptPatches } from './sessionCache';
+import { appendActivity } from './useTask';
 
 export type StreamConnectionState = 'connecting' | 'live' | 'disconnected';
 
@@ -22,6 +25,8 @@ const BACKOFF_MAX_MS = 15000;
 export interface UseWebStreamOptions {
   sessionId?: string;
   sessionDetailReady: boolean;
+  taskId?: string;
+  reset?: Set<string>;
 }
 
 export interface UseWebStreamResult {
@@ -33,6 +38,8 @@ export interface UseWebStreamResult {
 export function useWebStream({
   sessionId,
   sessionDetailReady,
+  taskId,
+  reset,
 }: UseWebStreamOptions): UseWebStreamResult {
   const queryClient = useQueryClient();
   const [connectionState, setConnectionState] = useState<StreamConnectionState>('connecting');
@@ -48,8 +55,6 @@ export function useWebStream({
   const lastEventSeqRef = useRef<number>(0);
   const trackedSessionRef = useRef<string | null>(null);
   const wasDisconnectedRef = useRef<boolean>(false);
-  const hadPriorStreamRef = useRef<boolean>(false);
-  const needsReplacementFleetSyncRef = useRef<boolean>(false);
   const fleetRefreshRef = useRef<FleetRefreshCoalescer | null>(null);
   const backoffAttemptRef = useRef<number>(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -89,10 +94,6 @@ export function useWebStream({
     void reconnectNonce;
     clearReconnectTimer();
 
-    if (hadPriorStreamRef.current) {
-      needsReplacementFleetSyncRef.current = true;
-    }
-
     if (trackedSessionRef.current !== attachedSessionId) {
       trackedSessionRef.current = attachedSessionId;
       if (attachedSessionId) {
@@ -107,7 +108,11 @@ export function useWebStream({
 
     const url = attachedSessionId
       ? buildWebStreamUrl(attachedSessionId, lastEventSeqRef.current)
-      : buildWebStreamUrl();
+      : buildWebStreamUrl(
+          null,
+          queryClient.getQueryData<TaskSnapshot>(['task', taskId])?.cursor,
+          taskId,
+        );
 
     const eventSource = new EventSource(url);
     let disposed = false;
@@ -134,10 +139,10 @@ export function useWebStream({
       backoffAttemptRef.current = 0;
       setConnectionState('live');
 
+      // Even the first connection can miss changes after the initial HTTP reads.
+      fleetRefreshRef.current?.requestAll();
       if (wasDisconnectedRef.current) {
         wasDisconnectedRef.current = false;
-        needsReplacementFleetSyncRef.current = false;
-        fleetRefreshRef.current?.requestAll();
 
         // A restart invalidates grants even for previously healthy sessions.
         void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
@@ -148,9 +153,6 @@ export function useWebStream({
             exact: true,
           });
         }
-      } else if (needsReplacementFleetSyncRef.current) {
-        needsReplacementFleetSyncRef.current = false;
-        fleetRefreshRef.current?.requestAll();
       }
     };
 
@@ -172,6 +174,29 @@ export function useWebStream({
         return;
       }
       fleetRefreshRef.current?.requestAll();
+    };
+
+    const onTaskChanged = () => {
+      if (!disposed && taskId) fleetRefreshRef.current?.requestFamily('task');
+    };
+    const onTaskReset = async () => {
+      if (disposed || !taskId) return;
+      eventSource.close();
+      setConnectionState('connecting');
+      reset?.add(taskId);
+      await queryClient.invalidateQueries({ queryKey: ['task', taskId] });
+      if (!disposed) setReconnectNonce((value) => value + 1);
+    };
+    const onTaskActivity = (event: Event) => {
+      if (disposed || !taskId) return;
+      try {
+        const row = JSON.parse((event as MessageEvent<string>).data) as Activity;
+        queryClient.setQueryData<TaskSnapshot>(['task', taskId], (snapshot) =>
+          appendActivity(snapshot, row),
+        );
+      } catch {
+        void onTaskReset();
+      }
     };
 
     const onSessionUpdated = (event: Event) => {
@@ -233,6 +258,9 @@ export function useWebStream({
       }
     };
 
+    eventSource.addEventListener('task_changed', onTaskChanged);
+    eventSource.addEventListener('task_reset', onTaskReset);
+    eventSource.addEventListener('task_activity', onTaskActivity);
     eventSource.addEventListener('fleet_changed', onFleetChanged);
     eventSource.addEventListener('session_updated', onSessionUpdated);
     eventSource.addEventListener('transcript_patches', onTranscriptPatches);
@@ -240,15 +268,17 @@ export function useWebStream({
 
     return () => {
       disposed = true;
-      hadPriorStreamRef.current = true;
       clearReconnectTimer();
+      eventSource.removeEventListener('task_changed', onTaskChanged);
+      eventSource.removeEventListener('task_reset', onTaskReset);
+      eventSource.removeEventListener('task_activity', onTaskActivity);
       eventSource.removeEventListener('fleet_changed', onFleetChanged);
       eventSource.removeEventListener('session_updated', onSessionUpdated);
       eventSource.removeEventListener('transcript_patches', onTranscriptPatches);
       eventSource.removeEventListener('session_missing', onSessionMissing);
       eventSource.close();
     };
-  }, [attachedSessionId, clearReconnectTimer, queryClient, reconnectNonce]);
+  }, [attachedSessionId, clearReconnectTimer, queryClient, reconnectNonce, taskId, reset]);
 
   return {
     connectionState,

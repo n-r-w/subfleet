@@ -123,6 +123,9 @@ func (s *Service) CreateSession(ctx context.Context, data executionuc.NewSession
 		if insertErr != nil {
 			return fmt.Errorf("insert session %s: %w", view.ID, insertErr)
 		}
+		if effectErr := activity.Effect(ctx, tx, data.Owner, view.ID); effectErr != nil {
+			return effectErr
+		}
 		view.LastSeq, insertErr = appendEvent(ctx, tx, view.ID, firstTurn, execution.SessionCreated, emptyPayload, ms)
 		if insertErr != nil {
 			return insertErr

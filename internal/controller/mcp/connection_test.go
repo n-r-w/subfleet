@@ -147,7 +147,7 @@ func TestManagedPrincipalBinding(t *testing.T) {
 			Binding:     binding,
 			HasRuns:     false,
 			HasSessions: false,
-			ToolsListed: func() {},
+			ToolsListed: func([]string) {},
 		}, nil).AnyTimes()
 	}
 	service := New(usecase, "test")

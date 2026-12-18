@@ -223,6 +223,17 @@ pre {
   flex-shrink: 0;
   max-height: 55%;
 }
+.sf-launch select {
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  border: 1px solid var(--sf-border);
+  padding: 5px;
+  border-radius: 6px;
+  max-width: 100%;
+}
+.sf-launch [role="alert"] {
+  color: var(--sf-hl-keyword);
+}
 .sf-work select {
   background: var(--sf-bg);
   color: inherit;
@@ -277,6 +288,45 @@ pre {
 }
 .sf-timeline {
   padding: 10px 16px;
+}
+.sf-launch,
+.sf-launch label,
+.sf-composer {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.sf-launch [aria-invalid="true"] {
+  border-color: var(--sf-err-border);
+}
+.sf-launch .sf-row,
+.sf-composer .sf-row {
+  justify-content: space-between;
+}
+.sf-composer {
+  padding: 10px;
+  border-top: 1px solid var(--sf-border);
+  background: var(--sf-surface);
+  max-height: 45%;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.sf-chat-tools .sf-row .ant-input-affix-wrapper {
+  flex: 1;
+  min-width: 0;
+}
+.sf-history {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.sf-history .sf-timeline {
+  padding: 0 12px;
+}
+.sf-history > button {
+  position: absolute;
+  bottom: 6px;
+  right: 15px;
 }
 .sf-timeline article {
   padding: 10px 0;
@@ -825,10 +875,44 @@ pre {
 }
 
 .sf-entry-time {
+  position: relative;
   font-family: var(--sf-font-mono);
   font-size: 11px;
   color: var(--sf-text-muted);
   flex-shrink: 0;
+}
+
+.sf-message-time {
+  position: relative;
+  margin-left: auto;
+}
+.sf-message-copy.ant-btn {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+}
+.sf-message-copy:is(:focus-visible, :has(.anticon-check)),
+:is(.sf-entry-panel, .sf-message):hover .sf-message-copy {
+  opacity: 1;
+  pointer-events: auto;
+}
+:is(.sf-entry-time, .sf-message-time):has(.sf-message-copy:focus-visible, .anticon-check) time,
+:is(.sf-entry-panel, .sf-message):hover
+  :is(.sf-entry-time, .sf-message-time):has(.sf-message-copy)
+  time {
+  visibility: hidden;
+}
+@media (hover: none) {
+  .sf-message-copy.ant-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  :is(.sf-entry-time, .sf-message-time):has(.sf-message-copy) time {
+    visibility: hidden;
+  }
 }
 
 /* Keep native browser text selection unobstructed across all transcript bodies. */

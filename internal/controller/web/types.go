@@ -263,6 +263,7 @@ type SessionDetailView struct {
 
 // StreamRequest specifies optional watched session and starting event cursor for an SSE connection.
 type StreamRequest struct {
+	TaskID    mo.Option[string]
 	SessionID mo.Option[string]
 	AfterSeq  int64
 }
@@ -272,6 +273,9 @@ type StreamEventKind string
 
 // Supported SSE event kinds.
 const (
+	StreamEventTaskChanged       StreamEventKind = "task_changed"
+	StreamEventTaskReset         StreamEventKind = "task_reset"
+	StreamEventTaskActivity      StreamEventKind = "task_activity"
 	StreamEventFleetChanged      StreamEventKind = "fleet_changed"
 	StreamEventSessionUpdated    StreamEventKind = "session_updated"
 	StreamEventSessionMissing    StreamEventKind = "session_missing"
@@ -293,6 +297,7 @@ type TranscriptPatchesEvent struct {
 
 // StreamEvent carries one discriminated SSE update returned by TranscriptStream.ReadNext.
 type StreamEvent struct {
+	Activity          mo.Option[TaskActivity]
 	Kind              StreamEventKind
 	FleetRev          int64
 	Session           mo.Option[SessionDetail]

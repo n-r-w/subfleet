@@ -4,7 +4,58 @@ package web
 import (
 	"context"
 	"errors"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 )
+
+// WorkbenchUsecase provides managed-only commands and receipt reconciliation.
+type WorkbenchUsecase interface {
+	// LaunchOptions combines the current catalog and known host locations.
+	LaunchOptions(context.Context) (LaunchOptions, error)
+	ResolveWorkspace(context.Context, Workspace) (Resolution, error)
+	Execute(context.Context, Command) (chat.Receipt, error)
+	Operation(context.Context, string) (chat.Receipt, error)
+}
+
+// LaunchOptions combines the current catalog and known host locations.
+type LaunchOptions struct {
+	Configurations, Directories, Workflows []string
+	Revision                               string
+}
+type (
+
+	// Workspace identifies the selection under review.
+	Workspace struct{ CWD, Configuration, Revision string }
+
+	// Resolution is a reviewed physical target and its permitted workflows.
+	Resolution struct {
+		Workspace
+		PhysicalCWD string
+		Workflows   []string
+	}
+)
+
+// Command carries one operator intent, never arbitrary launch arguments.
+type Command struct {
+	ID, Kind, Target string
+
+	// Workspace identifies the selection under review.
+	Workspace                   Workspace
+	PhysicalCWD, Workflow, Text string
+}
+
+// CommandError describes a rejected request, not a post-admission failure.
+type CommandError struct {
+	Cause           error
+	Field, Recovery string
+	Conflict        bool
+	Current         mo.Option[chat.State]
+}
+
+func (e CommandError) Error() string { return e.Cause.Error() }
+func (e CommandError) Unwrap() error { return e.Cause }
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=web -build_constraint=!integration
 

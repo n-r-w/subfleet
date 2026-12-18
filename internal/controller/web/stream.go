@@ -151,6 +151,11 @@ func (w sseWriter) flush(ctx context.Context, data []byte) error {
 
 func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 	switch event.Kind {
+	case StreamEventTaskActivity:
+		item := event.Activity.OrEmpty()
+		return formatSSEFrame(strconv.FormatInt(item.Cursor, 10), string(event.Kind), mapTaskActivity(&item))
+	case StreamEventTaskChanged, StreamEventTaskReset:
+		return formatSSEFrame("", string(event.Kind), struct{}{})
 	case StreamEventFleetChanged:
 		return formatSSEFrame("", string(StreamEventFleetChanged), webapi.WebStreamFleetChanged{
 			Rev: event.FleetRev,
@@ -228,6 +233,14 @@ func parseStreamRequest(r *http.Request) (StreamRequest, error) {
 		return StreamRequest{}, errors.New("session must not be empty")
 	}
 
+	const taskKey = "task"
+	task, err := singleParam(query[taskKey], taskKey)
+	if err != nil {
+		return StreamRequest{}, err
+	}
+	if id, ok := task.Get(); ok && (id == "" || sessionParam.IsSome()) {
+		return StreamRequest{}, errors.New("expected one nonempty task or session")
+	}
 	afterParam, err := singleParam(query[afterKey], afterKey)
 	if err != nil {
 		return StreamRequest{}, err
@@ -253,6 +266,7 @@ func parseStreamRequest(r *http.Request) (StreamRequest, error) {
 
 	return StreamRequest{
 		SessionID: sessionParam,
+		TaskID:    task,
 		AfterSeq:  cursor,
 	}, nil
 }

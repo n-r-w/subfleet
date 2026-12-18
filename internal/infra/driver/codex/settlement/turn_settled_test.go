@@ -180,11 +180,14 @@ func TestAnswerSelectionPrefersExplicitFinal(t *testing.T) {
 	t.Parallel()
 	// Arrange an observed final answer and a loaded snapshot with commentary on both sides of legacy text.
 	turn := ObservedTurn{
-		id: "turn",
+		id:      "turn",
+		attempt: 0,
 		text: answerText{
-			async:    nil,
-			final:    " explicit ",
-			unphased: "observed legacy",
+			async:      nil,
+			final:      " explicit ",
+			finalID:    "",
+			unphasedID: "",
+			unphased:   "observed legacy",
 		},
 		segment:      0,
 		partitioned:  false,

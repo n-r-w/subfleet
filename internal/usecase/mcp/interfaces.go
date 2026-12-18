@@ -15,6 +15,16 @@ import (
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=mcp -build_constraint=!integration
 
+// CallJournal reserves verified root calls before tool work. The actual
+// effect is linked by its originating transaction, not by the reply.
+type CallJournal interface {
+	BeginCall(context.Context, delegation.ManagedBinding, string, string) (delegation.Origin, error)
+	FinishCall(context.Context, string, error) error
+}
+
+// CallSignals publishes committed verified call observations.
+type CallSignals interface{ CallCommitted(string) }
+
 // Catalog exposes caller-scoped configuration snapshots, tool access, and available subagents.
 type Catalog interface {
 	WorkflowCatalog() config.WorkflowCatalog
@@ -36,7 +46,7 @@ type Orchestrators interface {
 type VerifiedBinding struct {
 	Binding              delegation.ManagedBinding
 	HasSessions, HasRuns bool
-	ToolsListed          func()
+	ToolsListed          func([]string)
 }
 
 // Sessions controls owner-scoped subagents and reports current residency.

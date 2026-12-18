@@ -93,6 +93,30 @@ func (s *Service) load(ctx context.Context, actor delegation.Identity, id string
 	return record, nil
 }
 
+// PrepareWorkflow starts the selected graph without writing outside the reservation.
+func (*Service) PrepareWorkflow(def workflow.Definition) workflow.Run { return def.Start() }
+
+// ManagedGuidance always consults the owner's saved definition, even after grant removal.
+func (s *Service) ManagedGuidance(ctx context.Context, id string) (string, error) {
+	owner := Owner{
+		SessionID:      mo.None[string](),
+		OrchestratorID: mo.Some(id),
+	}
+	rows, err := s.repo.Find(ctx, owner, mo.None[string]())
+	if err != nil || len(rows) == 0 {
+		return "", err
+	}
+	saved, err := s.repo.Read(ctx, owner, rows[0].ID)
+	if err != nil {
+		return "", err
+	}
+	record, ok := saved.Get()
+	if !ok || record.Run.Status != workflow.Active {
+		return "", workflow.ErrRunUnavailable
+	}
+	return s.activation.Activation(record.Run)
+}
+
 // Guidance supplies the pinned activation until delivery, then a reference to the current active run.
 func (s *Service) Guidance(
 	ctx context.Context,

@@ -1,0 +1,263 @@
+//go:build integration
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
+)
+
+type fixtureOpen struct {
+	request uc.ManagedOpen
+	events  chan<- uc.DriverEvent
+}
+
+// saveCrashImage takes a transactionally consistent database snapshot, including the WAL.
+func saveCrashImage(t *testing.T, ctx context.Context, from, to string) {
+	t.Helper()
+	const file = "subfleet.db"
+	db, err := sql.Open("sqlite", filepath.Join(from, file))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	_, err = db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(to, file))
+	require.NoError(t, err)
+}
+
+func managedWorkspace(t *testing.T) (dir, flows, cfgPath string) {
+	t.Helper()
+	dir = t.TempDir()
+	flows = t.TempDir()
+	require.NoError(
+		t,
+		os.WriteFile(
+			filepath.Join(flows, "audit.yml"),
+			[]byte("description: Audit\nstages: [{id: work, initial: true, final: true, goal: Review, prompt: Check}]"),
+			0o600,
+		),
+	)
+	cfgPath = filepath.Join(dir, "subfleet.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, fmt.Appendf(nil, `server: {port: 0, state_dir: state}
+workflows_dir: %q
+backends:
+  root: {type: codex}
+  fake: {type: pi, bin: %q}
+agents: {worker: {backend: fake, description: Worker}}
+orchestrator:
+  agents: [worker]
+  workflows: [audit]
+  managed: {review: {backend: root, model: test, instructions: Shared}}
+`, flows, writeFakePiCLI(t, dir)), 0o600))
+
+	return dir, flows, cfgPath
+}
+
+func managedPeer(
+	t *testing.T,
+	dir, scenario string,
+) (peer *MockManagedDriver, opened chan fixtureOpen, submitted chan uc.Input, submittedDone chan error) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	peer = NewMockManagedDriver(ctrl)
+	handle := NewMockAgentHandle(ctrl)
+	prepared := uc.PreparedLaunch{
+		Driver:           driver.CodexAppServer,
+		HandlerID:        "fixture",
+		InstalledVersion: "1",
+		Snapshot:         []byte(`{}`),
+		ManagedAgent:     "",
+	}
+	opened = make(chan fixtureOpen, 1)
+	submitted = make(chan uc.Input, 1)
+	submittedDone = make(chan error, 1)
+	if scenario == "prepare" {
+		peer.EXPECT().
+			PrepareManaged(gomock.Any(), gomock.Any(), dir).
+			Return(uc.PreparedLaunch{}, errors.New("fixture unavailable")).
+			Times(1)
+	}
+	peer.EXPECT().PrepareManaged(gomock.Any(), gomock.Any(), dir).Return(prepared, nil).Times(1)
+	peer.EXPECT().
+		OpenManaged(gomock.Any(), prepared, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(ctx context.Context, _ uc.PreparedLaunch, r uc.ManagedOpen,
+			events chan<- uc.DriverEvent,
+		) (uc.AgentHandle, error) {
+			select {
+			case opened <- fixtureOpen{
+				request: r,
+				events:  events,
+			}:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			if r.Request.BackendID == "" {
+				if err := uc.NewBackendBoundEvent(r.Request.Epoch, "native").Publish(ctx, events); err != nil {
+					return nil, err
+				}
+			}
+			return handle, nil
+		}).
+		AnyTimes()
+	handle.EXPECT().Close().Return(nil).AnyTimes()
+	submissions := 1
+	if scenario == "unsent" {
+		submissions++
+	}
+	handle.EXPECT().
+		Submit(gomock.Any(), gomock.Any(), false).
+		DoAndReturn(func(ctx context.Context, in uc.Input, _ bool) error {
+			select {
+			case submitted <- in:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			select {
+			case err := <-submittedDone:
+				return err
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}).
+		Times(submissions)
+
+	if scenario == "restart" || scenario == "unsent" {
+		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(1)
+		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(1)
+		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(nil).Times(1)
+
+	}
+	return peer, opened, submitted, submittedDone
+}
+
+func verifyTaskStream(
+	t *testing.T,
+	ctx context.Context,
+	daemon *Service,
+	client *operator.ClientWithResponses,
+	id string,
+	view *operator.WebTaskResponse,
+) {
+	t.Helper()
+	// Assert title overrides, gap detection and resume from a terminal activity ID.
+	renamed, e := client.RenameTaskWithResponse(ctx, id, operator.WebTitle{
+		OperationId: "title",
+		Title:       "Review",
+	})
+	require.NoError(t, e)
+	require.NotNil(t, renamed.JSON202)
+	current, err := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+	require.NoError(t, err)
+	require.Equal(t, "Review", current.JSON200.Task.Title)
+	gap, gapReader := openSSEStream(
+		t,
+		ctx,
+		"http://"+daemon.Addr()+"/api/v1/web/stream?task="+id+"&after_seq=99999",
+		"",
+		nil,
+	)
+	requireSSEConnected(t, gapReader)
+	for {
+		f := readSSEFrame(t, gapReader)
+		if f.event == "task_reset" {
+			require.Empty(t, f.id)
+			break
+		}
+	}
+	require.NoError(t, gap.Body.Close())
+	resp, r := openSSEStream(
+		t,
+		ctx,
+		"http://"+daemon.Addr()+"/api/v1/web/stream?task="+id,
+		"",
+		http.Header{"Last-Event-ID": {fmt.Sprint(view.Cursor - 1)}},
+	)
+	defer func() { _ = resp.Body.Close() }()
+	requireSSEConnected(t, r)
+	for {
+		f := readSSEFrame(t, r)
+		if f.event == "task_activity" {
+			var event operator.WebTaskActivity
+			require.NoError(t, json.Unmarshal([]byte(f.data), &event))
+			require.Equal(t, fmt.Sprint(view.Cursor), f.id)
+			require.Equal(t, "full", *event.Chat.Text)
+			require.Equal(t, "reply", event.Chat.ItemId)
+			break
+		}
+	}
+}
+
+func exerciseManagedCalls(
+	t *testing.T,
+	ctx context.Context,
+	scenario, dir string,
+	open fixtureOpen,
+	snapshot func() *operator.WebTaskResponse,
+	barrier func(uc.DriverEventKind) error,
+) {
+	t.Helper()
+	if scenario == "tool" || scenario == "restart" || scenario == "discovery" {
+		// Act before any driver output. Only an attributable effect can prove execution.
+		session := connectManagedTestMCP(t, ctx, open.request.DaemonURL+mcpwire.Path, open.request.Proof)
+		defer func() { _ = session.Close() }()
+		callMCPTool(t, ctx, session, "init", map[string]any{})
+		if scenario != "discovery" {
+			callMCPTool(
+				t,
+				ctx,
+				session,
+				"subagent_start",
+				map[string]any{
+					"orchestrator_token": "managed",
+					"subagent":           "worker",
+					"cwd":                dir,
+					"description":        "Child",
+					"prompt":             "Go",
+				},
+			)
+		}
+		if scenario == "tool" {
+			// Act through a verified wait before any parent output; the child work must not block on parent acceptance.
+			callMCPTool(
+				t,
+				ctx,
+				session,
+				"subagent_wait",
+				map[string]any{"orchestrator_token": "managed", "session_ids": []string{"sf-1"}},
+			)
+		}
+		require.Error(t, barrier(uc.RetryInput))
+	}
+	if scenario == "workflow" {
+		// Act with a committed workflow effect before native acceptance.
+		session := connectManagedTestMCP(t, ctx, open.request.DaemonURL+mcpwire.Path, open.request.Proof)
+		defer func() { _ = session.Close() }()
+		run := snapshot().Workflows[0]
+		callMCPTool(
+			t,
+			ctx,
+			session,
+			"workflow_exit",
+			map[string]any{
+				"orchestrator_token": "managed",
+				"run_id":             run.RunId,
+				"revision":           run.Revision,
+				"reason":             "done",
+			},
+		)
+		require.Error(t, barrier(uc.RetryInput))
+	}
+}

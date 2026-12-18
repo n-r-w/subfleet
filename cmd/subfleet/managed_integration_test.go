@@ -42,7 +42,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
-// TestManagedBridge exercises the handle boundary before the first task, across reload and on a cold reopen.
+// TestManagedBridge checks bound workflow origins and handle isolation across reload and a cold reopen.
 //
 //nolint:tparallel // The first daemon and its bridge processes must exit before reopening the same database.
 func TestManagedBridge(t *testing.T) {
@@ -94,9 +94,45 @@ func TestManagedBridge(t *testing.T) {
 			require.Len(t, init["subagents"], 1)
 			require.Len(t, init["workflows"], 1)
 		}
-		// Act by starting a workflow and a live child under the same registration.
-		run := managedCall(t, ctx, client, "workflow_activate", map[string]any{"workflow_id": "review", "cwd": dir})
+		// Arrange a registered directory where fresh Git discovery fails.
+		gitFile := filepath.Join(dir, ".git")
+		require.NoError(t, os.WriteFile(gitFile, []byte("gitdir: missing\n"), 0o600))
+		_, gitErr := projectdir.New().ResolveGitCommonDir(ctx, dir)
+		require.Error(t, gitErr)
+		assertOrigin := func(id string) {
+			t.Helper()
+			var cwd, physical string
+			var git sql.NullString
+			const query = `SELECT cwd,physical_cwd,git_common_dir FROM workflow_runs WHERE id=? AND orchestrator_id=?`
+			require.NoError(t, rt.db.Reader.QueryRowContext(ctx, query, id, owner).Scan(&cwd, &physical, &git))
+			require.Equal(t, dir, cwd)
+			require.Equal(t, dir, physical)
+			require.False(t, git.Valid)
+		}
+		// Act with a conflicting but valid directory.
+		first := managedCall(
+			t,
+			ctx,
+			client,
+			"workflow_activate",
+			map[string]any{"workflow_id": "review", "cwd": t.TempDir()},
+		)
+		// Assert the run retained the bound origin rather than the supplied directory.
+		assertOrigin(first["run_id"].(string))
+		// Act by closing the first run and activating again without a directory.
+		managedCall(
+			t,
+			ctx,
+			client,
+			"workflow_exit",
+			map[string]any{"run_id": first["run_id"], "revision": 1, "reason": "done"},
+		)
+		run := managedCall(t, ctx, client, "workflow_activate", map[string]any{"workflow_id": "review"})
 		runID = run["run_id"].(string)
+		// Assert the same origin works without Git metadata or a caller-supplied cwd.
+		assertOrigin(runID)
+		require.NoError(t, os.Remove(gitFile))
+		// Act by starting a live child under the same registration.
 		task := map[string]any{"subagent": "worker", "cwd": dir, "description": "owned", "prompt": "hold"}
 		child := managedCall(t, ctx, client, "subagent_start", task)
 		require.Equal(t, "sf-1", child["session_id"])
@@ -244,16 +280,16 @@ func assertContinuation(t *testing.T, ctx context.Context, client *mcp.ClientSes
 	require.Equal(t, runID, managedCall(t, ctx, client, "workflow_inspect", map[string]any{"run_id": runID})["run_id"])
 }
 
-func managedConfig(t *testing.T, dir string) config.Config {
+func managedFixtures(t *testing.T, dir string) (flows, bin string) {
 	t.Helper()
-	flows := t.TempDir()
+	flows = t.TempDir()
 	const definition = `description: Review
 stages:
  - {id: work, initial: true, goal: Review, prompt: Check}
  - {id: done, final: true, goal: Finish, prompt: Report}
 transitions: [{from: work, to: done, type: advance}]`
 	require.NoError(t, os.WriteFile(filepath.Join(flows, "review.yaml"), []byte(definition), 0o600))
-	bin := filepath.Join(dir, "pi")
+	bin = filepath.Join(dir, "pi")
 	const script = `#!/bin/sh
 [ -z "${SUBFLEET_MANAGED_PROOF+x}" ] || exit 42
 if [ "$1" = --version ]; then echo 1.7.0; exit; fi
@@ -283,6 +319,12 @@ while IFS= read -r line; do
  esac
 done`
 	require.NoError(t, os.WriteFile(bin, []byte(script), 0o700))
+	return flows, bin
+}
+
+func managedConfig(t *testing.T, dir string) config.Config {
+	t.Helper()
+	flows, bin := managedFixtures(t, dir)
 	path := filepath.Join(dir, "config.yaml")
 	yaml := fmt.Sprintf(`workflows_dir: %q
 server: {state_dir: %q, port: 0}
@@ -322,8 +364,9 @@ func newManagedRuntime(t *testing.T, ctx context.Context, cfg config.Config) *ma
 		Activation: mcpcontroller.FormatActivation,
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
+	store := executionrepo.New(db, runs)
 	executor := execution.New(
-		executionrepo.New(db, runs),
+		store,
 		queries,
 		dirs,
 		roles,
@@ -332,7 +375,7 @@ func newManagedRuntime(t *testing.T, ctx context.Context, cfg config.Config) *ma
 		map[driver.Kind]execution.Driver{driver.PiRPC: peer},
 	)
 	statuses := status.New(queries, observations, executor.Shutdown(), time.Now)
-	controller := mcpcontroller.New(mcpuc.New(roles, auth, statuses, executor, workflows), "test")
+	controller := mcpcontroller.New(mcpuc.New(roles, auth, statuses, executor, workflows, store, observations), "test")
 	load := func() (config.Config, error) {
 		candidate := cfg
 		candidate.Orchestrator = config.Permissions{}

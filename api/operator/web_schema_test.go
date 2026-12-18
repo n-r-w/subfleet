@@ -64,14 +64,34 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, "PostReload", reloadOp.OperationID)
 	require.Contains(t, reloadOp.Tags, "reload")
 
-	// Assert browsing uses the read-only web subset on both listeners.
+	// Assert launch, recovery and admission use the same generated web subset as browsing.
 	for path, id := range map[string]string{
-		"/api/v1/web/tasks":          "GetTasks",
-		"/api/v1/web/tasks/outcomes": "GetTaskOutcomes",
-		"/api/v1/web/tasks/{id}":     "GetTask",
+		"/api/v1/web/workspace-resolution": "ResolveWorkspace",
+		"/api/v1/web/tasks":                "CreateTask",
+		"/api/v1/web/tasks/{id}/open":      "OpenTask",
+		"/api/v1/web/tasks/{id}/messages":  "SendMessage",
+	} {
+		op := contract.Paths[path].Post
+		require.NotNil(t, op, path)
+		require.Contains(t, op.Tags, "web")
+		require.Equal(t, id, op.OperationID)
+		if id != "ResolveWorkspace" {
+			require.Contains(t, op.Responses, "202")
+			require.Contains(t, op.Responses, "409")
+		}
+	}
+	// Assert read operations remain available independently of command admission.
+	for path, id := range map[string]string{
+		"/api/v1/web/tasks":                    "GetTasks",
+		"/api/v1/web/launch-options":           "GetLaunchOptions",
+		"/api/v1/web/operations/{operationId}": "GetOperation",
+		"/api/v1/web/tasks/outcomes":           "GetTaskOutcomes",
+		"/api/v1/web/tasks/{id}":               "GetTask",
 	} {
 		resource := contract.Paths[path]
-		require.Nil(t, resource.Post)
+		if id != "GetTasks" {
+			require.Nil(t, resource.Post)
+		}
 		require.NotNil(t, resource.Get, path)
 		require.Equal(t, id, resource.Get.OperationID)
 		require.Contains(t, resource.Get.Tags, "web")

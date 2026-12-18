@@ -1,6 +1,10 @@
 import type {
   ErrorDetail,
+  Intent,
+  LaunchOptions,
+  Receipt,
   ReloadResult,
+  Resolution,
   SessionDetailResponse,
   TaskFilters,
   TaskOutcomes,
@@ -9,13 +13,18 @@ import type {
   WebFileErrorCode,
   WebFileErrorDetail,
   WebFileResponse,
+  Workspace,
 } from './types';
 
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: string;
 
-  constructor(status: number, detail: string) {
+  constructor(
+    status: number,
+    detail: string,
+    readonly field?: string,
+  ) {
     super(detail);
     this.name = 'ApiError';
     this.status = status;
@@ -23,7 +32,8 @@ export class ApiError extends Error {
   }
 }
 
-type ParsedError = ErrorDetail & Partial<WebFileErrorDetail>;
+type ParsedError = ErrorDetail &
+  Partial<WebFileErrorDetail> & { field?: string; recovery?: string };
 
 function parseErrorDetail(response: Response, body: string): ParsedError {
   const fallback = `HTTP ${response.status} ${response.statusText || 'Error'}`.trim();
@@ -50,12 +60,46 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const detail = parseErrorDetail(response, await response.text().catch(() => ''));
-    throw new ApiError(response.status, detail.error);
+    throw new ApiError(
+      response.status,
+      [detail.error, detail.recovery].filter(Boolean).join(' '),
+      detail.field,
+    );
   }
   return (await response.json()) as T;
 }
 
 const tasksUrl = '/api/v1/web/tasks';
+
+export function launchOptions(signal: AbortSignal) {
+  return requestJson<LaunchOptions>('/api/v1/web/launch-options', { signal });
+}
+
+function jsonBody(value: unknown, method = 'POST') {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) };
+}
+
+export function resolveWorkspace(workspace: Workspace, signal: AbortSignal) {
+  return requestJson<Resolution>('/api/v1/web/workspace-resolution', {
+    ...jsonBody(workspace),
+    signal,
+  });
+}
+
+export function submit(intent: Intent, operation_id: string) {
+  const task = intent.kind === 'create' ? '' : `/${encodeURIComponent(intent.task)}`;
+  const action = intent.kind === 'open' ? '/open' : intent.kind === 'send' ? '/messages' : '';
+  return requestJson<Receipt>(tasksUrl + task + action, {
+    ...jsonBody({ ...intent.body, operation_id }, intent.kind === 'rename' ? 'PATCH' : 'POST'),
+    signal: AbortSignal.timeout(15000),
+  });
+}
+
+export function fetchReceipt(operationId: string, signal: AbortSignal) {
+  return requestJson<Receipt>(`/api/v1/web/operations/${encodeURIComponent(operationId)}`, {
+    signal,
+  });
+}
 
 export function fetchTasks(filters: TaskFilters, signal: AbortSignal) {
   const search = new URLSearchParams();
@@ -76,13 +120,16 @@ export function fetchOutcomes(signal: AbortSignal) {
   return requestJson<TaskOutcomes>(`${tasksUrl}/outcomes`, { signal });
 }
 
-export function buildWebStreamUrl(sessionId?: string | null, afterSeq?: number): string {
+export function buildWebStreamUrl(
+  sessionId?: string | null,
+  afterSeq?: number,
+  taskId?: string,
+): string {
   const base = '/api/v1/web/stream';
-  if (!sessionId) {
-    return base;
-  }
   const search = new URLSearchParams();
-  search.set('session', sessionId);
+  if (sessionId) search.set('session', sessionId);
+  else if (taskId) search.set('task', taskId);
+  else return base;
   if (typeof afterSeq === 'number' && Number.isFinite(afterSeq) && afterSeq >= 0) {
     search.set('after_seq', String(Math.floor(afterSeq)));
   }

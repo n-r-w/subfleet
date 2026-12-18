@@ -23,6 +23,9 @@ const (
 
 // Restore reconciles durable sessions before the daemon accepts requests.
 func (s *Service) Restore(ctx context.Context) error {
+	if err := s.restoreChats(ctx); err != nil {
+		return err
+	}
 	records, err := s.repo.ReadRecovery(ctx)
 	if err != nil {
 		return err

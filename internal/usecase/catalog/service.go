@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync/atomic"
 
+	workbench "github.com/n-r-w/subfleet/internal/usecase/workbench"
+
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
@@ -30,6 +32,8 @@ type Service struct {
 
 // Service supplies the host and Operator views of the catalog.
 var (
+	_ executionuc.ManagedCatalog    = (*Service)(nil)
+	_ workbench.Catalog             = (*Service)(nil)
 	_ workflow.Catalog              = (*Service)(nil)
 	_ mcpuc.Catalog                 = (*Service)(nil)
 	_ httpcontroller.CatalogUsecase = (*Service)(nil)

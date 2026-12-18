@@ -251,12 +251,16 @@ describe('useWebStream hook', () => {
     expect(FakeEventSource.instances).toHaveLength(1);
     expect(FakeEventSource.instances[0]?.url).toBe('/api/v1/web/stream?session=sf-1&after_seq=10');
 
-    // Act open connection (initial open must NOT trigger reconnect invalidation).
+    // Act open connection after an outcome could have been missed.
     act(() => {
       FakeEventSource.instances[0]?.emitOpen();
     });
     expect(result.current.connectionState).toBe('live');
-    expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      { queryKey: ['outcomes'] },
+      { cancelRefetch: false },
+    );
+    invalidateSpy.mockClear();
 
     // Act receive transcript_patches at seq 11 (must advance cursor without reopening EventSource).
     act(() => {
@@ -452,6 +456,12 @@ describe('useWebStream hook', () => {
       FakeEventSource.instances[0]?.emitOpen();
     });
 
+    await waitFor(() => {
+      expect(requestedOffsets).toEqual([0, 0]);
+      expect(result.current.sessions.isFetching).toBe(false);
+    });
+    requestedOffsets.shift();
+
     // Act start fetchNextPage (page 1) and emit multiple fleet_changed events while page 1 is in flight.
     let nextPagePromise!: Promise<unknown>;
     act(() => {
@@ -565,7 +575,8 @@ describe('useWebStream hook', () => {
     act(() => {
       FakeEventSource.instances[0]?.emitOpen();
     });
-    expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['tasks'] }, { cancelRefetch: false });
+    invalidateSpy.mockClear();
 
     // Act attach sf-1, replacing the EventSource, and emit open on the replacement stream.
     rerender({ sessionId: 'sf-1', ready: true });

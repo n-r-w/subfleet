@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../api/types';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
+import { TranscriptView } from './TranscriptView';
 
 const base: TranscriptEntry = {
   index: 7,
@@ -22,17 +23,21 @@ describe('transcript file links', () => {
     const onOpenFile = vi.fn();
     const text = '[**source**](a.go#L2-L4) and `a.go#L2-L4`';
     const body = (token: string) => (
-      <TranscriptEntryBody
-        entry={{
-          ...base,
-          text,
-          file_links: [{ raw_target: 'a.go#L2-L4', token, line_start: 2, line_end: 4 }],
-        }}
+      <TranscriptView
+        sessionId="a"
+        entries={[
+          {
+            ...base,
+            text,
+            file_links: [{ raw_target: 'a.go#L2-L4', token, line_start: 2, line_end: 4 }],
+          },
+        ]}
         subagentRoles={{}}
         onOpenFile={onOpenFile}
       />
     );
     const { rerender } = render(body('first'));
+    fireEvent.click(screen.getByText('Expand all'));
     expect(screen.getByRole('link', { name: 'source' })).toHaveAttribute(
       'href',
       '/files/first#L2-L4',
@@ -72,7 +77,7 @@ describe('transcript file links', () => {
       sourceRef: { entryIndex: 7, rawTarget: 'a.go#L2-L4' },
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button'));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
     });
     expect(writeText).toHaveBeenCalledWith(text);
   });

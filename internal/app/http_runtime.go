@@ -14,10 +14,11 @@ import (
 
 // httpRuntime keeps reload replies on the HTTP listener while other transports drain.
 type httpRuntime struct {
-	server *http.Server
-	mu     sync.Mutex
-	conns  map[net.Conn]chan struct{} // A nonnil channel tracks an HTTP/1.x reload until flush or connection teardown.
-	forced bool
+	serving chan struct{} // Closed once net/http owns the bound listener.
+	server  *http.Server
+	mu      sync.Mutex
+	conns   map[net.Conn]chan struct{} // A nonnil channel tracks an HTTP/1.x reload until flush or connection teardown.
+	forced  bool
 }
 
 // httpConnKey identifies the net/http connection behind one request.
@@ -26,10 +27,11 @@ type httpConnKey struct{}
 // newHTTPRuntime applies the daemon's HTTP timeouts to its request handler.
 func newHTTPRuntime(admission context.Context, handler http.Handler, replyTimeout time.Duration) *httpRuntime {
 	h := &httpRuntime{
-		server: nil,
-		mu:     sync.Mutex{},
-		conns:  make(map[net.Conn]chan struct{}),
-		forced: false,
+		server:  nil,
+		serving: make(chan struct{}),
+		mu:      sync.Mutex{},
+		conns:   make(map[net.Conn]chan struct{}),
+		forced:  false,
 	}
 	//nolint:exhaustruct_v5 // The remaining server settings use net/http defaults.
 	h.server = &http.Server{
@@ -46,7 +48,7 @@ func newHTTPRuntime(admission context.Context, handler http.Handler, replyTimeou
 			handler.ServeHTTP(w, r)
 		}),
 		ReadTimeout: readTimeout,
-		BaseContext: func(net.Listener) context.Context { return admission },
+		BaseContext: func(net.Listener) context.Context { close(h.serving); return admission },
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
 			return context.WithValue(ctx, httpConnKey{}, conn)
 		},

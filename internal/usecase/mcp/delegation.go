@@ -29,11 +29,16 @@ func (s *Service) StartSubagent(
 	ctx context.Context,
 	creds delegation.Credentials,
 	req mcpcontroller.StartRequest,
-) (string, error) {
+) (_ string, err error) {
 	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		return "", err
 	}
+	ctx, err = s.beginCall(ctx, &actor, startCall)
+	if err != nil {
+		return "", err
+	}
+	defer func() { s.finishCall(ctx, actor, err) }()
 	return s.sessions.Start(ctx, actor.OrchestratorID.OrEmpty(), actor, StartRequest(req))
 }
 
@@ -42,11 +47,16 @@ func (s *Service) SendSubagent(
 	ctx context.Context,
 	creds delegation.Credentials,
 	localID, message string,
-) error {
+) (err error) {
 	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		return err
 	}
+	ctx, err = s.beginCall(ctx, &actor, sendCall)
+	if err != nil {
+		return err
+	}
+	defer func() { s.finishCall(ctx, actor, err) }()
 	return s.sessions.Send(ctx, actor.OrchestratorID.OrEmpty(), localID, message)
 }
 
@@ -82,11 +92,16 @@ func (s *Service) WaitSubagents(
 	creds delegation.Credentials,
 	req mcpcontroller.WaitRequest,
 	onProgress func(context.Context, mcpcontroller.WaitProgress),
-) (mcpcontroller.WaitResult, error) {
+) (_ mcpcontroller.WaitResult, err error) {
 	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		return mcpcontroller.WaitResult{}, err
 	}
+	ctx, err = s.beginCall(ctx, &actor, waitCall)
+	if err != nil {
+		return mcpcontroller.WaitResult{}, err
+	}
+	defer func() { s.finishCall(ctx, actor, err) }()
 	var progress func(context.Context, WaitProgress)
 	if onProgress != nil {
 		progress = func(progressCtx context.Context, update WaitProgress) {

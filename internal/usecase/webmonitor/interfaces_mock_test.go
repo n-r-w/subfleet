@@ -15,6 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	chat "github.com/n-r-w/subfleet/internal/domain/chat"
 	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	gomock "go.uber.org/mock/gomock"
@@ -136,6 +137,22 @@ func (mr *MockSessionQueryRepositoryMockRecorder) ReadTask(arg0, arg1 any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadTask", reflect.TypeOf((*MockSessionQueryRepository)(nil).ReadTask), arg0, arg1)
 }
 
+// ReadTaskActivity mocks base method.
+func (m *MockSessionQueryRepository) ReadTaskActivity(arg0 context.Context, arg1 string, arg2 int64, arg3 int) ([]ActivityRow, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadTaskActivity", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].([]ActivityRow)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadTaskActivity indicates an expected call of ReadTaskActivity.
+func (mr *MockSessionQueryRepositoryMockRecorder) ReadTaskActivity(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadTaskActivity", reflect.TypeOf((*MockSessionQueryRepository)(nil).ReadTaskActivity), arg0, arg1, arg2, arg3)
+}
+
 // ReadWebEventPage mocks base method.
 func (m *MockSessionQueryRepository) ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]execution.HistoryEvent, error) {
 	m.ctrl.T.Helper()
@@ -173,6 +190,20 @@ func NewMockSessionSource(ctrl *gomock.Controller) *MockSessionSource {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockSessionSource) EXPECT() *MockSessionSourceMockRecorder {
 	return m.recorder
+}
+
+// ChatFaults mocks base method.
+func (m *MockSessionSource) ChatFaults() map[string]chat.State {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ChatFaults")
+	ret0, _ := ret[0].(map[string]chat.State)
+	return ret0
+}
+
+// ChatFaults indicates an expected call of ChatFaults.
+func (mr *MockSessionSourceMockRecorder) ChatFaults() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ChatFaults", reflect.TypeOf((*MockSessionSource)(nil).ChatFaults))
 }
 
 // InspectLiveFaults mocks base method.

@@ -5,6 +5,8 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
@@ -91,6 +93,7 @@ type TaskOutcome struct {
 
 // TaskActivity identifies one immutable fact and its originating session or workflow.
 type TaskActivity struct {
+	Chat         mo.Option[chat.Item]
 	Cursor       int64
 	CreatedAt    time.Time
 	Kind         execution.EventKind
@@ -102,6 +105,7 @@ type TaskActivity struct {
 
 // TaskSnapshot combines the current tree with a page from the same committed history.
 type TaskSnapshot struct {
+	Chat      mo.Option[chat.State]
 	Task      Task
 	Cursor    int64
 	Sessions  []SessionSummary

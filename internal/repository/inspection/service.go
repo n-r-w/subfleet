@@ -4,6 +4,8 @@ package inspection
 import (
 	"database/sql"
 
+	workbench "github.com/n-r-w/subfleet/internal/usecase/workbench"
+
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
@@ -16,6 +18,7 @@ type Service struct {
 }
 
 var (
+	_ workbench.Inspection              = (*Service)(nil)
 	_ executionuc.ViewReader            = (*Service)(nil)
 	_ status.SessionReader              = (*Service)(nil)
 	_ operator.SessionQueryRepository   = (*Service)(nil)

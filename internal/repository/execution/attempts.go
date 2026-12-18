@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/n-r-w/subfleet/internal/repository/activity"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
@@ -36,6 +39,16 @@ func (s *Service) AdmitAttempt(ctx context.Context, state execution.State, promp
 				state.Version.Revision-1,
 				state.Version.AttemptID-1,
 			)
+		}
+		if mcp.CallID(ctx) != "" {
+			const lookup = `SELECT orchestrator_id FROM sessions WHERE id=?`
+			var owner string
+			if effectErr := tx.QueryRowContext(ctx, lookup, state.ID).Scan(&owner); effectErr != nil {
+				return effectErr
+			}
+			if effectErr := activity.Effect(ctx, tx, owner, state.ID); effectErr != nil {
+				return effectErr
+			}
 		}
 		return insertAttempt(ctx, tx, state, promptNumber)
 	})

@@ -291,22 +291,21 @@ describe('TranscriptView folding and auto-follow', () => {
         />,
       );
 
-      // Expand the collapsed entry so CopyButton is rendered.
-      fireEvent.click(screen.getByText('Payload text'));
-      const copyButton = screen.getByRole('button', { name: /Copy/i });
+      // Copy directly from a collapsed message without changing its reading state.
+      const copyButton = screen.getByRole('button', { name: 'Copy message' });
 
       // Act click Copy, advance 1000ms, then click again so the reset timer must extend.
       await act(async () => {
         fireEvent.click(copyButton);
         await Promise.resolve();
       });
-      expect(screen.getByRole('button', { name: /Copied/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
 
       act(() => {
         vi.advanceTimersByTime(1000);
       });
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Copied/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Copied' }));
         await Promise.resolve();
       });
 
@@ -314,23 +313,25 @@ describe('TranscriptView folding and auto-follow', () => {
       act(() => {
         vi.advanceTimersByTime(1000);
       });
-      expect(screen.getByRole('button', { name: /Copied/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
 
       // Assert resets to Copy once 1500ms elapse after the second click.
       act(() => {
         vi.advanceTimersByTime(500);
       });
-      expect(screen.getByRole('button', { name: /Copy/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Copy message' })).toBeTruthy();
 
       // Act trigger a rejected clipboard write.
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Copy/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
         await Promise.resolve();
       });
       // Assert the original text is available for manual copying without a false success.
       expect(writeText).toHaveBeenCalledTimes(3);
+      expect(writeText).toHaveBeenCalledWith('Payload text');
+      expect(screen.getByText('Expand all')).toBeVisible();
       expect(screen.getByRole('textbox', { name: 'Text to copy' })).toHaveValue('Payload text');
-      expect(screen.queryByRole('button', { name: /Copied/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
 
       unmount();
     } finally {

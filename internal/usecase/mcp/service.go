@@ -4,6 +4,8 @@ import mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 
 // Service orchestrates MCP discovery, delegation, and workflow scenarios across leaf use cases.
 type Service struct {
+	calls         CallJournal
+	signals       CallSignals
 	catalog       Catalog
 	orchestrators Orchestrators
 	status        Status
@@ -19,9 +21,11 @@ func New(
 	orchestrators Orchestrators,
 	status Status,
 	sessions Sessions,
-	workflows Workflows,
+	workflows Workflows, calls CallJournal, signals CallSignals,
 ) *Service {
 	return &Service{
+		calls:         calls,
+		signals:       signals,
 		catalog:       catalog,
 		orchestrators: orchestrators,
 		status:        status,

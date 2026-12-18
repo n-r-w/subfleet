@@ -46,6 +46,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
@@ -69,7 +70,10 @@ const (
 )
 
 // Service owns the listener, optional dedicated web listener, MCP server and SQLite state for one daemon run.
+//
+//go:generate go tool mockgen -destination=managed_mock_test.go -package=app -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/execution ManagedDriver,AgentHandle
 type Service struct {
+	executor    *executionuc.Service
 	listener    *net.TCPListener
 	webListener *net.TCPListener
 	webMode     string
@@ -172,8 +176,16 @@ func New(
 		return nil, errors.Join(fmt.Errorf("reset managed bindings: %w", resetErr), closeStartup())
 	}
 	orchestrators := orchestrator.New(registrations, dirs, observations, time.Now)
+	executor.ConfigureManaged(executionuc.ManagedServices{
+		DaemonURL: "http://" + listener.Addr().String(),
+		Signals:   observations,
+		Bindings:  orchestrators,
+		Store:     executionStore,
+		Catalog:   agents,
+		Workflows: workflows,
+	})
 	statuses := status.New(queries, observations, executor.Shutdown(), time.Now)
-	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, executor, workflows)
+	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, executor, workflows, executionStore, observations)
 	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, executor,
 		map[driver.Kind]daemon.ManagedAgentManager{
@@ -187,7 +199,14 @@ func New(
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr), closeStartup())
 	}
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
-	webCtrl := webcontroller.New(webMode, webAddr, monitor, webFiles, lifecycle)
+	webCtrl := webcontroller.New(
+		webMode,
+		webAddr,
+		monitor,
+		webFiles,
+		lifecycle,
+		workbench.New(agents, dirs, queries, executor),
+	)
 	var webHandler http.Handler
 	if webListener != nil {
 		webPort := strconv.Itoa(webListener.Addr().(*net.TCPAddr).Port)
@@ -195,6 +214,7 @@ func New(
 	}
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{
+		executor:    executor,
 		listener:    listener,
 		webListener: webListener,
 		webMode:     webMode,
@@ -276,15 +296,24 @@ func (s *Service) Serve(ctx context.Context) error {
 		go func() { webServed <- webTransport.server.Serve(s.webListener) }()
 	}
 
-	var primaryServeErr, webServeErr error
+	var primaryServeErr, webServeErr, resumeErr error
+	// A recovering managed client can immediately contact this daemon for its tool inventory.
 	select {
-	case <-ctx.Done():
+	case <-transport.serving:
+		resumeErr = s.executor.ResumeChats(admission)
 	case primaryServeErr = <-served:
 		served = nil
-	case webServeErr = <-webServed:
-		webServed = nil
 	}
-	serveErr := errors.Join(ignoreServerClosed(primaryServeErr), ignoreServerClosed(webServeErr))
+	if resumeErr == nil && served != nil {
+		select {
+		case <-ctx.Done():
+		case primaryServeErr = <-served:
+			served = nil
+		case webServeErr = <-webServed:
+			webServed = nil
+		}
+	}
+	serveErr := errors.Join(resumeErr, ignoreServerClosed(primaryServeErr), ignoreServerClosed(webServeErr))
 	shutdownCtx := context.WithoutCancel(ctx)
 	if serveErr != nil {
 		slog.WarnContext(shutdownCtx, daemonShuttingDown, "error", serveErr)
@@ -304,7 +333,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	if webServed != nil {
 		webServeErr = <-webServed
 	}
-	serveErr = errors.Join(ignoreServerClosed(primaryServeErr), ignoreServerClosed(webServeErr))
+	serveErr = errors.Join(resumeErr, ignoreServerClosed(primaryServeErr), ignoreServerClosed(webServeErr))
 
 	sessionErr := errors.Join(<-closingSessions, s.mcp.CloseSessions())
 	s.mcp.Drain()

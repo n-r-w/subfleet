@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
@@ -22,6 +24,27 @@ func (s *Service) PrepareLaunch(
 	if err != nil {
 		return executionuc.PreparedLaunch{}, err
 	}
+	return s.prepare(ctx, snapshot, physicalCWD)
+}
+
+// PrepareManaged freezes only installation and model settings, never the live bridge.
+func (s *Service) PrepareManaged(
+	ctx context.Context,
+	settings executionuc.ManagedSettings,
+	cwd string,
+) (executionuc.PreparedLaunch, error) {
+	snapshot, err := launch.CaptureManaged(settings)
+	if err != nil {
+		return executionuc.PreparedLaunch{}, err
+	}
+	return s.prepare(ctx, snapshot, cwd)
+}
+
+func (s *Service) prepare(
+	ctx context.Context,
+	snapshot launch.Snapshot,
+	physicalCWD string,
+) (executionuc.PreparedLaunch, error) {
 	data, err := json.Marshal(snapshot)
 	if err != nil {
 		return executionuc.PreparedLaunch{}, fmt.Errorf("encode Codex launch: %w", err)
@@ -84,6 +107,40 @@ func (s *Service) Launch(
 	req executionuc.LaunchRequest,
 	events chan<- executionuc.DriverEvent,
 ) (executionuc.AgentHandle, error) {
+	h, err := s.start(ctx, prepared, req, events, mo.None[executionuc.ManagedOpen]())
+	if h == nil {
+		return nil, err
+	}
+	return h, err
+}
+
+// OpenManaged acquires and qualifies a dedicated thread without sending any user input.
+func (s *Service) OpenManaged(
+	ctx context.Context,
+	prepared executionuc.PreparedLaunch,
+	open executionuc.ManagedOpen,
+	events chan<- executionuc.DriverEvent,
+) (executionuc.AgentHandle, error) {
+	h, err := s.start(ctx, prepared, open.Request, events, mo.Some(open))
+	if h == nil {
+		return nil, err
+	}
+	if err == nil {
+		err = h.execute(ctx, resumeCommand, open.Request.BackendID, executionuc.Input{}).err
+	}
+	if err != nil {
+		return nil, errors.Join(err, h.Close())
+	}
+	return h, nil
+}
+
+func (s *Service) start(
+	ctx context.Context,
+	prepared executionuc.PreparedLaunch,
+	req executionuc.LaunchRequest,
+	events chan<- executionuc.DriverEvent,
+	managed mo.Option[executionuc.ManagedOpen],
+) (*handle, error) {
 	ops, err := s.compatibility.ResolveBinding(prepared.HandlerID, prepared.InstalledVersion)
 	if err != nil {
 		return nil, err
@@ -95,17 +152,17 @@ func (s *Service) Launch(
 	if argErr := ops.validateExtraArgs(snapshot.ExtraArgs); argErr != nil {
 		return nil, argErr
 	}
-	h, spawnErr := ops.launch(ctx, snapshot, req, events, ops)
-	if h == nil {
-		return nil, spawnErr
+	plan, err := launch.NewPlan(snapshot, req, managed)
+	if err != nil {
+		return nil, err
 	}
-	return h, spawnErr
+	return ops.launch(ctx, plan, req, events, ops)
 }
 
 // launchProcess starts the Codex stdio app-server subprocess and its protocol loop.
 func launchProcess(
 	ctx context.Context,
-	snapshot launch.Snapshot,
+	snapshot launch.Plan,
 	req executionuc.LaunchRequest,
 	events chan<- executionuc.DriverEvent,
 	ops operations,
@@ -118,5 +175,6 @@ func launchProcess(
 	if process == nil {
 		return nil, spawnErr
 	}
+	snapshot.Binding = nil
 	return startHandle(ctx, process, snapshot, req, events, ops), spawnErr
 }

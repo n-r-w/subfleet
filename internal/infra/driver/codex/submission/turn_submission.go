@@ -20,6 +20,7 @@ import (
 // TurnCallbacks binds turn-observer state mutations without coupling submission to settlement.
 type TurnCallbacks struct {
 	StartTurn        func(id string)
+	StartManagedTurn func(id string, attempt int64)
 	ActiveTurnID     func() string
 	MarkPartitioned  func()
 	MarkTerminalOnly func()
@@ -56,6 +57,17 @@ func (p *earlyNotifications) collect(frame framing.Envelope) error {
 	default:
 		return nil
 	}
+	return p.appendFrame(frame)
+}
+
+func (p *earlyNotifications) collectManaged(frame framing.Envelope) error {
+	if frame.Method == framing.AgentDelta {
+		return p.appendFrame(frame)
+	}
+	return p.collect(frame)
+}
+
+func (p *earlyNotifications) appendFrame(frame framing.Envelope) error {
 	const maxEarlyCount = 4096
 	p.bytes += len(frame.Params)
 	if p.bytes > framing.MaxRPCFrame || len(p.frames) == maxEarlyCount {
@@ -74,7 +86,7 @@ func (s *State) Submit(handleCtx, ctx context.Context, input executionuc.Input) 
 	}
 	prompt, barrier := input.Message(false)
 	prior := s.Callbacks.ActiveTurnID()
-	delivery := steerDelivery{
+	delivery := userDelivery{
 		AttemptID: input.AttemptID,
 		ClientID:  "",
 		Prompt:    prompt,
@@ -282,15 +294,15 @@ func (s *State) flush(ctx context.Context, frames []framing.Envelope) error {
 	return nil
 }
 
-// steerDelivery identifies the actual user item, not just the native turn accepting it.
-type steerDelivery struct {
+// userDelivery identifies the actual user item, not just the native turn accepting it.
+type userDelivery struct {
 	AttemptID int64
 	ClientID  string
 	Prompt    string
 }
 
 // matches detects the live user item that Codex records before sampling with the new input.
-func (d steerDelivery) matches(frame framing.Envelope, thread, turn string) bool {
+func (d userDelivery) matches(frame framing.Envelope, thread, turn string) bool {
 	if d.ClientID == "" || turn == "" || len(frame.ID) != 0 ||
 		(frame.Method != framing.ItemStarted && frame.Method != framing.ItemCompleted) {
 		return false
@@ -312,7 +324,7 @@ func (d steerDelivery) matches(frame framing.Envelope, thread, turn string) bool
 }
 
 // finishSteer keeps the previous prompt current until the user-item boundary agrees with the ACK.
-func (s *State) finishSteer(handleCtx, ctx context.Context, delivery steerDelivery, early earlyNotifications) error {
+func (s *State) finishSteer(handleCtx, ctx context.Context, delivery userDelivery, early earlyNotifications) error {
 	// A native terminal snapshot cannot date any message relative to this steer.
 	s.Callbacks.MarkPartitioned()
 	err := s.awaitDelivery(handleCtx, ctx, delivery, early.frames)
@@ -328,7 +340,7 @@ func (s *State) finishSteer(handleCtx, ctx context.Context, delivery steerDelive
 }
 
 // awaitDelivery processes both pre-ACK frames and the live stream in the same order.
-func (s *State) awaitDelivery(handleCtx, ctx context.Context, delivery steerDelivery, early []framing.Envelope) error {
+func (s *State) awaitDelivery(handleCtx, ctx context.Context, delivery userDelivery, early []framing.Envelope) error {
 	observe := func(frame framing.Envelope) error { return s.Callbacks.Observe(handleCtx, frame) }
 	for i := range early {
 		if delivery.matches(early[i], *s.Thread, s.Callbacks.ActiveTurnID()) {
@@ -369,7 +381,7 @@ func (s *State) transferPrompt(ctx context.Context, attemptID int64, following [
 
 // rejectRPC keeps the prior observations and treats contradictory delivery evidence as uncertain.
 func (s *State) rejectRPC(
-	handleCtx, ctx context.Context, cause error, early earlyNotifications, delivery steerDelivery,
+	handleCtx, ctx context.Context, cause error, early earlyNotifications, delivery userDelivery,
 ) error {
 	native, refused := errors.AsType[framing.RPCError](cause)
 	if delivery.ClientID == "" {
@@ -393,7 +405,7 @@ func (s *State) rejectRPC(
 
 // priorFrames excludes the delivery boundary itself and all records after it.
 func (s *State) priorFrames(
-	frames []framing.Envelope, delivery steerDelivery,
+	frames []framing.Envelope, delivery userDelivery,
 ) (prefix []framing.Envelope, crossed bool) {
 	activeID := s.Callbacks.ActiveTurnID()
 	for i := range frames {

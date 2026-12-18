@@ -49,6 +49,9 @@ type DriverState struct {
 
 // DriverEvent carries one variant and an optional durability barrier.
 type DriverEvent struct {
+	// ItemID scopes normalized managed output to an attempt. A full snapshot replaces prior deltas.
+	ItemID        string
+	Delta         bool
 	Kind          DriverEventKind
 	HandleEpoch   uint64
 	AttemptID     int64 // Required for candidate and active instruction barriers, not handle observations.
@@ -68,6 +71,8 @@ type DriverEvent struct {
 // Bind candidate and active-turn barriers with ForAttempt before publishing.
 func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 	return DriverEvent{
+		ItemID:        "",
+		Delta:         false,
 		Kind:          kind,
 		HandleEpoch:   epoch,
 		AttemptID:     0,
@@ -107,6 +112,8 @@ func NewLaunchBoundEvent(epoch uint64, binding PreparedLaunch) DriverEvent {
 // NewOutputEvent constructs normalized progress for the active turn.
 func NewOutputEvent(epoch uint64, progress execution.Progress) DriverEvent {
 	return DriverEvent{
+		ItemID:        "",
+		Delta:         false,
 		Kind:          Output,
 		HandleEpoch:   epoch,
 		AttemptID:     0,
@@ -126,6 +133,8 @@ func NewOutputEvent(epoch uint64, progress execution.Progress) DriverEvent {
 // NewSettlementEvent reports a terminal observation after all preceding outputs.
 func NewSettlementEvent(epoch uint64, result execution.Settlement) DriverEvent {
 	return DriverEvent{
+		ItemID:        "",
+		Delta:         false,
 		Kind:          TurnSettled,
 		HandleEpoch:   epoch,
 		AttemptID:     0,
@@ -155,6 +164,8 @@ func NewObservationLostEvent(epoch uint64, cause error) DriverEvent {
 // newDriverFailure carries a driver-classified terminal observation.
 func newDriverFailure(kind DriverEventKind, epoch uint64, cause error) DriverEvent {
 	return DriverEvent{
+		ItemID:        "",
+		Delta:         false,
 		Kind:          kind,
 		HandleEpoch:   epoch,
 		AttemptID:     0,

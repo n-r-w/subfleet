@@ -45,6 +45,7 @@ type Service struct {
 	webAddr           string
 	apiMux            *http.ServeMux
 	monitor           MonitorUsecase
+	workbench         WorkbenchUsecase
 	files             FileUsecase
 	reloader          ReloadUsecase
 	assets            fs.FS
@@ -59,13 +60,19 @@ var (
 )
 
 // New builds the Web Monitor HTTP controller using the embedded SPA bundle.
-func New(webMode, webAddr string, monitor MonitorUsecase, files FileUsecase, reloader ReloadUsecase) *Service {
+func New(
+	webMode, webAddr string,
+	monitor MonitorUsecase,
+	files FileUsecase,
+	reloader ReloadUsecase,
+	workbench WorkbenchUsecase,
+) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
 		// Embedded dist/ directory is verified at compile time via //go:embed dist.
 		panic(err)
 	}
-	return newWithAssets(webMode, webAddr, monitor, files, reloader, sub)
+	return newWithAssets(webMode, webAddr, monitor, files, reloader, workbench, sub)
 }
 
 func newWithAssets(
@@ -73,6 +80,7 @@ func newWithAssets(
 	monitor MonitorUsecase,
 	files FileUsecase,
 	reloader ReloadUsecase,
+	workbench WorkbenchUsecase,
 	assets fs.FS,
 ) *Service {
 	indexHTML, err := fs.ReadFile(assets, indexFileName)
@@ -85,6 +93,7 @@ func newWithAssets(
 		webAddr:           webAddr,
 		apiMux:            apiMux,
 		monitor:           monitor,
+		workbench:         workbench,
 		files:             files,
 		reloader:          reloader,
 		assets:            assets,

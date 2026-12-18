@@ -1,0 +1,429 @@
+//go:build integration
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pelletier/go-toml/v2"
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/app"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+)
+
+// TestWorkbenchCodex exercises the generated client, daemon and bound stdio bridge against an app-server peer.
+func TestWorkbenchCodex(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{
+		"resume", "wrong-thread", "inventory", "policy", "approval",
+		"refusal", "wrong-client", "interrupted", "active", "lost-reply", "failed", "aborted",
+	} {
+		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario) })
+	}
+}
+
+func checkWorkbenchCodex(t *testing.T, scenario string) {
+	t.Helper()
+	// Arrange an isolated installation, an actual delegated process and a permitted initial workflow.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	flows, worker := managedFixtures(t, dir)
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	bin := filepath.Join(dir, "codex")
+	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, `#!/bin/sh
+if [ "$1" = --version ]; then echo 'codex-cli 0.178.0'; exit; fi
+exec %q -test.run=^TestWorkbenchCodexPeer$ -- "$@"
+`, exe), 0o700))
+	cfgPath := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, fmt.Appendf(nil, `workflows_dir: %q
+server: {state_dir: %q, port: 0}
+backends:
+  fixture: {type: pi, bin: %q}
+  root: {type: codex, bin: %q, codex_home: %q, env: {SCENARIO: %q, SUBFLEET_SESSION_ID: sf-99}}
+agents:
+  worker: {backend: fixture, description: Worker}
+orchestrator:
+  agents: [worker]
+  workflows: [review]
+  managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
+`, flows, dir, worker, bin, dir, scenario), 0o600))
+	load := func() (config.Config, error) { return app.LoadConfig(cfgPath) }
+	start := func() (*operator.ClientWithResponses, func()) {
+		cfg, e := load()
+		require.NoError(t, e)
+		daemon, e := app.New(ctx, cfg, load, new(slog.LevelVar), "test")
+		require.NoError(t, e)
+		serving, stop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- daemon.Serve(serving) }()
+		client, e := operator.NewClientWithResponses("http://" + daemon.Addr())
+		require.NoError(t, e)
+		return client, func() { stop(); require.NoError(t, <-done) }
+	}
+	client, stop := start()
+	defer func() {
+		if stop != nil {
+			stop()
+		}
+	}()
+	// Act through reviewed creation. No first input is needed for either side of discovery.
+	options, err := client.GetLaunchOptionsWithResponse(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, options.JSON200)
+	created, err := client.CreateTaskWithResponse(ctx, operator.WebCreateTask{
+		OperationId:   "launch",
+		Configuration: "coding",
+		Cwd:           dir,
+		PhysicalCwd:   dir,
+		Revision:      options.JSON200.Revision,
+		Workflow:      new("review"),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, created.JSON202, string(created.Body))
+	id := created.JSON202.TaskId
+	snapshot := func() *operator.WebTaskResponse {
+		stream, e := client.GetWebStream(ctx, &operator.GetWebStreamParams{
+			Task:        &id,
+			AfterSeq:    new(int64),
+			Session:     nil,
+			LastEventID: nil,
+		})
+		require.NoError(t, e)
+		defer func() { _ = stream.Body.Close() }()
+		scanner := bufio.NewScanner(stream.Body)
+		for scanner.Scan() {
+			if scanner.Text() != "event: task_changed" {
+				continue
+			}
+			current, getErr := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+			require.NoError(t, getErr)
+			require.NotNil(t, current.JSON200)
+			if status := current.JSON200.Chat.Status; status != "working" && status != "starting" {
+				return current.JSON200
+			}
+		}
+		t.Fatalf("missing workbench update: %v", scanner.Err())
+		return nil
+	}
+	view := snapshot()
+	require.Len(t, view.Workflows, 1)
+	// Assert a filtered inventory or interactive effective policy fails before Send.
+	if scenario == "inventory" || scenario == "policy" || scenario == "approval" || scenario == "active" {
+		require.Equal(t, "failed", view.Chat.Status)
+		require.False(t, view.Chat.CanSend)
+		require.NotNil(t, view.Chat.Error)
+		rejected := map[string]string{
+			"inventory": "subagent_start", "policy": "prompt", "approval": "on-request", "active": "active",
+		}
+		require.Contains(t, *view.Chat.Error, rejected[scenario])
+		return
+	}
+	if view.Chat.Error != nil {
+		t.Fatal(*view.Chat.Error)
+	}
+	require.True(t, view.Chat.CanSend)
+	// Act with a multiline instruction, keeping launch and workflow context out of the visible text.
+	message := operator.WebMessage{
+		OperationId: "send",
+		Text:        "  Hello\n\n**world**\n",
+	}
+	sent, err := client.SendMessageWithResponse(ctx, id, message)
+	require.NoError(t, err)
+	require.NotNil(t, sent.JSON202, string(sent.Body))
+	view = snapshot()
+	// Assert that a negative reply, a foreign echo and an interrupted answer have distinct evidence.
+	require.NotNil(t, view.Chat.Delivery)
+	if scenario == "refusal" || scenario == "wrong-client" {
+		require.Equal(t, "failed", view.Chat.Status)
+		require.Equal(
+			t,
+			map[string]string{"refusal": "refused", "wrong-client": "uncertain"}[scenario],
+			*view.Chat.Delivery,
+		)
+		return
+	}
+	require.Equal(t, "acknowledged", *view.Chat.Delivery)
+	var messages []string
+	var instructions int
+	for _, ev := range view.Timeline {
+		if ev.Chat == nil || ev.Chat.Text == nil {
+			continue
+		}
+		if ev.Kind == "input_sent" {
+			instructions++
+			require.Equal(t, message.Text, *ev.Chat.Text)
+		}
+		if ev.Chat.ItemId == "answer" {
+			require.Equal(t, int64(1), ev.Chat.AttemptId)
+			messages = append(messages, *ev.Chat.Text)
+			if len(messages) == 1 {
+				require.Equal(t, new(true), ev.Chat.Delta)
+			}
+		}
+	}
+	require.Equal(t, 1, instructions)
+	if scenario == "interrupted" || scenario == "lost-reply" || scenario == "failed" || scenario == "aborted" {
+		require.True(t, view.Chat.CanOpen)
+		if scenario == "failed" || scenario == "aborted" {
+			require.Contains(t, *view.Chat.Error, "native failure")
+		}
+		require.Equal(t, "failed", view.Chat.Status)
+		require.Equal(t, []string{"part"}, messages)
+		return
+	}
+	require.Equal(t, "ready", view.Chat.Status)
+	require.Equal(t, "completed", string(*view.Chat.Outcome))
+	require.Len(t, view.Sessions, 1)
+	require.Equal(t, []string{"part", "complete", "complete"}, messages)
+	// Act after shutdown with a new loopback address, excluding all replay from history.
+	stop()
+	stop = nil
+	client, stop = start()
+	resumed, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
+	require.NoError(t, e)
+	require.NotNil(t, resumed.JSON202, string(resumed.Body))
+	after := snapshot()
+	// Assert only verified native continuation restores a ready handle.
+	require.Equal(t, map[string]string{"resume": "ready", "wrong-thread": "failed"}[scenario], after.Chat.Status)
+	if scenario == "wrong-thread" {
+		require.Contains(t, *after.Chat.Error, "wrong-id")
+	}
+	require.Equal(t, view.Workflows, after.Workflows)
+	require.Len(t, after.Sessions, 1)
+	for _, ev := range after.Timeline {
+		if ev.Chat != nil && ev.Chat.Text != nil {
+			require.NotEqual(t, "replayed", *ev.Chat.Text)
+		}
+	}
+}
+
+// TestWorkbenchCodexPeer substitutes only the external app-server and starts its configured bridge.
+func TestWorkbenchCodexPeer(t *testing.T) {
+	t.Parallel()
+	if !slices.Contains(os.Args, "--") {
+		return
+	}
+	// Arrange the same CLI overrides Codex applies before reading thread settings.
+	scenario := os.Getenv("SCENARIO")
+	require.Empty(t, os.Getenv("SUBFLEET_SESSION_ID"))
+	require.NotEmpty(t, os.Getenv("SUBFLEET_MANAGED_PROOF"))
+	require.Equal(t, []string{"app-server", "--stdio"}, os.Args[len(os.Args)-2:])
+	var effective map[string]any
+	for i, arg := range os.Args {
+		if arg == "-c" && strings.HasPrefix(os.Args[i+1], "mcp_servers.subfleet=") {
+			require.NoError(t, toml.Unmarshal([]byte(os.Args[i+1]), &effective))
+		}
+	}
+	server := effective["mcp_servers"].(map[string]any)["subfleet"].(map[string]any)
+	// Codex serializes duration fields as fractional seconds, even for whole seconds.
+	server["tool_timeout_sec"] = jsontext.Value(`3600.0`)
+	if scenario == "policy" {
+		server["tools"] = map[string]any{"subagent_start": map[string]string{"approval_mode": "prompt"}}
+	}
+	line := func(s string) { _, err := fmt.Fprintln(os.Stdout, s); require.NoError(t, err) }
+	write := func(v any) { data, e := json.Marshal(v); require.NoError(t, e); line(string(data)) }
+	var client *mcp.ClientSession
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		var req struct {
+			ID     int            `json:"id"`
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		require.NoError(t, json.Unmarshal(scanner.Bytes(), &req))
+		reply := func(result any) { write(map[string]any{"id": req.ID, "result": result}) }
+		p := req.Params
+		switch req.Method {
+		case "initialize":
+			reply(struct{}{})
+		case "initialized":
+		case "config/read":
+			reply(map[string]any{"config": effective})
+		case "thread/start", "thread/resume":
+			// Act by honoring the explicit registration, not a local setup file.
+			require.NotEmpty(t, p["developerInstructions"])
+			require.Equal(t, "never", p["approvalPolicy"])
+			require.Equal(t, "workspace-write", p["sandbox"])
+			require.Equal(t, "fixture", p["model"])
+			entry := p["config"].(map[string]any)["mcp_servers.subfleet"].(map[string]any)
+			wire, err := json.Marshal(server)
+			require.NoError(t, err)
+			var expected map[string]any
+			require.NoError(t, json.Unmarshal(wire, &expected))
+			require.Equal(t, expected, entry)
+			client = connectCodexBridge(t, entry)
+			native := "native"
+			if req.Method == "thread/resume" {
+				require.Equal(t, "native", p["threadId"])
+				require.Equal(t, true, p["excludeTurns"])
+				if scenario == "wrong-thread" {
+					native = "wrong-id"
+				}
+				line(`{"method":"item/completed","params":{` +
+					`"threadId":"native","turnId":"old",` +
+					`"item":{"id":"past","type":"agentMessage","text":"replayed"}}}`)
+			}
+			status := "idle"
+			if scenario == "active" {
+				status = "active"
+			}
+			policy := "never"
+			if scenario == "approval" {
+				policy = "on-request"
+			}
+			reply(
+				map[string]any{
+					"thread": map[string]any{
+						"id":     native,
+						"cwd":    p["cwd"],
+						"status": map[string]string{"type": status},
+					},
+					"approvalPolicy": policy,
+					"cwd":            p["cwd"],
+					"sandbox":        map[string]string{"type": "workspaceWrite"},
+					"model":          "fixture",
+				},
+			)
+		case "mcpServerStatus/list":
+			require.Equal(t, "native", p["threadId"])
+			require.Equal(t, "subfleet", p["serverName"])
+			tools := map[string]any{}
+			for _, name := range inventory(t, t.Context(), client) {
+				tools[name] = map[string]string{"name": name}
+			}
+			require.Contains(t, tools, "init")
+			require.Contains(t, tools, "subagent_start")
+			if scenario == "inventory" {
+				delete(tools, "subagent_start")
+			}
+			reply(
+				map[string]any{
+					"data": []any{
+						map[string]any{
+							"name":          "subfleet",
+							"runtimeStatus": "connected",
+							"serverInfo":    client.InitializeResult().ServerInfo,
+							"tools":         tools,
+						},
+					},
+				},
+			)
+		case "turn/start":
+			// Assert content, client identity and current guidance travel on separate channels.
+			require.Equal(t, "high", p["effort"])
+			require.Equal(t, "never", p["approvalPolicy"])
+			require.NotEmpty(t, p["additionalContext"])
+			require.NotEmpty(t, p["clientUserMessageId"])
+			require.Equal(t, "  Hello\n\n**world**\n", p["input"].([]any)[0].(map[string]any)["text"])
+			if scenario == "refusal" {
+				write(map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": "denied"}})
+				continue
+			}
+			if scenario == "resume" || scenario == "wrong-thread" {
+				init := managedCall(t, t.Context(), client, "init", map[string]any{})
+				require.Equal(t, "managed", init["orchestrator_token"])
+				managedCall(
+					t,
+					t.Context(),
+					client,
+					"subagent_start",
+					map[string]any{"subagent": "worker", "cwd": p["cwd"], "description": "Child", "prompt": "continue"},
+				)
+				managedCall(t, t.Context(), client, "subagent_wait", map[string]any{"session_ids": []string{"sf-1"}})
+			}
+			ack := func() { reply(map[string]any{"turn": map[string]string{"id": "turn", "status": "inProgress"}}) }
+			if scenario == "failed" || scenario == "aborted" {
+				ack()
+			}
+			id := p["clientUserMessageId"]
+			if scenario == "wrong-client" {
+				id = "foreign"
+			}
+			write(
+				map[string]any{
+					"method": "item/started",
+					"params": map[string]any{
+						"threadId": "native",
+						"turnId":   "turn",
+						"item": map[string]any{
+							"id":       "u",
+							"type":     "userMessage",
+							"clientId": id,
+							"content":  p["input"],
+						},
+					},
+				},
+			)
+			line(`{"method":"item/agentMessage/delta","params":{` +
+				`"threadId":"native","turnId":"turn","itemId":"answer","delta":"part"}}`)
+			if scenario == "failed" || scenario == "aborted" {
+				status := map[string]string{"failed": "failed", "aborted": "interrupted"}[scenario]
+				line(`{"method":"turn/completed","params":{"threadId":"native",` +
+					`"turn":{"id":"turn","status":"` + status + `","error":{"message":"native failure"}}}}`)
+				continue
+			}
+			if scenario == "lost-reply" {
+				os.Exit(1)
+			}
+			ack()
+			if scenario == "interrupted" {
+				os.Exit(1)
+			}
+			line(`{"method":"item/completed","params":{` +
+				`"threadId":"native","turnId":"turn",` +
+				`"item":{"type":"agentMessage","phase":"final_answer","id":"answer","text":"complete"}}}`)
+			line(`{"method":"turn/completed","params":{` +
+				`"threadId":"native","turn":{"id":"turn","status":"completed","itemsView":"notLoaded"}}}`)
+		default:
+			t.Fatalf("unexpected method %s", req.Method)
+		}
+	}
+}
+
+func connectCodexBridge(t *testing.T, entry map[string]any) *mcp.ClientSession {
+	t.Helper()
+	require.Equal(t, true, entry["required"])
+	require.Equal(t, "approve", entry["default_tools_approval_mode"])
+	require.Equal(t, []any{"SUBFLEET_MANAGED_PROOF"}, entry["env_vars"])
+	args := entry["args"].([]any)
+	require.Len(t, args, 3)
+	require.Equal(t, "mcp", args[0])
+	require.Equal(t, "--url", args[1])
+	cmd := exec.CommandContext(
+		t.Context(),
+		entry["command"].(string),
+		"-test.run=^TestCLIErrorOutput$",
+		"--",
+		args[0].(string),
+		args[1].(string),
+		args[2].(string),
+	)
+	cmd.Env = []string{"SUBFLEET_MANAGED_PROOF=" + os.Getenv("SUBFLEET_MANAGED_PROOF")}
+	//nolint:exhaustruct_v5 // The SDK defaults optional client metadata.
+	sdk := mcp.NewClient(&mcp.Implementation{Name: "peer", Version: "1"}, nil)
+	client, err := sdk.Connect(
+		t.Context(),
+		&mcp.CommandTransport{Command: cmd, TerminateDuration: 0, MaxLineLength: 0},
+		nil,
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+	return client
+}

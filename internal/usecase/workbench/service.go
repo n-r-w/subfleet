@@ -1,0 +1,202 @@
+package workbench
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+)
+
+// Service coordinates reviewed choices and requests managed execution.
+type Service struct {
+	catalog  Catalog
+	dirs     Directories
+	reads    Inspection
+	executor Execution
+}
+
+var _ web.WorkbenchUsecase = (*Service)(nil)
+
+// New constructs the Workbench use case.
+func New(c Catalog, d Directories, r Inspection, e Execution) *Service {
+	return &Service{
+		catalog:  c,
+		dirs:     d,
+		reads:    r,
+		executor: e,
+	}
+}
+
+const (
+	review   = "Review the current selection and try again."
+	invalid  = "Correct this field and try again."
+	conflict = "Refresh this task and check the previous submission."
+)
+
+func reject(field string, cause error, action string) error {
+	return web.CommandError{
+		Cause:    cause,
+		Field:    field,
+		Recovery: action,
+		Conflict: action != invalid,
+		Current:  mo.None[chat.State](),
+	}
+}
+
+// LaunchOptions joins host origins with configured names.
+func (s *Service) LaunchOptions(ctx context.Context) (web.LaunchOptions, error) {
+	dirs, err := s.reads.KnownDirectories(ctx)
+	if err != nil {
+		return web.LaunchOptions{}, err
+	}
+	choices := s.catalog.LaunchOptions()
+	return web.LaunchOptions{
+		Configurations: choices.Names,
+		Revision:       choices.Revision,
+		Directories:    dirs,
+		Workflows:      choices.Workflows,
+	}, nil
+}
+
+// ResolveWorkspace previews a physical target without opening a session.
+func (s *Service) ResolveWorkspace(ctx context.Context, w web.Workspace) (web.Resolution, error) {
+	if err := ctx.Err(); err != nil {
+		return web.Resolution{}, err
+	}
+	c := s.catalog.LaunchOptions()
+	if c.Revision != w.Revision || !slices.Contains(c.Names, w.Configuration) {
+		return web.Resolution{}, reject("configuration", errors.New("configuration changed or unavailable"), review)
+	}
+	physical, err := s.dirs.ResolveWorkingDirectory(w.CWD)
+	if err != nil {
+		return web.Resolution{}, reject("cwd", err, invalid)
+	}
+	return web.Resolution{
+		Workspace:   w,
+		PhysicalCWD: physical,
+		Workflows:   c.Workflows,
+	}, nil
+}
+
+// Operation looks up a receipt even when the creation response was lost.
+func (s *Service) Operation(ctx context.Context, id string) (chat.Receipt, error) {
+	_, r, err := s.reads.ReadReceipt(ctx, id)
+	if err == nil && r.OperationID == "" {
+		return chat.Receipt{}, fmt.Errorf("%w: unknown operation %q", web.ErrUnknownTask, id)
+	}
+	return r, err
+}
+
+func intent(c web.Command) chat.Intent {
+	h := sha256.New()
+	for _, v := range []string{
+		c.Text, c.Workspace.CWD, c.Workspace.Configuration, c.Workspace.Revision, c.PhysicalCWD, c.Workflow,
+	} {
+		_, _ = fmt.Fprintf(h, "%d:%s", len(v), v)
+	}
+	return chat.Intent{
+		ID:     c.ID,
+		Kind:   c.Kind,
+		Target: c.Target,
+		Digest: hex.EncodeToString(h.Sum(nil)),
+	}
+}
+
+// Execute reconciles retries before revalidating a new intent.
+func (s *Service) Execute(ctx context.Context, c web.Command) (chat.Receipt, error) {
+	if strings.TrimSpace(c.ID) == "" {
+		return chat.Receipt{}, reject("operation_id", errors.New("operation ID required"), invalid)
+	}
+	i := intent(c)
+	prior, r, err := s.reads.ReadReceipt(ctx, c.ID)
+	if err != nil {
+		return chat.Receipt{}, err
+	}
+	if r.OperationID != "" {
+		if prior != i {
+			return chat.Receipt{}, reject("operation_id", chat.ErrConflict, conflict)
+		}
+		return r, nil
+	}
+	if c.Kind == chat.Create {
+		r, err = s.create(ctx, i, c)
+	} else {
+		text := strings.TrimSpace(c.Text)
+		if c.Kind == chat.Rename && text == "" {
+			return chat.Receipt{}, reject("title", errors.New("title required"), invalid)
+		}
+		if c.Kind == chat.Send {
+			switch text {
+			case "", "/stop", "/workflow", "/new":
+				return chat.Receipt{}, reject("text", errors.New("enter an ordinary instruction"), invalid)
+			}
+		}
+		r, err = s.executor.CommandChat(ctx, i, c.Text)
+	}
+	if errors.Is(err, chat.ErrUnknown) {
+		return chat.Receipt{}, reject("task", err, conflict)
+	}
+	if errors.Is(err, chat.ErrConflict) {
+		return chat.Receipt{}, reject("operation_id", err, conflict)
+	}
+	if e, ok := errors.AsType[ConflictError](err); ok {
+		return chat.Receipt{}, web.CommandError{
+			Cause:    e,
+			Field:    e.Field,
+			Recovery: conflict,
+			Conflict: true,
+			Current:  e.Current,
+		}
+	}
+	return r, err
+}
+
+func (s *Service) create(ctx context.Context, i chat.Intent, c web.Command) (chat.Receipt, error) {
+	w, err := s.ResolveWorkspace(ctx, c.Workspace)
+	if err != nil {
+		return chat.Receipt{}, err
+	}
+	if w.PhysicalCWD != c.PhysicalCWD {
+		return chat.Receipt{}, reject("cwd", errors.New("workspace target changed"), review)
+	}
+	if c.Workflow != "" && !slices.Contains(w.Workflows, c.Workflow) {
+		return chat.Receipt{}, reject("workflow", errors.New("workflow is not permitted"), review)
+	}
+	git, gitErr := s.dirs.ResolveGitCommonDir(ctx, w.PhysicalCWD)
+	var diagnostic string
+	if gitErr != nil {
+		diagnostic = gitErr.Error()
+	}
+	return s.executor.CreateChat(ctx, i, Create{
+		Origin: delegation.Origin{
+			Initiator:    config.Orchestrator,
+			CWD:          w.CWD,
+			PhysicalCWD:  w.PhysicalCWD,
+			GitCommonDir: git,
+		},
+		Configuration: w.Configuration,
+		Revision:      w.Revision,
+		Workflow:      c.Workflow,
+		GitError:      diagnostic,
+	})
+}
+
+// ConflictError reports the admission state against which a command was declined.
+type ConflictError struct {
+	Cause   error
+	Field   string
+	Current mo.Option[chat.State]
+}
+
+func (e ConflictError) Error() string { return e.Cause.Error() }
+func (e ConflictError) Unwrap() error { return e.Cause }

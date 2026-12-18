@@ -749,7 +749,146 @@ model WebTaskOutcomesResponse {
   outcomes: WebTaskOutcome[];
 }
 
+model WebLaunchOptions {
+  configurations: string[];
+  revision: string;
+  directories: string[];
+  workflows: string[];
+}
+
+model WebWorkspace {
+  cwd: string;
+  configuration: string;
+  revision: string;
+}
+
+model WebResolution extends WebWorkspace {
+  physical_cwd: string;
+  workflows: string[];
+}
+
+model WebIntent {
+  operation_id: string;
+}
+
+model WebCreateTask extends WebWorkspace {
+  operation_id: string;
+  physical_cwd: string;
+  workflow?: string;
+}
+
+model WebTitle extends WebIntent {
+  title: string;
+}
+
+model WebMessage extends WebIntent {
+  text: string;
+}
+
+/** Admission is not evidence that an assistant accepted input. */
+model WebReceipt extends WebIntent {
+  task_id: string;
+  kind: string;
+  epoch: int64;
+  attempt_id?: int64;
+  disposition: string;
+  error?: string;
+}
+
+model WebChat {
+  status: string;
+  epoch: int64;
+  revision: int64;
+  attempt_id?: int64;
+  delivery?: string;
+  outcome?: WebSessionOutcome;
+  error?: string;
+  can_send: boolean;
+  can_open: boolean;
+}
+
+/** Stable item coordinates within a managed attempt. A full update replaces prior deltas. */
+model WebChatItem {
+  attempt_id: int64;
+  item_id: string;
+  text?: string;
+  delivery?: string;
+  delta?: boolean;
+  call_id?: string;
+  tool?: string;
+  target_id?: string;
+  error?: string;
+}
+
+model WebCommandError {
+  error: string;
+  field?: string;
+  recovery: string;
+  current?: WebChat;
+}
+
+@get
+@route("/api/v1/web/launch-options")
+@operationId("GetLaunchOptions")
+@tag("web")
+op getLaunchOptions(): WebLaunchOptions
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/workspace-resolution")
+@operationId("ResolveWorkspace")
+@tag("web")
+op resolveWorkspace(@body input: WebWorkspace): WebResolution
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks")
+@operationId("CreateTask")
+@tag("web")
+op createTask(@body input: WebCreateTask): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@patch
+@route("/api/v1/web/tasks/{id}")
+@operationId("RenameTask")
+@tag("web")
+op renameTask(@path id: string, @body input: WebTitle): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks/{id}/open")
+@operationId("OpenTask")
+@tag("web")
+op openTask(@path id: string, @body input: WebIntent): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks/{id}/messages")
+@operationId("SendMessage")
+@tag("web")
+op sendMessage(@path id: string, @body input: WebMessage): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@get
+@route("/api/v1/web/operations/{operationId}")
+@operationId("GetOperation")
+@tag("web")
+op getOperation(@path operationId: string): WebReceipt
+  | { @statusCode status: 404; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
 model WebTaskActivity {
+  chat?: WebChatItem;
   cursor: int64;
   created_at: utcDateTime;
   kind: string;
@@ -760,6 +899,7 @@ model WebTaskActivity {
 }
 
 model WebTaskResponse {
+  chat?: WebChat;
   task: WebTask;
   /** Committed high-water mark, independent of the requested timeline page. */
   cursor: int64;
@@ -1037,8 +1177,9 @@ op getSessionDetail(
 @operationId("GetWebStream")
 @tag("web")
 @tag("streaming")
-@doc("Unified per-tab SSE stream delivering fleet_changed, session_updated, session_missing, and atomic transcript_patches events.")
+@doc("Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).")
 op getWebStream(
+  @query task?: string,
   @query session?: string,
   @query @minValue(0) after_seq?: int64,
   @header("Last-Event-ID") lastEventId?: string,

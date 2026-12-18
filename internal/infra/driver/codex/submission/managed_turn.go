@@ -1,0 +1,121 @@
+package submission
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
+)
+
+// SubmitManaged never infers steering from a busy thread. The RPC reply gives
+// the turn ID; the user item proves which client message actually entered it.
+func (s *State) SubmitManaged(handleCtx, ctx context.Context, input executionuc.Input) error {
+	if *s.Thread == "" || s.Callbacks.ActiveTurnID() != "" {
+		return errors.New("managed Codex thread is not idle")
+	}
+	client, err := uuid.NewRandom()
+	if err != nil {
+		return fmt.Errorf("allocate Codex message identity: %w", err)
+	}
+	delivery := userDelivery{
+		AttemptID: input.AttemptID,
+		ClientID:  client.String(),
+		Prompt:    input.Text,
+	}
+	method, params := s.turnRequest(input.Text, "", "")
+	const application = "application"
+	params["clientUserMessageId"] = delivery.ClientID
+	params["additionalContext"] = map[string]any{
+		launch.ServerName: map[string]string{"kind": application, "value": input.Context},
+	}
+	if barrierErr := s.publishBarrier(ctx, input.AttemptID, executionuc.GuidedInputSent); barrierErr != nil {
+		return barrierErr
+	}
+	return s.startManaged(handleCtx, ctx, method, params, delivery)
+}
+
+func (s *State) startManaged(
+	handleCtx, ctx context.Context,
+	method string,
+	params map[string]any,
+	delivery userDelivery,
+) error {
+	var pending earlyNotifications
+	var turn string
+	observe := func(frame framing.Envelope) error {
+		if frame.Method == framing.ItemStarted || frame.Method == framing.ItemCompleted {
+			n, ok := framing.DecodeNotification(frame.Params)
+			if ok && delivery.matches(frame, *s.Thread, n.TurnID) {
+				turn = n.TurnID
+			}
+		}
+		return pending.collectManaged(frame)
+	}
+	raw, err := s.Transport.Call(ctx, method, params, observe)
+	if err != nil {
+		if turn != "" {
+			return errors.Join(err, s.acceptManaged(handleCtx, delivery, turn, pending))
+		}
+		const internalError = -32603
+		if rpc, ok := errors.AsType[framing.RPCError](err); ok && *rpc.Code != internalError {
+			return executionuc.RefusalError{Cause: err}
+		}
+		return err
+	}
+	id, err := acceptedID(s.Seen, method, "", raw)
+	if err != nil {
+		return err
+	}
+	for turn == "" {
+		if pending.ended(*s.Thread, id) {
+			return fmt.Errorf("managed Codex turn %q ended without the submitted client message", id)
+		}
+		frame, e := s.Transport.Receive(ctx, nil)
+		if e != nil {
+			return fmt.Errorf("await Codex user message: %w", e)
+		}
+		if dispatchErr := s.Transport.Dispatch(ctx, frame, observe); dispatchErr != nil {
+			return dispatchErr
+		}
+	}
+	if turn != id {
+		return fmt.Errorf("managed Codex delivered input to turn %q instead of %q", turn, id)
+	}
+	return s.acceptManaged(handleCtx, delivery, id, pending)
+}
+
+func (p *earlyNotifications) ended(thread, id string) bool {
+	for i := range p.frames {
+		frame := &p.frames[i]
+		if frame.Method == framing.TurnCompleted {
+			if n, ok := framing.DecodeNotification(frame.Params); ok && n.ThreadID == thread && n.Turn.ID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *State) acceptManaged(ctx context.Context, d userDelivery, id string, pending earlyNotifications) error {
+	if _, seen := s.Seen[id]; seen {
+		return fmt.Errorf("managed Codex reused turn %q", id)
+	}
+	// A fresh Codex thread has no durable rollout until the first user item.
+	if s.Request.BackendID == "" && len(s.Seen) == 0 {
+		bound := executionuc.NewBackendBoundEvent(s.Request.Epoch, *s.Thread).ForAttempt(d.AttemptID)
+		if err := bound.Publish(ctx, s.Events); err != nil {
+			return err
+		}
+	}
+	if err := s.publishBarrier(ctx, d.AttemptID, executionuc.TurnAccepted); err != nil {
+		return err
+	}
+	s.Callbacks.StartManagedTurn(id, d.AttemptID)
+	s.Seen[id] = struct{}{}
+	return s.flush(ctx, pending.frames)
+}

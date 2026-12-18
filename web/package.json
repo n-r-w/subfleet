@@ -17,10 +17,12 @@
     "antd": "^6.7.4",
     "dompurify": "^3.5.1",
     "highlight.js": "^11.13.0",
+    "idb-keyval": "^6.3.0",
     "marked": "^18.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.5"
+    "react-router": "^8.5.5",
+    "react-virtuoso": "^4.18.27"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
@@ -31,6 +33,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.3.0",
     "openapi-typescript": "^7.13.0",
     "typescript": "^5.9.3",

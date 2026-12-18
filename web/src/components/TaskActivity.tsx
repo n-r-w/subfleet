@@ -1,9 +1,10 @@
 import { Button } from 'antd';
 import { useState } from 'react';
 import type { TaskSnapshot, WebSessionStatus } from '../api/types';
-import { formatTimestamp } from '../utils/format';
+import type { Workbench } from '../state/useWorkbench';
+import { ActivityItem, History, type HistoryPositions } from './History';
+import { Instruction, ManageChat } from './ManagedControls';
 import { SessionsPane } from './SessionsPane';
-import { WorkflowEventBody } from './WorkflowEventBody';
 
 interface ActivityProps {
   snapshot: TaskSnapshot;
@@ -19,7 +20,7 @@ export function Inspector({ snapshot, onSelect, selected }: { selected?: string 
     (s) =>
       (!role || s.agent === role) &&
       (!status || s.status === status) &&
-      [s.id, s.agent, s.description, s.initiator, s.cwd, s.physical_cwd].some((value) =>
+      [s.id, s.local_id, s.agent, s.description, s.initiator, s.cwd, s.physical_cwd].some((value) =>
         value.toLowerCase().includes(search.trim().toLowerCase()),
       ),
   );
@@ -85,24 +86,30 @@ export function Inspector({ snapshot, onSelect, selected }: { selected?: string 
 export function Timeline({
   snapshot,
   onSelect,
-  pages,
+  work,
+  positions,
+  current,
   loadOlder,
   busy,
-}: ActivityProps & { pages: TaskSnapshot[]; loadOlder: () => void; busy: boolean }) {
+}: ActivityProps & {
+  work: Workbench;
+  positions: HistoryPositions;
+  current: boolean;
+  loadOlder: () => void;
+  busy: boolean;
+}) {
   const { task, sessions, workflows } = snapshot;
-  const events = new Map(
-    pages
-      .slice()
-      .reverse()
-      .flatMap((page) => page.timeline.map((row) => [row.cursor, row] as const)),
-  );
-  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const chat = task.kind === 'managed' ? snapshot.chat : undefined;
+  const hasEvents = snapshot.timeline.length > 0;
   return (
     <>
       <header className="sf-task-head">
         <div className="sf-row">
           <strong>{task.title}</strong>
           <span data-state={task.status}>{task.status}</span>
+          {chat && (
+            <ManageChat id={task.id} title={task.title} chat={chat} work={work} current={current} />
+          )}
           {task.kind === 'external' && <b>View only</b>}
         </div>
         <div>
@@ -124,55 +131,48 @@ export function Timeline({
           </div>
         )}
       </header>
-      <div className="sf-scroll sf-timeline">
-        {pages.at(-1)?.has_more && (
-          <Button size="small" disabled={busy} onClick={loadOlder}>
-            Earlier activity
-          </Button>
-        )}
-        {[...events.values()].map((item) => {
-          const id = item.session_id;
-          const session = id ? byId.get(id) : undefined;
-          return (
-            <article key={item.cursor}>
-              <div className="sf-row">
-                <time>{formatTimestamp(item.created_at)}</time>
-                <strong>{item.kind.replaceAll('_', ' ')}</strong>
-                {id && (
-                  <Button size="small" onClick={() => onSelect(id)}>
-                    {session?.agent} · {id}
-                  </Button>
-                )}
-                {item.prompt_number && <span>#{item.prompt_number}</span>}
-                <b data-state={item.outcome}>{item.outcome}</b>
-              </div>
-              {session && <div>{session.description}</div>}
-              {item.workflow && <WorkflowEventBody event={item.workflow} />}
-            </article>
-          );
-        })}
-        {!events.size && <div className="sf-empty-pad">No recorded events</div>}
-        {workflows
-          .filter((run) => !task.workflow || run.run_id !== task.workflow.run_id || run.reason)
-          .map((run) => (
-            <div key={run.run_id}>
-              {run.workflow_id} · {run.stage_id} · {run.status} {run.reason}
-            </div>
+      {snapshot.has_more && (
+        <Button size="small" disabled={busy || !work.live} onClick={loadOlder}>
+          Earlier activity
+        </Button>
+      )}
+      {chat ? (
+        <>
+          {hasEvents ? (
+            <History snapshot={snapshot} onSelect={onSelect} positions={positions} />
+          ) : (
+            <div className="sf-empty-pad sf-history">No messages yet</div>
+          )}
+          <Instruction id={task.id} work={work} chat={chat} current={current} />
+        </>
+      ) : (
+        <div className="sf-scroll sf-timeline">
+          {snapshot.timeline.map((item) => (
+            <ActivityItem row={item} snapshot={snapshot} onSelect={onSelect} key={item.cursor} />
           ))}
-        {!!sessions.length && (
-          <details open={!events.size}>
-            <summary>Delegated sessions · {sessions.length}</summary>
-            {sessions.map((s) => (
-              <div key={s.id}>
-                <Button type="link" onClick={() => onSelect(s.id)}>
-                  {s.agent} · {s.id}
-                </Button>
-                {s.description} · {s.status} {s.outcome}
+          {!hasEvents && <div className="sf-empty-pad">No recorded events</div>}
+          {workflows
+            .filter((run) => !task.workflow || run.run_id !== task.workflow.run_id || run.reason)
+            .map((run) => (
+              <div key={run.run_id}>
+                {run.workflow_id} · {run.stage_id} · {run.status} {run.reason}
               </div>
             ))}
-          </details>
-        )}
-      </div>
+          {!!sessions.length && (
+            <details open={!hasEvents}>
+              <summary>Delegated sessions · {sessions.length}</summary>
+              {sessions.map((s) => (
+                <div key={s.id}>
+                  <Button type="link" onClick={() => onSelect(s.id)}>
+                    {s.agent} · {s.id}
+                  </Button>
+                  {s.description} · {s.status} {s.outcome}
+                </div>
+              ))}
+            </details>
+          )}
+        </div>
+      )}
     </>
   );
 }

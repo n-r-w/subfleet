@@ -9,6 +9,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
@@ -35,6 +39,9 @@ func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRo
  SELECT a.task_id,a.cursor,NULL FROM workflow_events e
  JOIN session_activity a ON a.run_id=e.run_id AND a.revision=e.revision
  WHERE e.kind='` + string(workflow.EventExit) + `'
+ UNION ALL
+ SELECT a.task_id,a.cursor,m.outcome FROM managed_events m JOIN session_activity a ON a.managed_event=m.id
+ WHERE m.outcome IS NOT NULL
  ) SELECT task_id,max(cursor),max(cursor) FILTER (WHERE outcome='` + string(execution.Failed) + `')
  FROM outcomes GROUP BY task_id ORDER BY max(cursor) DESC`
 	rows, err := s.reader.QueryContext(ctx, query)
@@ -82,17 +89,71 @@ func taskTimeline(
 	tx *sql.Tx,
 	q webmonitor.TaskRead,
 ) (_ []webmonitor.ActivityRow, _ bool, err error) {
+	return taskSlice(ctx, tx, q.ID, q.Before.OrElse(math.MaxInt64), q.Limit, false)
+}
+
+// ReadTaskActivity drains committed facts after a task-local high-water mark.
+// A cursor from a different task cannot silently skip this task's messages.
+func (s *Service) ReadTaskActivity(
+	ctx context.Context,
+	id string,
+	after int64,
+	limit int,
+) (_ []webmonitor.ActivityRow, _ bool, err error) {
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{
+		Isolation: sql.LevelDefault,
+		ReadOnly:  true,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() {
+		if rb := tx.Rollback(); rb != nil && !errors.Is(rb, sql.ErrTxDone) {
+			err = errors.Join(err, rb)
+		}
+	}()
+	if after != 0 {
+		const check = `SELECT EXISTS(SELECT 1 FROM session_activity WHERE task_id=? AND cursor=?)`
+		var valid bool
+		if err = tx.QueryRowContext(ctx, check, id, after).Scan(&valid); err != nil || !valid {
+			return nil, !valid, err
+		}
+	}
+	rows, _, err := taskSlice(ctx, tx, id, after, limit, true)
+	return rows, false, err
+}
+
+func taskSlice(
+	ctx context.Context,
+	tx *sql.Tx,
+	id string,
+	boundary int64,
+	limit int,
+	forward bool,
+) (_ []webmonitor.ActivityRow, _ bool, err error) {
 	const query = `SELECT a.cursor,a.session_id,coalesce(x.prompt_number,a.prompt_number),
- coalesce(x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
- ` + settlementOutcome + `,` + eventrow.Columns + `
+ coalesce(m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
+ ` + "coalesce(m.outcome," + settlementOutcome + `),m.id,coalesce(m.attempt_id,0),coalesce(m.item_id,''),
+ coalesce(CASE WHEN m.kind='input_sent' THEN i.prompt ELSE m.body END,''),
+ coalesce(i.delivery,''),coalesce(m.delta,0),coalesce(m.call_id,''),coalesce(t.tool,m.tool,''),
+ coalesce(t.target_id,''),coalesce(m.diagnostic,''),` + eventrow.Columns + `
  FROM session_activity a
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
- WHERE a.task_id=? AND a.cursor<? AND (a.run_id IS NOT NULL OR x.kind IN ` + settlementKinds + `
+ LEFT JOIN managed_events m ON m.id=a.managed_event
+ LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
+ LEFT JOIN managed_calls t ON t.id=m.call_id
+ WHERE a.task_id=? AND (m.id IS NOT NULL OR a.run_id IS NOT NULL OR x.kind IN ` + settlementKinds + `
  OR x.kind IN ('` + string(execution.SessionCreated) + `','` + string(execution.TurnAccepted) + `',
  '` + string(execution.TurnSteered) + `'))
- ORDER BY a.cursor DESC LIMIT ?`
-	rows, err := tx.QueryContext(ctx, query, q.ID, q.Before.OrElse(math.MaxInt64), q.Limit+1)
+ `
+	const previous = " AND a.cursor<? ORDER BY a.cursor DESC LIMIT ?"
+	const following = " AND a.cursor>? ORDER BY a.cursor LIMIT ?"
+	order := previous
+	if forward {
+		order = following
+	}
+	rows, err := tx.QueryContext(ctx, query+order, id, boundary, limit+1)
 	if err != nil {
 		return nil, false, fmt.Errorf("query task timeline: %w", err)
 	}
@@ -100,11 +161,13 @@ func taskTimeline(
 	var timeline []webmonitor.ActivityRow
 	more := false
 	for rows.Next() {
-		if len(timeline) == q.Limit {
+		if len(timeline) == limit {
 			more = true
 			break
 		}
 		var item webmonitor.ActivityRow
+		var fact chat.Item
+		var eventID mo.Option[int64]
 		var ms int64
 		event, scanErr := eventrow.Scan(
 			rows,
@@ -114,14 +177,27 @@ func taskTimeline(
 			&item.Kind,
 			&ms,
 			&item.Outcome,
+			&eventID,
+			&fact.AttemptID,
+			&fact.ID,
+			&fact.Text,
+			&fact.Delivery,
+			&fact.Delta,
+			&fact.CallID,
+			&fact.Tool,
+			&fact.TargetID,
+			&fact.Diagnostic,
 		)
 		if scanErr != nil {
 			return nil, false, fmt.Errorf("scan task activity: %w", scanErr)
 		}
 		item.CreatedAt = time.UnixMilli(ms).UTC()
 		item.Workflow = event
+		item.Chat = mo.TupleToOption(fact, eventID.IsSome())
 		timeline = append(timeline, item)
 	}
-	slices.Reverse(timeline)
+	if !forward {
+		slices.Reverse(timeline)
+	}
 	return timeline, more, rows.Err()
 }

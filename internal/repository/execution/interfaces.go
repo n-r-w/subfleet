@@ -11,6 +11,7 @@ import (
 
 // AssignmentWriter binds the initial run and its failed-start disposition to session transactions.
 type AssignmentWriter interface {
+	CreateStandalone(context.Context, *sql.Tx, string, delegation.Origin, workflow.Run) error
 	CreateAssignment(
 		ctx context.Context,
 		tx *sql.Tx,

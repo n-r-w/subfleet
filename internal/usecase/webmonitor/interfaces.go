@@ -7,6 +7,8 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -90,6 +92,7 @@ type WebEventQuery struct {
 
 // TaskRow contains navigation facts, not transcript bodies or launch credentials.
 type TaskRow struct {
+	Chat                                                   mo.Option[chat.State]
 	ID                                                     string
 	Configuration, Title                                   mo.Option[string]
 	Registered                                             bool
@@ -109,6 +112,7 @@ type RunRow struct {
 
 // ActivityRow describes one observed task event at its committed position.
 type ActivityRow struct {
+	Chat         mo.Option[chat.Item]
 	Cursor       int64
 	CreatedAt    time.Time
 	Kind         execution.EventKind
@@ -144,6 +148,7 @@ type OutcomeRow struct {
 
 // SessionQueryRepository queries canonical project summaries, paginated sessions, session detail, and history pages.
 type SessionQueryRepository interface {
+	ReadTaskActivity(context.Context, string, int64, int) ([]ActivityRow, bool, error)
 	ListTaskRows(context.Context, []FaultOverride) ([]TaskRow, error)
 	ListOutcomeRows(context.Context) ([]OutcomeRow, error)
 	ReadTask(context.Context, TaskRead) (TaskRecord, bool, error)
@@ -155,6 +160,7 @@ type SessionQueryRepository interface {
 
 // SessionSource exposes live write faults and fleet/session notification subscriptions.
 type SessionSource interface {
+	ChatFaults() map[string]chat.State
 	InspectLiveFaults() map[string]delegation.View
 	SubscribeChanges() <-chan struct{}
 	SubscribeHistory(id string) (<-chan struct{}, func())

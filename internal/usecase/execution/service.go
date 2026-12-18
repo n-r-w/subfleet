@@ -8,10 +8,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // Service owns active actors and admission.
 type Service struct {
+	managed         managedRuntime
 	workflows       WorkflowSupport
 	repo            SessionRepository
 	views           ViewReader
@@ -32,6 +34,7 @@ type Service struct {
 
 // Service provides session execution and lifecycle ports.
 var (
+	_ workbench.Execution     = (*Service)(nil)
 	_ mcp.Sessions            = (*Service)(nil)
 	_ daemon.SessionLifecycle = (*Service)(nil)
 )
@@ -47,6 +50,7 @@ func New(
 	drivers map[driver.Kind]Driver,
 ) *Service {
 	return &Service{
+		managed:         managedRuntime{},
 		workflows:       workflows,
 		repo:            repo,
 		views:           views,

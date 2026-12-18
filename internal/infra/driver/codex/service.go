@@ -20,7 +20,7 @@ type operations struct {
 	validateExtraArgs func(args []string) error
 	launch            func(
 		ctx context.Context,
-		snapshot launch.Snapshot,
+		snapshot launch.Plan,
 		req executionuc.LaunchRequest,
 		events chan<- executionuc.DriverEvent,
 		ops operations,
@@ -40,6 +40,7 @@ type Service struct {
 var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
 	_ executionuc.Driver            = (*Service)(nil)
+	_ executionuc.ManagedDriver     = (*Service)(nil)
 )
 
 // New constructs the Codex adapter with its production CLI compatibility routes and client version.
@@ -109,6 +110,9 @@ func defaultOperations(clientVersion string) operations {
 			return nil
 		},
 		submit: func(s *protocol, handleCtx, ctx context.Context, input executionuc.Input) error {
+			if s.plan.Bridge.IsSome() {
+				return s.submission.SubmitManaged(handleCtx, ctx, input)
+			}
 			return s.submission.Submit(handleCtx, ctx, input)
 		},
 		observe: func(s *protocol, ctx context.Context) func(framing.Envelope) error {

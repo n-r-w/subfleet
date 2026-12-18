@@ -98,6 +98,7 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 	}
 	return webapi.GetTask200JSONResponse{
 		Task:    mapTask(&view.Task),
+		Chat:    mapChat(view.Chat),
 		Cursor:  view.Cursor,
 		HasMore: view.HasMore,
 		Sessions: lo.Map(
@@ -170,7 +171,22 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 	if value, ok := item.Outcome.Get(); ok {
 		outcome = new(webapi.WebSessionOutcome(value))
 	}
+	var entry *webapi.WebChatItem
+	if c, ok := item.Chat.Get(); ok {
+		entry = &webapi.WebChatItem{
+			AttemptId: c.AttemptID,
+			ItemId:    c.ID,
+			Text:      mo.EmptyableToOption(c.Text).ToPointer(),
+			CallId:    mo.EmptyableToOption(c.CallID).ToPointer(),
+			Tool:      mo.EmptyableToOption(c.Tool).ToPointer(),
+			Delta:     mo.EmptyableToOption(c.Delta).ToPointer(),
+			TargetId:  mo.EmptyableToOption(c.TargetID).ToPointer(),
+			Delivery:  mo.EmptyableToOption(string(c.Delivery)).ToPointer(),
+			Error:     mo.EmptyableToOption(c.Diagnostic).ToPointer(),
+		}
+	}
 	return webapi.WebTaskActivity{
+		Chat:         entry,
 		Cursor:       item.Cursor,
 		Kind:         string(item.Kind),
 		CreatedAt:    item.CreatedAt,

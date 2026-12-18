@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	workbench "github.com/n-r-w/subfleet/internal/usecase/workbench"
+
 	"github.com/samber/mo"
 
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -37,6 +39,7 @@ var outsideRepository = regexp.MustCompile(
 type Service struct{}
 
 var (
+	_ workbench.Directories           = (*Service)(nil)
 	_ workflow.ProjectDirResolver     = (*Service)(nil)
 	_ orchestrator.ProjectDirResolver = (*Service)(nil)
 	_ executionuc.ProjectDirResolver  = (*Service)(nil)

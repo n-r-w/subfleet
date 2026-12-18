@@ -533,11 +533,66 @@ paths:
       tags:
         - web
         - streaming
+  /api/v1/web/launch-options:
+    get:
+      operationId: GetLaunchOptions
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebLaunchOptions'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+  /api/v1/web/operations/{operationId}:
+    get:
+      operationId: GetOperation
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
   /api/v1/web/stream:
     get:
       operationId: GetWebStream
-      description: Unified per-tab SSE stream delivering fleet_changed, session_updated, session_missing, and atomic transcript_patches events.
+      description: Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
       parameters:
+        - name: task
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: session
           in: query
           required: false
@@ -587,6 +642,42 @@ paths:
         - web
         - streaming
   /api/v1/web/tasks:
+    post:
+      operationId: CreateTask
+      parameters: []
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebCreateTask'
     get:
       operationId: GetTasks
       parameters:
@@ -677,6 +768,47 @@ paths:
       tags:
         - web
   /api/v1/web/tasks/{id}:
+    patch:
+      operationId: RenameTask
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebTitle'
     get:
       operationId: GetTask
       parameters:
@@ -728,6 +860,127 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - web
+  /api/v1/web/tasks/{id}/messages:
+    post:
+      operationId: SendMessage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebMessage'
+  /api/v1/web/tasks/{id}/open:
+    post:
+      operationId: OpenTask
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebIntent'
+  /api/v1/web/workspace-resolution:
+    post:
+      operationId: ResolveWorkspace
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebResolution'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebWorkspace'
   /api/v1/workflow-errors:
     get:
       operationId: GetWorkflowErrors
@@ -1851,6 +2104,90 @@ components:
         - TranscriptToolPending
         - TranscriptToolSucceeded
         - TranscriptToolFailed
+    WebChat:
+      type: object
+      required:
+        - status
+        - epoch
+        - revision
+        - can_send
+        - can_open
+      properties:
+        status:
+          type: string
+        epoch:
+          type: integer
+          format: int64
+        revision:
+          type: integer
+          format: int64
+        attempt_id:
+          type: integer
+          format: int64
+        delivery:
+          type: string
+        outcome:
+          $ref: '#/components/schemas/WebSessionOutcome'
+        error:
+          type: string
+        can_send:
+          type: boolean
+        can_open:
+          type: boolean
+    WebChatItem:
+      type: object
+      required:
+        - attempt_id
+        - item_id
+      properties:
+        attempt_id:
+          type: integer
+          format: int64
+        item_id:
+          type: string
+        text:
+          type: string
+        delivery:
+          type: string
+        delta:
+          type: boolean
+        call_id:
+          type: string
+        tool:
+          type: string
+        target_id:
+          type: string
+        error:
+          type: string
+      description: Stable item coordinates within a managed attempt. A full update replaces prior deltas.
+    WebCommandError:
+      type: object
+      required:
+        - error
+        - recovery
+      properties:
+        error:
+          type: string
+        field:
+          type: string
+        recovery:
+          type: string
+        current:
+          $ref: '#/components/schemas/WebChat'
+    WebCreateTask:
+      type: object
+      required:
+        - operation_id
+        - physical_cwd
+      properties:
+        operation_id:
+          type: string
+        physical_cwd:
+          type: string
+        workflow:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebWorkspace'
     WebFileErrorCode:
       type: string
       enum:
@@ -1956,6 +2293,44 @@ components:
         - WebGroupFeed
         - WebGroupActivity
         - WebGroupProject
+    WebIntent:
+      type: object
+      required:
+        - operation_id
+      properties:
+        operation_id:
+          type: string
+    WebLaunchOptions:
+      type: object
+      required:
+        - configurations
+        - revision
+        - directories
+        - workflows
+      properties:
+        configurations:
+          type: array
+          items:
+            type: string
+        revision:
+          type: string
+        directories:
+          type: array
+          items:
+            type: string
+        workflows:
+          type: array
+          items:
+            type: string
+    WebMessage:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
     WebMode:
       type: string
       enum:
@@ -1965,6 +2340,45 @@ components:
       x-enum-varnames:
         - WebModeLocal
         - WebModeLAN
+    WebReceipt:
+      type: object
+      required:
+        - task_id
+        - kind
+        - epoch
+        - disposition
+      properties:
+        task_id:
+          type: string
+        kind:
+          type: string
+        epoch:
+          type: integer
+          format: int64
+        attempt_id:
+          type: integer
+          format: int64
+        disposition:
+          type: string
+        error:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
+      description: Admission is not evidence that an assistant accepted input.
+    WebResolution:
+      type: object
+      required:
+        - physical_cwd
+        - workflows
+      properties:
+        physical_cwd:
+          type: string
+        workflows:
+          type: array
+          items:
+            type: string
+      allOf:
+        - $ref: '#/components/schemas/WebWorkspace'
     WebSessionDetail:
       type: object
       required:
@@ -2239,6 +2653,8 @@ components:
         - created_at
         - kind
       properties:
+        chat:
+          $ref: '#/components/schemas/WebChatItem'
         cursor:
           type: integer
           format: int64
@@ -2321,6 +2737,8 @@ components:
         - timeline
         - has_more
       properties:
+        chat:
+          $ref: '#/components/schemas/WebChat'
         task:
           $ref: '#/components/schemas/WebTask'
         cursor:
@@ -2411,6 +2829,28 @@ components:
           type: integer
         has_more:
           type: boolean
+    WebTitle:
+      type: object
+      required:
+        - title
+      properties:
+        title:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
+    WebWorkspace:
+      type: object
+      required:
+        - cwd
+        - configuration
+        - revision
+      properties:
+        cwd:
+          type: string
+        configuration:
+          type: string
+        revision:
+          type: string
     WorkflowError:
       type: object
       required:

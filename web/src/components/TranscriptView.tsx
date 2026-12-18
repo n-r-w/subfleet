@@ -15,12 +15,22 @@ import {
   formatShortTime,
   hasExpandableTranscriptBody,
 } from '../utils/format';
+import { CopyButton } from './CopyButton';
 import type { OpenFile } from './fileviewer/linkText';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 
 const SCROLL_THRESHOLD_PX = 20;
 
+export interface TranscriptPosition {
+  activeKeys: string[];
+  autoFollow: boolean;
+  top: number;
+  anchor?: string;
+  offset: number;
+}
+
 export interface TranscriptViewProps {
+  positions?: Map<string, TranscriptPosition>;
   sessionId: string;
   lastEventSeq?: number;
   onOpenFile?: OpenFile;
@@ -29,24 +39,47 @@ export interface TranscriptViewProps {
 }
 
 export function TranscriptView({
+  positions,
   sessionId,
   lastEventSeq,
   onOpenFile,
   entries,
   subagentRoles,
 }: TranscriptViewProps) {
-  const [prevSessionId, setPrevSessionId] = useState(sessionId);
-  const [activeKeys, setActiveKeys] = useState<string[]>([]);
-  const [autoFollow, setAutoFollow] = useState<boolean>(true);
-  const [isScrolledFromTop, setIsScrolledFromTop] = useState<boolean>(false);
+  const [saved] = useState(() => positions?.get(sessionId));
+  const [activeKeys, setActiveKeys] = useState<string[]>(saved?.activeKeys ?? []);
+  const [autoFollow, setAutoFollow] = useState(saved?.autoFollow ?? true);
+  const [isScrolledFromTop, setIsScrolledFromTop] = useState(
+    (saved?.top ?? 0) > SCROLL_THRESHOLD_PX,
+  );
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  if (prevSessionId !== sessionId) {
-    setPrevSessionId(sessionId);
-    setActiveKeys([]);
-    setAutoFollow(true);
-    setIsScrolledFromTop(false);
-  }
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !saved || saved.autoFollow) return;
+    const target = saved.anchor && el.querySelector<HTMLElement>(`[data-entry="${saved.anchor}"]`);
+    el.scrollTop = target
+      ? target.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.offset
+      : saved.top;
+  }, [saved]);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !positions) return;
+    return () => {
+      const top = el.getBoundingClientRect().top;
+      const anchor = Array.from(el.querySelectorAll<HTMLElement>('[data-entry]')).find(
+        (row) => (row.closest('.sf-entry-panel') ?? row).getBoundingClientRect().bottom > top,
+      );
+      positions.set(sessionId, {
+        autoFollow,
+        activeKeys,
+        top: el.scrollTop,
+        anchor: anchor?.dataset.entry,
+        offset: anchor ? anchor.getBoundingClientRect().top - top : 0,
+      });
+    };
+  }, [positions, sessionId, autoFollow, activeKeys]);
 
   useLayoutEffect(() => {
     if (!autoFollow) {
@@ -135,7 +168,7 @@ export function TranscriptView({
           showArrow: expandable,
           className: `sf-entry-panel sf-entry-${entry.kind} sf-status-${entry.status}${expandable ? '' : ' sf-entry-static'}`,
           label: (
-            <div className="sf-entry-header">
+            <div className="sf-entry-header" data-entry={key}>
               <div className="sf-entry-header-left">
                 <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
                   {entryKindLabel(entry.kind)}
@@ -149,7 +182,12 @@ export function TranscriptView({
                   {preview}
                 </span>
               </div>
-              <span className="sf-entry-time">{formatShortTime(entry.created_at)}</span>
+              <span className="sf-entry-time">
+                <time>{formatShortTime(entry.created_at)}</time>
+                {(entry.kind === 'answer' || entry.kind === 'prompt') && entry.text && (
+                  <CopyButton message text={entry.text} />
+                )}
+              </span>
             </div>
           ),
           children: expandable ? (

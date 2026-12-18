@@ -213,6 +213,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/launch-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetLaunchOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/operations/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetOperation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/stream": {
         parameters: {
             query?: never;
@@ -220,7 +252,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Unified per-tab SSE stream delivering fleet_changed, session_updated, session_missing, and atomic transcript_patches events. */
+        /** @description Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state). */
         get: operations["GetWebStream"];
         put?: never;
         post?: never;
@@ -239,7 +271,7 @@ export interface paths {
         };
         get: operations["GetTasks"];
         put?: never;
-        post?: never;
+        post: operations["CreateTask"];
         delete?: never;
         options?: never;
         head?: never;
@@ -273,6 +305,54 @@ export interface paths {
         get: operations["GetTask"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["RenameTask"];
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SendMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["OpenTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/workspace-resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ResolveWorkspace"];
         delete?: never;
         options?: never;
         head?: never;
@@ -762,6 +842,44 @@ export interface components {
          * @enum {string}
          */
         TranscriptToolState: "pending" | "succeeded" | "failed";
+        WebChat: {
+            status: string;
+            /** Format: int64 */
+            epoch: number;
+            /** Format: int64 */
+            revision: number;
+            /** Format: int64 */
+            attempt_id?: number;
+            delivery?: string;
+            outcome?: components["schemas"]["WebSessionOutcome"];
+            error?: string;
+            can_send: boolean;
+            can_open: boolean;
+        };
+        /** @description Stable item coordinates within a managed attempt. A full update replaces prior deltas. */
+        WebChatItem: {
+            /** Format: int64 */
+            attempt_id: number;
+            item_id: string;
+            text?: string;
+            delivery?: string;
+            delta?: boolean;
+            call_id?: string;
+            tool?: string;
+            target_id?: string;
+            error?: string;
+        };
+        WebCommandError: {
+            error: string;
+            field?: string;
+            recovery: string;
+            current?: components["schemas"]["WebChat"];
+        };
+        WebCreateTask: {
+            operation_id: string;
+            physical_cwd: string;
+            workflow?: string;
+        } & components["schemas"]["WebWorkspace"];
         /**
          * @description Machine-readable error code for Web Monitor file viewer failures.
          * @enum {string}
@@ -805,11 +923,38 @@ export interface components {
         };
         /** @enum {string} */
         WebGrouping: "feed" | "activity" | "project";
+        WebIntent: {
+            operation_id: string;
+        };
+        WebLaunchOptions: {
+            configurations: string[];
+            revision: string;
+            directories: string[];
+            workflows: string[];
+        };
+        WebMessage: {
+            text: string;
+        } & components["schemas"]["WebIntent"];
         /**
          * @description Active web monitoring access mode reported by the listener.
          * @enum {string}
          */
         WebMode: "local" | "lan";
+        /** @description Admission is not evidence that an assistant accepted input. */
+        WebReceipt: {
+            task_id: string;
+            kind: string;
+            /** Format: int64 */
+            epoch: number;
+            /** Format: int64 */
+            attempt_id?: number;
+            disposition: string;
+            error?: string;
+        } & components["schemas"]["WebIntent"];
+        WebResolution: {
+            physical_cwd: string;
+            workflows: string[];
+        } & components["schemas"]["WebWorkspace"];
         /** @description Full metadata for a selected session, including live storage fault overlay. */
         WebSessionDetail: {
             id: string;
@@ -926,6 +1071,7 @@ export interface components {
             workflow?: components["schemas"]["WebTaskWorkflow"];
         };
         WebTaskActivity: {
+            chat?: components["schemas"]["WebChatItem"];
             /** Format: int64 */
             cursor: number;
             /** Format: date-time */
@@ -961,6 +1107,7 @@ export interface components {
             path?: string;
         };
         WebTaskResponse: {
+            chat?: components["schemas"]["WebChat"];
             task: components["schemas"]["WebTask"];
             /**
              * Format: int64
@@ -997,6 +1144,14 @@ export interface components {
             total: number;
             matching: number;
             has_more: boolean;
+        };
+        WebTitle: {
+            title: string;
+        } & components["schemas"]["WebIntent"];
+        WebWorkspace: {
+            cwd: string;
+            configuration: string;
+            revision: string;
         };
         /** @description A workflow operation that failed, with its known ownership and original diagnostic. */
         WorkflowError: {
@@ -1693,9 +1848,79 @@ export interface operations {
             };
         };
     };
+    GetLaunchOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebLaunchOptions"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
     GetWebStream: {
         parameters: {
             query?: {
+                task?: string;
                 session?: string;
                 after_seq?: number;
             };
@@ -1791,6 +2016,57 @@ export interface operations {
             };
         };
     };
+    CreateTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebCreateTask"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
     GetTaskOutcomes: {
         parameters: {
             query?: never;
@@ -1868,6 +2144,216 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    RenameTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebTitle"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    SendMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebMessage"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    OpenTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebIntent"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    ResolveWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebWorkspace"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebResolution"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
                 };
             };
         };

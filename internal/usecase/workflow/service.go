@@ -23,6 +23,7 @@ type Service struct {
 
 // Service serves the workflow tools, session worker and local operator.
 var (
+	_ executionuc.ManagedWorkflow  = (*Service)(nil)
 	_ mcp.Workflows                = (*Service)(nil)
 	_ executionuc.WorkflowSupport  = (*Service)(nil)
 	_ operator.WorkflowDiagnostics = (*Service)(nil)

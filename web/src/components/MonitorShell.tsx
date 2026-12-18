@@ -1,8 +1,8 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
-import { ApiError, fetchSessionDetail, fetchTask, postReload } from '../api/client';
+import { ApiError, fetchSessionDetail, postReload } from '../api/client';
 import type { SessionDetailCache } from '../api/types';
 import {
   deriveActiveWorkflow,
@@ -13,16 +13,20 @@ import type { ThemeMode } from '../state/theme';
 import { useLinkedEntries } from '../state/useAvailableFiles';
 import { useOutcomes } from '../state/useOutcomes';
 import { usePanels } from '../state/usePanels';
+import { useTask } from '../state/useTask';
 import { sessionDetailQueryKey, useWebStream } from '../state/useWebStream';
+import { useWorkbench } from '../state/useWorkbench';
 import { Chats, taskPath } from './Chats';
 import { FileViewerDrawer } from './fileviewer/FileViewerDrawer';
 import type { FileRequest, FileTarget } from './fileviewer/linkText';
+import type { HistoryPositions } from './History';
+import { Launch } from './Launch';
 import { Panel } from './Panel';
 import { SessionHeader } from './SessionHeader';
 import { Inspector, Timeline } from './TaskActivity';
 
 import { TopBar } from './TopBar';
-import { TranscriptView } from './TranscriptView';
+import { type TranscriptPosition, TranscriptView } from './TranscriptView';
 
 const NARROW_MEDIA_QUERY = '(max-width: 991px)';
 function useIsNarrowViewport(): boolean {
@@ -56,6 +60,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { taskId, sessionId } = useParams();
   const location = useLocation();
   const panels = usePanels();
+  const [positions] = useState(() => new Map<string, TranscriptPosition>());
   const review = useRef<HTMLElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -111,8 +116,15 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     }
   }, [queryClient, sessionId]);
 
+  const owner = sessionDetail?.session.root_orchestrator_id;
+  const id = taskId || owner;
+  const { query: task, loading, loadOlder, olderError, reset } = useTask(id);
+  const snapshot = task.data;
+  const [historyPositions] = useState<HistoryPositions>(() => new Map());
   const { connectionState, isSessionMissing, reconnectNow } = useWebStream({
     sessionId,
+    taskId: !sessionId ? snapshot?.task.id : undefined,
+    reset,
     sessionDetailReady: Boolean(
       sessionId && sessionDetail?.session.id === sessionId && !detailNotFound,
     ),
@@ -122,19 +134,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const linkedEntries = useLinkedEntries(visibleEntries);
   const activeWorkflow = useMemo(() => deriveActiveWorkflow(visibleEntries), [visibleEntries]);
 
-  const owner = sessionDetail?.session.root_orchestrator_id;
-  const id = taskId || owner;
-  const task = useInfiniteQuery({
-    queryKey: ['task', id],
-    enabled: !!id,
-    initialPageParam: undefined as number | undefined,
-    queryFn: ({ signal, pageParam }) => fetchTask(id as string, pageParam, signal),
-    getNextPageParam: (last) => (last.has_more ? last.timeline[0]?.cursor : undefined),
-  });
-  const pages = task.data?.pages;
-  const snapshot = pages?.[0];
+  const work = useWorkbench(connectionState === 'live', snapshot);
   const { unseen, error } = useOutcomes(snapshot);
   const { chats, activity, overlay, dismiss } = panels;
+  const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
   const failures = [...unseen.values()].filter((label) => label === 'New failure').length;
   const handleSelectSession = (target: string) => {
     dismiss();
@@ -158,7 +161,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   useEffect(() => {
     function handleEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented || fileStack.length) return;
-      if (overlay) dismiss();
+      if (overlay) closeOverlay();
       else if (sessionId) closeReview();
     }
     window.addEventListener('keydown', handleEscape);
@@ -218,6 +221,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           onSelectSession={handleSelectSession}
         />
         <TranscriptView
+          key={sessionId}
+          positions={positions}
           onOpenFile={(request) => setFileStack([request])}
           sessionId={sessionDetail.session.id}
           lastEventSeq={sessionDetail.last_event_seq}
@@ -269,13 +274,25 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
       <div className="sf-work" ref={panels.container}>
         {overlay && (
-          <button type="button" aria-label="Dismiss panel" className="sf-shade" onClick={dismiss} />
+          <button
+            type="button"
+            aria-label="Dismiss panel"
+            className="sf-shade"
+            onClick={closeOverlay}
+          />
         )}
         <Panel panel={chats} inert={overlay === 'Activity'}>
-          <Chats selected={id} onSelect={dismiss} unseen={unseen} error={error} />
+          <Chats
+            launch={<Launch work={work} dismiss={dismiss} />}
+            selected={id}
+            onSelect={dismiss}
+            unseen={unseen}
+            error={error}
+          />
         </Panel>
         <main inert={!!overlay}>
           <section className="sf-task" inert={!!sessionId} key={id}>
+            {olderError && <div role="alert">{olderError.message}</div>}
             {task.error && (
               <div role="alert">
                 {task.error.message}{' '}
@@ -295,14 +312,15 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             ) : task.isLoading ? (
               <Spin />
             ) : (
-              snapshot &&
-              pages && (
+              snapshot && (
                 <Timeline
                   snapshot={snapshot}
-                  pages={pages}
+                  work={work}
+                  positions={historyPositions}
+                  current={!task.error && !task.isFetching}
                   onSelect={handleSelectSession}
-                  busy={task.isFetching}
-                  loadOlder={() => task.fetchNextPage()}
+                  busy={loading}
+                  loadOlder={loadOlder}
                 />
               )
             )}

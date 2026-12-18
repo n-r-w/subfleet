@@ -15,8 +15,93 @@ import (
 	context "context"
 	reflect "reflect"
 
+	chat "github.com/n-r-w/subfleet/internal/domain/chat"
 	gomock "go.uber.org/mock/gomock"
 )
+
+// MockWorkbenchUsecase is a mock of WorkbenchUsecase interface.
+type MockWorkbenchUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockWorkbenchUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockWorkbenchUsecaseMockRecorder is the mock recorder for MockWorkbenchUsecase.
+type MockWorkbenchUsecaseMockRecorder struct {
+	mock *MockWorkbenchUsecase
+}
+
+// NewMockWorkbenchUsecase creates a new mock instance.
+func NewMockWorkbenchUsecase(ctrl *gomock.Controller) *MockWorkbenchUsecase {
+	mock := &MockWorkbenchUsecase{ctrl: ctrl}
+	mock.recorder = &MockWorkbenchUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockWorkbenchUsecase) EXPECT() *MockWorkbenchUsecaseMockRecorder {
+	return m.recorder
+}
+
+// Execute mocks base method.
+func (m *MockWorkbenchUsecase) Execute(arg0 context.Context, arg1 Command) (chat.Receipt, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Execute", arg0, arg1)
+	ret0, _ := ret[0].(chat.Receipt)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Execute indicates an expected call of Execute.
+func (mr *MockWorkbenchUsecaseMockRecorder) Execute(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Execute", reflect.TypeOf((*MockWorkbenchUsecase)(nil).Execute), arg0, arg1)
+}
+
+// LaunchOptions mocks base method.
+func (m *MockWorkbenchUsecase) LaunchOptions(arg0 context.Context) (LaunchOptions, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LaunchOptions", arg0)
+	ret0, _ := ret[0].(LaunchOptions)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LaunchOptions indicates an expected call of LaunchOptions.
+func (mr *MockWorkbenchUsecaseMockRecorder) LaunchOptions(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LaunchOptions", reflect.TypeOf((*MockWorkbenchUsecase)(nil).LaunchOptions), arg0)
+}
+
+// Operation mocks base method.
+func (m *MockWorkbenchUsecase) Operation(arg0 context.Context, arg1 string) (chat.Receipt, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Operation", arg0, arg1)
+	ret0, _ := ret[0].(chat.Receipt)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Operation indicates an expected call of Operation.
+func (mr *MockWorkbenchUsecaseMockRecorder) Operation(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Operation", reflect.TypeOf((*MockWorkbenchUsecase)(nil).Operation), arg0, arg1)
+}
+
+// ResolveWorkspace mocks base method.
+func (m *MockWorkbenchUsecase) ResolveWorkspace(arg0 context.Context, arg1 Workspace) (Resolution, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveWorkspace", arg0, arg1)
+	ret0, _ := ret[0].(Resolution)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveWorkspace indicates an expected call of ResolveWorkspace.
+func (mr *MockWorkbenchUsecaseMockRecorder) ResolveWorkspace(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveWorkspace", reflect.TypeOf((*MockWorkbenchUsecase)(nil).ResolveWorkspace), arg0, arg1)
+}
 
 // MockFileUsecase is a mock of FileUsecase interface.
 type MockFileUsecase struct {

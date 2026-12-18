@@ -35,11 +35,13 @@ function Card({ task }: { task: TaskCard }) {
 
 export function Chats({
   selected,
+  launch,
   unseen,
   onSelect,
   error,
 }: {
   selected?: string;
+  launch: React.ReactNode;
   unseen: Map<string, string>;
   onSelect: () => void;
   error: Error | null;
@@ -91,14 +93,17 @@ export function Chats({
   return (
     <>
       <div className="sf-chat-tools">
-        <Input
-          size="small"
-          placeholder="Search chats"
-          aria-label="Search chats"
-          allowClear
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <div className="sf-row">
+          {launch}
+          <Input
+            size="small"
+            placeholder="Search chats"
+            aria-label="Search chats"
+            allowClear
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
         <div className="sf-row">
           <select
             aria-label="Grouping"

@@ -33,7 +33,7 @@ func (s *Service) ActivateWorkflow(
 	ctx context.Context,
 	creds delegation.Credentials,
 	req mcpcontroller.Activation,
-) (workflow.Run, error) {
+) (_ workflow.Run, err error) {
 	catalog, err := s.requireWorkflowCatalog()
 	if err != nil {
 		return workflow.Run{}, err
@@ -42,6 +42,11 @@ func (s *Service) ActivateWorkflow(
 	if err != nil {
 		return workflow.Run{}, err
 	}
+	ctx, err = s.beginCall(ctx, &actor, activateCall)
+	if err != nil {
+		return workflow.Run{}, err
+	}
+	defer func() { s.finishCall(ctx, actor, err) }()
 	replace := mo.None[Selection]()
 	if selected, ok := req.Replace.Get(); ok {
 		replace = mo.Some(Selection(selected))
@@ -61,8 +66,8 @@ func (s *Service) FindWorkflows(
 	creds delegation.Credentials,
 	cwd string,
 ) ([]mcpcontroller.Candidate, error) {
-	if err := s.requireContinuation(ctx); err != nil {
-		return nil, err
+	if checkErr := s.requireContinuation(ctx); checkErr != nil {
+		return nil, checkErr
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
 	if err != nil {
@@ -85,8 +90,8 @@ func (s *Service) InspectWorkflow(
 	creds delegation.Credentials,
 	runID string,
 ) (workflow.Run, error) {
-	if err := s.requireContinuation(ctx); err != nil {
-		return workflow.Run{}, err
+	if checkErr := s.requireContinuation(ctx); checkErr != nil {
+		return workflow.Run{}, checkErr
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
 	if err != nil {
@@ -100,14 +105,19 @@ func (s *Service) TransitionWorkflow(
 	ctx context.Context,
 	creds delegation.Credentials,
 	req mcpcontroller.Move,
-) (workflow.Run, bool, error) {
-	if err := s.requireContinuation(ctx); err != nil {
-		return workflow.Run{}, false, err
+) (_ workflow.Run, _ bool, err error) {
+	if checkErr := s.requireContinuation(ctx); checkErr != nil {
+		return workflow.Run{}, false, checkErr
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
 	if err != nil {
 		return workflow.Run{}, false, err
 	}
+	ctx, err = s.beginCall(ctx, &actor, transitionCall)
+	if err != nil {
+		return workflow.Run{}, false, err
+	}
+	defer func() { s.finishCall(ctx, actor, err) }()
 	transition, err := s.workflows.Transition(ctx, s.workflowWriter(actor), Move{
 		Run:    Selection(req.Run),
 		To:     req.To,
@@ -126,14 +136,19 @@ func (s *Service) ExitWorkflow(
 	creds delegation.Credentials,
 	run mcpcontroller.Selection,
 	reason string,
-) (workflow.Run, error) {
-	if err := s.requireContinuation(ctx); err != nil {
-		return workflow.Run{}, err
+) (_ workflow.Run, err error) {
+	if checkErr := s.requireContinuation(ctx); checkErr != nil {
+		return workflow.Run{}, checkErr
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
 	if err != nil {
 		return workflow.Run{}, err
 	}
+	ctx, err = s.beginCall(ctx, &actor, exitCall)
+	if err != nil {
+		return workflow.Run{}, err
+	}
+	defer func() { s.finishCall(ctx, actor, err) }()
 	return s.workflows.Exit(ctx, s.workflowWriter(actor), Selection(run), reason)
 }
 
