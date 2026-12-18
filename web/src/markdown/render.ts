@@ -27,7 +27,7 @@ const FORBIDDEN_TAGS = [
   'select',
 ];
 
-const APP_ROUTE = /^\/(?:files|projects|sessions)\//;
+const APP_ROUTE = /^\/(?:projects|sessions)\//;
 const FILE_ROUTE = /^\/files\/[^/#?]+(?:$|[#?])/;
 const IMAGE_ROUTE = /^\/api\/v1\/web\/files\/[^/#?]+\/content$/;
 
@@ -48,9 +48,8 @@ function sanitize(html: string, allowAppRoutes: boolean, files?: ReturnType<type
       if (
         !SAFE_URI_PATTERN.test(href) ||
         (href.startsWith('/') &&
-          !(allowAppRoutes
-            ? APP_ROUTE.test(href)
-            : FILE_ROUTE.test(href) && files?.routes.has(href)))
+          !(allowAppRoutes && APP_ROUTE.test(href)) &&
+          !(FILE_ROUTE.test(href) && files?.routes.has(href)))
       ) {
         node.removeAttribute('href');
       } else if (EXTERNAL_HTTP_PATTERN.test(href)) {
@@ -170,8 +169,11 @@ export function renderSafeMarkdown(
   options?: { fileLinks?: TranscriptFileLink[]; allowAppRoutes?: boolean },
 ): string {
   const allowAppRoutes = options?.allowAppRoutes ?? true;
-  const links = options?.fileLinks;
-  const files = links?.length ? fileRenderer(links, !allowAppRoutes) : undefined;
+  const links = options?.fileLinks ?? [];
+  const files = links.length ? fileRenderer(links, !allowAppRoutes) : undefined;
+  if (allowAppRoutes && files) {
+    for (const link of links) files.routes.add(buildFileViewerRoute(link.token));
+  }
   const parsed = markdownParser.parse(markdown, files ? { renderer: files.renderer } : undefined);
   return sanitize(typeof parsed === 'string' ? parsed : '', allowAppRoutes, files);
 }

@@ -62,7 +62,9 @@ func TestWebFileViewer(t *testing.T) {
 			require.NoError(t, os.WriteFile(secret, []byte("synthetic only"), 0o600))
 			require.NoError(t, os.Symlink(secret, filepath.Join(cwd, "alias.txt")))
 			require.NoError(t, os.Mkdir(filepath.Join(cwd, "folder"), 0o700))
-			for _, name := range []string{"deleted.txt", "private.txt"} {
+			require.NoError(t, os.Symlink("deleted.txt", filepath.Join(cwd, "linked.txt")))
+			require.NoError(t, os.Symlink("absent.txt", filepath.Join(cwd, "broken.txt")))
+			for _, name := range []string{"deleted.txt", "private.txt", "replaced.txt"} {
 				require.NoError(t, os.WriteFile(filepath.Join(cwd, name), []byte("temporary"), 0o600))
 			}
 			reportBody := "# Report\n[next](next.md) ![local](local.png) [protected](../synthetic.secret)"
@@ -109,7 +111,16 @@ func TestWebFileViewer(t *testing.T) {
 				},
 				{"archive.docx", "PK\x03\x04\x00\xff", operator.WebFilePreviewBinary, viewerBinary, viewerSandbox},
 			}
-			targets := []string{"deleted.txt", "private.txt", "folder", "alias.txt"}
+			targets := []string{
+				"deleted.txt",
+				"replaced.txt",
+				"private.txt",
+				"folder",
+				"alias.txt",
+				"linked.txt",
+				"broken.txt",
+				"absent.txt",
+			}
 			for _, a := range artifacts {
 				require.NoError(t, os.WriteFile(viewerPath(cwd, a.target), []byte(a.body), 0o600))
 				targets = append(targets, a.target)
@@ -143,6 +154,16 @@ agents:
 				var links map[string]string
 				id, links = liveViewerLinks(t, ctx, daemon, endpoint, cwd, promptURI, targets)
 				old = links[viewerSource]
+				// Act on candidate links before attempting to open any of them.
+				query := "/api/v1/web/file-availability?token=" + strings.Join([]string{
+					old, links["linked.txt"], links["broken.txt"], links["folder"], links["replaced.txt"],
+					links["alias.txt"], links["absent.txt"], "unknown",
+				}, "&token=")
+				_, body := viewerRequest(t, endpoint, http.MethodGet, query, nil, http.StatusOK)
+				// Assert only regular files and allowed symlinks are clickable.
+				var available []string
+				require.NoError(t, json.Unmarshal(body, &available))
+				require.ElementsMatch(t, []string{old, links["linked.txt"], links["replaced.txt"]}, available)
 				// Assert the standalone tab resolves and the LAN listener still excludes privileged routes.
 				headers, _ := viewerRequest(t, endpoint, http.MethodGet, "/files/"+old, nil, http.StatusOK)
 				require.Contains(t, headers.Get("Content-Type"), "text/html")
@@ -160,6 +181,8 @@ agents:
 				}
 				// Act after the grants were issued, changing the backing files on disk.
 				require.NoError(t, os.Remove(filepath.Join(cwd, "deleted.txt")))
+				require.NoError(t, os.Remove(filepath.Join(cwd, "replaced.txt")))
+				require.NoError(t, os.Mkdir(filepath.Join(cwd, "replaced.txt"), 0o700))
 				require.NoError(t, os.Chmod(filepath.Join(cwd, "private.txt"), 0))
 				// Assert only legitimate grants disclose the originating path and session.
 				for _, failure := range []struct {
@@ -169,6 +192,7 @@ agents:
 				}{
 					{"deleted.txt", http.StatusNotFound, "file_not_found"},
 					{"folder", http.StatusUnprocessableEntity, "non_regular_file"},
+					{"replaced.txt", http.StatusUnprocessableEntity, "non_regular_file"},
 					{"private.txt", http.StatusForbidden, "permission_denied"},
 				} {
 					if failure.name == "private.txt" && os.Geteuid() == 0 {

@@ -19,6 +19,27 @@ import (
 	web "github.com/n-r-w/subfleet/internal/controller/web"
 )
 
+// TestAvailableFiles checks each authorized path once even across distinct session grants.
+func TestAvailableFiles(t *testing.T) {
+	t.Parallel()
+	// Arrange two sessions referencing the same existing and missing targets.
+	reader := NewMockHostFileReader(gomock.NewController(t))
+	reader.EXPECT().IsDenied(gomock.Any()).Return(false).Times(4)
+	reader.EXPECT().IsRegular("/file").Return(true)
+	reader.EXPECT().IsRegular("/missing").Return(false)
+	svc := New(reader, time.Now, "")
+	first := svc.IssueGrant("first", "/file")
+	second := svc.IssueGrant("second", "/file")
+	missing := svc.IssueGrant("first", "/missing")
+	absent := svc.IssueGrant("second", "/missing")
+
+	// Act with both valid and unknown grants.
+	got := svc.AvailableFiles(t.Context(), []string{first, missing, "unknown", second, absent})
+
+	// Assert each usable grant survives without probing unknown paths.
+	require.ElementsMatch(t, []string{first, second}, got)
+}
+
 // TestGrantLifetime checks deduplication, MRU eviction, session isolation and expiration without sleeps.
 func TestGrantLifetime(t *testing.T) {
 	t.Parallel()

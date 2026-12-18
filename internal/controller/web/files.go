@@ -56,6 +56,14 @@ func (w fileWriter) Write(data []byte) (int, error) {
 	return w.ResponseWriter.Write(data)
 }
 
+// GetWebFileAvailability checks candidate links separately from transcript delivery.
+func (s *Service) GetWebFileAvailability(
+	ctx context.Context,
+	req webapi.GetWebFileAvailabilityRequestObject,
+) (webapi.GetWebFileAvailabilityResponseObject, error) {
+	return webapi.GetWebFileAvailability200JSONResponse(s.files.AvailableFiles(ctx, req.Params.Token)), nil
+}
+
 // GetWebFile returns metadata and any bounded preview for a transcript grant.
 func (s *Service) GetWebFile(
 	ctx context.Context,

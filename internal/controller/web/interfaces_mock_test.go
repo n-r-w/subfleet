@@ -42,6 +42,20 @@ func (m *MockFileUsecase) EXPECT() *MockFileUsecaseMockRecorder {
 	return m.recorder
 }
 
+// AvailableFiles mocks base method.
+func (m *MockFileUsecase) AvailableFiles(ctx context.Context, tokens []string) []string {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AvailableFiles", ctx, tokens)
+	ret0, _ := ret[0].([]string)
+	return ret0
+}
+
+// AvailableFiles indicates an expected call of AvailableFiles.
+func (mr *MockFileUsecaseMockRecorder) AvailableFiles(ctx, tokens any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AvailableFiles", reflect.TypeOf((*MockFileUsecase)(nil).AvailableFiles), ctx, tokens)
+}
+
 // InspectFile mocks base method.
 func (m *MockFileUsecase) InspectFile(ctx context.Context, token string) (FileInspectView, error) {
 	m.ctrl.T.Helper()

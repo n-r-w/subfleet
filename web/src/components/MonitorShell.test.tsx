@@ -135,6 +135,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     vi.restoreAllMocks();
   });
 
+  function availableResponse(url: string) {
+    const tokens = new URL(url, location.origin).searchParams.getAll('token');
+    return Response.json(tokens.filter((token) => token !== 'missing'));
+  }
+
   function renderSession() {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, retryDelay: 0 } },
@@ -177,6 +182,80 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     subagent_roles: {},
   };
 
+  it('shows text before availability arrives and checks only new tokens on live updates', async () => {
+    // Arrange two references to the same file and an unavailable path.
+    const { pending, resolveRefresh } = pendingRefresh();
+    const batches: string[][] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
+      if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
+      if (url.includes('/file-availability?')) {
+        batches.push(new URL(url, location.origin).searchParams.getAll('token'));
+        return batches.length === 1 ? pending : Response.json(batches.at(-1));
+      }
+      return Response.json({
+        ...snapshot,
+        entries: [
+          {
+            ...entry('src'),
+            kind: 'prompt',
+            text: 'src.go#L2 src.go missing.md',
+            file_links: [
+              ...entry('src').file_links,
+              { raw_target: 'src.go', token: 'src' },
+              { raw_target: 'missing.md', token: 'missing' },
+            ],
+          },
+        ],
+      });
+    });
+
+    // Act before the host responds.
+    renderSession();
+    fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
+    const scroll = await screen.findByTestId('transcript-scroll-container');
+    // Assert the prompt is readable, but no link is active.
+    expect(scroll).toHaveTextContent('src.go#L2 src.go missing.md');
+    expect(scroll.querySelector('a[href]')).toBeNull();
+
+    // Act and assert both aliases activate together without activating the missing file.
+    resolveRefresh(Response.json(['src']));
+    await waitFor(() => expect(scroll.querySelectorAll('a[href]')).toHaveLength(2));
+    expect(scroll).toHaveTextContent('missing.md');
+    act(() =>
+      StubEventSource.instances.at(-1)?.emitEvent('transcript_patches', {
+        seq: 2,
+        patches: [{ op: 'append', entry: { ...entry('new'), index: 2 } }],
+      }),
+    );
+    await waitFor(() => expect(batches).toEqual([['src', 'missing'], ['new']]));
+
+    // Act when an answer mentions the previously missing file after creating it.
+    act(() =>
+      StubEventSource.instances.at(-1)?.emitEvent('transcript_patches', {
+        seq: 3,
+        patches: [
+          {
+            op: 'append',
+            entry: {
+              ...entry('missing'),
+              index: 3,
+              text: '[created](missing.md)',
+              file_links: [{ raw_target: 'missing.md', token: 'missing' }],
+            },
+          },
+        ],
+      }),
+    );
+    // Assert the original prompt also gets a working link.
+    expect(await screen.findByRole('link', { name: 'missing.md' })).toHaveAttribute(
+      'href',
+      '/files/missing',
+    );
+    expect(batches.at(-1)).toEqual(['missing']);
+  });
+
   it.each([503, 404])(
     'handles a %i detail refresh after the session stream reconnects',
     async (status) => {
@@ -186,6 +265,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         const url = String(input);
         if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
         if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
+        if (url.includes('/file-availability?')) return availableResponse(url);
         if (++requests === 1) return Response.json(snapshot);
         return Response.json({ error: 'refresh failed' }, { status });
       });
@@ -239,6 +319,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const { pending, resolveRefresh } = pendingRefresh();
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes('/file-availability?')) return availableResponse(url);
       if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
       if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
       if (url.endsWith('/other'))
@@ -275,8 +356,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   it('navigates within the Drawer and backs out of nested files and expired grants', async () => {
     const root = {
       ...original,
-      text: '[report](report.md)',
-      file_links: [{ raw_target: 'report.md', token: 'root' }],
+      text: '[report](report.md) [absent](/files/missing.md)',
+      file_links: [
+        { raw_target: 'report.md', token: 'root' },
+        { raw_target: '/files/missing.md', token: 'missing' },
+      ],
     };
     const file = {
       session_id: 'sf-cached-1',
@@ -287,6 +371,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     let snapshots = 0;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes('/file-availability?')) return availableResponse(url);
       if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
       if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
       if (url.includes('/api/v1/sessions/')) {
@@ -320,9 +405,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const scroll = await screen.findByTestId('transcript-scroll-container');
     fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
     const report = await screen.findByRole('link', { name: 'report' });
+    expect(screen.getByText('absent')).not.toHaveAttribute('href');
     scroll.scrollTop = 90;
     fireEvent.click(report);
     const drawer = within(await screen.findByRole('dialog'));
+    await drawer.findByRole('link', { name: 'next.md' });
     expect(await drawer.findByAltText('local')).toHaveAttribute(
       'src',
       '/api/v1/web/files/img/content',
@@ -354,6 +441,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     };
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes('/file-availability?')) return availableResponse(url);
       if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
       if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
       if (url.endsWith('/sessions/sf-cached-1') && !requests.length)
@@ -399,6 +487,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const requests: string[] = [];
       globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes('/file-availability?')) return availableResponse(url);
         requests.push(url);
         if (url === '/api/v1/projects') return Response.json(SAMPLE_PROJECTS);
         if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
@@ -462,7 +551,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       ]);
       expect(requests.filter((u) => u.endsWith('/sessions/sf-cached-1'))).toHaveLength(2);
       expect(scroll.scrollTop).toBe(115);
-      expect(scroll.querySelector('a')).toHaveAttribute('href', '/files/fresh#L2');
+      await waitFor(() =>
+        expect(scroll.querySelector('a')).toHaveAttribute('href', '/files/fresh#L2'),
+      );
       if (!success) fireEvent.click(screen.getByText('switch session'));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     },

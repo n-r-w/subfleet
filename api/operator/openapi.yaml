@@ -398,6 +398,35 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - streaming
+  /api/v1/web/file-availability:
+    get:
+      operationId: GetWebFileAvailability
+      description: Return the subset of granted tokens that currently resolve to regular files, without reading file contents.
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
   /api/v1/web/files/{token}:
     get:
       operationId: GetWebFile

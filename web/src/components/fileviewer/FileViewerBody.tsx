@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
 import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { renderSafeMarkdown } from '../../markdown/render';
+import { useAvailableFiles } from '../../state/useAvailableFiles';
 import { CodeViewer } from './CodeViewer';
 import { Download, type MarkdownMode } from './FileViewerHeader';
 
@@ -37,14 +38,15 @@ function MarkdownPreview({
   file: WebFileResponse;
   onNavigateFile: BodyProps['onNavigateFile'];
 }) {
+  const available = useAvailableFiles(file.file_links);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (ref.current)
       ref.current.innerHTML = renderSafeMarkdown(file.text ?? '', {
-        fileLinks: file.file_links,
+        fileLinks: file.file_links?.filter((link) => available.has(link.token)),
         allowAppRoutes: false,
       });
-  }, [file.text, file.file_links]);
+  }, [file.text, file.file_links, available]);
   useEffect(() => {
     const root = ref.current;
     if (!root) return;

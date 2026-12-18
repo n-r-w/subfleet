@@ -133,6 +133,15 @@ export class WebFileApiError extends ApiError {
   }
 }
 
+export function fetchAvailableFiles(tokens: string[], signal: AbortSignal) {
+  const params = new URLSearchParams();
+  for (const token of tokens) params.append('token', token);
+  return requestJson<string[]>(`/api/v1/web/file-availability?${params}`, {
+    signal,
+    cache: 'no-store',
+  });
+}
+
 function fileUrl(token: string) {
   return `/api/v1/web/files/${encodeURIComponent(token)}`;
 }

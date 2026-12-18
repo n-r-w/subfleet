@@ -15,7 +15,11 @@ const file: WebFileResponse = {
 };
 function open(response: Response, hash = '') {
   window.history.replaceState({}, '', `/files/grant${hash}`);
-  const fetcher = vi.fn().mockImplementation(async () => response.clone());
+  const fetcher = vi
+    .fn()
+    .mockImplementation(async (input: string) =>
+      input.includes('/file-availability?') ? Response.json(['next', 'img']) : response.clone(),
+    );
   vi.stubGlobal('fetch', fetcher);
   const { rerender } = render(<App />);
   return { fetcher, rerender };
@@ -60,18 +64,20 @@ describe('standalone viewer', () => {
     const { fetcher } = open(
       Response.json({
         ...file,
-        text: '[**next**](next.md#L1-L2) ![local](assets/a.png)',
+        text: '[**next**](next.md#L1-L2) ![local](assets/a.png) [missing](missing.md)',
         file_links: [
           { raw_target: 'next.md#L1-L2', token: 'next', line_start: 1, line_end: 2 },
           { raw_target: 'assets/a.png', token: 'img' },
+          { raw_target: 'missing.md', token: 'missing' },
         ],
       }),
     );
+    const link = await screen.findByRole('link', { name: 'next' });
+    expect(screen.getByText('missing')).not.toHaveAttribute('href');
     expect(await screen.findByAltText('local')).toHaveAttribute(
       'src',
       '/api/v1/web/files/img/content',
     );
-    const link = screen.getByRole('link', { name: 'next' });
     expect(link).toHaveAttribute('href', '/files/next#L1-L2');
     fetcher.mockResolvedValueOnce(
       Response.json({ ...file, token: 'next', name: 'next.md', text: 'one\ntwo' }),

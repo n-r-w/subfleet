@@ -23,6 +23,7 @@ var (
 
 // FileUsecase inspects and opens only transcript-authorized files.
 type FileUsecase interface {
+	AvailableFiles(ctx context.Context, tokens []string) []string
 	InspectFile(ctx context.Context, token string) (FileInspectView, error)
 	OpenFile(ctx context.Context, token string) (OpenedFile, error)
 }

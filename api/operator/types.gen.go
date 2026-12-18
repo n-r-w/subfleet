@@ -1342,6 +1342,11 @@ type GetSessionEventsParams struct {
 	LastEventID  *string `json:"Last-Event-ID,omitempty"`
 }
 
+// GetWebFileAvailabilityParams defines parameters for GetWebFileAvailability.
+type GetWebFileAvailabilityParams struct {
+	Token []string `form:"token" json:"token"`
+}
+
 // GetWebFileContentParams defines parameters for GetWebFileContent.
 type GetWebFileContentParams struct {
 	Download *bool `form:"download,omitempty" json:"download,omitempty"`

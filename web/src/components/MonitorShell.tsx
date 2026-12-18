@@ -16,6 +16,7 @@ import {
   visibleTranscriptEntries,
 } from '../state/sessionCache';
 import type { ThemeMode } from '../state/theme';
+import { useLinkedEntries } from '../state/useAvailableFiles';
 import {
   PROJECT_SESSIONS_QUERY_KEY,
   PROJECTS_QUERY_KEY,
@@ -320,6 +321,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   );
 
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
+  const linkedEntries = useLinkedEntries(visibleEntries);
   const activeWorkflow = useMemo(() => deriveActiveWorkflow(visibleEntries), [visibleEntries]);
 
   const handleSelectProject = useCallback(
@@ -499,7 +501,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           onOpenFile={(request) => setFileStack([request])}
           sessionId={sessionDetail.session.id}
           lastEventSeq={sessionDetail.last_event_seq}
-          entries={visibleEntries}
+          entries={linkedEntries}
           subagentRoles={sessionDetail.subagent_roles}
         />
       </>

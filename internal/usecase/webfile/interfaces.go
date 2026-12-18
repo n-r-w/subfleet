@@ -19,6 +19,7 @@ var (
 
 // HostFileReader checks policy without I/O during projection and again when opening.
 type HostFileReader interface {
+	IsRegular(path string) bool
 	IsDenied(path string) bool
 	Open(ctx context.Context, path string) (HostFile, error)
 }

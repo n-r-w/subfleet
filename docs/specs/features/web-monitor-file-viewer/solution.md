@@ -145,6 +145,10 @@ Additive optional fields:
 - `TranscriptToolArgument`: add `file_links?: TranscriptFileLink[];`
 - `TranscriptEntry`: add `file_links?: TranscriptFileLink[];`
 
+#### Link availability (FRQ.07)
+
+Transcript and Markdown grants are candidates, not evidence that a file exists. The browser renders text immediately and sends distinct tokens in batches to `GET /api/v1/web/file-availability`. The daemon checks each granted path once per batch using the same policy and symlink resolution as opening, without reading file contents. Only confirmed tokens become active. A new mention can trigger a fresh check because the agent may have created or removed the file since an earlier mention. Each newly opened document checks its own targets against the current filesystem. Opening and downloading still validate the grant and file independently.
+
 #### New File Inspection and Content Endpoints
 
 Both enums declare explicit `@extension("x-enum-varnames", #[...])` matching existing Web Monitor enums in `api/operator/main.tsp` to prevent constant name collisions in `api/operator/types.gen.go` (such as existing `Text HistoryOutputKind = "text"`). `WebFileResponse.text` uses `@extension("x-omitempty", false)` and `@extension("x-omitzero", true)` (matching `WebSessionDetail.response` and `HistoryPayload.text`) so empty 0-byte text/Markdown files serialize `"text": ""` rather than dropping `text` under `encoding/json/v2`.

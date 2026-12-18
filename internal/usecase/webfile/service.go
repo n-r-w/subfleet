@@ -36,6 +36,30 @@ func New(reader HostFileReader, now func() time.Time, homeDir string) *Service {
 	}
 }
 
+// AvailableFiles checks each authorized path once per batch, including negative results.
+func (s *Service) AvailableFiles(ctx context.Context, tokens []string) []string {
+	available := make([]string, 0, len(tokens))
+	checked := make(map[string]bool)
+	for _, token := range tokens {
+		if ctx.Err() != nil {
+			break
+		}
+		key, ok := s.grants.lookup(token)
+		if !ok {
+			continue
+		}
+		regular, known := checked[key.path]
+		if !known {
+			regular = s.reader.IsRegular(key.path)
+			checked[key.path] = regular
+		}
+		if regular {
+			available = append(available, token)
+		}
+	}
+	return available
+}
+
 // IssueGrant checks path policy without opening the referenced file.
 func (s *Service) IssueGrant(sessionID, resolvedPath string) string {
 	if resolvedPath == "" || s.reader.IsDenied(resolvedPath) {

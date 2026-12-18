@@ -1329,6 +1329,11 @@ type GetProjectSessionsParams struct {
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetWebFileAvailabilityParams defines parameters for GetWebFileAvailability.
+type GetWebFileAvailabilityParams struct {
+	Token []string `form:"token" json:"token"`
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
@@ -1343,6 +1348,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/sessions/{id})
 	GetSessionDetail(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/web/file-availability)
+	GetWebFileAvailability(w http.ResponseWriter, r *http.Request, params GetWebFileAvailabilityParams)
 
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(w http.ResponseWriter, r *http.Request, token string)
@@ -1505,6 +1513,39 @@ func (siw *ServerInterfaceWrapper) GetSessionDetail(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetWebFileAvailability operation middleware
+func (siw *ServerInterfaceWrapper) GetWebFileAvailability(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWebFileAvailabilityParams
+
+	// ------------- Required query parameter "token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "token", r.URL.Query(), &params.Token, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWebFileAvailability(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetWebFile operation middleware
 func (siw *ServerInterfaceWrapper) GetWebFile(w http.ResponseWriter, r *http.Request) {
 
@@ -1655,6 +1696,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{projectKey}/sessions", wrapper.GetProjectSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/reload", wrapper.PostReload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}", wrapper.GetSessionDetail)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
 
 	return m
@@ -1887,6 +1929,42 @@ func (response GetSessionDetail500JSONResponse) VisitGetSessionDetailResponse(w 
 	return err
 }
 
+type GetWebFileAvailabilityRequestObject struct {
+	Params GetWebFileAvailabilityParams
+}
+
+type GetWebFileAvailabilityResponseObject interface {
+	VisitGetWebFileAvailabilityResponse(w http.ResponseWriter) error
+}
+
+type GetWebFileAvailability200JSONResponse []string
+
+func (response GetWebFileAvailability200JSONResponse) VisitGetWebFileAvailabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebFileAvailability400JSONResponse ErrorDetail
+
+func (response GetWebFileAvailability400JSONResponse) VisitGetWebFileAvailabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetWebFileRequestObject struct {
 	Token string `json:"token"`
 }
@@ -1993,6 +2071,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/sessions/{id})
 	GetSessionDetail(ctx context.Context, request GetSessionDetailRequestObject) (GetSessionDetailResponseObject, error)
+
+	// (GET /api/v1/web/file-availability)
+	GetWebFileAvailability(ctx context.Context, request GetWebFileAvailabilityRequestObject) (GetWebFileAvailabilityResponseObject, error)
 
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(ctx context.Context, request GetWebFileRequestObject) (GetWebFileResponseObject, error)
@@ -2134,6 +2215,32 @@ func (sh *strictHandler) GetSessionDetail(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSessionDetailResponseObject); ok {
 		if err := validResponse.VisitGetSessionDetailResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWebFileAvailability operation middleware
+func (sh *strictHandler) GetWebFileAvailability(w http.ResponseWriter, r *http.Request, params GetWebFileAvailabilityParams) {
+	var request GetWebFileAvailabilityRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWebFileAvailability(ctx, request.(GetWebFileAvailabilityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWebFileAvailability")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWebFileAvailabilityResponseObject); ok {
+		if err := validResponse.VisitGetWebFileAvailabilityResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

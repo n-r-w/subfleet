@@ -149,6 +149,11 @@ type ClientInterface interface {
 	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
 	GetSessionEvents(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetWebFileAvailability performs a GET /api/v1/web/file-availability (the `GetWebFileAvailability` operationId) request.
+	//
+	// Return the subset of granted tokens that currently resolve to regular files, without reading file contents.
+	GetWebFileAvailability(ctx context.Context, params *GetWebFileAvailabilityParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetWebFile performs a GET /api/v1/web/files/{token} (the `GetWebFile` operationId) request.
 	//
 	// Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant.
@@ -339,6 +344,21 @@ func (c *Client) GetSessionDetail(ctx context.Context, id string, reqEditors ...
 // Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
 func (c *Client) GetSessionEvents(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSessionEventsRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWebFileAvailability performs a GET /api/v1/web/file-availability (the `GetWebFileAvailability` operationId) request.
+//
+// Return the subset of granted tokens that currently resolve to regular files, without reading file contents.
+func (c *Client) GetWebFileAvailability(ctx context.Context, params *GetWebFileAvailabilityParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWebFileAvailabilityRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -931,6 +951,60 @@ func NewGetSessionEventsRequest(server string, id string, params *GetSessionEven
 	return req, nil
 }
 
+// NewGetWebFileAvailabilityRequest constructs an http.Request for the GetWebFileAvailability method
+func NewGetWebFileAvailabilityRequest(server string, params *GetWebFileAvailabilityParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/file-availability"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Token != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "token", params.Token, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetWebFileRequest constructs an http.Request for the GetWebFile method
 func NewGetWebFileRequest(server string, token string) (*http.Request, error) {
 	var err error
@@ -1412,6 +1486,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetSessionEventsWithResponse(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*GetSessionEventsResponse, error)
+
+	// GetWebFileAvailabilityWithResponse performs a GET /api/v1/web/file-availability (the `GetWebFileAvailability` operationId) request.
+	//
+	// Return the subset of granted tokens that currently resolve to regular files, without reading file contents.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWebFileAvailabilityWithResponse(ctx context.Context, params *GetWebFileAvailabilityParams, reqEditors ...RequestEditorFn) (*GetWebFileAvailabilityResponse, error)
 
 	// GetWebFileWithResponse performs a GET /api/v1/web/files/{token} (the `GetWebFile` operationId) request.
 	//
@@ -1984,6 +2065,54 @@ func (r GetSessionEventsResponse) ContentType() string {
 	return ""
 }
 
+type GetWebFileAvailabilityResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]string
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWebFileAvailabilityResponse) GetJSON200() *[]string {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWebFileAvailabilityResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWebFileAvailabilityResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWebFileAvailabilityResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWebFileAvailabilityResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWebFileAvailabilityResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetWebFileResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2487,6 +2616,19 @@ func (c *ClientWithResponses) GetSessionEventsWithResponse(ctx context.Context, 
 	return ParseGetSessionEventsResponse(rsp)
 }
 
+// GetWebFileAvailabilityWithResponse performs a GET /api/v1/web/file-availability (the `GetWebFileAvailability` operationId) request.
+//
+// Return the subset of granted tokens that currently resolve to regular files, without reading file contents.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWebFileAvailabilityWithResponse(ctx context.Context, params *GetWebFileAvailabilityParams, reqEditors ...RequestEditorFn) (*GetWebFileAvailabilityResponse, error) {
+	rsp, err := c.GetWebFileAvailability(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWebFileAvailabilityResponse(rsp)
+}
+
 // GetWebFileWithResponse performs a GET /api/v1/web/files/{token} (the `GetWebFile` operationId) request.
 //
 // Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant.
@@ -2952,6 +3094,39 @@ func ParseGetSessionEventsResponse(rsp *http.Response) (*GetSessionEventsRespons
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWebFileAvailabilityResponse parses an HTTP response from a GetWebFileAvailabilityWithResponse call
+func ParseGetWebFileAvailabilityResponse(rsp *http.Response) (*GetWebFileAvailabilityResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWebFileAvailabilityResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []string
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	}
 

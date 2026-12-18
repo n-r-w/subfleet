@@ -987,6 +987,15 @@ model WebFileResponse {
 }
 
 @get
+@route("/api/v1/web/file-availability")
+@operationId("GetWebFileAvailability")
+@tag("web")
+@doc("Return the subset of granted tokens that currently resolve to regular files, without reading file contents.")
+op getWebFileAvailability(
+  @query(#{explode: true}) token: string[],
+): string[] | { @statusCode status: 400; @body detail: ErrorDetail; };
+
+@get
 @route("/api/v1/web/files/{token}")
 @operationId("GetWebFile")
 @tag("web")

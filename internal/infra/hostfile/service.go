@@ -26,6 +26,12 @@ var _ webfile.HostFileReader = (*Service)(nil)
 // New combines independent denial policies.
 func New(deniers ...PathDenier) *Service { return &Service{deniers: deniers} }
 
+// IsRegular applies the same path and symlink checks as Open without opening the file.
+func (s *Service) IsRegular(path string) bool {
+	_, err := s.resolve(filepath.Clean(path), 0)
+	return err == nil
+}
+
 // IsDenied checks the lexical path only.
 func (s *Service) IsDenied(path string) bool {
 	path = filepath.Clean(path)
