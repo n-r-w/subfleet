@@ -103,6 +103,7 @@ func TestDisconnectCancelsOutstandingCalls(t *testing.T) {
 	h := startBridgeWithBudget(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.Some("sf-77"),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	},
 		deadlineTestBudget, deadlineTestHostTimeout)
@@ -193,6 +194,7 @@ func TestFirstWaitAfterGETAdmission(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 	initializeLifetimePeer(t, h)
@@ -273,6 +275,7 @@ func TestGETHeaderTimeout(t *testing.T) {
 	live := startBridgeWithBudget(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.Some(liveSession),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	},
 		deadlineTestBudget, deadlineTestHostTimeout)
@@ -281,6 +284,7 @@ func TestGETHeaderTimeout(t *testing.T) {
 	h := startBridgeWithBudget(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	},
 		deadlineTestBudget, deadlineTestHostTimeout)
@@ -328,6 +332,7 @@ func TestGETAdmissionError(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 	initializeLifetimePeer(t, h)

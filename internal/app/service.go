@@ -167,21 +167,25 @@ func New(
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir)
+	registrations := registration.New(db)
+	if resetErr := registrations.ResetManaged(ctx); resetErr != nil {
+		return nil, errors.Join(fmt.Errorf("reset managed bindings: %w", resetErr), closeStartup())
+	}
+	orchestrators := orchestrator.New(registrations, dirs, observations, time.Now)
+	statuses := status.New(queries, observations, executor.Shutdown(), time.Now)
+	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, executor, workflows)
+	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, executor,
 		map[driver.Kind]daemon.ManagedAgentManager{
 			driver.TmuxSession: terminal,
 			driver.ACP:         acpDriver,
-		}, level)
+		}, level, controller.RefreshTools)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), closeStartup())
 	}
 	if restoreErr := executor.Restore(ctx); restoreErr != nil {
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr), closeStartup())
 	}
-	orchestrators := orchestrator.New(registration.New(db), dirs, observations, time.Now)
-	statuses := status.New(queries, observations, executor.Shutdown(), time.Now)
-	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, executor, workflows)
-	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
 	webCtrl := webcontroller.New(webMode, webAddr, monitor, webFiles, lifecycle)
 	var webHandler http.Handler

@@ -60,20 +60,48 @@ func (s *Service) listTools(
 	}
 	result, err := next(admitted, method, req)
 	if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
-		list.Tools = filterTools(list.Tools, access, managedByHooks(admitted))
+		principal, managed := admitted.Value(managedKey{}).(ManagedPrincipal)
+		list.Tools = filterTools(list.Tools, access, managedByHooks(admitted), principal)
+		if managed {
+			principal.ToolsListed()
+		}
 	}
 	return result, err
 }
 
-// filterTools returns a fresh slice containing only tools from permitted families.
-func filterTools(tools []*mcp.Tool, access ToolAccess, hideDiscovery bool) []*mcp.Tool {
-	showInit := !hideDiscovery && access.Init
+// continues identifies operations available independently of current start grants.
+func (p ManagedPrincipal) continues(name string) bool {
+	switch name {
+	case toolSend, toolStop, toolWait, toolStatus:
+		return p.HasSessions
+	case toolFind, toolInspect, toolTransition, toolExit:
+		return p.HasRuns
+	}
+	return false
+}
+
+// filterTools separates current grants from continuation of a managed owner's work.
+func filterTools(tools []*mcp.Tool, access ToolAccess, hideDiscovery bool, principal ManagedPrincipal) []*mcp.Tool {
+	showInit := !hideDiscovery && (access.Init || principal.Binding.Owner != "")
 	filtered := make([]*mcp.Tool, 0, len(tools))
 	for _, tool := range tools {
-		if tool.Name == toolInit && !showInit {
-			continue
+		if tool.Name == toolInit {
+			if !showInit {
+				continue
+			}
+			if principal.Binding.Owner != "" {
+				const description = "Get your current Subfleet catalogs and orchestrator_token. Repeat to rediscover this task. " +
+					"Where available, recover existing work with subagent_status and workflow_find using this token."
+				initTool := *tool
+				initTool.Description = description
+				tool = &initTool
+			}
 		}
 		if hideDiscovery && (tool.Name == toolListSubagents || tool.Name == toolWorkflowList) {
+			continue
+		}
+		if principal.continues(tool.Name) {
+			filtered = append(filtered, tool)
 			continue
 		}
 		if !access.Subagents && strings.HasPrefix(tool.Name, subagentPrefix) {

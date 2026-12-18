@@ -175,6 +175,21 @@ func (mr *MockOrchestratorsMockRecorder) Initialize(ctx, sessionID, cwd any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockOrchestrators)(nil).Initialize), ctx, sessionID, cwd)
 }
 
+// VerifyBinding mocks base method.
+func (m *MockOrchestrators) VerifyBinding(ctx context.Context, proof string) (VerifiedBinding, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyBinding", ctx, proof)
+	ret0, _ := ret[0].(VerifiedBinding)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// VerifyBinding indicates an expected call of VerifyBinding.
+func (mr *MockOrchestratorsMockRecorder) VerifyBinding(ctx, proof any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyBinding", reflect.TypeOf((*MockOrchestrators)(nil).VerifyBinding), ctx, proof)
+}
+
 // VerifyOrchestrator mocks base method.
 func (m *MockOrchestrators) VerifyOrchestrator(ctx context.Context, creds delegation.Credentials) (delegation.Identity, error) {
 	m.ctrl.T.Helper()

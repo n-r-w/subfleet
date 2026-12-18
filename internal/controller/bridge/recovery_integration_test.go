@@ -146,6 +146,7 @@ func TestUnknownSessionReinitializesAndPreservesStream(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.Some("sf-77"),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 
@@ -255,6 +256,7 @@ func TestUnknownSessionCoordinatesConcurrentCalls(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 
@@ -358,6 +360,7 @@ func TestNonUnknownSessionErrorsDoNotReplay(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 
@@ -450,6 +453,7 @@ func TestUnknownSessionDuringAdmission(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 
@@ -537,6 +541,7 @@ func TestFailedRecoveryCleansUpAndAllowsLaterRecovery(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 

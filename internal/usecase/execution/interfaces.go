@@ -20,6 +20,18 @@ import (
 
 //go:generate go tool mockgen -destination=publisher_mock_test.go -package=execution -build_constraint=!integration . LivePublisher,WorkflowSupport
 
+// BindingIssuer supplies one launch-scoped bridge proof for a managed open.
+type BindingIssuer interface {
+	IssueBinding() ManagedProof
+}
+
+// ManagedProof stays with the handle. Persist only Verifier; retire on every exit path.
+type ManagedProof struct {
+	Proof, Verifier string
+	Ready           <-chan struct{}
+	Retire          func()
+}
+
 // LivePublisher receives observations after execution decisions and journal writes.
 type LivePublisher interface {
 	ExecutionCommitted(id string)

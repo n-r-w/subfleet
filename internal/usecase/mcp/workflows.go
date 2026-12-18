@@ -61,7 +61,7 @@ func (s *Service) FindWorkflows(
 	creds delegation.Credentials,
 	cwd string,
 ) ([]mcpcontroller.Candidate, error) {
-	if _, err := s.requireWorkflowCatalog(); err != nil {
+	if err := s.requireContinuation(ctx); err != nil {
 		return nil, err
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
@@ -85,7 +85,7 @@ func (s *Service) InspectWorkflow(
 	creds delegation.Credentials,
 	runID string,
 ) (workflow.Run, error) {
-	if _, err := s.requireWorkflowCatalog(); err != nil {
+	if err := s.requireContinuation(ctx); err != nil {
 		return workflow.Run{}, err
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
@@ -101,7 +101,7 @@ func (s *Service) TransitionWorkflow(
 	creds delegation.Credentials,
 	req mcpcontroller.Move,
 ) (workflow.Run, bool, error) {
-	if _, err := s.requireWorkflowCatalog(); err != nil {
+	if err := s.requireContinuation(ctx); err != nil {
 		return workflow.Run{}, false, err
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
@@ -127,7 +127,7 @@ func (s *Service) ExitWorkflow(
 	run mcpcontroller.Selection,
 	reason string,
 ) (workflow.Run, error) {
-	if _, err := s.requireWorkflowCatalog(); err != nil {
+	if err := s.requireContinuation(ctx); err != nil {
 		return workflow.Run{}, err
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
@@ -144,6 +144,16 @@ func (s *Service) workflowWriter(actor delegation.Identity) WorkflowCaller {
 		Identity: actor,
 		Resident: delegated && s.sessions.Resident(id),
 	}
+}
+
+// requireContinuation preserves existing catalog gating for external and delegated clients.
+// A managed caller can always act on its own saved graph.
+func (s *Service) requireContinuation(ctx context.Context) error {
+	if mcpcontroller.ManagedBinding(ctx).IsSome() {
+		return nil
+	}
+	_, err := s.requireWorkflowCatalog()
+	return err
 }
 
 // requireWorkflowCatalog loads one active workflow catalog snapshot and fails when workflows are disabled.
@@ -177,7 +187,7 @@ func (s *Service) workflowAuthorizedCaller(
 	if creds.SessionID.IsSome() {
 		return s.workflowCaller(ctx, creds.SessionID)
 	}
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
+	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		if _, refused := errors.AsType[delegation.RejectionError](err); !refused {
 			return delegation.Identity{}, s.workflows.ReportIdentityFailure(ctx, err)

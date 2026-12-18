@@ -271,6 +271,21 @@ func (mr *MockUsecaseMockRecorder) TransitionWorkflow(ctx, creds, req any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TransitionWorkflow", reflect.TypeOf((*MockUsecase)(nil).TransitionWorkflow), ctx, creds, req)
 }
 
+// VerifyBinding mocks base method.
+func (m *MockUsecase) VerifyBinding(ctx context.Context, proof string) (ManagedPrincipal, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyBinding", ctx, proof)
+	ret0, _ := ret[0].(ManagedPrincipal)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// VerifyBinding indicates an expected call of VerifyBinding.
+func (mr *MockUsecaseMockRecorder) VerifyBinding(ctx, proof any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyBinding", reflect.TypeOf((*MockUsecase)(nil).VerifyBinding), ctx, proof)
+}
+
 // WaitSubagents mocks base method.
 func (m *MockUsecase) WaitSubagents(ctx context.Context, creds delegation.Credentials, req WaitRequest, onProgress func(context.Context, WaitProgress)) (WaitResult, error) {
 	m.ctrl.T.Helper()

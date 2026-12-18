@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -117,6 +118,21 @@ func (e ProcessExitError) Error() string { return e.cause.Error() }
 // Unwrap exposes the original exit cause.
 func (e ProcessExitError) Unwrap() error { return e.cause }
 
+// ManagedEnv passes the proof directly to a managed process, outside its saved snapshot.
+func ManagedEnv(proof string) []string { return []string{configenv.ManagedProofEnv + "=" + proof} }
+
+// LaunchEnvironment consumes a fresh command environment, discarding inherited and configured
+// credentials before adding the launcher's binding. Probes receive neither credential.
+func LaunchEnvironment(base []string, overrides map[string]string, binding []string) []string {
+	for key, value := range overrides {
+		base = append(base, key+"="+value)
+	}
+	base = slices.DeleteFunc(base, func(entry string) bool {
+		return strings.HasPrefix(entry, agentSessionIDEnv) || strings.HasPrefix(entry, configenv.ManagedProofEnv+"=")
+	})
+	return append(base, binding...)
+}
+
 // AgentEnv gives a child the daemon's nested caller, global session ID and launch depth.
 func AgentEnv(agent, id string, depth uint64) []string {
 	return []string{agentCallerEnv + agent, agentSessionIDEnv + id, agentDepthEnv + strconv.FormatUint(depth, 10)}
@@ -175,11 +191,7 @@ func StartProcess(
 	//nolint:gosec // The executable and extra arguments come from the operator's local configuration.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), executable, args...)
 	cmd.Dir = cwd
-	cmd.Env = cmd.Environ()
-	for key, value := range overrides {
-		cmd.Env = append(cmd.Env, key+"="+value)
-	}
-	cmd.Env = append(cmd.Env, env...)
+	cmd.Env = LaunchEnvironment(cmd.Environ(), overrides, env)
 	var launchMarker string
 	if cfg.launchMarkerTeardown {
 		launchMarker = strings.ToLower(rand.Text())
@@ -372,10 +384,7 @@ func RunCaptured(
 	//nolint:gosec // The executable and arguments come from the operator's local configuration.
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = cwd
-	cmd.Env = cmd.Environ()
-	for key, value := range env {
-		cmd.Env = append(cmd.Env, key+"="+value)
-	}
+	cmd.Env = LaunchEnvironment(cmd.Environ(), env, nil)
 	//nolint:exhaustruct_v5 // The process inherits all OS attributes except its process group.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {

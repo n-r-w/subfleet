@@ -54,6 +54,7 @@ const (
 type Options struct {
 	Endpoint       string
 	SessionID      mo.Option[string]
+	ManagedProof   mo.Option[string]
 	ManagedByHooks bool
 }
 
@@ -63,6 +64,7 @@ type Client struct {
 	endpoint       *url.URL
 	setupErr       error
 	sessionID      mo.Option[string]
+	managedProof   mo.Option[string]
 	managedByHooks bool
 }
 
@@ -81,6 +83,7 @@ func New(options Options) *Client {
 		endpoint:       endpoint,
 		setupErr:       err,
 		sessionID:      options.SessionID,
+		managedProof:   options.ManagedProof,
 		managedByHooks: options.ManagedByHooks,
 	}
 }
@@ -268,7 +271,9 @@ func (c *Client) request(
 	if id, delegated := c.sessionID.Get(); delegated {
 		req.Header.Set(mcpwire.DelegatedSessionHeader, id)
 	}
-	if c.managedByHooks {
+	if proof, managed := c.managedProof.Get(); managed {
+		req.Header.Set(mcpwire.ManagedProofHeader, proof)
+	} else if c.managedByHooks {
 		req.Header.Set(mcpwire.ManagedByHooksHeader, mcpwire.ManagedByHooksValue)
 	}
 	for key, value := range map[string]string{

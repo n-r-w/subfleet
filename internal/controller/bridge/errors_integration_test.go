@@ -91,6 +91,7 @@ func TestPostFailures(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 
@@ -144,6 +145,7 @@ func TestUnreachableListener(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       endpoint,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 
@@ -202,6 +204,7 @@ func TestRetryInitialization(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 
@@ -241,6 +244,7 @@ func TestDisconnectDuringInitialize(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 

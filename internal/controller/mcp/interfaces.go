@@ -15,6 +15,7 @@ import (
 
 // Usecase handles all MCP discovery, delegation, and workflow application scenarios.
 type Usecase interface {
+	VerifyBinding(ctx context.Context, proof string) (ManagedPrincipal, error)
 	ToolAccess(ctx context.Context, sessionID mo.Option[string]) (ToolAccess, error)
 	Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error)
 	ListWorkflowPreviews(ctx context.Context, sessionID mo.Option[string]) ([]workflow.Definition, error)
@@ -42,6 +43,13 @@ type Usecase interface {
 	InspectWorkflow(ctx context.Context, creds delegation.Credentials, runID string) (workflow.Run, error)
 	TransitionWorkflow(ctx context.Context, creds delegation.Credentials, req Move) (workflow.Run, bool, error)
 	ExitWorkflow(ctx context.Context, creds delegation.Credentials, run Selection, reason string) (workflow.Run, error)
+}
+
+// ManagedPrincipal is the immutable principal attached to a verified SDK request.
+type ManagedPrincipal struct {
+	Binding              delegation.ManagedBinding
+	HasSessions, HasRuns bool
+	ToolsListed          func()
 }
 
 // ToolAccess reports which MCP tool families a caller may discover.

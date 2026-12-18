@@ -5,26 +5,31 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // Service verifies caller identities and issues durable orchestrator credentials.
 type Service struct {
-	repo   Repository
-	dirs   ProjectDirResolver
-	faults WriteFaultReader
-	now    func() time.Time
+	repo     Repository
+	dirs     ProjectDirResolver
+	faults   WriteFaultReader
+	now      func() time.Time
+	mu       sync.Mutex
+	listings map[string]chan struct{}
 }
 
 var (
-	_ mcpuc.Orchestrators = (*Service)(nil)
-	_ hook.Orchestrators  = (*Service)(nil)
+	_ executionuc.BindingIssuer = (*Service)(nil)
+	_ mcpuc.Orchestrators       = (*Service)(nil)
+	_ hook.Orchestrators        = (*Service)(nil)
 )
 
 // New constructs the orchestrator authentication and initialization service.
@@ -35,10 +40,12 @@ func New(
 	now func() time.Time,
 ) *Service {
 	return &Service{
-		repo:   repo,
-		dirs:   dirs,
-		faults: faults,
-		now:    now,
+		repo:     repo,
+		dirs:     dirs,
+		faults:   faults,
+		now:      now,
+		mu:       sync.Mutex{},
+		listings: make(map[string]chan struct{}),
 	}
 }
 

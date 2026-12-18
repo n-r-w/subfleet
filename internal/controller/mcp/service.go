@@ -4,6 +4,8 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -69,6 +71,16 @@ var _ http.Handler = (*Service)(nil)
 // connectionKey addresses the immutable connection settings in the SDK session context.
 type connectionKey struct{}
 
+type managedKey struct{}
+
+const managedPrincipalKey = "managed"
+
+// ManagedBinding returns only the authenticated handle, never the raw bridge proof.
+func ManagedBinding(ctx context.Context) mo.Option[delegation.ManagedBinding] {
+	principal, ok := ctx.Value(managedKey{}).(ManagedPrincipal)
+	return mo.TupleToOption(principal.Binding, ok)
+}
+
 // managedByHooksKey carries whether the bridge requested hiding discovery tools from tools/list.
 type managedByHooksKey struct{}
 
@@ -93,7 +105,7 @@ func New(usecase Usecase, serverVersion string) *Service {
 		&mcp.ServerOptions{
 			SupportedProtocolVersions: listStatefulVersions(),
 			Capabilities: &mcp.ServerCapabilities{
-				Tools:   &mcp.ToolCapabilities{},
+				Tools:   &mcp.ToolCapabilities{ListChanged: true},
 				Prompts: &mcp.PromptCapabilities{},
 				Logging: &mcp.LoggingCapabilities{}, //nolint:staticcheck // Default for 2025 sessions.
 			},
@@ -121,7 +133,7 @@ func New(usecase Usecase, serverVersion string) *Service {
 	s.registerWorkflows()
 	//nolint:exhaustruct_v5 // The SDK derives input and output schemas and defaults optional tool metadata.
 	addTool(s, &mcp.Tool{Name: toolInit, Description: initDescription}, s.initialize)
-	s.registerDiscovery()
+	s.RefreshTools()
 	s.registerTurns()
 	return s
 }
@@ -137,12 +149,22 @@ func bridgeIdentity(ctx context.Context, _ string, _ *http.Request) (*auth.Token
 	if !ok {
 		return nil, auth.ErrInvalidToken
 	}
+	principal := id.OrElse(config.Orchestrator)
+	var extra map[string]any
+	if managed, bound := ctx.Value(managedKey{}).(ManagedPrincipal); bound {
+		extra = map[string]any{managedPrincipalKey: managed}
+		binding := managed.Binding
+		const key = "managed:%s:%d"
+		principal = fmt.Sprintf(key, binding.Owner, binding.Epoch)
+	}
 	return &auth.TokenInfo{
-		UserID: id.OrElse(config.Orchestrator), Scopes: nil, Expiration: time.Time{}, Extra: nil,
+		UserID: principal, Scopes: nil, Expiration: time.Time{}, Extra: extra,
 	}, nil
 }
 
-// ServeHTTP validates the bridge marker and optional global session ID before SDK dispatch.
+const invalidBinding = "Invalid Subfleet session header."
+
+// ServeHTTP authenticates every request before SDK session lookup, including reconnects.
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	closing := s.closing
@@ -153,7 +175,6 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	const (
 		useBridge             = "Connect through subfleet mcp over stdio."
-		invalidBinding        = "Invalid Subfleet session header."
 		invalidManagedByHooks = "Invalid Subfleet managed-by-hooks header."
 		noQuery               = "Use subfleet mcp without a query."
 	)
@@ -187,7 +208,32 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := context.WithValue(r.Context(), connectionKey{}, id)
-	ctx = context.WithValue(ctx, managedByHooksKey{}, managedByHooks)
+	s.serveBound(w, r.WithContext(ctx), managedByHooks)
+}
+
+func (s *Service) serveBound(w http.ResponseWriter, r *http.Request, hideDiscovery bool) {
+	ctx := r.Context()
+	if values := r.Header.Values(mcpwire.ManagedProofHeader); len(values) > 0 {
+		if len(values) != 1 || strings.TrimSpace(values[0]) == "" || boundSession(ctx).IsSome() {
+			http.Error(w, invalidBinding, http.StatusBadRequest)
+			return
+		}
+		principal, err := s.usecase.VerifyBinding(ctx, values[0])
+		if err != nil {
+			if _, rejected := errors.AsType[delegation.RejectionError](err); !rejected {
+				const failed = "verify managed bridge"
+				slog.ErrorContext(ctx, failed, "error", err)
+				http.Error(w, invalidBinding, http.StatusInternalServerError)
+				return
+			}
+			http.Error(w, invalidBinding, http.StatusForbidden)
+			return
+		}
+		ctx = context.WithValue(ctx, managedKey{}, principal)
+		r.Header.Del(mcpwire.ManagedProofHeader)
+		hideDiscovery = false
+	}
+	ctx = context.WithValue(ctx, managedByHooksKey{}, hideDiscovery)
 	s.transport.ServeHTTP(w, r.WithContext(ctx))
 }
 
@@ -235,6 +281,13 @@ func (s *Service) admitTool(ctx context.Context, req mcp.Request) (context.Conte
 	defer s.mu.Unlock()
 	if s.closing {
 		return nil, nil, errors.New(shuttingDown)
+	}
+	// The SDK session context is pinned at initialize. Only RequestExtra carries
+	// the current request's ownership facts after delegation or workflow activation.
+	if extra := req.GetExtra(); extra != nil && extra.TokenInfo != nil {
+		if principal, ok := extra.TokenInfo.Extra[managedPrincipalKey].(ManagedPrincipal); ok {
+			ctx = context.WithValue(ctx, managedKey{}, principal)
+		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s.calls[&cancel] = struct{}{}

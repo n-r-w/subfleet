@@ -252,9 +252,10 @@ func TestTerminalEnvPrecedence(t *testing.T) {
 		"CLEARED":      "default-c",
 	}
 	authored := map[string]string{
-		"OVERRIDDEN": "operator-b",
-		"CLEARED":    "",
-		"EXTRA":      "operator-d",
+		"OVERRIDDEN":             "operator-b",
+		"CLEARED":                "",
+		"EXTRA":                  "operator-d",
+		"SUBFLEET_MANAGED_PROOF": "conflict",
 	}
 
 	// Act by merging defaults beneath operator settings.
@@ -267,6 +268,7 @@ func TestTerminalEnvPrecedence(t *testing.T) {
 	_, hasCleared := env["CLEARED"]
 	require.True(t, hasCleared)
 	require.Equal(t, "operator-d", env["EXTRA"])
+	require.NotContains(t, env, "SUBFLEET_MANAGED_PROOF")
 	_, hasPath := env[pathEnv]
 	require.True(t, hasPath)
 }

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	configenv "github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -122,6 +123,8 @@ func terminalEnv(defaults, authored map[string]string) map[string]string {
 	env := make(map[string]string, len(defaults)+len(authored)+1)
 	maps.Copy(env, defaults)
 	maps.Copy(env, authored)
+	delete(env, configenv.ManagedProofEnv)
+	delete(env, configenv.SessionIDEnv)
 	if _, ok := env[pathEnv]; !ok {
 		env[pathEnv] = os.Getenv(pathEnv)
 	}

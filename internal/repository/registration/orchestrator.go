@@ -24,7 +24,8 @@ const (
  VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 	// verifyOrchestrator checks the indexed verifier without exposing it.
-	verifyOrchestrator = `SELECT id FROM orchestrators WHERE token_hash = ? AND parent_session_id IS ?`
+	verifyOrchestrator = `SELECT id FROM orchestrators WHERE token_hash = ?
+ AND parent_session_id IS ? AND managed_epoch IS NULL`
 
 	// AcceptedSession identifies a durable first acceptance independent of current status.
 	AcceptedSession = `turn_started_at_ms IS NOT NULL`
@@ -33,15 +34,22 @@ const (
 	orchestratorID = "orch-%d"
 )
 
+func allocateOwner(ctx context.Context, tx *sql.Tx) (string, error) {
+	var seq int64
+	if err := tx.QueryRowContext(ctx, allocateOrchestrator).Scan(&seq); err != nil {
+		return "", fmt.Errorf("allocate orchestrator ID: %w", err)
+	}
+	return fmt.Sprintf(orchestratorID, seq), nil
+}
+
 // CreateOrchestrator allocates an owner and commits its verifier in the same transaction.
 func (s *Service) CreateOrchestrator(ctx context.Context, data orchestrator.NewOrchestrator) error {
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
-		var seq int64
-		if err := tx.QueryRowContext(ctx, allocateOrchestrator).Scan(&seq); err != nil {
-			return fmt.Errorf("allocate orchestrator ID: %w", err)
+		id, err := allocateOwner(ctx, tx)
+		if err != nil {
+			return err
 		}
-		id := fmt.Sprintf(orchestratorID, seq)
-		if _, err := tx.ExecContext(
+		if _, err = tx.ExecContext(
 			ctx,
 			insertOrchestrator,
 			id,

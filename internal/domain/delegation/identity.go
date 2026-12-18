@@ -38,6 +38,12 @@ type Origin struct {
 	GitCommonDir mo.Option[string]
 }
 
+// ManagedBinding identifies a single handle of a managed root.
+type ManagedBinding struct {
+	Owner string
+	Epoch int64
+}
+
 // Credentials identifies the owner and the agent acting for it.
 type Credentials struct {
 	SessionID mo.Option[string]

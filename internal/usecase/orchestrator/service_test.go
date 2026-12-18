@@ -197,6 +197,36 @@ func TestShortOrchestratorToken(t *testing.T) {
 	require.Equal(t, delegation.InvalidOrchestratorToken.WithDiagnostic(emptyErr.Error()), emptyErr)
 }
 
+// TestRetiredDiscovery checks a late successful list cannot mark an abandoned launch ready.
+func TestRetiredDiscovery(t *testing.T) {
+	t.Parallel()
+	// Arrange an authenticated listing still in progress at release.
+	repo := NewMockRepository(gomock.NewController(t))
+	service := New(repo, nil, nil, time.Now)
+	issued := service.IssueBinding()
+	repo.EXPECT().LookupBinding(gomock.Any(), issued.Verifier).Return(BoundOwner{
+		Binding: delegation.ManagedBinding{
+			Owner: "orch-1",
+			Epoch: 1,
+		},
+		HasSessions: false,
+		HasRuns:     false,
+	}, nil)
+	caller, err := service.VerifyBinding(t.Context(), issued.Proof)
+	require.NoError(t, err)
+	// Act by releasing before the SDK has finished listing.
+	issued.Retire()
+	caller.ToolsListed()
+	// Assert neither readiness nor verification survives release.
+	select {
+	case <-issued.Ready:
+		t.Fatal("retired handle became ready")
+	default:
+	}
+	_, err = service.VerifyBinding(t.Context(), issued.Proof)
+	require.Error(t, err)
+}
+
 // TestInitializeRecordsRootOrchestratorOrigin verifies root cwd resolution, non-fatal failures, and delegated omission.
 func TestInitializeRecordsRootOrchestratorOrigin(t *testing.T) {
 	t.Parallel()

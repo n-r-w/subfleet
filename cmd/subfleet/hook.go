@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 
 	"github.com/alecthomas/kong"
@@ -63,6 +64,11 @@ func hookShouldFailOpen(err error) bool {
 
 // Run executes a client hook with strict fail-open semantics.
 func (c *hookCmd) Run(ctx context.Context, rt *cliRuntime) error {
+	if env.ManagedProof().IsSome() {
+		// The launcher owns discovery and restoration. Never save the marker as a hook credential.
+		_, _ = io.WriteString(rt.stdout, hook.EmptyHookReply)
+		return nil
+	}
 	boundSession, boundSessionErr := env.BridgeSessionID()
 
 	stateDir := strings.TrimSpace(c.StateDir)

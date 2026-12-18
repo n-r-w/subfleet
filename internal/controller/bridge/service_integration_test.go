@@ -163,6 +163,7 @@ func TestForwarding(t *testing.T) {
 	h := startBridge(t, Options{
 		Endpoint:       server.URL,
 		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
 		ManagedByHooks: false,
 	})
 
@@ -263,6 +264,7 @@ func TestForwardingManagedByHooksHeader(t *testing.T) {
 			h := startBridge(t, Options{
 				Endpoint:       server.URL,
 				SessionID:      mo.None[string](),
+				ManagedProof:   mo.None[string](),
 				ManagedByHooks: tc.managedByHooks,
 			})
 			h.send(t, initialize)

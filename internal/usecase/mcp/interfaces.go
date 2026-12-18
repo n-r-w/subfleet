@@ -25,10 +25,18 @@ type Catalog interface {
 
 // Orchestrators identifies callers, issues orchestrator credentials, and verifies credentials.
 type Orchestrators interface {
+	VerifyBinding(ctx context.Context, proof string) (VerifiedBinding, error)
 	Identify(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error)
 	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error)
 	Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (string, delegation.Identity, error)
 	VerifyOrchestrator(ctx context.Context, creds delegation.Credentials) (delegation.Identity, error)
+}
+
+// VerifiedBinding carries the authenticated handle and its discovery signal.
+type VerifiedBinding struct {
+	Binding              delegation.ManagedBinding
+	HasSessions, HasRuns bool
+	ToolsListed          func()
 }
 
 // Sessions controls owner-scoped subagents and reports current residency.

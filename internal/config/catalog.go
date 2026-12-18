@@ -77,6 +77,9 @@ func resolveBackend(f fields.Fields, adapters decoders) (policy.Backend, error) 
 			return policy.Backend{}, fmt.Errorf("invalid backend environment setting %q", key)
 		}
 	}
+	// The launcher owns these values. They must never enter a saved backend snapshot.
+	delete(backend.Env, env.ManagedProofEnv)
+	delete(backend.Env, env.SessionIDEnv)
 	decoder, ok := adapters.backends[backend.Driver]
 	if !ok {
 		return policy.Backend{}, fmt.Errorf("no configuration decoder for %q", backend.Driver)

@@ -32,6 +32,9 @@ const (
 	// SessionIDEnv names the environment variable that binds a delegated bridge to its global session.
 	SessionIDEnv = "SUBFLEET_SESSION_ID"
 
+	// ManagedProofEnv is injected only into a managed handle and its bridge.
+	ManagedProofEnv = "SUBFLEET_MANAGED_PROOF"
+
 	// homePrefix introduces a path relative to the user's home directory.
 	homePrefix = "~/"
 )
@@ -44,6 +47,11 @@ type Environment struct {
 // ReadEnvironment loads the process configuration path.
 func ReadEnvironment() (Environment, error) {
 	return env.ParseAs[Environment]()
+}
+
+// ManagedProof preserves presence so a malformed binding never downgrades to external.
+func ManagedProof() mo.Option[string] {
+	return mo.TupleToOption(os.LookupEnv(ManagedProofEnv))
 }
 
 // BridgeSessionID distinguishes an external launch from a malformed delegated environment.

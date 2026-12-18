@@ -45,7 +45,7 @@ func (t *terminal) run(ctx context.Context, input string, args ...string) (strin
 	}
 	//nolint:gosec // The binary is the resolved tmux executable, and arguments are passed directly without a shell.
 	cmd := exec.CommandContext(ctx, t.bin, append([]string{address, target, "-f", configPath}, args...)...)
-	cmd.Env = append(cmd.Environ(), pathEnv+"="+t.path)
+	cmd.Env = proc.LaunchEnvironment(cmd.Environ(), nil, []string{pathEnv + "=" + t.path})
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
 	}

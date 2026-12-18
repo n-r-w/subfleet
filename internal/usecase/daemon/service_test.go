@@ -47,7 +47,7 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 		f.catalog.EXPECT().Publish(initial),
 	)
 	d, err := New(t.Context(), initial, load, f.catalog, f.session,
-		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level)
+		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level, func() {})
 	require.NoError(t, err)
 	return d, f
 }
@@ -318,7 +318,7 @@ func TestZeroManagedManagersReloadsWithoutDefinitionsOrSweep(t *testing.T) {
 		catalog.EXPECT().Publish(candidate),
 	)
 	d, err := New(t.Context(), initial, func() (config.Config, error) { return candidate, nil },
-		catalog, session, nil, level)
+		catalog, session, nil, level, func() {})
 	require.NoError(t, err)
 
 	// Act by reloading with no registered managers.
@@ -382,7 +382,7 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 		catalog, session, map[driver.Kind]ManagedAgentManager{
 			driver.TmuxSession: second,
 			driver.PiRPC:       first,
-		}, level)
+		}, level, func() {})
 	require.NoError(t, err)
 
 	// Act by reloading so both managers materialize, publish merged definitions, and sweep in sorted kind order.

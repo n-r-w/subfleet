@@ -35,7 +35,7 @@ func TestManagedCatalogReload(t *testing.T) {
 	cfg, err := load()
 	require.NoError(t, err)
 	service := catalog.New(cfg, nil)
-	lifecycle, err := daemon.New(t.Context(), cfg, load, service, nil, nil, new(slog.LevelVar))
+	lifecycle, err := daemon.New(t.Context(), cfg, load, service, nil, nil, new(slog.LevelVar), func() {})
 	require.NoError(t, err)
 
 	// Act and assert omission creates no implicit choices.

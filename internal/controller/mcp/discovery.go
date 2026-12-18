@@ -39,8 +39,10 @@ type subagentOutput struct {
 	Description string `json:"description"`
 }
 
-// registerDiscovery adds agent-scoped discovery to the stateful MCP server.
-func (s *Service) registerDiscovery() {
+// RefreshTools republishes catalog discovery on startup and successful reload.
+// On our 2025 protocols the SDK sends list_changed on registration, whereas
+// ServerSession.NotifyToolListChanged requires a 2026 subscriptions stream.
+func (s *Service) RefreshTools() {
 	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
 	addTool(s, &mcp.Tool{Name: toolListSubagents, Description: discoveryDescription}, s.discover)
 }

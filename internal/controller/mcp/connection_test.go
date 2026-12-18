@@ -18,6 +18,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -78,7 +79,7 @@ func TestConnectionBinding(t *testing.T) {
 				require.NotEmpty(t, session)
 
 				require.NotNil(t, negotiated.Result.Capabilities.Tools)
-				require.False(t, negotiated.Result.Capabilities.Tools.ListChanged)
+				require.True(t, negotiated.Result.Capabilities.Tools.ListChanged)
 				require.NotNil(t, negotiated.Result.Capabilities.Prompts)
 				require.False(t, negotiated.Result.Capabilities.Prompts.ListChanged)
 
@@ -128,6 +129,60 @@ func TestConnectionBinding(t *testing.T) {
 				require.Equal(t, http.StatusOK, status, "%s", body)
 				require.Contains(t, string(body), token)
 			})
+		}
+	}
+}
+
+// TestManagedPrincipalBinding rejects omissions and proof switches on every HTTP method, even for the same owner.
+func TestManagedPrincipalBinding(t *testing.T) {
+	t.Parallel()
+	// Arrange two authenticated epochs of the same owner and an independent managed caller.
+	usecase := NewMockUsecase(gomock.NewController(t))
+	for proof, binding := range map[string]delegation.ManagedBinding{
+		"original": {Owner: "orch-1", Epoch: 1},
+		"reopened": {Owner: "orch-1", Epoch: 2},
+		"other":    {Owner: "orch-2", Epoch: 1},
+	} {
+		usecase.EXPECT().VerifyBinding(gomock.Any(), proof).Return(ManagedPrincipal{
+			Binding:     binding,
+			HasRuns:     false,
+			HasSessions: false,
+			ToolsListed: func() {},
+		}, nil).AnyTimes()
+	}
+	service := New(usecase, "test")
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+	headers := make(http.Header)
+	headers.Set(mcpwire.AuthorizationHeader, mcpwire.BridgeMarker)
+	headers.Set(mcpwire.ManagedProofHeader, "original")
+	const handshake = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
+		`{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	status, response, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, handshake)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	headers.Set(sessionHeader, response.Get(sessionHeader))
+	require.NotEmpty(t, headers.Get(sessionHeader))
+	// Act using the original SDK session ID but with a different authenticated principal.
+	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+		for _, proof := range []string{"", "reopened", "other"} {
+			changed := headers.Clone()
+			changed.Del(mcpwire.ManagedProofHeader)
+			if proof != "" {
+				changed.Set(mcpwire.ManagedProofHeader, proof)
+			}
+			status, _, body = sendMCPRequest(
+				t,
+				ctx,
+				server,
+				method,
+				changed,
+				`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+			)
+			// Assert no operation was permitted, including closing another caller's session.
+			require.Equal(t, http.StatusForbidden, status, "%s: %s", method, body)
 		}
 	}
 }

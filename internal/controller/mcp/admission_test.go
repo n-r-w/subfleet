@@ -15,6 +15,21 @@ import (
 // TestRejectBridgeHeaders checks duplicates and empty values before the SDK can negotiate a session.
 func TestRejectBridgeHeaders(t *testing.T) {
 	t.Parallel()
+	// Arrange managed headers with no unambiguous principal.
+	for _, proofs := range [][]string{{""}, {"one", "two"}, {"managed"}} {
+		for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+			req := httptest.NewRequestWithContext(t.Context(), method, mcpwire.Path, nil)
+			req.Header.Set(mcpwire.AuthorizationHeader, mcpwire.BridgeMarker)
+			req.Header["X-Subfleet-Managed-Proof"] = proofs
+			if proofs[0] == "managed" {
+				req.Header.Set(mcpwire.DelegatedSessionHeader, "sf-1")
+			}
+			w := httptest.NewRecorder()
+			// Act and assert rejection before SDK or use case access.
+			New(nil, "test").ServeHTTP(w, req)
+			require.Equal(t, http.StatusBadRequest, w.Code)
+		}
+	}
 	// Arrange invalid bridge headers for each supported HTTP method.
 	const marker = "Bearer subfleet-bridge"
 	for _, tc := range []struct {

@@ -13,7 +13,7 @@ func (s *Service) ListSubagents(
 	ctx context.Context,
 	creds delegation.Credentials,
 ) ([]mcpcontroller.Subagent, error) {
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
+	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +30,7 @@ func (s *Service) StartSubagent(
 	creds delegation.Credentials,
 	req mcpcontroller.StartRequest,
 ) (string, error) {
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
+	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		return "", err
 	}
@@ -43,7 +43,7 @@ func (s *Service) SendSubagent(
 	creds delegation.Credentials,
 	localID, message string,
 ) error {
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
+	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ func (s *Service) StopSubagent(
 	creds delegation.Credentials,
 	localID string,
 ) (execution.Outcome, error) {
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
+	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		return "", err
 	}
@@ -69,7 +69,7 @@ func (s *Service) SubagentStatus(
 	creds delegation.Credentials,
 	localID string,
 ) ([]delegation.View, error) {
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
+	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func (s *Service) WaitSubagents(
 	req mcpcontroller.WaitRequest,
 	onProgress func(context.Context, mcpcontroller.WaitProgress),
 ) (mcpcontroller.WaitResult, error) {
-	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
+	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		return mcpcontroller.WaitResult{}, err
 	}

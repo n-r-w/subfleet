@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -34,12 +36,17 @@ func (c *mcpCmd) Run(ctx context.Context) error {
 		return err
 	}
 
+	proof := env.ManagedProof()
+	if value, ok := proof.Get(); ok && (sessionID.IsSome() || strings.TrimSpace(value) == "") {
+		return errors.New("invalid or conflicting Subfleet managed binding")
+	}
 	// Report a closed stdout as a write error so the bridge can still delete its HTTP session.
 	signal.Ignore(syscall.SIGPIPE)
 	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout, MaxLineLength: 0}
 	upstream := mcpbridge.New(mcpbridge.Options{
 		Endpoint:       c.URL,
 		SessionID:      sessionID,
+		ManagedProof:   proof,
 		ManagedByHooks: c.ManagedByHooks,
 	})
 	svc := bridge.New(bridgeuc.New(upstream, 0))

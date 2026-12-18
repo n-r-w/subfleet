@@ -18,12 +18,13 @@ import (
 
 // Service owns serialized reloads and tracks their use of daemon resources through shutdown.
 type Service struct {
-	load    ConfigLoader
-	catalog CatalogLifecycle
-	session SessionLifecycle
-	managed map[driver.Kind]ManagedAgentManager
-	level   *slog.LevelVar
-	fixed   startupSettings
+	load         ConfigLoader
+	catalog      CatalogLifecycle
+	session      SessionLifecycle
+	managed      map[driver.Kind]ManagedAgentManager
+	level        *slog.LevelVar
+	toolsChanged func()
+	fixed        startupSettings
 
 	serial  sync.Mutex
 	admit   sync.Mutex
@@ -52,13 +53,15 @@ func New(
 	session SessionLifecycle,
 	managed map[driver.Kind]ManagedAgentManager,
 	level *slog.LevelVar,
+	toolsChanged func(),
 ) (*Service, error) {
 	s := &Service{
-		load:    load,
-		catalog: catalog,
-		session: session,
-		managed: managed,
-		level:   level,
+		load:         load,
+		catalog:      catalog,
+		session:      session,
+		managed:      managed,
+		level:        level,
+		toolsChanged: toolsChanged,
 		fixed: startupSettings{
 			port:        initial.Port,
 			web:         initial.Web,
@@ -107,6 +110,7 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 		slog.ErrorContext(ctx, reloadFailed, "error", applyErr)
 		return nil, applyErr
 	}
+	s.toolsChanged()
 	slog.InfoContext(
 		ctx,
 		configReloaded,

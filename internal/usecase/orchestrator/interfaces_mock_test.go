@@ -59,6 +59,21 @@ func (mr *MockRepositoryMockRecorder) CreateOrchestrator(ctx, data any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateOrchestrator", reflect.TypeOf((*MockRepository)(nil).CreateOrchestrator), ctx, data)
 }
 
+// LookupBinding mocks base method.
+func (m *MockRepository) LookupBinding(ctx context.Context, verifier string) (BoundOwner, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LookupBinding", ctx, verifier)
+	ret0, _ := ret[0].(BoundOwner)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LookupBinding indicates an expected call of LookupBinding.
+func (mr *MockRepositoryMockRecorder) LookupBinding(ctx, verifier any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LookupBinding", reflect.TypeOf((*MockRepository)(nil).LookupBinding), ctx, verifier)
+}
+
 // OrchestratorID mocks base method.
 func (m *MockRepository) OrchestratorID(ctx context.Context, tokenHash string, parentSessionID mo.Option[string]) (string, error) {
 	m.ctrl.T.Helper()

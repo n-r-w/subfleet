@@ -6,6 +6,7 @@ import (
 	"github.com/samber/mo"
 
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -26,10 +27,21 @@ func (s *Service) Initialize(
 	ctx context.Context,
 	sessionID, cwd mo.Option[string],
 ) (mcpcontroller.Initialization, error) {
+	if binding, ok := mcpcontroller.ManagedBinding(ctx).Get(); ok {
+		return s.initialization(ctx, managedMarker, managedActor(binding))
+	}
 	token, actor, err := s.orchestrators.Initialize(ctx, sessionID, cwd)
 	if err != nil {
 		return mcpcontroller.Initialization{}, err
 	}
+	return s.initialization(ctx, token, actor)
+}
+
+func (s *Service) initialization(
+	ctx context.Context,
+	token string,
+	actor delegation.Identity,
+) (mcpcontroller.Initialization, error) {
 	snapshot, err := s.catalog.InitCatalog(ctx, actor)
 	if err != nil {
 		return mcpcontroller.Initialization{}, err

@@ -441,8 +441,6 @@ func assertHookCLIBoundSession(t *testing.T, client, sessionID, boundID string) 
 
 // TestHookCodexCLICommands verifies subfleet hook codex session-start, post-tool, restore, and daemon-down fail-open.
 func TestHookCodexCLICommands(t *testing.T) {
-	t.Parallel()
-
 	// Arrange loopback daemon HTTP server recording hook requests and a real StateStore directory.
 	const (
 		tokStart = "sfo_cli_start"
@@ -451,6 +449,33 @@ func TestHookCodexCLICommands(t *testing.T) {
 	srv, lastRestore := newHookCLITestServer(t, tokStart)
 
 	stateDir := filepath.Join(t.TempDir(), "state")
+
+	t.Run("managed hook does not initialize or restore", func(t *testing.T) {
+		t.Setenv("SUBFLEET_MANAGED_PROOF", "launch-proof")
+		for _, source := range []string{"startup", "compact"} {
+			// Act through the installed hook even when discovery would normally be hidden.
+			var out bytes.Buffer
+			require.NoError(t, runWithStdin(
+				t.Context(),
+				[]string{
+					"hook",
+					"codex",
+					"session-start",
+					"-u",
+					srv.URL,
+					"--state-dir",
+					stateDir,
+					"--managed-by-hooks",
+				},
+				strings.NewReader(`{"session_id":"managed","cwd":"/tmp/work","source":"`+source+`"}`),
+				&out,
+				new(bytes.Buffer),
+			))
+			// Assert no credentials are injected or remembered.
+			require.Equal(t, hook.EmptyHookReply, out.String())
+			require.NoDirExists(t, stateDir)
+		}
+	})
 
 	// Act: invoke subfleet hook codex session-start for startup.
 	var stdout, stderr bytes.Buffer

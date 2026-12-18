@@ -14,12 +14,19 @@ import (
 
 // Repository persists orchestrator verifiers and reads durable delegated session identities.
 type Repository interface {
+	LookupBinding(ctx context.Context, verifier string) (BoundOwner, error)
 	ReadIdentity(
 		ctx context.Context,
 		id string,
 	) (identity delegation.Identity, accepted bool, version execution.Version, err error)
 	CreateOrchestrator(ctx context.Context, data NewOrchestrator) error
 	OrchestratorID(ctx context.Context, tokenHash string, parentSessionID mo.Option[string]) (string, error)
+}
+
+// BoundOwner includes the ownership facts needed for continuation discovery.
+type BoundOwner struct {
+	Binding              delegation.ManagedBinding
+	HasSessions, HasRuns bool
 }
 
 // ProjectDirResolver validates working directories and identifies shared Git repositories.

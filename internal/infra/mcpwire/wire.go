@@ -14,6 +14,9 @@ const (
 	// DelegatedSessionHeader carries the global session ID for delegated clients.
 	DelegatedSessionHeader = "X-Subfleet-Session-Id"
 
+	// ManagedProofHeader authenticates one managed handle, never a delegated session.
+	ManagedProofHeader = "X-Subfleet-Managed-Proof"
+
 	// ManagedByHooksHeader marks bridge connections whose client manages discovery via lifecycle hooks.
 	ManagedByHooksHeader = "X-Subfleet-Managed-By-Hooks"
 
