@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -143,11 +144,15 @@ func New(
 		return slices.Concat(terminal.ProtectedPaths(active), acpDriver.ProtectedPaths(active))
 	})
 	hostFiles := hostfile.New(agDenier)
-	webFiles := webfile.New(hostFiles, time.Now)
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		homeDir = ""
+	}
+	webFiles := webfile.New(hostFiles, time.Now, homeDir)
 	monitor := webmonitor.New(repo, sessions, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
-	}, webFiles)
+	}, webFiles, homeDir)
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, sessions,
 		map[driver.Kind]daemon.ManagedAgentManager{
 			driver.TmuxSession: terminal,

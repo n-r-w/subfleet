@@ -88,7 +88,8 @@ Do not duplicate information. Instead, provide links to existing documents.
 │   ├── domain/                               # domain model without external dependencies
 │   ├── repository/                           # storage access
 │   ├── infra/                                # infrastructure I/O adapters (logging, driver/, etc.)
-│   └── utils/                                # shared utilities and helpers
+│   ├── pkg/                                  # shared pure in-memory helpers and projections
+│   └── testutil/                             # test-only helpers and fixtures
 └── tests/                                    # end-to-end tests
 ```
 

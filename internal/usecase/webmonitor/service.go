@@ -37,6 +37,7 @@ const (
 // Service orchestrates project-scoped monitoring queries and live SSE streams.
 type Service struct {
 	grants           FileGrantIssuer
+	homeDir          string
 	repo             SessionQueryRepository
 	source           SessionSource
 	launches         map[driver.Kind]LaunchReader
@@ -51,12 +52,14 @@ func New(
 	source SessionSource,
 	launches map[driver.Kind]LaunchReader,
 	grants FileGrantIssuer,
+	homeDir string,
 ) *Service {
 	return &Service{
 		repo:             repo,
 		source:           source,
 		launches:         launches,
 		grants:           grants,
+		homeDir:          homeDir,
 		throttleInterval: defaultThrottleInterval,
 	}
 }
@@ -177,7 +180,7 @@ func (s *Service) GetSessionDetail(
 	projected := projector.Entries()
 	entries := make([]webcontroller.TranscriptEntry, 0, len(projected))
 	for i := range projected {
-		entries = append(entries, mapTranscriptEntry(&projected[i], sessionID, sessionCWD, s.grants))
+		entries = append(entries, s.mapTranscriptEntry(&projected[i], sessionID, sessionCWD))
 	}
 	roles := maps.Clone(projector.SubagentRoles())
 	if roles == nil {

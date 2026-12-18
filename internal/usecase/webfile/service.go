@@ -17,8 +17,9 @@ const maxDocumentFileLinks = 500
 
 // Service owns the bounded grant set for this daemon.
 type Service struct {
-	reader HostFileReader
-	grants *grantStore
+	reader  HostFileReader
+	grants  *grantStore
+	homeDir string
 }
 
 var (
@@ -27,10 +28,11 @@ var (
 )
 
 // New creates an empty grant set.
-func New(reader HostFileReader, now func() time.Time) *Service {
+func New(reader HostFileReader, now func() time.Time, homeDir string) *Service {
 	return &Service{
-		reader: reader,
-		grants: newGrantStore(now),
+		reader:  reader,
+		grants:  newGrantStore(now),
+		homeDir: homeDir,
 	}
 }
 
@@ -76,7 +78,7 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 
 func (s *Service) documentLinks(sessionID, dir, markdown string) []web.TranscriptFileLink {
 	var links []web.TranscriptFileLink
-	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown, true), dir) {
+	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown, true), dir, s.homeDir) {
 		token := s.IssueGrant(sessionID, ref.Path)
 		if token == "" {
 			continue

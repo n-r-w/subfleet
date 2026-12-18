@@ -4,13 +4,13 @@ package fileref
 import (
 	"iter"
 	"net/url"
-	"os"
-	slashpath "path"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
+
+	slashpath "path"
 
 	"github.com/samber/mo"
 )
@@ -44,7 +44,7 @@ type Target struct {
 }
 
 // Resolve yields each distinct local target once in encounter order.
-func Resolve(targets []Target, dir string) iter.Seq2[string, Ref] {
+func Resolve(targets []Target, dir, homeDir string) iter.Seq2[string, Ref] {
 	return func(yield func(string, Ref) bool) {
 		seen := make(map[string]bool)
 		for _, target := range targets {
@@ -56,7 +56,7 @@ func Resolve(targets []Target, dir string) iter.Seq2[string, Ref] {
 			if target.Markdown {
 				parse = parseMarkdownFileRef
 			}
-			ref := parse(target.Raw, dir)
+			ref := parse(target.Raw, dir, homeDir)
 			if ref.Path != "" && !yield(target.Raw, ref) {
 				return
 			}
@@ -69,26 +69,26 @@ func IsFileURI(raw string) bool {
 	return len(raw) >= len(fileScheme) && strings.EqualFold(raw[:len(fileScheme)], fileScheme)
 }
 
-func parseMarkdownFileRef(raw, cwd string) Ref {
+func parseMarkdownFileRef(raw, cwd, homeDir string) Ref {
 	if IsFileURI(raw) {
 		u, err := url.Parse(raw)
 		if err != nil || u.User != nil || u.Host != "" && !strings.EqualFold(u.Host, localFileHost) ||
 			!filepath.IsAbs(u.Path) {
 			return Ref{}
 		}
-		return resolveRef(u.Path, u.Fragment, cwd, false)
+		return resolveRef(u.Path, u.Fragment, cwd, homeDir, false)
 	}
 	path, fragment, _ := strings.Cut(raw, "#")
 	path, _, _ = strings.Cut(path, "?")
-	return resolveRef(path, fragment, cwd, true)
+	return resolveRef(path, fragment, cwd, homeDir, true)
 }
 
-func parseRawFileRef(raw, cwd string) Ref {
+func parseRawFileRef(raw, cwd, homeDir string) Ref {
 	if IsFileURI(raw) {
-		return parseMarkdownFileRef(raw, cwd)
+		return parseMarkdownFileRef(raw, cwd, homeDir)
 	}
 	path, fragment := rawPathParts(raw)
-	return resolveRef(path, fragment, cwd, false)
+	return resolveRef(path, fragment, cwd, homeDir, false)
 }
 
 func rawPathParts(raw string) (path, lineFragment string) {
@@ -109,7 +109,7 @@ func splitLocator(path, fragment string) (basePath string, locator []string) {
 	return path, match
 }
 
-func resolveRef(path, fragment, cwd string, decode bool) Ref {
+func resolveRef(path, fragment, cwd, homeDir string, decode bool) Ref {
 	if strings.HasPrefix(path, "//") || otherScheme.MatchString(path) {
 		return Ref{}
 	}
@@ -122,7 +122,7 @@ func resolveRef(path, fragment, cwd string, decode bool) Ref {
 	if path == "" || strings.ContainsRune(path, 0) {
 		return Ref{}
 	}
-	resolved := resolvePath(path, cwd)
+	resolved := resolvePath(path, cwd, homeDir)
 	if resolved == "" {
 		return Ref{}
 	}
@@ -146,13 +146,12 @@ func (r *Ref) endFromMatch(end int, valid bool) {
 	r.End = mo.TupleToOption(end, valid)
 }
 
-func resolvePath(path, cwd string) string {
+func resolvePath(path, cwd, homeDir string) string {
 	if rel, ok := strings.CutPrefix(path, homePrefix); ok {
-		home, err := os.UserHomeDir()
-		if err != nil || !filepath.IsAbs(home) {
+		if !filepath.IsAbs(homeDir) {
 			return ""
 		}
-		return filepath.Clean(filepath.Join(home, rel))
+		return filepath.Clean(filepath.Join(homeDir, rel))
 	}
 	if filepath.IsAbs(path) {
 		return filepath.Clean(path)

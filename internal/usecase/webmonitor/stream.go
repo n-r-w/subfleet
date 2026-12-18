@@ -234,7 +234,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(webcontroller.TranscriptPatchesEvent{
 				Seq:           ev.Seq,
-				Patches:       mapTranscriptPatches(applied.Patches, s.sessionID, s.sessionCWD, s.service.grants),
+				Patches:       s.service.mapTranscriptPatches(applied.Patches, s.sessionID, s.sessionCWD),
 				SubagentRoles: roles,
 			}),
 		}, true, nil

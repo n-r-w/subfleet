@@ -3,7 +3,6 @@
 package webmonitor
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,7 +60,7 @@ func TestAnswerLinks(t *testing.T) {
 	}
 	grants.EXPECT().IssueGrant("s", "/private").Return("")
 	// Act through the same mapper used for snapshots and patches.
-	got := mapTranscriptEntry(&entry, "s", "/cwd", grants)
+	got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
 	// Assert locator parsing never changes copyable Markdown.
 	require.Equal(t, entry.Text, got.Text)
 	require.Equal(t, []webcontroller.TranscriptFileLink{
@@ -115,7 +114,7 @@ func TestPlainFileLinks(t *testing.T) {
 			}
 			grants.EXPECT().IssueGrant("s", "/cwd/denied.md").Return("")
 			// Act through the snapshot and live patch mapper.
-			got := mapTranscriptEntry(&entry, "s", "/cwd", grants)
+			got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
 			// Assert original tokens, resolved paths and ranges stay paired in encounter order.
 			require.Equal(t, body, got.Text)
 			require.Len(t, got.FileLinks, len(want))
@@ -149,7 +148,7 @@ func TestPromptLinks(t *testing.T) {
 		nil,
 	)
 	// Act on the plain prompt.
-	got := mapTranscriptEntry(&entry, "s", "/cwd", grants)
+	got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
 	// Assert only distinct explicit references are linked.
 	require.Equal(t, entry.Text, got.Text)
 	require.Equal(t, []webcontroller.TranscriptFileLink{
@@ -196,7 +195,7 @@ func TestToolLinks(t *testing.T) {
 		grants.EXPECT().IssueGrant("s", path).Return(path)
 	}
 	// Act on the projected tool call.
-	got := mapTranscriptEntry(&entry, "s", "/cwd", grants)
+	got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
 	// Assert the original argument text and individual link scope are preserved.
 	require.Empty(t, got.FileLinks)
 	require.Len(t, got.ToolArgs, len(entry.ToolArgs))
@@ -220,8 +219,7 @@ func TestToolLinks(t *testing.T) {
 func TestTildeHomeExpansion(t *testing.T) {
 	t.Parallel()
 	// Arrange answer, prompt, and tool references using ~/ paths.
-	home, err := os.UserHomeDir()
-	require.NoError(t, err)
+	const home = "/injected"
 	cfgPath := filepath.Join(home, ".config", "subfleet", "config.yaml")
 	scriptPath := filepath.Join(home, "myscript")
 	grants := NewMockFileGrantIssuer(gomock.NewController(t))
@@ -236,10 +234,12 @@ func TestTildeHomeExpansion(t *testing.T) {
 		[]transcript.ToolArgument{{Key: "path", Value: "~/.config/subfleet/config.yaml"}},
 	)
 
+	svc := New(nil, nil, nil, grants, home)
+
 	// Act by mapping each entry kind.
-	gotAnswer := mapTranscriptEntry(&answer, "s", "/cwd", grants)
-	gotPrompt := mapTranscriptEntry(&prompt, "s", "", grants)
-	gotTool := mapTranscriptEntry(&tool, "s", "", grants)
+	gotAnswer := svc.mapTranscriptEntry(&answer, "s", "/cwd")
+	gotPrompt := svc.mapTranscriptEntry(&prompt, "s", "")
+	gotTool := svc.mapTranscriptEntry(&tool, "s", "")
 
 	// Assert ~/ expands to the home directory instead of joining onto cwd.
 	require.Equal(t, []webcontroller.TranscriptFileLink{
@@ -252,4 +252,18 @@ func TestTildeHomeExpansion(t *testing.T) {
 	require.Equal(t, []webcontroller.TranscriptFileLink{
 		{RawTarget: "~/.config/subfleet/config.yaml", Token: "cfg", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 	}, gotTool.ToolArgs[0].FileLinks)
+
+	// Arrange absolute, CWD-relative and home-relative targets without a usable home.
+	mixed := fileEntry(transcript.Answer, "[a](/a.md) [b](b.md) [skip](~/skip.md)", nil)
+	grants.EXPECT().IssueGrant("s", "/a.md").Return("a").Times(2)
+	grants.EXPECT().IssueGrant("s", "/cwd/b.md").Return("b").Times(2)
+	for _, homeDir := range []string{"", "relative"} {
+		// Act with a missing or relative home.
+		got := New(nil, nil, nil, grants, homeDir).mapTranscriptEntry(&mixed, "s", "/cwd")
+
+		// Assert only the home-relative target is omitted.
+		require.Len(t, got.FileLinks, 2)
+		require.Equal(t, "a", got.FileLinks[0].Token)
+		require.Equal(t, "b", got.FileLinks[1].Token)
+	}
 }

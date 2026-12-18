@@ -9,14 +9,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
 )
 
-func fileLinks(
+func (s *Service) fileLinks(
 	targets []fileref.Target,
 	sessionID, cwd string,
-	grants FileGrantIssuer,
 ) []webcontroller.TranscriptFileLink {
 	var links []webcontroller.TranscriptFileLink
-	for raw, ref := range fileref.Resolve(targets, cwd) {
-		token := grants.IssueGrant(sessionID, ref.Path)
+	for raw, ref := range fileref.Resolve(targets, cwd, s.homeDir) {
+		token := s.grants.IssueGrant(sessionID, ref.Path)
 		if token != "" {
 			links = append(links, webcontroller.TranscriptFileLink{
 				RawTarget: raw,

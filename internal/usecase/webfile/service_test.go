@@ -28,7 +28,7 @@ func TestGrantLifetime(t *testing.T) {
 	reader.EXPECT().IsDenied("/a").Return(false).AnyTimes()
 	reader.EXPECT().IsDenied("/b").Return(false)
 	now := time.Unix(1, 0)
-	svc := New(reader, func() time.Time { return now })
+	svc := New(reader, func() time.Time { return now }, "")
 	svc.grants.maxGrants = 2
 	// Act by issuing grants for two sessions.
 	a := svc.IssueGrant("s", "/a")
@@ -73,7 +73,7 @@ func TestHostFailures(t *testing.T) {
 	// Arrange one initially permitted grant.
 	reader := NewMockHostFileReader(gomock.NewController(t))
 	reader.EXPECT().IsDenied("/p").Return(false)
-	svc := New(reader, time.Now)
+	svc := New(reader, time.Now, "")
 	token := svc.IssueGrant("s", "/p")
 	fault := errors.New("host error")
 	for cause, want := range map[error]error{
@@ -105,12 +105,12 @@ func TestMarkdownGrants(t *testing.T) {
 	t.Parallel()
 	// Arrange a document with repeated, remote, protected and image references.
 	reader := NewMockHostFileReader(gomock.NewController(t))
-	svc := New(reader, time.Now)
+	svc := New(reader, time.Now, "/injected")
 	reader.EXPECT().IsDenied("/alias.md").Return(false)
 	token := svc.IssueGrant("s", "/alias.md")
 	source := "[up](../README.md#section) `src.go:2-4` bare.txt bare.txt ![pic](assets/a.png) " +
 		"![blob](blob:foo.png) <img src='blob:bad.png'> <img src='assets/b.svg'> " +
-		"![remote](https://example.com/x.png) [private](private.txt)\n\n" +
+		"![remote](https://example.com/x.png) [private](private.txt) [home](~/notes.md)\n\n" +
 		`<div><img alt="foo" src="assets/c.webp" width="900" /><img src="data:image/png;base64,abc"><img src="not.txt"></div>`
 	reader.EXPECT().Open(gomock.Any(), "/alias.md").Return(HostFile{
 		Path:    "/real/docs/doc.md",
@@ -120,7 +120,7 @@ func TestMarkdownGrants(t *testing.T) {
 	reader.EXPECT().IsDenied("/real/docs/private.txt").Return(true)
 	paths := []string{
 		"/real/README.md", "/real/docs/src.go", "/real/docs/bare.txt",
-		"/real/docs/assets/a.png", "/real/docs/assets/b.svg", "/real/docs/assets/c.webp",
+		"/real/docs/assets/a.png", "/real/docs/assets/b.svg", "/injected/notes.md", "/real/docs/assets/c.webp",
 	}
 	for _, path := range paths {
 		reader.EXPECT().IsDenied(path).Return(false).Times(2)
@@ -136,6 +136,7 @@ func TestMarkdownGrants(t *testing.T) {
 		"bare.txt",
 		"assets/a.png",
 		"assets/b.svg",
+		"~/notes.md",
 		"assets/c.webp",
 	}
 	for i, raw := range targets {
@@ -151,7 +152,7 @@ func TestMarkdownGrantLimit(t *testing.T) {
 	t.Parallel()
 	// Arrange more distinct references than one preview can grant.
 	reader := NewMockHostFileReader(gomock.NewController(t))
-	svc := New(reader, time.Now)
+	svc := New(reader, time.Now, "")
 	reader.EXPECT().IsDenied("/doc.md").Return(false)
 	token := svc.IssueGrant("s", "/doc.md")
 	var source strings.Builder
@@ -187,7 +188,7 @@ func TestPreviewAndDownload(t *testing.T) {
 	t.Parallel()
 	// Arrange known formats, both symlink naming cases and binary data after the sniff boundary.
 	reader := NewMockHostFileReader(gomock.NewController(t))
-	svc := New(reader, time.Now)
+	svc := New(reader, time.Now, "")
 	const limit = 2 * 1024 * 1024
 	sample := strings.Repeat("x", 8191)
 	for _, tc := range []struct {
@@ -279,7 +280,7 @@ func TestGrowingPreview(t *testing.T) {
 	// Arrange a stream larger than its reported size.
 	reader := NewMockHostFileReader(gomock.NewController(t))
 	reader.EXPECT().IsDenied("/report.md").Return(false)
-	svc := New(reader, time.Now)
+	svc := New(reader, time.Now, "")
 	token := svc.IssueGrant("s", "/report.md")
 	reader.EXPECT().Open(gomock.Any(), "/report.md").Return(HostFile{
 		Path:    "/report.md",
@@ -302,9 +303,10 @@ func TestMarkdownQueryStringTargets(t *testing.T) {
 	for _, p := range []string{"/docs/index.md", "/docs/assets/a.png", "/docs/assets/b.png", "/docs/next.md"} {
 		reader.EXPECT().IsDenied(p).Return(false).AnyTimes()
 	}
-	svc := New(reader, time.Now)
+	svc := New(reader, time.Now, "")
 	token := svc.IssueGrant("s", "/docs/index.md")
-	md := "![a](assets/a.png?raw=true)\n<img src=\"assets/b.png?raw=true\" />\n[next](next.md?plain=1#L5)\n"
+	md := "![a](assets/a.png?raw=true)\n<img src=\"assets/b.png?raw=true\" />\n[next](next.md?plain=1#L5) " +
+		"[unavailable](~/skip.md)\n"
 	reader.EXPECT().Open(gomock.Any(), "/docs/index.md").Return(HostFile{
 		Path:    "/docs/index.md",
 		Size:    int64(len(md)),

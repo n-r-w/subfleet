@@ -12,10 +12,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
-func mapTranscriptEntry(
+func (s *Service) mapTranscriptEntry(
 	entry *transcript.Entry,
 	sessionID, sessionCWD string,
-	grants FileGrantIssuer,
 ) webcontroller.TranscriptEntry {
 	var args []webcontroller.TranscriptToolArgument
 	if len(entry.ToolArgs) > 0 {
@@ -23,7 +22,7 @@ func mapTranscriptEntry(
 		for _, arg := range entry.ToolArgs {
 			var links []webcontroller.TranscriptFileLink
 			if entry.Kind == transcript.Tool {
-				links = fileLinks(toolTargets(arg.Key, arg.Value), sessionID, sessionCWD, grants)
+				links = s.fileLinks(toolTargets(arg.Key, arg.Value), sessionID, sessionCWD)
 			}
 			args = append(args, webcontroller.TranscriptToolArgument{
 				FileLinks: links,
@@ -48,7 +47,7 @@ func mapTranscriptEntry(
 		// Tool links belong only to individual arguments; other entry text is not scanned.
 	}
 	return webcontroller.TranscriptEntry{
-		FileLinks:  fileLinks(targets, sessionID, sessionCWD, grants),
+		FileLinks:  s.fileLinks(targets, sessionID, sessionCWD),
 		Index:      entry.Index,
 		Kind:       string(entry.Kind),
 		Hidden:     entry.Hidden,
@@ -150,16 +149,15 @@ func mapSubagentWorkflowItems(items []transcript.SubagentWorkflowItem) []webcont
 	return out
 }
 
-func mapTranscriptPatches(
+func (s *Service) mapTranscriptPatches(
 	patches []transcript.Patch,
 	sessionID, sessionCWD string,
-	grants FileGrantIssuer,
 ) []webcontroller.TranscriptPatch {
 	out := make([]webcontroller.TranscriptPatch, 0, len(patches))
 	for i := range patches {
 		out = append(out, webcontroller.TranscriptPatch{
 			Op:    string(patches[i].Op),
-			Entry: mapTranscriptEntry(&patches[i].Entry, sessionID, sessionCWD, grants),
+			Entry: s.mapTranscriptEntry(&patches[i].Entry, sessionID, sessionCWD),
 		})
 	}
 	return out

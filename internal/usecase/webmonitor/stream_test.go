@@ -31,7 +31,7 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	source.EXPECT().SubscribeChanges().Return(changes1)
 	source.EXPECT().SubscribeChanges().Return(changes2)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl))
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
 	svc.throttleInterval = 15 * time.Millisecond
 
 	// Act by opening a fleet-only stream and firing changes1.
@@ -67,7 +67,7 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 	repo.EXPECT().GetWebSession(gomock.Any(), "sf-gone").Return(SessionRecord{}, false, nil)
 	source.EXPECT().SubscribeChanges().Return(changes2)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl))
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
 	svc.throttleInterval = 15 * time.Millisecond
 
 	// Act by opening the stream, reading session_missing, then closing changes1 to trigger fleet_changed.
@@ -248,7 +248,7 @@ func TestOpenStreamCatchUpBeforeInitialSummaryAndPersistentThrottle(t *testing.T
 
 	grants := NewMockFileGrantIssuer(ctrl)
 	grants.EXPECT().IssueGrant("sf-live", "/repos/demo/report.md").Return("live").Times(2)
-	svc := New(repo, source, nil, grants)
+	svc := New(repo, source, nil, grants, "/injected")
 	svc.throttleInterval = 40 * time.Millisecond
 
 	// Act: open stream, verify catch-up precedes initial session_updated, test throttle survival across timeout + wake.

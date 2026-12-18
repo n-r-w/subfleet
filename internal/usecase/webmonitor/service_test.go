@@ -135,7 +135,7 @@ func TestListProjectsDerivesIdentityAndSortsDeterministically(t *testing.T) {
 		},
 	}, nil)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl))
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
 
 	// Act by listing projects through MonitorUsecase.
 	projects, err := svc.ListProjects(t.Context())
@@ -295,7 +295,7 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 		},
 	)
 
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl))
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
 
 	// Act for unknown project and known project.
 	_, unknownErr := svc.ListProjectSessions(t.Context(), webcontroller.ProjectSessionsQuery{
@@ -391,7 +391,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 			Kind:         state.TurnAccepted,
 			CreatedAt:    now.Add(-9 * time.Second),
 			Facts: makeHistoryFacts(
-				mo.Some("hello world file:///notes.md"), mo.None[state.OutputKind](),
+				mo.Some("hello world file:///notes.md ~/home.md"), mo.None[state.OutputKind](),
 				mo.None[string](), mo.None[string](), mo.None[string](), nil,
 			),
 		},
@@ -442,7 +442,8 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	}
 	grants := NewMockFileGrantIssuer(ctrl)
 	grants.EXPECT().IssueGrant("sf-1", "/notes.md").Return("snapshot")
-	svc := New(repo, source, launches, grants)
+	grants.EXPECT().IssueGrant("sf-1", "/injected/home.md").Return("home")
+	svc := New(repo, source, launches, grants, "/injected")
 
 	// Act on missing and valid session IDs.
 	_, missingErr := svc.GetSessionDetail(t.Context(), "sf-missing")
@@ -459,9 +460,10 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	require.Equal(t, map[string]string{"sf-child-1": "investigator"}, detail.SubagentRoles)
 	require.Len(t, detail.Entries, 2)
 	require.Equal(t, "prompt", detail.Entries[0].Kind)
-	require.Len(t, detail.Entries[0].FileLinks, 1)
+	require.Len(t, detail.Entries[0].FileLinks, 2)
+	require.Equal(t, "home", detail.Entries[0].FileLinks[1].Token)
 	require.Equal(t, "snapshot", detail.Entries[0].FileLinks[0].Token)
-	require.Equal(t, "hello world file:///notes.md", detail.Entries[0].Text)
+	require.Equal(t, "hello world file:///notes.md ~/home.md", detail.Entries[0].Text)
 	require.Equal(t, "subagent", detail.Entries[1].Kind)
 	require.True(t, detail.Entries[1].Subagent.IsSome())
 	require.Equal(t, "sf-child-1", detail.Entries[1].Subagent.MustGet().StartedID)
@@ -522,7 +524,8 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 	}
 
 	// Act by mapping to controller contract entry.
-	mapped := mapTranscriptEntry(&src, "sf-1", "/repo", NewMockFileGrantIssuer(gomock.NewController(t)))
+	svc := New(nil, nil, nil, NewMockFileGrantIssuer(gomock.NewController(t)), "")
+	mapped := svc.mapTranscriptEntry(&src, "sf-1", "/repo")
 
 	// Assert all nested slices, options, and fields survived losslessly.
 	require.Equal(t, 4, mapped.Index)
@@ -559,7 +562,7 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 		driver.PiRPC: func(_ driver.SavedLaunch) (driver.LaunchSelection, error) {
 			return driver.LaunchSelection{}, errors.New("corrupt snapshot")
 		},
-	}, NewMockFileGrantIssuer(ctrl))
+	}, NewMockFileGrantIssuer(ctrl), "")
 
 	// Act by inspecting launch on a corrupted record and calling ListProjects on repo error.
 	sel := svc.inspectLaunch(t.Context(), &SessionRecord{

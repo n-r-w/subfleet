@@ -166,8 +166,10 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: backend-specific adapters (`pi`, `codex`, `acp` + `acp/generic` + consolidated `acp/antigravity`, `tmux` + `tmux/antigravity`) and focused shared driver packages: `infra/driver/proc` (detached POSIX process groups, opt-in launch-marker process-tree teardown, `AgentEnv`, bounded `RunCaptured` probe execution), `infra/driver/compat` (`LookPath`, `ProbeVersion`, `ProbeExecutable`, `Compatibility[T]` SemVer routing table), `infra/driver/manageddef` (atomic symlink-safe `ManagedDefinitionStore` used solely by `acp` and `tmux`), and narrowed `infra/driver/common` (CLI selectors, tool payload helpers, instruction reading, and generic bounded offset log-tail reader). Each driver exposes a stateless `NewConfigDecoder(...)` (wired before YAML parsing, validating `extra_args` via its default route) alongside its runtime `New(...)` constructor, and owns its CLI version compatibility table (or unversioned executable probe for `acp/generic`) mapping version boundaries to typed operation sets, stable `handler_id` bindings, and `ValidateSaved` restore validator (tolerating unknown JSON fields for forward compatibility).
   - `infra/driver/acp` owns the reusable stdio JSON-RPC 2.0 ACP transport, framing, handshake, session acquisition/resumption, non-blocking submission/steering, in-turn retry scheduling, bounded cancellation, post-bind startup artifact cleanup delegation (`SweepStaleArtifacts`), and the consumer-owned `Profile` / `Session` contract (`generic` and `antigravity`) with optional capability boundaries (`SessionOpener`, `TurnRetrier`, `ManagedDefinitionProfile` using the disjoint `subfleet-acp-<role>-<hash>.md` prefix, `OptionFallbackProfile`, and `StartupCleaner`). `infra/driver/acp/antigravity` owns its backend/role settings (`agents_dir`, `use_agent`, `startup_retry_*`, `verification_retry_*`), private per-launch diagnostic logs under its injected `<state_dir>/acp-logs` directory, startup retry loop, transient verification retry policy, raw notice capture, and vendor option fallbacks.
   - `infra/driver/tmux` owns `HandleEpoch` stamping, `DriverEvent` emission, tmux pane lifecycle and recovery, optional managed-agent materialization/pruning (`subfleet-<role>-<hash>.md` via `ManagedDefinitionProfile`), and opaque per-launch profile runtime state behind `Profile` / `Session`, while `infra/driver/tmux/antigravity` owns its backend/role settings (`data_dir`, `agents_dir`, `use_agent`, `mode`), private launch logs under its injected `<state_dir>/tmux-logs` directory, display label, version routes, `.md` definition rendering, and pure profile observations without importing `internal/usecase/session`. Both `infra/driver/tmux` and `infra/driver/acp` implement `usecase/daemon.ManagedAgentManager`.
-- `internal/utils`:
-  - Purpose: stateless leaf helpers (importing only standard library or `internal/domain/*`, never `usecase/*` or `controller/*`); created only when a genuine shared helper is needed.
+- `internal/pkg`:
+  - Purpose: shared pure in-memory operations using the standard library, pure value libraries and optionally domain types. File reference resolution uses the home directory supplied at daemon startup.
+- `internal/testutil`:
+  - Purpose: test-only helpers, including executable filesystem fixtures.
 
 ## Component diagram
 
@@ -412,7 +414,8 @@ flowchart TD
         - antigravity/ - consolidated Antigravity ACP profile (`Registration()`, version table, private `--log-file` lifecycle, permissions, tool normalization, outcome classification)
       - tmux/ - `tmux_session` driver, managed-agent manager, config decoder, and `Profile` / `ProfileRegistration` contracts
         - antigravity/ - Antigravity profile registration (no `usecase/session` import), version table, and per-operation algorithm subpackages (`agents/`, `control/`, `discovery/`, `launch/`, `observation/`, `readiness/`, `status/`)
-  - utils/ - stateless leaf helpers (only if needed; no I/O or usecase/controller imports)
+  - pkg/ - shared pure operations without I/O or dependencies on application services
+  - testutil/ - test-only helpers
 - tests/ - itestkit suite for whole-service scenarios exercised through public MCP and Operator APIs; The root keeps the Go test entry points, embedded assets and suite registration. Test-only packages under `tests/internal/` own the harness, MCP client, Operator HTTP client and driver-specific fixture code. JSONC cases under `tests/cases/` remain grouped by behavior; test data and scripts stay under `tests/fixtures/`. Component tests live beside the code they exercise.
 ```
 
@@ -605,8 +608,8 @@ Internal failures retain their causes until serialization. Operator responses an
   - Alternatives: non-strict `ServerInterface` everywhere (loses compile-time checks as API grows) or raw `mcp.StreamableClientTransport` pass-through in `controller/bridge` (breaks `Mcp-Protocol-Version` and standalone GET SSE because `sessionUpdated` is unexported).
 - `DEC.04`: **Pure runtime configuration model in `internal/domain/config` and direct `*slog.LevelVar` injection with `internal/infra/logging`**:
   - What: place immutable runtime config structs (with opaque JSON bytes for driver settings) in `internal/domain/config`, keep `internal/config` strictly as the loader/validator, place the rotating `slog.Handler` in `internal/infra/logging`, and pass `*slog.LevelVar` directly into `usecase/daemon`.
-  - Why: eliminates `internal/config <-> usecase/daemon` and `internal/utils <-> usecase/daemon` import cycles while avoiding unnecessary wrapper interfaces over `log/slog`.
-  - Alternatives: putting config structs in `internal/config` or the rotating logger in `internal/utils` (causes compile-time import cycles and mixes stateful I/O adapters with stateless utilities).
+  - Why: eliminates `internal/config <-> usecase/daemon` and `internal/pkg <-> usecase/daemon` import cycles while avoiding unnecessary wrapper interfaces over `log/slog`.
+  - Alternatives: putting config structs in `internal/config` or the rotating logger in `internal/pkg` (causes compile-time import cycles and mixes stateful I/O adapters with stateless utilities).
 
 ## Architecture Risks
 
