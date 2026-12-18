@@ -88,6 +88,7 @@ type Config struct {
 	Workflows            map[string]workflow.Definition // Nil disables workflow operations.
 	Backends             map[string]Backend
 	Agents               map[string]Agent
+	ManagedOrchestrators map[string]ManagedOrchestrator
 	ManagedAgents        map[string]string // Materialized driver definitions by role, opaque to the catalog.
 	ServerDriverSettings map[driver.Kind][]byte
 }
@@ -99,6 +100,14 @@ func (c Config) Catalog() WorkflowCatalog {
 		Agents:       c.Agents,
 		Orchestrator: c.Orchestrator,
 	}
+}
+
+// ManagedOrchestrator is a named root launch, independent of delegated roles and client setup.
+type ManagedOrchestrator struct {
+	Backend      string
+	Model        string
+	Thinking     string
+	Instructions string
 }
 
 // Backend describes a configured installation and its driver-owned settings.

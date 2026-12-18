@@ -2,6 +2,7 @@
 package catalog
 
 import (
+	"crypto/rand"
 	"fmt"
 	"sync/atomic"
 
@@ -16,9 +17,14 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
+type publication struct {
+	cfg      *config.Config
+	revision string
+}
+
 // Service owns the active validated snapshot and checks availability by driver.
 type Service struct {
-	active   atomic.Pointer[config.Config]
+	active   atomic.Pointer[publication]
 	checkers map[driver.Kind]AvailabilityChecker
 }
 
@@ -35,7 +41,7 @@ var (
 // New takes ownership of the validated configuration snapshot.
 func New(cfg config.Config, checkers map[driver.Kind]AvailabilityChecker) *Service {
 	s := &Service{
-		active:   atomic.Pointer[config.Config]{},
+		active:   atomic.Pointer[publication]{},
 		checkers: checkers,
 	}
 	s.Publish(cfg)
@@ -44,15 +50,18 @@ func New(cfg config.Config, checkers map[driver.Kind]AvailabilityChecker) *Servi
 
 // Publish replaces the complete immutable snapshot after candidate preparation succeeds.
 func (s *Service) Publish(cfg config.Config) {
-	s.active.Store(&cfg)
+	s.active.Store(&publication{
+		cfg:      &cfg,
+		revision: rand.Text(),
+	})
 }
 
 // Config returns the active snapshot. Callers must not mutate its maps or slices.
-func (s *Service) Config() config.Config { return *s.active.Load() }
+func (s *Service) Config() config.Config { return *s.active.Load().cfg }
 
 // WorkflowCatalog selects a consistent generation for discovery, activation or continuation.
 func (s *Service) WorkflowCatalog() config.WorkflowCatalog {
-	return s.active.Load().Catalog()
+	return s.active.Load().cfg.Catalog()
 }
 
 // ToolAccess reports which tool families the caller may discover under the active configuration.
@@ -67,7 +76,7 @@ func (s *Service) ToolAccess(actor delegation.Identity) mcpuc.ToolAccess {
 
 // toolAccess evaluates subagent, workflow, and init discovery permissions for actor under the active configuration.
 func (s *Service) toolAccess(actor delegation.Identity) (subagents, workflows, initNeeded bool) {
-	return toolAccessFrom(s.active.Load(), actor)
+	return toolAccessFrom(s.active.Load().cfg, actor)
 }
 
 // toolAccessFrom evaluates subagent, workflow, and init discovery permissions for actor against one snapshot.

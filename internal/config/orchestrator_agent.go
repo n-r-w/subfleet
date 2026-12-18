@@ -23,6 +23,7 @@ import (
 
 const (
 	orchestratorAgentNameKey          = "agent_name"
+	orchestratorManagedKey            = "managed"
 	orchestratorClientsKey            = "clients"
 	orchestratorInstructionsKey       = "instructions"
 	orchestratorInstructionsFileKey   = "instructions_file"
@@ -51,25 +52,29 @@ func (a OrchestratorAgent) HasInstructions() bool {
 
 // ResolvedBody combines non-empty trimmed inline and file instructions separated by a blank line.
 func (a OrchestratorAgent) ResolvedBody() (string, error) {
-	inline := ""
-	if v, ok := a.instructions.Get(); ok {
-		inline = strings.TrimSpace(v)
-	}
+	return resolveInstructions(a.instructions.OrEmpty(), a.instructionsFile)
+}
+
+func resolveInstructions(inline string, file mo.Option[string]) (string, error) {
 	fileBody := ""
-	if path, ok := a.instructionsFile.Get(); ok {
+	if path, ok := file.Get(); ok {
 		data, err := os.ReadFile(path) //nolint:gosec // The operator owns the validated instructions_file path.
 		if err != nil {
 			return "", fmt.Errorf("read instructions_file %q: %w", path, err)
 		}
 		fileBody = strings.TrimSpace(string(data))
 	}
-	if inline == "" {
-		return fileBody, nil
+	return joinInstructions(strings.TrimSpace(inline), fileBody), nil
+}
+
+func joinInstructions(first, second string) string {
+	if first == "" {
+		return second
 	}
-	if fileBody == "" {
-		return inline, nil
+	if second == "" {
+		return first
 	}
-	return inline + orchestratorInstructionsSeparator + fileBody, nil
+	return first + orchestratorInstructionsSeparator + second
 }
 
 // LoadOrchestratorAgent reads and validates the orchestrator section from the selected Subfleet configuration.
@@ -126,6 +131,8 @@ func loadOrchestratorAgent(
 	if _, permErr := readPermissions(top, true); permErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", permErr)
 	}
+	// Managed choices belong only to daemon launches, never to client setup.
+	_, _ = top.TakeNode(orchestratorManagedKey)
 	agent, parseErr := readOrchestratorAgent(top, clients, validateDetails)
 	if parseErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", parseErr)

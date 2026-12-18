@@ -156,15 +156,16 @@ func newHookHarness(t *testing.T) *hookHarness {
 		Settings:  nil,
 	}
 	cfg := config.Config{
-		Port:           7337,
-		Web:            config.WebConfig{},
-		StateDir:       stateDir,
-		MaxDepth:       2,
-		IdleTTLSeconds: 0,
-		LogLevel:       "",
-		LogMaxSizeMiB:  0,
-		LogMaxArchives: 0,
-		ManagedAgents:  nil,
+		Port:                 7337,
+		Web:                  config.WebConfig{},
+		StateDir:             stateDir,
+		MaxDepth:             2,
+		IdleTTLSeconds:       0,
+		LogLevel:             "",
+		LogMaxSizeMiB:        0,
+		LogMaxArchives:       0,
+		ManagedOrchestrators: nil,
+		ManagedAgents:        nil,
 		Orchestrator: config.Permissions{
 			Agents: config.Grants{
 				All:   true,

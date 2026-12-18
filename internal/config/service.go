@@ -156,6 +156,7 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		Orchestrator:             catalog.workflows.Orchestrator,
 		OrchestratorInstructions: catalog.instructions,
 		Workflows:                catalog.workflows.Definitions,
+		ManagedOrchestrators:     catalog.managed,
 		ManagedAgents:            nil,
 		ServerDriverSettings:     driverSettings,
 		MaxDepth:                 runtimeCfg.maxDepth,
@@ -167,6 +168,7 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 }
 
 type resolvedCatalog struct {
+	managed      map[string]policy.ManagedOrchestrator
 	workflows    policy.WorkflowCatalog
 	instructions string
 }
@@ -211,6 +213,10 @@ func (d document) resolveCatalog(
 	if err != nil {
 		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
+	managed, err := readManaged(top, backends, instructions)
+	if err != nil {
+		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
+	}
 	if err = top.CheckEmpty(); err != nil {
 		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
@@ -218,6 +224,7 @@ func (d document) resolveCatalog(
 		return resolvedCatalog{}, fmt.Errorf("orchestrator.%w", err)
 	}
 	return resolvedCatalog{
+		managed:      managed,
 		instructions: instructions,
 		workflows: policy.WorkflowCatalog{
 			Orchestrator: grants,

@@ -288,6 +288,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 				Settings:         f.agentSettingsBytes,
 			},
 		},
+		ManagedOrchestrators:     nil,
 		ManagedAgents:            nil,
 		OrchestratorInstructions: "",
 		ServerDriverSettings:     nil,

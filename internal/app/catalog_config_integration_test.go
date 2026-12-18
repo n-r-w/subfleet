@@ -4,6 +4,7 @@ package app
 
 import (
 	"encoding/json/v2"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,10 +17,95 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	model "github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
+
+// TestManagedCatalogReload checks atomic launch choices and policy across real daemon reloads.
+func TestManagedCatalogReload(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a daemon with no authored choices.
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	load := func() (config.Config, error) { return LoadConfig(path) }
+	const base = "backends: {local: {type: pi, bin: unavailable-cli}}\n"
+	require.NoError(t, os.WriteFile(path, []byte(base), 0o600))
+	cfg, err := load()
+	require.NoError(t, err)
+	service := catalog.New(cfg, nil)
+	lifecycle, err := daemon.New(t.Context(), cfg, load, service, nil, nil, new(slog.LevelVar))
+	require.NoError(t, err)
+
+	// Act and assert omission creates no implicit choices.
+	names, emptyRevision := service.ManagedChoices()
+	require.Empty(t, names)
+	_, err = service.SelectManaged("local", emptyRevision)
+	require.Error(t, err)
+
+	// Arrange two choices and an unrelated role sharing a name.
+	const choices = `agents: {review: {backend: local, description: Worker}}
+orchestrator:
+  agents: [review]
+  instructions: Shared
+  managed:
+    review: {backend: local, model: small, thinking: high, instructions: Extra, instructions_file: extra.md}
+    coding: {backend: local}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(path), "extra.md"), []byte(" File\n"), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(base+choices), 0o600))
+
+	// Act by publishing and selecting by name from the reviewed revision.
+	_, err = lifecycle.Reload(t.Context())
+	require.NoError(t, err)
+	names, revision := service.ManagedChoices()
+	selected, err := service.SelectManaged("review", revision)
+
+	// Assert backend identity, configured settings and top-level policy, not role policy.
+	require.NoError(t, err)
+	require.Equal(t, []string{"coding", "review"}, names)
+	require.Equal(t, "unavailable-cli", selected.Backend.Bin)
+	require.Equal(t, "small", selected.Choice.Model)
+	require.Equal(t, "high", selected.Choice.Thinking)
+	require.Equal(t, "Shared\n\nExtra\n\nFile", selected.Choice.Instructions)
+	require.True(t, selected.Permissions.Agents.Allows("review"))
+	require.Equal(t, cfg.MaxDepth, selected.MaxDepth)
+	require.Len(t, service.Config().Agents, 1)
+	require.Equal(t, "Shared", service.Config().OrchestratorInstructions)
+	other, err := service.SelectManaged("coding", revision)
+	require.NoError(t, err)
+	require.Equal(t, "Shared", other.Choice.Instructions)
+	_, err = service.SelectManaged("review", emptyRevision)
+	require.Error(t, err)
+
+	// Act by reloading a broken reference.
+	const broken = "orchestrator: {managed: {review: {backend: missing}}}"
+	require.NoError(t, os.WriteFile(path, []byte(base+broken), 0o600))
+	_, err = lifecycle.Reload(t.Context())
+
+	// Assert even the reviewed revision remains valid.
+	require.ErrorContains(t, err, "missing")
+	retained, err := service.SelectManaged("review", revision)
+	require.NoError(t, err)
+	require.Equal(t, selected, retained)
+}
+
+// TestManagedCatalogExample verifies the shipped example against production decoders.
+func TestManagedCatalogExample(t *testing.T) {
+	t.Parallel()
+
+	// Arrange the documented full configuration.
+	path := filepath.Join("..", "..", "docs", "examples", "config.full.yaml")
+
+	// Act through the startup loader and catalog.
+	cfg, err := LoadConfig(path)
+	require.NoError(t, err)
+	names, _ := catalog.New(cfg, nil).ManagedChoices()
+
+	// Assert the picker lists configured names, not distinct backends or protocols.
+	require.Equal(t, []string{"alternate", "coding", "daily", "design", "review"}, names)
+}
 
 // TestLoadCatalogSettings checks that driver options and workflow selections survive startup loading.
 func TestLoadCatalogSettings(t *testing.T) {
@@ -35,6 +121,8 @@ backends:
   terminal: {type: tmux, profile: antigravity, tmux_rows: 37, data_dir: terminal/data, agents_dir: terminal/agents}
 orchestrator:
   agents: [review]
+  managed:
+    review: {backend: pi-build}
   clients:
     antigravity:
       description: Main orchestrator.
@@ -200,6 +288,18 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 
 	// Arrange invalid instance, grant, role, and driver-specific fields.
 	cases := []struct{ name, config, want string }{
+		{"blank managed name", "orchestrator: {managed: {' ': {backend: local}}}", "name"},
+		{"duplicate managed name", "orchestrator: {managed: {a: {}, a: {}}}", "already defined"},
+		{"missing managed backend", "orchestrator: {managed: {a: {}}}", "backend"},
+		{"managed tools", "orchestrator: {managed: {a: {backend: local, tools: []}}}", "tools"},
+		{"managed grant", "orchestrator: {managed: {a: {backend: local, agents: '*'}}}", "agents"},
+		{"blank managed model", "orchestrator: {managed: {a: {backend: local, model: ' '}}}", "model"},
+		{"invalid managed thinking", "orchestrator: {managed: {a: {backend: local, thinking: true}}}", "thinking"},
+		{
+			"missing managed file",
+			"orchestrator: {managed: {a: {backend: local, instructions_file: bad}}}",
+			"instructions_file",
+		},
 		{"unknown backend type", "backends: {pi: {type: unknown}}", "unsupported backend type"},
 		{
 			"legacy flat antigravity type",

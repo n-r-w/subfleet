@@ -147,6 +147,23 @@ orchestrator:
   # Optional shared instructions (inline text and/or YAML-relative or ~/ file path).
   # instructions: Coordinate work through delegated subagents.
   # instructions_file: prompts/code-review.md
+  # Optional Workbench launch choices. Names are independent of agents and setup clients.
+  # Each choice uses the grants above and appends its instructions to shared instructions.
+  managed:
+    coding:
+      backend: codex
+      # model: your-model
+      # thinking: high
+    review:
+      backend: codex
+      instructions: Review the proposed changes before editing.
+      # instructions_file: prompts/code-review.md
+    daily:
+      backend: pi
+    design:
+      backend: antigravity
+    alternate:
+      backend: acp_generic
   # Optional client-specific orchestrator settings. Unknown client names or keys are rejected.
   clients:
     antigravity:

@@ -55,7 +55,7 @@ type discoverySnapshot struct {
 
 // loadDiscoverySnapshot evaluates tool access, workflow catalog, and available subagents from one active snapshot.
 func (s *Service) loadDiscoverySnapshot(ctx context.Context, actor delegation.Identity) (discoverySnapshot, error) {
-	cfg := s.active.Load()
+	cfg := s.active.Load().cfg
 	subagentsAccess, workflowsAccess, initNeeded := toolAccessFrom(cfg, actor)
 	snapshot := discoverySnapshot{
 		subagentsAccess: subagentsAccess,
@@ -136,7 +136,7 @@ func (s *Service) InitCatalog(ctx context.Context, actor delegation.Identity) (m
 func (s *Service) availableSubagentNames(
 	ctx context.Context, actor delegation.Identity,
 ) (*config.Config, []string, error) {
-	cfg := s.active.Load()
+	cfg := s.active.Load().cfg
 	available, err := s.availableSubagentNamesFrom(ctx, cfg, actor)
 	if err != nil {
 		return nil, nil, err
@@ -172,7 +172,7 @@ func (s *Service) availableSubagentNamesFrom(
 
 // ListAgents includes unavailable roles so the operator can diagnose failures.
 func (s *Service) ListAgents(ctx context.Context) []operator.Agent {
-	cfg := s.active.Load()
+	cfg := s.active.Load().cfg
 	selected, checked := s.checkVisibleAgents(ctx, cfg, config.Grants{
 		All:   true,
 		Names: nil,
@@ -195,7 +195,7 @@ func (s *Service) ListAgents(ctx context.Context) []operator.Agent {
 
 // CheckBackends includes even configured installations with no agent roles.
 func (s *Service) CheckBackends(ctx context.Context) map[string]catalog.Availability {
-	return s.check(ctx, s.active.Load().Backends)
+	return s.check(ctx, s.active.Load().cfg.Backends)
 }
 
 // checkVisibleAgents returns sorted permitted role names and one probe outcome per selected installation.

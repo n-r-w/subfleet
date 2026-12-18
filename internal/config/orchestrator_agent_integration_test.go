@@ -45,6 +45,27 @@ func TestLoadOrchestratorAgentFiles(t *testing.T) {
 		require.True(t, got.IsAbsent())
 	})
 
+	t.Run("managed launches do not configure external clients", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a daemon-only choice without any external client configuration.
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		const source = "orchestrator: {managed: {coding: {backend: local, instructions: private}}}"
+		require.NoError(t, os.WriteFile(path, []byte(source), 0o600))
+
+		// Act through both narrow setup readers.
+		install, err := LoadOrchestratorAgent(path, nil)
+		require.NoError(t, err)
+		uninstall, err := LoadOrchestratorAgentForUninstall(path)
+		require.NoError(t, err)
+
+		// Assert neither client settings nor shared instructions are inferred.
+		for _, agent := range []OrchestratorAgent{install.MustGet(), uninstall.MustGet()} {
+			require.Empty(t, agent.Clients)
+			require.False(t, agent.HasInstructions())
+		}
+	})
+
 	t.Run("resolves relative instructions_file and combines with inline instructions", func(t *testing.T) {
 		t.Parallel()
 

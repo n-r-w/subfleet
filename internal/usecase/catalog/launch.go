@@ -16,7 +16,7 @@ func (s *Service) SelectLaunch(
 	agent string,
 ) (executionuc.LaunchSettings, mo.Option[workflow.Definition], error) {
 	initial := mo.None[workflow.Definition]()
-	cfg := s.active.Load()
+	cfg := s.active.Load().cfg
 	policy, err := grants(cfg, actor)
 	if err != nil {
 		return executionuc.LaunchSettings{}, initial, err

@@ -1,6 +1,6 @@
 # Architecture: RM11.1 Execution and history refactoring before Workbench
 
-**Status: implemented; final acceptance pending.** This is a separate prerequisite for [RM12](../../../roadmap.md#rm12planned-subfleet-web-workbench-for-managed-orchestrator-execution-and-fleet-supervision). Accept it against the existing delegated execution path before implementing managed chats. See the [original implementation plan](preliminary-refactoring-plan.md) for the transition and verification steps.
+**Status: implemented and accepted.** This is a separate prerequisite for [RM12](../../../roadmap.md#rm12in-progress-subfleet-web-workbench-for-managed-orchestrator-execution-and-fleet-supervision). See the [original implementation plan](preliminary-refactoring-plan.md) for the transition and verification steps.
 
 ## Architectural Goals and Constraints
 
@@ -133,7 +133,7 @@ Restore outstanding attempts and retained resources before accepting new work. P
 - Verify real delegated start, follow-up, steering, Stop, status and wait through public entry points. Cover idle release, cold resume, driver loss, retained terminal recovery and shutdown.
 - Reproduce both orderings of ISS.05 with real SQLite. Require one delivered follow-up, one occurrence of the workflow event, the previous result intact and no spurious fault. Separately prove that an actual stale execution write is still rejected.
 - Check history readers, live updates, fault visibility, reload and authorization. Preserve existing end-to-end assertions, covering both rollback on mandatory reference failure and durable workflow success despite optional presentation failure.
-- Verify import direction, driver conformance and race-enabled project checks. The [RM12 draft](solution.md) extends these contracts only after acceptance.
+- Verify import direction, driver conformance and race-enabled project checks. The [RM12 solution](solution.md) extends these contracts.
 
 ## Architectural Decisions
 

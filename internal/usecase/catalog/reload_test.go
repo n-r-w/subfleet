@@ -157,6 +157,7 @@ func discoveryConfig(installation string) config.Config {
 		LogLevel:                 "",
 		LogMaxSizeMiB:            0,
 		LogMaxArchives:           0,
+		ManagedOrchestrators:     nil,
 		ManagedAgents:            nil,
 		OrchestratorInstructions: "",
 		ServerDriverSettings:     nil,

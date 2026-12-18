@@ -2,7 +2,7 @@
 
 ## Problem Statement
 
-**Draft, not implemented.** [RM11.1](preliminary-refactoring.md) is implemented and awaits final acceptance. Only then may RM12 extend the delegated execution and activity contracts described there.
+**Implementation in progress.** [RM11.1](preliminary-refactoring.md) is accepted. See the [delivery plan](delivery-plan.md).
 
 [Problem](problem.md) · [Terminology](terms.md) · [Requirements](prd.md) · [Acceptance scenarios](scenarios.md) · [Interaction mockup](mockup.html)
 

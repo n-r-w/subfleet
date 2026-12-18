@@ -191,12 +191,15 @@ func readAgent(f fields.Fields, workflows map[string]workflow.Definition) (polic
 	return readLaunch(f, agent)
 }
 
+const (
+	backendKey  = "backend"
+	modelKey    = "model"
+	thinkingKey = "thinking"
+)
+
 // readLaunch validates the common settings of a delegation target.
 func readLaunch(f fields.Fields, agent policy.Agent) (policy.Agent, error) {
 	const (
-		backendKey          = "backend"
-		modelKey            = "model"
-		thinkingKey         = "thinking"
 		instructionsKey     = "instructions"
 		instructionsFileKey = "instructions_file"
 		toolsKey            = "tools"

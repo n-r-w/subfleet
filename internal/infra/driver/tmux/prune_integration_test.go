@@ -113,6 +113,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 				Settings:         nil,
 			},
 		},
+		ManagedOrchestrators:     nil,
 		ManagedAgents:            nil,
 		OrchestratorInstructions: "",
 		ServerDriverSettings:     nil,

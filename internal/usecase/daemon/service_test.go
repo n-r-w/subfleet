@@ -69,6 +69,7 @@ func startupConfig() config.Config {
 
 		Backends:                 nil,
 		Agents:                   nil,
+		ManagedOrchestrators:     nil,
 		ManagedAgents:            nil,
 		OrchestratorInstructions: "",
 		ServerDriverSettings:     nil,

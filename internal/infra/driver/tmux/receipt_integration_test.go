@@ -245,6 +245,7 @@ func receiptExecution(
 		LogMaxArchives:           0,
 		StateDir:                 "",
 		Workflows:                nil,
+		ManagedOrchestrators:     nil,
 		ManagedAgents:            nil,
 		Orchestrator: config.Permissions{
 			Agents: config.Grants{
