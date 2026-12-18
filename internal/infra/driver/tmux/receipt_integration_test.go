@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -95,7 +96,7 @@ func TestStopDuringPaneCreation(t *testing.T) {
 	stopped := make(chan error, 1)
 	go func() {
 		got, stopErr := sessions.Stop(ctx, owner, id)
-		if stopErr == nil && got != execution.Completed {
+		if stopErr == nil && got != execution.Stopped {
 			stopErr = fmt.Errorf("stop outcome: %s", got)
 		}
 		stopped <- stopErr
@@ -116,7 +117,15 @@ func TestStopDuringPaneCreation(t *testing.T) {
 	require.Len(t, views, 1)
 	require.False(t, views[0].HasRuntime)
 	require.Equal(t, execution.Suspended, views[0].Status)
+	require.Equal(t, execution.Completed, views[0].Outcome.OrEmpty())
+	require.True(t, views[0].StoppedBy.IsNone())
 	require.Equal(t, "original", views[0].Response.OrEmpty())
+
+	// Assert only the pending follow-up is stopped, without inheriting the prior answer.
+	current := views[0].Current()
+	require.Equal(t, execution.Stopped, current.Outcome.OrEmpty())
+	require.Equal(t, branch.Parent, current.StoppedBy.OrEmpty())
+	require.True(t, current.Response.IsNone())
 	inputs, err := os.ReadFile(filepath.Join(f.dir, "received"))
 	require.NoError(t, err)
 	require.Equal(t, "original\n", string(inputs))
