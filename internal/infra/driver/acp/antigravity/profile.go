@@ -220,11 +220,6 @@ func (*profile) NormalizeToolResult(raw jsontext.Value) string {
 	return normalizeToolResult(raw)
 }
 
-// IgnoreUpdate accepts standard active updates; idle and non-session/update frames are dropped by core ACP.
-func (*profile) IgnoreUpdate(_, _ string, _ jsontext.Value) bool {
-	return false
-}
-
 // DefinitionExtension returns Antigravity's managed agent definition file suffix (.md).
 func (*profile) DefinitionExtension() string {
 	return infraag.DefinitionExtension

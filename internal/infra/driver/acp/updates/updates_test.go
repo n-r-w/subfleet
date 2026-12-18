@@ -33,8 +33,17 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 				return text, true
 			}
 		},
-		nil,
 	)
+
+	// Act: receive native commands before the turn starts.
+	commands := c.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"help"}]}}`,
+	), false)
+
+	// Assert: setup updates cache commands only for their session without emitting progress.
+	require.Empty(t, commands)
+	require.True(t, c.IsCommand("s1", "/help"))
+	require.False(t, c.IsCommand("s2", "/help"))
 
 	// Act: idle unsolicited updates are ignored.
 	idleEv := c.Handle(jsontext.Value(
@@ -109,7 +118,7 @@ func TestCoalescerInitialTerminalToolCallAndPartialPatches(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a coalescer.
-	c := updates.NewCoalescer(nil, nil, nil, nil)
+	c := updates.NewCoalescer(nil, nil, nil)
 
 	// Act: initial tool_call already has status=completed and rawOutput.
 	immediateJSON := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-imm",` +
@@ -179,7 +188,7 @@ func TestCoalescerToolResultNormalizer(t *testing.T) {
 		}
 		return "normalized-obj:" + string(raw)
 	}
-	c := updates.NewCoalescer(nil, norm, nil, nil)
+	c := updates.NewCoalescer(nil, norm, nil)
 
 	// Act: terminal initial tool_call with structured object rawOutput.
 	initObj := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-obj-1",` +
@@ -222,7 +231,7 @@ func TestCoalescerPrepareRetryPreservesAnswersAndResetsFilter(t *testing.T) {
 			return text, true
 		}
 	}
-	c := updates.NewCoalescer(nil, nil, newFilter, nil)
+	c := updates.NewCoalescer(nil, nil, newFilter)
 	c.Reset()
 	require.Equal(t, 2, filterCreations)
 

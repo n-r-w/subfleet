@@ -371,7 +371,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = sess.Close() }()
 
-	coalescer := updates.NewCoalescer(nil, nil, sess.NewBlockFilter, nil)
+	coalescer := updates.NewCoalescer(nil, nil, sess.NewBlockFilter)
 	var nextID int64
 	var out bytes.Buffer
 	var settled []session.Settlement

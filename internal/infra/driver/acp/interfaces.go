@@ -111,7 +111,6 @@ type Profile interface {
 	ResolvePermission(req requests.PermissionRequest) requests.PermissionDecision
 	NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload
 	NormalizeToolResult(raw jsontext.Value) string
-	IgnoreUpdate(sessionID, updateKind string, raw jsontext.Value) bool
 }
 
 // Session owns per-launch profile resources, CLI arguments, turn filtering, and turn classification.

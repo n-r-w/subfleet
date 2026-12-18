@@ -48,9 +48,6 @@ type BlockFilter func(kind state.OutputKind, text string) (filtered string, keep
 // BlockFilterFactory constructs a fresh turn-scoped BlockFilter on initialization and turn reset.
 type BlockFilterFactory func() BlockFilter
 
-// UpdateFilter reports whether an incoming session/update should be ignored.
-type UpdateFilter func(sessionID, updateKind string, raw jsontext.Value) bool
-
 // Event summarizes the outputs and control signals derived from one session/update frame.
 type Event struct {
 	Outputs      []state.Progress
@@ -73,7 +70,6 @@ type Coalescer struct {
 	normalizeResult ToolResultNormalizer
 	newFilter       BlockFilterFactory
 	filter          BlockFilter
-	ignore          UpdateFilter
 	bufKind         state.OutputKind
 	buf             strings.Builder
 	answers         []string
@@ -86,7 +82,6 @@ func NewCoalescer(
 	normalize ToolNormalizer,
 	normalizeResult ToolResultNormalizer,
 	newFilter BlockFilterFactory,
-	ignore UpdateFilter,
 ) *Coalescer {
 	var filter BlockFilter
 	if newFilter != nil {
@@ -97,7 +92,6 @@ func NewCoalescer(
 		normalizeResult: normalizeResult,
 		newFilter:       newFilter,
 		filter:          filter,
-		ignore:          ignore,
 		bufKind:         "",
 		buf:             strings.Builder{},
 		answers:         nil,
@@ -223,12 +217,6 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 	}
 	if !active {
 		return Event{}
-	}
-	if c.ignore != nil && c.ignore(params.SessionID, body.SessionUpdate, params.Update) {
-		return Event{
-			Outputs:      nil,
-			StepBoundary: false,
-		}
 	}
 
 	switch body.SessionUpdate {

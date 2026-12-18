@@ -14,7 +14,7 @@ import (
 func TestToolInputSnapshots(t *testing.T) {
 	t.Parallel()
 	// Arrange a partial call followed by two input snapshots.
-	c := NewCoalescer(nil, nil, nil, nil)
+	c := NewCoalescer(nil, nil, nil)
 	const call = `{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"a","rawInput":{"path":"draft"}}}`
 	const patch = `{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"a",`
 
@@ -55,7 +55,7 @@ func TestToolContentFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			// Arrange the same content for immediate completion and a separate status patch.
-			c := NewCoalescer(nil, nil, nil, nil)
+			c := NewCoalescer(nil, nil, nil)
 			const start = `{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"a"`
 			const patch = `{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"a"`
 			// Act: receive an already completed call.

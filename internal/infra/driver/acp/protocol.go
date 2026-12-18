@@ -100,7 +100,6 @@ func newProtocol(
 		profile.NormalizeToolCall,
 		profile.NormalizeToolResult,
 		sess.NewBlockFilter,
-		profile.IgnoreUpdate,
 	)
 	p := &protocol{
 		handle:         h,

@@ -218,11 +218,6 @@ func (*profile) NormalizeToolResult(_ jsontext.Value) string {
 	return ""
 }
 
-// IgnoreUpdate accepts all standard ACP session updates while active.
-func (*profile) IgnoreUpdate(_, _ string, _ jsontext.Value) bool {
-	return false
-}
-
 // launchSession implements stateless standard ACP launch arguments and turn hooks.
 type launchSession struct {
 	extraArgs []string

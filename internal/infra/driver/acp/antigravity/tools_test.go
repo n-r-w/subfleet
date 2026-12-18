@@ -193,7 +193,7 @@ func TestCoalescerPreservesNormalizedExecuteToolOnUpdate(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a real coalescer wired with Antigravity's tool call and tool result normalizers.
-	c := updates.NewCoalescer(normalizeToolCall, normalizeToolResult, nil, nil)
+	c := updates.NewCoalescer(normalizeToolCall, normalizeToolResult, nil)
 
 	// Act: initial execute tool_call uses command line as title, followed by terminal update repeating it.
 	initCall := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-exec",` +
@@ -221,7 +221,7 @@ func TestCoalescerPreservesNormalizedOtherToolOnUpdate(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a real coalescer wired with Antigravity's tool call and tool result normalizers.
-	c := updates.NewCoalescer(normalizeToolCall, normalizeToolResult, nil, nil)
+	c := updates.NewCoalescer(normalizeToolCall, normalizeToolResult, nil)
 
 	// Act: initial MCP tool_call and terminal update repeat the Run-prefixed title with kind="other".
 	initCall := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-mcp",` +
@@ -362,8 +362,8 @@ func TestCoalescerLazyAndEagerMCPEquality(t *testing.T) {
 	t.Parallel()
 
 	// Arrange two coalescers wired with Antigravity's normalizers.
-	eagerCoalescer := updates.NewCoalescer(normalizeToolCall, normalizeToolResult, nil, nil)
-	lazyCoalescer := updates.NewCoalescer(normalizeToolCall, normalizeToolResult, nil, nil)
+	eagerCoalescer := updates.NewCoalescer(normalizeToolCall, normalizeToolResult, nil)
+	lazyCoalescer := updates.NewCoalescer(normalizeToolCall, normalizeToolResult, nil)
 
 	// Act: replay the same subagent_send invocation in eager mode and lazy mode.
 	eagerInit := `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1",` +

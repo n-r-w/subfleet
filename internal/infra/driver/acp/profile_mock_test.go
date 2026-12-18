@@ -123,20 +123,6 @@ func (mr *MockProfileMockRecorder) DecodeBackend(f, backend any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecodeBackend", reflect.TypeOf((*MockProfile)(nil).DecodeBackend), f, backend)
 }
 
-// IgnoreUpdate mocks base method.
-func (m *MockProfile) IgnoreUpdate(sessionID, updateKind string, raw jsontext.Value) bool {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "IgnoreUpdate", sessionID, updateKind, raw)
-	ret0, _ := ret[0].(bool)
-	return ret0
-}
-
-// IgnoreUpdate indicates an expected call of IgnoreUpdate.
-func (mr *MockProfileMockRecorder) IgnoreUpdate(sessionID, updateKind, raw any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IgnoreUpdate", reflect.TypeOf((*MockProfile)(nil).IgnoreUpdate), sessionID, updateKind, raw)
-}
-
 // NormalizeToolCall mocks base method.
 func (m *MockProfile) NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload {
 	m.ctrl.T.Helper()
@@ -615,20 +601,6 @@ func (m *MockProtectedPathsProfile) DecodeBackend(f fields.Fields, backend confi
 func (mr *MockProtectedPathsProfileMockRecorder) DecodeBackend(f, backend any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecodeBackend", reflect.TypeOf((*MockProtectedPathsProfile)(nil).DecodeBackend), f, backend)
-}
-
-// IgnoreUpdate mocks base method.
-func (m *MockProtectedPathsProfile) IgnoreUpdate(sessionID, updateKind string, raw jsontext.Value) bool {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "IgnoreUpdate", sessionID, updateKind, raw)
-	ret0, _ := ret[0].(bool)
-	return ret0
-}
-
-// IgnoreUpdate indicates an expected call of IgnoreUpdate.
-func (mr *MockProtectedPathsProfileMockRecorder) IgnoreUpdate(sessionID, updateKind, raw any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IgnoreUpdate", reflect.TypeOf((*MockProtectedPathsProfile)(nil).IgnoreUpdate), sessionID, updateKind, raw)
 }
 
 // NormalizeToolCall mocks base method.

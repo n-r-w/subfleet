@@ -33,7 +33,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Instructions:     "",
 			NativePrompt:     true,
 			FirstPromptSent:  true,
-			Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
+			Coalescer:        updates.NewCoalescer(nil, nil, nil),
 			Classify:         submission.StandardClassify,
 			PlanRetry: func(submission.TurnRetryRequest) submission.TurnRetryDecision {
 				return submission.TurnRetryDecision{
@@ -68,7 +68,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Instructions:     "stay focused",
 			NativePrompt:     false,
 			FirstPromptSent:  false,
-			Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
+			Coalescer:        updates.NewCoalescer(nil, nil, nil),
 			Classify:         submission.StandardClassify,
 			PlanRetry: func(req submission.TurnRetryRequest) submission.TurnRetryDecision {
 				requests = append(requests, req)
@@ -268,7 +268,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Instructions:     "",
 			NativePrompt:     true,
 			FirstPromptSent:  true,
-			Coalescer:        updates.NewCoalescer(nil, nil, nil, nil),
+			Coalescer:        updates.NewCoalescer(nil, nil, nil),
 			Classify:         submission.StandardClassify,
 			PlanRetry: func(submission.TurnRetryRequest) submission.TurnRetryDecision {
 				plannerCalls++
