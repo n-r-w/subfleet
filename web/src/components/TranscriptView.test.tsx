@@ -266,7 +266,7 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(scroller.scrollTop).toBe(1400);
   });
 
-  it('CopyButton resets its timer on repeat clicks and suppresses clipboard rejections', async () => {
+  it('CopyButton resets its timer on repeat clicks and offers manual copy on clipboard rejection', async () => {
     vi.useFakeTimers();
     const originalClipboard = navigator.clipboard;
     try {
@@ -322,12 +322,15 @@ describe('TranscriptView folding and auto-follow', () => {
       });
       expect(screen.getByRole('button', { name: /Copy/i })).toBeTruthy();
 
-      // Act trigger a rejected clipboard write and verify no unhandled rejection occurs.
+      // Act trigger a rejected clipboard write.
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: /Copy/i }));
         await Promise.resolve();
       });
+      // Assert the original text is available for manual copying without a false success.
       expect(writeText).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole('textbox', { name: 'Text to copy' })).toHaveValue('Payload text');
+      expect(screen.queryByRole('button', { name: /Copied/i })).toBeNull();
 
       unmount();
     } finally {

@@ -10,16 +10,13 @@ import {
   renderTextWithFileLinks,
 } from './fileviewer/linkText';
 import { SubagentCallBody } from './SubagentCallBody';
+import { useCopyText } from './useCopyText';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
 export interface TranscriptEntryBodyProps {
   entry: TranscriptEntry;
   onOpenFile?: OpenFile;
   subagentRoles: Record<string, string>;
-}
-
-function canUseClipboard(): boolean {
-  return typeof navigator !== 'undefined' && Boolean(navigator.clipboard?.writeText);
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -34,30 +31,25 @@ function CopyButton({ text }: { text: string }) {
     };
   }, []);
 
-  if (!canUseClipboard() || !text) {
-    return null;
-  }
-
-  const handleCopy = () => {
-    void navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        if (resetTimerRef.current !== null) {
-          clearTimeout(resetTimerRef.current);
-        }
-        setCopied(true);
-        resetTimerRef.current = setTimeout(() => {
-          resetTimerRef.current = null;
-          setCopied(false);
-        }, 1500);
-      })
-      .catch(() => {});
+  const { copy, manualDialog } = useCopyText();
+  const handleCopy = async () => {
+    if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
+    setCopied(false);
+    if (!(await copy(text))) return;
+    setCopied(true);
+    resetTimerRef.current = setTimeout(() => {
+      resetTimerRef.current = null;
+      setCopied(false);
+    }, 1500);
   };
 
   return (
-    <Button size="small" type="text" icon={<CopyOutlined />} onClick={handleCopy}>
-      {copied ? 'Copied' : 'Copy'}
-    </Button>
+    <>
+      <Button size="small" type="text" icon={<CopyOutlined />} onClick={handleCopy}>
+        {copied ? 'Copied' : 'Copy'}
+      </Button>
+      {manualDialog}
+    </>
   );
 }
 
@@ -104,7 +96,7 @@ export function TranscriptEntryBody({
   }, [entry, onOpenFile]);
 
   if (entry.kind === 'answer') {
-    const showCopy = canUseClipboard() && Boolean(entry.text);
+    const showCopy = Boolean(entry.text);
     return (
       <div className="sf-entry-body">
         {showCopy ? (
@@ -198,7 +190,7 @@ export function TranscriptEntryBody({
   }
 
   const copySource = entry.text ?? entry.detail ?? entry.result ?? '';
-  const showCopy = canUseClipboard() && Boolean(copySource);
+  const showCopy = Boolean(copySource);
   const showUnknownEventKind = entry.kind === 'unknown_event' && Boolean(entry.event_kind);
   const showOutcome = Boolean(entry.outcome);
   const hasActions = showCopy || showUnknownEventKind || showOutcome;

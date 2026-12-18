@@ -9,6 +9,7 @@ import { Button, message, Segmented } from 'antd';
 import { Link } from 'react-router';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
+import { useCopyText } from '../useCopyText';
 import { isPlainClick } from './linkText';
 
 export type MarkdownMode = 'preview' | 'raw';
@@ -74,21 +75,6 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
   );
 }
 
-// Plain HTTP on a LAN may not expose the secure-context Clipboard API.
-async function copyText(value: string) {
-  if (navigator.clipboard) return navigator.clipboard.writeText(value);
-  const field = document.createElement('textarea');
-  field.value = value;
-  field.style.position = 'fixed';
-  document.body.append(field);
-  try {
-    field.select();
-    if (!document.execCommand('copy')) throw new Error('Clipboard unavailable');
-  } finally {
-    field.remove();
-  }
-}
-
 export function FileViewerHeader({
   file,
   error,
@@ -102,11 +88,10 @@ export function FileViewerHeader({
   onClose,
 }: HeaderProps) {
   const [notice, context] = message.useMessage();
-  const copy = (value: string) => {
-    void copyText(value).then(
-      () => notice.success('Copied'),
-      (error) => notice.error(String(error)),
-    );
+  const { copy, manualDialog } = useCopyText();
+  const handleCopy = async (value: string) => {
+    notice.destroy();
+    if (await copy(value)) void notice.success('Copied');
   };
   const path = file?.path ?? error?.path;
   const session = file?.session_id ?? error?.sessionId;
@@ -117,6 +102,7 @@ export function FileViewerHeader({
   return (
     <header className="sf-viewer-header">
       {context}
+      {manualDialog}
       <div className="sf-viewer-row">
         {onBack ? (
           <Button
@@ -159,7 +145,8 @@ export function FileViewerHeader({
               icon={<CopyOutlined />}
               aria-label="Copy"
               title="Copy"
-              onClick={() => copy(file.text ?? '')}
+              disabled={!file.text}
+              onClick={() => handleCopy(file.text ?? '')}
             />
           ) : null}
           {file ? (
@@ -206,7 +193,7 @@ export function FileViewerHeader({
           className="sf-viewer-path"
           title={path}
           aria-label={`Copy path: ${path}`}
-          onClick={() => copy(path)}
+          onClick={() => handleCopy(path)}
         >
           {path}
         </button>

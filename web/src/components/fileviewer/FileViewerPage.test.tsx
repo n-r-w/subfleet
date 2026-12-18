@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
@@ -21,7 +22,12 @@ function open(response: Response, hash = '') {
       input.includes('/file-availability?') ? Response.json(['next', 'img']) : response.clone(),
     );
   vi.stubGlobal('fetch', fetcher);
-  const { rerender } = render(<App />);
+  // jsdom does not finish CSS animations, including the manual copy dialog's opening motion.
+  const { rerender } = render(<App />, {
+    wrapper: ({ children }) => (
+      <ConfigProvider theme={{ token: { motion: false } }}>{children}</ConfigProvider>
+    ),
+  });
   return { fetcher, rerender };
 }
 
@@ -58,6 +64,30 @@ describe('standalone viewer', () => {
     expect(screen.getByRole('button', { name: 'Copy' })).toBe(copyButton);
     fireEvent.click(copyButton);
     expect(writeText).toHaveBeenLastCalledWith(file.text);
+  });
+
+  it('replaces prior success with selected manual text when the next copy fails', async () => {
+    // Arrange a successful path copy followed by a denied file copy.
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Denied'));
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    open(Response.json(file));
+    fireEvent.click(await screen.findByText(file.path));
+    await waitFor(() => expect(screen.getByText('Copied')).toBeVisible());
+
+    // Act before the previous confirmation expires.
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+
+    // Assert the entire original source is ready to copy without a stale success.
+    const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text to copy' });
+    expect(field).toHaveValue(file.text);
+    await waitFor(() => {
+      expect(field.selectionStart).toBe(0);
+      expect(field.selectionEnd).toBe(field.value.length);
+      expect(screen.queryByText('Copied')).toBeNull();
+    });
   });
 
   it('follows a document link with a line range and supports browser Back', async () => {
